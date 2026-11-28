@@ -791,8 +791,11 @@ stubbed, and any request fails the test.
 The replay tests compose the same production orchestration through
 `layerForTests`, with one change: the host's guarded Claude driver whose
 adapter is t3's Claude replay adapter. Test kits (`@t3tools/provider-testing`, any `…/testing`
-entry, `effect-codex-app-server/replay`, any `testkit` module) are imported only from `*.test.ts` files; `boundary.test.ts`
-refuses them anywhere else.
+entry, any `testkit` module) are imported only from `*.test.ts` files; `boundary.test.ts`
+refuses them anywhere else. Codex's app-server replay left the copy with its package and is
+`@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
+(`@consola/acp-protocol`, `@consola/codex-protocol`), a Consola package no ring names, so no
+file here imports it, tests included.
 
 ## The `session` command
 

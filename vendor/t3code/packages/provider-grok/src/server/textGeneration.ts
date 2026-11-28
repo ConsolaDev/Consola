@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpErrors from "effect-acp/errors";
+import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import { TextGenerationError } from "@t3tools/contracts";
 import type { GrokSettings } from "../settings.ts";
