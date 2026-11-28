@@ -70,6 +70,10 @@ jobs:
         run: pnpm run lint:oxlint --format=github --quiet
       - name: Licences
         run: node .github/scripts/check-licenses.mjs
+      # A package made for tests (@consola/harness-testing) is listed in
+      # devDependencies alone, so nothing that ships installs it.
+      - name: Test-only packages
+        run: node .github/scripts/check-test-only-packages.mjs
       - name: Repository scripts' tests
         run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs'
 
