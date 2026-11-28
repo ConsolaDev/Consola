@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as NodeServices from '@effect/platform-node/NodeServices';
+import { ProviderInstanceId } from '@t3tools/contracts';
 import * as HostProcess from '@t3tools/shared/HostProcess';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
@@ -14,7 +15,7 @@ import type * as Path from 'effect/Path';
 import * as Result from 'effect/Result';
 import * as ClaudeResetCredits from 't3/provider/claudeResetCredits.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
-import { withoutCliCredentials } from './credentials.ts';
+import { withoutCliCredentials, withoutCliCredentialsDriver } from './credentials.ts';
 import { AcpRegistryDriver } from '@t3tools/provider-acp-registry/server';
 import { ClaudeDriver } from '@t3tools/provider-claude/server';
 import { CodexDriver } from '@t3tools/provider-codex/server';
@@ -148,9 +149,35 @@ describe('HOST_DRIVERS', () => {
     }
   });
 
-  it('include an OpenCode driver that never reads OpenCode Go usage (Consola’s local change)', () => {
-    // The read opens OpenCode's own credential database with node:sqlite, which no guard sees;
-    // Consola's copy of the driver turns it off (vendor/t3code/UPSTREAM.md, "Local changes").
+  it('create every instance with usage access refused, whatever its settings allow', async () => {
+    // t3's drivers read a CLI's login only with usage access (`withUsageAccess`), OpenCode Go's
+    // key among them, from OpenCode's own database, opened with node:sqlite, which no file
+    // system guard sees. The guard answers no for every instance.
+    const asked: Array<boolean | undefined> = [];
+    const recording = withoutCliCredentialsDriver({
+      ...OpenCodeDriver,
+      create: Effect.fn('create')(function* (input) {
+        asked.push(input.usageAccess === undefined ? undefined : yield* input.usageAccess);
+        return yield* Effect.die('recorded');
+      }),
+    });
+    await run(
+      Effect.scoped(
+        recording.create({
+          instanceId: ProviderInstanceId.make('opencode'),
+          displayName: undefined,
+          environment: [],
+          enabled: true,
+          usageAccess: Effect.succeed(true),
+          config: OpenCodeDriver.defaultConfig(),
+        }),
+      ).pipe(Effect.exit),
+    );
+    expect(asked).toEqual([false]);
+  });
+
+  it('include an OpenCode driver that reads OpenCode Go usage only with usage access', () => {
+    // So the guard's answer is what keeps OpenCode's credential database closed.
     const driver = readFileSync(
       fileURLToPath(
         new URL(
@@ -160,6 +187,6 @@ describe('HOST_DRIVERS', () => {
       ),
       'utf8',
     );
-    expect(driver).toMatch(/readOpenCodeGoUsageLimits\(\{\s*enabled: false,/);
+    expect(driver).toMatch(/withUsageAccess\(\s*usageAccess,\s*readOpenCodeGoUsageLimits\(/);
   });
 });

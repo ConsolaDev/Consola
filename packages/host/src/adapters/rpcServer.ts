@@ -4,6 +4,7 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   EnvironmentId,
+  HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
@@ -69,6 +70,8 @@ import {
 } from 't3/orchestration-v2/WireProjection.ts';
 import { rpcInitialItems } from 't3/rpcInitialItems.ts';
 import { redactServerSettingsForClient } from 't3/serverSettings.ts';
+import type { SettingsClient } from 't3/serverSettings.ts';
+import { withSocketHeartbeat } from 't3/socketHeartbeat.ts';
 import { withOutputWindow } from 't3/terminal/OutputProtocol.ts';
 import { isLoopback } from '../core/bind.ts';
 import type { PassLifetime } from '../core/pass.ts';
@@ -186,11 +189,11 @@ export const HOST_REDACTED_URL_PARAMS: ReadonlyArray<string | RegExp> = [
   WS_TICKET_QUERY_PARAM,
 ];
 /**
- * t3's `ws.ts` `WS_RPC_SERVER_OPTIONS` (`ws.ts:3676-3680`, reproduced: ws.ts is not lifted): a
+ * t3's `ws.ts` `WS_RPC_SERVER_OPTIONS` (`ws.ts:3829-3833`, reproduced: ws.ts is not lifted): a
  * defect ends its request only, not every request on the socket.
  */
 const WS_RPC_SERVER_OPTIONS = { disableTracing: true, disableFatalDefects: true } as const;
-/** t3's `PROVIDER_STATUS_DEBOUNCE_MS` (`ws.ts:719`): changes that arrive together are sent once. */
+/** t3's `PROVIDER_STATUS_DEBOUNCE_MS` (`ws.ts:732`): changes that arrive together are sent once. */
 const PROVIDER_STATUS_DEBOUNCE = Duration.millis(200);
 /** How long a refused socket is given to answer its close frame. */
 const CLOSE_HANDSHAKE_TIMEOUT = Duration.seconds(5);
@@ -204,7 +207,7 @@ const PASS_EXPIRED_REASON = 'The session pass has expired.';
  * The version of the t3 server whose code this host runs: `vendor/t3code/apps/server/package.json`
  * `version` (`rpcServer.test.ts` checks they agree).
  */
-export const T3_SERVER_VERSION = '0.1.11';
+export const T3_SERVER_VERSION = '0.1.13';
 
 /**
  * The host is no t3 auth server: a connection is let in by its pass, and that is the only session
@@ -242,10 +245,13 @@ const notOffered = (rpc: WsRpc) => {
     : () => Effect.die(refusal);
 };
 
-/** t3's `readSettingsClient` (`ws.ts:808-811`, reproduced): the client's settings capabilities. */
-const readSettingsClient = (url: URL) => {
+/** t3's `readSettingsClient` (`ws.ts:821-827`, reproduced): the client's settings capabilities. */
+const readSettingsClient = (url: URL): SettingsClient => {
   const capabilities = url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(',') ?? [];
-  return { secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY) };
+  return {
+    secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
+    httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
+  };
 };
 
 const platformOs = (): ExecutionEnvironmentDescriptor['platform']['os'] => {
@@ -296,14 +302,14 @@ export const hostEnvironment = (
 };
 
 /**
- * t3's `withoutWorkspaceSnapshots` (`ws.ts:484-502`), less its on-demand machine-catalog branches:
+ * t3's `withoutWorkspaceSnapshots` (`ws.ts:497-515`), less its on-demand machine-catalog branches:
  * for a client that fetches each folder's snapshot itself.
  */
 const withoutWorkspaceSnapshots = (providers: readonly ServerProvider[]): ServerProvider[] =>
   providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
 
 /**
- * t3's `withProviderStatusDeltas` (`ws.ts:504-525`, reproduced): provider changes as deltas from
+ * t3's `withProviderStatusDeltas` (`ws.ts:517-538`, reproduced): provider changes as deltas from
  * the list this client last received.
  */
 export const withProviderStatusDeltas =
@@ -336,10 +342,7 @@ export const withProviderStatusDeltas =
 type StreamItem = OrchestrationV2ThreadStreamItem;
 
 /** One connection's handlers: the served methods for the session's thread, and the refusals. */
-const layerHandlers = (
-  options: HostServerOptions,
-  settingsClient: { readonly secretReferences: boolean },
-) =>
+const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClient) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const { runtime, sessionId } = options;
@@ -471,7 +474,11 @@ const layerHandlers = (
             if (replayed.some((item) => item.event.type === 'thread.created')) {
               return snapshotThenLive();
             }
-            const replay = coalesceLiveUpdatedEvents(replayed);
+            // A deleted thread reads as gone: its replay starts at the deletion, as in t3.
+            const deletion = replayed.findLastIndex((item) => item.event.type === 'thread.deleted');
+            const replay = coalesceLiveUpdatedEvents(
+              deletion === -1 ? replayed : replayed.slice(deletion),
+            );
             const plan = decideThreadResume({
               afterSequence,
               highWater,
@@ -540,9 +547,12 @@ const layerHandlers = (
           ),
         // t3's `ws.ts` `subscribeOrchestrationV2Shell`, for the session's thread alone.
         [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) => subscribeHostShell(runtime, input),
-        [WS_METHODS.serverProbe]: () => Effect.succeed({}),
+        // t3's `ws.ts` handler: the server's time, for the client's clock.
+        [WS_METHODS.serverProbe]: () =>
+          Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
         // t3's `ws.ts` handler, less what the host does not compose: keybindings, environment
-        // themes, usage-limit sources, network discovery and on-demand machine catalogs.
+        // themes, usage-limit sources, host pressure, network discovery and on-demand machine
+        // catalogs.
         [WS_METHODS.subscribeServerConfig]: (input) =>
           Stream.unwrap(
             Effect.gen(function* () {
@@ -601,6 +611,11 @@ const layerHandlers = (
               yield* registry.refreshModelCatalog;
               return { providers: [] };
             }
+            // Usage limits alone, as t3 refreshes them (the host composes no usage-limit sources).
+            if (input.limitsOnly === true) {
+              yield* registry.refreshUsageLimits(input.instanceId);
+              return { providers: [] };
+            }
             const { instanceId, cwd } = input;
             if (instanceId !== undefined && cwd !== undefined && cwd !== server.cwd) {
               return yield* new ProviderSetupError({
@@ -657,8 +672,8 @@ const layerHandlers = (
 const layerAuthorization = Layer.succeed(RpcScopeAuthorization)((effect) => effect);
 
 /**
- * t3's `hasCompatibleOrchestrationProtocol` (`ws.ts:801-806`, reproduced): the client must speak
- * the orchestration protocol this server does. Its 426 answer is t3's (`ws.ts:3704-3711`).
+ * t3's `hasCompatibleOrchestrationProtocol` (`ws.ts:814-819`, reproduced): the client must speak
+ * the orchestration protocol this server does. Its 426 answer is t3's (`ws.ts:3858-3865`).
  */
 const hasCompatibleOrchestrationProtocol = (url: URL) =>
   url.searchParams.get(ORCHESTRATION_PROTOCOL_QUERY_PARAM) ===
@@ -705,8 +720,8 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
     ),
     Effect.forkScoped,
   );
-  // A client that asks for frame parts gets large frames split, as t3's server sends them
-  // (`ws.ts:3814-3827`).
+  // A client that asks for frame parts gets large frames split, and every socket carries t3's
+  // heartbeat, as t3's server wraps them (`ws.ts:3974-3988`).
   const frameParts = url.searchParams.has(SOCKET_FRAME_PARTS_QUERY_PARAM);
   const request = yield* HttpServerRequest.HttpServerRequest;
   const upgraded = yield* Deferred.make<Socket.Socket>();
@@ -726,6 +741,7 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
           value: request.upgrade.pipe(
             Effect.map((socket) => (frameParts ? splitLargeSocketFrames(socket) : socket)),
             Effect.tap((socket) => Deferred.succeed(upgraded, socket)),
+            Effect.map(withSocketHeartbeat),
           ),
         },
       }),

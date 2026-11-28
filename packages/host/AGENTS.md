@@ -1216,19 +1216,15 @@ build it and its id), from a bundle rather than from source.
     `ffi-rs` (the native bridge it loads). t3 requires both at run time with
     `createRequire(import.meta.url)`, so from beside the bundle:
     `WorkspaceSearchIndex.ts` loads fff-node as the host starts, and
-    `CheckoutCloner.ts`, `ManagedPolicy.ts` and `antigravityUsageLimits.ts`
-    load ffi-rs on demand. The template installs both under
-    `/opt/consola/node_modules`, at the workspace's versions, with their
-    `linux-x64-gnu` builds and pnpm's patch to fff-node
-    (`patches/@ff-labs__fff-node@0.11.0.patch`, which points its CommonJS entry
-    at the async search methods t3 calls).
-  - **Absent on purpose:** `@napi-rs/keyring`, which t3's Antigravity driver
-    requires the same way (`antigravityUsageLimits.ts`) to read Antigravity's
-    sign-in from the system keyring. The host never hydrates that driver (a
-    sandbox runs claude or codex), so nothing reaches the require, and the
-    template does not install it. `bundle.test.ts` lists every package the
-    bundle requires as it runs (its `createRequire` calls, which the metafile
-    does not show, and its `__require`s) and fails on any it does not name.
+    `CheckoutCloner.ts` and `ManagedPolicy.ts` load ffi-rs on demand. The
+    template installs both under `/opt/consola/node_modules`, at the
+    workspace's versions, with their `linux-x64-gnu` builds and pnpm's patch to
+    fff-node (`patches/@ff-labs__fff-node@0.11.0.patch`, which points its
+    CommonJS entry at the async search methods t3 calls).
+  - **Left out:** `ws`'s optional `bufferutil` and `utf-8-validate`, which it
+    requires inside a `try`. `bundle.test.ts` lists every package the bundle
+    requires as it runs (its `createRequire` calls, which the metafile does
+    not show, and its `__require`s) and fails on any it does not name.
   - **Stubbed:** `@t3tools/provider-cursor/server*` (`CURSOR_STUBS`), so the
     Cursor SDK is never in it ("The Cursor SDK is in the runtime's module
     graph"). Each stub has the exports its importers read as they load, and

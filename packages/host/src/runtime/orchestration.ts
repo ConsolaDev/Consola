@@ -13,6 +13,7 @@ import * as OpenCodeRuntime from '@t3tools/provider-opencode/server/OpenCodeRunt
 import * as OpenCodeServerLedger from '@t3tools/provider-opencode/server/OpenCodeServerLedger';
 import * as OtelEnvironment from '@t3tools/shared/otelEnvironment';
 import { DEFAULT_SIGNAL_EXPORT } from '@t3tools/shared/observability';
+import * as FeatureFlags from '@t3tools/shared/FeatureFlags';
 import * as HostProcess from '@t3tools/shared/HostProcess';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
@@ -69,6 +70,7 @@ import * as GitVcsDriver from 't3/vcs/GitVcsDriver.ts';
 import * as VcsDriverRegistry from 't3/vcs/VcsDriverRegistry.ts';
 import * as VcsProcess from 't3/vcs/VcsProcess.ts';
 import * as VcsProjectConfig from 't3/vcs/VcsProjectConfig.ts';
+import * as LayoutCommandApprovals from 't3/workspace/LayoutCommandApprovals.ts';
 import * as TaskFolders from 't3/workspace/TaskFolders.ts';
 import * as TaskFolderStore from 't3/workspace/TaskFolderStore.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
@@ -223,6 +225,8 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       TaskFolderStore.layer,
+      LayoutCommandApprovals.layer,
+      ManagedPolicy.layer,
       ProjectStore.layer,
       ProjectionStore.layer,
       VcsProcess.layer,
@@ -246,6 +250,9 @@ const layerServerBase = (stateDir: string) =>
     Layer.provideMerge(HostStandIns.layerSecretStore),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(layerServerConfig(stateDir)),
+    // t3's feature flags, read from the host's environment as t3's server reads them
+    // (`T3CODE_FEATURE_FLAGS`); with none set, every flag is off.
+    Layer.provideMerge(FeatureFlags.layer),
     // The host process's own environment and home, read when the composition is built, so every
     // t3 service agrees with what a CLI it starts inherits (t3 caches its defaults for good).
     Layer.provideMerge(Layer.sync(HostProcess.Environment, () => process.env)),
