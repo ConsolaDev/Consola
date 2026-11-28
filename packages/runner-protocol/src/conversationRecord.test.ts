@@ -127,10 +127,10 @@ describe('an ended session record’s frame', () => {
     const read = readConversationRecordFrame(
       changed((record) => {
         record.title = 'Catalog portal';
-        (documents(record)[0] as Record<string, unknown>).preview = 'later';
-        (
-          (documents(record)[0] as Record<string, unknown>).csp as Record<string, unknown>
-        ).workerDomains = ['https://worker.sprocket.example'];
+        const [first] = documents(record);
+        if (first === undefined) throw new Error('no document');
+        first.preview = 'later';
+        (first.csp as Record<string, unknown>).workerDomains = ['https://worker.sprocket.example'];
       }),
     );
     expect(read).toEqual({ ok: true, value: { ...sealed(), droppedAppDocuments: [] } });

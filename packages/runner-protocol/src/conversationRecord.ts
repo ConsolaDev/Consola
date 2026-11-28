@@ -369,8 +369,9 @@ export function sealConversationRecord(parts: {
   const ids = new Set<string>();
   for (const [index, entry] of appDocuments.entries()) {
     const entryRead = readDocument(entry, `appDocuments[${index}]`);
-    if (!entryRead.ok)
+    if (!entryRead.ok) {
       throw new Error(`A document its reader would leave out: ${entryRead.reason}`);
+    }
     if (ids.has(entryRead.value.attachmentId)) {
       throw new Error(
         `A document its reader would leave out: \`appDocuments[${index}]\` repeats an id`,
