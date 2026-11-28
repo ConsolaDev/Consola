@@ -26,7 +26,7 @@ const encodeJsonl = (value: unknown) => encoder.encode(`${encodeUnknownJsonStrin
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
+it.layer(NodeServices.layer)("@consola/codex-protocol protocol", (it) => {
   it.effect(
     "encodes requests without a jsonrpc field and routes inbound requests and notifications",
     () =>

@@ -48,7 +48,7 @@ const decodeRequestPermissionRequest = Schema.decodeEffect(
 const decodeInitializeResponse = Schema.decodeEffect(Schema.fromJsonString(InitializeResponse));
 const decodeExtResponse = Schema.decodeEffect(Schema.fromJsonString(ExtResponse));
 
-it.effect("effect-acp agent handles core agent requests and outbound client requests", () =>
+it.effect("@consola/acp-protocol agent handles core agent requests and outbound client requests", () =>
   Effect.gen(function* () {
     const { stdio, input, output } = yield* makeInMemoryStdio();
     const cancelNotifications = yield* Ref.make<Array<string>>([]);
@@ -225,7 +225,7 @@ it.effect("effect-acp agent handles core agent requests and outbound client requ
   }),
 );
 
-it.effect("effect-acp agent keeps RPC ids within int32 and apart from extension ids", () =>
+it.effect("@consola/acp-protocol agent keeps RPC ids within int32 and apart from extension ids", () =>
   Effect.gen(function* () {
     const { stdio, input, output } = yield* makeInMemoryStdio();
     const scope = yield* Scope.make();
@@ -320,7 +320,7 @@ it.effect("effect-acp agent keeps RPC ids within int32 and apart from extension 
 );
 
 it.effect.each([0, 2 ** 30, 2 ** 32])(
-  "effect-acp agent answers incoming id %s independently of outbound ids",
+  "@consola/acp-protocol agent answers incoming id %s independently of outbound ids",
   (requestId) =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
@@ -389,7 +389,7 @@ it.effect.each([0, 2 ** 30, 2 ** 32])(
     }),
 );
 
-it.effect("effect-acp agent answers a request whose handler dies with an error for it", () =>
+it.effect("@consola/acp-protocol agent answers a request whose handler dies with an error for it", () =>
   Effect.gen(function* () {
     const { stdio, input, output } = yield* makeInMemoryStdio();
     const scope = yield* Scope.make();

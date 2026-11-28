@@ -23,7 +23,7 @@ const mockPeerPath = Effect.map(Effect.service(Path.Path), (path) =>
 );
 const mockPeerArgs = (path: string) => [path];
 
-it.layer(NodeServices.layer)("effect-codex-app-server client", (it) => {
+it.layer(NodeServices.layer)("@consola/codex-protocol client", (it) => {
   const makeHandle = (env?: Record<string, string>) =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

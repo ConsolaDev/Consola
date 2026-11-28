@@ -35,7 +35,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as EffectAcpErrors from "effect-acp/errors";
+import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import * as ServerConfig from "../config.ts";
 import {

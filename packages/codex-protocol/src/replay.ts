@@ -382,7 +382,7 @@ export function layerReplay(
   return Layer.effect(CodexClient.CodexAppServerClient, makeReplayClient(transcript));
 }
 
-export const makeReplayDriver = Effect.fn("effect-codex-app-server/replay.makeReplayDriver")(
+export const makeReplayDriver = Effect.fn("@consola/codex-protocol/replay.makeReplayDriver")(
   function* (
     transcript: CodexAppServerReplayTranscript,
     options: Pick<CodexAppServerReplayDriver, "beforeEmitInbound"> = {},
@@ -401,7 +401,7 @@ export function layerReplayWithDriver(
   return Layer.effect(CodexClient.CodexAppServerClient, makeReplayClientWithState(driver));
 }
 
-const makeReplayClient = Effect.fn("effect-codex-app-server/replay.makeReplayClient")(function* (
+const makeReplayClient = Effect.fn("@consola/codex-protocol/replay.makeReplayClient")(function* (
   transcript: CodexAppServerReplayTranscript,
   options: CodexClient.CodexAppServerClientOptions = {},
 ) {
@@ -410,7 +410,7 @@ const makeReplayClient = Effect.fn("effect-codex-app-server/replay.makeReplayCli
 });
 
 const makeReplayClientWithState = Effect.fn(
-  "effect-codex-app-server/replay.makeReplayClientWithState",
+  "@consola/codex-protocol/replay.makeReplayClientWithState",
 )(function* (
   driver: CodexAppServerReplayDriver,
   options: CodexClient.CodexAppServerClientOptions = {},
@@ -428,7 +428,7 @@ const makeReplayClientWithState = Effect.fn(
       failure: current.failure ?? error,
     })).pipe(Effect.andThen(Queue.end(input)));
 
-  const drainInbound = Effect.fn("effect-codex-app-server/replay.drainInbound")(function* () {
+  const drainInbound = Effect.fn("@consola/codex-protocol/replay.drainInbound")(function* () {
     while (true) {
       const current = yield* Ref.get(state);
       if (current.failure) {

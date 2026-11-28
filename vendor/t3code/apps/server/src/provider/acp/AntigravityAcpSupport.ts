@@ -16,8 +16,8 @@ import * as Predicate from "effect/Predicate";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "effect-acp/errors";
-import type * as EffectAcpSchema from "effect-acp/compat";
+import * as EffectAcpErrors from "@consola/acp-protocol/errors";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import {
   makeAntigravityStderrHandler,

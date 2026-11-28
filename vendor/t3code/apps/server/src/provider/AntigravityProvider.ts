@@ -19,8 +19,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type * as EffectAcpErrors from "effect-acp/errors";
-import type * as EffectAcpSchema from "effect-acp/compat";
+import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { parseSessionModeState } from "@t3tools/provider-acp/server/runtimeModel";

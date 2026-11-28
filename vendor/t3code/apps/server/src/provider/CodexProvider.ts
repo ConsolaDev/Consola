@@ -17,9 +17,9 @@ import * as Scope from "effect/Scope";
 import * as Types from "effect/Types";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as CodexClient from "effect-codex-app-server/client";
-import * as CodexSchema from "effect-codex-app-server/schema";
-import * as CodexErrors from "effect-codex-app-server/errors";
+import * as CodexClient from "@consola/codex-protocol/client";
+import * as CodexSchema from "@consola/codex-protocol/schema";
+import * as CodexErrors from "@consola/codex-protocol/errors";
 
 import type {
   CodexSettings,

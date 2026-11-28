@@ -158,7 +158,7 @@ export class AcpAgent extends Context.Service<
       handler: (payload: A) => Effect.Effect<void, AcpError.AcpError>,
     ) => Effect.Effect<void>;
   }
->()("effect-acp/agent/AcpAgent") {}
+>()("@consola/acp-protocol/agent/AcpAgent") {}
 
 interface AcpCoreAgentRequestHandlers {
   initialize?: AcpRequestHandler<AcpSchema.InitializeRequest, AcpSchema.InitializeResponse>;
@@ -196,7 +196,7 @@ interface AcpCoreAgentRequestHandlers {
 const decodeCancelNotification = Schema.decodeUnknownEffect(AcpSchema.CancelNotification);
 
 /** @public */
-export const make = Effect.fn("effect-acp/AcpAgent.make")(function* (
+export const make = Effect.fn("@consola/acp-protocol/AcpAgent.make")(function* (
   stdio: Stdio.Stdio,
   options: AcpAgentOptions = {},
 ): Effect.fn.Return<AcpAgent["Service"], never, Scope.Scope> {

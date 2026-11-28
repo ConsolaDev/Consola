@@ -129,7 +129,7 @@ export interface AcpPatchedProtocolOptions {
  * later are written after it; the call itself returns only with the reply.
  */
 export const AcpOutgoingQueued = Context.Reference<Deferred.Deferred<void> | undefined>(
-  "effect-acp/protocol/AcpOutgoingQueued",
+  "@consola/acp-protocol/protocol/AcpOutgoingQueued",
   { defaultValue: () => undefined },
 );
 

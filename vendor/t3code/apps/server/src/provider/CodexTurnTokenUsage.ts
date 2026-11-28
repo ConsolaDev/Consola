@@ -1,5 +1,5 @@
 import type { TurnTokenUsage } from "@t3tools/contracts";
-import type * as EffectCodexSchema from "effect-codex-app-server/schema";
+import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
 
 type CodexCumulativeTokenUsage = {
   readonly inputTokens: number;

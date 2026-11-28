@@ -107,7 +107,7 @@ function concatBytes(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
   return batch;
 }
 
-it.layer(NodeServices.layer)("effect-acp client", (it) => {
+it.layer(NodeServices.layer)("@consola/acp-protocol client", (it) => {
   const makeHandle = (env?: Record<string, string>) =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

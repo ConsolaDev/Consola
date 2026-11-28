@@ -88,7 +88,7 @@ const makeHandle = (env?: Record<string, string>) =>
     return yield* spawner.spawn(command);
   });
 
-it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
+it.layer(NodeServices.layer)("@consola/acp-protocol protocol", (it) => {
   it.effect(
     "emits exact JSON-RPC notifications and decodes inbound session/update and elicitation completion",
     () =>

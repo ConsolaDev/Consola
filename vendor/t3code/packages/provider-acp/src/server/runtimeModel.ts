@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as EffectAcpSchema from "effect-acp/compat";
-import * as EffectAcpSchemaV1 from "effect-acp/schema-v1";
+import * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import * as EffectAcpSchemaV1 from "@consola/acp-protocol/schema-v1";
 import {
   deriveToolActivityPresentation,
   mergeToolActivityData,

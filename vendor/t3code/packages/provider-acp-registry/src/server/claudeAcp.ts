@@ -1,6 +1,6 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type * as AcpSchema from "effect-acp/compat";
+import type * as AcpSchema from "@consola/acp-protocol/compat";
 import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
 import {
   acpUnfinishedStopMessage,

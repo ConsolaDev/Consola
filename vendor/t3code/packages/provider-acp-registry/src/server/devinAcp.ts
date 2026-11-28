@@ -1,4 +1,4 @@
-import type * as AcpSchema from "effect-acp/compat";
+import type * as AcpSchema from "@consola/acp-protocol/compat";
 import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
 import type { AcpAdapterV2SubagentUpdate } from "@t3tools/provider-acp/server/adapter";
 
