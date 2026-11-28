@@ -372,9 +372,14 @@ trusted.
 ### Vendored t3code
 
 `vendor/t3code/` is t3code's packages and server files, copied byte for byte (MIT, its own
-`LICENSE`). Never edit a copied file there or in `packages/agent-ui/src/t3/`; Biome ignores
-them. A change that cannot be avoided, every file copied and every re-sync are recorded in
-`vendor/t3code/UPSTREAM.md`, in the same commit. Two Consola packages build on it:
+`LICENSE`). The copy at t3's `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3
+again. From the next issue of project 42 ("The t3 fork: Consola's own agent packages") on, the
+port forks each package out of `vendor/t3code/` into Consola's own and edits copied files as it
+forks them, and a change is no longer recorded file by file in `vendor/t3code/UPSTREAM.md`.
+Outside the port, the old rules hold until 42.56 (CON-224) removes them for good: never edit a
+copied file there or in `packages/agent-ui/src/t3/` (Biome ignores them), and record a change
+that cannot be avoided, and every file copied, in `vendor/t3code/UPSTREAM.md`, in the same
+commit. Two Consola packages build on it:
 `packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
 serves t3's RPC behind a session pass, and in its runner role (`consola-host runner`) starts
 sessions in sandboxes through `@consola/sandbox` (on E2B, from the `consola-session` template in

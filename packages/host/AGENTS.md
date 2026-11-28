@@ -106,8 +106,13 @@ the session template.
 ## Vendored t3 code is imported, never copied
 
 The agent adapters, contracts and chat RPC come from `vendor/t3code/` and are
-imported by their package names. Never copy t3 code into `packages/host`, and
-never edit a vendored file from here. A change to a vendored file is recorded in
+imported by their package names. The copy at t3's `c1bc3845` (2026-11-28) is the
+last one: nothing re-syncs with t3 again. From the next issue of project 42 on,
+the port forks t3's packages into Consola's own and edits copied files as it
+forks them, and a change is no longer recorded file by file in
+`vendor/t3code/UPSTREAM.md`. Outside the port, until 42.56 (CON-224) removes the
+rule for good: never copy t3 code into `packages/host`, never edit a vendored
+file from here, and record a change to a vendored file in
 `vendor/t3code/UPSTREAM.md` with its reason, in the same commit.
 
 One exception, and only this one: `src/adapters/rpcServer.ts` reproduces a few
@@ -118,9 +123,10 @@ is t3's whole RPC server) and exports none of them: `withoutWorkspaceSnapshots`
 `WS_RPC_SERVER_OPTIONS` and `PROVIDER_STATUS_DEBOUNCE_MS`, the `426` answer to an
 incompatible protocol, and the frame-parts wrapping of the socket. Each is
 marked with its `ws.ts` lines in the code, and `vendor/t3code/UPSTREAM.md`
-("The host RPC server lift") lists them with those lines, so a re-sync diffs
-them. Anything else `ws.ts` reaches for is imported from the lifted tree; a
-helper that lives in its own module is lifted, never reproduced.
+("The host RPC server lift") lists them with those lines at `c1bc3845`, which
+the last copy diffed them against. Anything else `ws.ts` reaches for is
+imported from the lifted tree; a helper that lives in its own module is lifted,
+never reproduced (the last copy lifted `socketHeartbeat.ts` so).
 
 ## The thread runtime
 
@@ -135,7 +141,10 @@ handling, ingestion or projection of its own.
   infrastructure t3's `server.ts` builds for it, less the HTTP server: t3's
   `ServerConfig` paths under the state folder (`<stateDir>/userdata/…`),
   in-memory `node:sqlite`, t3's settings service (shipped defaults,
-  `<stateDir>/userdata/settings.json`), t3's `ProviderHostLive` over that same
+  `<stateDir>/userdata/settings.json`), t3's feature flags (`FeatureFlags.layer`,
+  read from `T3CODE_FEATURE_FLAGS` in the host's environment, as t3's server
+  reads them: with none set, every flag is off), t3's layout command approvals
+  for its task folders, t3's `ProviderHostLive` over that same
   config and settings, the model manifest, git and source control, and t3's
   `ProviderInstanceRegistry` hydrated from one driver, the session's harness's
   (`hostDriverFor`), with t3's `ProviderRegistry` (its provider list) over it.
@@ -240,7 +249,10 @@ moment its ticket lets it in until its socket closes; a refused one never
 counts); `serveHost` is `listenHost` then never. `host` is the caller's: the
 server adds no default bind address. `ws.ts` itself is not lifted; the
 handlers are host glue that calls the helpers `ws.ts` calls
-(`vendor/t3code/UPSTREAM.md`, "The host RPC server lift").
+(`vendor/t3code/UPSTREAM.md`, "The host RPC server lift"). Every socket
+carries t3's heartbeat (`withSocketHeartbeat`, lifted: a frame every 20
+seconds), as t3's route wraps its sockets, so a proxy in front of a sandbox's
+port does not close an idle chat.
 
 - **The key at start.** `listenHost` parses `publicKeyPem` once
   (`parsePassKey`), before it binds the port, and fails with `PassKeyInvalid`
@@ -302,11 +314,13 @@ handlers are host glue that calls the helpers `ws.ts` calls
   `orchestration.subscribeShell` (the thread list's shell, "The shell" below),
   `subscribeServerConfig`
   (client-runtime's session is ready only once its first snapshot arrives; it
-  carries the provider list), `server.probe` (the session's liveness check)
-  and `server.refreshProviders` (the composer's model picker and its folder
-  snapshot). Each follows its `ws.ts` handler; what the host leaves out is
-  named at the handler (keybindings, themes, usage-limit sources, bounded
-  history windows, on-demand machine catalogs). Only the session's own thread
+  carries the provider list), `server.probe` (the session's liveness check,
+  which answers the server's time, as t3's does) and
+  `server.refreshProviders` (the composer's model picker and its folder
+  snapshot, or the usage limits alone for `limitsOnly`). Each follows its
+  `ws.ts` handler; what the host leaves out is named at the handler
+  (keybindings, themes, usage-limit sources, host pressure, bounded history
+  windows, on-demand machine catalogs). Only the session's own thread
   and folder are served (and, read-only, an agent run's dispatched agents'
   threads, "Agent runs"): another thread id is t3's typed not-found error. A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
@@ -457,7 +471,7 @@ That holds for a state folder with t3's default settings. t3 lets a provider
 instance's settings carry launch arguments, and for Claude a `launchArgs` in
 `<stateDir>/userdata/settings.json` naming `--permission-mode <mode>` or
 `--dangerously-skip-permissions` overrides the thread's mode
-(`ClaudeAdapterV2.ts:2325-2326`, `:2412-2416`: `bypassPermissions` asks
+(`ClaudeAdapterV2.ts:2619-2620`, `:2708-2712`: `bypassPermissions` asks
 nothing). The state folder is the runner's (`--state-dir`, or a temporary one
 the host makes), so the runner must not write such settings; the host does not
 check them.
@@ -476,9 +490,9 @@ hydrates the session's guarded driver alone (`hostDriverFor`).
 `ThreadRuntimeOptions` is the state folder alone: there is no environment
 option. Each CLI inherits the host process's environment, as in t3, which is
 where it finds its own login. t3 reads that environment two ways. Claude's
-driver (`apps/server/src/provider/Drivers/ClaudeDriver.ts:124`) and
+driver (`apps/server/src/provider/Drivers/ClaudeDriver.ts:132`) and
 `mergeProviderInstanceEnvironment` (OpenCode's and Pi's drivers;
-`packages/provider-core/src/server/instanceEnvironment.ts:9`) read
+`packages/provider-core/src/server/instanceEnvironment.ts:10`) read
 `process.env` itself. Codex's and the ACP registry's drivers, the run adapters
 (Claude, Codex, OpenCode, Pi), Claude's maintenance probe and every home lookup
 read t3's `HostProcess.Environment` and `HostProcess.HomeDirectory`: Effect
@@ -493,32 +507,46 @@ hydration.
 ### The host never reads a CLI's login
 
 A CLI keeps its own login and is the only thing that reads it. t3's drivers
-read some logins themselves; the host keeps them from it:
+read some logins themselves; the host keeps them from it in two ways
+(`credentials.ts`, `withoutCliCredentialsDriver`, around every driver):
 
-- **Claude.** `ClaudeDriver.ts:288` passes `readClaudeResetCredits` into its
-  status probe, and `:373` calls `consumeClaudeResetCredit`. Off macOS (which
-  keeps the login in the keychain) they read `<configDir>/.credentials.json`
-  → `claudeAiOauth.accessToken` (`claudeResetCredits.ts:194`) and send it as
+- **No usage access.** t3 asks the person before it reads a provider's usage
+  files and sign-in (an instance's `usageAccess`, which its driver's `create`
+  takes; unset means not asked, and reads as no). The guard creates every
+  driver with usage access refused, whatever the instance's settings say, so
+  none of the reads t3 puts behind it runs.
+- **No login file, no credentialed host.** The guard also gives each driver a
+  file system on which a login file (`.credentials.json`, `auth.json`) reads
+  as missing, and an HTTP client that refuses `api.anthropic.com`,
+  `opencode.ai`, `api.openai.com` and `auth.openai.com`, for whatever reads
+  them without asking.
+
+Per driver (lines at t3's `c1bc3845`):
+
+- **Claude.** Behind usage access: the status probe's reset-credit read
+  (`ClaudeDriver.ts:308-316`, `:388`) and the organization id
+  (`readOrganizationId`, `:225-229`). `consumeClaudeResetCredit` (`:466`, a
+  claim a person makes) is not. Off macOS (which keeps the login in the
+  keychain) both read `<configDir>/.credentials.json` →
+  `claudeAiOauth.accessToken` (`claudeResetCredits.ts:200`) and send it as
   `Authorization: Bearer` to `api.anthropic.com/api/oauth/usage` (`:216`) and
-  `…/api/organizations/<org>/reset_rate_limits` (`:285`). The driver reads the
-  file and the network through the file system and HTTP client in its
-  environment, so `withoutCliCredentialsDriver` creates it with a file system
-  on which a login file (`.credentials.json`, `auth.json`) reads as missing and
-  an HTTP client that refuses `api.anthropic.com`, `opencode.ai`,
-  `api.openai.com` and `auth.openai.com`. The probe then finds no token and
-  sends nothing (`credentials.test.ts`).
-- **OpenCode.** Its status probe reads OpenCode Go usage
-  (`usageLimits.ts`): the API key from `<XDG_DATA_HOME>/opencode/auth.json`
-  (`:107`) and from OpenCode's own `opencode.db` `credential` table, opened
-  directly with `node:sqlite` (`:55`, `:128`), sent as a bearer token to
-  `opencode.ai/zen/go/v1/usage` (`:139`). The database read has no seam, so
-  Consola's copy of `provider-opencode/src/server/driver.ts:470` passes
-  `enabled: false` to it (a local change, `vendor/t3code/UPSTREAM.md`); the
-  guard also blocks the file and the host.
+  `…/api/organizations/<org>/reset_rate_limits` (`:285`). With usage access
+  refused the read never starts, and the claim finds no token (the file
+  reads as missing) and sends nothing (`credentials.test.ts`).
+- **OpenCode.** Behind usage access (`withUsageAccess`,
+  `provider-opencode/src/server/driver.ts:567`): the status probe's OpenCode
+  Go usage read (`usageLimits.ts`), which takes the API key from
+  `<XDG_DATA_HOME>/opencode/auth.json` (`:107`) and from OpenCode's own
+  `opencode.db` `credential` table, opened directly with `node:sqlite`
+  (`:58`), and sends it as a bearer token to `opencode.ai/zen/go/v1/usage`
+  (`:139`). The database read has no file system seam, so usage access is
+  what keeps it closed; until the last copy (`c1bc3845`), when t3 had no such
+  gate, Consola's copy of the driver passed `enabled: false` to the read (a
+  local change, dropped then, `vendor/t3code/UPSTREAM.md`).
 - **Codex.** In its default (`existing`) mode t3 reads no login: usage and
-  reset credits go through `codex app-server` (`CodexDriver.ts:369`), and
-  `auth.json` is only watched by name (`:406-409`). Its `managed` mode
-  (`CodexDriver.ts:171`) has t3 sign a ChatGPT account in itself, keep the
+  reset credits go through `codex app-server` (`CodexDriver.ts:371-400`), and
+  `auth.json` is only watched by name (`:419-422`). Its `managed` mode
+  (`CodexDriver.ts:173`) has t3 sign a ChatGPT account in itself, keep the
   tokens in its secret store and send them to OpenAI
   (`CodexManagedProvider.ts:148`, `CodexManagedTokenBroker.ts:162`); the host
   never hydrates a managed Codex instance (`isManagedCodex`), and its secret
@@ -531,17 +559,17 @@ read some logins themselves; the host keeps them from it:
 What the host does read is account metadata, not a credential: Claude's
 `.claude.json` (`<configDir>/.claude.json`, or `~/.claude.json` with no custom
 config folder), `oauthAccount.organizationUuid` and `oauthAccount.accountUuid`
-(`claudeResetCredits.ts:238`, `ClaudeSkills.ts:445-452`). The organization id
-becomes the provider snapshot's `auth.workspaceId` (`ClaudeDriver.ts:221`), so
-it reaches the browser with the provider list; the account id names the folder
-of the account's synced plugins.
+(`claudeResetCredits.ts:232`, `ClaudeSkills.ts:475-495`), which name the folder
+of the account's synced plugins. The organization id no longer reaches the
+provider snapshot's `auth.workspaceId`, and so the browser: t3 reads it for that
+only with usage access (`ClaudeDriver.ts:357`), which the host refuses.
 
 It also reads Claude's settings files for their `env` (`readClaudeSettingsEnv`,
-`provider/Drivers/ClaudeSkills.ts:676-700`: the user's `<configDir>/settings.json`
+`provider/Drivers/ClaudeSkills.ts:756-781`: the user's `<configDir>/settings.json`
 and the managed settings, later files winning). Such an `env` may hold a
 secret, `ANTHROPIC_API_KEY` say: t3 reads each file whole, but decodes and keeps
 only `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_PLUGIN_DIRS`
-and the two gateway model-discovery flags (`SettingsEnv`, `:663-670`); the rest
+and the two gateway model-discovery flags (`SettingsEnv`, `:743-750`); the rest
 is dropped with the file's text.
 
 ### What `open` does on the person's machine
@@ -573,11 +601,13 @@ configured `binaryPath`), its driver:
   `opencode --version`, `pi --version`); Codex's also starts
   `codex app-server -c thread_unload_delay_secs=0`;
 - for Claude, once `--version` answers, runs t3's capabilities probe
-  (`apps/server/src/provider/ClaudeProvider.ts:271-305`, `:520-575`): the Agent
+  (`apps/server/src/provider/ClaudeProvider.ts:271-305`, `:489-640`): the Agent
   SDK starts `claude` with `persistSession: false`, `settings:
   { disableAllHooks: true }` (no hook runs, `SessionStart` included), the
   user, project and local setting sources (for slash commands), `allowedTools: []`,
-  `mcpServers: {}` with `strictMcpConfig` and claude.ai MCP servers off
+  `mcpServers: {}` with `strictMcpConfig` (left out where Claude's managed
+  `managed-mcp.json` already shuts the folder's servers out and refuses the
+  flag) and claude.ai MCP servers off
   (`ENABLE_CLAUDEAI_MCP_SERVERS=false`), and a prompt that never yields, so no
   turn reaches the API; it reads the CLI's initialization result (commands,
   agents, models, account), then its usage and settings;
@@ -602,10 +632,12 @@ default one) on the model t3 picks for that driver's text generation
 model; for Claude `claude-haiku-5-5`). A selection the state folder already
 puts on that instance is kept. The session's driver then generates the title
 as t3 has it do. Claude: `claude -p --output-format json --json-schema …
---model <title model> --settings {"disableAllHooks":true} --tools ""
---disable-slash-commands --strict-mcp-config --permission-mode dontAsk`, the
-message on stdin, in the session's folder
-(`apps/server/src/textGeneration/ClaudeTextGeneration.ts:255-320`). Codex:
+--model <title model> --settings {…,"disableAllHooks":true} --tools ""
+--disable-slash-commands --strict-mcp-config --permission-mode dontAsk` (the
+settings are the instance's launch-argument settings with hooks off, and
+`--strict-mcp-config` is left out under a managed `managed-mcp.json`, as in the
+probe), the message on stdin, in the session's folder
+(`apps/server/src/textGeneration/ClaudeTextGeneration.ts:269-365`). Codex:
 `codex mcp list --json`, then `codex exec --ephemeral --skip-git-repo-check -s
 read-only …` (`CodexTextGeneration.ts`). Where t3 has no title
 generation for a harness (the ACP registry's is `makeUnsupportedTextGeneration`),
@@ -618,19 +650,21 @@ fallback to another provider's title model finds no other instance to use.
 A turn runs the person's CLI, as the person, in the session's folder. From t3's source:
 
 - **Claude loads the folder's settings and hooks, with no trust prompt.** A turn's Agent SDK
-  options (`apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts:2408-2489`) name no
+  options (`apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts:2704-2786`) name no
   `settingSources`, which the SDK reads as all of them (`sdk.d.ts`: "When omitted, all sources
   are loaded"): user, project and local, so `.claude/settings.json` and
   `.claude/settings.local.json` in the folder, hooks included, as t3 itself resolves them
-  (`settingSources: ["user", "project", "local"]`, `ClaudeAdapterV2.ts:5806`, `:5839`). Unlike
+  (`settingSources: ["user", "project", "local"]`, or project and local under a custom
+  Claude home, `ClaudeAdapterV2.ts:4041`, `:6292`). Unlike
   the capabilities probe and title generation, a turn does not set `disableAllHooks`. The SDK
   shows no folder-trust dialog, so nothing asks whether the folder is trusted.
 - **t3 writes into the folder's git repository.** Before a run t3 captures a baseline
-  checkpoint (`orchestration-v2/RunExecutionService.ts:1055`, `CheckpointService.captureBaseline`),
-  and captures checkpoints as turns end (`orchestration-v2/CheckpointCaptureService.ts:143`); each stages the whole worktree into a temporary index, writes its
-  objects into the repository's object store and points a ref under
-  `refs/t3/orchestration-v2/checkpoints` at it (`CheckpointService.ts:35`,
-  `vcs/GitVcsDriver.ts:1177`). The folder's files and branches are not changed by it.
+  checkpoint (`orchestration-v2/RunExecutionService.ts:1102-1108`, `CheckpointService.captureBaseline`),
+  and captures checkpoints as turns end, after the run completes
+  (`orchestration-v2/CheckpointCaptureService.ts:148`); each stages the whole worktree into a
+  temporary index, writes its objects into the repository's object store and points a ref under
+  `refs/t3/orchestration-v2/checkpoints` at it (`CheckpointService.ts:37`,
+  `vcs/GitVcsDriver.ts:1407`). The folder's files and branches are not changed by it.
 - **A pass holder approves commands that run as the person.** In `approval-required` the CLI
   asks before running a command or writing a file, and whoever holds the session's pass answers
   from the chat. An approved command runs with the person's user, environment and login; Claude's
@@ -679,8 +713,8 @@ version that keeps what is built on it working.
 
 Not composed: t3's HTTP server and routes, keybindings, legacy thread import, the settings watcher
 that re-hydrates providers on a settings change, and the rest of
-`layerProduction` (scheduled tasks, guest shares, worktree branch sync,
-usage-limit recovery, agent session import).
+`layerProduction` (scheduled tasks, workflows, guest shares, worktree branch sync,
+usage-limit recovery, agent session import, feedback and secret requests).
 
 t3 logs go to stderr (`Logger.LogToStderr`), so stdout stays free for the
 host's own output.
@@ -688,7 +722,8 @@ host's own output.
 ### The Cursor SDK is in the runtime's module graph
 
 `threadRuntime.ts` reaches `@cursor/sdk` through static imports, because t3's
-orchestration does (a transitive import walk finds 19 files that import it):
+orchestration does (at the last copy, a transitive import walk finds 13 files
+of `provider-cursor`'s server that import it):
 
 - `t3/orchestration-v2/Orchestrator.ts` → `RunExecutionService.ts` →
   `RunFinalizationService.ts` → `vcs/VcsStatusBroadcaster.ts` →
@@ -697,7 +732,7 @@ orchestration does (a transitive import walk finds 19 files that import it):
   `provider/ProviderInstanceRegistryHydration.ts` →
   `provider/ProviderOrchestrationAdapterInfrastructure.ts` →
   `@t3tools/provider-cursor/server/CursorAgentSdk` (and
-  `CursorAgentSdkProcessRunner`); also `ProviderInstanceRegistryHydration.ts`
+  `CursorAgentSdkProcessRunner`, `CursorSdk`); also `ProviderInstanceRegistryHydration.ts`
   → `provider/builtInDrivers.ts` → `@t3tools/provider-cursor/server`.
 - `orchestration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts`
   (for `layerIdAllocator`) → the same modules; `standIns.ts` →
