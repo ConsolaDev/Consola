@@ -39,7 +39,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";

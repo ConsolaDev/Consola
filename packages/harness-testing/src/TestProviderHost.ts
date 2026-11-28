@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts";
+import { DEFAULT_PROVIDER_HOST_SETTINGS, type ProviderHostSettings } from "@consola/harness-core";
 import {
   noCompatibilityPolicy,
   type ProviderCompatibilityLookup,
@@ -15,15 +15,15 @@ import * as Stream from "effect/Stream";
 
 export interface TestProviderHostOptions {
   readonly cwd?: string;
-  readonly settings?: ServerSettings;
+  readonly settings?: ProviderHostSettings;
   readonly runBackgroundWork?: boolean;
   readonly compatibility?: ProviderCompatibilityLookup;
 }
 
 export class TestProviderHostSettings extends Context.Service<
   TestProviderHostSettings,
-  { readonly set: (settings: ServerSettings) => Effect.Effect<void> }
->()("@t3tools/provider-testing/TestProviderHost/TestProviderHostSettings") {}
+  { readonly set: (settings: ProviderHostSettings) => Effect.Effect<void> }
+>()("@consola/harness-testing/TestProviderHost/TestProviderHostSettings") {}
 
 export const layer = (
   options: TestProviderHostOptions = {},
@@ -45,7 +45,7 @@ export const layer = (
       for (const directory of [stateDir, providerStatusCacheDir, attachmentsDir]) {
         yield* fileSystem.makeDirectory(directory, { recursive: true }).pipe(Effect.orDie);
       }
-      const settings = yield* Ref.make(options.settings ?? DEFAULT_SERVER_SETTINGS);
+      const settings = yield* Ref.make(options.settings ?? DEFAULT_PROVIDER_HOST_SETTINGS);
       const credentials = new Map<string, Uint8Array>();
       const host = ProviderHost.ProviderHost.of({
         compatibility: options.compatibility ?? noCompatibilityPolicy,

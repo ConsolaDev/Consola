@@ -39,7 +39,7 @@ import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";

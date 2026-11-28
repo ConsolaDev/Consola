@@ -1,6 +1,8 @@
 {
-  "name": "@t3tools/provider-testing",
+  "name": "@consola/harness-testing",
+  "version": "0.0.0",
   "private": true,
+  "description": "What harness tests run against: replays of recorded provider transcripts (the transcript reader, its gates, a checkpoint workspace), fake CLIs and a provider host for tests. Tests only: list it in devDependencies alone. A fork of t3code's provider-testing.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -26,20 +28,19 @@
     }
   },
   "scripts": {
-    "test": "vp test run --config ../../vite.config.ts --dir .",
-    "typecheck": "effect-tsgo tsrs --noEmit"
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@effect/platform-node": "catalog:",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
+    "typescript": "^5.9.3",
     "vite-plus": "catalog:"
   }
 }

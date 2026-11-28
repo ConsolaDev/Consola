@@ -30,7 +30,7 @@ import {
   handoffBudget,
 } from "@consola/harness-core/server/handoffBudget";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import { CursorDriver } from "./driver.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import * as CursorSdk from "./CursorSdk.ts";

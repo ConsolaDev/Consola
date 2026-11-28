@@ -14,7 +14,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import { GrokDriver } from "./driver.ts";
 import { resolveLatestProviderVersion } from "@consola/harness-core/server/maintenanceResolver";
 
