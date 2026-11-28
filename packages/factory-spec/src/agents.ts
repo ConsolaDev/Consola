@@ -157,7 +157,7 @@ const nfc = (value: unknown): unknown =>
   typeof value === 'string' ? value.normalize('NFC') : value;
 
 /** The servers, or why they are refused. */
-function readServers(value: unknown): AgentServer[] | string {
+export function readAgentServers(value: unknown): AgentServer[] | string {
   if (!Array.isArray(value)) return MESSAGES.servers;
   if (value.length > MAX_AGENT_SERVERS) return MESSAGES.tooManyServers;
   const servers: AgentServer[] = [];
@@ -312,7 +312,7 @@ export function parseAgentFile(
 
   let mcpServers: AgentServer[] = [];
   if (has('mcpServers')) {
-    const read = readServers(front.mcpServers);
+    const read = readAgentServers(front.mcpServers);
     if (typeof read === 'string') issue(read, 'mcpServers', lineOf('mcpServers'));
     else mcpServers = read;
   }
