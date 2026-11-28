@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
-import { sanitizeFeatureBranchName } from "@consola/harness-core/server/git";
+import { sanitizeFeatureBranchName } from "@consola/harness-core/shared/git";
 
 export const WORKTREE_BRANCH_PREFIX = "t3";
 const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";

@@ -5,7 +5,7 @@ import {
   type ServerProviderModel,
 } from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

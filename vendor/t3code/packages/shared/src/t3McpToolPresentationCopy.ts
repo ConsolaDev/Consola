@@ -3,7 +3,7 @@ import type { MFunctionType } from "gt-i18n/types";
 import {
   resolveT3McpToolDefinition,
   type T3McpToolPresentation,
-} from "@consola/harness-core/server/t3McpToolPresentation";
+} from "@consola/harness-core/shared/t3McpToolPresentation";
 
 // Same English as each tool's displayName; a name missing here shows as authored.
 const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([

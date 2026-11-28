@@ -57,7 +57,7 @@ contract other people build against (root `AGENTS.md`, "Licensing").
 configured instances, whether it checks for updates, the four fields that set
 its health refresh (`backgroundActivity`, its legacy profile and intervals),
 and the model favorites and preferences the ACP registry discovers models by.
-`contracts`' `ServerSettings` takes those seven fields from
+`contracts`' `ServerSettings` takes those eight fields from
 `ProviderHostSettings.fields`, so the two cannot drift and the server's
 settings satisfy the view. `DEFAULT_PROVIDER_HOST_SETTINGS` is its default, for
 tests. A harness that needs another of the server's settings adds the field

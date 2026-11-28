@@ -11,7 +11,7 @@ import * as DateTime from "effect/DateTime";
 import { monitorHoldsWakeCompletion } from "./orchestrationV2PendingBackgroundWork.ts";
 import {
   backgroundWorkHoldsCompletion,
-} from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 
 export type AgentAwarenessPhase =
   | "starting"

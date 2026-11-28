@@ -1,5 +1,5 @@
-import { assistantCitationsToPlainText } from "@consola/harness-core/server/assistantCitations";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/server/composerContextReferences";
+import { assistantCitationsToPlainText } from "@consola/harness-core/shared/assistantCitations";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 

@@ -11,7 +11,7 @@ import {
   ProviderDriverKind,
   type RuntimeMode,
 } from "@consola/conversation";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";

@@ -26,8 +26,8 @@ import type {
   ProviderMaintenanceCommandAction,
 } from "./maintenance.ts";
 import type { ServerProvider, ServerProviderVersionAdvisory } from "../serverProvider.ts";
-import { compareSemverVersions, satisfiesSemverRange } from "./semver.ts";
-import { causeErrorTag } from "./observability.ts";
+import { compareSemverVersions, satisfiesSemverRange } from "../shared/semver.ts";
+import { causeErrorTag } from "../shared/observability.ts";
 import { resolveCommandPath, resolveSpawnCommand } from "./shell.ts";
 
 export type {

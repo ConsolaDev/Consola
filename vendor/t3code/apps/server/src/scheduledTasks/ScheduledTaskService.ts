@@ -82,7 +82,7 @@ import {
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { withLocalTracing } from "@t3tools/shared/relayTracing";
-import { routineSpan } from "@consola/harness-core/server/observability";
+import { routineSpan } from "@consola/harness-core/shared/observability";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 

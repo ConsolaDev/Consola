@@ -1,7 +1,7 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import type { ChatAttachment } from "@consola/conversation";
-import { assistantCitationsToPlainText } from "@consola/harness-core/server/assistantCitations";
+import { assistantCitationsToPlainText } from "@consola/harness-core/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { truncate } from "@t3tools/shared/String";

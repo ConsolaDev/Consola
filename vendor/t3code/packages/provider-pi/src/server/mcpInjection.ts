@@ -1,4 +1,4 @@
-import { tokenizeCliArgs } from "@consola/harness-core/server/cliArgs";
+import { tokenizeCliArgs } from "@consola/harness-core/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 

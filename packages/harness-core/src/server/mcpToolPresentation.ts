@@ -1,5 +1,5 @@
 import type { ToolActivityIcon, ToolActivitySource } from "@consola/conversation";
-import { resolveT3McpToolDefinition } from "./t3McpToolPresentation.ts";
+import { resolveT3McpToolDefinition } from "../shared/t3McpToolPresentation.ts";
 
 export function normalizeMcpText(value: unknown, maxLength = 160): string | undefined {
   if (typeof value !== "string") return undefined;

@@ -11,7 +11,7 @@ import {
   type ProviderInstanceId,
 } from "@consola/conversation";
 import { resolveSelectableModel } from "@t3tools/shared/model";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],

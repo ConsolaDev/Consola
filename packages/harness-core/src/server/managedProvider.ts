@@ -18,7 +18,7 @@ import {
 import type { ManagedServerProvider } from "./snapshot.ts";
 import { DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL, ServerSettingsError } from "../settings.ts";
 import type { ServerProvider } from "../serverProvider.ts";
-import { resolveServerBackgroundActivitySettings } from "./backgroundActivitySettings.ts";
+import { resolveServerBackgroundActivitySettings } from "../shared/backgroundActivitySettings.ts";
 
 interface ProviderSnapshotState {
   readonly snapshot: ServerProvider;

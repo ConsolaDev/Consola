@@ -30,7 +30,7 @@ import {
 import {
   causeErrorTag,
   errorTag,
-} from "@consola/harness-core/server/observability";
+} from "@consola/harness-core/shared/observability";
 
 describe("processServiceInstanceId", () => {
   it("stays the same for the process unless the operator set one", () => {

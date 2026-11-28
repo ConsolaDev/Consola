@@ -1,5 +1,5 @@
 import type { ProviderDriverKind, ThreadId } from "@consola/conversation";
-import { causeErrorTag } from "@consola/harness-core/server/observability";
+import { causeErrorTag } from "@consola/harness-core/shared/observability";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

@@ -5,7 +5,10 @@
  * - `serverSdkGuard` fails the build, naming the importing file, on any import of the Cursor SDK
  *   or the Claude Agent SDK, subpaths included. Both are closed-source SDKs that
  *   Consola never hands out, and both are server code, so a browser bundle holding one is a
- *   mistake. It must be asked before Vite's
+ *   mistake. It refuses `@consola/harness-core/server/…` the same way: a harness's Node side,
+ *   which may import Node's builtins, while a browser reads only the package's contract side (its
+ *   root, `client` and `shared/` entry points, which its boundary test holds to doing no I/O).
+ *   It must be asked before Vite's
  *   resolver, which answers an installed package first: a top-level plugin with
  *   `enforce: 'pre'` (and in `worker.plugins`), never in `build.rolldownOptions.plugins`. CI's
  *   grep of `dist/` stays as a second check, on what the guard could not see (a string in a
@@ -30,17 +33,24 @@ import { SPDX_TEXTS } from './spdxTexts.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
 
 const SERVER_SDK = /^(@cursor\/sdk|@anthropic-ai\/claude-agent-sdk)(\/|$)/;
+/** harness-core's Node side: everything under its `server/` entry points. */
+const HARNESS_NODE_SIDE = /^@consola\/harness-core\/server(\/|$)/;
 
 /** The message of a refused import. */
 export const refusedImport = (source: string, importer: string | undefined): string =>
-  `${importer ?? '(an entry)'} imports ${source}. A server SDK must not reach the browser bundle ` +
-  `(@consola/agent-ui AGENTS.md, "Build").`;
+  HARNESS_NODE_SIDE.test(source)
+    ? `${importer ?? '(an entry)'} imports ${source}. A harness's Node side must not reach the ` +
+      `browser bundle, only harness-core's contract side (@consola/agent-ui AGENTS.md, "Build").`
+    : `${importer ?? '(an entry)'} imports ${source}. A server SDK must not reach the browser ` +
+      `bundle (@consola/agent-ui AGENTS.md, "Build").`;
 
 export const serverSdkGuard = (): Plugin => ({
   name: 'consola-agent-ui:server-sdk-guard',
   enforce: 'pre',
   resolveId(source, importer) {
-    if (SERVER_SDK.test(source)) throw new Error(refusedImport(source, importer));
+    if (SERVER_SDK.test(source) || HARNESS_NODE_SIDE.test(source)) {
+      throw new Error(refusedImport(source, importer));
+    }
     return null;
   },
 });

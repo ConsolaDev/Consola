@@ -2,7 +2,7 @@
 import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
 import * as ModelManifest from "./ModelManifest.ts";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@consola/harness-core/server/semver";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import {
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,

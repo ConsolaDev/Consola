@@ -22,7 +22,7 @@ import type {
   ServerProviderUpdateRequiredModel,
 } from "../serverProvider.ts";
 import type { ServerProviderUsageLimits } from "../providerUsageLimits.ts";
-import { readCustomModelEntries } from "./model.ts";
+import { readCustomModelEntries } from "../shared/model.ts";
 
 const WINDOWS_COMMAND_NOT_FOUND_PATTERNS = [
   /is not recognized as an internal or external command/i,

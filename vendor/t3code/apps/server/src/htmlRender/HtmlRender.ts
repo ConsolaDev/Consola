@@ -13,7 +13,7 @@ import {
   htmlRenderThemeFragment,
   injectHtmlRenderBootstrap,
 } from "@t3tools/shared/htmlRender";
-import { type HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
+import { type HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
 import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,

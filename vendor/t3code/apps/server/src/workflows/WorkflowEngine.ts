@@ -75,7 +75,7 @@ import {
 } from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 import { withoutRoutineSpans } from "@t3tools/shared/observability";
-import { routineSpan } from "@consola/harness-core/server/observability";
+import { routineSpan } from "@consola/harness-core/shared/observability";
 
 const SWEEP_EVERY = Duration.seconds(15);
 const LOOK_EVERY = Duration.minutes(1);

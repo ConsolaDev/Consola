@@ -65,10 +65,10 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
 import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
-import { parseSemver } from "@consola/harness-core/server/semver";
+import { parseSemver } from "@consola/harness-core/shared/semver";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
-import { oauthCallbackUrl } from "@consola/harness-core/server/oauthCallback";
+import { oauthCallbackUrl } from "@consola/harness-core/shared/oauthCallback";
 import type {
   ChatAttachment,
   OrchestrationV2AppThread,

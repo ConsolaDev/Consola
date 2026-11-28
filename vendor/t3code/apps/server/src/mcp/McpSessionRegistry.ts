@@ -12,7 +12,7 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@consola/harness-core/server/mcpSession";
-import { routineSpan } from "@consola/harness-core/server/observability";
+import { routineSpan } from "@consola/harness-core/shared/observability";
 
 export interface McpCredentialRequest {
   readonly threadId: ThreadId;

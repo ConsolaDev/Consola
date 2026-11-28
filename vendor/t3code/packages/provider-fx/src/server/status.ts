@@ -4,7 +4,7 @@ import {
   type ServerProviderSubProvider,
 } from "@consola/harness-core";
 import type { FxSettings } from "../settings.ts";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

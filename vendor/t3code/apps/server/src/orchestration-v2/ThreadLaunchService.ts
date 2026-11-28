@@ -50,7 +50,7 @@ import {
   flattenTemporaryWorktreeBranchName,
   isTemporaryWorktreeBranch,
 } from "@t3tools/shared/git";
-import { formatGeneratedBranchName } from "@consola/harness-core/server/git";
+import { formatGeneratedBranchName } from "@consola/harness-core/shared/git";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";

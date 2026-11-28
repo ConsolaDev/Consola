@@ -49,7 +49,7 @@ import { ProviderInstanceId } from "@consola/conversation";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import { stripAppImageRuntimeEnv } from "@consola/harness-core/server/appImageRuntimeEnv";
+import { stripAppImageRuntimeEnv } from "@consola/harness-core/shared/appImageRuntimeEnv";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@consola/harness-core/server/shell";
 

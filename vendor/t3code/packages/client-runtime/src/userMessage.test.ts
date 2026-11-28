@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { ComposerContextId, GuestMessageId, ScheduledTaskId } from "@consola/conversation";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/server/composerContextReferences";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/shared/composerContextReferences";
 
 import {
   resolveUserMessageFileCards,

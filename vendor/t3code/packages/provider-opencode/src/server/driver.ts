@@ -31,7 +31,7 @@ import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { compareSemverVersions } from "@consola/harness-core/server/semver";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import * as OpenCodeAdapterV2 from "./adapter.ts";
 import * as OpenCode2AdapterV2 from "./v2/adapter.ts";
 import type * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";

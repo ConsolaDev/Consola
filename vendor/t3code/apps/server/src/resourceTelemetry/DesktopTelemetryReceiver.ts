@@ -14,7 +14,7 @@ import {
   type DesktopUpdateStatusReport,
   type ResourceTelemetrySourceStatus,
 } from "@t3tools/contracts";
-import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/server/backgroundActivitySettings";
+import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/shared/backgroundActivitySettings";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { applyShellEnvironment } from "@consola/harness-core/server/shell";
 import * as Cause from "effect/Cause";

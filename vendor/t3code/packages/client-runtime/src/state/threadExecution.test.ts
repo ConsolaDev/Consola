@@ -17,7 +17,7 @@ import {
 } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import { createModelSelection } from "@t3tools/shared/model";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { usageLimitBlockedRun } from "@consola/conversation/orchestrationV2ThreadError";
 import { decodeOptions, mFallback } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

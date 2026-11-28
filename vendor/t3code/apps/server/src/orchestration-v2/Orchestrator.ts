@@ -108,7 +108,7 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   backgroundWorkHoldsCompletion,
-} from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

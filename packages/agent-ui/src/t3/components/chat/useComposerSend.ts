@@ -138,7 +138,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-} from "@consola/harness-core/server/composerContextReferences";
+} from "@consola/harness-core/shared/composerContextReferences";
 import {
   draftFanoutSelectionsAtom,
   draftSendState,

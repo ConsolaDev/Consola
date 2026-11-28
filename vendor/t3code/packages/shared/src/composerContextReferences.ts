@@ -17,7 +17,7 @@ import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   isAttachmentOnlyBootstrapPrompt,
-} from "@consola/harness-core/server/composerContextReferences";
+} from "@consola/harness-core/shared/composerContextReferences";
 
 const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;

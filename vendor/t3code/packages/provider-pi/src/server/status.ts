@@ -6,7 +6,7 @@ import {
 } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import type { PiSettings } from "../settings.ts";
-import { causeErrorTag } from "@consola/harness-core/server/observability";
+import { causeErrorTag } from "@consola/harness-core/shared/observability";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import {
   brokenVersionDetail,

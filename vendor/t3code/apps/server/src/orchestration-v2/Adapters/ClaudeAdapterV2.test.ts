@@ -82,7 +82,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { Tool } from "effect/ai";
 import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeCompaction";
-import { backgroundWorkHoldsCompletion } from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
+import { backgroundWorkHoldsCompletion } from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";

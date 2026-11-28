@@ -17,7 +17,7 @@ import * as ProviderHost from "./ProviderHost.ts";
 import { makeManagedServerProvider } from "./managedProvider.ts";
 import { DEFAULT_PROVIDER_HOST_SETTINGS, ServerSettingsError } from "../settings.ts";
 import type { ServerProvider } from "../serverProvider.ts";
-import { createModelCapabilities } from "./model.ts";
+import { createModelCapabilities } from "../shared/model.ts";
 
 const emptyCapabilities = createModelCapabilities({ optionDescriptors: [] });
 const fastModeCapabilities = createModelCapabilities({

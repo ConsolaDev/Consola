@@ -69,10 +69,10 @@ import {
 } from "@consola/conversation";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { resolveT3McpToolDefinition } from "@consola/harness-core/server/t3McpToolPresentation";
+import { resolveT3McpToolDefinition } from "@consola/harness-core/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
-import { type HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
+import { type HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@consola/conversation/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";

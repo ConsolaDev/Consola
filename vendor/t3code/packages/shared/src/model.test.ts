@@ -18,7 +18,7 @@ import {
 import {
   createModelCapabilities,
   readCustomModelEntries,
-} from "@consola/harness-core/server/model";
+} from "@consola/harness-core/shared/model";
 
 const codexCaps: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [

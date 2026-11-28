@@ -43,7 +43,7 @@ import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
-import { parseSemver } from "@consola/harness-core/server/semver";
+import { parseSemver } from "@consola/harness-core/shared/semver";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const OPENCODE_EMPTY_CONFIG_CONTENT = "{}";

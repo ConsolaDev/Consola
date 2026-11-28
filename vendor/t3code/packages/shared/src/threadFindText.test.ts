@@ -1,7 +1,7 @@
 import { EnvironmentId, MessageId, ThreadId } from "@consola/conversation";
 import { expect, it } from "vite-plus/test";
 import { serializeAssistantCitation } from "./assistantCitations.ts";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/server/composerContextReferences";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/shared/composerContextReferences";
 import { searchableMessageSegments, searchablePlanSegments } from "./threadFindText.ts";
 
 it("excludes review attachments rendered as context chips", () => {

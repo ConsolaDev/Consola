@@ -3,7 +3,7 @@ import {
   type ProviderOptionChoice,
   type ProviderOptionDescriptor,
 } from "@consola/harness-core";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import * as Predicate from "effect/Predicate";
 
 // xhigh/max require per-model thinkingLevelMap opt-in; global advertising makes set_thinking_level fail.

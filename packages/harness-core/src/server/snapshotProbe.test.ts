@@ -16,7 +16,7 @@ import {
   spawnAndCollect,
 } from "./snapshotProbe.ts";
 import type { ModelCapabilities } from "../model.ts";
-import { createModelCapabilities } from "./model.ts";
+import { createModelCapabilities } from "../shared/model.ts";
 
 const OPENCODE_CUSTOM_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [

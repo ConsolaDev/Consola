@@ -77,10 +77,10 @@ import {
   SEND_TO_USER_TOOL_NAME,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
-import { compareSemverVersions } from "@consola/harness-core/server/semver";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { causeErrorTag } from "@consola/harness-core/server/observability";
+import { causeErrorTag } from "@consola/harness-core/shared/observability";
 
 import {
   isProviderNativeImageAttachment,

@@ -22,7 +22,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { DEFAULT_VARIANT_CHOICE_ID } from "@t3tools/shared/model";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,

@@ -34,13 +34,13 @@ import {
   defaultInstanceIdForDriver,
   type ServerProvider,
 } from "@consola/harness-core";
-import { readCustomModelEntries } from "@consola/harness-core/server/model";
+import { readCustomModelEntries } from "@consola/harness-core/shared/model";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
   normalizeServerBackgroundActivitySettings,
   resolveBackgroundActivitySettings,
-} from "@consola/harness-core/server/backgroundActivitySettings";
+} from "@consola/harness-core/shared/backgroundActivitySettings";
 
 // Only observability: a value the server migrates on load elsewhere in the file must not drop it.
 const ServerObservabilitySettingsJson = fromLenientJson(

@@ -99,7 +99,7 @@ contract side) or `@consola/harness-core/<entry>` (`client`, `modelShortName`,
   `usage.ts`, `background.ts`, `git.ts`, `provider.ts`,
   `pullRequestReviewGuide.ts`, `resourceTelemetry.ts` and
   `settingsSecretValue.ts`. What stayed imports what moved from
-  `@consola/harness-core`. `ServerSettings` takes seven of its fields from
+  `@consola/harness-core`. `ServerSettings` takes eight of its fields from
   `ProviderHostSettings` there, the part of the server's settings a harness
   reads through `ProviderHost`, which now names it rather than `ServerSettings`.
 - Gone from `packages/shared/src`, moved whole into `src/server/`, and from its

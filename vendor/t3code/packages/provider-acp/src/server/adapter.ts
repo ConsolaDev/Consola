@@ -41,7 +41,7 @@ import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { type SelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
-import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
 import {
   compactDynamicToolOutput,
   compactT3McpToolOutput,

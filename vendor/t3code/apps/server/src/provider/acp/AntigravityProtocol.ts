@@ -4,7 +4,7 @@ import type {
   ProviderUserInputAnswers,
 } from "@consola/conversation";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
-import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   MAX_TOOL_OUTPUT_IMAGES,

@@ -37,7 +37,7 @@ import {
   codexModelFamily,
   formatCodexModelName,
 } from "@t3tools/shared/model";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import {
   codexAppServerArgs,

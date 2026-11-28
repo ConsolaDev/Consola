@@ -140,6 +140,19 @@ describe('serverSdkGuard, in the package build', () => {
     await refusedNaming(entry, worker, '@cursor/sdk');
   });
 
+  for (const source of [
+    '@consola/harness-core/server/HostProcess',
+    '@consola/harness-core/server/shell',
+  ]) {
+    it(`fails a build whose file imports harness-core's Node side (${source})`, {
+      timeout: BUILD_TIMEOUT,
+    }, async () => {
+      const entry = join(root, `import-${source.replaceAll(/\W/g, '-')}.ts`);
+      writeFileSync(entry, `import * as node from '${source}';\nexport default node;\n`);
+      await refusedNaming(entry, entry, source);
+    });
+  }
+
   it('lets a build with no such import through', { timeout: BUILD_TIMEOUT }, async () => {
     const entry = join(root, 'fine.ts');
     writeFileSync(entry, "export const fine = '@cursor/sdk-is-only-text';\n");

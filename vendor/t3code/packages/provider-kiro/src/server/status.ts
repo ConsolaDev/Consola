@@ -8,7 +8,7 @@ import {
 import { ProviderDriverKind } from "@consola/conversation";
 import type { KiroSettings } from "../settings.ts";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

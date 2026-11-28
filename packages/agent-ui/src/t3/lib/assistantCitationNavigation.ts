@@ -8,7 +8,7 @@ import type {
 } from "@consola/conversation";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
-import { parseAssistantCitationHref } from "@consola/harness-core/server/assistantCitations";
+import { parseAssistantCitationHref } from "@consola/harness-core/shared/assistantCitations";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 import { useEffect } from "react";

@@ -9,7 +9,7 @@ import {
 } from "@consola/harness-core";
 import type { GrokSettings } from "../settings.ts";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import { causeErrorTag } from "@consola/harness-core/server/observability";
+import { causeErrorTag } from "@consola/harness-core/shared/observability";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 
 import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";

@@ -10,8 +10,8 @@ import {
   readMcpAppReference,
   type McpAppReference,
 } from "@consola/conversation/mcpApp";
-import type { HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
-import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
+import type { HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.

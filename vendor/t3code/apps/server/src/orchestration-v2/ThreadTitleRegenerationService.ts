@@ -1,5 +1,5 @@
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { isAttachmentOnlyBootstrapPrompt } from "@consola/harness-core/server/composerContextReferences";
+import { isAttachmentOnlyBootstrapPrompt } from "@consola/harness-core/shared/composerContextReferences";
 import {
   type ServerSettingsError,
   TextGenerationError,

@@ -5,7 +5,7 @@ import {
   type ThemeColors,
 } from "./themePalettes.ts";
 import { EVENT_CODE_SHORTCUT_KEYS } from "./keybindings.ts";
-import type { HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
+import type { HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;

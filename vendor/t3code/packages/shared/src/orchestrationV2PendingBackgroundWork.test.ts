@@ -6,7 +6,7 @@ import {
 } from "./orchestrationV2PendingBackgroundWork.ts";
 import {
   backgroundWorkHoldsCompletion,
-} from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 
 describe("backgroundWorkHoldsCompletion", () => {
   it.each([

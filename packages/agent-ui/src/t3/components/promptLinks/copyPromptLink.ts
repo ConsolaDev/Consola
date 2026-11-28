@@ -3,7 +3,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   isAttachmentOnlyBootstrapPrompt,
-} from "@consola/harness-core/server/composerContextReferences";
+} from "@consola/harness-core/shared/composerContextReferences";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts";
 import { type ServerProvider } from "@consola/harness-core";
 import { type ModelSelection } from "@consola/conversation";

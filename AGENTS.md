@@ -431,7 +431,7 @@ selection, usage limits) and the helpers of `shared` a harness imports (`HostPro
 `cliArgs`, `semver`, `oauthCallback`, …). Its contract side (the root and `client`) does no I/O
 and loads in a browser; its `server/` side is Node code; it imports no workspace package but
 `@consola/conversation` (its `boundary.test.ts`). A harness reads the host's settings through
-`ProviderHostSettings`, the seven fields of t3's `ServerSettings` it needs, which `ServerSettings`
+`ProviderHostSettings`, the eight fields of t3's `ServerSettings` it needs, which `ServerSettings`
 takes from it. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,

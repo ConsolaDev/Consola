@@ -1,5 +1,5 @@
 import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@consola/harness-core";
-import { compareSemverVersions, parseSemver } from "@consola/harness-core/server/semver";
+import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
 import { mFallback, msg } from "gt-i18n";
 import { formatConjunctionList } from "./listFormat.ts";
 import type { MFunctionType } from "gt-i18n/types";

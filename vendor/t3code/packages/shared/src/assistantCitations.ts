@@ -5,7 +5,7 @@ import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   AssistantCitation,
 } from "@consola/conversation";
-import { parseAssistantCitationHref } from "@consola/harness-core/server/assistantCitations";
+import { parseAssistantCitationHref } from "@consola/harness-core/shared/assistantCitations";
 
 const CITATION_PROTOCOL = "t3-citation:";
 const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
