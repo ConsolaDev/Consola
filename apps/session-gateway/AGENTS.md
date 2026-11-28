@@ -176,7 +176,7 @@ it.
   `node:` builtin, and no global that reaches the machine, the network or the
   clock (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
   `process`…).
-- `src/adapters/api` (the API over `fetch`), `adapters/pass` (jose over
+- `src/adapters/api` (the API over an `openapi-fetch` client), `adapters/pass` (jose over
   WebCrypto), `adapters/address` (the address tags, WebCrypto) and
   `adapters/upstream` (the hosts over `fetch`) use what every web-standard
   runtime has: no `node:` builtin and no Node global.
@@ -195,6 +195,19 @@ it.
   Consola's own; jose and ws are MIT.
 
 To add a layer, add a row to `LAYERS` in `src/boundary.test.ts` first.
+
+## The API's contract
+
+The gateway is a client of the API like the web app, and holds to the root
+`AGENTS.md`'s rule for one: `src/adapters/api/apiContract.ts` is the API's
+`openapi.json` as types, generated (`pnpm --filter @consola/session-gateway
+api:generate`; `apiContract.test.ts` fails while it is stale; Biome and Oxlint
+leave it alone), read as a file and never imported, and `sessionApi.ts` calls
+the gateway routes only through an `openapi-fetch` client typed by it. The
+types do not check what arrives, so every answer is read strictly too. CI
+checks the gateway with every change to the API (`ci-scope.mjs`). The gateway
+itself serves no API of its own: it relays the host's (t3's contract), and
+its own answers are the few fixed ones in `domain/answers.ts`.
 
 ## Configuration
 

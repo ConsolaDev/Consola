@@ -85,7 +85,8 @@ const LAYERS: Layer[] = [
   {
     at: 'adapters/api',
     reaches: ['domain', 'application', 'adapters/api'],
-    allows: [PROTOCOL],
+    // The API's client, typed by its generated contract (`apiContract.ts`).
+    allows: [PROTOCOL, 'openapi-fetch'],
     noGlobals: NODE_GLOBALS,
   },
   {

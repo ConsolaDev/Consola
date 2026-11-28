@@ -11,16 +11,19 @@
     "start": "node dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "pass-key:public": "node scripts/print-pass-public-key.mjs"
+    "pass-key:public": "node scripts/print-pass-public-key.mjs",
+    "api:generate": "vitest run src/adapters/api/apiContract.test.ts --update"
   },
   "dependencies": {
     "@consola/runner-protocol": "workspace:*",
     "jose": "^6.2.10",
+    "openapi-fetch": "^0.17.0",
     "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^20.11.19",
     "@types/ws": "^8.18.2",
+    "openapi-typescript": "^7.13.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
