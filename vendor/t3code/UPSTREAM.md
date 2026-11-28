@@ -73,8 +73,49 @@ package here that does depends on it (`"@consola/conversation":
 `shared`: the first is a view's (a CSV attachment's preview, read only by
 `agent-ui`'s copy of t3's chat), and the second reads t3's MCP tool
 presentation (`t3McpToolPresentation.ts`) to name background work. The harness
-parts of `contracts` are 42.3's (CON-171), and what is left of `contracts` and
-`shared` 42.54's (CON-222).
+parts of `contracts` went to `@consola/harness-core` (below), and what is left of
+`contracts` and `shared` is 42.54's (CON-222).
+
+### What every harness builds on: `@consola/harness-core` (42.3, CON-171)
+
+`packages/harness-core` (`packages/harness-core/AGENTS.md`) holds
+`provider-core`, the harness parts of `contracts` and the helpers of `shared` a
+harness imports. Every importer in this folder and in
+`packages/agent-ui/src/t3` imports those names from `@consola/harness-core` (the
+contract side) or `@consola/harness-core/<entry>` (`client`, `modelShortName`,
+`server/<file>`), and every package here that does depends on it
+(`"@consola/harness-core": "workspace:*"`, in place of
+`"@t3tools/provider-core"`).
+
+- Gone: `packages/provider-core`, moved whole (`git mv`) to
+  `packages/harness-core/src`.
+- Gone from `packages/contracts/src`, moved whole: `acpRegistry.ts`,
+  `model.ts`, `providerInstance.ts`, `providerPolicy.ts`, `providerRuntime.ts`,
+  `providerSetup.ts`, `providerUsageLimits.ts`, `secretReference.ts`,
+  `usageLimitSourceId.ts`, with the tests of three (`acpRegistry`,
+  `providerInstance`, `providerSetup`). `src/index.ts` no longer exports them.
+- Split, the part a harness names moved and the rest kept here: `settings.ts`,
+  `server.ts` (its provider snapshot shapes, `serverProvider.ts` there),
+  `usage.ts`, `background.ts`, `git.ts`, `provider.ts`,
+  `pullRequestReviewGuide.ts`, `resourceTelemetry.ts` and
+  `settingsSecretValue.ts`. What stayed imports what moved from
+  `@consola/harness-core`. `ServerSettings` takes seven of its fields from
+  `ProviderHostSettings` there, the part of the server's settings a harness
+  reads through `ProviderHost`, which now names it rather than `ServerSettings`.
+- Gone from `packages/shared/src`, moved whole into `src/server/`, and from its
+  `exports`: `HostProcess.ts`, `cliArgs.ts`, `semver.ts`, `oauthCallback.ts`,
+  `shell.ts`, `t3McpToolPresentation.ts`, `backgroundActivitySettings.ts`,
+  `appImageRuntimeEnv.ts`, `relaySigning.ts`, with the tests of five (`cliArgs`,
+  `relaySigning`, `semver`, `shell`, `t3McpToolPresentation`); `shell.test.ts`'s
+  case that decodes a desktop telemetry message stayed as
+  `src/shellEnvironmentMessage.test.ts`.
+- Split, the part `provider-core` reads moved into `src/server/`:
+  `assistantCitations.ts`, `composerContextReferences.ts`, `git.ts`,
+  `htmlRender.ts`, `model.ts`, `observability.ts`,
+  `orchestrationV2PendingBackgroundWork.ts`, `path.ts`, `schemaJson.ts`. Their
+  private constants both sides read are in both.
+- `shared/src/testing/` stays whole; `harness-core` has copies of the setup
+  files t3's root test config ran for `provider-core`, and of `symlinks.ts`.
 
 ## Copied packages
 
@@ -2941,7 +2982,7 @@ which no file system a host provides can stop) and sends it to `opencode.ai`; no
 setting or injected service turned it off, and five driver tests of that read were
 skipped (`NOT_RUN_HERE`, in a `vitest.config.ts` of Consola's). t3 now runs that read
 only when the instance has usage access (`withUsageAccess(usageAccess, …)`, from
-`provider-core`'s `usageLimits.ts`), which the driver's `create` takes as an input. The
+`provider-core`'s `usageLimits.ts`, now `@consola/harness-core`'s), which the driver's `create` takes as an input. The
 host's credentials guard answers it no for every driver (`@consola/host`'s
 `AGENTS.md`, "The host never reads a CLI's login"), so the file is t3's again, byte
 for byte, with its test script, and the driver's tests all run.

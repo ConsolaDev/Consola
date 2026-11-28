@@ -78,7 +78,9 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
 (`@consola/runner-protocol`, MIT), `packages/conversation`
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
-copy), `packages/host` (`@consola/host`, AGPL),
+copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
+harness builds on, forked out of t3's copy), `packages/host` (`@consola/host`,
+AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, a runner on local sandboxes and t3's client, with
@@ -414,7 +416,17 @@ commit. The forks so far (`UPSTREAM.md`, "Forked out of this folder"):
 of `contracts` and `shared` (42.2): its ids, items, commands, stream items, the thread's RPC
 methods (`WsThreadRpcGroup`, which `contracts`' `WsRpcGroup` merges) and MCP apps' shapes and
 checks, importing only `effect` and doing no I/O (its `boundary.test.ts`). Everything that
-speaks the wire imports it, the copied packages and `agent-ui`'s copy included. A fork keeps
+speaks the wire imports it, the copied packages and `agent-ui`'s copy included. And
+`packages/harness-core` (`@consola/harness-core`, MIT, t3's `LICENSE`), what every harness
+builds on (42.3): t3's `provider-core` (the adapter and driver contracts, the host's port,
+snapshots, maintenance, text generation), the harness parts of `contracts` (the provider and
+instance shapes, each harness's settings and their forms, model selection, usage limits) and the
+helpers of `shared` a harness imports (`HostProcess`, `shell`, `cliArgs`, `semver`,
+`oauthCallback`, …). Its contract side (the root and `client`) does no I/O and loads in a
+browser; its `server/` side is Node code; it imports no workspace package but
+`@consola/conversation` (its `boundary.test.ts`). A harness reads the host's settings through
+`ProviderHostSettings`, the seven fields of t3's `ServerSettings` it needs, which `ServerSettings`
+takes from it. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
@@ -423,8 +435,8 @@ copy:
 serves t3's RPC behind a session pass, and in its runner role (`consola-host runner`) starts
 sessions in sandboxes through `@consola/sandbox` (on E2B, from the `consola-session` template in
 `packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
-speaking `@consola/runner-protocol` to the cloud app (with `@consola/conversation`, the only
-three Consola packages it imports), and
+speaking `@consola/runner-protocol` to the cloud app (with `@consola/conversation` and
+`@consola/harness-core`, the only four Consola packages it imports), and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Read each
 one's `AGENTS.md` before changing it. The copied packages' own checks are not part of

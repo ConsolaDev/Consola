@@ -85,7 +85,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but three, each
+No file imports another `@consola/*` package, tests included, but four, each
 by its own name or an entry point it exports, never a path inside it
 (`@consola/sandbox/dist/index.js` is refused): `@consola/runner-protocol` (MIT),
 what a runner and its cell, the cloud app, say to each other, which does no
@@ -93,7 +93,14 @@ I/O, so every ring may name it; `@consola/conversation` (MIT), the thread's
 wire forked out of t3's `contracts` and `shared` (its ids, items, commands and
 RPC methods, and entry points such as `@consola/conversation/socketFrameParts`,
 read from its `package.json` `exports`), which does no I/O either, so every
-ring may name it too; and
+ring may name it too; `@consola/harness-core` (MIT), what every harness builds
+on, forked out of t3's `provider-core` and the harness parts of `contracts` and
+`shared` (`packages/harness-core/AGENTS.md`), whose contract side (the package,
+`/client`, `/modelShortName`: the provider and instance shapes, settings,
+model selection) every ring may name, and whose Node side
+(`@consola/harness-core/server/…`: the driver and adapter contracts, the
+provider host, `HostProcess`) the rings that run t3's runtime may (`runtime`,
+`adapters`, `testing`, `bin.ts`), never `core`; and
 `@consola/sandbox`, the interface the runner starts sandboxes through, in
 `adapters`, `testing` and `bin.ts` only, never `core` or `runtime`. One entry
 point of `@consola/sandbox` is named on its own: `@consola/sandbox/e2b`, the E2B
@@ -111,9 +118,12 @@ the session template.
 ## Vendored t3 code is imported, never copied
 
 The agent adapters, contracts and chat RPC come from `vendor/t3code/` and are
-imported by their package names, and so does the thread's wire, now forked out
-of it into `@consola/conversation` (`packages/conversation/AGENTS.md`): the
-host's names from t3's `contracts` and `shared` that left them come from there. The copy at t3's `c1bc3845` (2026-11-28) is the
+imported by their package names, and so do the forks out of it: the thread's
+wire, `@consola/conversation` (`packages/conversation/AGENTS.md`), and what every
+harness builds on, `@consola/harness-core` (t3's `provider-core` with the harness
+parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host's
+names from t3's `contracts`, `shared` and `provider-core` that left them come from
+there. The copy at t3's `c1bc3845` (2026-11-28) is the
 last one: nothing re-syncs with t3 again. From the next issue of project 42 on,
 the port forks t3's packages into Consola's own and edits copied files as it
 forks them, and a change is no longer recorded file by file in
@@ -501,7 +511,7 @@ option. Each CLI inherits the host process's environment, as in t3, which is
 where it finds its own login. t3 reads that environment two ways. Claude's
 driver (`apps/server/src/provider/Drivers/ClaudeDriver.ts:132`) and
 `mergeProviderInstanceEnvironment` (OpenCode's and Pi's drivers;
-`packages/provider-core/src/server/instanceEnvironment.ts:10`) read
+`packages/harness-core/src/server/instanceEnvironment.ts:9`) read
 `process.env` itself. Codex's and the ACP registry's drivers, the run adapters
 (Claude, Codex, OpenCode, Pi), Claude's maintenance probe and every home lookup
 read t3's `HostProcess.Environment` and `HostProcess.HomeDirectory`: Effect
@@ -622,7 +632,7 @@ configured `binaryPath`), its driver:
   agents, models, account), then its usage and settings;
 - works out how the CLI was installed, which can run the tool that installed
   it (`mise`, `npm`, `pnpm`, `bun`, Vite+'s `vp`, Homebrew's `brew`, MacPorts'
-  `port`; `packages/provider-core/src/server/maintenanceResolver.ts`), and
+  `port`; `packages/harness-core/src/server/maintenanceResolver.ts`), and
   reads Claude's managed settings and their drop-ins (`managed-settings.json`,
   `managed-settings.d/`; `ClaudeMaintenance.ts:58-68`);
 - with `enableProviderUpdateChecks` on (t3's default), looks up the CLI's
