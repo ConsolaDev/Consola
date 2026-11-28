@@ -329,6 +329,7 @@ export default defineConfig({
         files: [
           "**/*.{test,spec,testkit}.{ts,tsx}",
           "**/{test,tests,testkit,testing,fixtures,integration}/**",
+          "packages/provider-testing/**",
         ],
         rules: { "t3code/prefer-effect-fn": "off" },
       },

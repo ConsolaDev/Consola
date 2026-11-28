@@ -162,9 +162,10 @@ lines and that dependency, is the one edit this fork made to what stays here.
   reads a copy of `shared`'s `testing/gitRepositoryEnv.ts`, which `shared` keeps.
 - It is for tests only: no package lists it outside `devDependencies`
   (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job).
-- `tsconfig.effect.json` and `vite.config.ts` here no longer name
-  `packages/provider-testing` among the test kits their overrides cover; the
-  package's own `tsconfig.effect.json` covers its files.
+- The root `tsconfig.effect.json` and `vite.config.ts` here still name
+  `packages/provider-testing` among the test kits their overrides cover, which
+  matches nothing now; the package's own copy of `tsconfig.effect.json` names
+  its files (`src/**/*`) in that place.
 
 ## Copied packages
 

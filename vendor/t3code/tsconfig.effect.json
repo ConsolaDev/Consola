@@ -123,7 +123,8 @@
               "**/testkit/**/*",
               "**/testing/**/*",
               "**/fixtures/**/*",
-              "**/integration/**/*"
+              "**/integration/**/*",
+              "packages/provider-testing/**/*"
             ],
             "options": { "diagnosticSeverity": { "effectFnOpportunity": "off" } }
           }

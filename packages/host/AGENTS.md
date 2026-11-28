@@ -114,8 +114,8 @@ command"), and loads only as a runner starts, with a dynamic `import()`: the
 session host runs the same `bin.ts` (and the bundle holds E2B's SDK, "The
 bundle and the session template"), but never loads it (`boundary.test.ts`). A
 test file takes the list of the module it sits beside (`adapters/x.test.ts`
-`adapters`'s, `bin.test.ts` `bin`'s), and the test kit. Each is its layer's `consola` list in
-`LAYERS`, with a case in the table for every ring. `scripts/`, outside `src/`
+`adapters`'s, `bin.test.ts` `bin`'s), and the test kit. Each is its layer's
+`consola` list in `LAYERS`, with a case in the table for every ring. `scripts/`, outside `src/`
 and the rings, holds the two build scripts ("The bundle and the session
 template") and `agent-run-smoke.ts` ("The `runner` command"); `scripts/build-template.ts` imports `@consola/sandbox/e2b` to build
 the session template.
@@ -807,8 +807,8 @@ The replay tests compose the same production orchestration through
 `layerForTests`, with one change: the host's guarded Claude driver whose
 adapter is t3's Claude replay adapter. Test kits (`@consola/harness-testing`, any `…/testing`
 entry, any `testkit` module) are imported only from `*.test.ts` files and `src/testing/`;
-`boundary.test.ts` refuses them anywhere else. Codex's app-server replay left the copy with its package and is
-`@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
+`boundary.test.ts` refuses them anywhere else. Codex's app-server replay left the copy with its
+package and is `@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
 (`@consola/acp-protocol`, `@consola/codex-protocol`), a Consola package no ring names, so no
 file here imports it, tests included.
 
