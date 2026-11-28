@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { RUNNER_SECRET_VARIABLES, SESSION_TEMPLATE } from '../core/runnerDecisions.ts';
+import { SESSION_TEMPLATE } from '@consola/runner-protocol';
+import { RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
 import { LocalProvider } from './localProvider.ts';
 
 /** The runner's own variables, as its process holds them: none may reach a sandbox. */

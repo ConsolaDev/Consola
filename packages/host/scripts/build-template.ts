@@ -9,15 +9,15 @@
  * context its COPY reads): its Dockerfile and start script, the two files `scripts/bundle.ts`
  * writes, and t3's patch to `@ff-labs/fff-node` from the repository's `patches/`, which the
  * Dockerfile applies as pnpm does. Then it builds it there with `@consola/sandbox/e2b`'s builder,
- * under the name the runner creates sandboxes from (`SESSION_TEMPLATE`, or the one
- * `CONSOLA_SESSION_TEMPLATE` names, `sessionTemplateFrom`). The key is
- * `E2B_API_KEY`, from the environment or else `packages/sandbox/.env`; it is never an argument,
- * and never printed.
+ * under the name the runner creates sandboxes from (`@consola/runner-protocol`'s
+ * `SESSION_TEMPLATE`, or the one `CONSOLA_SESSION_TEMPLATE` names, `readSessionTemplate`). The
+ * key is `E2B_API_KEY`, from the environment or else `packages/sandbox/.env`; it is never an
+ * argument, and never printed.
  */
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { readSessionTemplate, SESSION_TEMPLATE_VARIABLE } from '@consola/runner-protocol';
 import { buildE2BTemplate } from '@consola/sandbox/e2b';
-import { sessionTemplateFrom } from '../src/core/runnerDecisions.ts';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const TEMPLATE = join(PACKAGE, 'sandbox-template');
@@ -33,8 +33,11 @@ const refuse = (problem: string): never => {
 };
 
 // `CONSOLA_SESSION_TEMPLATE` builds another template (a branch's own), as the runner reads it.
-const template = sessionTemplateFrom(process.env);
-const templateName = template.ok ? template.template : refuse(template.problem);
+const templateValue = process.env[SESSION_TEMPLATE_VARIABLE];
+const template = readSessionTemplate(templateValue);
+const templateName = template.ok
+  ? template.value
+  : refuse(`${template.reason}: ${JSON.stringify(templateValue)}.`);
 
 for (const file of [BUNDLE, HISTORY_WORKER]) {
   if (!existsSync(file)) {

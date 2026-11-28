@@ -1490,8 +1490,8 @@ answers in the same Slack thread. Slack is on only with
   that lists no repository (CON-166) starts its request with none: the
   session's `repository` is null, the runner's offer of repositories is not
   asked, the `session.start` leaves `repository` out, and the runner starts
-  the sandbox in an empty folder with no git token (`packages/host/AGENTS.md`,
-  "The `runner` command"); the prompt says so. Then, in
+  the sandbox in an empty folder with no git token (`packages/runner/AGENTS.md`,
+  "A session with no repository"); the prompt says so. Then, in
   this order: the cloud session (an agent run, `personId` null, title
   `<factory> · Slack: <first line>` cut to 200 characters, origin
   `{ kind: 'slack', factoryId, factoryName, agent, via, message: { teamId,
@@ -1524,9 +1524,9 @@ answers in the same Slack thread. Slack is on only with
 
 ## The runner's socket
 
-A workspace's runner (`consola-host runner`) connects out to the app, so the
-app never has to reach it (`company/adapters/runner/runnerSocket.ts`). Read
-`packages/runner-protocol/AGENTS.md` first: the messages are its, and it
+A workspace's runner (`consola-runner`, `packages/runner`) connects out to the
+app, so the app never has to reach it (`company/adapters/runner/runnerSocket.ts`).
+Read `packages/runner-protocol/AGENTS.md` first: the messages are its, and it
 calls this side of the socket the cell.
 
 - **Configuration.** `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`,

@@ -23,7 +23,7 @@ import type { Harness, Member, Restarted } from './testing/harness.js';
 
 // The session gateway's routes on the app as `main.ts` composes it (`startApi`, through
 // `composeApi`), with a runner on a real socket that reports its session's host and the headers
-// its sandbox needs, as `consola-host runner` does: the route the gateway is given, the check of
+// its sandbox needs, as `consola-runner` does: the route the gateway is given, the check of
 // the sockets it holds, and the address a person's pages are given instead of the sandbox's.
 
 // Stand-ins, never real credentials.

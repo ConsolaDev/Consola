@@ -1,12 +1,13 @@
 #!/bin/sh
 # consola-session-start: what a consola-session sandbox runs for one session
-# (packages/host/AGENTS.md, "The `runner` command"). It clones the session's
+# (packages/runner/AGENTS.md, "A session's sandbox"). It clones the session's
 # repository into /workspace/repo, signs Codex in when the session runs on it,
 # then becomes the session's host, `consola-host session`, from its bundle.
 # A session with no repository (CONSOLA_REPOSITORY unset or empty) clones
 # nothing: /workspace/repo is made empty, and the host works there.
 #
-# Its variables are the ones the runner gives a sandbox (sandboxEnvFor):
+# Its variables are the ones the runner gives a sandbox (@consola/runner's
+# sandboxEnvFor):
 # CONSOLA_SESSION_ID, CONSOLA_HARNESS, CONSOLA_REPOSITORY (absent for a session
 # with no repository), CONSOLA_PASS_PUBLIC_KEY, CONSOLA_SESSION_IDLE_MINUTES,
 # GIT_TOKEN (for a repository that needs one; never without a repository) and

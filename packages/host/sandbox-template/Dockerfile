@@ -1,6 +1,6 @@
 # consola-session: the sandbox a Consola cloud session runs in. The runner
-# (`consola-host runner`) makes one per session and runs its start script,
-# consola-session-start, which clones the session's repository into
+# (`consola-runner`, packages/runner) makes one per session and runs its start
+# script, consola-session-start, which clones the session's repository into
 # /workspace/repo and runs the host from its bundle, /opt/consola/consola-host.mjs.
 # It holds Node, git, GitHub's CLI, the Claude Code CLI and the Codex CLI at the
 # versions pinned below, which README.md lists.

@@ -1,0 +1,11 @@
+{
+  // The compiler's options and Effect's language-service rules, as `@consola/host` checks itself,
+  // so the runner's files pass both its own check and `@consola/cloud-session-e2e`'s, which reaches
+  // them through `src/testing/`. Only the configuration: no file imports anything from vendor/.
+  "extends": "../../vendor/t3code/tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ESNext", "esnext.disposable"]
+  },
+  "include": ["src", "scripts", "vite.config.ts"]
+}

@@ -4,13 +4,13 @@
 /**
  * Plays the cell for one agent run, against the real runner, from the repository's root:
  *
- *   node --env-file=packages/host/.env packages/host/scripts/agent-run-smoke.ts \
+ *   node --env-file=packages/runner/.env packages/runner/scripts/agent-run-smoke.ts \
  *     --repository <owner/name> --agent-run <file.json> [--harness claude] [--timeout-minutes 45]
  *
  * It listens on a free loopback port as the cell's runner socket (`/api/runner`, the bearer
- * `CONSOLA_RUNNER_SECRET`), starts `consola-host runner` against it with this environment, and
- * once the runner says `hello` sends one `session.start` carrying the agent run read from the file
- * (`readAgentRun`), with a fresh session id and a fresh Ed25519 key, whose private half signs the
+ * `CONSOLA_RUNNER_SECRET`), starts the runner (`consola-runner`) against it with this environment,
+ * and once the runner says `hello` sends one `session.start` carrying the agent run read from the
+ * file (`readAgentRun`), with a fresh session id and a fresh Ed25519 key, whose private half signs the
  * passes it prints. Each `session.update` is one line on stdout; once the session runs, a URL for
  * `@consola/agent-ui`'s dev page (`pnpm --filter @consola/agent-ui dev`, port 5176) to watch the
  * chat, again every four minutes (a pass lives five) and on SIGUSR1. On the run's `done` or
@@ -56,7 +56,7 @@ const PASS_EVERY_MS = 4 * 60 * 1000;
 const STOP_WAIT_MS = 60_000;
 const RUNNER_EXIT_WAIT_MS = 20_000;
 
-const USAGE = `node --env-file=packages/host/.env packages/host/scripts/agent-run-smoke.ts \\
+const USAGE = `node --env-file=packages/runner/.env packages/runner/scripts/agent-run-smoke.ts \\
   --repository <owner/name> --agent-run <file.json> [--harness claude] [--timeout-minutes 45]`;
 
 const secrets = secretValuesOf(process.env);
@@ -80,7 +80,7 @@ const { values } = (() => {
         'agent-run': { type: 'string' },
         harness: { type: 'string', default: 'claude' },
         'timeout-minutes': { type: 'string', default: '45' },
-        // Undocumented: another runner's entry, `src/testing/replayRunner.ts` to try this tool.
+        // Undocumented: another runner's entry, `src/testing/localRunner.ts` to try this tool.
         runner: { type: 'string' },
       },
     });
@@ -290,7 +290,6 @@ const runner: ChildProcess = spawn(
   process.execPath,
   [
     runnerEntry,
-    'runner',
     '--cell-url',
     cellUrl,
     '--runner-id',
