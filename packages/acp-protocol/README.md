@@ -103,3 +103,9 @@ Its service keys and span names start with `@consola/acp-protocol/` (effect-tsgo
 `tsconfig.json`) and `… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck`
 and CI's `package` job. Biome, Oxlint and CodeQL skip this package until 42.52 (Linear CON-220)
 brings the forks under Consola's checks.
+
+Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3 and in
+`@consola/agent-ui`. pnpm links Vitest's optional browser provider once, for the first package
+that reaches it, and this one sorts before `agent-ui`: on the workspace's Vite 7 it made pnpm link
+`agent-ui`'s Vitest with a provider built for another copy of Vitest, and `agent-ui`'s browser
+tests lost `expect.element`. Keep the two the same.

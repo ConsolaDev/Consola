@@ -54,6 +54,7 @@
     "@effect/tsgo": "0.67.1",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "vite-plus": "catalog:"
   }
 }

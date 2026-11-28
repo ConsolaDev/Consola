@@ -117,3 +117,8 @@ are the only changes. Its service keys and span names start with `@consola/codex
 `tsconfig.json`) and `… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck`
 and CI's `package` job. Biome, Oxlint and CodeQL skip this package until 42.52 (Linear CON-220)
 brings the forks under Consola's checks.
+
+Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3, in
+`@consola/agent-ui` and in `@consola/acp-protocol`, whose README says why: a package that sorts
+before `agent-ui` on the workspace's Vite 7 makes pnpm link `agent-ui`'s Vitest with a browser
+provider built for another copy of Vitest.
