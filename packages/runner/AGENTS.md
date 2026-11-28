@@ -67,7 +67,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   import `core/`, `@consola/runner-protocol` and `@consola/sandbox`.
 - `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
   `bin.ts` and calls its `main` (a signal that comes while it loads ends it
-  with exit 0). It imports no package and nothing else.
+  with exit 0). It takes its own listeners off only once `main` has put the
+  program's on: the runner loads without the event loop turning, so a signal
+  that came meanwhile is still waiting, and Node drops a waiting signal when
+  the last listener of it goes (`bin.test.ts`, a SIGTERM 400 ms after the
+  spawn). It imports no package and nothing else.
 - `src/bin.ts` is the only wiring: it parses the command line and the
   environment, and hands the adapters a sandbox provider. It alone names
   `@consola/sandbox/e2b`, and loads it only when production's provider is
@@ -101,8 +105,12 @@ the agent-code rule. `scripts/`, outside `src/` and the rings, holds
 The tooling is the host's: Effect 4, Vite+ (`vp test run`) and `effect-tsgo`,
 whose configuration `tsconfig.json` takes from `vendor/t3code/`'s
 `tsconfig.base.json`, as the host and `@consola/cloud-session-e2e` do (the
-end-to-end test checks the runner's testing files under its own). That is
-configuration only: no file imports anything from `vendor/`.
+end-to-end test checks the runner's testing files under its own), and its
+`effect`, `@effect/platform-node`, `@types/node` and `vite-plus` versions are
+t3's `catalog:` entries in `pnpm-workspace.yaml`. That is configuration only:
+no file imports anything from `vendor/`. Before `vendor/t3code` goes (CON-224),
+the base configuration moves out of it, for the host, the end-to-end test and
+the runner, and those catalog entries stay.
 
 ## The command
 
@@ -194,8 +202,8 @@ host's `runner` is gone, and a leftover one is an unexpected argument.
   counted in and the time its provider takes to answer. The provider may also
   stop it up to that second before the cap, so the runner's own stop at the
   cap comes first (`lifetimeStopAfterMs`, "Backstops").
-- **What a line becomes** (`readSessionLine`, `updateForLine`; stdout arrives in
-  chunks, `HostLineBuffer` makes them lines). `ready` exposes the port it names
+- **What a line becomes** (the protocol's `readSessionLine`, `updateForLine`;
+  stdout arrives in chunks, `HostLineBuffer` makes them lines). `ready` exposes the port it names
   (never a fixed 7420) and says `{ status: 'running', hostUrl, hostHeaders }`
   with the provider's address, once it is an origin the cell takes
   (`isHostUrl`), and the headers a request there needs (`exposePort`'s
@@ -326,7 +334,8 @@ host's `runner` is gone, and a leftover one is an unexpected argument.
   `bin.test.ts` fails on a secret-named variable the runner's source reads that
   the list lacks. Its log lines (stderr, `consola-runner: …`)
   and every update are scrubbed of those variables' values (`secretValuesOf`,
-  `scrubSecrets`, as they are and URL-encoded), errors and
+  `scrubSecrets`, as they are and URL-encoded, each made the protocol's
+  `REDACTED`, as the start script makes the git token), errors and
   titles before they are bounded to 1000 characters, an agent run's report
   before it is bounded to the protocol's caps (`scrubUpdate`), and a
   command's stderr as it arrives, before its tail is cut (`StderrTail` holds back

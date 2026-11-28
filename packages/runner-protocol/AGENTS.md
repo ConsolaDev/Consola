@@ -28,6 +28,12 @@ each other, written once so that no side keeps its own copy:
   `readHostLine` ("The host's lines", below);
 - the start script's own line, `StartScriptLine` (`exit` with `clone-failed`),
   read with `readStartScriptLine`. It is not one of the host's lines;
+- a line of a sandbox's stdout, whichever it is: `readSessionLine` reads the
+  start script's own, one of the host's, or neither (`SessionLine`), as the
+  runner reads every line and the host's tests read the bundle's and the start
+  script's; and `REDACTED`, what a secret becomes in text that leaves a
+  sandbox for the cell, which the runner writes for every secret it takes out
+  and the start script for the git token;
 - the template a session's sandbox starts from: `SESSION_TEMPLATE`
   (`consola-session`), or the one `SESSION_TEMPLATE_VARIABLE`
   (`CONSOLA_SESSION_TEMPLATE`) names, read with `readSessionTemplate`. The

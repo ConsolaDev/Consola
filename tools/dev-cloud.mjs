@@ -66,7 +66,11 @@ function readEnv(path) {
 /** Why the runner stays out, or null when it starts. */
 function runnerSkipped() {
   if (flags.has('--no-runner')) return 'left out (--no-runner)';
-  if (runnerEnvFile === null) return `skipped: no ${RUNNER_ENV} (copy its .env.example)`;
+  if (runnerEnvFile === null) {
+    // A worktree links the main checkout's .env files (pnpm link-env): a link to a .env that has
+    // moved there reads as none, and linking again picks up its new place.
+    return `skipped: no ${RUNNER_ENV} (copy its .env.example; in a worktree, pnpm link-env links the main checkout's)`;
+  }
   if (!apiEnv.RUNNER_SECRET) return `skipped: ${API_ENV} sets no RUNNER_SECRET`;
   return null;
 }

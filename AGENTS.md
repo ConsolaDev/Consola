@@ -414,13 +414,17 @@ commit. Two Consola packages build on it:
 serves t3's RPC behind a session pass, the one Consola package it imports being
 `@consola/runner-protocol`, and `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Beside them,
-and building on none of it, `packages/runner` (`@consola/runner`, AGPL, the `consola-runner`
-bin) is a workspace's runner: it dials the cloud app's runner socket and starts each session in
-a sandbox through `@consola/sandbox` (on E2B, from the `consola-session` template in
+`packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
+it dials the cloud app's runner socket and starts each session in a sandbox through
+`@consola/sandbox` (on E2B, from the `consola-session` template in
 `packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
-speaking `@consola/runner-protocol` (the only two Consola packages it imports). It loads no
-agent code: no t3 code, agent SDK, orchestration, harness, conversation package or host, which
-its boundary test and a test of the modules it loads keep true. Read each one's `AGENTS.md`
+speaking `@consola/runner-protocol` (the only two Consola packages it imports). It imports
+nothing from the copy and loads no agent code: no t3 code, agent SDK, orchestration, harness,
+conversation package or host, which its boundary test and a test of the modules it loads keep
+true. It still leans on the copy's tooling, as the host does: its `tsconfig.json` extends
+`vendor/t3code/tsconfig.base.json` (Effect's language-service rules), and its `effect`,
+`@effect/platform-node`, `@types/node` and `vite-plus` versions are t3's `catalog:` entries in
+`pnpm-workspace.yaml`, so both move out of `vendor/` before it goes (CON-224). Read each one's `AGENTS.md`
 before changing it. The copied packages' own checks are not part of
 `pnpm test` or `pnpm typecheck`: run
 `pnpm run test:vendor` and `pnpm run typecheck:vendor` (CI's `vendor` job, on Linux, where a

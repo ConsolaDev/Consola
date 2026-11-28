@@ -45,9 +45,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
   connected as `@t3tools/client-runtime` connects it), `replaySession.ts`
   (the session command over a replay, which `bin.test.ts` starts with node),
-  `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
-  `sessionLine.ts` (a line the sandbox printed, read as the runner reads it,
-  with the protocol's readers). No other ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
+  `cellPass.ts` (a pass signed as the cell's `passSigner` signs one). No other
+  ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
   seams, and reach `bin.ts` to run its command.
 
@@ -84,7 +83,8 @@ own name and never a path inside it (`@consola/runner-protocol/dist/index.js`
 is refused): `@consola/runner-protocol` (MIT), what a runner, its cell (the
 cloud app) and the session hosts it starts say to each other, which does no
 I/O, so every ring may name it. A test file takes the list of the module it
-sits beside (`adapters/x.test.ts` `adapters`'s, `bin.test.ts` `bin`'s). Each is
+sits beside (`adapters/x.test.ts` `adapters`'s, `bin.test.ts` `bin`'s), or of
+the one it tests (`bundle.test.ts` `bin`'s, `TESTED_MODULE`). Each is
 its layer's `consola` list in `LAYERS`, with a case in the table for every
 ring. No file names the runner (`@consola/runner`) or the sandboxes
 (`@consola/sandbox`): starting sandboxes is the runner's. `scripts/`, outside
@@ -843,7 +843,9 @@ client can connect now.
   when its event loop next turns: while loading, nothing has started and the
   process exits 0; after, the program's handlers have it, as above
   (`bin.test.ts` signals a host 400 ms after spawning it, before `ready`, and
-  sees exit 0). The bundle keeps this entry, its program loaded lazily behind
+  sees exit 0). `main.ts` puts the program's handlers on before it takes its
+  own off, so a signal always has a listener: Node drops one still waiting for
+  the event loop when the last listener of it goes. The bundle keeps this entry, its program loaded lazily behind
   it: its listeners are there once Node has parsed the file (a few hundred
   milliseconds for its 23 MB), not once the program has loaded.
 - **A stale thread ends the session.** Should the thread's event stream end
@@ -1109,6 +1111,9 @@ build it and its id), from a bundle rather than from source.
   no older than the one the bundled SDK names, `sandbox-template/README.md`), and
   run the start script under `sh` with stand-ins for `git`, `node` and
   `codex`, with a repository and without one (no git run, the folder empty).
+  Every line the bundle or the script prints is read as the runner reads it,
+  with the protocol's `readSessionLine`, and a token the script takes out must
+  read as the protocol's `REDACTED`.
 
 ## Running it
 
