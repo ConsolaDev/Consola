@@ -13,10 +13,19 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+// The Codex release this package is generated from, and the commit its tag names. The
+// schema is read at the commit, which cannot move; the generator checks the tag still
+// names it. Releases: https://github.com/openai/codex/releases. The README says how to
+// move to a later one.
+const CODEX_RELEASE = "rust-v0.159.0";
 const UPSTREAM_REF = "687a119f0fcaace47e1f1abcc77cec6c813fd6da";
-const USER_AGENT = "effect-codex-app-server-generator";
+const USER_AGENT = "consola-codex-protocol-generator";
 const GITHUB_API_BASE =
   "https://api.github.com/repos/openai/codex/contents/codex-rs/app-server-protocol";
+const GITHUB_COMMITS_API = "https://api.github.com/repos/openai/codex/commits";
+
+const GithubCommit = Schema.Struct({ sha: Schema.String });
+const decodeGithubCommit = Schema.decodeEffect(Schema.fromJsonString(GithubCommit));
 
 const GithubContentEntries = Schema.Array(
   Schema.Struct({
@@ -234,21 +243,16 @@ function acceptImageFileIds(schema: Schema.Json): Schema.Json {
   };
 }
 
-const getGeneratedPaths = Effect.fn("getGeneratedPaths")(function* () {
+// `generatedDir` is the package's `src/_generated`, or with `--check` a temporary folder
+// whose output is compared with it.
+const getGeneratedPaths = Effect.fn("getGeneratedPaths")(function* (generatedDir: string) {
   const path = yield* Path.Path;
-  const generatedDir = path.join(import.meta.dirname, "..", "src", "_generated");
   return {
     generatedDir,
     schemaOutputPath: path.join(generatedDir, "schema.gen.ts"),
     metaOutputPath: path.join(generatedDir, "meta.gen.ts"),
     namespacesOutputPath: path.join(generatedDir, "namespaces.gen.ts"),
   } satisfies GeneratedPaths;
-});
-
-const ensureGeneratedDir = Effect.fn("ensureGeneratedDir")(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const { generatedDir } = yield* getGeneratedPaths();
-  yield* fs.makeDirectory(generatedDir, { recursive: true });
 });
 
 const githubToken = process.env.GITHUB_TOKEN;
@@ -694,8 +698,58 @@ function rewriteExternalRefs(
   ) as Schema.Json;
 }
 
-const generateFiles = Effect.fn("generateFiles")(function* () {
-  yield* ensureGeneratedDir();
+// Fails unless the release's tag still names the commit the schema is read at.
+const checkReleaseCommit = Effect.fn("checkReleaseCommit")(function* () {
+  const commit = yield* fetchText(`${GITHUB_COMMITS_API}/${CODEX_RELEASE}`).pipe(
+    Effect.flatMap(decodeGithubCommit),
+  );
+  if (commit.sha !== UPSTREAM_REF) {
+    return yield* new GeneratorError({
+      detail: `Codex's tag ${CODEX_RELEASE} names ${commit.sha}, not ${UPSTREAM_REF}. Check the release before regenerating.`,
+    });
+  }
+});
+
+// Fails, naming each file, unless what was generated into `fresh` is what is committed.
+const compareWithCommitted = Effect.fn("compareWithCommitted")(function* (
+  fresh: GeneratedPaths,
+  committed: GeneratedPaths,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const pairs = [
+    [fresh.schemaOutputPath, committed.schemaOutputPath],
+    [fresh.metaOutputPath, committed.metaOutputPath],
+    [fresh.namespacesOutputPath, committed.namespacesOutputPath],
+  ] as const;
+  const differing: Array<string> = [];
+  for (const [freshPath, committedPath] of pairs) {
+    const [freshText, committedText] = yield* Effect.all([
+      fs.readFileString(freshPath),
+      fs.readFileString(committedPath),
+    ]);
+    if (freshText !== committedText) differing.push(path.basename(committedPath));
+  }
+  if (differing.length > 0) {
+    return yield* new GeneratorError({
+      detail: `src/_generated does not match Codex ${CODEX_RELEASE}: ${differing.join(", ")} ${differing.length === 1 ? "differs" : "differ"}. Run \`pnpm --filter @consola/codex-protocol generate\`.`,
+    });
+  }
+  yield* Effect.log(`src/_generated matches Codex ${CODEX_RELEASE} (${UPSTREAM_REF})`);
+});
+
+const generateFiles = Effect.fn("generateFiles")(function* (check: boolean) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const committed = yield* getGeneratedPaths(
+    path.join(import.meta.dirname, "..", "src", "_generated"),
+  );
+  const paths = check
+    ? yield* getGeneratedPaths(yield* fs.makeTempDirectoryScoped({ prefix: "codex-protocol-" }))
+    : committed;
+  yield* fs.makeDirectory(paths.generatedDir, { recursive: true });
+
+  yield* checkReleaseCommit();
 
   const [rootJsonEntries, v1JsonEntries, v2JsonEntries] = yield* Effect.all([
     fetchDirectoryEntries("schema/json"),
@@ -713,10 +767,14 @@ const generateFiles = Effect.fn("generateFiles")(function* () {
     jsonSchemaFiles.map((file) => [file.qualifiedName, file.exportName]),
   );
   const aggregateSchemas: Record<string, Schema.Json> = {};
+  // Downloaded side by side, then read in the files' sorted order, so the output does not
+  // depend on which download finishes first.
+  const rawFiles = yield* Effect.forEach(jsonSchemaFiles, (file) => fetchText(file.downloadUrl), {
+    concurrency: 8,
+  });
 
-  for (const file of jsonSchemaFiles) {
-    const raw = yield* fetchText(file.downloadUrl);
-    const parsed = yield* decodeJsonSchemaDocument(raw);
+  for (const [index, file] of jsonSchemaFiles.entries()) {
+    const parsed = yield* decodeJsonSchemaDocument(rawFiles[index]!);
     const localDefinitionNames = new Map(
       Object.keys(parsed.definitions ?? {}).map((definitionName) => [
         definitionName,
@@ -768,15 +826,21 @@ const generateFiles = Effect.fn("generateFiles")(function* () {
   }
 
   const generator = makeJsonSchemaGenerator();
-  for (const [name, schema] of Object.entries(aggregateSchemas).toSorted(([left], [right]) =>
+  const schemaNames = Object.keys(aggregateSchemas).toSorted((left, right) =>
     left.localeCompare(right),
-  )) {
-    aggregateSchemas[name] = adaptSchemaForEffect(schema);
-    generator.addSchema(name, aggregateSchemas[name] as never);
+  );
+  for (const name of schemaNames) {
+    aggregateSchemas[name] = adaptSchemaForEffect(aggregateSchemas[name]!);
   }
 
   const generatedEntries = new Map<string, string>();
-  const output = generator.generate("openapi-3.1", aggregateSchemas as never, false).trim();
+  // Every definition is emitted once, under its own name (`includeSchemas`): registering
+  // each one as a named root as well, as t3 did, makes Effect 4.1.6's generator emit a
+  // second copy of every definition (`ClientRequest__ClientInfo1`, …). Objects stay
+  // closed without `closeObjects`, since adaptSchemaForEffect closes them first.
+  const output = generator
+    .generate("openapi-3.1", aggregateSchemas as never, false, { includeSchemas: schemaNames })
+    .trim();
   if (output.length > 0) {
     for (const entry of collectSchemaEntries(output)) {
       if (!generatedEntries.has(entry.name)) {
@@ -805,8 +869,8 @@ const generateFiles = Effect.fn("generateFiles")(function* () {
   const serverNotificationEntries = parseNotificationEntries(serverNotificationRaw);
 
   const prelude = [
-    "// This file is generated by the effect-codex-app-server package. Do not edit manually.",
-    `// Upstream protocol ref: ${UPSTREAM_REF}`,
+    "// This file is generated by the @consola/codex-protocol package. Do not edit manually.",
+    `// Codex release: ${CODEX_RELEASE} (${UPSTREAM_REF})`,
     "",
   ];
 
@@ -913,18 +977,16 @@ const generateFiles = Effect.fn("generateFiles")(function* () {
       }),
   ].join("\n");
 
-  const fs = yield* FileSystem.FileSystem;
-  const { generatedDir, metaOutputPath, namespacesOutputPath, schemaOutputPath } =
-    yield* getGeneratedPaths();
+  const { generatedDir, metaOutputPath, namespacesOutputPath, schemaOutputPath } = paths;
   yield* fs.writeFileString(schemaOutputPath, schemaOutput);
   yield* fs.writeFileString(metaOutputPath, metaOutput);
   yield* fs.writeFileString(namespacesOutputPath, namespacesOutput);
 
-  yield* Effect.log(`Generated Codex App Server schemas from ${UPSTREAM_REF}`);
+  yield* Effect.log(`Generated Codex App Server schemas from ${CODEX_RELEASE} (${UPSTREAM_REF})`);
 
   yield* Effect.service(ChildProcessSpawner.ChildProcessSpawner).pipe(
     Effect.flatMap((spawner) =>
-      spawner.spawn(ChildProcess.make("vp", ["fmt", generatedDir, "--write"])),
+      spawner.spawn(ChildProcess.make("pnpm", ["exec", "vp", "fmt", generatedDir, "--write"])),
     ),
     Effect.flatMap((child) => child.exitCode),
     Effect.tap((code) =>
@@ -937,9 +999,12 @@ const generateFiles = Effect.fn("generateFiles")(function* () {
           ),
     ),
   );
+
+  if (check) yield* compareWithCommitted(paths, committed);
 });
 
-generateFiles().pipe(
+// `--check` generates into a temporary folder and fails unless it matches src/_generated.
+generateFiles(process.argv.slice(2).includes("--check")).pipe(
   Effect.scoped,
   Effect.provide(
     Layer.mergeAll(
