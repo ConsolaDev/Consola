@@ -17,7 +17,6 @@
  * type it does not know is kept as an `unknown-event` and skipped, so a record written by a newer
  * host still reads; a known one must decode in full.
  */
-import type * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -104,6 +103,9 @@ const ConversationRecordFrameJson = Schema.Struct({
   cutOff: Schema.NullOr(Schema.Literals(CONVERSATION_RECORD_CUT_OFF_REASONS)),
 });
 
+/** A time in UTC, as the wire's schemas hold one (Effect's `DateTime.Utc`). */
+type Utc = typeof Schema.DateTimeUtc.Type;
+
 /** One of a record's events, as its reader gives it. */
 export type ConversationRecordEvent =
   | {
@@ -122,7 +124,7 @@ export interface ConversationRecord {
   /** Which conversation it is: the thread's id (on a host, the session's). */
   readonly threadId: ThreadId;
   /** When the session started. */
-  readonly startedAt: DateTime.Utc;
+  readonly startedAt: Utc;
   /**
    * The thread's stored events, in sequence order: the first is the thread's creation
    * (`thread.created`), and a sequence only grows (the host's store numbers every thread's events
@@ -132,7 +134,7 @@ export interface ConversationRecord {
   /** The MCP app documents the record names; their bytes are kept beside it. */
   readonly appDocuments: ReadonlyArray<ConversationRecordAppDocument>;
   /** When the session ended. */
-  readonly endedAt: DateTime.Utc;
+  readonly endedAt: Utc;
   /** Null for a whole record; otherwise why it is not (`CONVERSATION_RECORD_CUT_OFF_REASONS`). */
   readonly cutOff: ConversationRecordCutOff | null;
 }
@@ -140,10 +142,10 @@ export interface ConversationRecord {
 /** What a writer hands `encodeConversationRecord`: the frame's values and the stored events. */
 export interface ConversationRecordInput {
   readonly threadId: ThreadId;
-  readonly startedAt: DateTime.Utc;
+  readonly startedAt: Utc;
   readonly events: ReadonlyArray<OrchestrationV2StoredEvent>;
   readonly appDocuments?: ReadonlyArray<ConversationRecordAppDocument>;
-  readonly endedAt: DateTime.Utc;
+  readonly endedAt: Utc;
   readonly cutOff: ConversationRecordCutOff | null;
 }
 
