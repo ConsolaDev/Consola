@@ -1,12 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { getTableName, is, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 import { migrateDatabase, openDatabase, SCHEMA } from './database.js';
 import type { OpenDatabase } from './database.js';
@@ -30,6 +33,19 @@ const declaredTables = declared
   .filter((value): value is PgTable => is(value, PgTable))
   .map((table) => getTableName(table))
   .sort();
+
+/**
+ * The indexes the chain makes that the one schema cannot declare, by name, each with why. The
+ * chain's catalog is compared with the schema's without them, and each is checked to be in the
+ * chain (below), so one is never dropped by a migration unnoticed.
+ */
+const ONLY_IN_THE_CHAIN: Record<string, string> = {
+  member_organization_user_unique:
+    "Better Auth's generator cannot write a composite index, and auth-schema.ts is never edited by hand",
+};
+
+/** The app's one migration chain, `drizzle/`. */
+const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle/', import.meta.url));
 
 /** A schema as drizzle-kit reads and writes it: a snapshot in `drizzle/meta`. */
 type Snapshot = Parameters<typeof generateMigration>[0];
@@ -87,8 +103,11 @@ async function catalogOf(query: (text: string) => Promise<unknown[]>) {
   };
 }
 
-/** The catalog of a fresh database migrated by the app's one chain, as the service's is. */
-async function catalogOfTheChain(thenRun?: string) {
+/**
+ * The catalog of a fresh database migrated by the app's one chain, as the service's is, every
+ * index included.
+ */
+async function wholeCatalogOfTheChain(thenRun?: string) {
   const database = openDatabase('pglite:memory');
   try {
     await migrateDatabase(database);
@@ -97,6 +116,49 @@ async function catalogOfTheChain(thenRun?: string) {
   } finally {
     await database.close();
   }
+}
+
+/** An index as `catalogOf` reads it. */
+type IndexRow = { tablename: string; indexname: string; indexdef: string };
+
+/**
+ * The catalog of a fresh database migrated by the chain, as the schema could make it: without
+ * the indexes only the chain makes (`ONLY_IN_THE_CHAIN`).
+ */
+async function catalogOfTheChain(thenRun?: string) {
+  const catalog = await wholeCatalogOfTheChain(thenRun);
+  return {
+    ...catalog,
+    indexes: (catalog.indexes as IndexRow[]).filter(
+      (index) => !Object.hasOwn(ONLY_IN_THE_CHAIN, index.indexname),
+    ),
+  };
+}
+
+/**
+ * A fresh database migrated by the chain only as far as `lastTag`, as one an older build ran
+ * holds it, so a migration after it can be run on rows the older build wrote.
+ */
+async function migratedAsFarAs(lastTag: string) {
+  const folder = await mkdtemp(join(tmpdir(), 'cloud-api-chain-'));
+  await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
+  const journalPath = join(folder, 'meta', '_journal.json');
+  const journal = JSON.parse(await readFile(journalPath, 'utf8')) as {
+    entries: Array<{ tag: string }>;
+  };
+  const last = journal.entries.findIndex((entry) => entry.tag === lastTag);
+  if (last < 0) throw new Error(`The chain has no migration ${lastTag}.`);
+  journal.entries = journal.entries.slice(0, last + 1);
+  await writeFile(journalPath, JSON.stringify(journal));
+
+  const client = new PGlite();
+  await migrate(drizzle(client), { migrationsFolder: folder });
+  await rm(folder, { recursive: true, force: true });
+  return {
+    client,
+    /** Runs the rest of the chain, as the newer build does when it starts. */
+    migrateTheRest: () => migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER }),
+  };
 }
 
 /**
@@ -249,6 +311,20 @@ describe('the migration chain and the schema', () => {
     expect(chain).not.toEqual(built);
   });
 
+  it('holds each index only the chain makes, which the schema does not declare', async () => {
+    const [chain, built] = await Promise.all([
+      wholeCatalogOfTheChain(),
+      catalogBuiltFrom(generateDrizzleJson(SCHEMA)),
+    ]);
+    const names = (catalog: { indexes: unknown[] }) =>
+      (catalog.indexes as IndexRow[]).map((index) => index.indexname);
+    for (const name of Object.keys(ONLY_IN_THE_CHAIN)) {
+      expect(names(chain), `${name} is in the chain`).toContain(name);
+      // One the schema declares belongs in the comparison, not in this list.
+      expect(names(built), `${name} is not in the schema`).not.toContain(name);
+    }
+  });
+
   it('fails on a migration edited into another shape: an index more, a key less', async () => {
     const [built, indexed, unkeyed] = await Promise.all([
       catalogBuiltFrom(generateDrizzleJson(SCHEMA)),
@@ -259,5 +335,61 @@ describe('the migration chain and the schema', () => {
     expect(indexed.constraints).toEqual(built.constraints);
     expect(unkeyed.constraints).not.toEqual(built.constraints);
     expect(unkeyed.indexes).toEqual(built.indexes);
+  });
+});
+
+describe('member', () => {
+  const person = (id: string) =>
+    `insert into "user" (id, name, email, email_verified) values ('${id}', '${id}', '${id}@sprocket.test', true)`;
+  const workspace = `insert into organization (id, name, slug, region, created_at) values ('ws-1', 'Sprocket', 'sprocket', 'eu', now())`;
+  const membership = (id: string, userId: string, role: string, createdAt: string) =>
+    `insert into member (id, organization_id, user_id, role, created_at) values ('${id}', 'ws-1', '${userId}', '${role}', '${createdAt}')`;
+
+  it('holds one row per person and workspace', async () => {
+    const database = openDatabase('pglite:memory');
+    try {
+      await migrateDatabase(database);
+      for (const statement of [person('dana'), workspace]) {
+        await database.accounts.execute(sql.raw(statement));
+      }
+      await database.accounts.execute(sql.raw(membership('m-1', 'dana', 'owner', '2026-11-01')));
+      await expect(
+        database.accounts.execute(sql.raw(membership('m-2', 'dana', 'member', '2026-11-02'))),
+      ).rejects.toThrow();
+      const rows = await rowsOf<{ id: string }>(database, sql`select id from member`);
+      expect(rows).toEqual([{ id: 'm-1' }]);
+    } finally {
+      await database.close();
+    }
+  });
+
+  it('keeps the earliest of the rows a person had twice before, and every other row', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0003_session_host_headers');
+    try {
+      for (const statement of [
+        person('dana'),
+        person('lee'),
+        workspace,
+        membership('m-late', 'dana', 'member', '2026-11-03'),
+        membership('m-first', 'dana', 'owner', '2026-11-01'),
+        // The same moment: the lower id stays.
+        membership('m-b', 'lee', 'admin', '2026-11-02'),
+        membership('m-a', 'lee', 'member', '2026-11-02'),
+      ]) {
+        await client.exec(statement);
+      }
+
+      await migrateTheRest();
+
+      const { rows } = await client.query<{ id: string; user_id: string; role: string }>(
+        'select id, user_id, role from member order by user_id',
+      );
+      expect(rows).toEqual([
+        { id: 'm-first', user_id: 'dana', role: 'owner' },
+        { id: 'm-a', user_id: 'lee', role: 'member' },
+      ]);
+    } finally {
+      await client.close();
+    }
   });
 });
