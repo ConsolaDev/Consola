@@ -567,7 +567,7 @@ export const OpenCodeDriver: ProviderDriver<
     const legacyUsageLimits = withUsageAccess(
       usageAccess,
       readOpenCodeGoUsageLimits({
-        enabled: false,
+        enabled: effectiveConfig.enabled,
         serverUrl: effectiveConfig.serverUrl,
         environment: processEnv,
       }),
