@@ -36,7 +36,6 @@ const T3_ENV: Record<string, string> = {
   VITE_HOSTED_APP_URL: '',
   VITE_HOSTED_APP_CHANNEL: 'latest',
   T3CODE_DESKTOP_UPDATE_REPOSITORY: '',
-  T3CODE_FEATURE_SECRETS: '',
   VITE_RELEASE_CHANNEL: '',
   APP_VERSION: T3_APP_VERSION,
 };
@@ -165,6 +164,16 @@ export default defineConfig({
     alias: [
       // t3's `~/` (`apps/web/tsconfig.json` paths), as an alias so Vite's dependency scan follows it.
       { find: /^~\//, replacement: `${here('./src/t3')}/` },
+      // t3's paths to the parts of `@pierre/words`, whose entry compiles its WebAssembly on
+      // import (`apps/web/tsconfig.json`).
+      {
+        find: /^@pierre\/words\/core$/,
+        replacement: here('./node_modules/@pierre/words/dist/core.js'),
+      },
+      {
+        find: /^@pierre\/words\/wasm$/,
+        replacement: here('./node_modules/@pierre/words/dist/words.wasm.mjs'),
+      },
       {
         // t3's repository root, from `components/T3AppIcon.tsx` (vendor/t3code/UPSTREAM.md).
         find: '../../../../assets/prod/t3-black-web-apple-touch-180.png',
