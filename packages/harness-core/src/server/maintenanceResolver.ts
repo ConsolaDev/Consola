@@ -33,7 +33,7 @@ import { resolveCommandPath, resolveSpawnCommand } from "./shell.ts";
 export type {
   ProviderMaintenanceCapabilities,
   ProviderMaintenanceCommandAction,
-} from "@consola/harness-core/server/maintenance";
+} from "./maintenance.ts";
 
 const LATEST_VERSION_TIMEOUT_MS = 4_000;
 const PROBE_TIMEOUT_MS = 10_000;

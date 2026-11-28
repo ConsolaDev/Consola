@@ -12,7 +12,7 @@
  *   dependency, say).
  * - `thirdPartyNotices` writes `dist/THIRD-PARTY-NOTICES` from the modules the build actually
  *   bundled: one entry per package (t3code's copied `@t3tools/*` packages and the forks out of
- *   them, `@consola/conversation`, included), t3code's
+ *   them, `@consola/conversation` and `@consola/harness-core`, included), t3code's
  *   own for its copied code, and one for each third-party file bundled from t3's copy
  *   (`COPIED_MATERIAL`), each with its licence and its licence text. MIT, ISC and BSD require
  *   the copyright and permission notice to go with every copy, Apache-2.0 a copy of the licence,
@@ -53,8 +53,8 @@ const T3_TREE = fileURLToPath(new URL('../../../vendor/t3code/', import.meta.url
 const VENDORED_PACKAGE = /^(.*[\\/]vendor[\\/]t3code[\\/]packages[\\/][^\\/]+)[\\/]/;
 /**
  * The repository's own packages (`packages/<name>`), the forks out of t3code's copy among them
- * (`@consola/conversation`), which a build reaches by their real path, not through a
- * `node_modules`.
+ * (`@consola/conversation`, `@consola/harness-core`), which a build reaches by their real path,
+ * not through a `node_modules`.
  */
 const WORKSPACE_PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
 const OWN_PACKAGE = fileURLToPath(new URL('../', import.meta.url));

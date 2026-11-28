@@ -197,9 +197,17 @@ describe('third-party notices', () => {
 
   it("gives a fork of t3code's code its own entry, under t3's notice", () => {
     const packages = fileURLToPath(new URL('../../', import.meta.url));
-    const [conversation] = noticesFor([join(packages, 'conversation')]);
+    const [conversation, harnessCore] = noticesFor([
+      join(packages, 'conversation'),
+      join(packages, 'harness-core'),
+    ]);
     expect([conversation?.name, conversation?.license, conversation?.text]).toEqual([
       '@consola/conversation',
+      'MIT',
+      T3_LICENSE,
+    ]);
+    expect([harnessCore?.name, harnessCore?.license, harnessCore?.text]).toEqual([
+      '@consola/harness-core',
       'MIT',
       T3_LICENSE,
     ]);

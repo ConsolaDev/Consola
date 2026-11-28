@@ -630,7 +630,8 @@ instead of repeated):
 - one entry per package: from `node_modules`, Tailwind (whose preflight and theme the
   stylesheet holds), t3code's copied `@t3tools/*` packages (`vendor/t3code`, under t3's
   `LICENSE`), and the repository's own packages the bundle reaches by their real path,
-  forked out of that copy (`@consola/conversation`, under the t3 `LICENSE` it ships;
+  forked out of that copy (`@consola/conversation` and `@consola/harness-core`, each under the
+  t3 `LICENSE` it ships;
   `packageDirOf`). The text is the package's own `LICENSE`, `COPYING` or `NOTICE` files and
   `LICENSES/` folder; for a package that ships none (four today), its licence's SPDX text with
   the copyright line its readme or `author` names (`build/spdxTexts.ts`, MIT and ISC only);
