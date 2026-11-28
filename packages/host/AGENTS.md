@@ -46,7 +46,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
   connected as `@t3tools/client-runtime` connects it), `replaySession.ts`
   (the session command over a replay, which `bin.test.ts` starts with node),
-  `cellPass.ts` (a pass signed as the cell's `passSigner` signs one). No other
+  `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
+  `conversationRecord.ts` (a session's stored events kept as an ended session's
+  record in JSON, read back and folded as t3's client folds the live stream;
+  `rpcServer.test.ts` and `threadRuntime.test.ts` compare it with what a client
+  watching the session folded). No other
   ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
   seams, and reach `bin.ts` to run its command.
