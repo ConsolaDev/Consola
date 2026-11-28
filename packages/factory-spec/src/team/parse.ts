@@ -12,6 +12,8 @@
  * problems are the steps design's parser's to report. Pure: no I/O.
  */
 import { stringify } from 'yaml';
+import { readAgentServers } from '../agents';
+import { CONSOLA_SERVER_WORDS, MCP_SERVER_NAME_PATTERN } from '../servers';
 import { factoryRepositories, isIgnoredFileName } from '../factory';
 import { readFrontmatter, splitFrontmatter } from '../frontmatter';
 import type {
@@ -39,7 +41,15 @@ const AGENT_TYPES: readonly AgentType[] = [
   'REVIEW',
   'VERIFY',
 ];
-const AGENT_KEYS = ['description', 'agentType', 'workerRole', 'model', 'harness', 'spawnableBy'];
+const AGENT_KEYS = [
+  'description',
+  'agentType',
+  'workerRole',
+  'model',
+  'harness',
+  'spawnableBy',
+  'mcpServers',
+];
 const AUTOMATION_KEYS = ['enabled', 'agent', 'worker', 'triggers'];
 const TRIGGER_KEYS = ['provider', 'event', 'filter'];
 const FILTER_KEYS = ['repos', 'base_branches', 'labels', 'authors', 'skip_bots'];
@@ -95,9 +105,12 @@ export function agentFileOf(agent: TeamAgent): TeamFile {
   if (agent.model !== undefined) front.model = agent.model;
   if (agent.harness !== undefined) front.harness = agent.harness;
   if (agent.spawnableBy !== undefined) front.spawnableBy = agent.spawnableBy;
+  const servers = (agent.mcpServers ?? [])
+    .map((s) => (s.tools ? `  - ${s.name}: [${s.tools.join(', ')}]\n` : `  - ${s.name}\n`))
+    .join('');
   return {
     path: `agents/${agent.name}/agent.md`,
-    content: `---\n${stringify(front)}---\n${agent.instructions}\n`,
+    content: `---\n${stringify(front)}${servers ? `mcpServers:\n${servers}` : ''}---\n${agent.instructions}\n`,
   };
 }
 
@@ -213,6 +226,20 @@ function parseAgent(name: string, file: TeamFile, problem: (message: string) => 
     } else {
       fail('Expected `spawnableBy` to be a list of agent names, e.g. `[orchestrator]`, or `[]`.');
     }
+  }
+  if (has(data, 'mcpServers')) {
+    const read = readAgentServers(data.mcpServers);
+    if (typeof read === 'string') fail(read);
+    else if (read.some((server) => !MCP_SERVER_NAME_PATTERN.test(server.name))) {
+      fail(
+        'A server in `mcpServers` names a connection: lowercase letters, digits and `-`, starting with a letter, at most 64 characters, e.g. `linear`.',
+      );
+    } else if (read.some((server) => server.name === 'consola')) fail(CONSOLA_SERVER_WORDS);
+    else if (read.length > 0 && agent.harness === 'codex') {
+      fail(
+        'Only Claude agents reach MCP servers in the cloud for now: set `harness: claude`, or remove `mcpServers`.',
+      );
+    } else if (read.length > 0) agent.mcpServers = read;
   }
   if (agent.instructions === '') {
     fail("An agent.md's body is the agent's instructions; it is empty.");
