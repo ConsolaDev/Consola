@@ -76,10 +76,12 @@ AGPL, between the browser and every cloud session's host),
 `packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
-(`@consola/runner-protocol`, MIT), `packages/host` (`@consola/host`, AGPL),
+(`@consola/runner-protocol`, MIT), `packages/runner` (`@consola/runner`,
+AGPL, a workspace's runner, which starts every cloud session's sandbox),
+`packages/host` (`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
-app, the session gateway, a runner on local sandboxes and t3's client, with
+app, the session gateway, the runner on local sandboxes and t3's client, with
 no credential) and the copied
 t3code packages under `vendor/t3code/` ("Vendored t3code", below). Turborepo
 orchestrates builds, tests, and typechecking; the root runs leave `vendor/`
@@ -390,8 +392,8 @@ Consola answers in the Slack thread (`apps/cloud-api/AGENTS.md`, "Requests from
 Slack"). A factory needs no repository: one whose `factory.yml` lists none (or
 that has no `factory.yml`) has its request from Slack start in a sandbox whose
 working folder is empty and that holds no git token, so its agents can push
-nowhere (`session.start` leaves `repository` out; `packages/host/AGENTS.md`,
-"The `runner` command"). Nothing
+nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
+"A session with no repository"). Nothing
 in the steps design depends on it. Known gap: the sandbox holds the runner's own
 git token and loads the pull request's own `.claude` settings, whoever opened it,
 so a runner serves agent runs only on repositories whose contributors are
@@ -409,13 +411,17 @@ copied file there or in `packages/agent-ui/src/t3/` (Biome ignores them), and re
 that cannot be avoided, and every file copied, in `vendor/t3code/UPSTREAM.md`, in the same
 commit. Two Consola packages build on it:
 `packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
-serves t3's RPC behind a session pass, and in its runner role (`consola-host runner`) starts
-sessions in sandboxes through `@consola/sandbox` (on E2B, from the `consola-session` template in
+serves t3's RPC behind a session pass, the one Consola package it imports being
+`@consola/runner-protocol`, and `packages/agent-ui` (`@consola/agent-ui`, MIT),
+t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Beside them,
+and building on none of it, `packages/runner` (`@consola/runner`, AGPL, the `consola-runner`
+bin) is a workspace's runner: it dials the cloud app's runner socket and starts each session in
+a sandbox through `@consola/sandbox` (on E2B, from the `consola-session` template in
 `packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
-speaking `@consola/runner-protocol` to the cloud app (the only two Consola packages it imports), and
-`packages/agent-ui` (`@consola/agent-ui`, MIT),
-t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Read each
-one's `AGENTS.md` before changing it. The copied packages' own checks are not part of
+speaking `@consola/runner-protocol` (the only two Consola packages it imports). It loads no
+agent code: no t3 code, agent SDK, orchestration, harness, conversation package or host, which
+its boundary test and a test of the modules it loads keep true. Read each one's `AGENTS.md`
+before changing it. The copied packages' own checks are not part of
 `pnpm test` or `pnpm typecheck`: run
 `pnpm run test:vendor` and `pnpm run typecheck:vendor` (CI's `vendor` job, on Linux, where a
 few of t3's tests assume Linux and fail on macOS).

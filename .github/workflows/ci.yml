@@ -194,8 +194,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # The tests run @consola/host's replay host and import its testing
-      # modules, which load the host's workspace dependencies
-      # (@consola/runner-protocol, @consola/sandbox) from their built dist/.
+      # modules, which load the host's workspace dependency
+      # (@consola/runner-protocol) from its built dist/.
       # This job runs each step with pnpm, not Turborepo, so nothing builds
       # them otherwise.
       - name: Build the host's dependencies
