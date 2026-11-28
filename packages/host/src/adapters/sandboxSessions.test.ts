@@ -198,7 +198,7 @@ const finalsOf = (sent: readonly SessionUpdate[], sessionId: string) =>
   );
 
 describe('makeSandboxSessions', () => {
-  it("creates the sandbox from the session template with the session's variables, its harness's key alone, and its ports public", () =>
+  it("creates the sandbox from the session template with the session's variables, its harness's key alone, and its ports locked", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -208,7 +208,8 @@ describe('makeSandboxSessions', () => {
         expect(yield* h.next).toMatchObject({ status: 'running' });
         const [sandbox] = h.fake.sandboxes;
         expect(sandbox?.template).toBe('consola-session');
-        expect(sandbox?.publicPorts).toBe(true);
+        // Locked: the gateway reaches it with the headers `ready` reports, and no one else does.
+        expect(sandbox?.publicPorts).toBe(false);
         expect(sandbox?.env).toEqual({
           CONSOLA_SESSION_ID: 'session-acme-1',
           CONSOLA_HARNESS: 'claude',
@@ -254,8 +255,8 @@ describe('makeSandboxSessions', () => {
           sessionId: 'session-acme-2',
           status: 'running',
           hostUrl: 'https://4100-fake-1.fake-sandbox.test',
-          // Its ports are public, so reaching them needs no header.
-          hostHeaders: {},
+          // Its ports are locked: reaching them needs the sandbox's credential.
+          hostHeaders: { [FAKE_PORT_HEADER]: fakePortToken('fake-1') },
         });
         expect(h.fake.sandboxes[0]?.exposedPorts).toEqual([4100]);
         yield* h.sessions.stopAll;
@@ -267,11 +268,6 @@ describe('makeSandboxSessions', () => {
       Effect.gen(function* () {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped(4100) } },
-          // A sandbox made with its ports locked, as the runner's are behind the gateway.
-          provider: (fake) => ({
-            ...byId(fake),
-            create: ({ publicPorts: _public, ...options }) => fake.create(options),
-          }),
         });
         yield* h.sessions.start(startOf('session-acme-2'));
         const headers = { [FAKE_PORT_HEADER]: fakePortToken('fake-1') };
@@ -327,7 +323,7 @@ describe('makeSandboxSessions', () => {
               sessionId: 'session-acme-3',
               status: 'running',
               hostUrl: 'https://4100-fake-1.fake-sandbox.test',
-              hostHeaders: {},
+              hostHeaders: { [FAKE_PORT_HEADER]: fakePortToken('fake-1') },
               title: 'Sprocket catalog',
             },
           ],
@@ -1463,7 +1459,7 @@ describe('makeSandboxSessions, for an agent run', () => {
             sessionId: 'session-run-3',
             status: 'running',
             hostUrl: 'https://4100-fake-1.fake-sandbox.test',
-            hostHeaders: {},
+            hostHeaders: { [FAKE_PORT_HEADER]: fakePortToken('fake-1') },
             agentRun: done,
           },
         ]);
