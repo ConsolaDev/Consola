@@ -563,11 +563,13 @@ describe('a workspace is born whole', () => {
     // The session names no workspace that is not there.
     expect((await get('/api/me', dana.headers)).body.workspace).toBeNull();
 
-    // Once the opening works again, the same slug makes the workspace.
-    vi.mocked(workspaceOpening.onCreated as NonNullable<typeof opening>).mockRestore();
-    await restart({});
-    const again = await signIn('dana@acme.test', 'Dana Ortiz');
-    expect((await makeWorkspace(again.headers)).slug).toBe('acme');
+    // Once the opening works again, the same slug makes the workspace on the same database: the
+    // failed opening left nothing behind to hold it. The app holds the spy, so the real opening
+    // goes back behind it.
+    vi.mocked(workspaceOpening.onCreated as NonNullable<typeof opening>).mockImplementation(
+      opening,
+    );
+    expect((await makeWorkspace(dana.headers)).slug).toBe('acme');
   });
 });
 
@@ -1234,6 +1236,26 @@ describe('changing a role, removing someone, leaving', () => {
         .where(eq(slackPersonLinks.personId, lee.personId)),
     ).toEqual([{ personId: lee.personId }]);
     expect((await company('/api/teams', lee, workspaceId)).status).toBe(200);
+
+    // Once company's side works again, the same removal goes through on the same rows: the
+    // failed one left them as they were. The app holds the spy, so the real hook goes back
+    // behind it.
+    vi.mocked(membershipChanges.onLeft as NonNullable<typeof leaving>).mockImplementation(leaving);
+    const again = await remove(lee.personId, dana, workspaceId);
+    expect(again.status).toBe(200);
+    expect((await rolesIn(workspaceId))[lee.personId]).toBeUndefined();
+    expect(
+      await harness.db.company
+        .select({ personId: teamMembers.personId })
+        .from(teamMembers)
+        .where(eq(teamMembers.personId, lee.personId)),
+    ).toEqual([]);
+    expect(
+      await harness.db.company
+        .select({ personId: slackPersonLinks.personId })
+        .from(slackPersonLinks)
+        .where(eq(slackPersonLinks.personId, lee.personId)),
+    ).toEqual([]);
   });
 });
 
