@@ -23,7 +23,6 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
-import { HOST_LINE_TYPES, readHostLine } from './core/hostLine.ts';
 import { REDACTED, readSessionLine } from './core/runnerDecisions.ts';
 import { isolateMachine } from './testing/machine.ts';
 
@@ -144,12 +143,10 @@ const startNode = (script: string, args: readonly string[]): Started => {
   };
 };
 
-/** Every line is one JSON object the runner reads as a `HostLine`. */
+/** Every line is one the runner reads as one of the host's (a `HostLine`). */
 const expectOnlyHostLines = (printed: readonly string[]) => {
   for (const each of printed) {
-    const line = readHostLine(JSON.parse(each));
-    expect(line, each).not.toBeNull();
-    expect(HOST_LINE_TYPES).toContain(line?.type);
+    expect(readSessionLine(each), each).toMatchObject({ kind: 'host' });
   }
 };
 
