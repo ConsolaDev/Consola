@@ -37,7 +37,8 @@ package, and no host.
 - **Its imports.** No file, tests included, imports t3's vendored packages or
   the lifted server (`@t3tools/*`, `t3`, anything under `vendor/t3code`), the
   Claude Agent SDK or the Cursor SDK, t3's protocol clients (`effect-acp`,
-  `effect-codex-app-server`), `@consola/orchestration`, a `@consola/harness-*`
+  `effect-codex-app-server`, and their forks `@consola/acp-protocol` and
+  `@consola/codex-protocol`), `@consola/orchestration`, a `@consola/harness-*`
   package, a `@consola/conversation*` package or `@consola/agent-ui`
   (`isAgentCode`). Only a test may name `@consola/host`, by path into its
   testing ring; none does today.

@@ -48,15 +48,15 @@ const TEST_TIMEOUT_MS = 150_000;
 /**
  * Modules no runner loads, by the URL a module loads from: t3's vendored packages and server
  * files, the agent SDKs, the host, and the agent packages the t3 fork makes (the orchestration,
- * the harnesses, the conversation packages and the chat view).
+ * the harnesses, the protocol clients, the conversation packages and the chat view).
  */
 const AGENT_CODE: readonly RegExp[] = [
   /\/vendor\/t3code\//,
   /@t3tools[/+]/,
   /@anthropic-ai[/+]claude-agent-sdk/,
   /@cursor[/+]sdk/,
-  /\/packages\/(?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+)\//,
-  /@consola[/+](?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+)[/@]/,
+  /\/packages\/(?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)\//,
+  /@consola[/+](?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)[/@]/,
 ];
 
 type Exited = { readonly code: number | null; readonly signal: NodeJS.Signals | null };

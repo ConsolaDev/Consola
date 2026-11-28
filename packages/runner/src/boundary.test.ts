@@ -73,9 +73,9 @@ const HOST = '@consola/host';
 
 /**
  * Agent code, which no file of the runner imports, tests included: t3's vendored packages (and
- * the lifted server, `t3`), the closed-source agent SDKs, t3's protocol clients, and the agent
- * packages the t3 fork makes (the orchestration, every harness, the conversation packages, the
- * chat view).
+ * the lifted server, `t3`), the closed-source agent SDKs, t3's protocol clients (as t3 names them
+ * and as their forks do), and the agent packages the t3 fork makes (the orchestration, every
+ * harness, the conversation packages, the chat view).
  */
 const AGENT_PACKAGES = new Set([
   't3',
@@ -83,6 +83,8 @@ const AGENT_PACKAGES = new Set([
   '@cursor/sdk',
   'effect-acp',
   'effect-codex-app-server',
+  '@consola/acp-protocol',
+  '@consola/codex-protocol',
   '@consola/agent-ui',
   '@consola/orchestration',
 ]);
@@ -497,6 +499,8 @@ describe('the dependency rule', () => {
         '@cursor/sdk',
         'effect-acp',
         'effect-codex-app-server',
+        '@consola/acp-protocol/client',
+        '@consola/codex-protocol/replay',
         '@consola/orchestration',
         '@consola/harness-core',
         '@consola/harness-claude',
