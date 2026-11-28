@@ -1,0 +1,307 @@
+import type { HostHeaders } from '@consola/runner-protocol';
+import {
+  badGateway,
+  notFound,
+  passRefused,
+  preflight,
+  tooLarge,
+  tooMany,
+  unavailable,
+} from '../domain/answers.js';
+import { towardBrowser, towardHost } from '../domain/headers.js';
+import { REQUEST_BODY_MAX_BYTES } from '../domain/limits.js';
+import { bearerOf, judgePass } from '../domain/pass.js';
+import type { PassClaims, PassRefusal } from '../domain/pass.js';
+import { kindOf, PASS_PARAM, SOCKET_PATH, TICKET_PARAM, TICKET_PATH } from '../domain/requests.js';
+import { sessionOfHost } from '../domain/sessionHost.js';
+import type { Clock, Log, PassVerifier, SessionApi, SocketCheck, Upstream } from './ports.js';
+import { routeBook } from './routeBook.js';
+import type { Lookup, RouteBookLimits } from './routeBook.js';
+import { revocations, socketWatch } from './sockets.js';
+import { ticketBook } from './tickets.js';
+
+export type GatewayPorts = {
+  api: SessionApi;
+  passes: PassVerifier;
+  upstream: Upstream;
+  clock: Clock;
+  log: Log;
+};
+
+export type GatewaySettings = {
+  /** The host name every session's address ends with (`hostSuffixOf`): `.sessions.localhost`. */
+  hostSuffix: string;
+  /** Bounds a test sets apart from the defaults (`domain/limits.ts`). */
+  routes?: Partial<RouteBookLimits>;
+  bodyMaxBytes?: number;
+};
+
+/**
+ * What becomes of a socket's upgrade: refused with an answer before any upgrade (`refuse`);
+ * upgraded and closed at once with a code, as the host closes a socket with no valid ticket, so
+ * t3's client reads it as the host's (`close`); or relayed to the session's host, at `url`, with
+ * the headers its sandbox needs, for the person whose pass the ticket was issued for (`relay`).
+ */
+export type UpgradeDecision =
+  | { readonly kind: 'refuse'; readonly response: Response }
+  | { readonly kind: 'close'; readonly code: number; readonly reason: string }
+  | {
+      readonly kind: 'relay';
+      readonly url: string;
+      readonly headers: HostHeaders;
+      readonly socket: SocketCheck;
+    };
+
+/** How the host closes a socket opened with no ticket it issued (`socketTickets.ts`). */
+export const NO_TICKET_CLOSE = { code: 4401, reason: 'A valid socket ticket is required.' };
+
+/** The most of a ticket's answer the gateway reads, in bytes: a ticket and a time. */
+const TICKET_ANSWER_MAX_BYTES = 8 * 1024;
+
+/** The body of `request`, or null when it is over `max` bytes; none for a method with no body. */
+async function boundedBody(request: Request, max: number): Promise<ArrayBuffer | null | undefined> {
+  if (request.method === 'GET' || request.method === 'HEAD') return undefined;
+  const declared = Number(request.headers.get('content-length') ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > max) return null;
+  const reader = request.body?.getReader();
+  if (reader === undefined) return undefined;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
+/** The answer's text, or null past `max` bytes or when it cannot be read. */
+async function boundedText(response: Response, max: number): Promise<string | null> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) return '';
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** The ticket in a ticket's answer (t3's `AuthWebSocketTicketResult`), or null. */
+function ticketOf(text: string): string | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null) return null;
+    const { ticket } = value as { ticket?: unknown };
+    return typeof ticket === 'string' && ticket !== '' ? ticket : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `path` (with its query) at the host's origin, joined as text so a path that starts with `//`
+ * never names another host, and checked to stay at that origin.
+ */
+function atHost(hostUrl: string, path: string): string | null {
+  const target = `${hostUrl}${path}`;
+  try {
+    return new URL(target).origin === new URL(hostUrl).origin ? target : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a lookup that found no route answers. */
+function missing(lookup: Exclude<Lookup, { kind: 'route' }>): Response {
+  switch (lookup.kind) {
+    case 'unknown':
+      return notFound();
+    case 'unavailable':
+      return unavailable();
+    case 'limited':
+      return tooMany();
+  }
+}
+
+/**
+ * The gateway: every request to a session's address, and every socket's upgrade there, on
+ * web-standard `Request` and `Response` alone, so any runtime that speaks them can serve it (the
+ * Node adapter does now). In order, for a request:
+ *
+ * 1. **The address.** Its host name names the session (`sessionOfHost`); any other is 404, and
+ *    nothing is asked of anyone.
+ * 2. **A preflight** is answered here, with what the host would allow, and never forwarded.
+ * 3. **The pass**, for every request but the descriptor: `Authorization: Bearer`, its signature
+ *    checked offline with the API's public key (`PassVerifier`), its claims by the host's rules
+ *    for the address's session (`judgePass`), and its person not refused since by the API
+ *    (`revocations`). A refused pass is t3's `401`, as the host answers it, and the request
+ *    reaches nothing.
+ * 4. **The body**, at most `REQUEST_BODY_MAX_BYTES` (413 past it).
+ * 5. **The route**, asked of the API once per session and kept (`routeBook`).
+ * 6. **Forwarding**, with the browser's end-to-end headers and the ones the sandbox needs
+ *    (`towardHost`), and back without the hop's or the provider's (`towardBrowser`). A redirect, a
+ *    `403`, `502`, `503` or `504` (what a sandbox's provider answers, never the host) or no answer
+ *    at all is the gateway's own `502`, so nothing of the provider reaches the browser, and the
+ *    route is asked again next time. A ticket the host issues is noted with the pass's person.
+ *
+ * A socket's upgrade is the host's `/ws` with a ticket the gateway saw issued
+ * (`TICKET_PARAM`), never a pass; it is relayed for the ticket's person, and held, so the sockets'
+ * check can close it (`socketWatch`).
+ */
+export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
+  const bodyMax = settings.bodyMaxBytes ?? REQUEST_BODY_MAX_BYTES;
+  const routes = routeBook(ports, settings.routes);
+  const tickets = ticketBook(ports.clock);
+  const refused = revocations(ports.clock);
+  const watch = socketWatch(ports, { revoke: refused.revoke, forget: routes.forget });
+
+  const nowSeconds = () => Math.floor(ports.clock.nowMs() / 1000);
+
+  async function admit(
+    request: Request,
+    sessionId: string,
+  ): Promise<{ ok: true; claims: PassClaims } | { ok: false; reason: PassRefusal }> {
+    const token = bearerOf(request.headers.get('authorization'));
+    if (token === '') return { ok: false, reason: 'missing' };
+    const claims = await ports.passes.verify(token);
+    if (claims === null) return { ok: false, reason: 'invalid' };
+    const verdict = judgePass(claims, sessionId, nowSeconds());
+    if (!verdict.ok) return verdict;
+    if (refused.isRevoked({ sessionId, personId: claims.sub })) {
+      return { ok: false, reason: 'revoked' };
+    }
+    return { ok: true, claims };
+  }
+
+  async function handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const sessionId = sessionOfHost(url.hostname, settings.hostSuffix);
+    if (sessionId === null) return notFound();
+    const kind = kindOf(request.method, url.pathname);
+    if (kind === 'preflight') return preflight();
+
+    let claims: PassClaims | null = null;
+    if (kind === 'with-pass') {
+      const admitted = await admit(request, sessionId);
+      if (!admitted.ok) return passRefused(admitted.reason);
+      claims = admitted.claims;
+    }
+    const body = await boundedBody(request, bodyMax);
+    if (body === null) return tooLarge();
+
+    const found = await routes.lookup(sessionId);
+    if (found.kind !== 'route') return missing(found);
+    const target = atHost(found.route.hostUrl, `${url.pathname}${url.search}`);
+    if (target === null) return notFound();
+
+    let answer: Response;
+    try {
+      answer = await ports.upstream.send(
+        new Request(target, {
+          method: request.method,
+          headers: towardHost(request.headers, found.route.headers),
+          ...(body === undefined ? {} : { body }),
+          redirect: 'manual',
+        }),
+      );
+    } catch (error) {
+      ports.log(`session ${sessionId}: its host did not answer (${describe(error)})`);
+      routes.doubt(sessionId);
+      return badGateway();
+    }
+    if (
+      (answer.status >= 300 && answer.status < 400) ||
+      [403, 502, 503, 504].includes(answer.status)
+    ) {
+      await answer.body?.cancel().catch(() => undefined);
+      ports.log(`session ${sessionId}: its host's address answered ${answer.status}, not the host`);
+      routes.doubt(sessionId);
+      return badGateway();
+    }
+
+    const headers = towardBrowser(answer.headers);
+    if (claims !== null && url.pathname === TICKET_PATH && answer.status === 200) {
+      const text = await boundedText(answer, TICKET_ANSWER_MAX_BYTES);
+      if (text === null) return badGateway();
+      const ticket = ticketOf(text);
+      if (ticket !== null) {
+        tickets.record(ticket, { sessionId, personId: claims.sub, passExpiresAt: claims.exp });
+      }
+      return new Response(text, { status: 200, headers });
+    }
+    return new Response(answer.body, { status: answer.status, headers });
+  }
+
+  async function upgrade(request: Request): Promise<UpgradeDecision> {
+    const url = new URL(request.url);
+    const sessionId = sessionOfHost(url.hostname, settings.hostSuffix);
+    if (sessionId === null || url.pathname !== SOCKET_PATH) {
+      return { kind: 'refuse', response: notFound() };
+    }
+    // A pass is never taken in a socket's URL, which logs and tools show: only a ticket.
+    const owner = url.searchParams.has(PASS_PARAM)
+      ? null
+      : tickets.take(url.searchParams.get(TICKET_PARAM) ?? '');
+    if (
+      owner === null ||
+      owner.sessionId !== sessionId ||
+      owner.passExpiresAt <= nowSeconds() ||
+      refused.isRevoked(owner)
+    ) {
+      return { kind: 'close', ...NO_TICKET_CLOSE };
+    }
+    const found = await routes.lookup(sessionId);
+    if (found.kind !== 'route') return { kind: 'refuse', response: missing(found) };
+    const target = atHost(found.route.hostUrl, `${url.pathname}${url.search}`);
+    if (target === null) return { kind: 'refuse', response: notFound() };
+    return {
+      kind: 'relay',
+      url: target.replace(/^http/, 'ws'),
+      headers: found.route.headers,
+      socket: { sessionId, personId: owner.personId },
+    };
+  }
+
+  return {
+    handle,
+    upgrade,
+    /** The sockets held, and the check that closes those the API refuses. */
+    sockets: watch,
+    /** A socket's host refused or dropped it at its address: ask the API for its route again. */
+    doubt: routes.doubt,
+  };
+}
+
+export type Gateway = ReturnType<typeof createGateway>;
+
+/** An error's name, for a log line: never its message, which may quote an address. */
+function describe(error: unknown): string {
+  if (error instanceof Error) {
+    const code = (error as { cause?: { code?: unknown } }).cause?.code;
+    return typeof code === 'string' ? `${error.name}: ${code}` : error.name;
+  }
+  return 'an unexpected failure';
+}
