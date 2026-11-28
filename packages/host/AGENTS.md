@@ -1056,10 +1056,14 @@ consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runn
   cap comes first (`lifetimeStopAfterMs`, "Backstops").
 - **What a line becomes** (`readSessionLine`, `updateForLine`; stdout arrives in
   chunks, `HostLineBuffer` makes them lines). `ready` exposes the port it names
-  (never a fixed 7420) and says `{ status: 'running', hostUrl }` with the
-  provider's address, once it is an origin the cell takes (`isHostUrl`); an
-  address that cannot be had fails the session and stops its sandbox. `title`
-  says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
+  (never a fixed 7420) and says `{ status: 'running', hostUrl, hostHeaders }`
+  with the provider's address, once it is an origin the cell takes
+  (`isHostUrl`), and the headers a request there needs (`exposePort`'s
+  `headers`: a locked sandbox's credential, empty for public ports, checked by
+  `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
+  callers add; an address or headers that cannot be had fail the session and
+  stop its sandbox. The two are said again with `running` after every
+  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing. Once a session's end is said, a later `ready` exposes nothing.

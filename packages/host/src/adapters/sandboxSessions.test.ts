@@ -1,5 +1,11 @@
 import type { AgentRun, Harness, SessionStart, SessionUpdate } from '@consola/runner-protocol';
-import { FakeProvider, SandboxError, sandboxesFrom } from '@consola/sandbox';
+import {
+  FAKE_PORT_HEADER,
+  FakeProvider,
+  fakePortToken,
+  SandboxError,
+  sandboxesFrom,
+} from '@consola/sandbox';
 import type { FakeProcess, FakeProviderOptions, SandboxProvider } from '@consola/sandbox';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -248,9 +254,45 @@ describe('makeSandboxSessions', () => {
           sessionId: 'session-acme-2',
           status: 'running',
           hostUrl: 'https://4100-fake-1.fake-sandbox.test',
+          // Its ports are public, so reaching them needs no header.
+          hostHeaders: {},
         });
         expect(h.fake.sandboxes[0]?.exposedPorts).toEqual([4100]);
         yield* h.sessions.stopAll;
+      }),
+    ));
+
+  it("says the headers a locked sandbox's port needs with its address, again after each hello, and logs them nowhere", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped(4100) } },
+          // A sandbox made with its ports locked, as the runner's are behind the gateway.
+          provider: (fake) => ({
+            ...byId(fake),
+            create: ({ publicPorts: _public, ...options }) => fake.create(options),
+          }),
+        });
+        yield* h.sessions.start(startOf('session-acme-2'));
+        const headers = { [FAKE_PORT_HEADER]: fakePortToken('fake-1') };
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-2',
+          status: 'running',
+          hostUrl: 'https://4100-fake-1.fake-sandbox.test',
+          hostHeaders: headers,
+        });
+        expect(h.sessions.liveNow().states).toEqual([
+          {
+            type: 'session.update',
+            sessionId: 'session-acme-2',
+            status: 'running',
+            hostUrl: 'https://4100-fake-1.fake-sandbox.test',
+            hostHeaders: headers,
+          },
+        ]);
+        yield* h.sessions.stopAll;
+        expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
       }),
     ));
 
@@ -285,6 +327,7 @@ describe('makeSandboxSessions', () => {
               sessionId: 'session-acme-3',
               status: 'running',
               hostUrl: 'https://4100-fake-1.fake-sandbox.test',
+              hostHeaders: {},
               title: 'Sprocket catalog',
             },
           ],
@@ -1420,6 +1463,7 @@ describe('makeSandboxSessions, for an agent run', () => {
             sessionId: 'session-run-3',
             status: 'running',
             hostUrl: 'https://4100-fake-1.fake-sandbox.test',
+            hostHeaders: {},
             agentRun: done,
           },
         ]);
