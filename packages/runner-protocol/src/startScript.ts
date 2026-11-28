@@ -3,8 +3,8 @@ import type { ReadResult } from './read.js';
 
 /**
  * A line the sandbox's start script prints to the runner, before the host takes over. It is not
- * one of the host's own lines (`ready`, `dev-pass`, `title`, `status`, and an `exit` for
- * `idle`): the script ends before the host runs, when the clone fails.
+ * one of the host's own lines (`HostLine`, whose `exit` is for `idle`): the script ends before
+ * the host runs, when the clone fails.
  */
 export type StartScriptLine = { type: 'exit'; reason: 'clone-failed'; message: string };
 

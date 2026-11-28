@@ -33,6 +33,13 @@ export {
   readFollowUpReceipt,
 } from './followUp.js';
 export {
+  HOST_LINE_TYPES,
+  HOST_SESSION_STATUSES,
+  type HostLine,
+  type HostSessionStatus,
+  readHostLine,
+} from './hostLine.js';
+export {
   type CellMessage,
   ENDED_STATUSES,
   type EndedSession,
