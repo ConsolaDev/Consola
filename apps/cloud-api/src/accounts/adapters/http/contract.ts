@@ -1,4 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
 import { WORKSPACE_ROLES } from '../../../shared/workspaceRole.js';
 import { REGIONS } from '../../domain/region.js';
 import {
@@ -126,7 +127,8 @@ export const putActiveWorkspaceIcon = createRoute({
   summary: "Set or clear my active workspace's icon",
   description:
     'Only an owner or an admin of the workspace may. It changes the icon alone, never the ' +
-    'workspace’s name, slug or region.',
+    `workspace’s name, slug or region. Takes \`${WORKSPACE_HEADER}\`: the workspace the page ` +
+    'shows, which must be the session’s active one.',
   request: body(WorkspaceIconChange),
   responses: {
     200: json(MyWorkspace, 'The workspace, wearing the icon it was given.'),
@@ -136,7 +138,7 @@ export const putActiveWorkspaceIcon = createRoute({
           schema: z.union([failure('icon_unknown'), failure('invalid_request')]),
         },
       },
-      description: 'The icon is not one of the set, or the body is not what the route takes.',
+      description: `The icon is not one of the set, the body is not what the route takes, or there is no \`${WORKSPACE_HEADER}\` header.`,
     },
     401: signedOut,
     403: {
@@ -149,7 +151,16 @@ export const putActiveWorkspaceIcon = createRoute({
         'The person is not in the workspace, is a member who may not change it, or the change ' +
         'did not come from the web app.',
     },
-    409: json(failure('no_active_workspace'), 'The session has no active workspace.'),
+    409: {
+      content: {
+        'application/json': {
+          schema: z.union([failure('no_active_workspace'), failure('workspace_switched')]),
+        },
+      },
+      description:
+        'The session has no active workspace, or the page shows another one than the session’s ' +
+        '(another tab switched it).',
+    },
     415: unsupportedMediaType,
   },
 });

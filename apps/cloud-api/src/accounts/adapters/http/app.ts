@@ -11,8 +11,13 @@ import {
 } from '../../application/workspaces.js';
 import type { SignedIn } from '../../domain/person.js';
 import type { Region } from '../../domain/region.js';
-import { checkNewWorkspace, mayManageWorkspace } from '../../domain/workspace.js';
+import {
+  checkNewWorkspace,
+  mayManageWorkspace,
+  shownWorkspaceProblem,
+} from '../../domain/workspace.js';
 import type { MyWorkspace } from '../../domain/workspace.js';
+import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
 import {
   getActiveWorkspaceMembers,
   getMe,
@@ -71,6 +76,20 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     await next();
   });
 
+  // After `requireSession`, on a route that acts on the active workspace: the page must name the
+  // workspace it shows, and it must be the session's active one, so a page another tab switched
+  // changes nothing in the other workspace.
+  const requireShownWorkspace = createMiddleware<WithSession>(async (c, next) => {
+    const header = c.req.header(WORKSPACE_HEADER)?.trim() ?? '';
+    const problem = shownWorkspaceProblem(
+      header === '' ? null : header,
+      c.var.session.activeWorkspaceId,
+    );
+    if (problem === 'invalid_request') return c.json({ error: problem } as const, 400);
+    if (problem !== null) return c.json({ error: problem } as const, 409);
+    await next();
+  });
+
   app.openapi(getMe, async (c) => {
     const answer = await describeMe(memberships, await currentSession(c.req.raw.headers));
     if (answer.kind === 'signed-out') return c.json({ error: 'signed_out' } as const, 401);
@@ -92,20 +111,23 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
 
   // The icon of the session's active workspace. Nothing in the request names the workspace or
   // the role: both are read from the database, and only the icon is written.
-  app.openapi({ ...putActiveWorkspaceIcon, middleware: [requireSession] as const }, async (c) => {
-    const answer = await setWorkspaceIcon(
-      { memberships, workspaces },
-      c.var.session,
-      c.req.valid('json'),
-    );
-    if (answer.kind === 'no-workspace') {
-      return c.json({ error: 'no_active_workspace' } as const, 409);
-    }
-    if (answer.kind === 'not-a-member') return c.json({ error: 'not_a_member' } as const, 403);
-    if (answer.kind === 'not-allowed') return c.json({ error: 'not_allowed' } as const, 403);
-    if (answer.kind === 'invalid') return c.json({ error: answer.problem } as const, 400);
-    return c.json(workspaceAnswer(answer.workspace), 200);
-  });
+  app.openapi(
+    { ...putActiveWorkspaceIcon, middleware: [requireSession, requireShownWorkspace] as const },
+    async (c) => {
+      const answer = await setWorkspaceIcon(
+        { memberships, workspaces },
+        c.var.session,
+        c.req.valid('json'),
+      );
+      if (answer.kind === 'no-workspace') {
+        return c.json({ error: 'no_active_workspace' } as const, 409);
+      }
+      if (answer.kind === 'not-a-member') return c.json({ error: 'not_a_member' } as const, 403);
+      if (answer.kind === 'not-allowed') return c.json({ error: 'not_allowed' } as const, 403);
+      if (answer.kind === 'invalid') return c.json({ error: answer.problem } as const, 400);
+      return c.json(workspaceAnswer(answer.workspace), 200);
+    },
+  );
 
   app.openapi(
     { ...getActiveWorkspaceMembers, middleware: [requireSession] as const },

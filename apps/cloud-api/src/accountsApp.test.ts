@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closedPaths } from './accounts/adapters/auth/betterAuth.js';
 import { schema } from './accounts/adapters/persistence/schema.js';
-import { WORKSPACE_HEADER } from './company/adapters/http/caller.js';
+import { WORKSPACE_HEADER } from './shared/workspaceHeader.js';
 import { teamMembers, teams } from './company/adapters/persistence/tables.js';
 import { ROUTES } from './compose.js';
 import { workspaceOpening } from './persistence/database.js';
@@ -205,6 +205,13 @@ async function send(method: 'POST' | 'PUT', path: string, body: unknown, headers
 }
 
 const acme = { name: 'Acme', slug: 'acme' };
+
+/** `headers` as a page sends them: naming the workspace it shows (`WORKSPACE_HEADER`). */
+function shows(headers: Headers, workspaceId: string): Headers {
+  const page = new Headers(headers);
+  page.set(WORKSPACE_HEADER, workspaceId);
+  return page;
+}
 
 /** Makes a workspace as `headers`' session, failing the test unless it is made. */
 async function makeWorkspace(headers: Headers, request: Record<string, unknown> = acme) {
@@ -617,7 +624,7 @@ describe('PUT /api/me/workspace/icon', () => {
 
   it('is 409 with no workspace open', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
-    expect(await send('PUT', path, { icon: 'rocket' }, dana.headers)).toEqual({
+    expect(await send('PUT', path, { icon: 'rocket' }, shows(dana.headers, 'w1'))).toEqual({
       status: 409,
       body: { error: 'no_active_workspace' },
     });
@@ -626,9 +633,10 @@ describe('PUT /api/me/workspace/icon', () => {
   it("sets the active workspace's icon for its owner, and every answer then wears it", async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
+    const page = shows(dana.headers, workspace.id);
     expect(workspace).toMatchObject({ icon: null, canManage: true });
 
-    const set = await send('PUT', path, { icon: 'emoji-fox' }, dana.headers);
+    const set = await send('PUT', path, { icon: 'emoji-fox' }, page);
     expect(set).toEqual({ status: 200, body: { ...workspace, icon: 'emoji-fox' } });
     expect((await get('/api/me', dana.headers)).body.workspace).toEqual(set.body);
     expect((await get('/api/workspaces', dana.headers)).body.workspaces).toEqual([set.body]);
@@ -640,8 +648,9 @@ describe('PUT /api/me/workspace/icon', () => {
   it('takes the icon off with null', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
-    await send('PUT', path, { icon: 'rocket' }, dana.headers);
-    expect(await send('PUT', path, { icon: null }, dana.headers)).toEqual({
+    const page = shows(dana.headers, workspace.id);
+    await send('PUT', path, { icon: 'rocket' }, page);
+    expect(await send('PUT', path, { icon: null }, page)).toEqual({
       status: 200,
       body: { ...workspace, icon: null },
     });
@@ -649,25 +658,52 @@ describe('PUT /api/me/workspace/icon', () => {
 
   it('refuses an icon outside the set, and a body of the wrong shape', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
-    await makeWorkspace(dana.headers);
+    const workspace = await makeWorkspace(dana.headers);
+    const page = shows(dana.headers, workspace.id);
     for (const icon of ['', 'unicorn', 'https://example.test/logo.png']) {
-      expect(await send('PUT', path, { icon }, dana.headers)).toEqual({
+      expect(await send('PUT', path, { icon }, page)).toEqual({
         status: 400,
         body: { error: 'icon_unknown' },
       });
     }
     for (const body of [{}, { icon: 7 }]) {
-      expect(await send('PUT', path, body, dana.headers)).toEqual({
+      expect(await send('PUT', path, body, page)).toEqual({
         status: 400,
         body: { error: 'invalid_request' },
       });
     }
   });
 
+  it('refuses an icon change from a page that shows another workspace', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const a = await makeWorkspace(dana.headers);
+    const b = await makeWorkspace(dana.headers, { name: 'Sprocket', slug: 'sprocket' });
+    // The session is now active on B; the page still shows A.
+    expect(await send('PUT', path, { icon: 'rocket' }, shows(dana.headers, a.id))).toEqual({
+      status: 409,
+      body: { error: 'workspace_switched' },
+    });
+    const mine = (await get('/api/workspaces', dana.headers)).body.workspaces;
+    expect(mine.map((w: { id: string; icon: unknown }) => [w.id, w.icon])).toEqual([
+      [a.id, null],
+      [b.id, null],
+    ]);
+  });
+
+  it('refuses an icon change without the workspace header', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    await makeWorkspace(dana.headers);
+    expect(await send('PUT', path, { icon: 'rocket' }, dana.headers)).toEqual({
+      status: 400,
+      body: { error: 'invalid_request' },
+    });
+  });
+
   it('is 403 for a member, who may see the icon but not change it', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
-    await send('PUT', path, { icon: 'leaf' }, dana.headers);
+    const page = shows(dana.headers, workspace.id);
+    await send('PUT', path, { icon: 'leaf' }, page);
     const lee = await signIn('lee@acme.test', 'Lee Park');
     await addMember(workspace.id, lee.personId, 'member');
     await send('PUT', '/api/me/workspace', { workspaceId: workspace.id }, lee.headers);
@@ -677,7 +713,7 @@ describe('PUT /api/me/workspace/icon', () => {
       role: 'member',
       canManage: false,
     });
-    expect(await send('PUT', path, { icon: 'moon' }, lee.headers)).toEqual({
+    expect(await send('PUT', path, { icon: 'moon' }, shows(lee.headers, workspace.id))).toEqual({
       status: 403,
       body: { error: 'not_allowed' },
     });
@@ -687,8 +723,9 @@ describe('PUT /api/me/workspace/icon', () => {
   it('is 403 for a session whose workspace the person has left', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
+    const page = shows(dana.headers, workspace.id);
     await db().delete(schema.member).where(eq(schema.member.organizationId, workspace.id));
-    expect(await send('PUT', path, { icon: 'moon' }, dana.headers)).toEqual({
+    expect(await send('PUT', path, { icon: 'moon' }, page)).toEqual({
       status: 403,
       body: { error: 'not_a_member' },
     });
@@ -697,6 +734,7 @@ describe('PUT /api/me/workspace/icon', () => {
   it('reads a logo it did not write as no icon', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
+    const page = shows(dana.headers, workspace.id);
     await db()
       .update(schema.organization)
       .set({ logo: 'https://example.test/logo.png' })
@@ -926,7 +964,7 @@ describe('regions', () => {
       'PUT',
       '/api/me/workspace/icon',
       { icon: 'emoji-rocket', region: 'eu', name: 'Moved', slug: 'moved' },
-      dana.headers,
+      shows(dana.headers, workspace.id),
     );
     await harness.app.request('/api/auth/update-session', {
       method: 'POST',

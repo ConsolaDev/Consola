@@ -162,7 +162,7 @@ export interface paths {
         get?: never;
         /**
          * Set or clear my active workspace's icon
-         * @description Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region.
+         * @description Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
          */
         put: {
             parameters: {
@@ -186,7 +186,7 @@ export interface paths {
                         "application/json": components["schemas"]["MyWorkspace"];
                     };
                 };
-                /** @description The icon is not one of the set, or the body is not what the route takes. */
+                /** @description The icon is not one of the set, the body is not what the route takes, or there is no `x-consola-workspace` header. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -231,7 +231,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The session has no active workspace. */
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -240,6 +240,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
                         };
                     };
                 };

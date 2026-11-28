@@ -154,12 +154,14 @@ export async function switchWorkspace(
 }
 
 /**
- * Sets the icon of the session's active workspace, or takes it off (null). Only an owner or an
+ * Sets the icon of `workspace`, the one the page shows, or takes it off (null). The request names
+ * it (`WORKSPACE_HEADER`), so a session another tab switched changes nothing. Only an owner or an
  * admin may; anyone else is `not-allowed`, whatever the page showed them.
  */
 export async function setWorkspaceIcon(
   icon: WorkspaceIcon | null,
-  client: Api = api,
+  workspace: { id: string },
+  client: Api = createApi({ workspaceId: workspace.id }),
 ): Promise<SetIconAnswer> {
   try {
     const { data, error, response } = await client.PUT('/api/me/workspace/icon', {

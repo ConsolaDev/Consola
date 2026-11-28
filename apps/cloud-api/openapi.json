@@ -3638,7 +3638,7 @@
     "/api/me/workspace/icon": {
       "put": {
         "summary": "Set or clear my active workspace's icon",
-        "description": "Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region.",
+        "description": "Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3661,7 +3661,7 @@
             }
           },
           "400": {
-            "description": "The icon is not one of the set, or the body is not what the route takes.",
+            "description": "The icon is not one of the set, the body is not what the route takes, or there is no `x-consola-workspace` header.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3780,23 +3780,42 @@
             }
           },
           "409": {
-            "description": "The session has no active workspace.",
+            "description": "The session has no active workspace, or the page shows another one than the session’s (another tab switched it).",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "no_active_workspace"
-                      ]
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }

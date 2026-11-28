@@ -3,6 +3,7 @@ import {
   checkNewWorkspace,
   defaultActiveWorkspace,
   mayManageWorkspace,
+  shownWorkspaceProblem,
   WORKSPACE_NAME_MAX,
   WORKSPACE_SLUG_MAX,
 } from './workspace.js';
@@ -108,5 +109,14 @@ describe('mayManageWorkspace', () => {
     expect(mayManageWorkspace('owner')).toBe(true);
     expect(mayManageWorkspace('admin')).toBe(true);
     expect(mayManageWorkspace('member')).toBe(false);
+  });
+});
+
+describe('shownWorkspaceProblem', () => {
+  it('names what is wrong with the workspace a page shows, in order', () => {
+    expect(shownWorkspaceProblem(null, 'w1')).toBe('invalid_request');
+    expect(shownWorkspaceProblem('w1', null)).toBe('no_active_workspace');
+    expect(shownWorkspaceProblem('w1', 'w2')).toBe('workspace_switched');
+    expect(shownWorkspaceProblem('w1', 'w1')).toBeNull();
   });
 });
