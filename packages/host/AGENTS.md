@@ -6,7 +6,9 @@ repository's guide is the root `CLAUDE.md`. Paths below are relative to
 `packages/host`.
 
 The host runs t3code's agent adapters (vendored under `vendor/t3code/`) for one
-Consola session and serves t3's chat RPC to a browser.
+Consola session and serves t3's chat RPC to a browser. A workspace's runner,
+which starts the host in each cloud session's sandbox and reads what it prints,
+is a package of its own, `@consola/runner` ("The runner", below).
 
 ## The rings
 
@@ -20,9 +22,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `node:` builtin, no `effect/process`, `ws` or `jose`, and no global that
   touches the machine (`process`, `fetch`, `WebSocket`, timers). It may name the
   vendored `@t3tools/contracts`, `@consola/conversation` and
-  `@consola/runner-protocol` (below). The
-  runner's decisions live here too (`runnerDecisions.ts`, "The `runner`
-  command"), and an agent run's (`agentRun.ts`, `agentRunTools.ts`,
+  `@consola/runner-protocol` (below). An agent run's decisions live here too
+  (`agentRun.ts`, `agentRunTools.ts`,
   `mcpProtocol.ts`, and `followUp.ts`, a person's follow-up as the orchestrator
   reads it; "Agent runs").
 - `src/runtime/` holds Effect services over the vendored t3 packages. It may
@@ -30,29 +31,23 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `core/`, never `adapters/`.
 - `src/adapters/` is everything that touches the outside: the WebSocket server,
   verifying a pass's signature, the socket's tickets (`socketTickets.ts`), the
-  dev pass (`devPass.ts`), the lines on
-  stdout (`stdoutEvents.ts`), an agent run's `/mcp` (`mcpHttp.ts`) and its follow-ups
-  (`followUpHttp.ts`), and the runner's sandboxes (`sandboxSessions.ts`)
-  and its socket to the cell (`cellSocket.ts`). It may import `core/` and
-  `runtime/`.
+  dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`), and an
+  agent run's `/mcp` (`mcpHttp.ts`) and its follow-ups (`followUpHttp.ts`). It
+  may import `core/` and `runtime/`.
 - `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
   `bin.ts` and calls its `main` ("Signals", below). It imports no package and
   nothing else (its `LAYERS` row reaches `bin` alone), so its listeners are
   there before anything loads.
 - `src/bin.ts` is the only wiring: it parses the command line, builds the
-  adapters and hands them the runtime (`consola-host session`, below), or a
-  sandbox provider (`consola-host runner`, below).
+  adapters and hands them the runtime (`consola-host session`, below).
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
   replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
   connected as `@t3tools/client-runtime` connects it), `replaySession.ts`
   (the session command over a replay, which `bin.test.ts` starts with node),
-  `cellPass.ts` (a pass signed as the cell's `passSigner` signs one),
-  `localProvider.ts` (a `SandboxProvider` whose sandboxes are a temporary
-  folder and a `replaySession.ts` process, its ports `http://127.0.0.1:<port>`)
-  and `replayRunner.ts` (the runner command over it).
-  No other ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
+  `cellPass.ts` (a pass signed as the cell's `passSigner` signs one). No other
+  ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
   seams, and reach `bin.ts` to run its command.
 
@@ -73,40 +68,35 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `vite.config.ts` takes `setup.ts` as its setup file, and its
   `src/cloudSession.test.ts` imports `machine.ts` (`writeFakeClis`, `readCalls`,
   `cliVariablesIn`, `homeVariables`, `pathWith`), `replay.ts` (`loadReplay`,
-  `sendMessage`, `REPLAY_TITLE`), `t3Client.ts` (`connectHost`) and
-  `localProvider.ts` (`RUNNER_SECRET_VARIABLES`, which it re-exports from
-  `core/runnerDecisions.ts`, so no secret of the developer's shell reaches the
-  runner), and spawns
-  `replayRunner.ts` with node (`runner --cell-url ws://127.0.0.1:<port>/api/runner
-  --runner-id …`), whose sandboxes are `localProvider.ts`'s. Run
-  `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after changing
-  any of these, or the runner command.
+  `sendMessage`, `REPLAY_TITLE`) and `t3Client.ts` (`connectHost`,
+  `connectT3Client`, `hostSocketUrl`), and has the runner's local sandboxes
+  (`@consola/runner`'s `src/testing/localRunner.ts`) run `replaySession.ts`
+  with node (`simple full-access session --pass-public-key … --session-id …
+  --harness claude --port 0 --idle-minutes …`, its `CONSOLA_TEST_SESSION_HOST`).
+  Run `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after
+  changing any of these, or the session command.
 
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but three, each
-by its own name or an entry point it exports, never a path inside it
-(`@consola/sandbox/dist/index.js` is refused): `@consola/runner-protocol` (MIT),
-what a runner and its cell, the cloud app, say to each other, which does no
-I/O, so every ring may name it; `@consola/conversation` (MIT), the thread's
-wire forked out of t3's `contracts` and `shared` (its ids, items, commands and
-RPC methods, and entry points such as `@consola/conversation/socketFrameParts`,
-read from its `package.json` `exports`), which does no I/O either, so every
-ring may name it too; and
-`@consola/sandbox`, the interface the runner starts sandboxes through, in
-`adapters`, `testing` and `bin.ts` only, never `core` or `runtime`. One entry
-point of `@consola/sandbox` is named on its own: `@consola/sandbox/e2b`, the E2B
-provider, which `bin.ts` alone makes (`productionProvider`, "The `runner`
-command"), and loads only as a runner starts, with a dynamic `import()`: the
-session host runs the same `bin.ts` (and the bundle holds E2B's SDK, "The
-bundle and the session template"), but never loads it (`boundary.test.ts`). A
-test file takes the list of the module it sits beside (`adapters/x.test.ts`
-`adapters`'s, `bin.test.ts` `bin`'s). Each is its layer's `consola` list in
-`LAYERS`, with a case in the table for every ring. `scripts/`, outside `src/`
-and the rings, holds the two build scripts ("The bundle and the session
-template") and `agent-run-smoke.ts` ("The `runner` command"); `scripts/build-template.ts` imports `@consola/sandbox/e2b` to build
-the session template.
+No file imports another `@consola/*` package, tests included, but two, each by
+its own name or an entry point it exports, never a path inside it
+(`@consola/runner-protocol/dist/index.js` is refused): `@consola/runner-protocol`
+(MIT), what a runner, its cell (the cloud app) and the session hosts it starts
+say to each other, which does no I/O, so every ring may name it; and
+`@consola/conversation` (MIT), the thread's wire forked out of t3's `contracts`
+and `shared` (its ids, items, commands and RPC methods, and entry points such
+as `@consola/conversation/socketFrameParts`, read from its `package.json`
+`exports`), which does no I/O either, so every ring may name it too. A test
+file takes the list of the module it sits beside (`adapters/x.test.ts`
+`adapters`'s, `bin.test.ts` `bin`'s), or of the one it tests (`bundle.test.ts`
+`bin`'s, `TESTED_MODULE`). Each is its layer's `consola` list in `LAYERS`, with
+a case in the table for every ring. No file names the runner
+(`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
+is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
+scripts ("The bundle and the session template"); `scripts/build-template.ts`
+imports `@consola/sandbox/e2b` to build the session template, so
+`@consola/sandbox` is a devDependency of the host.
 
 ## Vendored t3 code is imported, never copied
 
@@ -811,9 +801,9 @@ consola-host session --session-id <id> --harness <claude|codex|opencode|pi|acp> 
   [--agent-run <JSON file: an AgentRun; never with --dev>]
 ```
 
-The runner role (`consola-host runner`) starts it in a sandbox and reads its stdout. It opens the
-session's thread (`ThreadRuntime.open`), then listens (`listenHost`), so
-`ready` means a client can connect now.
+The runner (`@consola/runner`, "The runner") starts it in a sandbox and reads its stdout. It
+opens the session's thread (`ThreadRuntime.open`), then listens (`listenHost`), so `ready` means a
+client can connect now.
 
 - **Stdout is JSON lines and nothing else** (`@consola/runner-protocol`'s
   `HostLine`, printed by `adapters/stdoutEvents.ts`; the runner reads them
@@ -823,7 +813,9 @@ session's thread (`ThreadRuntime.open`), then listens (`listenHost`), so
   `{"type":"title","title":"…"}` and
   `{"type":"status","status":"working"|"waiting"|"idle"}` as they change, and
   `{"type":"exit","reason":"idle"}`; for an agent run, `{"type":"agent-run",…}`
-  as its report changes ("Agent runs"). Every Effect log goes to stderr
+  as its report changes ("Agent runs"). What the runner makes of each line is
+  `packages/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
+  to stderr
   (`Logger.LogToStderr` over the whole program), and so does every error.
 - **The folder warning.** One line on stderr as it starts, once `--cwd` is known to be a folder
   and before any CLI runs: `consola-host: warning: turns in <cwd> load its project settings and
@@ -848,7 +840,8 @@ session's thread (`ThreadRuntime.open`), then listens (`listenHost`), so
   `runSession` arms the forced exit (`HostStopping`) before anything it
   started is closed, so a stop that hangs (a provider session's, say) ends in
   exit 1 and `consola-host: the session did not stop in time.` 15 seconds
-  later, within the runner's `EXIT_LINE_GRACE` (30 s from the `exit` line;
+  later, within the runner's `EXIT_LINE_GRACE` (30 s from the `exit` line,
+  `@consola/runner`;
   `bin.test.ts`, with `CONSOLA_TEST_SESSION_STOP=hangs`, which
   `testing/replaySession.ts` reads). A pending approval or
   question (`waiting`) does not hold it: with no page connected and no turn
@@ -863,7 +856,9 @@ session's thread (`ThreadRuntime.open`), then listens (`listenHost`), so
   when its event loop next turns: while loading, nothing has started and the
   process exits 0; after, the program's handlers have it, as above
   (`bin.test.ts` signals a host 400 ms after spawning it, before `ready`, and
-  sees exit 0). The bundle keeps this entry, its program loaded lazily behind
+  sees exit 0). `main.ts` puts the program's handlers on before it takes its
+  own off, so a signal always has a listener: Node drops one still waiting for
+  the event loop when the last listener of it goes. The bundle keeps this entry, its program loaded lazily behind
   it: its listeners are there once Node has parsed the file (a few hundred
   milliseconds for its 23 MB), not once the program has loaded.
 - **A stale thread ends the session.** Should the thread's event stream end
@@ -1013,249 +1008,24 @@ client's command under the host's prefix refused), `adapters/mcpHttp.test.ts`, `
 `listenHost` with a pass signed as the cell signs one), and `stdoutEvents.test.ts` (the
 `simple` replay as an agent run, without the MCP server its recording lacks: `agentRunMcp: false`).
 
-## The `runner` command
+## The runner
 
-`consola-host runner` is the host's other role: a workspace's runner. It dials
-its cell, the cloud app (`apps/cloud-api/AGENTS.md`, "The runner's socket"),
-and runs each session the cell asks for in a sandbox of its own, through
-`@consola/sandbox`, where the template's start script clones the repository and
-runs `consola-host session`. The messages are `@consola/runner-protocol`'s; read
-its `AGENTS.md` first.
+A workspace's runner, `consola-runner`, is `@consola/runner`
+(`packages/runner/AGENTS.md`): it dials the cell, makes each session's sandbox
+from the `consola-session` template, whose start script runs this host
+(`consola-host session`), reads the host's stdout, and stops the sandbox. It
+was this package's `consola-host runner` until CON-184 split it out, so that
+it loads no agent code and none of its code rides into a sandbox in the host's
+bundle.
 
-```
-consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runner-id <id>
-  [--idle-minutes <n, default 10; the session hosts'>] [--max-session-minutes <n, default 480>]
-```
-
-- **Environment.** `CONSOLA_RUNNER_SECRET` (sent only in the socket's upgrade,
-  as `Authorization: Bearer`; printable characters with no space),
-  `CONSOLA_RUNNER_REPOSITORIES` (the repositories it offers, `owner/name`,
-  comma-separated), `GIT_TOKEN` (optional, for the clone), and the API keys,
-  each offering its harness (`harnessesFromEnv`): `ANTHROPIC_API_KEY` claude,
-  `OPENAI_API_KEY` codex, and `E2B_API_KEY`, the key of the E2B account its
-  sandboxes run on ("The provider"). `CONSOLA_SESSION_TEMPLATE` (optional, no
-  secret; `sessionTemplateFrom`, `^[a-z0-9][a-z0-9-]{0,62}$`, a start failure
-  otherwise) names the template to start sessions from instead of
-  `consola-session`, and `template:build` builds under the same name: a branch
-  can build `consola-session-<branch>` while another runner keeps the real one.
-- **Start failures** follow the session command's: `consola-host: …` on stderr,
-  exit 1, nothing on stdout. A bad flag (with the usage), a `--cell-url` that is
-  not `wss:` or is `ws:` to a host that is not loopback, or carries user info,
-  a query or a fragment (it is logged; `cellUrlProblem`), no secret, a
-  repository `isRepository` refuses, no API key (no harness to offer), and no
-  sandbox provider (no `E2B_API_KEY`). No message quotes a secret.
-- **The provider.** `runnerCommand(argv, env, providerFor)` takes the provider
-  from a factory of the environment (`ProviderFor`). Production's
-  (`productionProvider`) is E2B's (`new E2BProvider({ apiKey })`, from
-  `@consola/sandbox/e2b`), on the account where the `consola-session` template
-  is built, with `E2B_API_KEY`. The host's source reads the key and hands it
-  over, never leaving E2B's SDK to find it in the process's environment, so it
-  is one of `RUNNER_SECRET_VARIABLES`. With no key there is no provider, and
-  the runner fails at start; it never falls back to a fake. Tests run
-  `testing/replayRunner.ts`, the same command on `testing/localProvider.ts`,
-  whose sandboxes' processes get the sandbox's variables over only
-  `MACHINE_VARIABLES` of the test machine (`PATH`, the home and XDG folders,
-  the temporary folder, the locale), never the runner's own environment, so a
-  test can check what a sandbox was given (its `printenv`;
-  `localProvider.test.ts`).
-- **A session's sandbox** (`adapters/sandboxSessions.ts`). A `session.start`
-  for a repository or harness the runner does not offer is `failed`, with no
-  sandbox (`offerRefusal`). Otherwise the sandbox is created from the template
-  `consola-session` (or `CONSOLA_SESSION_TEMPLATE`'s) with `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`,
-  `CONSOLA_REPOSITORY`, `CONSOLA_PASS_PUBLIC_KEY`,
-  `CONSOLA_SESSION_IDLE_MINUTES`, `GIT_TOKEN` and the API key of that harness
-  alone (`sandboxEnvFor`), and runs `consola-session-start`, its output only
-  listened to (`keepOutput: false`). It is created locked, with no
-  `publicPorts`: every port the sandbox listens on (a dev server the person
-  approves included) needs the provider's credential, which no browser holds.
-  The runner reports it with the host's address (`hostHeaders`), the cell keeps
-  it sealed, and the session gateway (`apps/session-gateway`) adds it to the
-  browser's requests once it has checked their pass (Linear: "10.5 A session
-  gateway: sandboxes stay private, the browser reaches the host through
-  Consola", https://linear.app/consola/issue/CON-105). So a chat that does not
-  go through the gateway reaches nothing. A second start for a session held is
-  ignored; a start once the runner is stopping is `failed`, with no sandbox,
-  since nothing would stop it.
-- **A session with no repository** (a `session.start` that leaves
-  `repository` out: an agent run of a factory that names none). It is checked
-  for its harness alone. Its sandbox gets no `CONSOLA_REPOSITORY`, and no git token, neither
-  `GIT_TOKEN` nor `GH_TOKEN`, whatever the runner holds (`sandboxEnvFor`), so
-  its agents can push nowhere; the start script clones nothing and leaves
-  `/workspace/repo` empty, where the host works. An agent run's files still go
-  under `AGENT_RUN_FACTORY_DIR`. The templates built before 2026-11-27 clone
-  unconditionally, so such a session fails there until they are rebuilt
-  (`sandbox-template/README.md`).
-- **A sandbox's own lifetime** (`sandboxLifetimeSeconds`). Its provider stops
-  it when its lifetime runs out (`@consola/sandbox`, a hard maximum), which is
-  what stops a sandbox whose runner died, and what stops it at the cap should
-  the runner's own stop then fail (a stop is asked once). Where the provider
-  renews lifetimes (`keepAlive`, as E2B does), a sandbox is leased for
-  `SANDBOX_LEASE_SECONDS` (ten minutes) and renewed every
-  `SANDBOX_LEASE_RENEW_SECONDS` (three) while the runner holds the session, at
-  a fixed rate: each renewal is a fiber of its own, so one that hangs (up to
-  `SANDBOX_CALL_TIMEOUT`) never holds back the next, a failed one is logged,
-  and the lease runs out only after the three asked within it fail in a row.
-  It is never given past the lifetime cap, measured from the session's start
-  (what is left of it, in whole seconds, once that is shorter than the lease;
-  one second at least). With a provider that cannot renew, the sandbox is made
-  with all that is left of the cap. So a sandbox outlives a dead runner by ten
-  minutes at most, and its cap by no more than the second a lifetime is
-  counted in and the time its provider takes to answer. The provider may also
-  stop it up to that second before the cap, so the runner's own stop at the
-  cap comes first (`lifetimeStopAfterMs`, "Backstops").
-- **What a line becomes** (`readSessionLine`, `updateForLine`; stdout arrives in
-  chunks, `HostLineBuffer` makes them lines). `ready` exposes the port it names
-  (never a fixed 7420) and says `{ status: 'running', hostUrl, hostHeaders }`
-  with the provider's address, once it is an origin the cell takes
-  (`isHostUrl`), and the headers a request there needs (`exposePort`'s
-  `headers`: a locked sandbox's credential, empty for public ports, checked by
-  `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
-  callers add; an address or headers that cannot be had fail the session and
-  stop its sandbox. The two are said again with `running` after every
-  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
-  message, and is read only before `ready` (the script prints it before the
-  host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
-  say nothing. Once a session's end is said, a later `ready` exposes nothing.
-  The lines are untrusted: the agent in the sandbox can print on the host's
-  stdout, so any line may be its own. Each stream is read for its own
-  sandbox's session alone, and a line moves nothing but that session. Only
-  the first `ready` exposes a port, of that sandbox; a `title` or an
-  `agent-run` is scrubbed and bounded before the cell hears it ("Secrets",
-  below); an `exit` starts the backstop that stops that sandbox, and lets
-  its end read as the host's own. `hostUrl` and `hostHeaders` are the
-  provider's, never a line's text.
-- **An agent run's sandbox** (a `session.start` with `agentRun`; the protocol's
-  `AGENTS.md`, "Agent runs"). Nothing else about an ordinary session changes.
-  - Its variables (`sandboxEnvFor`) add `CONSOLA_AGENT_RUN`
-    (`/workspace/.consola/agent-run.json`, `AGENT_RUN_FILE`), `CONSOLA_CHECKOUT_REF`
-    and `CONSOLA_CHECKOUT_SHA` when the run names a `checkout`, and `GH_TOKEN`, the
-    git token's value, when the runner has one and the run has a repository, so `gh`
-    acts as the token's user.
-  - Once the sandbox is made and before its start script runs, the runner writes
-    each of the run's `files` at `/workspace/factory/<path>`
-    (`AGENT_RUN_FACTORY_DIR`) and the whole run as JSON at `AGENT_RUN_FILE`
-    (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`. A
-    write that fails or takes longer fails the session, naming the file, and
-    stops its sandbox, like a failed `create`.
-  - The start script fetches the checkout's ref after the clone, through the same
-    helper, checks its commit out detached and starts nothing unless `HEAD` is
-    that commit (a failure is its one `clone-failed` line), then passes
-    `--agent-run "$CONSOLA_AGENT_RUN"` to the host.
-  - The host's `{"type":"agent-run","state":…,"summary"?:…,"agents"?:[…]}` line
-    (`HostLine`, read by `readHostLine`, which reads its report with
-    `readAgentRunReport`) becomes `session.update { sessionId, agentRun }`, scrubbed (`scrubAgentRunReport`: summaries and ids, then bounded
-    to `AGENT_RUN_SUMMARY_MAX`; a dispatched agent whose name holds a secret is
-    left out). The last report is kept and said again with the session's
-    `running` state after every `hello`.
-  - `scripts/agent-run-smoke.ts` plays the cell for one run against the real
-    runner, from the repository's root: `node --env-file=packages/host/.env
-    packages/host/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
-    <file.json> [--harness claude] [--timeout-minutes 45]`. It prints each update as
-    a line, the run's summary at its end, and an `@consola/agent-ui` dev page URL
-    with a fresh pass every four minutes (and on SIGUSR1); it stops the session and
-    the runner, and exits 0 only for `done`.
-- **What an end becomes** (`updateForExit`), said once, the cell's stop always
-  `stopped`. Before `ready`, any end the cell did not ask for is `failed` (the
-  cell keeps a starting session starting on a `stopped`), with the last line on
-  stderr for a non-zero exit. After it, the host's own exit (its `exit` line) and
-  the runner's stop are `stopped`; a non-zero exit is `failed` with the last line
-  on stderr; a signal from elsewhere is `failed` ("The session's sandbox
-  ended."), and so is exit 0 with no `exit` line, since the host ends that way
-  only when something in the sandbox stopped it. A provider's failure (quota, a
-  missing template's `not-found`) is `failed` with its message.
-- **Backstops.** The sandbox is stopped whenever its session ends: when its
-  command ends, and at once when the session fails while its command runs on
-  (a failed clone, a port that cannot be exposed), since an ended session is
-  in no `hello` and the cell could never ask for that stop. The
-  runner also stops it on the cell's `session.stop`, `EXIT_LINE_GRACE` (30 s,
-  over the host's 15 s shutdown grace) after the host's `exit` line, at the
-  lifetime cap (`--max-session-minutes`), and on SIGTERM or SIGINT, when it says
-  each session's end while the socket is still open, then stops every sandbox,
-  then closes the socket (1001) and exits 0. Its stop for the cap comes
-  `SANDBOX_STOP_TIMEOUT` (30 s) before it (halfway to a cap under a minute;
-  `lifetimeStopAfterMs`): the provider stops the sandbox at the cap, or up to a
-  second before it, and were it first the session's command would end before
-  the runner's stop, and read as a sandbox that ended by itself (`failed`). So
-  the runner's stop is asked first, and over by the cap, and the session is
-  `stopped` (`sandboxSessions.test.ts`, a provider whose sandboxes end in real
-  time at their lifetime). A sandbox's stop is asked once per
-  session, and a stop that fails is asked again (`STOP_ATTEMPTS`, 3, after
-  0.5 s then 1 s), each failure logged with its reason; all of it within
-  `SANDBOX_STOP_TIMEOUT` (30 s) while running. Once the runner begins to stop,
-  a deadline is set `SHUTDOWN_STOP_TIMEOUT` (10 s) from that moment, and every
-  sandbox's stop and every wait for a stopped sandbox's command (otherwise up
-  to 10 s, `STOPPED_COMMAND_WAIT`) ends by it, however late it began: a stop
-  that begins 1 s into the shutdown gets the 9 s left. That leaves the
-  socket's close its 3 s inside the 15 s grace. Past either bound, it is
-  logged and the session's end is said anyway.
-- **A provider's calls are bounded.** `create`, `start` and `exposePort` (E2B
-  makes network calls for each) fail the session past `SANDBOX_CALL_TIMEOUT`
-  (60 s): `The sandbox was not made within 60 s.`, `… did not start the
-  session …`, `… did not expose the session's port …`, and the sandbox, if
-  there is one, is stopped. A provider cannot be told to give up a call, so a
-  sandbox made after its create timed out is stopped as it arrives (logged).
-  These bounds are not the shutdown's: a call still pending when the runner
-  stops can outlast the grace, and the forced exit is what ends that.
-- **The forced exit.** However the runner begins to stop (a signal, a
-  replacement, a failure), it first arms it (`HostStopping`, which
-  `runHostProcess` provides), the backstop should stopping still hang: past
-  15 s it exits 1, saying "the runner did not stop in time" (`bin.test.ts`,
-  a sandbox whose create never returns: `CONSOLA_TEST_SANDBOX_CREATE=hangs`,
-  `LocalProvider`'s `createHangsForTests`).
-- **The socket** (`adapters/cellSocket.ts`, on `ws`: Node's own WebSocket cannot
-  portably send `Authorization`). Each connection opens with `hello` (the offer,
-  `runningSessionIds`, and `endedSessions`), then every live session's state
-  again (`running`, its address and title), since the cell may drop updates
-  that went on a socket it replaced. An update while the socket is down is not
-  queued; an end is held for the next `hello` (`EndedSessions`). Once it went
-  out, a ping follows it, and it is heard only when that ping's pong comes back
-  (the cell reads a socket's frames in order); should the connection close
-  first, however long it was open, the end goes again in the next `hello`. An
-  id is never listed as running and ended at once. A `hello` over the socket's
-  frame limit (`RUNNER_SOCKET_FRAME_LIMIT_BYTES`, the protocol's 4 MiB) sends
-  its ends without their messages. A drop is dialled again
-  after a jittered wait doubling to 30 s (`reconnectDelayMs`), starting over
-  once a connection has held 10 s. A close with 4000 means another process with
-  this secret said hello and replaced this one: it stops its sandboxes (as at
-  SIGTERM, within the shutdown's bound), stops dialling and exits 1 saying so,
-  so two runners sharing a secret never take the socket from each other in a
-  loop. Frames over 4 MiB close the socket (1009); a frame
-  `readCellMessage` refuses is logged with its reason and dropped. A failure of
-  the runner's own while connected ends that connection, never the dialling.
-  **The heartbeat** (`Pings`): a ping at least every `HEARTBEAT_INTERVAL_MS`
-  (25 s), each carrying its number, which the pong echoes; a ping unanswered
-  for `PONG_TIMEOUT_MS` (10 s) drops the socket (`terminate`) and dials again,
-  so a socket that died without a close (a NAT that forgot it, a laptop that
-  slept, a cell gone without a reset) is not written into for the minutes TCP
-  takes to notice. The cell answers pings as `ws` does by default.
-- **Secrets.** It never logs its environment. Its secret variables are one
-  list, `RUNNER_SECRET_VARIABLES` (`core/runnerDecisions.ts`): the runner
-  secret, the git token (and `GH_TOKEN`, which an agent run's sandbox gets),
-  each harness's API key and `E2B_API_KEY`, and
-  `bin.test.ts` fails on a secret-named variable the host's source reads that
-  the list lacks. Its log lines (stderr, `consola-host runner: …`)
-  and every update are scrubbed of those variables' values (`secretValuesOf`,
-  `scrubSecrets`, as they are and URL-encoded), errors and
-  titles before they are bounded to 1000 characters, an agent run's report
-  before it is bounded to the protocol's caps (`scrubUpdate`), and a
-  command's stderr as it arrives, before its tail is cut (`StderrTail` holds back
-  what may start a secret split across chunks). `hostUrl` is the provider's
-  address, checked as an origin, never the sandbox's text. Stdout stays empty.
-
-`bin.test.ts` runs `testing/replayRunner.ts` under the test's machine against a
-cell of its own (a `ws` server on loopback): the secret in the upgrade, `hello`,
-a `session.start` with a real key, `running` at `http://127.0.0.1:<port>` where
-the replayed host answers, then SIGTERM: `stopped`, the socket closed with 1001,
-exit 0, no process left, and no secret on stderr. With
-`CONSOLA_TEST_SANDBOX_STOP=hangs` (`LocalProvider`'s `stopHangsForTests`) no
-sandbox's stop returns: SIGTERM still says `stopped` and exits 0, and a
-replacement (4000) exits 1 saying why, both within the grace. With
-`CONSOLA_TEST_SANDBOX_CREATE=hangs` no create returns: SIGTERM exits 1 past
-the grace, saying the runner did not stop in time.
-It runs the real bin for each start failure. `sandboxSessions.test.ts` drives the sessions over the fake
-provider, and `cellSocket.test.ts` the socket against a `ws` server.
-`@consola/cloud-session-e2e` runs the same runner against the built cloud app, end to end
-(`packages/cloud-session-e2e/AGENTS.md`).
+The two share no code, only contracts: `@consola/runner-protocol` (the lines
+the host prints, the pass it checks, the template's name, `SESSION_TEMPLATE`
+and `readSessionTemplate`, which `template:build` reads as the runner does) and
+the start script, whose variables the runner gives a sandbox (its
+`sandboxEnvFor`) and the script reads (`sandbox-template/consola-session-start`,
+"The bundle and the session template"). A change to either side of one of
+them is a change to both. The runner's sandboxes and agent runs, what each
+line becomes and how an end is said are all in its `AGENTS.md`.
 
 ## The bundle and the session template
 
@@ -1272,7 +1042,8 @@ build it and its id), from a bundle rather than from source.
   read a Claude conversation it resumes. It also writes esbuild's metafile,
   `dist/consola-host.meta.json`. Each file holds everything it runs but Node's
   own modules (and `ws`'s optional `bufferutil` and `utf-8-validate`, required
-  inside a `try`), with these exceptions:
+  inside a `try`), and none of the runner's code: no file of `@consola/runner`
+  or `@consola/sandbox`, and no E2B SDK (`bundle.test.ts`). Its exceptions:
   - **External:** `@ff-labs/fff-node` (t3's workspace file search) and
     `ffi-rs` (the native bridge it loads). t3 requires both at run time with
     `createRequire(import.meta.url)`, so from beside the bundle:
@@ -1338,7 +1109,8 @@ build it and its id), from a bundle rather than from source.
   the host's descriptor names no platform or version ("Before the socket").
   Stdout is the runner's: nothing else is printed there.
 - **Tests** (`src/bundle.test.ts`) build the bundle, read its metafile (only
-  Node's modules imported, no Cursor provider module or SDK, Claude's SDK in),
+  Node's modules imported, no Cursor provider module or SDK, Claude's SDK in,
+  none of the runner's code, the sandbox interface or E2B's SDK),
   and run it from a temporary folder holding the two files and the run-time
   packages (the workspace's own), with `NODE_PATH` taken out of its
   environment: pnpm sets it for the test runner, and with it a bundle finds
@@ -1352,6 +1124,9 @@ build it and its id), from a bundle rather than from source.
   no older than the one the bundled SDK names, `sandbox-template/README.md`), and
   run the start script under `sh` with stand-ins for `git`, `node` and
   `codex`, with a repository and without one (no git run, the folder empty).
+  Every line the bundle or the script prints is read as the runner reads it,
+  with the protocol's `readSessionLine`, and a token the script takes out must
+  read as the protocol's `REDACTED`.
 
 ## Running it
 
@@ -1362,10 +1137,10 @@ node packages/host/src/main.ts session --dev --harness claude --cwd <folder>   #
 pnpm --filter @consola/host bundle      # dist/consola-host.mjs ("The bundle and the session template")
 ```
 
-The host loads its two Consola dependencies, `@consola/runner-protocol` and `@consola/sandbox`,
-from their built `dist/`, which a fresh checkout does not have. Build them once first, and after
-changing either: `pnpm exec turbo run build --filter=@consola/host^...` (the package's own
-`test` and `typecheck` through Turborepo do it for you, as `pnpm test` does).
+The host loads its Consola dependency, `@consola/runner-protocol`, from its built `dist/`, and
+`template:build` loads `@consola/sandbox`'s, which a fresh checkout does not have. Build them once
+first, and after changing either: `pnpm exec turbo run build --filter=@consola/host^...` (the
+package's own `test` and `typecheck` through Turborepo do it for you, as `pnpm test` does).
 
 ### Running it with the chat
 
@@ -1409,7 +1184,7 @@ must match another file's:
 | File | Process | For the demo |
 | --- | --- | --- |
 | `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in) and its RUNNER block: `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, `PASS_PRIVATE_KEY` |
-| `packages/host/.env` | the runner, through Node's `--env-file` (step 3) | `CONSOLA_RUNNER_SECRET`, `CONSOLA_RUNNER_REPOSITORIES`, `E2B_API_KEY`, `ANTHROPIC_API_KEY`, `GIT_TOKEN` |
+| `packages/runner/.env` | the runner, through Node's `--env-file` (step 2) | `CONSOLA_RUNNER_SECRET`, `CONSOLA_RUNNER_REPOSITORIES`, `E2B_API_KEY`, `ANTHROPIC_API_KEY`, `GIT_TOKEN` |
 | `packages/sandbox/.env` | `template:build`, the sandbox package's live tests | `E2B_API_KEY`, only to rebuild the `consola-session` template |
 
 The web app has no `.env`: it reaches the API on 3100. One value is shared:
@@ -1426,9 +1201,10 @@ Then, from the repository root:
    browser: put it in the API's `RUNNER_WORKSPACE_ID`, with its other two
    RUNNER settings (all three or none, or the API refuses to start), and start
    `pnpm dev:cloud` again.
-2. `pnpm exec turbo run build --filter=@consola/host^...` once, then
-   `node --env-file=packages/host/.env packages/host/src/main.ts runner --cell-url ws://127.0.0.1:3100/api/runner --runner-id demo-runner`.
-   Its log on stderr says `connected to the cell` once it is.
+2. `pnpm exec turbo run build --filter=@consola/runner^...` once, then
+   `node --env-file=packages/runner/.env packages/runner/src/main.ts --cell-url ws://127.0.0.1:3100/api/runner --runner-id demo-runner`
+   (`pnpm dev:cloud:all` does both). Its log on stderr says `connected to the
+   cell` once it is.
 3. In the web app, open Sessions (`http://localhost:5175/#/sessions`), choose
    New session (`#/sessions/new`), and start a Claude session on the test
    repository. Its page says "Starting the sandbox…" until the runner reports

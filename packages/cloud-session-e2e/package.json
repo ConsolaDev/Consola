@@ -13,6 +13,7 @@
     "@consola/cloud-api": "workspace:*",
     "@consola/conversation": "workspace:*",
     "@consola/host": "workspace:*",
+    "@consola/runner": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "@consola/sandbox": "workspace:*",
     "@consola/session-gateway": "workspace:*",

@@ -1,16 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off - Each sandbox is a folder and processes of this machine.
 /**
  * A `SandboxProvider` for tests only, whose sandboxes are this machine: a sandbox is a temporary
- * folder, and the session template's start command (`consola-session-start`) is a process of
- * `replaySession.ts`, the session command over a replayed Claude (the `simple` fixture), with the
- * sandbox's variables over the few a local process needs of the test machine's (`PATH`, its home,
- * its temporary folder: `MACHINE_VARIABLES`), so only fake CLIs are found and none of the runner's
- * own variables (its secret, its keys) reaches the sandbox, as none reaches a provider's. It reads
- * the session's id, pass key and idle minutes from the variables the runner gives a sandbox, as
- * the template's start script does, and listens on a free port of loopback, which `exposePort`
- * answers as `http://127.0.0.1:<port>`.
+ * folder, and the session template's start command (`consola-session-start`) is a process of a
+ * session host: the stand-in (`standInHost.ts`), or the one a test names (`sessionHost`:
+ * `@consola/cloud-session-e2e` names `@consola/host`'s `replaySession.ts`, the session command over
+ * a replayed Claude). It runs with the sandbox's variables over the few a local process needs of
+ * the test machine's (`PATH`, its home, its temporary folder: `MACHINE_VARIABLES`), so only the
+ * machine's fake CLIs are found and none of the runner's own variables (its secret, its keys)
+ * reaches the sandbox, as none reaches a provider's. It reads the session's id, pass key and idle
+ * minutes from the variables the runner gives a sandbox, as the template's start script does, and
+ * listens on a free port of loopback, which `exposePort` answers as `http://127.0.0.1:<port>`.
  *
- * `bin.test.ts` runs a runner on it (`replayRunner.ts`), and so does `@consola/cloud-session-e2e`,
+ * `bin.test.ts` runs a runner on it (`localRunner.ts`), and so does `@consola/cloud-session-e2e`,
  * against the built cell. It need not pass the whole sandbox contract; `sandboxesFrom` takes its
  * answers.
  */
@@ -28,7 +29,8 @@ import type {
   ProviderSandbox,
   SandboxProvider,
 } from '@consola/sandbox';
-import { SESSION_START_ARGV, SESSION_TEMPLATE } from '../core/runnerDecisions.ts';
+import { SESSION_TEMPLATE } from '@consola/runner-protocol';
+import { SESSION_START_ARGV } from '../core/runnerDecisions.ts';
 
 /**
  * The runner's secret variables (`core/runnerDecisions.ts`), for a test outside this package that
@@ -37,10 +39,8 @@ import { SESSION_START_ARGV, SESSION_TEMPLATE } from '../core/runnerDecisions.ts
  */
 export { RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
 
-const REPLAY_SESSION = join(import.meta.dirname, 'replaySession.ts');
-
-/** The replay's own arguments: the fixture, and the mode it was recorded in. */
-const REPLAY_FIXTURE = ['simple', 'full-access'];
+/** The session host a sandbox runs unless a test names another: a stand-in, with no agent. */
+export const STAND_IN_HOST: readonly string[] = [join(import.meta.dirname, 'standInHost.ts')];
 
 /**
  * What a local process takes of the test machine's environment: where its programs, its home and
@@ -86,6 +86,11 @@ export type LocalSandboxRecord = {
 };
 
 export type LocalProviderOptions = {
+  /**
+   * What node runs for the start script, before the session command's own flags (`session
+   * --pass-public-key … --session-id …`): `STAND_IN_HOST` unless a test names another.
+   */
+  readonly sessionHost?: readonly string[];
   /** Every sandbox's `stop` never returns and stops nothing, as a provider that hangs would. */
   readonly stopHangsForTests?: boolean;
   /** No sandbox's create ever returns, as a provider whose network call hangs. */
@@ -117,6 +122,7 @@ export class LocalProvider implements SandboxProvider {
     const sandbox = new LocalSandbox(
       record,
       { ...options.env },
+      this.options.sessionHost ?? STAND_IN_HOST,
       this.options.stopHangsForTests === true,
     );
     this.handles.set(record.id, sandbox);
@@ -150,16 +156,19 @@ class LocalSandbox implements ProviderSandbox {
   private readonly record: LocalSandboxRecord;
   private readonly env: Readonly<Record<string, string>>;
   private readonly running = new Set<Running>();
+  private readonly sessionHost: readonly string[];
   private readonly stopHangs: boolean;
 
   constructor(
     record: LocalSandboxRecord,
     env: Readonly<Record<string, string>>,
+    sessionHost: readonly string[],
     stopHangs: boolean,
   ) {
     this.id = record.id;
     this.record = record;
     this.env = env;
+    this.sessionHost = sessionHost;
     this.stopHangs = stopHangs;
   }
 
@@ -190,8 +199,7 @@ class LocalSandbox implements ProviderSandbox {
     // but the start script is not on this template, as in a shell: exit 127.
     const argv = isSessionStart
       ? [
-          REPLAY_SESSION,
-          ...REPLAY_FIXTURE,
+          ...this.sessionHost,
           'session',
           '--pass-public-key',
           keyFile,

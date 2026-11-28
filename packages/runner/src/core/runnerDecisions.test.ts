@@ -1,4 +1,8 @@
-import { AGENT_RUN_SUMMARY_MAX, readAgentRunReport } from '@consola/runner-protocol';
+import {
+  AGENT_RUN_SUMMARY_MAX,
+  readAgentRunReport,
+  SESSION_TEMPLATE,
+} from '@consola/runner-protocol';
 import type { AgentRun, SessionStart } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vite-plus/test';
 import {
@@ -21,7 +25,6 @@ import {
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
   SESSION_START_ARGV,
-  SESSION_TEMPLATE,
   STDERR_TAIL_LENGTH,
   StderrTail,
   sandboxEnvFor,
