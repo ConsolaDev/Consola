@@ -7,9 +7,9 @@ Paths below are relative to `packages/runner-protocol`.
 
 ## What it is
 
-What a runner (`consola-host runner`), its cell, the cloud app
-(`apps/cloud-api`), and the session hosts it starts say to each other, written
-once so that no side keeps its own copy:
+What a runner (`@consola/runner`, `packages/runner`), its cell, the cloud app
+(`apps/cloud-api`), and the session hosts it starts (`@consola/host`) say to
+each other, written once so that no side keeps its own copy:
 
 - the messages over the runner's socket. Runner to cell: `hello`
   (`runnerId`, the `repositories` and `harnesses` it offers, the
@@ -28,6 +28,11 @@ once so that no side keeps its own copy:
   `readHostLine` ("The host's lines", below);
 - the start script's own line, `StartScriptLine` (`exit` with `clone-failed`),
   read with `readStartScriptLine`. It is not one of the host's lines;
+- the template a session's sandbox starts from: `SESSION_TEMPLATE`
+  (`consola-session`), or the one `SESSION_TEMPLATE_VARIABLE`
+  (`CONSOLA_SESSION_TEMPLATE`) names, read with `readSessionTemplate`. The
+  runner starts sessions from it and the host's `template:build` builds it
+  (`packages/host/sandbox-template/`), so the two agree on its name;
 - a follow-up, what the cell sends an agent run's host for its orchestrator
   (`FollowUp`, `readFollowUp`, `readFollowUpReceipt`; "Follow-ups", below).
   It goes from the cell to the host directly, never over the runner's socket.
@@ -36,11 +41,11 @@ It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
 skew applies to `iat` only) and `sid`.
 
-The cloud app's `company` part and the host import it, from any layer
-(`company`'s `domain` and `application` included); the app's `accounts` part
-never does. It is MIT, with its own `LICENSE`, because people who
-run their own runners build against it (root `AGENTS.md`, Licensing). It must
-not import from `apps/*` or any other workspace package.
+The cloud app's `company` part, the runner, the host and the session gateway
+import it, from any layer (`company`'s `domain` and `application` included);
+the app's `accounts` part never does. It is MIT, with its own `LICENSE`,
+because people who run their own runners build against it (root `AGENTS.md`,
+Licensing). It must not import from `apps/*` or any other workspace package.
 
 ## The rule
 
@@ -118,8 +123,8 @@ never proof that the host printed it. The runner ties each stream to its own
 sandbox, so a line speaks only for that sandbox's session, and it trusts
 nothing a line says. The cell hears only what the runner checked: the
 `hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
-and a title or a report scrubbed and bounded. `packages/host/AGENTS.md` ("The `runner`
-command") says what each line moves.
+and a title or a report scrubbed and bounded. `packages/runner/AGENTS.md` ("What a
+line becomes") says what each line moves.
 
 ## Agent runs
 

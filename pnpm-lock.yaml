@@ -1016,6 +1016,9 @@ importers:
       '@consola/host':
         specifier: workspace:*
         version: link:../host
+      '@consola/runner':
+        specifier: workspace:*
+        version: link:../runner
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../runner-protocol
@@ -1074,9 +1077,6 @@ importers:
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../runner-protocol
-      '@consola/sandbox':
-        specifier: workspace:*
-        version: link:../sandbox
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
@@ -1123,6 +1123,9 @@ importers:
         specifier: 8.23.0
         version: 8.23.0
     devDependencies:
+      '@consola/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
       '@t3tools/client-runtime':
         specifier: workspace:*
         version: link:../../vendor/t3code/packages/client-runtime
@@ -1138,6 +1141,40 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+
+  packages/runner:
+    dependencies:
+      '@consola/runner-protocol':
+        specifier: workspace:*
+        version: link:../runner-protocol
+      '@consola/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+      ws:
+        specifier: 8.23.0
+        version: 8.23.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
+      jose:
+        specifier: 6.2.10
+        version: 6.2.10
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

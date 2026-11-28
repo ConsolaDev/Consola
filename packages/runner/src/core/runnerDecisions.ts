@@ -1,9 +1,8 @@
 /**
- * The runner's decisions (`consola-host runner`), apart from what it touches: what it offers,
- * what each line a session's sandbox prints and each way a sandbox ends tell the cell, what a
- * sandbox is given, what is kept out of what the cell hears, and when to dial the cell again.
- * Nothing here reaches the machine; `adapters/sandboxSessions.ts` and `adapters/cellSocket.ts`
- * act on it.
+ * The runner's decisions (`@consola/runner`), apart from what it touches: what it offers, what
+ * each line a session's sandbox prints and each way a sandbox ends tell the cell, what a sandbox
+ * is given, what is kept out of what the cell hears, and when to dial the cell again. Nothing here
+ * reaches the machine; `adapters/sandboxSessions.ts` and `adapters/cellSocket.ts` act on it.
  */
 import {
   AGENT_RUN_FACTORY_DIR,
@@ -11,7 +10,9 @@ import {
   HARNESSES,
   isRepository,
   readHostLine,
+  readSessionTemplate,
   readStartScriptLine,
+  SESSION_TEMPLATE_VARIABLE,
 } from '@consola/runner-protocol';
 import type {
   AgentRun,
@@ -24,34 +25,22 @@ import type {
   SessionUpdate,
 } from '@consola/runner-protocol';
 
-/** The template a session's sandbox starts from (`sandbox-template/`, built on E2B under this name). */
-export const SESSION_TEMPLATE = 'consola-session';
-
-/**
- * The variable naming another template to build and start sessions from, in place of
- * `SESSION_TEMPLATE`: a branch can build its own (`consola-session-<branch>`, say) while another
- * runner keeps using the real one. It is not a secret.
- */
-export const SESSION_TEMPLATE_VARIABLE = 'CONSOLA_SESSION_TEMPLATE';
-
-const TEMPLATE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
-
 export type ReadTemplate =
   | { readonly ok: true; readonly template: string }
   | { readonly ok: false; readonly problem: string };
 
 /**
- * The template sessions start from: `CONSOLA_SESSION_TEMPLATE` when set (lower-case letters,
- * digits and `-`, 63 at most, starting with a letter or digit), else `SESSION_TEMPLATE`. A name is
- * no secret, so a refusal names the one it refuses.
+ * The template sessions start from: the one `CONSOLA_SESSION_TEMPLATE` names when it is set, else
+ * `consola-session` (the protocol's `readSessionTemplate`, which the host's `template:build`
+ * reads too). A name is no secret, so a refusal names the one it refuses.
  */
 export function sessionTemplateFrom(
   env: Readonly<Record<string, string | undefined>>,
 ): ReadTemplate {
   const value = env[SESSION_TEMPLATE_VARIABLE];
-  if (value === undefined || value === '') return { ok: true, template: SESSION_TEMPLATE };
-  return TEMPLATE_NAME.test(value)
-    ? { ok: true, template: value }
+  const read = readSessionTemplate(value);
+  return read.ok
+    ? { ok: true, template: read.value }
     : {
         ok: false,
         problem: `${SESSION_TEMPLATE_VARIABLE} holds ${JSON.stringify(value)}, which is not a template's name (lower-case letters, digits and -, 63 at most).`,
@@ -79,7 +68,10 @@ export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
   ];
 }
 
-/** The command a session's sandbox runs: the template's start script, which runs the host. */
+/**
+ * The command a session's sandbox runs: the template's start script
+ * (`packages/host/sandbox-template/consola-session-start`), which runs the host.
+ */
 export const SESSION_START_ARGV: readonly string[] = ['consola-session-start'];
 
 /** The variable holding the API key each harness signs in with, and only that one. */
@@ -93,7 +85,7 @@ export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
  * each harness's API key, and the key of the E2B account its sandboxes run on. It is the one
  * list: the runner takes their values out of everything it logs or reports (`secretValuesOf`),
  * and never logs any of them. A new secret the runner reads joins it (`bin.test.ts` checks the
- * host's source for one missing).
+ * runner's source for one missing).
  */
 export const RUNNER_SECRET_VARIABLES: readonly string[] = [
   'CONSOLA_RUNNER_SECRET',

@@ -23,8 +23,8 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
-import { REDACTED, readSessionLine } from './core/runnerDecisions.ts';
 import { isolateMachine } from './testing/machine.ts';
+import { REDACTED, readSessionLine } from './testing/sessionLine.ts';
 
 /**
  * The host as the `consola-session` sandbox template runs it: the ESM files `scripts/bundle.ts`
@@ -253,7 +253,7 @@ describe('the host bundle', () => {
     expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
   }, BUILD_TIMEOUT_MS);
 
-  it("is the host and t3's history worker, each one ESM file that imports nothing but Node, with no Cursor SDK", () => {
+  it("is the host and t3's history worker, each one ESM file that imports nothing but Node, with no Cursor SDK and none of the runner's code", () => {
     const meta = JSON.parse(readFileSync(METAFILE, 'utf8')) as Metafile;
     expect(Object.keys(meta.outputs).sort()).toEqual([
       'dist/claude-history-worker.mjs',
@@ -275,6 +275,16 @@ describe('the host bundle', () => {
       inputs.filter((input) => /@cursor\/sdk|provider-cursor\/src\/server/.test(input)),
     ).toEqual([]);
     expect(inputs.some((input) => input.includes('@anthropic-ai/claude-agent-sdk/'))).toBe(true);
+    // None of the runner's code: the runner is a package of its own (`@consola/runner`), and
+    // neither its sandboxes' interface nor E2B's SDK, which only it uses, is in the sandbox.
+    expect(
+      inputs.filter((input) =>
+        /(^|\/)(runner|sandbox)\/(src|dist)\/|@consola\/(runner|sandbox)\/|\/node_modules\/e2b\//.test(
+          input,
+        ),
+      ),
+    ).toEqual([]);
+    expect(inputs.some((input) => /(^|\/)runner-protocol\/dist\//.test(input))).toBe(true);
   });
 
   it("requires as it runs only Node's modules, the packages the template installs beside it and ws's optional helpers", () => {
