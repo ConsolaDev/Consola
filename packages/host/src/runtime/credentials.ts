@@ -86,12 +86,24 @@ export const withoutCliCredentials = Effect.fn('withoutCliCredentials')(function
 });
 
 /**
- * t3's `driver`, creating its instance with `withoutCliCredentials`: everything the instance does
- * through the file system and HTTP client it captured, its status probe included, is guarded.
+ * t3's answer for "may T3 read this provider's usage files and sign-in?", always no. t3's drivers
+ * read a CLI's login only when it is yes (`withUsageAccess`, `provider-core`'s `usageLimits.ts`):
+ * Claude's reset credits and organization id, OpenCode Go's key (from `auth.json` and from
+ * OpenCode's own database, opened with `node:sqlite`, which no file system guard sees) and Grok's
+ * usage.
+ */
+const NO_USAGE_ACCESS = Effect.succeed(false);
+
+/**
+ * t3's `driver`, creating its instance with `withoutCliCredentials` and with usage access refused,
+ * whatever the instance's settings say: everything the instance does through the file system and
+ * HTTP client it captured, its status probe included, is guarded, and it never asks to read a
+ * login.
  */
 export const withoutCliCredentialsDriver = <Config, R, UsageR>(
   driver: ProviderDriver<Config, R, UsageR>,
 ): ProviderDriver<Config, R | FileSystem.FileSystem | HttpClient.HttpClient, UsageR> => ({
   ...driver,
-  create: (input) => withoutCliCredentials(driver.create(input)),
+  create: (input) =>
+    withoutCliCredentials(driver.create({ ...input, usageAccess: NO_USAGE_ACCESS })),
 });

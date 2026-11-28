@@ -177,13 +177,6 @@ type Metafile = {
 const OPTIONAL_REQUIRES = ['bufferutil', 'utf-8-validate'];
 
 /**
- * Required at run time and never installed: t3's Antigravity driver reads Antigravity's sign-in
- * from the system keyring with it (`antigravityUsageLimits.ts`). The host never hydrates that
- * driver (a sandbox runs claude or codex), so nothing in it reaches the require.
- */
-const ABSENT_ON_PURPOSE = ['@napi-rs/keyring'];
-
-/**
  * Every module a bundled file requires by name as it runs, which esbuild leaves as calls in it
  * and its metafile does not list in full: `__require("…")` (a CommonJS `require` of a module it
  * did not bundle), and a call of each function made with `createRequire`, as t3 loads a package
@@ -287,15 +280,13 @@ describe('the host bundle', () => {
     expect(inputs.some((input) => input.includes('@anthropic-ai/claude-agent-sdk/'))).toBe(true);
   });
 
-  it("requires as it runs only Node's modules, the packages the template installs beside it, ws's optional helpers, and Antigravity's keyring, which it never reaches", () => {
+  it("requires as it runs only Node's modules, the packages the template installs beside it and ws's optional helpers", () => {
     const requiredBy = (file: string) =>
       runTimeRequiresOf(readFileSync(file, 'utf8')).filter((name) => !isBuiltin(name));
-    expect(requiredBy(BUNDLE)).toEqual(
-      [...RUN_TIME_PACKAGES, ...OPTIONAL_REQUIRES, ...ABSENT_ON_PURPOSE].sort(),
-    );
+    expect(requiredBy(BUNDLE)).toEqual([...RUN_TIME_PACKAGES, ...OPTIONAL_REQUIRES].sort());
     expect(requiredBy(HISTORY_WORKER)).toEqual([]);
-    // The template installs the first, and leaves out the rest.
-    for (const name of [...OPTIONAL_REQUIRES, ...ABSENT_ON_PURPOSE]) {
+    // The template installs the run-time packages, and leaves out ws's helpers.
+    for (const name of OPTIONAL_REQUIRES) {
       expect(readFileSync(join(TEMPLATE, 'Dockerfile'), 'utf8')).not.toContain(name);
     }
   });

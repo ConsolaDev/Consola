@@ -937,7 +937,9 @@ describe('serveHost', () => {
           );
           notOffered(device, WS_METHODS.subscribeDeviceState);
           // The connection still serves after a refused call.
-          expect(yield* client[WS_METHODS.serverProbe]({})).toEqual({});
+          expect(yield* client[WS_METHODS.serverProbe]({})).toEqual({
+            serverTime: expect.any(String),
+          });
           yield* runTheTurn(handle, prompt);
         }),
       ),
@@ -1237,6 +1239,19 @@ describe("the shell and a cold thread: what t3's client reads once connected", (
           const updates: ShellRowUpdate[] = [];
           let latest = first.snapshot.threads[0];
           while (latest?.title !== REPLAY_TITLE || latest.status !== 'completed') {
+            const item = yield* takeShell(items);
+            if (item.kind !== 'thread.updated') return yield* Effect.die(new Error(item.kind));
+            updates.push(item);
+            latest = item.thread;
+          }
+          // t3 captures the turn's checkpoint after its run completes, and the shell sends the
+          // row again after those events: the thread is done once it holds the run's
+          // checkpoint and the shell has sent the row for its last event.
+          yield* waitForSnapshot(handle, (current) =>
+            current.checkpoints.some((checkpoint) => checkpoint.runId === current.runs.at(-1)?.id),
+          );
+          const done = handle.snapshotSequence();
+          while ((updates.at(-1)?.sequence ?? 0) < done) {
             const item = yield* takeShell(items);
             if (item.kind !== 'thread.updated') return yield* Effect.die(new Error(item.kind));
             updates.push(item);

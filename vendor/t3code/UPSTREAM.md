@@ -2,23 +2,39 @@
 
 This folder holds packages copied from t3code, unchanged except where listed
 under "Local changes". They keep t3's names, layout and toolchain (Effect 4,
-`effect-tsgo`, Vite+), so a later re-sync is a diff rather than a port. It
-also holds the files Consola lifted out of t3's server, once, at t3's own
-`apps/server` path, and the thin packages that re-export them (see "Lifted by
-Consola").
+`effect-tsgo`, Vite+). It also holds the files Consola lifted out of t3's
+server, at t3's own `apps/server` path, and the thin packages that re-export
+them (see "Lifted by Consola").
 
 - Upstream: https://github.com/pingdotgg/t3code
-- Commit: `d51d8c4766f6c8760d5db9428596b98c4f81eab1` (`d51d8c47`, 2026-11-21)
-- Copied: 2026-11-22
+- Commit: `c1bc3845db54a5d0c13ce1283fad589e087898ca` (`c1bc3845`, 2026-11-28)
+- Copied: 2026-11-28. The copy before it was `d51d8c47` (2026-11-21), copied
+  2026-11-22; t3 made 1,891 commits between the two.
 - Licence: MIT. `LICENSE` is t3's, verbatim ("Copyright (c) 2026 T3 Tools Inc.").
   Every copied package is MIT; t3 leaves the `license` field unset, so each
   copied `package.json` gains `"license": "MIT"` (below).
+
+## This is the last copy
+
+`c1bc3845` is the last commit of t3 copied here. Nothing re-syncs with t3
+again. From the next issue of project 42 ("The t3 fork: Consola's own agent
+packages") on, the port forks each package out of this folder into Consola's
+own, and edits copied files as it forks them. Those edits are no longer
+recorded here file by file: the fork's own commits and its packages say what
+changed. Until then, and until 42.56 (CON-224) removes them for good, the
+rules below still hold for what is still in this folder and in
+`packages/agent-ui/src/t3`.
+
+t3 stays readable MIT code. A fix there can still be copied by hand, with
+attribution, when it is worth it; that is a change like any other, not a
+re-sync.
 
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
 they name with a `workspace:` value in `dependencies` or `devDependencies`,
-followed until no new package appeared (computed in the clone at `d51d8c47`).
+followed until no new package appeared (computed in the clone at `c1bc3845`,
+and again at `d51d8c47`, which gave the same set).
 Each directory is copied whole, at the same path it has in t3.
 
 Asked for:
@@ -62,7 +78,7 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-tanstack-source` | `packages/source-control-tanstack-source` | `source-control-definitions` |
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
-31 packages, 1497 files. No source file in them imports a t3 file outside this
+31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
@@ -72,9 +88,10 @@ them and which none of the 31 needs:
 |---|---|---|
 | `@t3tools/ssh` | `packages/ssh` | `src/device/SshDeviceHost.ts` |
 | `@t3tools/tailscale` | `packages/tailscale` | `src/policy/managedLimits.ts` |
+| `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
-Their own `workspace:` dependencies (`contracts`, `shared`) are already here.
-33 copied packages in all.
+Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
+are already here. 34 copied packages in all.
 
 ## Copied root files
 
@@ -108,12 +125,14 @@ they need, and gives them entry packages shaped like `provider-pi`. The rules:
 - **Each lifted server file lives once, at its upstream path:**
   `vendor/t3code/apps/server/` mirrors t3's `apps/server/` (`src/…`,
   `scripts/…`, `schema/…`), so every relative import resolves unchanged. Each
-  file is copied byte for byte from `d51d8c47`.
+  file is copied byte for byte from `c1bc3845`.
 - When a lifted file imports another server file, that file is lifted too,
   transitively. Nothing is stubbed or rewritten to avoid a copy. Imports of
   the copied packages (`@t3tools/*`, `effect-acp`, …) stay package imports. A
   later lift (Codex, the orchestration) adds what its closure lacks to the
-  same tree; files already there are not copied again.
+  same tree; files already there are not copied again. The last copy
+  (`c1bc3845`) computed the tree again from every lift's seeds at once
+  ("The last copy of the lifted tree", below).
 - `apps/server/` is one private workspace package named `t3`, the name t3
   gives it (copied packages keep their names), with a manifest of Consola's
   (below). It exposes its source as `t3/<path under src/>`. It stays
@@ -125,24 +144,24 @@ they need, and gives them entry packages shaped like `provider-pi`. The rules:
 
 ### `t3` (`apps/server`)
 
-- `package.json` is Consola's: `version` `0.1.11` (t3's server version at
-  `d51d8c47`; thirteen lifted files read `.version`, and nothing else, from
-  `../package.json` or `../../package.json`, which is this file), `"license":
+- `package.json` is Consola's: `version` `0.1.13` (t3's server version at
+  `c1bc3845`; fourteen lifted files read `.version`, and nothing else, from
+  this file, by `../package.json`, `../../package.json` or `../../../package.json`), `"license":
   "MIT"`, `"exports": { "./*": "./src/*" }`, `provider-pi`'s `typecheck` script, a
   `test` script that runs `vitest.config.ts` (below), and only the dependencies the lifted files import, each at
   the version t3's lockfile resolves for its `apps/server` importer
   (`@anthropic-ai/claude-agent-sdk` 0.3.321, `@effect/platform-node` and
-  `-shared` 4.1.5, `@ff-labs/fff-node` 0.11.0, `@napi-rs/keyring` 1.3.0,
-  `diff` 8.0.3, `effect` 4.1.5, `ffi-rs` 1.3.2, `proper-lockfile` 4.1.2,
-  `stream-chain` 4.2.5, `stream-json` 3.7.0 (added by the host runtime lift,
-  below), `yaml` 2.9.0, `yauzl` 3.4.0; dev: `@effect/vitest` 4.1.5, `@types/node`
+  `-shared` 4.1.6, `@ff-labs/fff-node` 0.11.0, `character-entities` 2.0.2,
+  `character-entities-legacy` 3.0.0, `diff` 8.0.3, `effect` 4.1.6, `ffi-rs`
+  1.3.2, `proper-lockfile` 4.1.2, `stream-chain` 4.2.5, `stream-json` 3.7.0,
+  `yaml` 2.9.0, `yauzl` 3.4.0; dev: `@effect/vitest` 4.1.6, `@types/node`
   24.12.4, `@types/proper-lockfile` 4.1.4, `@types/yauzl` 3.4.0, `vite-plus`
-  1.4.0), plus `workspace:*` for the copied packages. None of them moves what
-  Consola's own packages (`.`, `apps/*`, `packages/*`) resolve to: their
-  importers and every package they reach are the same as before the lift (900
-  snapshots, compared entry by entry). t3's own server manifest lists far more
-  (`node-pty`, `playwright-core`, `@cursor/sdk`, …); the lifted files import
-  none of them.
+  1.8.0), plus `workspace:*` for the copied packages. `@napi-rs/keyring` left
+  with the last copy: the file that imported it (`antigravityUsageLimits.ts`)
+  left the closure. t3's own server manifest lists far more (`node-pty`,
+  `playwright-core`, `@cursor/sdk`, …); the lifted files import none of
+  them. What the copy moves in Consola's own packages is under "Resolved
+  differently from t3's lockfile".
 - `tsconfig.json` is t3's, byte for byte. Because the package keeps t3's
   name, the lifted files' service keys (`"t3/provider/…"`) are the ones
   effect-tsgo's `deterministicKeys` rule expects (`<package name>/<path under
@@ -195,8 +214,9 @@ the name `t3` those files pass the Effect checks unchanged here too.
 
 What each entry reaches matters to anything that bundles it. `./server` reaches
 67 lifted files and, among native or vendor code, the Claude Agent SDK,
-`ffi-rs` (through `src/policy/ManagedPolicy.ts`) and only the `client`
-subpaths of the other providers, so not the Cursor SDK. `./testing` reaches
+`ffi-rs` (through `src/policy/ManagedPolicy.ts`), the `client` subpaths of the
+other providers, `provider-acp`'s `server/AcpSessionRuntime` and the
+source-control packages' `server/driver` subpaths, so not the Cursor SDK. `./testing` reaches
 the whole Claude closure below, `@t3tools/provider-cursor/server` (and with it
 `@cursor/sdk`) included, and is for tests only. The table under `server-orchestration`, "What each entry
 reaches", lists every entry of the three entry packages.
@@ -229,7 +249,7 @@ both. CI needs no edit: it runs every lifted test once, in `t3`, and leaves out
 the packages that depend on `t3` (`--filter "!...^t3"`), which includes this one.
 
 What each entry reaches matters to anything that bundles it. `./server`
-reaches 211 lifted files and, among native or vendor code, only `ffi-rs`
+reaches 247 lifted files and, among native or vendor code, only `ffi-rs`
 (through `src/policy/ManagedPolicy.ts`) and the `client` and `server/driver`
 subpaths of the other providers and source-control packages: neither the
 Claude Agent SDK nor the Cursor SDK. `./testing` reaches the whole lifted
@@ -299,25 +319,28 @@ as` namespaces) and `new URL(…, import.meta.url)`, resolving relative paths,
 so it over-approximates), and recording any file that imports `@cursor/sdk`.
 The walker was a throwaway script (TypeScript's `preProcessFile` plus a regex
 for `export … from`), not committed; a file's count is its reachable files in
-the lifted tree and the copied packages.
+the lifted tree and the copied packages. The counts below are `c1bc3845`'s,
+walked again for the last copy (the same walker gives `d51d8c47`'s counts,
+414, 81, 972 and so on, on the copy before it). Each "yes" is 13 files of
+`provider-cursor/src/server` that import the SDK.
 
 | Package | Entry | Reaches `@cursor/sdk`? | Through |
 |---|---|---|---|
-| `provider-claude` | `./server` (414 files) | no | the Claude Agent SDK, `ffi-rs`, and only the other providers' `client` subpaths |
-| `provider-claude` | `./settings` (81) | no | |
-| `provider-claude` | `./testing` (972) | yes, 19 files import it | `ClaudeAdapterV2.testkit.ts` → `testkit/ProviderReplayHarness.ts` → `ThreadManagementService.ts` → `workspace/restoreMissingWorktree.ts` → `terminal/Manager.ts` → `provider/ProviderInstanceRegistryHydration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts` → `@t3tools/provider-cursor/server/CursorAgentSdk` (and `CursorAgentSdkProcessRunner`); also `provider/builtInDrivers.ts` → `provider-cursor/server` |
-| `provider-codex` | `./server` (567) | no | `ffi-rs`, the `client` and `server/driver` subpaths of other providers |
-| `provider-codex` | `./settings` (81) | no | |
-| `provider-codex` | `./testing` (973) | yes, 19 files | the same chain, from `CodexAdapterV2.testkit.ts` |
-| `server-orchestration` | `./projection` (280) | no | |
-| `server-orchestration` | `./server` (904) | yes, 19 files | `RunExecutionService.ts` → `RunFinalizationService.ts` → `vcs/VcsStatusBroadcaster.ts` → `git/GitWorkflowService.ts` → `git/GitManager.ts` → `project/ProjectSetupScriptRunner.ts` → `terminal/Manager.ts` → `provider/ProviderInstanceRegistryHydration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts` → `provider-cursor/server/CursorAgentSdk` and `CursorAgentSdkProcessRunner` |
-| `server-orchestration` | `./testing` (1,253) | yes, 19 files | the same chain, from `ProviderReplayHarness.ts` |
+| `provider-claude` | `./server` (427 files) | no | the Claude Agent SDK, `ffi-rs`, the other providers' `client` subpaths, `provider-acp`'s `server/AcpSessionRuntime` and the source-control `server/driver` subpaths |
+| `provider-claude` | `./settings` (84) | no | |
+| `provider-claude` | `./testing` (1,029) | yes | `ClaudeAdapterV2.testkit.ts` → `testkit/ProviderReplayHarness.ts` → `workspace/restoreMissingWorktree.ts` → `terminal/Manager.ts` → `provider/ProviderInstanceRegistryHydration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts` → `@t3tools/provider-cursor/server/CursorAgentSdk` (and `CursorAgentSdkProcessRunner`, `CursorSdk`); also `provider/builtInDrivers.ts` → `provider-cursor/server` |
+| `provider-codex` | `./server` (618) | no | `ffi-rs`, the `client` and `server/driver` subpaths of other providers |
+| `provider-codex` | `./settings` (84) | no | |
+| `provider-codex` | `./testing` (1,030) | yes | the same chain, from `CodexAdapterV2.testkit.ts` |
+| `server-orchestration` | `./projection` (290) | no | |
+| `server-orchestration` | `./server` (961) | yes | `RunExecutionService.ts` → `RunFinalizationService.ts` → `vcs/VcsStatusBroadcaster.ts` → `git/GitWorkflowService.ts` → `git/GitManager.ts` → `project/ProjectSetupScriptRunner.ts` → `terminal/Manager.ts` → `provider/ProviderInstanceRegistryHydration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts` → `provider-cursor/server/CursorAgentSdk` and `CursorAgentSdkProcessRunner` |
+| `server-orchestration` | `./testing` (1,314) | yes | the same chain, from `ProviderReplayHarness.ts` |
 
 Walked one level down, from the modules `./server` re-exports (each its own
-start): `ProviderCommitBatch.ts` (1 file), `assistantStreaming.ts` (83),
-`EventStore.ts` (85), `ProjectionStore.ts` (276), `EventSink.ts` (292),
-`ProviderEventIngestor.ts` (489) and `ProviderSessionManager.ts` (650) reach no
-`@cursor/sdk`; `RunExecutionService.ts` (903) does, through
+start): `ProviderCommitBatch.ts` (1 file), `assistantStreaming.ts` (86),
+`EventStore.ts` (88), `ProjectionStore.ts` (286), `EventSink.ts` (302),
+`ProviderEventIngestor.ts` (500) and `ProviderSessionManager.ts` (678) reach no
+`@cursor/sdk`; `RunExecutionService.ts` (960) does, through
 `RunFinalizationService.ts` as above. (`ProviderInstanceRegistryHydration.ts`
 itself reaches it through `ProviderOrchestrationAdapterInfrastructure.ts` and
 `builtInDrivers.ts`.) So a bundle that must not contain the Cursor SDK can
@@ -332,8 +355,11 @@ nor any `./testing`. A barrel that omits `RunExecutionService` would need a new
 entry file in Consola's own package, a later task's call.
 
 **Replay scenarios** are under `testkit/fixtures/<scenario>/` (`input.ts`, and
-per driver `<driver>_output.ts` and `<driver>_transcript.ndjson`). All 94
-scenario folders are lifted. These have a Claude transcript (35):
+per driver `<driver>_output.ts` and `<driver>_transcript.ndjson`). The 96
+scenario folders `fixtures/index.ts` names are lifted (t3 has 106; the other
+ten only t3's other orchestrator tests read). These have a Claude transcript
+(37):
+`claude_auto_mode`, `claude_auto_mode_unavailable` (both new at `c1bc3845`),
 `claude_background_monitor_wake`, `claude_background_subagent_after_root`,
 `claude_background_subagent_lifecycle`, `claude_background_task_after_root`,
 `claude_background_task_interrupt`, `claude_background_task_wake`,
@@ -402,35 +428,37 @@ otherwise inside the Claude one.
 From the seeds, every relative `import`, `export … from` and `import()` (read
 with TypeScript's own import scanner, so nothing in a comment counts), every
 `new URL("<relative path>", import.meta.url)` and every `vi.mock("<relative
-path>")` was followed until no new file appeared. Data files: the 35
+path>")` was followed until no new file appeared. Data files: the
 `claude_transcript.ndjson` replay transcripts `fixtures/index.ts` names for
-`claudeAgent`. The other drivers' transcripts it names are not copied (no
+`claudeAgent` (35 at `d51d8c47`, 37 at `c1bc3845`). The other drivers' transcripts it names are not copied (no
 lifted test reads them), nor the five Claude transcripts only t3's other
 orchestrator tests read (`claude_subagent_resume_after_restart`,
 `thread_fork_native`, `thread_fork_native_fork_local_rollback`,
 `thread_fork_native_prior_turn`, `thread_merge_back_siblings`).
 
-756 files: 721 source files (258,087 lines) and 35 transcripts (2,318 lines).
-By directory:
+That walk, at `d51d8c47`, gave the Claude lift's 756 files (721 source files
+and 35 transcripts). At `c1bc3845` the last copy walked every lift's seeds at
+once ("The last copy of the lifted tree", below): 912 files, 851 source files
+(357,048 lines) and 61 transcripts (5,199 lines). By directory:
 
 | Files | Lines | Directory |
 |---:|---:|---|
-| 250 | 15,330 | `src/orchestration-v2/testkit/fixtures` (215 scenario `input.ts`/`output.ts`, 35 transcripts) |
-| 126 | 6,574 | `src/persistence` (SQLite and its migrations) |
-| 91 | 120,081 | `src/orchestration-v2` (the rest: OrchestratorV2, its services, adapters, testkit) |
-| 89 | 29,818 | `src/provider` |
-| 24 | 6,638 | `src/*.ts` |
-| 20 | 7,623 | `src/mcp` |
-| 18 | 8,249 | `src/device` |
-| 14 | 13,364 | `src/vcs` |
-| 11 | 4,308 | `src/project` |
-| 10 | 5,125 | `src/workspace` |
-| 8 | 4,020 | `src/cloud` |
-| 8 | 2,037 | `src/textGeneration` |
-| 7 | 1,373 | `src/sourceControl` |
-| 6 | 3,196 | `src/scheduledTasks` |
-| 5 each | | `src/git`, `src/peer`, `src/policy`, `src/preview`, `src/pullRequest` |
-| 1–4 each | | `src/resourceTelemetry`, `secrets`, `telemetry`, `auth`, `checkpointing`, `environment`, `htmlRender`, `process`, `usage`, `background`, `desktopUpdate`, `mcpApps`, `observability`, `scheduling`, `terminal`, `assets`, `cli` (2), `speech`, `utils`; `scripts/dev-replay-agent.ts`, `schema/expo.graphql.ts` |
+| 280 | 18,357 | `src/orchestration-v2/testkit/fixtures` (219 scenario `input.ts`/`output.ts`, 61 transcripts) |
+| 147 | 9,086 | `src/persistence` (SQLite and its migrations) |
+| 119 | 177,797 | `src/orchestration-v2` (the rest: OrchestratorV2, its services, adapters, testkit) |
+| 108 | 39,855 | `src/provider` |
+| 30 | 7,428 | `src/*.ts` |
+| 22 | 8,141 | `src/mcp` |
+| 19 | 8,465 | `src/device` |
+| 16 | 8,570 | `src/workflows` |
+| 15 | 8,101 | `src/project` |
+| 14 | 15,017 | `src/vcs` |
+| 11 each | | `src/cloud`, `src/workspace` |
+| 10 | 5,020 | `src/auth` |
+| 9 | 3,034 | `src/textGeneration` |
+| 7 each | | `src/scheduledTasks`, `src/sourceControl` |
+| 5 each | | `src/git`, `src/peer`, `src/policy`, `src/preview`, `src/process`, `src/pullRequest`, `src/resourceTelemetry` |
+| 1–4 each | | `src/issue`, `mcpApps`, `secrets`, `telemetry`, `checkpointing`, `environment`, `guest`, `htmlRender`, `usage`, `background`, `cli`, `desktopUpdate`, `feedback`, `observability`, `scheduling`, `terminal`, `assets`, `milestones`, `speech`, `testUtils`, `utils`; `scripts/dev-replay-agent.ts`, `schema/expo.graphql.ts` |
 
 The Claude adapter and driver alone reach 67 of these files. The rest comes
 through the tests and the testkit, and a few imports pull in most of it:
@@ -438,8 +466,8 @@ through the tests and the testkit, and a few imports pull in most of it:
 - `ClaudeAdapterV2.testkit.ts` → `orchestration-v2/testkit/ProviderReplayHarness.ts`,
   which builds t3's whole OrchestratorV2 over SQLite: `persistence/Sqlite.ts`
   with every migration, `Orchestrator`, `EffectWorker`, the checkpoint, run,
-  thread and provider services, the MCP session registry, VCS and git. 448
-  files hang off this one import. Through it, too:
+  thread and provider services, the MCP session registry, VCS and git. 483
+  lifted files hang off this one import (448 at `d51d8c47`). Through it, too:
   `EffectWorker.ts` → `ResourceCleanupService.ts` → `device/DeviceService.ts`
   (Expo, EAS and SSH device hosts, hence `@t3tools/ssh` and
   `schema/expo.graphql.ts`), and `RunFinalizationService.ts` →
@@ -457,11 +485,12 @@ through the tests and the testkit, and a few imports pull in most of it:
   which imports every replay scenario's `input.ts` and `output.ts`, for every
   driver.
 
-Every lifted file is byte-identical to `d51d8c47` (checked by comparing each
-one with the clone). The paths, relative to `apps/server/`:
+Every lifted file is byte-identical to `c1bc3845` (checked by comparing each
+one with the clone), `tsconfig.json` included. The paths, relative to
+`apps/server/`, as the last copy left them:
 
 <details>
-<summary>All 827 lifted paths</summary>
+<summary>All 912 lifted paths, and t3's <code>tsconfig.json</code></summary>
 
 ```
 schema/expo.graphql.ts
@@ -469,7 +498,14 @@ scripts/dev-replay-agent.ts
 src/assets/MediaFile.ts
 src/attachmentPaths.ts
 src/attachmentStore.ts
+src/auth/EnvironmentAuth.ts
+src/auth/EnvironmentAuthPolicy.ts
+src/auth/PairingGrantStore.ts
+src/auth/PayloadSigner.ts
+src/auth/ReusableDevAuth.ts
 src/auth/ServerSecretStore.ts
+src/auth/SessionStore.ts
+src/auth/dpop.ts
 src/auth/serverInternalPaths.ts
 src/auth/utils.ts
 src/background/BackgroundPolicy.ts
@@ -483,6 +519,8 @@ src/claudeModelOptions.test.ts
 src/claudeModelOptions.ts
 src/cli/invocation.ts
 src/cli/sshHelper.ts
+src/cloud/ManagedEndpointRuntime.ts
+src/cloud/RelayClientLedger.ts
 src/cloud/bootService.ts
 src/cloud/config.ts
 src/cloud/pinnedRuntime.ts
@@ -491,6 +529,7 @@ src/cloud/serviceLauncherClient.ts
 src/cloud/servicePreflight.ts
 src/cloud/serviceProtocol.ts
 src/cloud/serviceSelectionLock.ts
+src/cloud/userManagerOom.ts
 src/codexModelOptions.test.ts
 src/codexModelOptions.ts
 src/config.ts
@@ -509,6 +548,7 @@ src/device/ExpoApi.ts
 src/device/LocalDeviceHost.ts
 src/device/SimlockDeviceHost.ts
 src/device/SshDeviceHost.ts
+src/device/deviceHubNodeArgs.ts
 src/device/deviceToolMaintenance.ts
 src/device/deviceToolVersions.json
 src/device/easProjectId.ts
@@ -518,24 +558,36 @@ src/environment/ServerEnvironment.ts
 src/environment/ServerEnvironmentLabel.ts
 src/environment/ServerEnvironmentMachine.ts
 src/environmentTheme.ts
+src/feedback/FeedbackReport.ts
+src/feedback/FeedbackStore.ts
 src/git/GitManager.ts
 src/git/GitWorkflowService.ts
 src/git/detachStackFrame.ts
 src/git/linkCreatedPullRequest.ts
 src/git/remoteRefs.ts
+src/guest/GuestShareService.ts
+src/guest/guestAttachments.ts
+src/guest/guestView.ts
 src/htmlRender/HtmlRender.ts
 src/htmlRender/headlessChrome.ts
 src/htmlRender/publicProxy.ts
+src/httpCors.ts
 src/imageMime.ts
+src/issue/IssueService.ts
+src/issue/IssueTrackerHostLive.ts
+src/issue/IssueTrackerRegistry.ts
+src/issue/linkedThreads.ts
 src/legacyServerOwner.ts
 src/mcp/McpInvocationContext.ts
 src/mcp/McpSessionRegistry.testkit.ts
 src/mcp/McpSessionRegistry.ts
+src/mcp/McpToolExposure.ts
 src/mcp/OrchestratorMcpService.ts
 src/mcp/PreviewAutomationBroker.ts
 src/mcp/ThreadMetadataMcpService.ts
 src/mcp/WorktreeMcpService.ts
 src/mcp/delegatedTaskModes.ts
+src/mcp/firstLineTitle.ts
 src/mcp/linkOrigin.ts
 src/mcp/threadAccess.ts
 src/mcp/toolkits/attachment/input.ts
@@ -549,7 +601,10 @@ src/mcp/toolkits/theme/tools.ts
 src/mcp/toolkits/thread/tools.ts
 src/mcp/toolkits/worktree/tools.ts
 src/mcpApps/McpAppModelContext.ts
+src/mcpApps/McpAppRequests.ts
 src/mcpApps/McpAppSnapshot.ts
+src/mcpApps/McpSignIn.ts
+src/milestones/MilestoneHub.ts
 src/noCopyOnWrite.ts
 src/observability/Attributes.ts
 src/observability/Metrics.ts
@@ -585,6 +640,7 @@ src/orchestration-v2/GuestShareDecider.ts
 src/orchestration-v2/LiveStreamBudget.ts
 src/orchestration-v2/NotificationMailbox.ts
 src/orchestration-v2/Orchestrator.ts
+src/orchestration-v2/PendingSettleScripts.ts
 src/orchestration-v2/ProjectCommands.ts
 src/orchestration-v2/ProjectStore.ts
 src/orchestration-v2/ProjectionControlReads.test.ts
@@ -625,6 +681,7 @@ src/orchestration-v2/ThreadCommandExecutor.ts
 src/orchestration-v2/ThreadDeletion.ts
 src/orchestration-v2/ThreadFind.ts
 src/orchestration-v2/ThreadForkService.ts
+src/orchestration-v2/ThreadIssueService.ts
 src/orchestration-v2/ThreadLaunchService.ts
 src/orchestration-v2/ThreadLiveEventCoalescer.test.ts
 src/orchestration-v2/ThreadLiveEventCoalescer.ts
@@ -639,6 +696,7 @@ src/orchestration-v2/UsageLimitRecoveryWorker.ts
 src/orchestration-v2/UserFacingErrors.ts
 src/orchestration-v2/WireProjection.test.ts
 src/orchestration-v2/WireProjection.ts
+src/orchestration-v2/WorktreeBranchSync.ts
 src/orchestration-v2/assistantStreaming.test.ts
 src/orchestration-v2/assistantStreaming.ts
 src/orchestration-v2/contextBoundary.ts
@@ -650,7 +708,9 @@ src/orchestration-v2/modelSwitch.ts
 src/orchestration-v2/noPullRequestRechecks.ts
 src/orchestration-v2/placeholderThreadTitle.ts
 src/orchestration-v2/pullRequestWatch.ts
+src/orchestration-v2/runInterruptResult.ts
 src/orchestration-v2/runOutput.ts
+src/orchestration-v2/runtimeLayer.ts
 src/orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts
 src/orchestration-v2/testkit/CodexReplayFixtures.integration.test.ts
 src/orchestration-v2/testkit/CommandOutputRecorder.ts
@@ -663,6 +723,12 @@ src/orchestration-v2/testkit/ProviderReplayHarness.ts
 src/orchestration-v2/testkit/ReplayRuntimeInstructions.ts
 src/orchestration-v2/testkit/fixtures/acp_titled_multiselect/input.ts
 src/orchestration-v2/testkit/fixtures/acp_titled_multiselect/output.ts
+src/orchestration-v2/testkit/fixtures/claude_auto_mode/claude_transcript.ndjson
+src/orchestration-v2/testkit/fixtures/claude_auto_mode/input.ts
+src/orchestration-v2/testkit/fixtures/claude_auto_mode/output.ts
+src/orchestration-v2/testkit/fixtures/claude_auto_mode_unavailable/claude_transcript.ndjson
+src/orchestration-v2/testkit/fixtures/claude_auto_mode_unavailable/input.ts
+src/orchestration-v2/testkit/fixtures/claude_auto_mode_unavailable/output.ts
 src/orchestration-v2/testkit/fixtures/claude_background_monitor_wake/claude_transcript.ndjson
 src/orchestration-v2/testkit/fixtures/claude_background_monitor_wake/input.ts
 src/orchestration-v2/testkit/fixtures/claude_background_monitor_wake/output.ts
@@ -947,7 +1013,12 @@ src/peer/PeerLinkRequests.ts
 src/peer/PeerLinks.ts
 src/peer/PeerMcpClient.ts
 src/peer/RemoteDelegation.ts
+src/persistence/AuthConnectDevices.ts
+src/persistence/AuthPairingLinks.ts
+src/persistence/AuthSessions.ts
+src/persistence/DatabaseMigrationProgress.ts
 src/persistence/Errors.ts
+src/persistence/IssueTrackerBindings.ts
 src/persistence/Migrations.ts
 src/persistence/Migrations/001_OrchestrationEvents.ts
 src/persistence/Migrations/002_OrchestrationCommandReceipts.ts
@@ -1054,6 +1125,20 @@ src/persistence/Migrations/102_ThreadItemCounts.ts
 src/persistence/Migrations/103_IssueTrackerAdditionalScopes.ts
 src/persistence/Migrations/104_ProjectionProjectsTrackedFolders.ts
 src/persistence/Migrations/105_TaskFolders.ts
+src/persistence/Migrations/106_WorktreePathKeyIndex.ts
+src/persistence/Migrations/107_DeferredSlashCommandIndex.ts
+src/persistence/Migrations/108_AgentFeedback.ts
+src/persistence/Migrations/109_IssueTrackerAccounts.ts
+src/persistence/Migrations/110_Workflows.ts
+src/persistence/Migrations/111_SupersededRunAttemptIndex.ts
+src/persistence/Migrations/112_LayoutCommandApprovals.ts
+src/persistence/Migrations/113_WorkflowSkippedRuns.ts
+src/persistence/Migrations/114_WorkflowRunIndexes.ts
+src/persistence/Migrations/115_WorkflowRunTags.ts
+src/persistence/Migrations/116_ForkHistoryMembership.ts
+src/persistence/Migrations/117_WorkflowMailSender.ts
+src/persistence/Migrations/118_WorkflowPools.ts
+src/persistence/Migrations/119_WorkflowRunSubject.ts
 src/persistence/Migrations/OrchestrationV2/ApplicationEventSequenceIndexes.ts
 src/persistence/Migrations/OrchestrationV2/ApplicationEventSource.ts
 src/persistence/Migrations/OrchestrationV2/EffectCancellation.ts
@@ -1068,6 +1153,7 @@ src/persistence/Migrations/OrchestrationV2/ThreadLaunchWorkflows.ts
 src/persistence/Migrations/legacyThreadPullRequestKey.ts
 src/persistence/OrchestrationCommandReceipts.ts
 src/persistence/OrchestrationEventStore.ts
+src/persistence/ProviderSessionRuntime.ts
 src/persistence/PullRequestFilesViewed.ts
 src/persistence/Sqlite.ts
 src/persistence/databaseMigrationHead.ts
@@ -1084,10 +1170,15 @@ src/preview/PortScanner.ts
 src/preview/PreviewAgentActivity.ts
 src/preview/PreviewBrowser.ts
 src/preview/PreviewBrowserHost.ts
+src/process/NonBlockingSpawner.ts
+src/process/ProcessLauncher.ts
 src/process/SpawnWorker.ts
 src/process/providerProcesses.ts
 src/process/windowsTcpListeners.ts
 src/processRunner.ts
+src/project/AgentSessionImporter.ts
+src/project/AgentSessionJson.ts
+src/project/AgentSessionScanner.ts
 src/project/ManagedProjectFolders.ts
 src/project/ProjectCloneTracker.ts
 src/project/ProjectEnrichmentService.ts
@@ -1095,6 +1186,7 @@ src/project/ProjectFaviconResolver.ts
 src/project/ProjectService.ts
 src/project/ProjectSetupScriptRunner.ts
 src/project/RepositoryIdentityResolver.ts
+src/project/ScratchThreadPromotion.ts
 src/project/T3ProjectFileLoader.ts
 src/project/WorktreeSetupTracker.ts
 src/project/gitCloneProgress.ts
@@ -1186,7 +1278,6 @@ src/provider/acp/AntigravityTurnOutcome.ts
 src/provider/antigravityAuthSupport.ts
 src/provider/antigravityCallback.ts
 src/provider/antigravityCliRelease.ts
-src/provider/antigravityUsageLimits.ts
 src/provider/builtInDrivers.ts
 src/provider/builtInProviderCatalog.ts
 src/provider/claudeResetCredits.test.ts
@@ -1213,15 +1304,19 @@ src/pullRequest/PullRequestReadCache.ts
 src/pullRequest/PullRequestService.ts
 src/pullRequest/pullRequestChangeBreakdown.ts
 src/pullRequest/pullRequestViewedFiles.ts
+src/requestUrl.ts
 src/resourceTelemetry/DesktopTelemetryReceiver.ts
+src/resourceTelemetry/HostResources.ts
 src/resourceTelemetry/NativeTelemetryClient.ts
 src/resourceTelemetry/ResourceAttribution.ts
 src/resourceTelemetry/ResourceMonitorBinary.ts
+src/rpcInitialItems.ts
 src/scheduledTasks/Schedule.ts
 src/scheduledTasks/ScheduledTaskService.ts
 src/scheduledTasks/webhookDedupe.ts
 src/scheduledTasks/webhookFilter.ts
 src/scheduledTasks/webhookTemplate.ts
+src/scheduledTasks/webhookUrlToken.ts
 src/scheduledTasks/webhookVerification.ts
 src/scheduling/DueHint.ts
 src/scheduling/Scheduler.ts
@@ -1236,6 +1331,7 @@ src/serverRuntimeState.ts
 src/serverSettings.ts
 src/serviceLauncher.ts
 src/settingsSecrets.ts
+src/socketHeartbeat.ts
 src/sourceControl/ServerSourceControlHost.ts
 src/sourceControl/SourceControlProviderRegistry.ts
 src/sourceControl/SourceControlRepositoryService.ts
@@ -1244,6 +1340,7 @@ src/sourceControl/sourceControlDefinitions.ts
 src/sourceControl/sourceControlHostSecrets.ts
 src/sourceControl/threadPullRequests.ts
 src/speech/platform.ts
+src/startupAccess.ts
 src/telemetry/AnalyticsService.ts
 src/telemetry/Identify.ts
 src/telemetry/ProviderDimensions.ts
@@ -1273,14 +1370,31 @@ src/vcs/VcsDriverRegistry.ts
 src/vcs/VcsProcess.ts
 src/vcs/VcsProjectConfig.ts
 src/vcs/VcsStatusBroadcaster.ts
-src/vcs/checkpointUntrackedBlobs.ts
+src/vcs/checkpointCaptureIndex.ts
 src/vcs/gitIndexStat.ts
 src/vcs/removeEmptyDirectory.ts
 src/vcs/worktreeCheckoutCache.ts
 src/vcs/worktreeRemoval.ts
 src/watchDirectoryReplacements.ts
+src/workflows/WorkflowAgentLinks.ts
+src/workflows/WorkflowAgentThreads.ts
+src/workflows/WorkflowAgents.ts
+src/workflows/WorkflowEngine.ts
+src/workflows/WorkflowForge.ts
+src/workflows/WorkflowRuntime.ts
+src/workflows/WorkflowStore.ts
+src/workflows/Workflows.ts
+src/workflows/api.ts
+src/workflows/forgeApi.ts
+src/workflows/options.ts
+src/workflows/runReferences.ts
+src/workflows/stepServices.ts
+src/workflows/triggers.ts
+src/workflows/workflow.ts
+src/workflows/workflowAgent.ts
 src/workspace/IgnorePatterns.ts
 src/workspace/KnownWorkspaces.ts
+src/workspace/LayoutCommandApprovals.ts
 src/workspace/TaskFolderStore.ts
 src/workspace/TaskFolders.ts
 src/workspace/WorkspaceEntries.ts
@@ -1291,11 +1405,12 @@ src/workspace/restoreMissingWorktree.ts
 src/workspace/workspaceLease.ts
 src/worktreesDirectory.ts
 src/zipArchive.ts
+tsconfig.json
 ```
 
 </details>
 
-### The Codex lift
+### The Codex lift (at `d51d8c47`)
 
 Same method and tree as Claude's; only files the tree lacked were copied, 50
 (26 source files and 24 transcripts), each byte for byte from `d51d8c47`.
@@ -1340,7 +1455,7 @@ The closure added no dependency: every package the 26 files import
 the copied packages, `effect-codex-app-server` among them) was already in
 `apps/server/package.json`. The lifted tree is now 806 files (827 after the orchestration lift, below).
 
-### The orchestration lift
+### The orchestration lift (at `d51d8c47`)
 
 Same method and tree. `ProviderEventIngestor.ts`, `ProviderCommitBatch.ts`,
 `RunExecutionService.ts`, `ProviderSessionManager.ts`, `assistantStreaming.ts`,
@@ -1369,7 +1484,7 @@ unchanged: the only `pnpm-lock.yaml` change is the new
 `vendor/t3code/packages/server-orchestration` importer. The lifted tree is now
 827 files.
 
-### The host runtime lift
+### The host runtime lift (at `d51d8c47`)
 
 For `@consola/host`'s thread runtime (Task 6), which composes t3's production
 orchestration (`orchestration-v2/runtimeLayer.ts`) the way t3's `server.ts`
@@ -1417,32 +1532,43 @@ The helpers already here that the host's handlers call:
 (`redactServerSettingsForClient`) and `orchestration-v2/UserFacingErrors.ts`
 (`userFacingDispatchErrorMessage`). The lifted tree is now 843 files.
 
+The last copy lifted one more, for the same server: `socketHeartbeat.ts`
+(`withSocketHeartbeat`, a frame every 20 seconds, so a reverse proxy does not
+close an idle socket), which t3's `/ws` route now wraps every socket in. It
+imports only `effect`, and it is the one lifted file no seed reaches through
+an import: `ws.ts` is its only importer.
+
 `ws.ts` keeps some small helpers to itself (not exported, and `ws.ts` is not
 lifted), so `packages/host/src/adapters/rpcServer.ts` reproduces them, each
-marked with its `ws.ts` lines. A re-sync diffs these ranges of the new `ws.ts`
-against the host's copies (lines at `d51d8c47`):
+marked with its `ws.ts` lines. The last copy diffed these ranges of the new
+`ws.ts` against the host's copies; the lines are `c1bc3845`'s (`d51d8c47`'s in
+brackets):
 
 | `ws.ts` lines | What | In the host |
 | --- | --- | --- |
-| 484-502 | `withoutWorkspaceSnapshots` | less its on-demand machine-catalog branches |
-| 504-525 | `withProviderStatusDeltas` | the same accumulation, as a function of the stream |
-| 719 | `PROVIDER_STATUS_DEBOUNCE_MS` (200) | `PROVIDER_STATUS_DEBOUNCE` |
-| 801-806 | `hasCompatibleOrchestrationProtocol` | verbatim |
-| 808-811 | `readSettingsClient` | verbatim |
-| 3676-3680 | `WS_RPC_SERVER_OPTIONS` | the same values |
-| 3704-3711 | the `426` answer to an incompatible protocol | the same body |
-| 3814-3827 | splitting large frames for a client that asks | the same wrapping |
+| 497-515 (484-502) | `withoutWorkspaceSnapshots` | less its on-demand machine-catalog branches; unchanged |
+| 517-538 (504-525) | `withProviderStatusDeltas` | the same accumulation, as a function of the stream; unchanged |
+| 732 (719) | `PROVIDER_STATUS_DEBOUNCE_MS` (200) | `PROVIDER_STATUS_DEBOUNCE`; unchanged |
+| 814-819 (801-806) | `hasCompatibleOrchestrationProtocol` | verbatim; unchanged |
+| 821-827 (808-811) | `readSettingsClient` | verbatim; it now also reads `httpUsageLimitSources` |
+| 3829-3833 (3676-3680) | `WS_RPC_SERVER_OPTIONS` | the same values; unchanged |
+| 3858-3865 (3704-3711) | the `426` answer to an incompatible protocol | the same body; unchanged |
+| 3974-3988 (3814-3827) | splitting large frames for a client that asks, and t3's heartbeat on every socket | the same wrapping; the heartbeat is new |
 
 The handlers themselves follow these `ws.ts` handlers, written as host glue
-over the helpers above (re-read them on a re-sync too):
-`subscribeOrchestrationV2Thread` (914-1140), `subscribeOrchestrationV2Shell`
-(1147-1436, for one thread: `packages/host/src/adapters/hostShell.ts`, over the
-lifted `orchestration-v2/ShellStream.ts`), `loadServerConfig` (1832-1925),
-`orchestration.dispatchCommand` (2005-2059), `orchestration.subscribeShell`
-(2339-2340), `orchestration.subscribeThread`
-(2341-2347), `orchestration.subscribeCommandOutput` (2348-2353),
-`server.probe` (2391), `server.refreshProviders` (2499-2580),
-`subscribeServerConfig` (3423-3579) and the `/ws` route (3697-3851).
+over the helpers above (re-read for the last copy; lines at `c1bc3845`):
+`subscribeOrchestrationV2Thread` (930-1165; a replay after a deletion now
+starts at it), `subscribeOrchestrationV2Shell` (1167-1456, for one thread:
+`packages/host/src/adapters/hostShell.ts`, over the lifted
+`orchestration-v2/ShellStream.ts`), `loadServerConfig` (1877-1984; t3's
+`featureFlags` and `relayTracingAllowed` are new, and the host sends neither),
+`orchestration.dispatchCommand` (2058-2112), `orchestration.subscribeShell`
+(2392-2393), `orchestration.subscribeThread` (2394-2400),
+`orchestration.subscribeCommandOutput` (2401-2406), `server.probe`
+(2483-2484; it now answers `serverTime`), `server.refreshProviders`
+(2602-2708; `limitsOnly` is new), `subscribeServerConfig` (3563-3733; host
+pressure is new, and the host composes none) and the `/ws` route
+(3851-4010).
 
 ### The host's HTTP calls (Task 9)
 
@@ -1455,12 +1581,14 @@ socket, and its session read. One more file is lifted for it, byte for byte
   (`browserApiCorsAllowedMethods`, `browserApiCorsAllowedHeaders`). It imports
   only `@t3tools/contracts`.
 
-The host's answers follow these t3 handlers (lines at `d51d8c47`; re-read them
-on a re-sync): `http.ts` `layerBrowserApiCors` (277-302, the packaged default:
+The host's answers follow these t3 handlers (lines at `c1bc3845`, re-read for
+the last copy): `http.ts` `layerBrowserApiCors` (315-340, the packaged default:
 any origin, no credentials) and `layerServerEnvironmentHttpApi` `"descriptor"`
-(344-357); `auth/http.ts` `"session"` (286-318) and `"webSocketTicketFor"`
-(476-488); `auth/EnvironmentAuth.ts` `getSessionState` (918-937) and
-`issueWebSocketTicket` (1503-1524). The responses and the refusal are t3's
+(395-408); `auth/http.ts` `"session"` (295-327) and `"webSocketTicketFor"`
+(485-497); `auth/EnvironmentAuth.ts` `getSessionState` (936-955) and
+`issueWebSocketTicket` (1556-1577). Only `getSessionState` changed: it now
+also answers the session's id (`sessionId`, optional), which the host, keeping
+no sessions, leaves out. The responses and the refusal are t3's
 schemas from `@t3tools/contracts` (`ExecutionEnvironmentDescriptor`,
 `AuthWebSocketTicketResult`, `AuthSessionState` with `authScopeResponse`,
 `EnvironmentAuthInvalidError`). Where the host differs: the ticket is the host's
@@ -1469,10 +1597,10 @@ own, random, in memory and good for one socket once
 pass for another session is `invalid_credential` (t3's ticket call declares no
 other refusal), and only the `rpc` ticket path is served.
 
-Its two orchestration reads follow `orchestration-v2/http.ts`'s handlers (re-read
-them on a re-sync too): `loadShellSnapshot` (83-103), `answerShellSnapshot`
-(105-120) and `"shellSnapshot"` (185-197), for the session's shell alone; and
-`"threadBoundedSnapshot"` (238-263), for the session's thread as one window that
+Its two orchestration reads follow `orchestration-v2/http.ts`'s handlers
+(unchanged at `c1bc3845`): `loadShellSnapshot` (86-106), `answerShellSnapshot`
+(108-123) and `"shellSnapshot"` (188-200), for the session's shell alone; and
+`"threadBoundedSnapshot"` (251-276), for the session's thread as one window that
 holds all of it (no `getThreadSnapshotWindow` and no
 `buildBoundedThreadProjection`: the host pages no history), shaped by the lifted
 `ThreadStream.ts` `boundedSnapshotResponseFields`. The answers are t3's schemas
@@ -1504,8 +1632,8 @@ t3's `src/bin.ts` is not lifted: it is started by path, not imported, and
 through `binMain.ts` → `binCli.ts` it is t3's whole CLI and HTTP server (the
 Codex closure's `new URL("../bin.ts", …)` in `CodexManagedRuntime.test.ts`
 would add about 295 more files to the lifted tree, and `node-pty`, `playwright-core`,
-`undici`, `saxes` and `character-entities` among new dependencies; this count
-predates the host runtime lift, which brought `stream-json` and `stream-chain`). Of the lifted tests, only one reaches it, and it is
+`undici` and `saxes` among new dependencies; this count is `d51d8c47`'s). Of the
+lifted tests, only one reaches it, and it is
 not run here: `CodexManagedRuntime.test.ts` "managed Codex primary account
 shares home state without routing owned tokens through ambient CLI overrides"
 (see "The lifted server's tests").
@@ -1516,6 +1644,33 @@ Also not followed, and optional where they are looked for: `src/config.ts`'s
 binary, and the transcripts `scripts/dev-replay-agent.ts` reads in t3's dev
 mode (`devUrl`).
 
+### The last copy of the lifted tree
+
+The last copy (`c1bc3845`) walked every seed above at once: the Claude lift's,
+`cli/sshHelper.ts`, the Codex lift's (every file under `src/` whose name starts
+with `Codex` or `codex`, but its transcripts, and `fixtures/index.ts`), the
+orchestration lift's 15 tests, the modules the entry packages re-export,
+`orchestration-v2/runtimeLayer.ts`, `rpcInitialItems.ts`, `httpCors.ts` and
+`socketHeartbeat.ts`. It follows what each lift followed: relative imports,
+`new URL(…, import.meta.url)` and `vi.mock` paths; of the data files, only
+Claude's and Codex's transcripts; never `src/bin.ts`. Run on `d51d8c47`, the
+same walk gives the 844 files that copy had, exactly.
+
+- 912 files: 70 new, 2 gone, the other 842 copied over the old ones.
+- The 2 gone are `provider/antigravityUsageLimits.ts` (t3 dropped
+  Antigravity's own usage read, and `@napi-rs/keyring` with it) and
+  `vcs/checkpointUntrackedBlobs.ts`. No lifted file imports either any more.
+- 69 of the new come through files already lifted, the orchestrator's graph
+  above all: t3's workflows (`src/workflows/`, 16 files), its environment
+  auth and pairing (`src/auth/`), issue tracking (`src/issue/`, which brings
+  `@t3tools/issue-tracker-jira`), fourteen migrations (106 to 119), the
+  `claude_auto_mode` and `claude_auto_mode_unavailable` scenarios, and the
+  rest. The seventieth is `socketHeartbeat.ts`, for the host.
+- The tests are the same 51 files, and the entry packages' selections still
+  take each of them once (below).
+- `character-entities` and `character-entities-legacy` join the manifest, and
+  `@napi-rs/keyring` leaves it.
+
 ## The chat view: `@consola/agent-ui` (`packages/agent-ui`)
 
 t3's chat lives in its web app (`apps/web`), not in a package. `packages/agent-ui`
@@ -1523,18 +1678,22 @@ copies the part of it that `apps/web/src/components/ChatView.tsx` needs, byte fo
 byte, into `packages/agent-ui/src/t3/` at the same `apps/web/src/`-relative paths,
 and puts it behind one Consola component (`packages/agent-ui/AGENTS.md`).
 
-**How the set was computed** (in the clone at `d51d8c47`): start from
-`components/ChatView.tsx`; follow every import, re-export, dynamic `import()`, type-only
-import and `new URL("…", import.meta.url)` (TypeScript's `preProcessFile`, `?url`,
-`?raw` and `?inline` suffixes dropped), resolving `~/` to `apps/web/src/`; in CSS,
-follow `@import` and `url()`; stop at bare package names. Every file reached under
-`apps/web/src` is copied, except Apple's device models (below). The closure is 1,037 files: 604 `.ts`, 424 `.tsx`, one `.css`
-(`components/files/pdfViewer.css`), five `.glb`, two `.wasm` and one `.woff2`;
-240,362 lines of TypeScript and CSS in `src/t3/` (with `index.css`). The largest parts: `components/chat` (286
-files, 66,944 lines), `components/pullRequest` (82, 22,566), `components/files`
-(87, 18,472), `components/settings` (27, 9,668), `components/ui` (49, 6,570),
-`lib`, `hooks`, `state`, `terminal`, `browser` and `speech`. The closure reaches no
-`electron` and no `node:` module.
+**How the set was computed** (in the clone at `c1bc3845`, the last copy): start from
+`components/ChatView.tsx` and the modules `AgentChat.tsx` imports from `~/`
+(`hooks/useTheme.ts`, `connection/runtime.ts`, `i18n/I18nProvider.tsx`,
+`i18n/runtime.ts`, `rpc/atomRegistry.ts`); follow every import, re-export, dynamic
+`import()`, type-only import and `new URL("…", import.meta.url)` (TypeScript's
+`preProcessFile`, any `?…` suffix such as `?url` or `?raw` dropped), resolving `~/` to
+`apps/web/src/`; in CSS, follow `@import` and `url()`; stop at bare package names.
+Every file reached under `apps/web/src` is copied, except Apple's device models
+(below). Run on `d51d8c47`, the same walk gives that copy's files exactly. The closure
+is 1,092 files: 640 `.ts`, 443 `.tsx`, one `.css` (`components/files/pdfViewer.css`),
+five `.glb`, two `.wasm` and one `.woff2`; 258,736 lines of TypeScript and CSS in
+`src/t3/` (with `index.css`). The largest parts: `components/chat` (294 files, 70,094
+lines), `components/pullRequest` (82, 23,305), `components/files` (106, 22,981),
+`components/settings` (28, 9,851), `components/ui` (50, 7,150), `lib`, `hooks`,
+`state`, `terminal`, `browser` and `speech`. The closure reaches no `electron` and no
+`node:` module.
 
 **Copied besides the closure**, because the copied files need them to build or to look
 like t3:
@@ -1543,12 +1702,18 @@ like t3:
 |---|---|---|
 | `src/t3/index.css` | `apps/web/src/index.css` | t3's Tailwind entry and theme. `main.tsx` imports it, not `ChatView.tsx`; Consola's `src/styles.css` imports it. |
 | `src/t3/vite-env.d.ts` | `apps/web/src/vite-env.d.ts` | The `import.meta.env` and `window.desktopBridge` types the copied files are checked against. |
-| `src/t3/i18n/I18nProvider.tsx`, `src/t3/i18n/runtime.ts`, `src/t3/i18n/initializeI18n.ts` | same paths | t3's language setup, which `AgentChat.tsx` mounts and starts as t3's `AppRoot.tsx` and `appInit.tsx` do: without it, t3's `gt-react` hooks throw. Their closure adds nothing else (`hooks/useSettings.ts` and `i18n/locales.ts`, `messages.ts` are in the closure). |
-| `src/t3/i18n/translations/*.json` (10) | same paths | The catalogs `initializeI18n.ts` loads with a template `import()` (one chunk per language, English never loaded), so the chat speaks the person's language as t3's does. |
+| `src/t3/markdown/wordsWasm.d.ts` | same path | The type of `@pierre/words/wasm`, which `markdown/wordsHast.ts` imports; no import names the declaration itself. New at `c1bc3845`. |
+| `src/t3/i18n/translations/*.json` (11) | same paths | The catalogs `initializeI18n.ts` loads with a template `import()` (one chunk per language, English never loaded), so the chat speaks the person's language as t3's does. `pl.json` is new at `c1bc3845`. |
 | `src/t3/terminal/ghostty/fonts/LICENSE` | same path | The font's MIT notice, which travels with `SymbolsNerdFontMono-Regular.woff2`. |
 | `src/gt.config.json` | `apps/web/gt.config.json` | `i18n/locales.ts` imports `../../gt.config.json`, which resolves here. |
 | `src/t3-root/assets/prod/t3-black-web-apple-touch-180.png` | `assets/prod/t3-black-web-apple-touch-180.png` | `components/T3AppIcon.tsx` imports it as `../../../../assets/prod/…`, t3's repository root, which has no place in this package; `vite.config.ts` resolves that one specifier here. |
 | `LICENSE` | `LICENSE` | t3's MIT notice, verbatim. |
+| `deps/pierre-words-0.2.2-t3.4-7c04b7f1.tgz`, `deps/README.md` | `apps/web/deps/` | `@pierre/words`, t3's fork of Pierre's markdown renderer (Apache-2.0, with its `LICENSE.md` and `NOTICE.md`), which t3's chat renders markdown with since the last copy. t3 installs it from this tarball (`file:deps/…`), not from npm, and so does `package.json` here; the README says where it is built from. New at `c1bc3845`. |
+
+The i18n files `AgentChat.tsx` mounts and starts (`i18n/I18nProvider.tsx`,
+`i18n/runtime.ts`, and `i18n/initializeI18n.ts` through it), as t3's `AppRoot.tsx` and
+`appInit.tsx` do, are seeds of the closure above: without them t3's `gt-react` hooks
+throw.
 
 **Not copied: Apple's device models.** `components/device/deviceModels.ts` imports five
 3D models (`components/device/models/{iphone-duo,iphone-18-pro,iphone-18-pro-max,ipad-pro-13-m5,ipad-pro-13-m5-magic-keyboard}.glb`,
@@ -1557,13 +1722,15 @@ Inc. and says "No open-source or redistribution license has been established." S
 Consola does not redistribute them: they are left out of the copy, and
 `packages/agent-ui/vite.config.ts` resolves those five imports to an empty URL (the
 phone preview they draw is part of t3's in-app browser, which `AgentChat` does not
-mount). The other 1,032 closure files are copied.
+mount). The other 1,087 closure files are copied. `sources.json` still names Apple and
+no licence at `c1bc3845`, so the five stay out.
 
-So `src/t3/` holds 1,048 files: the 1,032 and the sixteen t3 files above. No copied file
-differs from `d51d8c47`; none is listed under "Local changes".
+So `src/t3/` holds 1,102 files: the 1,087 and the fifteen t3 files of the table that
+live under it. No copied file differs from `c1bc3845`; none is listed under "Local
+changes".
 
 <details>
-<summary>Every file under <code>packages/agent-ui/src/t3/</code> (1,048, from <code>apps/web/src/</code>)</summary>
+<summary>Every file under <code>packages/agent-ui/src/t3/</code> (1,102, from <code>apps/web/src/</code>)</summary>
 
 ```
 appearanceFonts.ts
@@ -1592,6 +1759,7 @@ browser/previewRuntimeTabId.ts
 browser/recordingCompositor.ts
 browser/serverPictureInPicture.ts
 browser/useBrowserLayoutZoomFactor.ts
+browser/useOpenInSystemBrowser.ts
 browser/useOpenLink.ts
 browser/webUrl.ts
 browserFaviconLogic.ts
@@ -1679,12 +1847,12 @@ components/WorktreeRepositoriesControl.tsx
 components/auth/ConnectAgentSurface.logic.ts
 components/auth/ConnectAgentSurface.tsx
 components/chat/AgentElapsed.tsx
+components/chat/ApprovalText.tsx
 components/chat/AssistantCitationChip.tsx
 components/chat/AssistantCitationCommentEditor.tsx
 components/chat/AssistantCitationSource.tsx
 components/chat/AssistantSelectionToolbar.tsx
 components/chat/BackgroundWorkDetails.tsx
-components/chat/ChangedFilesTree.tsx
 components/chat/ChatBannerLane.tsx
 components/chat/ChatCanvas.tsx
 components/chat/ChatCanvasContext.ts
@@ -1711,6 +1879,7 @@ components/chat/ComposerControlsBar.tsx
 components/chat/ComposerFeedback.tsx
 components/chat/ComposerFooterControls.tsx
 components/chat/ComposerFreshSession.tsx
+components/chat/ComposerHeldSendBanner.tsx
 components/chat/ComposerImageThumbnail.tsx
 components/chat/ComposerModelEffort.tsx
 components/chat/ComposerPendingApprovalActions.tsx
@@ -1731,6 +1900,8 @@ components/chat/DraftProjectName.tsx
 components/chat/EffortGlyph.tsx
 components/chat/ExpandedImageDialog.tsx
 components/chat/ExpandedImagePreview.tsx
+components/chat/FeedbackRequestCard.tsx
+components/chat/FileSearchResults.tsx
 components/chat/FileTagChip.tsx
 components/chat/GuestMessageAttachments.tsx
 components/chat/GuestShareControls.tsx
@@ -1738,6 +1909,7 @@ components/chat/HighlightedCodeLines.tsx
 components/chat/HighlightedTokens.tsx
 components/chat/HtmlRenderDialog.tsx
 components/chat/HtmlRenderFrame.tsx
+components/chat/ImageAnnotationOverlay.tsx
 components/chat/LinkRequestCard.tsx
 components/chat/LinkedThreadPane.tsx
 components/chat/MarkdownCodeBlock.logic.ts
@@ -1746,12 +1918,9 @@ components/chat/MarkdownDetails.tsx
 components/chat/MarkdownExternalLink.tsx
 components/chat/MarkdownFileLink.logic.ts
 components/chat/MarkdownFileLink.tsx
-components/chat/MarkdownMath.tsx
 components/chat/MarkdownMermaidCodeBlock.tsx
 components/chat/MarkdownTable.tsx
 components/chat/MarkdownThreadLink.tsx
-components/chat/MathTypeset.logic.ts
-components/chat/MathTypeset.tsx
 components/chat/McpAppFrame.tsx
 components/chat/McpSignInAction.tsx
 components/chat/MermaidDiagram.tsx
@@ -1773,8 +1942,10 @@ components/chat/ProviderInstanceIcon.tsx
 components/chat/ProviderModelPicker.logic.ts
 components/chat/ProviderModelPicker.tsx
 components/chat/ProviderPackageIcon.tsx
+components/chat/ProviderStartingIcon.tsx
 components/chat/ProviderStatusBanner.tsx
 components/chat/ProviderSubagentBar.tsx
+components/chat/PushHooksApprovalDetails.tsx
 components/chat/QueuedRunsControl.tsx
 components/chat/ReadOnlyComposerBar.tsx
 components/chat/ReadOnlyThreadTimeline.tsx
@@ -1793,10 +1964,12 @@ components/chat/ThreadDetailsCard.tsx
 components/chat/ThreadDetailsControl.tsx
 components/chat/ThreadDetailsIssueRows.tsx
 components/chat/ThreadDetailsItemsMenu.tsx
+components/chat/ThreadDetailsMachineLoad.tsx
 components/chat/ThreadDetailsPanel.tsx
 components/chat/ThreadDetailsPrRow.tsx
 components/chat/ThreadDetailsPrRows.tsx
 components/chat/ThreadDetailsSection.tsx
+components/chat/ThreadDetailsTasks.tsx
 components/chat/ThreadDetailsUsage.logic.ts
 components/chat/ThreadDetailsUsage.tsx
 components/chat/ThreadErrorBanner.tsx
@@ -1831,6 +2004,7 @@ components/chat/TraitsSpeed.tsx
 components/chat/TriageDraftHero.tsx
 components/chat/UsageLimitRecoveryBanner.tsx
 components/chat/UserMessageContextChips.tsx
+components/chat/V2ItemInspector.logic.ts
 components/chat/V2ItemInspector.tsx
 components/chat/V2LifecycleRow.logic.ts
 components/chat/V2LifecycleRow.tsx
@@ -1883,10 +2057,11 @@ components/chat/markdownFindContext.ts
 components/chat/markdownFragments.ts
 components/chat/markdownHast.logic.ts
 components/chat/markdownImageGallery.ts
+components/chat/markdownIslands.ts
 components/chat/markdownRenderer.ts
 components/chat/markdownStreamBlocks.ts
-components/chat/markdownSyntaxGates.ts
 components/chat/markdownTextDirection.ts
+components/chat/mcpAppDocumentLink.ts
 components/chat/modelPickerKeys.ts
 components/chat/optimisticUserMessages.ts
 components/chat/pageScrollController.ts
@@ -1896,6 +2071,7 @@ components/chat/providerIconUtils.ts
 components/chat/queuedMessageEdit.ts
 components/chat/restingComposerControlsMeasurement.ts
 components/chat/runtimeModeConfig.ts
+components/chat/tablePng.ts
 components/chat/threadContextDrag.ts
 components/chat/threadContextDrop.logic.ts
 components/chat/threadDetailsCardLayout.ts
@@ -2009,21 +2185,28 @@ components/diffs/useCodeViewFileReveal.ts
 components/diffs/useCodeViewScrollRestore.ts
 components/diffs/useHideTestFiles.ts
 components/diffs/useReviewFilePatches.ts
+components/editorIcons.ts
 components/files/AttachmentFilePreview.tsx
 components/files/AudioPreview.tsx
 components/files/BinaryFilePreview.tsx
 components/files/BinaryViewer.tsx
 components/files/BrowserDocumentFrame.tsx
+components/files/ChunkedMarkdown.tsx
 components/files/DelimitedTablePreview.tsx
 components/files/DocumentPages.tsx
+components/files/EpubMediaDialog.tsx
+components/files/EpubNarration.tsx
+components/files/EpubViewer.tsx
 components/files/FileBreadcrumbs.tsx
 components/files/FileBrowserPanel.tsx
 components/files/FileExplorerPane.tsx
 components/files/FileMarkdownPreview.tsx
+components/files/FilePasswordPrompt.tsx
 components/files/FilePreviewPanel.tsx
 components/files/FontFilePreview.tsx
 components/files/FontViewer.tsx
 components/files/InlineAudioPreview.tsx
+components/files/LargeFilePreview.tsx
 components/files/LargeTextViewer.tsx
 components/files/MermaidFilePreview.tsx
 components/files/MermaidViewer.tsx
@@ -2036,9 +2219,14 @@ components/files/PreviewImage.tsx
 components/files/PreviewImageContent.tsx
 components/files/ReadOnlySourcePreview.tsx
 components/files/VirtualTablePreview.tsx
+components/files/archiveImageUrl.ts
 components/files/binaryPreview.worker.ts
 components/files/binaryPreviewProtocol.ts
 components/files/decodeImagePreview.ts
+components/files/documentPreviewXml.ts
+components/files/epubMedia.ts
+components/files/epubPreview.ts
+components/files/epubSource.ts
 components/files/extendedDocumentPreview.ts
 components/files/fileCommentAnnotations.ts
 components/files/fileContentRevision.ts
@@ -2052,6 +2240,7 @@ components/files/fileSurfaceChrome.tsx
 components/files/fileTreeDragMention.ts
 components/files/fileTreeExpansion.ts
 components/files/fileTreePathReconciliation.ts
+components/files/fullFileText.ts
 components/files/imageDecode.worker.ts
 components/files/largeText.worker.ts
 components/files/largeTextProtocol.ts
@@ -2084,18 +2273,25 @@ components/files/office/word-protocol.ts
 components/files/office/word-text.ts
 components/files/office/worker-rpc.ts
 components/files/officeArchive.ts
+components/files/officeEncryptedStreams.ts
+components/files/officeEncryption.ts
 components/files/officePreview.worker.ts
 components/files/officePreviewProtocol.ts
+components/files/openDocumentEncryption.ts
 components/files/pdfDocument.ts
 components/files/pdfLayout.ts
 components/files/pdfViewer.css
 components/files/previewFailure.ts
 components/files/previewFailureMessages.ts
+components/files/previewPosition.ts
+components/files/previewUnlock.ts
 components/files/projectFilesQueryState.ts
 components/files/readBinaryPreview.ts
 components/files/readBoundedDocument.ts
 components/files/sourceSelection.ts
 components/files/useDirectoryEntries.ts
+components/files/useEditableAfterHighlight.ts
+components/files/useFileDownload.ts
 components/issue/IssueCommentComposer.tsx
 components/issue/IssueDetailGhost.tsx
 components/issue/IssueDetailPanel.tsx
@@ -2253,6 +2449,7 @@ components/settings/settingsLayout.tsx
 components/settings/settingsScope.ts
 components/settings/settingsScopeAxis.ts
 components/settings/settingsSearch.ts
+components/settings/useRenderedSettingsPathname.ts
 components/settings/useScopedSettings.ts
 components/settings/useSettingsProjectGroups.ts
 components/sourceControlAppAccessToast.ts
@@ -2295,6 +2492,7 @@ components/ui/refresh-icon.tsx
 components/ui/scroll-area.tsx
 components/ui/select.tsx
 components/ui/separator.tsx
+components/ui/shared-tooltip.tsx
 components/ui/sheet.tsx
 components/ui/sidebar.tsx
 components/ui/sidebarState.ts
@@ -2310,11 +2508,18 @@ components/ui/toggle-group.tsx
 components/ui/toggle.tsx
 components/ui/tooltip.tsx
 components/ui/wizard.tsx
+components/usage/UsageAccessDialog.tsx
 components/usage/UsageLimits.tsx
 components/usage/UsageLimitsPooled.tsx
 components/usage/UsageProviderChart.tsx
 components/usage/usageProviders.ts
 components/usage/usageShortcuts.ts
+components/workflows/WorkflowReferences.tsx
+components/workflows/WorkflowRunFeed.tsx
+components/workflows/WorkflowRunsAbout.tsx
+components/workflows/useWorkflowEnvironmentIds.ts
+components/workflows/useWorkflowThreadOpen.ts
+components/workflows/workflowPane.logic.ts
 composer-code-block.ts
 composer-code-languages.ts
 composer-editor-mentions.ts
@@ -2336,11 +2541,13 @@ connection/onboarding.ts
 connection/platform.ts
 connection/runtime.ts
 connection/storage.ts
+connection/threadTriageOutboxStore.ts
 contextMenuFallback.ts
 contextMenuSource.ts
 diffFileActions.ts
 diffPanelStore.ts
 editorLabels.ts
+editorMenuIcons.tsx
 editorPreferences.ts
 env.ts
 environments/primary/desktopAuth.ts
@@ -2399,6 +2606,7 @@ hooks/useThreadActionMenu.ts
 hooks/useThreadActions.ts
 hooks/useThreadRouteTarget.ts
 hooks/useWorkspaceMutationRefresh.ts
+hooks/useWorkspaceRevision.ts
 hooks/useWorktreeRepositoryChoices.ts
 hostedPairing.ts
 i18n/I18nProvider.tsx
@@ -2412,14 +2620,17 @@ i18n/translations/es.json
 i18n/translations/fr.json
 i18n/translations/ja.json
 i18n/translations/ko.json
+i18n/translations/pl.json
 i18n/translations/pt-BR.json
 i18n/translations/ru.json
 i18n/translations/sv.json
 i18n/translations/zh.json
 index.css
 keybindings.ts
+keyboardLayout.ts
 lib/accessibilityAnnouncements.ts
 lib/addProjectToMachine.ts
+lib/annotationStroke.ts
 lib/announce.ts
 lib/archivedThreadsState.ts
 lib/assistantCitationNavigation.ts
@@ -2436,28 +2647,35 @@ lib/contextChipAccents.ts
 lib/contextWindow.ts
 lib/copiedComposerAttachments.ts
 lib/copyThreadReference.ts
+lib/cycleThreadTerminal.ts
 lib/desktopPasteAsText.ts
 lib/desktopSnapShot.ts
 lib/diffCollapse.ts
 lib/diffFileContents.ts
 lib/diffRendering.ts
 lib/documentActivity.ts
+lib/draftWorkspaceDefaults.ts
 lib/editableFocus.ts
 lib/elementContext.ts
 lib/formatBytes.ts
+lib/imageCanvas.ts
 lib/imageCompression.ts
+lib/imageCompression.worker.ts
 lib/incrementalHighlighting.ts
 lib/lruCache.ts
 lib/lucideIconByName.ts
+lib/moveDraftToProject.ts
 lib/observeIntersection.ts
 lib/observeResize.ts
 lib/openIssueLink.ts
 lib/openPullRequestLink.ts
+lib/preserveReadingPosition.ts
 lib/previewAnnotation.ts
 lib/previewFocus.ts
 lib/projectScriptKeybindings.ts
 lib/projectScriptTerminal.ts
 lib/readableSyntaxTheme.ts
+lib/retargetDraftWorkspace.ts
 lib/revealThreadTerminal.ts
 lib/runtime.ts
 lib/seedDraftModelSelection.ts
@@ -2477,7 +2695,6 @@ lib/terminalFocus.ts
 lib/threadContextAttachment.ts
 lib/tickTextContent.ts
 lib/toolCallDiff.ts
-lib/turnDiffTree.ts
 lib/utils.ts
 lib/videoFirstFrame.ts
 lib/visibleAnimation.ts
@@ -2487,8 +2704,10 @@ linkedThreadSurface.ts
 localApi.ts
 localEnvironment.ts
 markdown-clipboard.ts
-markdown-incremental.ts
 markdown-links.ts
+markdown/markdownText.ts
+markdown/wordsHast.ts
+markdown/wordsWasm.d.ts
 markdownFileHostPath.ts
 modelOrdering.ts
 modelPickerVisibility.ts
@@ -2571,6 +2790,7 @@ state/query.ts
 state/relay.ts
 state/review.ts
 state/revisionedQuery.ts
+state/runtimeModeLimits.ts
 state/server.ts
 state/serverProviders.logic.ts
 state/session.ts
@@ -2613,46 +2833,68 @@ versionSkew.ts
 vite-env.d.ts
 workspaceTitlebar.ts
 worktreeCleanup.ts
+worktreeLayoutApproval.ts
 worktreeRepositoryChoiceStore.ts
 ```
 
 </details>
 
 **Dependencies at Consola's versions, not t3's.** `packages/agent-ui/package.json` names
-the chat's external dependencies at t3's versions (`apps/web/package.json` and t3's
-catalog at `d51d8c47`), except four, which stay at the versions Consola's own packages
-use:
+the chat's external dependencies at the versions t3's lockfile resolves for
+`apps/web` at `c1bc3845` (with `catalog:` where Consola's catalog has the entry), except
+four, which stay at the versions Consola's own packages use:
 
 | Dependency | agent-ui | t3 | Why |
 |---|---|---|---|
-| `react`, `react-dom` | 19.2.4 (peer `^19.2.4`) | 19.3.0 | Consola's apps are on `^19.2.4` (`apps/desktop`, `apps/website`, `apps/cloud-web`). With 19.3.0 in the workspace, pnpm moved the React peer that `better-auth` resolves for `cloud-api` (now `cloud-global`) and `cloud-web`, and that `@pierre/diffs` resolves for `client-runtime`, so packages that never import the chat would run on another React. The chat typechecks and runs on 19.2.4; React is a peer and external in the build, so a page renders it with its own. |
+| `react`, `react-dom` | 19.2.4 (peer `^19.2.4`) | 19.3.0 | Consola's apps are on `^19.2.4` (`apps/desktop`, `apps/website`, `apps/cloud-web`). With 19.3.0 in the workspace, pnpm moved the React peer that `better-auth` resolves for `cloud-api` and `cloud-web`, and that `@pierre/diffs` resolves for `client-runtime`, so packages that never import the chat would run on another React. The chat typechecks and runs on 19.2.4; React is a peer and external in the build, so a page renders it with its own. |
 | `@types/react`, `@types/react-dom` | 19.2.10, 19.2.3 | `~19.3.0` | Follow `react`: the 19.2 types for the 19.2 runtime. |
 | `playwright` | 1.62.1 | 1.64.1 | Consola's E2E suites use `@playwright/test` `^1.62.1` (`apps/desktop`, `apps/website`). 1.64.1 moved the `playwright` peer of `vite-plus` in 33 importers. The chat's browser tests run on 1.62.1's Chromium. |
 
-A re-sync keeps these four where Consola's packages are, not where t3 is: moving
+The last copy kept these four where Consola's packages are, not where t3 is: moving
 them moves Consola's apps. When Consola's own React or Playwright moves, move them
 with it.
 
-**Re-syncing:** compute the closure again from `components/ChatView.tsx` in the newer
-`apps/web/src` (and add what `AgentChat.tsx` imports from `~/`), copy it over
-`src/t3/`, delete files that left it, check `components/device/models/sources.json` for
-a licence before copying any model, and compare `apps/web/package.json` and t3's
-lockfile with `packages/agent-ui/package.json`, leaving the four dependencies above at
-Consola's versions.
+The last copy also left the chat's markdown dependencies (`react-markdown`, `remark-*`,
+`unified`, `vfile`, `mdast-util-from-markdown`, `micromark-util-combine-extensions`
+and their types), which the chat no longer imports since t3 renders markdown with
+`@pierre/words`; and it took `@noble/ciphers`, `@tiptap/extension-paragraph`, `parse5`
+and `property-information`, which it now does.
+
+**The last copy of the chat:** the closure was computed again as above in the clone at
+`c1bc3845`, copied over `src/t3/` (which was emptied first, so the files that left it
+went), with `components/device/models/sources.json` checked for a licence before any
+model, and `apps/web/package.json` and t3's lockfile compared with
+`packages/agent-ui/package.json`, the four dependencies above left at Consola's
+versions. 61 files are new (59 of the closure, `pl.json` and `wordsWasm.d.ts`) and 7
+left. Nothing re-syncs it again.
 
 
 ## Local changes to copied files
 
 | File | Change | Why |
 |---|---|---|
-| `packages/*/package.json` (all 33) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
-| `packages/provider-opencode/src/server/driver.ts` line 470 | `enabled: effectiveConfig.enabled,` → `enabled: false,` in the `readOpenCodeGoUsageLimits` call | Consola never reads a CLI's credentials. That call reads the person's OpenCode Go API key from OpenCode's `auth.json` and from its `opencode.db` `credential` table (opened directly with `node:sqlite`, so no file system or HTTP client a host provides can stop it) and sends it to `opencode.ai`. With `enabled: false` the driver never makes it; OpenCode 2's server still reports usage it can read itself. No setting or injected service turns it off (`@consola/host`'s `AGENTS.md`, "The host never reads a CLI's login"). |
-| `packages/provider-opencode/package.json` | `test` runs `--config ./vitest.config.ts` instead of `../../vite.config.ts` | So the five driver tests of that read are skipped (`NOT_RUN_HERE` in Consola's `packages/provider-opencode/vitest.config.ts`, the shared config plus a `testNamePattern`, as `apps/server/vitest.config.ts` does). The tests of `readOpenCodeGoUsageLimits` itself (`status.test.ts`) still run. |
+| `packages/*/package.json` (all 34) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
 
-No other copied file differs from `d51d8c47`, the lifted files in
-`apps/server/` included (its `tsconfig.json` too).
-`packages/provider-opencode/vitest.config.ts` is Consola's file, not t3's. `apps/server/package.json`
-is Consola's, not t3's, though it keeps t3's name, `t3`.
+No other copied file differs from `c1bc3845`, the lifted files in
+`apps/server/` included (its `tsconfig.json` too). `apps/server/package.json` is
+Consola's, not t3's, though it keeps t3's name, `t3`.
+
+This is the last time the table is kept file by file. From the next issue of
+project 42 on, the port edits copied files as it forks them, and records why in its
+own commits and packages, not here ("This is the last copy", above).
+
+**Dropped at the last copy: the OpenCode Go edit.** Until `c1bc3845`,
+`packages/provider-opencode/src/server/driver.ts` passed `enabled: false` to its
+`readOpenCodeGoUsageLimits` call, which reads the person's OpenCode Go API key from
+OpenCode's `auth.json` and its `opencode.db` `credential` table (with `node:sqlite`,
+which no file system a host provides can stop) and sends it to `opencode.ai`; no
+setting or injected service turned it off, and five driver tests of that read were
+skipped (`NOT_RUN_HERE`, in a `vitest.config.ts` of Consola's). t3 now runs that read
+only when the instance has usage access (`withUsageAccess(usageAccess, …)`, from
+`provider-core`'s `usageLimits.ts`), which the driver's `create` takes as an input. The
+host's credentials guard answers it no for every driver (`@consola/host`'s
+`AGENTS.md`, "The host never reads a CLI's login"), so the file is t3's again, byte
+for byte, with its test script, and the driver's tests all run.
 
 ## Consola's side
 
@@ -2664,21 +2906,30 @@ Files Consola writes for this folder (not copied):
   (catalog).
 - This file.
 - `apps/server/package.json` (`t3`), `apps/server/vitest.config.ts`, and
-  `packages/provider-claude/`'s and `packages/provider-codex/`'s
-  `package.json`, `tsconfig.json`, `vitest.config.ts` and entry files: see "Lifted by Consola".
+  `packages/provider-claude/`'s, `packages/provider-codex/`'s and
+  `packages/server-orchestration/`'s `package.json`, `tsconfig.json`,
+  `vitest.config.ts` and entry files: see "Lifted by Consola".
 
 In the repository root:
 
 - `patches/`: t3's patch files, byte for byte, for each patched package the
-  copied packages install: `@cursor__sdk@1.4.2.patch`,
-  `@effect__platform-node-shared@4.1.5.patch`, `@effect__vitest@4.1.5.patch`,
+  copied packages and the chat install: `@cursor__sdk@1.5.2.patch`,
+  `effect@4.1.6.patch` (t3's MCP Events extension on `effect/ai`, until Effect
+  ships it), `@effect__platform-node-shared@4.1.6.patch`,
+  `@effect__vitest@4.1.6.patch`,
   `@ff-labs__fff-node@0.11.0.patch` (for the lifted server files: it adds the
   `*Async` search methods `apps/server/src/workspace/WorkspaceSearchIndex.ts`
   calls),
+  `@generaltranslation__format@0.1.9.patch` and `gt-i18n@1.0.40.patch` (the
+  chat's translations), `@legendapp__list@3.9.0.patch` (the chat's lists),
   `@muse-code__sdk@1.4.6.patch`, `@pierre__diffs@1.7.0-beta.4.patch`,
+  `@vitest__browser@5.1.1.patch` (Vite+'s browser tests, which the chat's run
+  on), `@zip.js__zip.js@2.25.0.patch` (`client-runtime`),
   `mdast-util-math@3.0.0.patch`, `mdast-util-to-hast@13.2.1.patch`,
   `micromark-extension-gfm-table@2.1.1.patch`,
-  `micromark-extension-llm-math@3.1.0.patch`, `micromark@4.0.2.patch`.
+  `micromark-extension-llm-math@3.1.0.patch`, `micromark@4.0.2.patch`. The
+  last copy replaced the Cursor SDK's and Effect's older patches, and left out
+  t3's new `@exodus__bytes@1.15.1.patch`, for a package nothing here installs.
   They live here, not in `vendor/`, because Vercel uploads `patches/` and not
   `vendor/`, and pnpm opens every patch `pnpm-workspace.yaml` names before it
   installs anything.
@@ -2697,14 +2948,17 @@ In the repository root:
   - `packages`: `vendor/t3code`, `vendor/t3code/packages/*` and
     `vendor/t3code/apps/*` (`t3`, the lifted server).
   - `catalog`: every entry of t3's catalog a copied `package.json` names with
-    `catalog:`, at t3's version. (The lifted server, `t3`, names exact versions.)
-  - `patchedDependencies`: the eleven patches above.
+    `catalog:`, at t3's version (at the last copy: Effect and `@effect/*`
+    4.1.6, Vite+ 1.8.0, and the new `remark-cjk-friendly` and
+    `remark-cjk-friendly-gfm-strikethrough`). (The lifted server, `t3`, names
+    exact versions.)
+  - `patchedDependencies`: the seventeen patches above.
   - `overrides`, each scoped to the edge t3 needs:
     `'@effect/vitest>vitest': '-'` (t3's patch makes `@effect/vitest` import
     `vite-plus/test`); `@opencode/client`, `@opencode/protocol` and
-    `@opencode/schema` `>effect: 4.1.5` (OpenCode 2 pins an exact Effect and
+    `@opencode/schema` `>effect: 4.1.6` (OpenCode 2 pins an exact Effect and
     its schemas fail to decode under a second copy; t3 overrides `effect`
-    everywhere);
+    everywhere, and without the first the client's peer asks for 4.0.1);
     `remark-math>micromark-extension-math: npm:micromark-extension-llm-math@3.1.0`
     (t3's math tokenizer); t3's eight
     `'@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-<platform>': '-'`,
@@ -2714,15 +2968,26 @@ In the repository root:
     peer at the version t3's lockfile has. Left to itself pnpm installs the
     newest (1.12.0), which depends on `@opentelemetry/api`, and that moves the
     optional-peer resolutions of Consola's own packages (`better-auth`,
-    `drizzle-orm`, `vitest`) in the lockfile.
-  - `packageExtensions`: `@effect/vitest` depends on `vite-plus` 1.4.0, as in
+    `drizzle-orm`, `vitest`) in the lockfile. For the chat,
+    `'@tiptap/react>@tiptap/extension-bubble-menu'` and `-floating-menu` at
+    3.31.3, the version t3's lockfile has. The last copy dropped
+    `'@pierre/trees>@pierre/theming'`: `@pierre/trees` 1.0.0 no longer
+    depends on it, and t3 dropped the override too.
+  - `packageExtensions`: `@effect/vitest` depends on `vite-plus` 1.8.0, as in
     t3, because of the same patch.
   - `peerDependencyRules.allowedVersions`: `vite` is allowed for
-    `vitest@5` and `@vitest/mocker@5`. Vite+ runs its Vitest on its own Vite
-    build, `@voidzero-dev/vite-plus-core`, whose version (1.4.0) is outside
-    Vitest's range. t3 allows any `vite` for every package. pnpm 12 still
-    needs them: without them `pnpm peers check` reports an unmet `vite` in
-    `t3`, `client-runtime` and `@consola/agent-ui`.
+    `vitest@5`, `@vitest/mocker@5` and `@vitejs/plugin-react@6`. Vite+ runs
+    its Vitest on its own Vite build, `@voidzero-dev/vite-plus-core`, whose
+    version (8.3.8001 for Vite+ 1.8.0) is outside their ranges. t3 allows any
+    `vite` for every package. pnpm 12 still needs them: without them `pnpm
+    peers check` reports an unmet `vite` in `t3`, `client-runtime` and
+    `@consola/agent-ui`. And `@vitest/browser-playwright`,
+    `@vitest/browser-preview` and `@vitest/ui` are allowed for `vitest@4`:
+    Vite+ 1.8 installs Vitest 5's, and pnpm links them as optional peers of
+    the Vitest 4 Consola's own packages test with, which loads them only in
+    browser mode or with `--ui`, which none of their configs uses. With
+    these, `pnpm peers check` reports only what it does on main (`hono` in
+    `cloud-api`).
   - `publicHoistPattern: ['@effect/tsgo']`. t3 runs `effect-tsgo` from its
     repository root's `node_modules/.bin`, which pnpm puts on every package
     script's PATH. Here the root is Consola's, so `@effect/tsgo` (held by
@@ -2759,9 +3024,8 @@ In the repository root:
   an install script (`preinstall`, `install`, `postinstall` or a
   `binding.gyp`), checked over `node_modules/.pnpm` after the install, so none
   of t3's entries (`bufferutil`, `utf-8-validate`, `koffi`, `sharp`,
-  `objc-js`, `workerd`, `browser-tabs-lock`) applies here. A re-sync that
-  brings one in fails the install until it is decided there, `true` or
-  `false`, as t3 decides it.
+  `objc-js`, `workerd`, `browser-tabs-lock`) applies here. The last copy
+  brought none in either: its install named no new build script.
 - The global `overrides` t3 uses to pin every patched package, `vite`,
   `@types/node`, `effect` and others for lockfile-free installs. Consola
   installs from its lockfile, and a global pin would move Consola's own
@@ -2782,11 +3046,15 @@ In the repository root:
 ### Resolved differently from t3's lockfile
 
 pnpm resolves the copied packages' ranges itself here. Direct dependencies
-that landed on another version than t3's lockfile has:
+that landed on another version than t3's lockfile has, at the last copy:
 
 - `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode`, range `^1.3.15`
 - `unbash` 5.1.0 (t3: 5.0.0), `client-runtime`, range `^5.0.0`
-- `yaml` 2.9.1 (t3: 2.9.0), catalog range `^2.9.0`
+- `hast-util-to-html` 9.0.7 (t3: 9.0.5), `shared`, range `^9.0.5`
+- `yaml` 2.9.1 (t3: 2.9.0), catalog range `^2.9.0` (`provider-cursor`, `shared`,
+  `source-control-github`)
+- in `@consola/agent-ui`, only the four dependencies kept at Consola's versions
+  (above), and `@pierre/words`, from the same tarball at this package's own path
 
 The lifted server (`t3`) names every dependency at the version t3's lockfile resolves
 for its `apps/server` importer, `yaml` 2.9.0 included, and the Claude Agent
@@ -2829,44 +3097,81 @@ markdown (`react-markdown`, `rehype-raw`, `rehype-sanitize` and the `hast-util-*
 packages). `@jridgewell/trace-mapping`'s `@jridgewell/sourcemap-codec` stays at 1.5.5,
 as on main.
 
+**At the last copy**, the lockfile was regenerated by pnpm 12.21.0 from main's
+(`d6939cbc`) and compared importer by importer with it. Every dependency Consola's own
+packages name resolves to the version it does on main. What moved is again only
+which optional peers some are linked with, as Vite+ 1.8.0 and the chat's new
+dependencies bring them into the workspace:
+
+- Vitest 4.1.12 now with Vite+ 1.8.0's `@vitest/browser-playwright`,
+  `@vitest/browser-preview` and `@vitest/ui` 5.1.1 as optional peers:
+  `apps/cloud-api`, `apps/cloud-web`, `apps/desktop`, `packages/automation-engine`,
+  `packages/factory-spec`, `packages/runner-protocol` and `packages/sandbox`. Vitest 4
+  loads them only in browser mode or with `--ui`, which none of those configs uses
+  (`peerDependencyRules`, above).
+- `oxlint` 1.94.0 and `@cloudflare/oxlint-config` (the root) now with their optional
+  peer `vite-plus` 1.8.0. Oxlint loads it only to read a Vite+ config's `lint` field;
+  Consola's config is `oxlint.config.mts`, and `pnpm run lint` passes as on main.
+- `zustand` 5.0.11 (`apps/desktop`) now with its optional peer
+  `use-sync-external-store` 1.7.0, which the chat's dependencies (`@base-ui/react`,
+  `@legendapp/list`, `@tiptap/react`) install.
+
 ## Tests
 
-Every copied package's `typecheck` passes. Its `test` passes on Linux (CI).
-On macOS three of t3's tests in these packages fail, as they would in t3 (t3 tests on
-Linux): one in `shared` and two in `provider-fx`. A fourth, in `source-control-github`,
-fails on any OS when `GH_TOKEN` is set:
+Every copied package's `typecheck` passes (`pnpm run typecheck:vendor`, 38 packages,
+at the last copy). Its `test` passes on Linux (CI). On macOS a few of t3's tests in
+these packages fail, as they would in t3 (t3 tests on Linux), and one, in
+`source-control-github`, fails on any OS when `GH_TOKEN` is set. At the last copy,
+each was run again on main's copy (`d51d8c47`) beside it: those that fail there too
+are marked "also at `d51d8c47`"; the three that are new tests were checked on this Mac
+for their cause, not yet on Linux:
 
 - `shared` `src/shell.test.ts`, "captures values when the profile replaces
   PATH and a DEBUG trap echoes commands": it copies `/usr/bin/printenv` into a
   temporary folder and runs the copy, which macOS kills as it starts
-  (SIGKILL; the copy is an Apple platform binary).
+  (SIGKILL; the copy is an Apple platform binary). Also at `d51d8c47`.
+- `shared` `src/Net.test.ts`, "findAvailablePort skips a port a LAN listener
+  holds for wildcard host" `"0.0.0.0"` and `""`, two tests, new at
+  `c1bc3845`: with a listener on the machine's LAN address, they expect a
+  wildcard bind of the same port to fail, as Linux refuses it. macOS lets
+  `0.0.0.0` bind a port a more specific address holds, so the port reads as
+  free. On a machine with no LAN address they are skipped.
+- `shared` `src/threadLinks.test.ts`, "rewrites the prose link after deeply
+  nested quotes", new at `c1bc3845`: 6,000 nested block quotes overflow V8's
+  default stack in `unist-util-visit-parents` on this Mac (Apple silicon);
+  the same input passes with `node --stack-size=3000`. t3's CI runs it on
+  Linux x64.
 - `provider-fx` `src/server/skills.test.ts`, two tests: they compare paths
   under the temporary folder, which macOS reaches through the `/var` →
-  `/private/var` symlink. They pass with `TMPDIR` set to its real path.
+  `/private/var` symlink. They pass with `TMPDIR` set to its real path. Also
+  at `d51d8c47`.
 - `source-control-github` `src/server/GitHubRest.test.ts`, "reports a gh
   timeout as a timeout and does not cache it", fails when `GH_TOKEN` is set in
-  the environment, on any OS.
+  the environment, on any OS. Also at `d51d8c47`.
 
-The two packages the lifted server files brought in fail on macOS in the same way:
+The packages the lifted server files brought in fail on macOS in the same way:
 
-- `ssh` `src/tunnel.test.ts`, four tests. "names missing gzip after
-  verifying with sha256sum" and "… with shasum" expect `tar -xzf` to fail
-  without `gzip` on the PATH, as GNU tar does; macOS's bsdtar decompresses by
-  itself. "a reconnect from an older client keeps a newer managed server
-  running" and "a newer client still replaces an older managed server" start
-  a fake runtime, `exec node …`, from a shell given only `HOME`, so they need
-  `node` on the shell's default PATH, where a Mac with Node from nvm has
-  none. All 84 pass on Linux (Node 26.13.1 in Debian bookworm, as a
-  non-root user). `tailscale` passes everywhere.
+- `ssh` `src/tunnel.test.ts`, two tests: "names missing gzip after verifying
+  with sha256sum" and "… with shasum" expect `tar -xzf` to fail without
+  `gzip` on the PATH, as GNU tar does; macOS's bsdtar decompresses by itself.
+  Also at `d51d8c47`, where two more failed on a Mac with Node from nvm
+  ("a reconnect from an older client keeps a newer managed server running"
+  and "a newer client still replaces an older managed server", which need
+  `node` on a bare shell's PATH); at `c1bc3845` both pass. At `d51d8c47` all
+  84 passed on Linux (Node 26.13.1 in Debian bookworm, as a non-root user).
+  `tailscale` and `issue-tracker-jira` pass everywhere.
 
 ### The lifted server's tests
 
 They live in `apps/server/`, and `pnpm --filter t3 test` runs
-them all (51 files, 1,541 tests); `pnpm --filter @t3tools/provider-claude test`
-runs the Claude ones (16 files, 657 tests) and
-`pnpm --filter @t3tools/provider-codex test` the Codex ones (20 files, 511
+them all (51 files, 1,673 tests at `c1bc3845`); `pnpm --filter @t3tools/provider-claude test`
+runs the Claude ones (16 files, 725 tests) and
+`pnpm --filter @t3tools/provider-codex test` the Codex ones (20 files, 550
 tests, below) and `pnpm --filter @t3tools/server-orchestration test` the
-ingestion and projection ones (15 files, 373 tests, below). The entry packages' scripts run the server's own Vitest,
+ingestion and projection ones (15 files, 398 tests, below). On macOS at the last
+copy: Claude 722 pass, 1 skipped and the two `ClaudeSkills` failures below (also at
+`d51d8c47`); Codex 549 pass and 1 is not run here; the orchestration's 398 all pass.
+The per-file counts below are `d51d8c47`'s. The entry packages' scripts run the server's own Vitest,
 because the server's `vite-plus` is a different install from an entry
 package's (`yaml` 2.9.0 against 2.9.1), and test files register with the
 runner of the install they import. CI runs them once, in the server.
@@ -2926,52 +3231,65 @@ and on Linux, upstream's own counts (the files are byte-identical):
 `ProjectionControlReads` 2, `EventSink` 1, `ProviderReplayHarness` 1. They need
 t3's SQLite, which works here: it is `node:sqlite`, lifted with the
 orchestrator. Nothing in them is skipped or listed as "not run here". Output is
-clean. The full `t3` run is now 51 files and 1,541 tests (Linux: 1,540 pass,
-one skipped; macOS: also the two `ClaudeSkills` failures above).
+clean. The full `t3` run was 51 files and 1,541 tests at `d51d8c47`, and is 51 files
+and 1,673 tests at `c1bc3845` (macOS: 1,669 pass, two skipped, the not run here and
+t3's Linux-only probe test, and the two `ClaudeSkills` failures above).
 
-## Re-syncing
+## The last re-sync
 
-Copy the same paths from a newer commit over these, compute the closure again
-(new `workspace:` dependencies join it), re-apply the changes listed under
-"Local changes", and compare t3's catalog, `patchedDependencies` and the
-overrides above with `pnpm-workspace.yaml`. The chat view's React, React types
-and Playwright stay at Consola's versions ("Dependencies at Consola's versions,
-not t3's", under "The chat view").
+This was done once more, for `c1bc3845`, and is not done again ("This is the last
+copy", above). It is kept as the record of how the last copy was made.
 
-For the lifted server files, start again from every seed (under "Lifted by
-Consola", and each later lift's): follow the imports, `new URL(…,
-import.meta.url)` and `vi.mock` paths in the newer `apps/server`, copy the
-closure over `apps/server/` (with t3's `tsconfig.json`), delete the files that
-left it, and compare the `t3` manifest's dependencies with t3's lockfile.
+The same paths were copied from the newer commit over these, with the closure
+computed again (new `workspace:` dependencies join it: `issue-tracker-jira`), the
+changes listed under "Local changes" re-applied, and t3's catalog,
+`patchedDependencies` and the overrides above compared with `pnpm-workspace.yaml`.
+The chat view's React, React types and Playwright stayed at Consola's versions
+("Dependencies at Consola's versions, not t3's", under "The chat view").
 
-Then audit, against the newer source, everything Consola wrote down about t3's:
+For the lifted server files, the walk started again from every seed (under "Lifted
+by Consola", and each later lift's): the imports, `new URL(…, import.meta.url)` and
+`vi.mock` paths in the newer `apps/server`, the closure copied over `apps/server/`
+(with t3's `tsconfig.json`), the files that left it deleted, and the `t3`
+manifest's dependencies compared with t3's lockfile ("The last copy of the lifted
+tree").
 
-- [ ] **The CLI-credentials guard.** `packages/host/src/runtime/credentials.ts`: the
-  login files a driver may read (`.credentials.json`, `auth.json`) and the hosts its HTTP
-  client refuses (`api.anthropic.com`, `opencode.ai`, `api.openai.com`, `auth.openai.com`);
-  grep the drivers (`provider/Drivers/`, `packages/provider-*/src/server/`) for new reads of a
-  login, token or usage API. And the CLI variables the host's tests clear
-  (`CLI_VARIABLES`, `CLI_VARIABLE_PREFIXES` in `packages/host/src/testing/machine.ts`, which
-  `src/testing/setup.ts` applies): every config, login or install variable the five drivers and
-  the install probes read.
-- [ ] **`NOT_RUN_HERE`** in `apps/server/vitest.config.ts` and
-  `packages/provider-opencode/vitest.config.ts`: each name still names a test, and each still
-  needs skipping for the reason given.
-- [ ] **The reproduced `ws.ts` helpers** ("The host RPC server lift"): diff each against the
-  newer `apps/server/src/ws.ts` at the lines recorded, and update the lines.
-- [ ] **The t3 versions**: `T3_SERVER_VERSION` (`packages/host/src/adapters/rpcServer.ts`),
-  `T3_APP_VERSION` (`packages/agent-ui/build/t3Version.ts`) and `apps/server/package.json`'s
-  `version` take t3's new version (their tests check they agree).
-- [ ] **"What each entry reaches"** (the provider entries' Cursor table): walk each entry's
-  imports again; a new path to `@cursor/sdk` changes what a bundle must exclude.
-- [ ] **The provider test globs** (`{Claude,claude}*.test.ts`, `{Codex,codex}*.test.ts` and
-  `server-orchestration`'s list, in each entry package's `vitest.config.ts`): every lifted
-  test still runs exactly once.
-- [ ] **The OpenCode local edit** (`provider-opencode/src/server/driver.ts`, "Local changes"):
-  re-apply it at the call's new line, or drop it if t3 gives that read a seam.
-- [ ] **The Apple `.glb` exclusion** (the chat view's device models): still excluded, and still
-  without a redistribution licence.
-- [ ] **The pins**: the chat view's React, React types and Playwright stay at Consola's versions
-  ("Dependencies at Consola's versions, not t3's").
-- [ ] **The licence lines**: every copied `package.json`, new ones included, gains
-  `"license": "MIT"` ("Local changes").
+Then everything Consola wrote down about t3's was audited against the newer source:
+
+- [x] **The CLI-credentials guard.** `packages/host/src/runtime/credentials.ts`: the
+  login files (`.credentials.json`, `auth.json`) and the hosts its HTTP client refuses
+  (`api.anthropic.com`, `opencode.ai`, `api.openai.com`, `auth.openai.com`) are
+  unchanged; the drivers' sources name no new login, token or usage API. What is new
+  is t3's own gate: a driver reads a CLI's login only with usage access (Claude's
+  reset credits and organization id, OpenCode Go's key, Grok's account), and the
+  guard now creates every driver with it refused. The CLI variables the host's tests
+  clear (`CLI_VARIABLES`, `CLI_VARIABLE_PREFIXES` in
+  `packages/host/src/testing/machine.ts`) need nothing new: the drivers and the
+  install probes read no new config, login or install variable, and t3's new
+  `T3CODE_FEATURE_FLAGS` is under the `T3CODE_` prefix.
+- [x] **`NOT_RUN_HERE`.** `apps/server/vitest.config.ts`'s one name still names a
+  test, "managed Codex primary account shares home state without routing owned
+  tokens through ambient CLI overrides" (now one of four variants of an
+  `it.live.each`, of which only it starts `bin.ts`), and it still fails without
+  the skip (`Cannot find module …/bin.ts`). `packages/provider-opencode/vitest.config.ts`
+  is gone with the OpenCode edit.
+- [x] **The reproduced `ws.ts` helpers** ("The host RPC server lift"): each range
+  was diffed and the lines updated. `readSettingsClient` now also reads
+  `httpUsageLimitSources`, and every socket gets t3's heartbeat
+  (`socketHeartbeat.ts`, lifted); the host follows both, and the handlers' changes
+  listed there.
+- [x] **The t3 versions**: `T3_SERVER_VERSION`, `T3_APP_VERSION` and
+  `apps/server/package.json`'s `version` are 0.1.13.
+- [x] **"What each entry reaches"**: walked again (the table under
+  `server-orchestration`). No new path to `@cursor/sdk`: the same entries reach it,
+  through the same chain.
+- [x] **The provider test globs**: the three selections are still disjoint and
+  together still all 51 lifted test files (`vp test list --filesOnly`).
+- [x] **The OpenCode local edit**: dropped, since t3 gives that read a seam (usage
+  access). See "Local changes".
+- [x] **The Apple `.glb` exclusion**: the same five models, still excluded, and
+  `sources.json` still names no redistribution licence.
+- [x] **The pins**: React 19.2.4, its types 19.2.10 and 19.2.3, and Playwright 1.62.1,
+  where Consola's packages are (t3: 19.3.0, `~19.3.0`, 1.64.1).
+- [x] **The licence lines**: all 34 copied `package.json` files, `issue-tracker-jira`
+  included, carry `"license": "MIT"`.

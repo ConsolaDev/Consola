@@ -16,6 +16,13 @@ const commands = server.commands as unknown as NoiseCommands;
 const SUBSCRIBE_THREAD = '"orchestration.subscribeThread"';
 
 /**
+ * What t3's client logs, at warning level, for each of its subscriptions the dropped socket ends,
+ * as it subscribes again on the next one (client-runtime `rpc/client.ts`): t3's own note of the
+ * drop, which the test makes. Anything else the page says is noise.
+ */
+const T3_RESUBSCRIBING = /\bWARN \(#\d+\): Durable RPC subscription stream ended; resubscribing\./;
+
+/**
  * The page's sockets, the first of which ends as it asks for its thread, before the host has sent
  * any of it: a first session that drops before its data arrives, as a network that drops, or a
  * sandbox's proxy that restarts, would end it. t3's client makes each socket with the page's
@@ -51,5 +58,6 @@ it('stays quiet when its first socket drops before the thread arrives, and shows
   await expect.element(answerOf(assistantText)).toBeVisible();
   expect(drops.done).toBe(1);
   await new Promise((resolve) => setTimeout(resolve, 2000));
-  expect(await commands.takePageNoise()).toEqual([]);
+  const noise = await commands.takePageNoise();
+  expect(noise.filter((line) => !T3_RESUBSCRIBING.test(line))).toEqual([]);
 });

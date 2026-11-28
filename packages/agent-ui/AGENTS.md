@@ -20,17 +20,24 @@ It connects to one `@consola/host` session (`packages/host`) and renders t3's ch
 ## Copied code and Consola's code
 
 - **`src/t3/` is t3's**, byte for byte from t3's `apps/web/src/` at the commit in
-  `vendor/t3code/UPSTREAM.md`, at the same relative paths: everything `ChatView.tsx` imports, the
-  i18n provider and runtime `AgentChat` mounts, their translations, `index.css` (t3's Tailwind
-  entry and theme) and `vite-env.d.ts`. `src/gt.config.json` and `src/t3-root/` are t3 files that
-  copied files import from outside `apps/web/src`. Never edit them; Biome does not lint them.
-  "The chat view" in `UPSTREAM.md` lists every file and how the set was computed, and what was
-  not copied (Apple's device models, which have no redistribution licence: `vite.config.ts`
-  resolves their imports to an empty URL).
+  `vendor/t3code/UPSTREAM.md` (`c1bc3845`), at the same relative paths: everything
+  `ChatView.tsx` imports, the i18n provider and runtime `AgentChat` mounts, their translations,
+  `index.css` (t3's Tailwind entry and theme), `vite-env.d.ts` and `markdown/wordsWasm.d.ts`.
+  `src/gt.config.json` and `src/t3-root/` are t3 files that copied files import from outside
+  `apps/web/src`, and `deps/` holds t3's `@pierre/words` tarball, which `package.json` installs
+  as t3's web app does. Biome does not lint them. "The chat view" in `UPSTREAM.md` lists every
+  file and how the set was computed, and what was not copied (Apple's device models, which have
+  no redistribution licence: `vite.config.ts` resolves their imports to an empty URL).
+- **That copy is the last one.** Nothing re-syncs `src/t3/` with t3 again. From the next issue
+  of project 42 ("The t3 fork") on, the port replaces this package with Consola's own
+  conversation view, and edits copied files as it goes; a change is no longer recorded file by
+  file in `UPSTREAM.md`. Outside the port, until 42.56 (CON-224) removes the rules for good,
+  never edit a copied file, and keep the rule below.
 - **A file `AgentChat.tsx` imports from `~/` is part of the copy.** When it needs another t3
   module, copy that module and what it imports (the closure), record it in `UPSTREAM.md`, never
   stub it or write a Consola version. `~/` is t3's alias for `src/t3/` (`tsconfig.json` paths and
-  the alias in `vite.config.ts`).
+  the alias in `vite.config.ts`, which also give `@pierre/words/core` and `@pierre/words/wasm`
+  t3's paths into that package).
 - **Consola's code** is the rest: `src/AgentChat.tsx`, `src/t3Document.ts`, `src/index.ts`,
   `src/styles.css`, `src/publishedTypes.ts`, `types/` (the published declarations),
   `test-consumer/` (an embedder's program), `build/` (the CSS scope, the built-CSS check and the
@@ -254,7 +261,7 @@ chat keeps its font, margin, line height and colour.
 page. None styles anything by itself, and `build/checkBuiltCss.ts` fails the build's check on any
 other kind:
 
-- 17 `@keyframes` (Tailwind's `spin` and `pulse`, t3's `skeleton`, `status-pulse`,
+- 20 `@keyframes` (Tailwind's `spin` and `pulse`, t3's `skeleton`, `status-pulse`,
   `live-tool-shine` and the rest; the check prints the list). A keyframe only runs where a rule
   names it. Harmless today: Consola's own `spin` (`GitReviewPanel`, `Views`) is the same full turn,
   and no Consola page names `pulse` or any of t3's. A page that defines one of these names
@@ -262,7 +269,9 @@ other kind:
 - 105 `@property` registrations: Tailwind's `--tw-*` and t3's
   `--assistant-citation-highlight-opacity`. They give those custom properties a type and initial
   value page-wide, which matters only where something reads them; no Consola page does.
-- `@font-face` for KaTeX's fonts (`KaTeX_Main`, …), used only by a rule naming them.
+- `@font-face`, none since the last copy: the chat renders markdown math as SVG
+  (`@pierre/words`), and KaTeX's stylesheet, whose fonts were the only ones, no longer reaches
+  it. The check still allows the kind, for a font a rule names.
 - The `@layer` name `consola-agent-ui`, the chat's layer ("The page's CSS"). The floor
   (`reset`) and t3's layers are its sublayers, so a page's own layers of the same names
   (`theme`, `base`, `utilities`) stay apart from t3's. The dev page has one layer of its own, `consola-dev-page` (`dev/index.html`,
@@ -329,7 +338,7 @@ browser's own style (or, where the element's attributes style it, theirs).
 
 - **One layer.** `scopeCss` moves every rule into `@layer consola-agent-ui` (`CHAT_LAYER`),
   where it stood. t3's layers become its sublayers (`consola-agent-ui.base`, …), and the rules
-  that were in none (t3's own, KaTeX's, the PDF viewer's, `styles.css`'s) are the layer's own,
+  that were in none (t3's own, the PDF viewer's, `styles.css`'s) are the layer's own,
   which outrank its sublayers as unlayered rules outrank layers. t3's cascade is the same inside
   it, `!important` included, and a page's own `base` or `utilities` layer stays apart from t3's.
   `@keyframes`, `@property` and `@font-face` stay where they were.
@@ -368,10 +377,11 @@ browser's own style (or, where the element's attributes style it, theirs).
     (`components/chat/markdownRenderer.ts:62-68`). Every entry is also a way in for a lower page
     layer ("What still reaches the chat"), so the list holds only what t3 renders.
   - MathML is not floored at all, since its attributes style it, so a lower page layer's rules
-    on MathML elements reach t3's. Most of it is KaTeX's copy for screen readers, out of sight,
-    but a Mermaid diagram's math labels are visible MathML (`components/chat/MermaidDiagram.tsx:
-    67-70`, KaTeX's `output: "mathml"`, inside the diagram's `<foreignObject>`), and t3 sizes
-    them in a probe outside the chat ("What still touches the page").
+    on MathML elements reach t3's. The chat's markdown math is SVG since the last copy
+    (`@pierre/words`, `markdown/wordsHast.ts`), but a Mermaid diagram's math labels are visible
+    MathML (`components/chat/MermaidDiagram.tsx:66-72`, KaTeX's `output: "mathml"`, inside the
+    diagram's `<foreignObject>`), and t3 sizes them in a probe outside the chat ("What still
+    touches the page").
   - **The document stand-ins.** The theme element and the popups stand in for t3's document, so
     they inherit nothing from the page around them: the floor gives them `all: initial`, as a
     document's root has, with a `<div>`'s `display: block` and, as if marked `dir="ltr"`,
@@ -441,7 +451,7 @@ browser's own style (or, where the element's attributes style it, theirs).
   - *A shadow root* would keep every page rule out, but t3's popups are Base UI portals to
     `document.body`, outside it, and t3 gives them no container, so it would take editing t3's
     files. Chromium also ignores `@property` and `@font-face` inside a shadow root (Tailwind 4's
-    `--tw-*` initial values, KaTeX's fonts), and t3 reads the page's `document` (its root font
+    `--tw-*` initial values), and t3 reads the page's `document` (its root font
     size, `<html>`'s `dark`).
   - *A floor of `revert-layer`* would fall to the page's layers below it again; only `revert`
     gets past them, which is why the attributes' styles need their exceptions.
@@ -576,12 +586,12 @@ after the chat shows its thread.
 - t3's composer reads `<html>`'s `dark` class to pick its code-block highlighting
   (`ComposerPromptEditorTiptap.tsx`). It reads only; on a page without that class (Consola's)
   code typed in the composer is highlighted with the light palette in a dark chat.
-- While t3's model picker is open (`components/chat/ProviderModelPicker.tsx:38-83`), it sets
+- While t3's model picker is open (`components/chat/ProviderModelPicker.tsx:37-86`), it sets
   `overflow: hidden` on `<body>` (and a `padding-right` the width of the page's scrollbar) and
   `overscroll-behavior: contain` on `<html>`, inline, and listens for `wheel` and `touchmove`
   on the document to stop the page behind it scrolling; it puts the earlier inline values back
   when it closes.
-- While a panel edge is dragged (`hooks/useResizeDrag.ts:108-109`), `<body>` gets an inline
+- While a panel edge is dragged (`hooks/useResizeDrag.ts:107-108`), `<body>` gets an inline
   `cursor: col-resize` and `user-select: none`; at the end both are removed (`:60-61`), not put
   back, so an inline `cursor` or `user-select` the page had set on `<body>` is lost.
 - `localStorage` and IndexedDB, below.
@@ -597,7 +607,7 @@ left in an ES module it throws at import in a browser. Modules run in source ord
 chunks (`strictExecutionOrder`; see "t3 does not write the page's document"). Build before a
 page imports it. `src/index.ts` imports `src/styles.css`, because
 a library build writes only the CSS its entry imports: without it `dist/agent-ui.css` holds just
-what t3's modules import (KaTeX, the PDF viewer) and the chat is unstyled. `pnpm --filter
+what t3's modules import (the PDF viewer) and the chat is unstyled. `pnpm --filter
 @consola/agent-ui check:css` (`build/checkBuiltCss.ts`, run by CI after the build) checks the
 built file: t3's theme, a Tailwind utility and Consola's token mapping are in it, every rule is
 scoped to the chat (a `+` or `~` straight after the scope styles the chat's siblings, so it
