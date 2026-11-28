@@ -21,10 +21,10 @@ import {
 import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
 import { formatTokens } from "@t3tools/shared/usageFormat";
-import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
-import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
+import { classifyToolActivity, collectToolFilePaths } from "@consola/harness-core/shared/toolActivity";
+import { toolOutputIndicatesFailure } from "@consola/harness-core/shared/toolOutput";
 
 import {
   summarizeT3ToolCalls,

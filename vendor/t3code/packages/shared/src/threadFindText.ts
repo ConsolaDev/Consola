@@ -20,7 +20,7 @@ import {
   resolveMarkdownFileLink,
   shouldRenderMarkdownImageAsFileLink,
 } from "./markdownLinks.ts";
-import { mediaKindFromPath } from "./mediaPreview.ts";
+import { mediaKindFromPath } from "@consola/harness-core/shared/mediaPreview";
 import { upgradeLegacyContextMessage } from "./composerContextLegacy.ts";
 import { parseComposerContextHref } from "./composerContextReferences.ts";
 import type { OrchestrationV2ConversationMessage } from "@consola/conversation";

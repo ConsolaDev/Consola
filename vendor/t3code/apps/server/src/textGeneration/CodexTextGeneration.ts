@@ -32,7 +32,7 @@ import {
 import {
   codexModelFamily,
   getModelSelectionStringOptionValue,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import { readCustomModelEntries } from "@consola/harness-core/shared/model";
 import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";

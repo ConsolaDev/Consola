@@ -21,7 +21,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import { envTrampoline, supportsEnvChdir } from "@t3tools/shared/envTrampoline";
+import { envTrampoline, supportsEnvChdir } from "@consola/harness-core/server/envTrampoline";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";

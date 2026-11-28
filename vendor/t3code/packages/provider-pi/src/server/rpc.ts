@@ -12,12 +12,12 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import {
   MAX_TOOL_OUTPUT_IMAGES,
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
-} from "@t3tools/shared/toolOutput";
+} from "@consola/harness-core/shared/toolOutput";
 
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 

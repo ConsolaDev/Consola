@@ -1,4 +1,4 @@
-import type { mediaKindFromPath } from "./mediaPreview.ts";
+import type { mediaKindFromPath } from "@consola/harness-core/shared/mediaPreview";
 import {
   isNetworkPath,
   isWindowsAbsolutePath,

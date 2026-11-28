@@ -32,6 +32,7 @@ export function causeErrorTag(cause: Cause.Cause<unknown>): string {
   return cause.reasons[0]?._tag ?? "Empty";
 }
 
-const ROUTINE_ATTRIBUTE = "t3.trace.routine";
+/** The span attribute that marks a routine span, also read by `shared`'s tracer. */
+export const ROUTINE_ATTRIBUTE = "t3.trace.routine";
 /** Marks high-volume bookkeeping spans the local trace file may sample. SQLite spans count without it. */
 export const routineSpan = { [ROUTINE_ATTRIBUTE]: true } as const;

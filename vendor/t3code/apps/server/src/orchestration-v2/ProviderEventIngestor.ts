@@ -25,8 +25,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
 import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,

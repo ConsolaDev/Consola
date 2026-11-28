@@ -6,7 +6,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { TextGenerationError } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,

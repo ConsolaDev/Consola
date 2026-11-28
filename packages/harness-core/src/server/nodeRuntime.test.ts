@@ -5,9 +5,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as HostProcess from "./HostProcess.ts";
 import { resolveNodeExecutable, resolveSelfInvocation, selfInvocationArgs } from "./nodeRuntime.ts";
-import { symlinksSupported } from "./testing/symlinks.ts";
+import { symlinksSupported } from "../testing/symlinks.ts";
 
 describe("Self invocation", () => {
   it.effect("runs the entrypoint script with the current runtime", () =>

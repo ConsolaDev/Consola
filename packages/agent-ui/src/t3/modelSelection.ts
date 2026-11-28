@@ -14,7 +14,7 @@ import {
 import {
   createModelSelection,
   resolveSelectableModel,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import {
   type CustomModelDefinition,
   normalizeCustomModelSlug,

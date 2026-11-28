@@ -3,8 +3,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { CommandResolutionCache, resolveCommandPath } from "@consola/harness-core/server/shell";
+import * as HostProcess from "./HostProcess.ts";
+import { CommandResolutionCache, resolveCommandPath } from "./shell.ts";
 
 const NodeRuntimeFeature = Schema.Literals([
   "Local device support",

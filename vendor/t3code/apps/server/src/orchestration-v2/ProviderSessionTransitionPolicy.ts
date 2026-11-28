@@ -4,7 +4,7 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
 } from "@consola/conversation";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
 
 import type { ProviderContinuationIdentity } from "@consola/harness-core/server/driver";
 import type { ProviderSelectionTransitionPlan } from "@consola/harness-core/server/selectionTransition";

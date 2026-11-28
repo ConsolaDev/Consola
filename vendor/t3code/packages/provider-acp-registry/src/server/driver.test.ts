@@ -10,7 +10,7 @@ import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import { toCustomModelSetting } from "@t3tools/shared/model";
+import { toCustomModelSetting } from "@consola/harness-core/shared/model";
 import { AcpRegistrySettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

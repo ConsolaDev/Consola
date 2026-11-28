@@ -7,7 +7,7 @@ import {
 import { type ModelSelection } from "@consola/conversation";
 import type { MuseSettings } from "../settings.ts";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@consola/harness-core/shared/git";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
 import { extractJsonObject } from "@consola/harness-core/shared/schemaJson";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

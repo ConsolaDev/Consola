@@ -21,7 +21,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { DEFAULT_VARIANT_CHOICE_ID } from "@t3tools/shared/model";
+import { DEFAULT_VARIANT_CHOICE_ID } from "@consola/harness-core/shared/model";
 import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import {
   brokenVersionDetail,

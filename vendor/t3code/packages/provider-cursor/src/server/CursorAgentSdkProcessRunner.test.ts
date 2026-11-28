@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderSessionId, ThreadId } from "@consola/conversation";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

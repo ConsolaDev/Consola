@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import type * as AcpSchema from "@consola/acp-protocol/compat";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as PtyAdapter from "@consola/harness-core/server/PtyAdapter";
 import * as ProviderAuthFlow from "@consola/harness-core/server/providerAuthFlow";
 import { normalizeAcpRegistryAuthMethods, normalizeAcpRegistryWebUrl } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";

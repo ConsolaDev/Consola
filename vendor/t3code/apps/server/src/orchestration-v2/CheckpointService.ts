@@ -22,7 +22,7 @@ import * as Exit from "effect/Exit";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";

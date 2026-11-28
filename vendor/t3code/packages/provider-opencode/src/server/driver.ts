@@ -29,7 +29,7 @@ import { makeOpenCodeTextGeneration } from "./textGeneration.ts";
 import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import * as OpenCodeAdapterV2 from "./adapter.ts";

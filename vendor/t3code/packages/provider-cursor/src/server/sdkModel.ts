@@ -5,7 +5,7 @@ import type {
 } from "@cursor/sdk";
 import type { ServerProviderModel } from "@consola/harness-core";
 import type { ModelSelection } from "@consola/conversation";
-import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import { getProviderOptionCurrentValue } from "@consola/harness-core/shared/model";
 
 const CURSOR_SDK_PARAMETER_TO_PROVIDER_OPTION: Readonly<Record<string, string>> = {
   context: "contextWindow",

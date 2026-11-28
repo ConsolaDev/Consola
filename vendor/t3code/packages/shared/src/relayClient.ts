@@ -25,7 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { isWindowsRenameLock } from "./atomicWrite.ts";
+import { isWindowsRenameLock } from "@consola/harness-core/server/atomicWrite";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 
 export const CLOUDFLARED_VERSION = "2026.10.4";

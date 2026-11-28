@@ -23,7 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import { ProviderEventLoggers } from "@consola/harness-core/server/ProviderEventLoggers";
 import { makeProviderFailure } from "@consola/harness-core/server/failure";
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";

@@ -16,7 +16,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
 import type { AcpRegistrySettings } from "../settings.ts";
 import type { AcpRegistryLiveConfiguration } from "./probe.ts";
 

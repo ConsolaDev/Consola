@@ -427,10 +427,12 @@ checks, importing only the modules of `effect` it lists and doing no I/O (its
 `LICENSE`), what every harness builds on (42.3): t3's `provider-core` (the adapter and driver
 contracts, the host's port, snapshots, maintenance, text generation), the harness parts of
 `contracts` (the provider and instance shapes, each harness's settings and their forms, model
-selection, usage limits) and the helpers of `shared` a harness imports (`HostProcess`, `shell`,
-`cliArgs`, `semver`, `oauthCallback`, …). Its contract side (the root and `client`) does no I/O
-and loads in a browser; its `server/` side is Node code; it imports no workspace package but
-`@consola/conversation` (its `boundary.test.ts`). A harness reads the host's settings through
+selection, usage limits) and every helper of `shared` that more than one harness imports, or a
+harness and the orchestration (`model`, `toolOutput`, `AgentScope`, `HostProcess`, `shell`, …),
+one copy each so the harness forks never race to move one. Its contract side (the root, `client`
+and `shared/`) does no I/O and loads in a browser; its `server/` side is Node code, which
+`agent-ui`'s build refuses; it imports no workspace package but `@consola/conversation` (its
+`boundary.test.ts`). A harness reads the host's settings through
 `ProviderHostSettings`, the eight fields of t3's `ServerSettings` it needs, which `ServerSettings`
 takes from it. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is

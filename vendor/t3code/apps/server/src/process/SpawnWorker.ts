@@ -6,9 +6,9 @@ import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
+import { supportsEnvChdir } from "@consola/harness-core/server/envTrampoline";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
 // hold it for seconds; Linux's spawn waits for chdir and the PATH search, which a hung mount

@@ -21,8 +21,8 @@ import {
   ThreadPullRequestLink,
   TurnItemId,
 } from "@consola/conversation";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
+import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

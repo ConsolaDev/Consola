@@ -8,7 +8,7 @@ import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import { TextGenerationError } from "@consola/harness-core";
 import type { GrokSettings } from "../settings.ts";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
 
 import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
 import {

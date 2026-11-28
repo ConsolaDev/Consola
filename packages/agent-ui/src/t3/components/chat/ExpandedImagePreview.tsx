@@ -8,7 +8,7 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { EnvironmentId } from "@consola/conversation";
-import { videoMimeType } from "@t3tools/shared/video";
+import { videoMimeType } from "@consola/harness-core/shared/video";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";

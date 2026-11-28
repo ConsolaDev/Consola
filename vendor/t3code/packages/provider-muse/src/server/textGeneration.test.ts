@@ -4,7 +4,7 @@ import type { NotificationHandler } from "@muse-code/sdk";
 import { type ServerProviderModel } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { MuseSettings } from "../settings.ts";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";

@@ -10,7 +10,7 @@ import {
   type EnvironmentId,
   type ProviderDriverKind,
 } from "@consola/conversation";
-import { resolveSelectableModel } from "@t3tools/shared/model";
+import { resolveSelectableModel } from "@consola/harness-core/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,

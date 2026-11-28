@@ -8,17 +8,18 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-const CITATION_PROTOCOL = "t3-citation:";
-const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
+/** An assistant citation's link format, read here and written by `shared`'s `assistantCitations.ts`. */
+export const CITATION_PROTOCOL = "t3-citation:";
+export const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
 // Percent encoding needs up to nine characters per UTF-16 code unit; 1k covers keys and offsets.
-const MAX_CITATION_HREF_LENGTH =
+export const MAX_CITATION_HREF_LENGTH =
   9 *
     (ASSISTANT_CITATION_MAX_TEXT_LENGTH +
       ASSISTANT_CITATION_MAX_COMMENT_LENGTH +
       3 * ASSISTANT_CITATION_MAX_ID_LENGTH +
       2 * ASSISTANT_CITATION_CONTEXT_LENGTH) +
   1_000;
-const CITATION_LINK = new RegExp(
+export const CITATION_LINK = new RegExp(
   String.raw`\[Assistant quote\]\((${CITATION_HREF_PREFIX}[^\s)]{1,${MAX_CITATION_HREF_LENGTH - CITATION_HREF_PREFIX.length}})\)`,
   "g",
 );
@@ -80,4 +81,9 @@ export function assistantCitationsToPlainText(prompt: string): string {
       ? citation.text
       : `${citation.text}\nComment: ${citation.comment}`;
   });
+}
+export function splitsSurrogatePair(text: string, offset: number): boolean {
+  const before = text.charCodeAt(offset - 1);
+  const after = text.charCodeAt(offset);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }

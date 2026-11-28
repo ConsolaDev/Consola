@@ -39,7 +39,7 @@ import type {
   PullRequestState,
 } from "@consola/conversation";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 import {
   dedupeChecks,
   rollupCheckStatuses,

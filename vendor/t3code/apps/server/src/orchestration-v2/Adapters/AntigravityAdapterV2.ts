@@ -7,7 +7,7 @@ import {
   ProviderInstanceId,
   type OrchestrationV2ProviderCapabilities,
 } from "@consola/conversation";
-import type { SelfInvocation } from "@t3tools/shared/nodeRuntime";
+import type { SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -27,7 +27,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { toolOutputImages } from "@t3tools/shared/toolOutput";
+import { toolOutputImages } from "@consola/harness-core/shared/toolOutput";
 import {
   ClaudeSettings,
   type ResolvedProviderInstanceEnvironment,
@@ -57,7 +57,7 @@ import {
   RunId,
   ThreadId,
 } from "@consola/conversation";
-import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
+import { mcpAppFromToolItem } from "@consola/harness-core/shared/toolOutput";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -84,7 +84,7 @@ import { Tool } from "effect/ai";
 import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeCompaction";
 import { backgroundWorkHoldsCompletion } from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
 import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";

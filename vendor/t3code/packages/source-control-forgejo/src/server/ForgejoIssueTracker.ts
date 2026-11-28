@@ -13,7 +13,7 @@ import {
   type IssueViewerPermissions,
 } from "@t3tools/contracts";
 import { IssueTrackerKind } from "@consola/conversation";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

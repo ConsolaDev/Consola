@@ -1,4 +1,4 @@
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
 import { assistantCitationsToPlainText } from "@consola/harness-core/shared/assistantCitations";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";

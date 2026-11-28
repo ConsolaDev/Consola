@@ -60,7 +60,7 @@ export interface AgentScopeCommand {
   readonly unit?: string | undefined;
 }
 
-export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/AgentScope", {
+export const AgentScope = Context.Reference<AgentScopeShape>("@consola/harness-core/server/AgentScope", {
   defaultValue: () => ({
     wrap: ({ command, args }) => Effect.succeed({ command, args }),
     oomKilled: () => Effect.succeed(false),
@@ -72,7 +72,7 @@ export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/Ag
 });
 
 export const AgentScopeThreadId = Context.Reference<string | undefined>(
-  "@t3tools/shared/AgentScope/ThreadId",
+  "@consola/harness-core/server/AgentScope/ThreadId",
   { defaultValue: () => undefined },
 );
 

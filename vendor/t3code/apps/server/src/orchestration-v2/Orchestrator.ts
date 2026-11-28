@@ -86,8 +86,8 @@ import {
   TurnItemId,
   TrimmedNonEmptyString,
 } from "@consola/conversation";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {

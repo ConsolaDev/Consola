@@ -7,10 +7,10 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
-import { cliReleaseDownloadBaseUrl } from "@t3tools/shared/cliRelease";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import * as NetService from "@t3tools/shared/Net";
-import { fromLenientJson } from "@t3tools/shared/schemaJson";
+import { cliReleaseDownloadBaseUrl } from "@consola/harness-core/shared/cliRelease";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
+import * as NetService from "@consola/harness-core/server/Net";
+import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
 import { extractJsonObject } from "@consola/harness-core/shared/schemaJson";
 import { satisfiesSemverRange } from "@consola/harness-core/shared/semver";
 import * as Context from "effect/Context";

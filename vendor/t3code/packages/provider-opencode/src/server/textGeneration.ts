@@ -11,7 +11,7 @@ import {
 } from "@consola/conversation";
 import { brokenVersionDetail } from "@consola/harness-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
 
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";

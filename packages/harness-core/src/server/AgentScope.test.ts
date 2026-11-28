@@ -7,7 +7,7 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 
 import { AGENT_OOM_SCORE_ADJ, agentScopeCommand, agentScopeLauncherScript } from "./AgentScope.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as HostProcess from "./HostProcess.ts";
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("agentScopeCommand", () => {
   it("raises the OOM score and execs the command with its arguments in the same process", () => {

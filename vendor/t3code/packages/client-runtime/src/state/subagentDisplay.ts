@@ -5,7 +5,7 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationProjectShell,
 } from "@consola/conversation";
-import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
+import { formatModelSlugName, resolveSelectableModel } from "@consola/harness-core/shared/model";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";

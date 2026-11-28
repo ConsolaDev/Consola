@@ -102,18 +102,28 @@ contract side) or `@consola/harness-core/<entry>` (`client`, `modelShortName`,
   `@consola/harness-core`. `ServerSettings` takes eight of its fields from
   `ProviderHostSettings` there, the part of the server's settings a harness
   reads through `ProviderHost`, which now names it rather than `ServerSettings`.
-- Gone from `packages/shared/src`, moved whole into `src/server/`, and from its
-  `exports`: `HostProcess.ts`, `cliArgs.ts`, `semver.ts`, `oauthCallback.ts`,
-  `shell.ts`, `t3McpToolPresentation.ts`, `backgroundActivitySettings.ts`,
-  `appImageRuntimeEnv.ts`, `relaySigning.ts`, with the tests of five (`cliArgs`,
-  `relaySigning`, `semver`, `shell`, `t3McpToolPresentation`); `shell.test.ts`'s
-  case that decodes a desktop telemetry message stayed as
-  `src/shellEnvironmentMessage.test.ts`.
-- Split, the part `provider-core` reads moved into `src/server/`:
-  `assistantCitations.ts`, `composerContextReferences.ts`, `git.ts`,
-  `htmlRender.ts`, `model.ts`, `observability.ts`,
-  `orchestrationV2PendingBackgroundWork.ts`, `path.ts`, `schemaJson.ts`. Their
-  private constants both sides read are in both.
+- Gone from `packages/shared/src`, moved whole, and from its `exports`: the
+  helpers more than one harness imports (or a harness and the orchestration),
+  with what they reach, into `src/shared/` when they do no I/O and
+  `src/server/` otherwise (`packages/harness-core/AGENTS.md`, "Where each file
+  came from", lists them): `model.ts`, `toolOutput.ts`, `toolActivity.ts`,
+  `schemaJson.ts`, `cliRelease.ts`, `KeyedLock.ts`, `Struct.ts`, `Array.ts`,
+  `hostClassification.ts`, `mediaPreview.ts`, `video.ts`, `grepOutput.ts`,
+  `windowsSystem.ts`, `semver.ts`, `cliArgs.ts`, `oauthCallback.ts`,
+  `t3McpToolPresentation.ts`, `backgroundActivitySettings.ts`,
+  `appImageRuntimeEnv.ts`, `relaySigning.ts`, `HostProcess.ts`, `shell.ts`,
+  `AgentScope.ts`, `nodeRuntime.ts`, `atomicWrite.ts`, `symlink.ts`,
+  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`,
+  with their tests; `shell.test.ts`'s case that decodes a desktop telemetry
+  message stayed as `src/shellEnvironmentMessage.test.ts`. Their Effect keys
+  start with `@consola/harness-core/`.
+- Split, the part a harness or `provider-core` reads moved into `src/shared/`:
+  `assistantCitations.ts`, `composerContextReferences.ts`,
+  `composerInlineTokens.ts`, `git.ts`, `htmlRender.ts`, `image.ts`,
+  `observability.ts`, `orchestrationV2PendingBackgroundWork.ts`, `path.ts`,
+  `usageLimits.ts`. What both halves read (the citation link format, the skill
+  mention pattern, the routine span attribute) is defined there and imported
+  here.
 - `shared/src/testing/` stays whole; `harness-core` has copies of the setup
   files t3's root test config ran for `provider-core`, and of `symlinks.ts`.
 

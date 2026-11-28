@@ -1,5 +1,5 @@
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,

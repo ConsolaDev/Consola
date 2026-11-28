@@ -5,7 +5,7 @@ import {
   type UsageRecord,
 } from "@consola/harness-core/server/usage";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

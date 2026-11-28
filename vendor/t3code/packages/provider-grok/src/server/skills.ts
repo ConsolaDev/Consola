@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
-import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
+import { SKILL_MENTION_PATTERN } from "@consola/harness-core/shared/composerInlineTokens";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 
 import { spawnAndCollect } from "@consola/harness-core/server/snapshotProbe";

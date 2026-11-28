@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { type ModelCapabilities } from "@consola/harness-core";
+import { type ModelCapabilities } from "../index.ts";
 import { ProviderInstanceId } from "@consola/conversation";
 
 import {
@@ -18,7 +18,7 @@ import {
 import {
   createModelCapabilities,
   readCustomModelEntries,
-} from "@consola/harness-core/shared/model";
+} from "./model.ts";
 
 const codexCaps: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [

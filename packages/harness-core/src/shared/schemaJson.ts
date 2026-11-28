@@ -1,3 +1,10 @@
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
+import * as SchemaTransformation from "effect/SchemaTransformation";
+
 export function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
@@ -45,3 +52,53 @@ export function extractJsonObject(raw: string): string {
 
   return trimmed.slice(start);
 }
+export const decodeJsonResult = <S extends Schema.Codec<unknown, unknown, never, never>>(
+  schema: S,
+) => {
+  const decode = Schema.decodeExit(Schema.fromJsonString(schema));
+  return (input: string) => {
+    const result = decode(input);
+    if (Exit.isFailure(result)) {
+      return Result.fail(result.cause);
+    }
+    return Result.succeed(result.value);
+  };
+};
+
+const decodeJsonString = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+const parseLenientJsonGetter = SchemaGetter.transformEffect((input: string) => {
+  // Match comments together so URLs stay inside blocks; whitespace keeps adjacent tokens apart.
+  let stripped = input.replace(
+    /("(?:[^"\\]|\\.)*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
+    (match, stringLiteral: string | undefined) => (stringLiteral ? match : " "),
+  );
+
+  stripped = stripped.replace(
+    /("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g,
+    (match, stringLiteral: string | undefined, bracket: string | undefined) =>
+      stringLiteral ? match : (bracket ?? ""),
+  );
+
+  return decodeJsonString(stripped).pipe(Effect.mapError((error) => error.issue));
+});
+
+const fromLenientJsonString = new SchemaTransformation.Transformation(
+  parseLenientJsonGetter,
+  SchemaGetter.stringifyJson(),
+);
+
+const prettyJsonString = SchemaGetter.parseJson<string>().pipe(
+  SchemaGetter.compose(SchemaGetter.stringifyJson({ space: 2 })),
+);
+
+export const fromLenientJson = <S extends Schema.Top>(schema: S) =>
+  Schema.String.pipe(Schema.decodeTo(schema, fromLenientJsonString));
+
+export const fromJsonStringPretty = <S extends Schema.Top>(schema: S) =>
+  Schema.fromJsonString(schema).pipe(
+    Schema.encode({
+      decode: prettyJsonString,
+      encode: prettyJsonString,
+    }),
+  );

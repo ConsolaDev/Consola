@@ -10,6 +10,7 @@ import * as Queue from "effect/Queue";
 import * as References from "effect/References";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
+import { ROUTINE_ATTRIBUTE } from "@consola/harness-core/shared/observability";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
@@ -556,7 +557,6 @@ function redactExitCredentials(exit: Exit.Exit<unknown, unknown>): Exit.Exit<unk
   return cause === exit.cause ? exit : ExitRuntime.failCause(cause);
 }
 
-const ROUTINE_ATTRIBUTE = "t3.trace.routine";
 
 /** Runs real work that a routine context (such as the workflow engine) calls without the routine marker. */
 export const withoutRoutineSpans = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

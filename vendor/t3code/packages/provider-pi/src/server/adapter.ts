@@ -1,9 +1,9 @@
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as NodeUtil from "node:util";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
-import { readToolOutputImage } from "@t3tools/shared/toolOutput";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
+import { readToolOutputImage } from "@consola/harness-core/shared/toolOutput";
+import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
 import * as Predicate from "effect/Predicate";
 import {
   ProviderDriverKind,

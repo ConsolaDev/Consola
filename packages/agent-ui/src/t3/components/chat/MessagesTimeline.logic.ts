@@ -70,14 +70,14 @@ import {
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@consola/harness-core/shared/t3McpToolPresentation";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import { compactDynamicToolOutput } from "@consola/harness-core/shared/toolOutput";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { type HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@consola/conversation/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { collectToolFilePaths } from "@consola/harness-core/shared/toolActivity";
 import {
   dynamicToolTitle,
   formatReadToolLabel,

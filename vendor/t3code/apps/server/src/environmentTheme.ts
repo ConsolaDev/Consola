@@ -12,7 +12,7 @@ import {
   THEME_CSS_MAX_LENGTH,
 } from "@t3tools/contracts";
 import { type ServerSettingsError } from "@consola/harness-core";
-import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
+import { fromJsonStringPretty } from "@consola/harness-core/shared/schemaJson";
 import { themeCssLoadsRemoteFiles } from "@t3tools/shared/themeCss";
 import {
   MOBILE_DEFAULT_THEME_ID,

@@ -71,7 +71,7 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
 } from "@consola/conversation";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@consola/harness-core/shared/model";
 import { backgroundWorkHoldsCompletion } from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@consola/conversation/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";

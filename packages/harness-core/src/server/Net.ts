@@ -1,12 +1,14 @@
 import * as NodeNet from "node:net";
-
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Context from "effect/Context";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-
-import { isWildcardHost, listensOnLoopback, normalizeHostname } from "./hostClassification.ts";
+import {
+  isWildcardHost,
+  listensOnLoopback,
+  normalizeHostname,
+} from "../shared/hostClassification.ts";
 
 const WILDCARD_PORT_ATTEMPTS = 8;
 
@@ -65,7 +67,7 @@ export interface NetServiceShape {
 }
 
 export class NetService extends Context.Service<NetService, NetServiceShape>()(
-  "@t3tools/shared/Net/NetService",
+  "@consola/harness-core/server/Net/NetService",
 ) {}
 
 /** @public */

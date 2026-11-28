@@ -24,9 +24,9 @@ import {
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { deepMerge } from "./Struct.ts";
-import { fromLenientJson } from "./schemaJson.ts";
-import { createModelSelection } from "./model.ts";
+import { deepMerge } from "@consola/harness-core/shared/Struct";
+import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,

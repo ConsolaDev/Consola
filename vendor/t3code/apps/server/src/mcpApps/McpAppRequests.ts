@@ -12,7 +12,7 @@ import {
   type TurnItemId,
 } from "@consola/conversation";
 import { mcpAppToolCallableByApp, type McpAppReference } from "@consola/conversation/mcpApp";
-import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
+import { mcpAppFromToolItem } from "@consola/harness-core/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

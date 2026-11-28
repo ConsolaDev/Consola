@@ -1,4 +1,4 @@
-import type { ToolLifecycleItemType } from "@consola/harness-core";
+import type { ToolLifecycleItemType } from "../providerRuntime.ts";
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)

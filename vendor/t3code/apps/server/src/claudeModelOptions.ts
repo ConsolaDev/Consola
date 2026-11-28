@@ -4,7 +4,7 @@ import {
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
   resolvePromptInjectedEffort,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,

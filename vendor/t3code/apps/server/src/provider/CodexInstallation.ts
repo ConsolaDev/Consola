@@ -4,7 +4,7 @@ import {
   type ServerProviderCompatibilityAdvisory,
 } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
-import { cliArchiveTarCommand, parseChecksums } from "@t3tools/shared/cliRelease";
+import { cliArchiveTarCommand, parseChecksums } from "@consola/harness-core/shared/cliRelease";
 import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { resolveCommandPath, resolveSpawnCommand } from "@consola/harness-core/server/shell";

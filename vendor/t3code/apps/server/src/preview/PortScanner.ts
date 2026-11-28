@@ -8,7 +8,7 @@ import {
 import { ThreadId } from "@consola/conversation";
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
 import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from "@t3tools/shared/preview";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

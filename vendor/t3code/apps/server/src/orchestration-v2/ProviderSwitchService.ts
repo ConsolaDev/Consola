@@ -4,7 +4,7 @@ import {
   ProviderSessionId,
   ThreadId,
 } from "@consola/conversation";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

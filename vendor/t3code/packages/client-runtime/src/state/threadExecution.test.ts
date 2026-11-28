@@ -16,7 +16,7 @@ import {
   type OrchestrationV2RuntimeRequest,
 } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { usageLimitBlockedRun } from "@consola/conversation/orchestrationV2ThreadError";
 import { decodeOptions, mFallback } from "gt-i18n";

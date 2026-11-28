@@ -2,7 +2,7 @@ import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snap
 import type { SendUserTurnOptions } from "@muse-code/sdk";
 import { ModelCapabilities, ServerProviderModel } from "@consola/harness-core";
 import { MuseSettings } from "../settings.ts";
-import { getProviderOptionDescriptors } from "@t3tools/shared/model";
+import { getProviderOptionDescriptors } from "@consola/harness-core/shared/model";
 import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

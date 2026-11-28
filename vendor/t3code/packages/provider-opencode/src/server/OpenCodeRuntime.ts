@@ -36,13 +36,13 @@ import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import { isWindowsCommandNotFound } from "@consola/harness-core/server/snapshotProbe";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { collectStreamAsString } from "@consola/harness-core/server/snapshotProbe";
-import * as NetService from "@t3tools/shared/Net";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import * as NetService from "@consola/harness-core/server/Net";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import { parseSemver } from "@consola/harness-core/shared/semver";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));

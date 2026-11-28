@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest or free-space query.
 import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
 import * as ModelManifest from "./ModelManifest.ts";
-import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
+import { cliArchiveTarCommand } from "@consola/harness-core/shared/cliRelease";
 import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import {
   type ProviderInstallState,
@@ -9,7 +9,7 @@ import {
 } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
+import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@consola/harness-core/server/nodeRuntime";
 import { resolveCommandPath } from "@consola/harness-core/server/shell";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";

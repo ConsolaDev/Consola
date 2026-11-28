@@ -13,7 +13,7 @@ import {
   type ThreadId,
 } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import { isWslSharePath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
