@@ -6,6 +6,10 @@
 //
 //   api     apps/cloud-api on 127.0.0.1:3100, restarting on every edit (tsx watch)
 //   web     apps/cloud-web on http://localhost:5175 (Vite)
+//   gateway apps/session-gateway on the port of the API's SESSION_GATEWAY_URL (3200), restarting
+//           on every edit: only when apps/cloud-api/.env sets GATEWAY_SECRET and
+//           SESSION_GATEWAY_URL. Its settings come from that .env (the public half of
+//           PASS_PRIVATE_KEY, never the private one), so it needs no .env of its own
 //   runner  `consola-host runner` (packages/host), once the API answers: only when
 //           packages/host/.env exists and apps/cloud-api/.env sets RUNNER_SECRET
 //   tunnel  the Cloudflare tunnel that brings GitHub's and Slack's hooks to the API: only when
@@ -33,7 +37,7 @@ const port = apiEnv.PORT || '3100';
 // ── Output ──────────────────────────────────────────────────────────────────────────────────
 
 const useColor = process.stdout.isTTY;
-const COLORS = { dev: 90, api: 36, web: 35, runner: 33, tunnel: 34 };
+const COLORS = { dev: 90, api: 36, web: 35, gateway: 32, runner: 33, tunnel: 34 };
 
 function log(name, line) {
   const label = `[${name}]`.padEnd(9);
@@ -56,6 +60,43 @@ function runnerSkipped() {
   if (!existsSync(`${ROOT}/${HOST_ENV}`)) return `skipped: no ${HOST_ENV} (copy its .env.example)`;
   if (!apiEnv.RUNNER_SECRET) return `skipped: ${API_ENV} sets no RUNNER_SECRET`;
   return null;
+}
+
+/** Why the gateway stays out, or null when it starts. */
+function gatewaySkipped() {
+  if (!apiEnv.GATEWAY_SECRET || !apiEnv.SESSION_GATEWAY_URL) {
+    return `skipped: ${API_ENV} sets no GATEWAY_SECRET and SESSION_GATEWAY_URL (passes name sandboxes' own addresses)`;
+  }
+  if (!apiEnv.PASS_PRIVATE_KEY) return `skipped: ${API_ENV} sets no PASS_PRIVATE_KEY`;
+  return null;
+}
+
+/**
+ * The gateway's environment, from the API's .env: its secret, where sessions are reached, where
+ * the API is, and the public half of the pass key alone (its "d" left out).
+ */
+function gatewayEnv() {
+  let publicKey = '';
+  try {
+    const { kty, crv, x } = JSON.parse(apiEnv.PASS_PRIVATE_KEY);
+    publicKey = JSON.stringify({ kty, crv, x });
+  } catch {
+    // The gateway names the problem as it starts; nothing here quotes the key.
+  }
+  const template = apiEnv.SESSION_GATEWAY_URL;
+  let gatewayPort = '3200';
+  try {
+    gatewayPort = new URL(template.replace('{session}', 's')).port || '3200';
+  } catch {
+    // Likewise.
+  }
+  return {
+    GATEWAY_SECRET: apiEnv.GATEWAY_SECRET,
+    SESSION_GATEWAY_URL: template,
+    API_URL: `http://127.0.0.1:${port}`,
+    PASS_PUBLIC_KEY: publicKey,
+    PORT: gatewayPort,
+  };
 }
 
 /** Why the tunnel stays out, or null when it starts. */
@@ -154,6 +195,7 @@ if (!existsSync(`${ROOT}/${API_ENV}`)) {
 
 const runnerWhy = runnerSkipped();
 const tunnelWhy = tunnelSkipped();
+const gatewayWhy = gatewaySkipped();
 
 say('building the packages the apps load…');
 const build = spawnSync(
@@ -165,6 +207,7 @@ const build = spawnSync(
     'build',
     '--filter=@consola/cloud-api^...',
     '--filter=@consola/cloud-web^...',
+    ...(gatewayWhy ? [] : ['--filter=@consola/session-gateway^...']),
     ...(runnerWhy ? [] : ['--filter=@consola/host^...']),
     '--output-logs=errors-only',
   ],
@@ -178,11 +221,18 @@ process.on('exit', () => signalAll('SIGKILL'));
 
 say(`web     http://localhost:5175`);
 say(`api     http://127.0.0.1:${port}`);
+say(`gateway ${gatewayWhy ?? `${apiEnv.SESSION_GATEWAY_URL} (each session at its own address)`}`);
 say(`runner  ${runnerWhy ?? 'starts once the API answers'}`);
 say(`tunnel  ${tunnelWhy ?? `starting (${apiEnv.CLOUDFLARE_TUNNEL_HOSTNAME || 'named tunnel'})`}`);
 
 start('api', 'pnpm', ['--filter', '@consola/cloud-api', 'run', 'dev'], { essential: true });
 start('web', 'pnpm', ['--filter', '@consola/cloud-web', 'run', 'dev'], { essential: true });
+
+if (!gatewayWhy) {
+  start('gateway', 'pnpm', ['--filter', '@consola/session-gateway', 'run', 'dev'], {
+    env: gatewayEnv(),
+  });
+}
 
 if (!tunnelWhy) {
   start('tunnel', 'cloudflared', ['tunnel', '--no-autoupdate', '--grace-period', '2s', 'run'], {

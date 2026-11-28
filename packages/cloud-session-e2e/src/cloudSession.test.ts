@@ -22,6 +22,7 @@ import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:c
 import type { JsonWebKey } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { lookup } from 'node:dns/promises';
 import { createServer as createNetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -36,13 +37,14 @@ import {
 } from '@consola/host/src/testing/machine.ts';
 import { RUNNER_SECRET_VARIABLES } from '@consola/host/src/testing/localProvider.ts';
 import { loadReplay, REPLAY_TITLE, sendMessage } from '@consola/host/src/testing/replay.ts';
-import { connectHost } from '@consola/host/src/testing/t3Client.ts';
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@t3tools/contracts';
+import { connectHost, connectT3Client, hostSocketUrl } from '@consola/host/src/testing/t3Client.ts';
+import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from '@t3tools/contracts';
 import type { OrchestrationV2ThreadStreamItem } from '@t3tools/contracts';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
@@ -56,6 +58,12 @@ const REPLAY_RUNNER = join(
   'testing',
   'replayRunner.ts',
 );
+/** The session gateway as `pnpm --filter @consola/session-gateway build` writes it. */
+const GATEWAY_MAIN = join(
+  dirname(resolve('@consola/session-gateway/package.json')),
+  'dist',
+  'main.js',
+);
 
 // Stand-ins, never real credentials. The runner's secret is the app's `RUNNER_SECRET` (at least
 // 32 printable characters); the API key and the git token are the runner's, which it hands a
@@ -65,6 +73,8 @@ const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
 /** The key the app seals what reaches a session's host with: made for the run. */
 const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
 const AUTH_SECRET = 'auth-secret-sprocket-e2e-0123456789abcdef';
+/** The secret the gateway presents to the app's gateway routes: the app's `GATEWAY_SECRET`. */
+const GATEWAY_SECRET = 'gateway-secret-sprocket-e2e-0123456789abcdef';
 const RUNNER_ID = 'r-1';
 const REPOSITORY = 'sprocket/catalog-portal';
 /** Acme's person, whom the test signs in. */
@@ -229,6 +239,8 @@ const freePort = () =>
 let machine: Machine | undefined;
 /** Every app process the test started, those that only prepared its database included. */
 let apps: Started[] = [];
+/** Every gateway process the test started. */
+let gateways: Started[] = [];
 let cloud: Cloud | undefined;
 
 const current = (): Cloud => {
@@ -260,6 +272,13 @@ const fromPage = (token: string, workspaceId?: string): Headers => {
 /** The runner the app admits: the one workspace it serves, and the key passes are signed with. */
 type AppRunner = { readonly workspaceId: string; readonly passPrivateKey: JsonWebKey };
 
+/** Where the session gateway listens, when the app names sessions' hosts by it. */
+type AppGateway = { readonly port: number };
+
+/** The gateway's address for sessions, as the app fills it in (`SESSION_GATEWAY_URL`). */
+const gatewayTemplate = (gateway: AppGateway) =>
+  `http://{session}.sessions.localhost:${gateway.port}`;
+
 /**
  * Every variable the app reads (`config.ts`), set here: `main.ts` loads `apps/cloud-api/.env`
  * for any left unset, and a worktree's is the developer's own. An empty one is unset to the app,
@@ -270,6 +289,7 @@ const appEnvironment = (
   { env, database }: Machine,
   port: number,
   runner: AppRunner | null,
+  gateway: AppGateway | null,
 ): NodeJS.ProcessEnv => ({
   ...env,
   DATABASE_URL: `pglite:${database}`,
@@ -290,12 +310,25 @@ const appEnvironment = (
   RUNNER_WORKSPACE_ID: runner === null ? '' : runner.workspaceId,
   PASS_PRIVATE_KEY: runner === null ? '' : JSON.stringify(runner.passPrivateKey),
   SESSION_SECRETS_KEY: runner === null ? '' : SESSION_SECRETS_KEY,
+  // A local sandbox's host is on loopback: only then does the app give the gateway its route.
+  LOCAL_SANDBOXES: 'true',
+  SANDBOX_HOST_SUFFIXES: '',
+  GATEWAY_SECRET: gateway === null ? '' : GATEWAY_SECRET,
+  SESSION_GATEWAY_URL: gateway === null ? '' : gatewayTemplate(gateway),
 });
 
-/** Starts the app on a free port, once it listens. */
-const startApp = async (on: Machine, runner: AppRunner | null): Promise<App> => {
-  const port = await freePort();
-  const started = startNode(APP_MAIN, [], appEnvironment(on, port, runner));
+/** Starts the app on `port` (a free one when not named), once it listens. */
+const startApp = async (
+  on: Machine,
+  runner: AppRunner | null,
+  options: { port?: number; gateway?: AppGateway } = {},
+): Promise<App> => {
+  const port = options.port ?? (await freePort());
+  const started = startNode(
+    APP_MAIN,
+    [],
+    appEnvironment(on, port, runner, options.gateway ?? null),
+  );
   apps.push(started);
   await waitFor(() => {
     if (!isRunning(started.child)) {
@@ -501,13 +534,14 @@ const chat = Effect.fn('chat')(function* (hostPort: number, pass: string, sessio
 const expectNothingSecretPrinted = (passes: readonly string[]) => {
   const { runner, passPrivateKey, signedIn } = current();
   const printed = [
-    ...apps.flatMap((app) => [app.stdout(), app.stderr()]),
+    ...[...apps, ...gateways].flatMap((app) => [app.stdout(), app.stderr()]),
     runner.stdout(),
     runner.stderr(),
   ].join('\n');
   const secrets = [
     RUNNER_SECRET,
     AUTH_SECRET,
+    GATEWAY_SECRET,
     SESSION_SECRETS_KEY,
     String(passPrivateKey.d),
     signedIn.token,
@@ -591,6 +625,9 @@ afterEach(async () => {
     await runner.exited;
   }
   for (const app of endedApps) await stopApp(app);
+  const endedGateways = gateways;
+  gateways = [];
+  for (const gateway of endedGateways) await stopApp(gateway);
   if (endedMachine === undefined) return;
   const calls = readCalls(endedMachine.record);
   rmSync(endedMachine.root, { recursive: true, force: true });
@@ -659,6 +696,186 @@ describe('a cloud session', () => {
         errorCode: null,
       });
       expectNothingSecretPrinted([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+/**
+ * Whether a session's gateway address reaches this machine: browsers send every `*.localhost`
+ * name to loopback, and so does the resolver of most systems (macOS's, systemd-resolved's), with
+ * no DNS. Where it does not, the gateway's case cannot run, and says so.
+ */
+const LOCALHOST_RESOLVES = await lookup('probe.sessions.localhost').then(
+  ({ address }) => address === '127.0.0.1' || address === '::1',
+  () => false,
+);
+if (!LOCALHOST_RESOLVES) {
+  process.stderr.write(
+    'Skipped the cloud session through the gateway: *.localhost does not resolve to loopback here.\n',
+  );
+}
+
+/** Stops the app and starts it again on its port, as a deploy does; the runner dials it again. */
+const restartApp = async (gateway: AppGateway): Promise<App> => {
+  const running = current();
+  await stopApp(running.app);
+  const app = await startApp(
+    running.machine,
+    { workspaceId: running.signedIn.workspaceId, passPrivateKey: running.passPrivateKey },
+    { port: running.app.port, gateway },
+  );
+  cloud = { ...running, app };
+  await waitFor(async () => {
+    const answer = await askApp<unknown>('GET', '/api/cloud-sessions/options');
+    return answer.status === 200 ? true : undefined;
+  }, 'the runner to connect to the app again');
+  return app;
+};
+
+/**
+ * Starts the session gateway as it is built, on `gateway.port`, for the app: every variable it
+ * reads set here, so `apps/session-gateway/.env`, the developer's own, fills none. It takes the
+ * public half of the app's pass key alone.
+ */
+const startGatewayProcess = async (gateway: AppGateway): Promise<Started> => {
+  const { machine: on, app, passPrivateKey } = current();
+  const started = startNode(GATEWAY_MAIN, [], {
+    ...on.env,
+    GATEWAY_SECRET,
+    API_URL: app.url,
+    SESSION_GATEWAY_URL: gatewayTemplate(gateway),
+    PASS_PUBLIC_KEY: JSON.stringify({
+      kty: passPrivateKey.kty,
+      crv: passPrivateKey.crv,
+      x: passPrivateKey.x,
+    }),
+    PORT: String(gateway.port),
+    HOST: '127.0.0.1',
+  });
+  gateways.push(started);
+  await waitFor(() => {
+    if (!isRunning(started.child)) {
+      throw new Error(`the gateway exited; its stderr:\n${started.stderr()}`);
+    }
+    return started.stdout().includes('Consola session gateway on') ? true : undefined;
+  }, 'the gateway to listen');
+  return started;
+};
+
+/** A ticket's request, as t3's client sends it, to `origin`: its status and body. */
+const askTicket = async (origin: string, pass: string | null) => {
+  const response = await fetch(`${origin}/api/auth/websocket-ticket/rpc`, {
+    method: 'POST',
+    headers: pass === null ? {} : { authorization: `Bearer ${pass}` },
+  });
+  return { status: response.status, body: await response.text() };
+};
+
+/** A ticket's answer, as t3's client reads one. */
+const decodeTicket = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ ticket: Schema.String })),
+);
+
+/**
+ * t3's client connected through the gateway at `address` (the session's own), as client-runtime
+ * connects with a bearer token: a ticket for the pass, then the socket at the same address.
+ */
+const connectThrough = Effect.fn('connectThrough')(function* (address: string, pass: string) {
+  const asked = yield* Effect.promise(() => askTicket(address, pass));
+  if (asked.status !== 200) {
+    return yield* Effect.die(new Error(`the gateway issued no ticket (${asked.status})`));
+  }
+  const { ticket } = yield* decodeTicket(asked.body).pipe(Effect.orDie);
+  const url = new URL(hostSocketUrl(Number(new URL(address).port), ticket));
+  url.hostname = new URL(address).hostname;
+  return yield* connectT3Client(url.toString());
+});
+
+describe('a cloud session through the session gateway', () => {
+  it.skipIf(!LOCALHOST_RESOLVES)(
+    'is reached at its own address on the gateway, never its sandbox’s, and its chat outlives an API restart',
+    async () => {
+      const gateway: AppGateway = { port: await freePort() };
+      await restartApp(gateway);
+      await startGatewayProcess(gateway);
+
+      const { id } = await startSession();
+      const running = await sessionOnceNot(id, 'starting');
+      // The page is given the session's gateway address (its id and the app's tag of it), never
+      // the sandbox's.
+      const address = String(running.hostUrl);
+      expect(running.status).toBe('running');
+      expect(address).toMatch(
+        new RegExp(`^http://${id}-[0-9a-f]{20}\\.sessions\\.localhost:${gateway.port}$`),
+      );
+      const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
+      expect(issued.status).toBe(200);
+      expect(issued.body.hostUrl).toBe(address);
+      const { pass } = issued.body;
+      const sandbox = sandboxProcesses();
+
+      // The gateway, with its secret, is told where the host is: the local sandbox's own port.
+      const routed = await fetch(`${current().app.url}/api/gateway/sessions/${id}/route`, {
+        headers: { authorization: `Bearer ${GATEWAY_SECRET}` },
+      });
+      const route = (await routed.json()) as { hostUrl: string; headers: Record<string, string> };
+      expect(route.hostUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(route.headers).toEqual({});
+
+      // A refused pass reads at the gateway exactly as the host words it, for t3's client.
+      for (const sent of [null, 'not-a-pass']) {
+        const atGateway = await askTicket(address, sent);
+        const atHost = await askTicket(route.hostUrl, sent);
+        expect(atGateway.status).toBe(401);
+        expect(JSON.parse(atGateway.body)).toEqual(JSON.parse(atHost.body));
+      }
+
+      const answers = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { variant, text } = yield* loadReplay('simple');
+            const { client } = yield* connectThrough(address, pass);
+            const answered = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
+              threadId: ThreadId.make(id),
+            }).pipe(
+              Stream.map(answerIn),
+              Stream.filter((answer): answer is string => answer !== undefined),
+              Stream.runHead,
+              Effect.forkScoped,
+            );
+            yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+              sendMessage(
+                { sessionId: id, harness: 'claude', cwd: '' },
+                text,
+                variant.modelSelection,
+              ),
+            );
+            const answer = yield* Fiber.join(answered).pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(WAIT_MS),
+                orElse: () => Effect.die(new Error('the host sent no answer in time')),
+              }),
+            );
+            // The API restarts, as a deploy does, while the chat's socket is open: it stays.
+            yield* Effect.promise(() => restartApp(gateway));
+            const probed = yield* client[WS_METHODS.serverProbe]({});
+            return { answer: Option.getOrElse(answer, () => ''), probed };
+          }),
+        ),
+      );
+      expect(answers.answer).toContain(ASSISTANT_TEXT);
+      expect(answers.probed).toBeDefined();
+
+      // The session ends: its sandbox stops, and the gateway reaches its host no more.
+      const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
+      expect(stopped.status).toBe(202);
+      await noneAlive(sandbox, "the sandbox's processes to end");
+      await waitFor(async () => {
+        const descriptor = await fetch(`${address}/.well-known/t3/environment`);
+        return descriptor.status === 200 ? undefined : descriptor.status;
+      }, 'the gateway to stop reaching the ended session');
+      expectNothingSecretPrinted([pass]);
     },
     TEST_TIMEOUT_MS,
   );

@@ -1020,6 +1020,9 @@ importers:
       '@consola/sandbox':
         specifier: workspace:*
         version: link:../sandbox
+      '@consola/session-gateway':
+        specifier: workspace:*
+        version: link:../../apps/session-gateway
       '@electric-sql/pglite':
         specifier: ^0.5.17
         version: 0.5.17
