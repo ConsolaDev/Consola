@@ -1,10 +1,10 @@
 import type * as EffectAcpSchema from "effect-acp/compat";
+import { type ProviderOptionDescriptor } from "@t3tools/contracts";
 import {
   type ModelSelection,
-  type ProviderOptionDescriptor,
   ProviderDriverKind,
   type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { FxSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import type * as SecureRandom from "effect/crypto/SecureRandom";

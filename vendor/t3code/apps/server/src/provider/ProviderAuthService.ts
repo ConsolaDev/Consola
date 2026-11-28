@@ -5,9 +5,11 @@ import {
   type ProviderAuthRespondInput,
   type ProviderAuthStartInput,
   type ProviderAuthState,
+} from "@t3tools/contracts";
+import {
   type ProviderInstanceId,
   type ProviderSessionId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";

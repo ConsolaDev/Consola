@@ -22,8 +22,6 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import {
   type ScopedThreadRef,
-  type EnvironmentId,
-  type ProjectId,
   type EnvironmentMachineKind,
   type FilesystemBrowseEntry,
   type KeybindingCommand,
@@ -31,6 +29,10 @@ import {
   type SourceControlRepositoryInfo,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProjectId,
+} from "@consola/conversation";
 import { filterFilesystemBrowseEntries } from "@t3tools/client-runtime/state/filesystem";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { type ReactNode } from "react";

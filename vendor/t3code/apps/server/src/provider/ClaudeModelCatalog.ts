@@ -1,11 +1,13 @@
 import {
   type CustomModelSetting,
   type ModelCapabilities,
-  type ModelSelection,
-  ProviderDriverKind,
   type ServerProviderModel,
   type ServerProviderUpdateRequiredModel,
 } from "@t3tools/contracts";
+import {
+  type ModelSelection,
+  ProviderDriverKind,
+} from "@consola/conversation";
 import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import * as Option from "effect/Option";
 import {

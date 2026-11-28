@@ -1,4 +1,4 @@
-import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@t3tools/contracts";
+import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@consola/conversation";
 
 import { visibleThreadPullRequests } from "./threadPullRequests.ts";
 

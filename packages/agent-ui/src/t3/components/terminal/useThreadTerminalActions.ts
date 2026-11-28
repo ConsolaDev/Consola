@@ -1,8 +1,8 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";

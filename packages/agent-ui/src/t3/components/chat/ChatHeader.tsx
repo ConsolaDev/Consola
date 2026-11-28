@@ -1,9 +1,9 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";

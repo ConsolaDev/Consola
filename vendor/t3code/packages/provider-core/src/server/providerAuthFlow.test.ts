@@ -3,12 +3,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { assert, it } from "@effect/vitest";
 import {
-  ProviderInstanceId,
   ProviderSetupError,
   type ProviderAuthInteraction,
   type ProviderAuthResponse,
   type ProviderAuthState,
 } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@consola/conversation";
 import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";

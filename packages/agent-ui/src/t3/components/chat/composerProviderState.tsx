@@ -1,12 +1,14 @@
 import {
   type ModelCapabilities,
+  type ScopedThreadRef,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import {
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentValue,

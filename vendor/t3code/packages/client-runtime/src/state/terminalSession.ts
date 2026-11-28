@@ -1,11 +1,13 @@
 import type {
-  EnvironmentId,
   TerminalAttachStreamEvent,
   TerminalMetadataStreamEvent,
   TerminalSessionSnapshot,
   TerminalSummary,
-  ThreadId,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ThreadId,
+} from "@consola/conversation";
 import { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@t3tools/contracts";
 import {
   appendOutput,

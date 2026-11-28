@@ -14,9 +14,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
   type PullRequestAction,
   type PullRequestDetail,
   type PullRequestMergeMethod,
@@ -28,6 +25,11 @@ import {
   resolveEnvironmentMachineKind,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  type EnvironmentId,
+} from "@consola/conversation";
 import {
   ArrowDownUpIcon,
   ArrowLeftIcon,

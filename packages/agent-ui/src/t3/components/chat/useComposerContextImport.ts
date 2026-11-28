@@ -10,13 +10,13 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
+import { type ComposerContextClipboardFragment } from "@t3tools/contracts";
 import {
   type ChatAttachment,
-  type ComposerContextClipboardFragment,
   type ComposerContextRecord,
   type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,

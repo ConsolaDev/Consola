@@ -19,11 +19,11 @@ import {
 } from "../../composer-logic";
 import { type PendingUserInput } from "../../session-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
+import { type PreviewAnnotationPayload } from "@t3tools/contracts";
 import {
   type EnvironmentContextRecord,
-  type PreviewAnnotationPayload,
   type ThreadContextRecord,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { type ReviewCommentContext } from "../../reviewCommentContext";
 import { composerTargetKey } from "../../composerDraftStore";
 import {

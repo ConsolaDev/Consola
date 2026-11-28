@@ -76,7 +76,9 @@ AGPL, between the browser and every cloud session's host),
 `packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
-(`@consola/runner-protocol`, MIT), `packages/host` (`@consola/host`, AGPL),
+(`@consola/runner-protocol`, MIT), `packages/conversation`
+(`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
+copy), `packages/host` (`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, a runner on local sandboxes and t3's client, with
@@ -407,12 +409,23 @@ forks them, and a change is no longer recorded file by file in `vendor/t3code/UP
 Outside the port, the old rules hold until 42.56 (CON-224) removes them for good: never edit a
 copied file there or in `packages/agent-ui/src/t3/` (Biome ignores them), and record a change
 that cannot be avoided, and every file copied, in `vendor/t3code/UPSTREAM.md`, in the same
-commit. Two Consola packages build on it:
+commit. The forks so far (`UPSTREAM.md`, "Forked out of this folder"):
+`packages/conversation` (`@consola/conversation`, MIT, t3's `LICENSE`), the thread's wire out
+of `contracts` and `shared` (42.2): its ids, items, commands, stream items, the thread's RPC
+methods (`WsThreadRpcGroup`, which `contracts`' `WsRpcGroup` merges) and MCP apps' shapes and
+checks, importing only the modules of `effect` it lists and doing no I/O (its
+`boundary.test.ts`). Everything that speaks the wire imports it, the copied packages and
+`agent-ui`'s copy included. A fork keeps
+t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
+checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
+Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
+copy:
 `packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
 serves t3's RPC behind a session pass, and in its runner role (`consola-host runner`) starts
 sessions in sandboxes through `@consola/sandbox` (on E2B, from the `consola-session` template in
 `packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
-speaking `@consola/runner-protocol` to the cloud app (the only two Consola packages it imports), and
+speaking `@consola/runner-protocol` to the cloud app (with `@consola/conversation`, the only
+three Consola packages it imports), and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Read each
 one's `AGENTS.md` before changing it. The copied packages' own checks are not part of
@@ -1665,7 +1678,8 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
 
 - **Packages other people build against are MIT.** Plugin API types
   (`@consola/plugin-types`), the `factory-spec` schema, the runner protocol
-  (`@consola/runner-protocol`), integration manifest
+  (`@consola/runner-protocol`), a conversation's wire (`@consola/conversation`,
+  a fork of t3's code that keeps t3's notice), integration manifest
   formats: anything a third party compiles against gets its own MIT `LICENSE`
   and `"license": "MIT"`, so plugin and integration authors choose their own
   license. Such a package must not import from `apps/*` — that would pull

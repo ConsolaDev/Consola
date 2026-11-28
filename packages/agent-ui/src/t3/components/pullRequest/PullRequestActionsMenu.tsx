@@ -7,13 +7,13 @@ import {
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
   PullRequestRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import {
   ArrowUpRightIcon,
   BookOpenIcon,

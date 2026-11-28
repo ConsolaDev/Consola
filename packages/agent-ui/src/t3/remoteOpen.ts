@@ -6,9 +6,9 @@ import {
 import {
   REMOTE_CAPABLE_EDITOR_IDS,
   type EditorId,
-  type EnvironmentId,
   type RemoteOpenTarget,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";

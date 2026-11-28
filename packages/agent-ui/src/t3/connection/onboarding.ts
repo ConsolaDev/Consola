@@ -3,7 +3,8 @@ import {
   createAtomCommandScheduler,
   createRuntimeCommand,
 } from "@t3tools/client-runtime/state/runtime";
-import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "./runtime";

@@ -1,15 +1,17 @@
 import { Spinner } from "~/components/ui/spinner";
 import type {
-  PullRequestActor,
   PullRequestCheck,
   PullRequestCheckStatus,
-  PullRequestChecksState,
   PullRequestLabel,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
+import type {
+  PullRequestActor,
+  PullRequestChecksState,
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import {
   CircleCheckIcon,

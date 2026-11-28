@@ -1,19 +1,19 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
-  AuthEnvironmentMaintainScope,
   type AuthSessionState,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope } from "@consola/conversation";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import type { AsyncResult } from "effect/reactivity";
 import { environmentSession } from "~/state/session";
 import type {
   DesktopUpdateChannel,
-  EnvironmentId,
   ServerInstallation,
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import {
   serverUpdateFailureText,
   type ServerUpdateStage,

@@ -6,7 +6,8 @@ import {
   type LinkedThreadOpen,
   resolveLinkedThreadOpen,
 } from "@t3tools/client-runtime/linked-thread";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@consola/conversation";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 

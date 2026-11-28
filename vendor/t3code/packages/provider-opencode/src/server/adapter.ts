@@ -15,6 +15,10 @@ import { causeErrorTag } from "@t3tools/shared/observability";
 import {
   type AgentFeedbackMode,
   defaultInstanceIdForDriver,
+  ProviderSetupError,
+  settingsSecretLiteral,
+} from "@t3tools/contracts";
+import {
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
@@ -31,14 +35,12 @@ import {
   type OrchestrationV2TurnItem,
   type PlanId,
   ProviderDriverKind,
-  ProviderSetupError,
   type ProviderInstanceId,
   type ProviderRequestKind,
   type ProviderSessionId,
   type RuntimeRequestId,
   type ThreadId,
-  settingsSecretLiteral,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

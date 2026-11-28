@@ -4,9 +4,11 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2ThreadProjection,
+} from "./orchestrationV2.ts";
+import type {
   RunAttemptId,
   RunId,
-} from "@t3tools/contracts";
+} from "./baseSchemas.ts";
 
 import { unsentManualContinuationSource } from "./orchestrationV2ManualContinuation.ts";
 

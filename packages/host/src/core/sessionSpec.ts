@@ -1,5 +1,5 @@
 import type { AgentRun } from '@consola/runner-protocol';
-import type { ModelSelection } from '@t3tools/contracts';
+import type { ModelSelection } from '@consola/conversation';
 
 /** What one host runs: a Consola session on one harness, in one folder. */
 export type SessionSpec = {

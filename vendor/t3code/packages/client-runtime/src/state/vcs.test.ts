@@ -1,7 +1,5 @@
 import { vi } from "vite-plus/test";
 import {
-  EnvironmentId,
-  AuthSourceControlWriteScope,
   WS_METHODS,
   VcsProcessExitError,
   type VcsListRefsInput,
@@ -9,6 +7,10 @@ import {
   type VcsStatusResult,
   type ServerConfig,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  AuthSourceControlWriteScope,
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

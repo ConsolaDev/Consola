@@ -1,8 +1,5 @@
 import {
-  EnvironmentId,
-  ProviderDriverKind,
   ServerSelfUpdateError,
-  ProviderInstanceId,
   type ProviderInstallState,
   type ProviderSetupInput,
   ServerObservability,
@@ -16,6 +13,11 @@ import {
   WS_METHODS,
   CALM_HOST_PRESSURE,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Cause from "effect/Cause";

@@ -3,23 +3,25 @@ import { msg } from "gt-react";
 
 import { resolvePullRequestAuthorFilter } from "@t3tools/contracts";
 import type {
-  EnvironmentId,
   PullRequestListEntry,
   PullRequestListProjectError,
   PullRequestListResult,
-  ProjectId,
-  RepositoryIdentity,
   PullRequestAction,
-  PullRequestActor,
   PullRequestDiffStat,
   PullRequestInvolvement,
   PullRequestLabel,
   PullRequestListCursors,
   PullRequestListFilters,
   PullRequestListState,
-  PullRequestState,
   PullRequestSummary,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+  RepositoryIdentity,
+  PullRequestActor,
+  PullRequestState,
+} from "@consola/conversation";
 
 import { isStalePullRequestReply } from "@t3tools/client-runtime/pull-request-reply";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";

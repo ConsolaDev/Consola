@@ -1,6 +1,5 @@
 import {
   WS_METHODS,
-  type EnvironmentId,
   type IssueAssigneeCandidate,
   type IssueCandidates,
   type IssueComment,
@@ -13,6 +12,7 @@ import {
   type IssueRef,
   type IssueScopeRef,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

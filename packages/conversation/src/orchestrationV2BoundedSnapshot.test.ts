@@ -2,10 +2,12 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
+} from "./baseSchemas.ts";
+import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "./orchestrationV2.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

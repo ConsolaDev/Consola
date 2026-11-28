@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { ProviderInstanceId } from '@t3tools/contracts';
+import { ProviderInstanceId } from '@consola/conversation';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import {
   DRIVER_KIND_BY_HARNESS,

@@ -1,13 +1,15 @@
 import {
   resolveIdleCompaction,
+  type ServerProvider,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import {
   type ModelSelection,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2ProviderTurnTokenUsage,
   type OrchestrationV2ProviderThread,
-  type ServerProvider,
-  type ServerSettings,
   type ThreadTokenUsageSnapshot,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   COMPACTION_SUGGESTION_MIN_TOKENS,

@@ -23,11 +23,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import {
   resolvePullRequestAuthorFilter,
-  PositiveInt,
-  TrimmedNonEmptyString,
   type PullRequestAction,
   type PullRequestStackHead,
-  type PullRequestActor,
   type PullRequestReferenceCandidate,
   type PullRequestComment,
   type PullRequestCommit,
@@ -48,6 +45,11 @@ import {
   type PullRequestUpdateMethod,
   type PullRequestPreview,
 } from "@t3tools/contracts";
+import {
+  PositiveInt,
+  TrimmedNonEmptyString,
+  type PullRequestActor,
+} from "@consola/conversation";
 
 import * as GitHubAppAccess from "./GitHubAppAccess.ts";
 import * as GitHubRest from "./GitHubRest.ts";

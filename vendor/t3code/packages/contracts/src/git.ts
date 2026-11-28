@@ -1,16 +1,16 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { SourceControlProviderError, SourceControlProviderInfo } from "./sourceControl.ts";
+import { VcsDriverKind } from "./vcs.ts";
 import {
-  GitRefName,
   ForwardCompatibleOptional,
+  GitRefName,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { SourceControlProviderError, SourceControlProviderInfo } from "./sourceControl.ts";
-import { VcsDriverKind } from "./vcs.ts";
+} from "@consola/conversation";
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
 const GitFilePath = Schema.String.check(Schema.isNonEmpty());

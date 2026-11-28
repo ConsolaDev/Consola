@@ -1,13 +1,13 @@
 import * as Schema from "effect/Schema";
-
 import {
   EnvironmentId,
   ForwardCompatibleArray,
   ForwardCompatibleOptional,
   IsoDateTime,
+  ProviderDriverKind,
+  ProviderInstanceId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+} from "@consola/conversation";
 
 export const ProviderSetupInput = Schema.Struct({
   instanceId: ProviderInstanceId,

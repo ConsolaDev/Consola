@@ -1,12 +1,14 @@
 import {
-  CommandId,
   GitCommandError,
   type GitManagerServiceError,
+  VcsProcessSpawnError,
+} from "@t3tools/contracts";
+import {
+  CommandId,
   ProjectId,
   type ProjectScript,
   type ThreadId,
-  VcsProcessSpawnError,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { foldLatinDiacritics, newProjectFolderName } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

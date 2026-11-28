@@ -1,8 +1,8 @@
 import {
-  type ProviderInstanceId,
   type ServerProvider,
   ServerProvider as ServerProviderSchema,
 } from "@t3tools/contracts";
+import { type ProviderInstanceId } from "@consola/conversation";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

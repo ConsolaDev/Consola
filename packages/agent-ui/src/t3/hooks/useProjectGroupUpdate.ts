@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@consola/conversation";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,

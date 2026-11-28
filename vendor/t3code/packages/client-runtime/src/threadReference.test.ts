@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@consola/conversation";
 import {
   decodeComposerContextFragment,
   encodeComposerContextFragment,

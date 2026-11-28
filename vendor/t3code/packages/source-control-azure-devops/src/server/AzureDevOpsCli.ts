@@ -5,12 +5,14 @@ import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
-  NonNegativeInt,
-  TrimmedNonEmptyString,
   type SourceControlRepositoryVisibility,
   type VcsError,
   type VcsProcessExitFailureKind,
 } from "@t3tools/contracts";
+import {
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as HostProcess from "@t3tools/shared/HostProcess";

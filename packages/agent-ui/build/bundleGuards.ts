@@ -11,7 +11,8 @@
  *   grep of `dist/` stays as a second check, on what the guard could not see (a string in a
  *   dependency, say).
  * - `thirdPartyNotices` writes `dist/THIRD-PARTY-NOTICES` from the modules the build actually
- *   bundled: one entry per package (t3code's copied `@t3tools/*` packages included), t3code's
+ *   bundled: one entry per package (t3code's copied `@t3tools/*` packages and the forks out of
+ *   them, `@consola/conversation`, included), t3code's
  *   own for its copied code, and one for each third-party file bundled from t3's copy
  *   (`COPIED_MATERIAL`), each with its licence and its licence text. MIT, ISC and BSD require
  *   the copyright and permission notice to go with every copy, Apache-2.0 a copy of the licence,
@@ -50,17 +51,31 @@ const OWN_SOURCES = fileURLToPath(new URL('../src/', import.meta.url));
 const T3_TREE = fileURLToPath(new URL('../../../vendor/t3code/', import.meta.url));
 /** A module of one of t3code's copied packages: `vendor/t3code/packages/<name>/…`. */
 const VENDORED_PACKAGE = /^(.*[\\/]vendor[\\/]t3code[\\/]packages[\\/][^\\/]+)[\\/]/;
+/**
+ * The repository's own packages (`packages/<name>`), the forks out of t3code's copy among them
+ * (`@consola/conversation`), which a build reaches by their real path, not through a
+ * `node_modules`.
+ */
+const WORKSPACE_PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
+const OWN_PACKAGE = fileURLToPath(new URL('../', import.meta.url));
 
 /**
- * The package an absolute module id lives in: a folder in a `node_modules`, or one of t3code's
- * packages, copied into `vendor/t3code/packages`. Null for this package's own and copied sources.
+ * The package an absolute module id lives in: a folder in a `node_modules`, one of t3code's
+ * packages, copied into `vendor/t3code/packages`, or another of the repository's own packages.
+ * Null for this package's own and copied sources.
  */
 export const packageDirOf = (id: string): string | null => {
   const clean = id.split('?')[0] ?? id;
   if (clean.startsWith('\0')) return null;
   const marker = `${sep}node_modules${sep}`;
   const at = clean.lastIndexOf(marker);
-  if (at === -1) return VENDORED_PACKAGE.exec(clean)?.[1] ?? null;
+  if (at === -1) {
+    const vendored = VENDORED_PACKAGE.exec(clean)?.[1];
+    if (vendored !== undefined) return vendored;
+    if (!clean.startsWith(WORKSPACE_PACKAGES) || clean.startsWith(OWN_PACKAGE)) return null;
+    const name = clean.slice(WORKSPACE_PACKAGES.length).split(sep)[0];
+    return name === undefined || name === '' ? null : join(WORKSPACE_PACKAGES, name);
+  }
   const rest = clean.slice(at + marker.length).split(sep);
   const length = rest[0]?.startsWith('@') ? 2 : 1;
   if (rest.length <= length) return null;

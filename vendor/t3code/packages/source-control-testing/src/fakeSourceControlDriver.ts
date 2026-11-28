@@ -1,8 +1,8 @@
 import {
-  SourceControlProviderKind,
   type PullRequestReviewCapabilities,
   type PullRequestReviewerCapabilities,
 } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import {
   providerAuth,
   type SourceControlProviderDiscoverySpec,

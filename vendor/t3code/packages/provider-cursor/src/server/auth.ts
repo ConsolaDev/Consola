@@ -2,8 +2,8 @@ import type { SdkCredentialStore, SdkLoginOptions, SdkLoginResult } from "@curso
 import {
   ProviderSetupError,
   type ProviderAuthState,
-  type ProviderInstanceId,
 } from "@t3tools/contracts";
+import { type ProviderInstanceId } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";

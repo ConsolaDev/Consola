@@ -1,10 +1,12 @@
 import type {
-  PreviewAnnotationContextRecord,
   PreviewAnnotationPayload,
-  ReviewCommentContextRecord,
-  ThreadContextRecord,
   UserInputQuestion,
 } from "@t3tools/contracts";
+import type {
+  PreviewAnnotationContextRecord,
+  ReviewCommentContextRecord,
+  ThreadContextRecord,
+} from "@consola/conversation";
 import {
   projectComposerContextForProvider,
   replaceComposerContextReferences,

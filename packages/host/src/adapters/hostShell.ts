@@ -13,13 +13,13 @@
  * their enrichment refreshes (the host resolves none, and its descriptor says so), idle subagents
  * and older settled threads (the host lists one thread, and offers neither), and the archive.
  */
-import { OrchestrationV2GetShellSnapshotError } from '@t3tools/contracts';
+import { OrchestrationV2GetShellSnapshotError } from '@consola/conversation';
 import type {
   OrchestrationV2ShellHttpSnapshot,
   OrchestrationV2ShellResumable,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2SubscribeShellInput,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';

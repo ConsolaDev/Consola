@@ -1,8 +1,8 @@
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import {
-  DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 
 import { filterSharedServerPatch } from "./sharedSettings.ts";

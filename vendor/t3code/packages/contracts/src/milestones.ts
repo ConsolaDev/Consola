@@ -1,5 +1,4 @@
 import * as Schema from "effect/Schema";
-
 import {
   GuestMessageId,
   GuestShareId,
@@ -8,9 +7,9 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  ThreadPullRequestKey,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { ThreadPullRequestKey } from "./threadPullRequest.ts";
+} from "@consola/conversation";
 
 /**
  * Milestones are the coarse state changes worth telling someone about: a turn ended, an agent

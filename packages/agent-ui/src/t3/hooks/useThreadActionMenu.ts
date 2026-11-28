@@ -10,11 +10,13 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
-  AuthOrchestrationOperateScope,
   type ScopedThreadRef,
-  type ThreadId,
   type ContextMenuSource,
 } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ThreadId,
+} from "@consola/conversation";
 import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 

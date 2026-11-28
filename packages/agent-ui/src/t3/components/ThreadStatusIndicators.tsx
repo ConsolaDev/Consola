@@ -12,12 +12,14 @@ import { pullRequestDetailToVcsStatus } from "@t3tools/client-runtime/state/pull
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   resolveEnvironmentMachineKind,
-  type EnvironmentId,
   type ScopedThreadRef,
-  type ThreadLinkedPullRequest,
-  type ThreadPullRequestLink,
   type VcsStatusResult,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ThreadLinkedPullRequest,
+  type ThreadPullRequestLink,
+} from "@consola/conversation";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { TerminalIcon } from "lucide-react";
 import { m, type MessageResolver } from "../i18n/messages";

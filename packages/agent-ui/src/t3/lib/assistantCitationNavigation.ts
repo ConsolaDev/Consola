@@ -1,11 +1,11 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { pipe } from "effect/Function";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import type {
   AssistantCitation,
   OrchestrationV2ThreadShell,
-  ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import {
   formatAssistantCitationHref,

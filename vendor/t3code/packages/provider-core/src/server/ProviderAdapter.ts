@@ -1,6 +1,9 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type { OrchestrationV2HistoricalMessage } from "@consola/conversation";
 import {
   type AgentFeedbackMode,
+  ProviderMcpSignInError,
+} from "@t3tools/contracts";
+import {
   ChatAttachment,
   CheckpointId,
   MessageId,
@@ -24,7 +27,6 @@ import {
   ProviderInteractionMode,
   ProviderDriverKind,
   ProviderInstanceId,
-  ProviderMcpSignInError,
   PositiveInt,
   ProviderUserInputAnswers,
   ProviderSessionId,
@@ -36,7 +38,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";

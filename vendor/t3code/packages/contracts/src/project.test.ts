@@ -3,12 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { OrchestrationProjectShell } from "./orchestrationProject.ts";
+import { OrchestrationProjectShell } from "@consola/conversation";
 
 import {
   ProjectFaviconPath,
-  ReceivedProjectIcon,
-  StoredProjectIcon,
   ProjectReadFileError,
   ProjectReadFileInput,
   ProjectReadFileResult,
@@ -21,6 +19,10 @@ import {
   ProjectWriteFileInput,
   ProjectWriteFileResult,
 } from "./project.ts";
+import {
+  ReceivedProjectIcon,
+  StoredProjectIcon,
+} from "@consola/conversation";
 
 const decodeProjectCreatePayload = Schema.decodeUnknownSync(ProjectCreatePayload);
 const decodeProjectUpdatePayload = Schema.decodeUnknownSync(ProjectUpdatePayload);

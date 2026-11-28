@@ -2,15 +2,17 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import type {
-  RepositoryIdentity,
   ChangeRequest,
   ChangeRequestState,
   SourceControlProviderError,
   SourceControlProviderInfo,
-  SourceControlProviderKind,
   SourceControlRepositoryCloneUrls,
   SourceControlRepositoryVisibility,
 } from "@t3tools/contracts";
+import type {
+  RepositoryIdentity,
+  SourceControlProviderKind,
+} from "@consola/conversation";
 
 export interface SourceControlLinkSubject {
   readonly title: string;

@@ -3,17 +3,19 @@ import type {
   ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
 import {
-  CommandId,
-  type EnvironmentId,
   isRuntimeModeAbove,
   OrchestratorMcpFailure,
+} from "@t3tools/contracts";
+import {
+  CommandId,
+  type EnvironmentId,
   type ProjectId,
   type ProviderInstanceId,
   type ProviderInteractionMode,
   type RuntimeMode,
   ThreadId,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   hasThreadLinks,
   parseThreadLinkHref,

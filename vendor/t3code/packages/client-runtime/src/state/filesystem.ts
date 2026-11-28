@@ -1,10 +1,10 @@
 import {
-  AuthFilesystemReadScope,
   type FilesystemBrowseEntry,
   WS_METHODS,
   sessionGrantsScope,
   type SessionGrantInput,
 } from "@t3tools/contracts";
+import { AuthFilesystemReadScope } from "@consola/conversation";
 import { scoreQueryMatch } from "@t3tools/shared/searchRanking";
 import { Atom } from "effect/reactivity";
 

@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@consola/conversation";
 
 import {
   readPullRequestDetailSnapshot,

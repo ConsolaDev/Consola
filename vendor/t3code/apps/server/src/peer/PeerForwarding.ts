@@ -1,5 +1,4 @@
 import {
-  type EnvironmentId,
   OrchestratorMcpFailure,
   type OrchestratorMcpEnvironmentLinksResult,
   OrchestratorMcpThreadInterruptInput,
@@ -9,8 +8,11 @@ import {
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
   type PeerLinkError,
-  RuntimeMode,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  RuntimeMode,
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";

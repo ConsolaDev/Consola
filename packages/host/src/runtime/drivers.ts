@@ -2,9 +2,9 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
-  ProviderDriverKind,
 } from '@t3tools/contracts';
-import type { ModelSelection } from '@t3tools/contracts';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
 import { AcpRegistryDriver } from '@t3tools/provider-acp-registry/server';
 import type { AcpRegistryDriverEnv } from '@t3tools/provider-acp-registry/server';
 import { ClaudeDriver } from '@t3tools/provider-claude/server';

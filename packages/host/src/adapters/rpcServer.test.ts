@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { serverProviderDeltas, WS_METHODS } from '@t3tools/contracts';
 import {
   CommandId,
   MessageId,
@@ -11,18 +12,16 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
   RunId,
-  serverProviderDeltas,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2SubscribeShellInput,
   OrchestrationV2ThreadStreamItem,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -47,7 +46,7 @@ import {
   executeEnvironmentHttpRequest,
   makeEnvironmentHttpApiGroupClient,
 } from '@t3tools/client-runtime/rpc';
-import { boundedSnapshotProjection } from '@t3tools/shared/orchestrationV2BoundedSnapshot';
+import { boundedSnapshotProjection } from '@consola/conversation/orchestrationV2BoundedSnapshot';
 import { PASS_AUDIENCE, PASS_MAX_LIFETIME_SECONDS, PASS_TYPE } from '@consola/runner-protocol';
 import { decodeJwt, SignJWT } from 'jose';
 import { userFacingDispatchErrorMessage } from 't3/orchestration-v2/UserFacingErrors.ts';
@@ -76,7 +75,7 @@ import {
   issueHostTicket,
 } from '../testing/t3Client.ts';
 import type { T3Client } from '../testing/t3Client.ts';
-import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@t3tools/shared/socketFrameParts';
+import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
 import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import { HOST_SCOPES } from './hostHttp.ts';
 import { PassKeyInvalid } from './passVerifier.ts';

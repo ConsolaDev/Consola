@@ -7,7 +7,8 @@ import type {
   HostPressureLevel,
   HostResourcesSnapshot,
 } from "@t3tools/contracts";
-import { CALM_HOST_PRESSURE, ThreadId } from "@t3tools/contracts";
+import { CALM_HOST_PRESSURE } from "@t3tools/contracts";
+import { ThreadId } from "@consola/conversation";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";

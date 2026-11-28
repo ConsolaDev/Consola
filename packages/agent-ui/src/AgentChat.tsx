@@ -8,7 +8,7 @@ import {
   EnvironmentRegistry,
 } from '@t3tools/client-runtime/connection';
 import type { SupervisorConnectionState } from '@t3tools/client-runtime/connection';
-import { EnvironmentId, ThreadId } from '@t3tools/contracts';
+import { EnvironmentId, ThreadId } from '@consola/conversation';
 import {
   createMemoryHistory,
   createRootRoute,

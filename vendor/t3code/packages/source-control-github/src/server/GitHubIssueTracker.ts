@@ -3,13 +3,13 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { GraphQLClient, GraphQLClientError, GraphQLGroup } from "effect/graphql";
 import {
-  IssueTrackerKind,
   type IssueCapabilities,
   type IssueActor,
   type IssueInvolvement,
   type IssueLabel,
   type IssueListSort,
 } from "@t3tools/contracts";
+import { IssueTrackerKind } from "@consola/conversation";
 import {
   IssueTrackerError,
   type IssueInvolvementFilter,

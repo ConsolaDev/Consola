@@ -1,7 +1,7 @@
 import { HOST_LINE_TYPES } from '@consola/runner-protocol';
 import type { HostLine } from '@consola/runner-protocol';
-import { CommandId, ThreadId } from '@t3tools/contracts';
-import type { RuntimeMode } from '@t3tools/contracts';
+import { CommandId, ThreadId } from '@consola/conversation';
+import type { RuntimeMode } from '@consola/conversation';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';

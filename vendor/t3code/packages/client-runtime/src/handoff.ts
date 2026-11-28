@@ -1,12 +1,14 @@
 import type {
+  ServerProvider,
+  ServerProviderModel,
+} from "@t3tools/contracts";
+import type {
   ModelSelection,
   OrchestrationV2ModelSwitch,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
   ProviderInstanceId,
-  ServerProvider,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,

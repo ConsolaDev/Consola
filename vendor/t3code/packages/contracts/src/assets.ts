@@ -1,14 +1,16 @@
 import * as Schema from "effect/Schema";
-
-import { NonNegativeInt, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { ProjectFaviconPath } from "./project.ts";
+import { EnvironmentThemeId } from "./server.ts";
 import {
+  NonNegativeInt,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
-} from "./chatAttachment.ts";
-import { ProjectFaviconPath } from "./project.ts";
-import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
-import { EnvironmentThemeId } from "./server.ts";
+  ThreadId,
+  ToolActivityNativeAppReference,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "@consola/conversation";
 
 const ASSET_PATH_MAX_LENGTH = 1024;
 

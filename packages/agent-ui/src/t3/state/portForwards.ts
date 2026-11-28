@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   allowsPreviewTunnel,
   type DesktopPortForward,
-  type EnvironmentId,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

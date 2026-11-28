@@ -9,10 +9,10 @@ import type {
   ProviderMaintenanceCommandAction,
 } from "@t3tools/provider-core/server/maintenance";
 import {
-  ProviderDriverKind,
   type ServerProvider,
   type ServerProviderVersionAdvisory,
 } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@consola/conversation";
 import { compareSemverVersions, satisfiesSemverRange } from "@t3tools/shared/semver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { causeErrorTag } from "@t3tools/shared/observability";

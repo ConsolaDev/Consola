@@ -5,12 +5,6 @@
  * (provider CLIs abandon a long tool call): the answer reaches the agent as a notification.
  */
 import {
-  CommandId,
-  type EnvironmentId,
-  MessageId,
-  type NodeId,
-  type OrchestrationV2Notification,
-  type OrchestrationV2TurnItem,
   type OrchestratorMcpEnvironmentLinkInput,
   type OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpFailure,
@@ -18,10 +12,18 @@ import {
   PeerLinkError,
   PeerLinkRequestError,
   type PeerLinkRequestAnswerInput,
+} from "@t3tools/contracts";
+import {
+  CommandId,
+  type EnvironmentId,
+  MessageId,
+  type NodeId,
+  type OrchestrationV2Notification,
+  type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

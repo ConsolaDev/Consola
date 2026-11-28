@@ -23,18 +23,20 @@ import {
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
-  AuthOrchestrationOperateScope,
   DEFAULT_MODEL,
+  type PreviewAnnotationPayload,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ModelSelection,
-  type PreviewAnnotationPayload,
   type ResponseContextRecord,
-  type ScopedThreadRef,
   type ThreadContextRecord,
   type ThreadId,
   ProviderInteractionMode,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { wasBootstrapThreadDeleted } from "@t3tools/client-runtime/errors";
 import {
   declinePendingApprovals,

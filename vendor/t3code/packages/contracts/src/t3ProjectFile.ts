@@ -1,9 +1,8 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-
-import { ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
-import { ProjectScriptIcon } from "./project.ts";
+import { WorktreeSubmodules } from "./environment.ts";
 import type { ProjectScopedServerSettingKey, ServerSettings } from "./settings.ts";
+import { ProjectScriptIcon, ThreadEnvMode } from "@consola/conversation";
 
 export const T3_PROJECT_FILE_NAME = "t3.json";
 

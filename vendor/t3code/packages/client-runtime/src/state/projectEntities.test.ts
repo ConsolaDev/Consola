@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type ServerConfig } from "@t3tools/contracts";
+import { type ServerConfig } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@consola/conversation";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";

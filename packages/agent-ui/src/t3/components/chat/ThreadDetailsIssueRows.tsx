@@ -1,4 +1,5 @@
-import { threadIssueKeyOf, type ScopedThreadRef, type ThreadIssueLink } from "@t3tools/contracts";
+import { threadIssueKeyOf, type ScopedThreadRef } from "@t3tools/contracts";
+import { type ThreadIssueLink } from "@consola/conversation";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";

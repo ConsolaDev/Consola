@@ -1,10 +1,10 @@
+import { IssueTrackerAccountId } from "@t3tools/contracts";
 import {
   EnvironmentId,
-  IssueTrackerAccountId,
   IssueTrackerKind,
   ProjectId,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mayContainStandaloneIssueLink, resolveIssueLinkTarget } from "./issueLinks.ts";

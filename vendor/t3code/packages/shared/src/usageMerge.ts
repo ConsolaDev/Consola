@@ -1,6 +1,5 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
-  type EnvironmentId,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSource,
@@ -8,6 +7,7 @@ import {
   type UsageSummary,
   type UsageTokenTotals,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 
 export interface EnvironmentUsage {
   readonly environmentId: EnvironmentId;

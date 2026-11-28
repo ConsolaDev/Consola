@@ -13,11 +13,13 @@ import {
   type PullRequestListState,
   type PullRequestMergeMethod,
   type PullRequestRef,
+  WorkflowReferenceKind,
+} from "@t3tools/contracts";
+import {
   PositiveInt,
   ProjectId,
   TrimmedNonEmptyString,
-  WorkflowReferenceKind,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,9 +1,9 @@
 import {
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
-  type ProviderDriverKind,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { type ProviderDriverKind } from "@consola/conversation";
 
 function humanizeSlug(slug: string): string {
   return slug

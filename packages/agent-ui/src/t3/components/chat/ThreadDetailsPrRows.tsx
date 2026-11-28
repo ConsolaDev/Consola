@@ -1,11 +1,13 @@
 import { pipe } from "effect/Function";
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import type {
-  EnvironmentId,
   ScopedThreadRef,
-  ThreadPullRequestLink,
   VcsStatusResult,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ThreadPullRequestLink,
+} from "@consola/conversation";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   pullRequestListLines,

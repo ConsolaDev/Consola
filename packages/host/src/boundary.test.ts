@@ -71,6 +71,19 @@ const MACHINE_GLOBALS = [
  * What a runner and its cell say to each other (MIT). It does no I/O, so every ring may name it.
  */
 const RUNNER_PROTOCOL = '@consola/runner-protocol';
+/**
+ * A conversation's wire (MIT): the thread's ids, items, commands and RPC methods, forked out of
+ * t3's contracts and shared. It does no I/O, so every ring may name it: the package and each of
+ * its entry points (`@consola/conversation/socketFrameParts`), read from its `exports`.
+ */
+const CONVERSATION = '@consola/conversation';
+const CONVERSATION_ENTRIES = Object.keys(
+  (
+    JSON.parse(readFileSync(join(SRC, '../../conversation/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+).map((entry) => (entry === '.' ? CONVERSATION : `${CONVERSATION}/${entry.slice(2)}`));
 /** The sandbox interface (`sandboxesFrom`) and its fake: the outer rings run sandboxes with it. */
 const SANDBOX = '@consola/sandbox';
 /**
@@ -88,8 +101,9 @@ const LAYERS: Layer[] = [
     reaches: ['core'],
     refuses: [NODE_BUILTINS, 'effect/process', 'ws', 'jose'],
     noGlobals: MACHINE_GLOBALS,
-    // The protocol's types and readers, never the sandboxes: starting one is the adapters'.
-    consola: [RUNNER_PROTOCOL],
+    // The protocol's and the wire's types and readers, never the sandboxes: starting one is the
+    // adapters'.
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES],
   },
   {
     // Effect services over the vendored packages. Free to use them and `core`, never the
@@ -98,14 +112,14 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES],
   },
   {
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, SANDBOX],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, SANDBOX],
   },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
@@ -116,7 +130,7 @@ const LAYERS: Layer[] = [
     refuses: [],
     noGlobals: [],
     testSeams: true,
-    consola: [RUNNER_PROTOCOL, SANDBOX],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, SANDBOX],
   },
   // The bin: signal handlers first, then the program, loaded from `bin.ts` alone. No package,
   // so its handlers are in place before anything loads.
@@ -133,7 +147,7 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, SANDBOX, SANDBOX_E2B],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, SANDBOX, SANDBOX_E2B],
   },
 ];
 
@@ -539,8 +553,9 @@ describe('the dependency rule', () => {
     ['adapters/x.ts', '@consola/automation-engine', false],
     ['core/x.test.ts', '../adapters/ws.ts', true],
     ['x.test.ts', '@consola/factory-spec', false],
-    // The two Consola packages the host builds on: the runner protocol in every ring, the
-    // sandbox interface outside `core` and `runtime`, each by its own name only.
+    // The Consola packages the host builds on: the runner protocol and the conversation's wire
+    // in every ring, the sandbox interface outside `core` and `runtime`, each by its own name
+    // (or an entry point it exports) only.
     ['core/x.ts', '@consola/runner-protocol', true],
     ['runtime/x.ts', '@consola/runner-protocol', true],
     ['adapters/x.ts', '@consola/runner-protocol', true],
@@ -556,6 +571,18 @@ describe('the dependency rule', () => {
     ['bin.test.ts', '@consola/sandbox', true],
     ['core/x.test.ts', '@consola/sandbox', false],
     ['x.test.ts', '@consola/runner-protocol', false],
+    ['core/x.ts', '@consola/conversation', true],
+    ['runtime/x.ts', '@consola/conversation', true],
+    ['adapters/x.ts', '@consola/conversation', true],
+    ['testing/x.ts', '@consola/conversation', true],
+    ['bin.ts', '@consola/conversation', true],
+    ['adapters/x.ts', '@consola/conversation/socketFrameParts', true],
+    ['core/x.ts', '@consola/conversation/orchestrationV2ThreadError', true],
+    ['adapters/x.test.ts', '@consola/conversation', true],
+    ['main.ts', '@consola/conversation', false],
+    ['x.test.ts', '@consola/conversation', false],
+    ['adapters/x.ts', '@consola/conversation/src/index.ts', false],
+    ['adapters/x.ts', '@consola/conversation/rpc', false],
     // E2B's provider is made in the wiring alone.
     ['bin.ts', '@consola/sandbox/e2b', true],
     ['bin.test.ts', '@consola/sandbox/e2b', true],

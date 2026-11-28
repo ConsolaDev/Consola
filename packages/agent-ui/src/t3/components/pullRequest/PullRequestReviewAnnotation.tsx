@@ -1,6 +1,4 @@
 import type {
-  EnvironmentId,
-  PullRequestActor,
   PullRequestDiffSide,
   PullRequestRef,
   PullRequestReviewPosition,
@@ -8,6 +6,10 @@ import type {
   PullRequestThreadCommentsResult,
   PullRequestThreadComment,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PullRequestActor,
+} from "@consola/conversation";
 import {
   HammerIcon,
   MessageSquareIcon,

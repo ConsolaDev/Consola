@@ -1,12 +1,14 @@
 import * as Schema from "effect/Schema";
 
 import {
-  EnvironmentId,
-  ProjectId,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+} from "@consola/conversation";
 
 export const PullRequestListSort = Schema.Literals([
   "ready",

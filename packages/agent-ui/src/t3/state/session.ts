@@ -4,12 +4,14 @@ import {
   sessionDeniesScope,
 } from "@t3tools/client-runtime/state/session";
 import {
-  type AuthEnvironmentScope,
   type AuthSessionState,
-  AuthRelayConfigureScope,
-  type EnvironmentId,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import {
+  type AuthEnvironmentScope,
+  AuthRelayConfigureScope,
+  type EnvironmentId,
+} from "@consola/conversation";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

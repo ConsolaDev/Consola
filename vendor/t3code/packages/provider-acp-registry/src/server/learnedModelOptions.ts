@@ -1,10 +1,10 @@
 import {
   ProviderOptionDescriptor,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderModel,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { type ProviderInstanceId } from "@consola/conversation";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

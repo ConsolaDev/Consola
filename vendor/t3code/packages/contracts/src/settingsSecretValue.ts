@@ -1,9 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
-
-import { TrimmedString } from "./baseSchemas.ts";
 import { SecretReference } from "./secretReference.ts";
+import { TrimmedString } from "@consola/conversation";
 
 /**
  * A credential setting: the literal, which is kept in the secret store and redacted for

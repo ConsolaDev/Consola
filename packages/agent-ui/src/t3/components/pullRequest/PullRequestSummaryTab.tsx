@@ -5,7 +5,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
-  type EnvironmentId,
   type PullRequestComment,
   type PullRequestDetailView,
   type PullRequestRef,
@@ -13,6 +12,7 @@ import {
   type ScopedThreadRef,
   pullRequestConversationThreads,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import {
   ArrowDownUpIcon,
   ChevronDownIcon,

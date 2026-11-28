@@ -1,12 +1,14 @@
 import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type ProviderInstanceId,
+} from "@consola/conversation";
 import {
   type LimitPace,
   type LimitPoolWindow,

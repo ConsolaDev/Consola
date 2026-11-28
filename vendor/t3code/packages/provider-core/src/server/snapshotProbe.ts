@@ -1,8 +1,6 @@
 import type {
   CustomModelSetting,
-  ProviderDriverKind,
   ModelCapabilities,
-  RuntimeMode,
   ServerProvider,
   ServerProviderAuth,
   ServerProviderSkill,
@@ -12,6 +10,10 @@ import type {
   ServerProviderState,
   ServerProviderUsageLimits,
 } from "@t3tools/contracts";
+import type {
+  ProviderDriverKind,
+  RuntimeMode,
+} from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";

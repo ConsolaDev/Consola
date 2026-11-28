@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.321",
+    "@consola/conversation": "workspace:*",
     "@effect/platform-node": "4.1.6",
     "@effect/platform-node-shared": "4.1.6",
     "@ff-labs/fff-node": "0.11.0",
