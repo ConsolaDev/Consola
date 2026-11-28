@@ -849,6 +849,41 @@ describe('changing a role, removing someone, leaving', () => {
     expect([roles[dana.personId], roles[lee.personId]].sort()).toEqual(['member', 'owner']);
   });
 
+  it("never lets an admin change or remove someone an owner made an owner since the admin's read", async () => {
+    const { dana, lee, sam, workspaceId } = await acmeWith('admin');
+    // Lee's change reads Sam as a member and is judged allowed; it is held as its write begins,
+    // while Dana makes Sam an owner. The write then finds Sam an owner, which Lee may not change.
+    const accounts = harness.db.accounts;
+    const transaction = accounts.transaction.bind(accounts);
+    let holding = false;
+    let reached = () => {};
+    let release = () => {};
+    vi.spyOn(accounts, 'transaction').mockImplementation(async (work, config) => {
+      if (holding) {
+        holding = false;
+        reached();
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return transaction(work, config);
+    });
+
+    for (const change of [
+      () => setRole(sam.personId, 'admin', lee, workspaceId),
+      () => remove(sam.personId, lee, workspaceId),
+    ]) {
+      const atTheWrite = new Promise<void>((resolve) => (reached = resolve));
+      holding = true;
+      const pending = change();
+      await atTheWrite;
+      expect((await setRole(sam.personId, 'owner', dana, workspaceId)).status).toBe(200);
+      release();
+      expect(await pending).toEqual({ status: 403, body: { error: 'not_allowed' } });
+      expect((await rolesIn(workspaceId))[sam.personId]).toBe('owner');
+      // Sam is made a member again for the next change.
+      expect((await setRole(sam.personId, 'member', dana, workspaceId)).status).toBe(200);
+    }
+  });
+
   it('lets an owner remove someone, and answers the members left', async () => {
     const { dana, lee, sam, workspaceId } = await acmeWith('admin');
 

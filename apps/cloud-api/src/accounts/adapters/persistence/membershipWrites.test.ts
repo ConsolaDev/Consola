@@ -66,9 +66,9 @@ describe('changing a role', () => {
     await member('acme', 'lee', 'member');
     await member('sprocket', 'lee', 'member');
 
-    expect(await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin' })).toBe(
-      'changed',
-    );
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin', by: 'dana' }),
+    ).toBe('changed');
     expect(await roleIn('acme', 'lee')).toBe('admin');
     expect(await roleIn('sprocket', 'lee')).toBe('member');
   });
@@ -77,9 +77,9 @@ describe('changing a role', () => {
     await member('acme', 'dana', 'owner');
     await member('sprocket', 'lee', 'member');
 
-    expect(await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin' })).toBe(
-      'not-a-member',
-    );
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin', by: 'dana' }),
+    ).toBe('not-a-member');
     expect(await roleIn('acme', 'lee')).toBeNull();
     expect(await roleIn('sprocket', 'lee')).toBe('member');
   });
@@ -88,9 +88,9 @@ describe('changing a role', () => {
     await member('acme', 'dana', 'owner');
     await member('acme', 'lee', 'admin');
 
-    expect(await writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'admin' })).toBe(
-      'last-owner',
-    );
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'admin', by: 'dana' }),
+    ).toBe('last-owner');
     expect(await roleIn('acme', 'dana')).toBe('owner');
   });
 
@@ -99,12 +99,17 @@ describe('changing a role', () => {
     await member('acme', 'lee', 'owner');
     await member('sprocket', 'sam', 'owner');
 
-    expect(await writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'member' })).toBe(
-      'changed',
-    );
-    expect(await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin' })).toBe(
-      'last-owner',
-    );
+    expect(
+      await writes.changeRole({
+        workspaceId: 'acme',
+        personId: 'dana',
+        role: 'member',
+        by: 'dana',
+      }),
+    ).toBe('changed');
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin', by: 'lee' }),
+    ).toBe('last-owner');
     expect(await roleIn('acme', 'lee')).toBe('owner');
   });
 
@@ -115,8 +120,8 @@ describe('changing a role', () => {
     await member('acme', 'lee', 'owner');
 
     const answers = await Promise.all([
-      writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'member' }),
-      writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'member' }),
+      writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'member', by: 'lee' }),
+      writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'member', by: 'dana' }),
     ]);
     expect([...answers].sort()).toEqual(['changed', 'last-owner']);
     const owners = await db
@@ -130,12 +135,12 @@ describe('changing a role', () => {
     await member('acme', 'dana', 'owner');
     await member('acme', 'lee', 'member');
 
-    expect(await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'owner' })).toBe(
-      'changed',
-    );
-    expect(await writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'owner' })).toBe(
-      'changed',
-    );
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'owner', by: 'dana' }),
+    ).toBe('changed');
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'owner', by: 'dana' }),
+    ).toBe('changed');
     expect(await roleIn('acme', 'lee')).toBe('owner');
     expect(await roleIn('acme', 'dana')).toBe('owner');
   });
@@ -147,7 +152,9 @@ describe('removing a member', () => {
     await member('acme', 'lee', 'member');
     await member('sprocket', 'lee', 'member');
 
-    expect(await writes.remove({ workspaceId: 'acme', personId: 'lee' })).toBe('removed');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'lee', by: 'dana' })).toBe(
+      'removed',
+    );
     expect(await roleIn('acme', 'lee')).toBeNull();
     expect(await roleIn('sprocket', 'lee')).toBe('member');
     expect(await roleIn('acme', 'dana')).toBe('owner');
@@ -155,17 +162,111 @@ describe('removing a member', () => {
 
   it('is not-a-member for someone outside the workspace', async () => {
     await member('acme', 'dana', 'owner');
-    expect(await writes.remove({ workspaceId: 'acme', personId: 'lee' })).toBe('not-a-member');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'lee', by: 'dana' })).toBe(
+      'not-a-member',
+    );
   });
 
   it('keeps the last owner, and removes one of two', async () => {
     await member('acme', 'dana', 'owner');
-    expect(await writes.remove({ workspaceId: 'acme', personId: 'dana' })).toBe('last-owner');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'dana', by: 'dana' })).toBe(
+      'last-owner',
+    );
     expect(await roleIn('acme', 'dana')).toBe('owner');
 
     await member('acme', 'lee', 'owner');
-    expect(await writes.remove({ workspaceId: 'acme', personId: 'dana' })).toBe('removed');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'dana', by: 'dana' })).toBe(
+      'removed',
+    );
     expect(await roleIn('acme', 'dana')).toBeNull();
+  });
+});
+
+describe('who may make a change, judged again at the write', () => {
+  // Each change is judged on the rows it locks, whatever its asker read before: here a change to
+  // a role lands between the read and the write, as another request's would.
+
+  it("refuses an admin's change of a member an owner has made an owner since", async () => {
+    await member('acme', 'dana', 'owner');
+    await member('acme', 'lee', 'admin');
+    await member('acme', 'sam', 'member');
+    // Lee read Sam as a member, then Dana made Sam an owner.
+    await db.update(schema.member).set({ role: 'owner' }).where(eq(schema.member.id, 'acme-sam'));
+
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'sam', role: 'admin', by: 'lee' }),
+    ).toBe('not-allowed');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'sam', by: 'lee' })).toBe(
+      'not-allowed',
+    );
+    expect(await roleIn('acme', 'sam')).toBe('owner');
+  });
+
+  it('refuses an asker demoted since, and lets one promoted since', async () => {
+    await member('acme', 'dana', 'owner');
+    await member('acme', 'lee', 'admin');
+    await member('acme', 'sam', 'member');
+    await db.update(schema.member).set({ role: 'member' }).where(eq(schema.member.id, 'acme-lee'));
+
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'sam', role: 'admin', by: 'lee' }),
+    ).toBe('not-allowed');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'sam', by: 'lee' })).toBe(
+      'not-allowed',
+    );
+    expect(await roleIn('acme', 'sam')).toBe('member');
+
+    await db.update(schema.member).set({ role: 'owner' }).where(eq(schema.member.id, 'acme-lee'));
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'sam', role: 'owner', by: 'lee' }),
+    ).toBe('changed');
+  });
+
+  it('refuses an asker out of the workspace by then, and changes nothing', async () => {
+    await member('acme', 'dana', 'owner');
+    await member('acme', 'sam', 'member');
+    await member('sprocket', 'lee', 'owner');
+
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'sam', role: 'admin', by: 'lee' }),
+    ).toBe('caller-not-a-member');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'sam', by: 'lee' })).toBe(
+      'caller-not-a-member',
+    );
+    expect(await roleIn('acme', 'sam')).toBe('member');
+  });
+
+  it('lets anyone take themselves out, and a member no one else', async () => {
+    await member('acme', 'dana', 'owner');
+    await member('acme', 'lee', 'member');
+    await member('acme', 'sam', 'member');
+
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'sam', by: 'lee' })).toBe(
+      'not-allowed',
+    );
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin', by: 'lee' }),
+    ).toBe('not-allowed');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'lee', by: 'lee' })).toBe(
+      'removed',
+    );
+    expect(await roleIn('acme', 'lee')).toBeNull();
+    expect(await roleIn('acme', 'sam')).toBe('member');
+  });
+
+  it('judges the last owner before who asks', async () => {
+    // So of two owners demoting each other at once, the one who goes second is told the
+    // workspace would have no owner, though by then they are no owner themselves.
+    await member('acme', 'dana', 'owner');
+    await member('acme', 'lee', 'member');
+
+    expect(
+      await writes.changeRole({ workspaceId: 'acme', personId: 'dana', role: 'member', by: 'lee' }),
+    ).toBe('last-owner');
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'dana', by: 'lee' })).toBe(
+      'last-owner',
+    );
+    expect(await roleIn('acme', 'dana')).toBe('owner');
   });
 });
 
@@ -189,7 +290,9 @@ describe("the membership writes' onLeft", () => {
       },
     });
 
-    expect(await store.remove({ workspaceId: 'acme', personId: 'lee' })).toBe('removed');
+    expect(await store.remove({ workspaceId: 'acme', personId: 'lee', by: 'dana' })).toBe(
+      'removed',
+    );
     expect(heard).toEqual([{ ids: { workspaceId: 'acme', personId: 'lee' }, rows: 0 }]);
   });
 
@@ -202,7 +305,7 @@ describe("the membership writes' onLeft", () => {
       },
     });
 
-    await store.remove({ workspaceId: 'acme', personId: 'lee' });
+    await store.remove({ workspaceId: 'acme', personId: 'lee', by: 'dana' });
     expect(
       await db.select({ identifier: schema.verification.identifier }).from(schema.verification),
     ).toEqual([{ identifier: 'lee' }]);
@@ -218,9 +321,9 @@ describe("the membership writes' onLeft", () => {
       },
     });
 
-    await expect(store.remove({ workspaceId: 'acme', personId: 'lee' })).rejects.toThrow(
-      'the team places could not be taken away',
-    );
+    await expect(
+      store.remove({ workspaceId: 'acme', personId: 'lee', by: 'dana' }),
+    ).rejects.toThrow('the team places could not be taken away');
     expect(await roleIn('acme', 'lee')).toBe('member');
     expect(await db.select().from(schema.verification)).toEqual([]);
   });
@@ -235,11 +338,18 @@ describe("the membership writes' onLeft", () => {
       },
     });
 
-    expect(await store.remove({ workspaceId: 'acme', personId: 'dana' })).toBe('last-owner');
-    expect(await store.remove({ workspaceId: 'acme', personId: 'sam' })).toBe('not-a-member');
-    expect(await store.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin' })).toBe(
-      'changed',
+    expect(await store.remove({ workspaceId: 'acme', personId: 'dana', by: 'dana' })).toBe(
+      'last-owner',
     );
+    expect(await store.remove({ workspaceId: 'acme', personId: 'sam', by: 'dana' })).toBe(
+      'not-a-member',
+    );
+    expect(await store.remove({ workspaceId: 'acme', personId: 'dana', by: 'lee' })).toBe(
+      'last-owner',
+    );
+    expect(
+      await store.changeRole({ workspaceId: 'acme', personId: 'lee', role: 'admin', by: 'dana' }),
+    ).toBe('changed');
     expect(heard).toEqual([]);
   });
 });

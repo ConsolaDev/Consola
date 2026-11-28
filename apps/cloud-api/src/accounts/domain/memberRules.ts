@@ -40,6 +40,18 @@ export function mayChangeRoleTo(
   return mayManage(caller, target) ? mayInviteAs(caller) : [];
 }
 
+/**
+ * Whether `caller` may take `member` out of the workspace: themselves, which is leaving, or
+ * someone they may act on (`mayManage`). Whether it would leave the workspace with no owner is
+ * decided apart (`wouldLeaveNoOwner`).
+ */
+export function mayTakeOut(
+  caller: { personId: string; role: WorkspaceRole },
+  member: { id: string; role: WorkspaceRole },
+): boolean {
+  return caller.personId === member.id || mayManage(caller.role, member.role);
+}
+
 /** What the caller may do with one member's row. */
 export type MemberActions = { roles: WorkspaceRole[]; remove: boolean; leave: boolean };
 

@@ -3,7 +3,13 @@ import type { MemberActions } from '../domain/memberRules.js';
 import { mayChangeRoleTo, mayInviteAs, mayManage, memberActions } from '../domain/memberRules.js';
 import type { SignedIn } from '../domain/person.js';
 import type { MyWorkspace, WorkspaceMember } from '../domain/workspace.js';
-import type { Departures, MembershipStore, MembershipWrites, SessionStore } from './ports.js';
+import type {
+  Departures,
+  MembershipStore,
+  MembershipWriteRefusal,
+  MembershipWrites,
+  SessionStore,
+} from './ports.js';
 import { workspaceForNewSession } from './workspaces.js';
 
 /** A member with what the caller may do with them. */
@@ -21,6 +27,9 @@ export type MembersList = {
 
 /** Why a change to the active workspace's members was not made, before anything was written. */
 type NotInTheWorkspace = { kind: 'no-workspace' } | { kind: 'not-a-member' };
+
+/** Why a change to another member was not made, judged on what was read or at the write. */
+type ChangeRefused = { kind: 'not-a-member' | 'member-not-found' | 'not-allowed' | 'last-owner' };
 
 /**
  * The members of the session's active workspace, with their roles, in the order they joined.
@@ -54,20 +63,17 @@ export async function listActiveWorkspaceMembers(
  * Gives a member of the session's active workspace another role. The caller's role and the
  * member's are read from the database, never from the request, and the caller may give only a
  * role `mayChangeRoleTo` allows (`not-allowed` otherwise). Someone not in the workspace is
- * `member-not-found`. A change that would leave the workspace with no owner is `last-owner`,
- * judged on the rows as they are when it is written, so two owners demoting each other at once
- * leave one. Answers the members as the caller now sees them.
+ * `member-not-found`. A change that would leave the workspace with no owner is `last-owner`.
+ * The write judges both again on the rows as they are when it is written (`MembershipWrites`),
+ * so a role another change has moved since this read counts as it is now, and two owners
+ * demoting each other at once leave one. Answers the members as the caller now sees them.
  */
 export async function changeMemberRole(
   stores: { memberships: MembershipStore; membershipWrites: MembershipWrites },
   session: SignedIn,
   personId: string,
   request: { role: WorkspaceRole },
-): Promise<
-  | ({ kind: 'changed' } & MembersList)
-  | NotInTheWorkspace
-  | { kind: 'member-not-found' | 'not-allowed' | 'last-owner' }
-> {
+): Promise<({ kind: 'changed' } & MembersList) | NotInTheWorkspace | ChangeRefused> {
   const found = await callerAndMember(stores.memberships, session, personId);
   if (found.kind !== 'found') return found;
   const { workspace, member } = found;
@@ -79,9 +85,9 @@ export async function changeMemberRole(
     workspaceId: workspace.id,
     personId,
     role: request.role,
+    by: session.person.id,
   });
-  if (changed === 'not-a-member') return { kind: 'member-not-found' };
-  if (changed === 'last-owner') return { kind: 'last-owner' };
+  if (changed !== 'changed') return refusedAtTheWrite(changed);
   return listedAs('changed', stores.memberships, session);
 }
 
@@ -90,7 +96,8 @@ export async function changeMemberRole(
  * their Slack links there, then ends their cloud sessions there (`Departures`). Only someone who
  * may act on them may (`mayManage`); nobody removes themselves (`not-allowed`: they leave
  * instead). Someone not in the workspace is `member-not-found`, and the last owner is
- * `last-owner`. Answers the members as the caller now sees them.
+ * `last-owner`. The write judges again on the rows as they are when it is written, as a role
+ * change does. Answers the members as the caller now sees them.
  */
 export async function removeMember(
   stores: {
@@ -100,11 +107,7 @@ export async function removeMember(
   },
   session: SignedIn,
   personId: string,
-): Promise<
-  | ({ kind: 'removed' } & MembersList)
-  | NotInTheWorkspace
-  | { kind: 'member-not-found' | 'not-allowed' | 'last-owner' }
-> {
+): Promise<({ kind: 'removed' } & MembersList) | NotInTheWorkspace | ChangeRefused> {
   const found = await callerAndMember(stores.memberships, session, personId);
   if (found.kind !== 'found') return found;
   const { workspace, member } = found;
@@ -112,9 +115,12 @@ export async function removeMember(
     return { kind: 'not-allowed' };
   }
 
-  const removed = await stores.membershipWrites.remove({ workspaceId: workspace.id, personId });
-  if (removed === 'not-a-member') return { kind: 'member-not-found' };
-  if (removed === 'last-owner') return { kind: 'last-owner' };
+  const removed = await stores.membershipWrites.remove({
+    workspaceId: workspace.id,
+    personId,
+    by: session.person.id,
+  });
+  if (removed !== 'removed') return refusedAtTheWrite(removed);
   await stores.departures.left({ workspaceId: workspace.id, personId });
   return listedAs('removed', stores.memberships, session);
 }
@@ -140,9 +146,10 @@ export async function leaveWorkspace(
   const workspaceId = found.workspace.id;
   const personId = session.person.id;
 
-  const removed = await stores.membershipWrites.remove({ workspaceId, personId });
-  if (removed === 'not-a-member') return { kind: 'not-a-member' };
+  const removed = await stores.membershipWrites.remove({ workspaceId, personId, by: personId });
   if (removed === 'last-owner') return { kind: 'last-owner' };
+  // Anyone may take themselves out (`mayTakeOut`), so the one other refusal is that they are out.
+  if (removed !== 'removed') return { kind: 'not-a-member' };
   await stores.departures.left({ workspaceId, personId });
 
   const next = await workspaceForNewSession(stores, personId);
@@ -152,6 +159,23 @@ export async function leaveWorkspace(
       ? null
       : await stores.memberships.workspaceFor({ workspaceId: next, userId: personId });
   return { kind: 'left', workspace };
+}
+
+/**
+ * A change to another member the write refused, on the rows it locked: the caller out of the
+ * workspace by then is `not-a-member`, the member out of it `member-not-found`.
+ */
+function refusedAtTheWrite(refusal: MembershipWriteRefusal): ChangeRefused {
+  switch (refusal) {
+    case 'caller-not-a-member':
+      return { kind: 'not-a-member' };
+    case 'not-a-member':
+      return { kind: 'member-not-found' };
+    case 'not-allowed':
+      return { kind: 'not-allowed' };
+    case 'last-owner':
+      return { kind: 'last-owner' };
+  }
 }
 
 /** The session's active workspace as the person sees it, or why there is none to act in. */

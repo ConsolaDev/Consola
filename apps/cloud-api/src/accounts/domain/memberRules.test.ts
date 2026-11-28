@@ -5,6 +5,7 @@ import {
   mayInviteAs,
   mayManage,
   mayManageInvitation,
+  mayTakeOut,
   memberActions,
   wouldLeaveNoOwner,
 } from './memberRules.js';
@@ -56,6 +57,19 @@ describe('mayChangeRoleTo', () => {
     expect(mayChangeRoleTo('admin', 'admin')).toEqual(['admin', 'member']);
     expect(mayChangeRoleTo('admin', 'member')).toEqual(['admin', 'member']);
     for (const target of ROLES) expect(mayChangeRoleTo('member', target)).toEqual([]);
+  });
+});
+
+describe('mayTakeOut', () => {
+  it('lets anyone take themselves out, and others only someone they may act on', () => {
+    for (const caller of ROLES) {
+      expect(mayTakeOut({ personId: 'me', role: caller }, { id: 'me', role: caller })).toBe(true);
+      for (const target of ROLES) {
+        expect(mayTakeOut({ personId: 'me', role: caller }, { id: 'other', role: target })).toBe(
+          mayManage(caller, target),
+        );
+      }
+    }
   });
 });
 

@@ -30,31 +30,44 @@ export type MembershipStore = {
 };
 
 /**
- * Changes to who is in a workspace and as what. Each is one transaction that holds the
- * workspace's owners and the person's row while it judges (`wouldLeaveNoOwner`), so two changes at
- * once never leave a workspace without an owner: the second is judged on what the first left.
+ * Changes to who is in a workspace and as what, each asked `by` someone. Each is one transaction
+ * that locks the workspace's owners, the person's row and the asker's row, then judges on those
+ * rows as they are at the write: who may make the change (`mayChangeRoleTo`, `mayTakeOut`) and
+ * whether it would leave the workspace with no owner (`wouldLeaveNoOwner`). So a change judged
+ * on roles another change has since moved is judged again on the roles it finds, and two changes
+ * at once never leave a workspace without an owner: the second is judged on what the first left.
+ *
+ * Each answers, in this order: `caller-not-a-member` when the asker is not in the workspace,
+ * `not-a-member` when the person is not, `last-owner` when the change would leave it with no
+ * owner (whoever asks), `not-allowed` when the asker may not make it, and nothing changes then.
  */
 export type MembershipWrites = {
-  /**
-   * Gives the person `role` in the workspace. `not-a-member` when they are not in it, and
-   * `last-owner` when they are its only owner and `role` is not owner: then nothing changes.
-   */
+  /** Gives the person `role` in the workspace. */
   changeRole(change: {
     workspaceId: string;
     personId: string;
     role: WorkspaceRole;
-  }): Promise<'changed' | 'not-a-member' | 'last-owner'>;
+    by: string;
+  }): Promise<'changed' | MembershipWriteRefusal>;
   /**
    * Takes the person out of the workspace, together with whatever the rest of the app keeps of
-   * them there (their places in its teams, their Slack links), or none of it. `not-a-member` when
-   * they are not in it, and `last-owner` when they are its only owner: then nothing changes. A
-   * failure part-way changes nothing either, and rejects.
+   * them there (their places in its teams, their Slack links), or none of it: someone the asker
+   * may act on, or the asker themselves, who leaves. A failure part-way changes nothing, and
+   * rejects.
    */
   remove(ids: {
     workspaceId: string;
     personId: string;
-  }): Promise<'removed' | 'not-a-member' | 'last-owner'>;
+    by: string;
+  }): Promise<'removed' | MembershipWriteRefusal>;
 };
+
+/** Why `MembershipWrites` made no change, judged on the rows it locked. */
+export type MembershipWriteRefusal =
+  | 'caller-not-a-member'
+  | 'not-a-member'
+  | 'last-owner'
+  | 'not-allowed';
 
 /**
  * What the rest of the app does once someone is out of a workspace, after their removal (or
