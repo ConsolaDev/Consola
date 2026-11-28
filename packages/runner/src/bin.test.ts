@@ -249,14 +249,7 @@ describe('consola-runner', () => {
         const cell = yield* fakeRunnerCell;
         const runner = yield* startRunner(
           LOCAL_RUNNER,
-          [
-            '--cell-url',
-            cell.url,
-            '--runner-id',
-            'runner-sprocket-1',
-            '--idle-minutes',
-            '5',
-          ],
+          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1', '--idle-minutes', '5'],
           RUNNER_ENV,
         );
         expect(yield* cell.next).toEqual({
@@ -576,12 +569,7 @@ describe('consola-runner', () => {
 });
 
 describe('parseRunnerArgs', () => {
-  const flags = [
-    '--cell-url',
-    'wss://eu.cells.sprocket.test/api/runner',
-    '--runner-id',
-    'r-1',
-  ];
+  const flags = ['--cell-url', 'wss://eu.cells.sprocket.test/api/runner', '--runner-id', 'r-1'];
   const parse = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>
     Effect.runSync(parseRunnerArgs(argv, env));
   const refusal = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>

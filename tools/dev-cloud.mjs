@@ -233,7 +233,9 @@ say(`api     http://127.0.0.1:${port}`);
 say(`gateway ${gatewayWhy ?? `${apiEnv.SESSION_GATEWAY_URL} (each session at its own address)`}`);
 say(`runner  ${runnerWhy ?? 'starts once the API answers'}`);
 if (!runnerWhy && runnerEnvFile === OLD_RUNNER_ENV) {
-  say(`runner  reads ${OLD_RUNNER_ENV}: move it to ${RUNNER_ENV}, where the runner's settings live now`);
+  say(
+    `runner  reads ${OLD_RUNNER_ENV}: move it to ${RUNNER_ENV}, where the runner's settings live now`,
+  );
 }
 say(`tunnel  ${tunnelWhy ?? `starting (${apiEnv.CLOUDFLARE_TUNNEL_HOSTNAME || 'named tunnel'})`}`);
 

@@ -1,4 +1,8 @@
-import { AGENT_RUN_SUMMARY_MAX, readAgentRunReport, SESSION_TEMPLATE } from '@consola/runner-protocol';
+import {
+  AGENT_RUN_SUMMARY_MAX,
+  readAgentRunReport,
+  SESSION_TEMPLATE,
+} from '@consola/runner-protocol';
 import type { AgentRun, SessionStart } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vite-plus/test';
 import {

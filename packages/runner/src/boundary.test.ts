@@ -77,7 +77,7 @@ const HOST = '@consola/host';
  * packages the t3 fork makes (the orchestration, every harness, the conversation packages, the
  * chat view).
  */
-const AGENT_PACKAGES = [
+const AGENT_PACKAGES = new Set([
   't3',
   '@anthropic-ai/claude-agent-sdk',
   '@cursor/sdk',
@@ -85,13 +85,13 @@ const AGENT_PACKAGES = [
   'effect-codex-app-server',
   '@consola/agent-ui',
   '@consola/orchestration',
-];
+]);
 const AGENT_PREFIXES = ['@t3tools/', '@consola/harness-', '@consola/conversation'];
 
 function isAgentCode(specifier: string): boolean {
   const name = packageName(specifier);
   return (
-    AGENT_PACKAGES.includes(name) ||
+    AGENT_PACKAGES.has(name) ||
     AGENT_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
     /(^|\/)vendor\/t3code(\/|$)/.test(specifier)
   );

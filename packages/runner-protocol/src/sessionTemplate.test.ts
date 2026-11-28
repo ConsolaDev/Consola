@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { readSessionTemplate, SESSION_TEMPLATE, SESSION_TEMPLATE_VARIABLE } from './sessionTemplate.js';
+import {
+  readSessionTemplate,
+  SESSION_TEMPLATE,
+  SESSION_TEMPLATE_VARIABLE,
+} from './sessionTemplate.js';
 
 describe('readSessionTemplate', () => {
   it('is consola-session when the variable is unset or empty', () => {

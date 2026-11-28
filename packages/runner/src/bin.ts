@@ -374,9 +374,7 @@ export const runRunnerProcess = <E>(program: Effect.Effect<void, E>): void => {
           process.exit(0);
           return;
         }
-        process.stderr.write(`${PREFIX}: ${describeFailure(exit.cause)}\n`, () =>
-          process.exit(1),
-        );
+        process.stderr.write(`${PREFIX}: ${describeFailure(exit.cause)}\n`, () => process.exit(1));
       },
     },
   );
