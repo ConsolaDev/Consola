@@ -4,7 +4,7 @@ import {
   DEFAULT_BACKGROUND_ACTIVITY_PROFILE,
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
-  type ServerSettings,
+  type ProviderHostSettings,
 } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 
@@ -186,7 +186,7 @@ export function normalizeBackgroundActivitySettings(
 }
 
 export function resolveServerBackgroundActivitySettings(
-  settings: ServerSettings,
+  settings: ProviderHostSettings,
 ): ResolvedBackgroundActivitySettings {
   const defaultBackgroundActivity: BackgroundActivitySettings = {
     schemaVersion: 1,
@@ -239,7 +239,7 @@ export function resolveServerBackgroundActivitySettings(
 }
 
 export function normalizeServerBackgroundActivitySettings(
-  settings: ServerSettings,
+  settings: ProviderHostSettings,
 ): BackgroundActivitySettings {
   const resolved = resolveServerBackgroundActivitySettings(settings);
   return normalizeBackgroundActivitySettings({

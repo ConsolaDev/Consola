@@ -1,6 +1,6 @@
 import { describe, it, assert } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
+  DEFAULT_PROVIDER_HOST_SETTINGS,
   ServerSettingsError,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -117,8 +117,8 @@ function layerProviderHost(input: {
         attachmentsDir: "/t3/userdata/attachments",
       },
       settings: input.settings ?? {
-        get: Effect.succeed(DEFAULT_SERVER_SETTINGS),
-        withSnapshot: (use) => use(DEFAULT_SERVER_SETTINGS),
+        get: Effect.succeed(DEFAULT_PROVIDER_HOST_SETTINGS),
+        withSnapshot: (use) => use(DEFAULT_PROVIDER_HOST_SETTINGS),
         changes: Stream.empty,
         subscribe: Effect.succeed(Stream.empty),
       },

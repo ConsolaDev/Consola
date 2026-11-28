@@ -1406,12 +1406,48 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
-export const ServerSettings = Schema.Struct({
-  // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
+/**
+ * The part of the server's settings a harness reads, through `ProviderHost` and a usage scan:
+ * the configured instances, whether it checks for updates, how often its health is refreshed,
+ * and the model favorites and preferences the ACP registry discovers models by.
+ * `ServerSettings` takes these fields from here, so the two cannot drift, and a harness never
+ * sees the rest of the server's settings.
+ */
+export const ProviderHostSettings = Schema.Struct({
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  backgroundActivity: BackgroundActivitySettings,
+  automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed(Duration.toMillis(DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL)),
+    ),
+  ),
+  providerHealthRefreshInterval: Schema.DurationFromMillis.pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed(Duration.toMillis(DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL)),
+    ),
+  ),
+  backgroundActivityProfile: BackgroundActivityProfile.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_ACTIVITY_PROFILE)),
+  ),
+  // Schema.Unknown preserves unknown-driver configs across versions; see providerInstance.ts.
+  providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+});
+export type ProviderHostSettings = typeof ProviderHostSettings.Type;
+
+export const DEFAULT_PROVIDER_HOST_SETTINGS: ProviderHostSettings = Schema.decodeSync(
+  ProviderHostSettings,
+)({});
+
+export const ServerSettings = Schema.Struct({
+  // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
+  favorites: ProviderHostSettings.fields.favorites,
+  providerModelPreferences: ProviderHostSettings.fields.providerModelPreferences,
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
@@ -1430,7 +1466,7 @@ export const ServerSettings = Schema.Struct({
   agentFeedback: Schema.Struct({
     mode: AgentFeedbackMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("off" as const))),
   }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
-  enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  enableProviderUpdateChecks: ProviderHostSettings.fields.enableProviderUpdateChecks,
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -1542,21 +1578,11 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarAutoSettleOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  backgroundActivity: BackgroundActivitySettings,
+  backgroundActivity: ProviderHostSettings.fields.backgroundActivity,
 
-  automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
-    Schema.withDecodingDefault(
-      Effect.succeed(Duration.toMillis(DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL)),
-    ),
-  ),
-  providerHealthRefreshInterval: Schema.DurationFromMillis.pipe(
-    Schema.withDecodingDefault(
-      Effect.succeed(Duration.toMillis(DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL)),
-    ),
-  ),
-  backgroundActivityProfile: BackgroundActivityProfile.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_ACTIVITY_PROFILE)),
-  ),
+  automaticGitFetchInterval: ProviderHostSettings.fields.automaticGitFetchInterval,
+  providerHealthRefreshInterval: ProviderHostSettings.fields.providerHealthRefreshInterval,
+  backgroundActivityProfile: ProviderHostSettings.fields.backgroundActivityProfile,
   defaultTheme: DefaultThemePreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Distinguishes repeated sets of the same theme so clients apply each one. */
   defaultThemeSetAt: Schema.String.check(Schema.isMaxLength(64)).pipe(
@@ -1620,10 +1646,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
 
-  // Schema.Unknown preserves unknown-driver configs across versions; see providerInstance.ts.
-  providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
+  providerInstances: ProviderHostSettings.fields.providerInstances,
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),

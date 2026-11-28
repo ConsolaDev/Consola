@@ -1,6 +1,6 @@
 import type {
   BackgroundScope,
-  ServerSettings,
+  ProviderHostSettings,
   ServerSettingsError,
 } from "@t3tools/contracts";
 import type { ChatAttachment } from "@consola/conversation";
@@ -34,15 +34,16 @@ export class ProviderHost extends Context.Service<
   ProviderHost,
   {
     readonly paths: ProviderHostPaths;
+    /** The part of the server's settings a harness reads; the server's own satisfy it. */
     readonly settings: {
-      readonly get: Effect.Effect<ServerSettings, ServerSettingsError>;
+      readonly get: Effect.Effect<ProviderHostSettings, ServerSettingsError>;
       /** Runs `use` on a settings snapshot that no settings write can change until it finishes. */
       readonly withSnapshot: <A, E, R>(
-        use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
+        use: (settings: ProviderHostSettings) => Effect.Effect<A, E, R>,
       ) => Effect.Effect<A, E | ServerSettingsError, R>;
-      readonly changes: Stream.Stream<ServerSettings>;
+      readonly changes: Stream.Stream<ProviderHostSettings>;
       /** Changes buffered from the moment the scoped subscription is acquired. */
-      readonly subscribe: Effect.Effect<Stream.Stream<ServerSettings>, never, Scope.Scope>;
+      readonly subscribe: Effect.Effect<Stream.Stream<ProviderHostSettings>, never, Scope.Scope>;
     };
     readonly shouldRunBackgroundWork: (scope: BackgroundScope) => Effect.Effect<boolean>;
     /** Completes once server startup finishes; first provider checks wait for it. */
