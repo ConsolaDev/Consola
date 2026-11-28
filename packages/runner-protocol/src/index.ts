@@ -43,6 +43,7 @@ export {
   readConversationRecordEnd,
   readConversationRecordFrame,
   readConversationRecordHead,
+  type SealedConversationRecord,
   sealConversationRecord,
 } from './conversationRecord.js';
 export {

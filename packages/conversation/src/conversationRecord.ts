@@ -255,16 +255,24 @@ export function encodeConversationRecordEvent(stored: OrchestrationV2StoredEvent
 
 /**
  * A whole record in JSON, ready for `JSON.stringify`, for a writer that holds every part at once
- * (a test, say): runner-protocol's head and end around the events, sealed. Throws on input the
- * reader would refuse.
+ * and wrote each itself (a test, say): runner-protocol's head and end around the events, sealed.
+ * Throws on input the reader would refuse or leave out, since that is the writer's own mistake;
+ * a sealer of what a host printed uses runner-protocol's `sealConversationRecord`, which leaves
+ * such a document out instead.
  */
 export function encodeConversationRecord(input: ConversationRecordInput): ConversationRecordJson {
-  return sealConversationRecord({
+  const seal = sealConversationRecord({
     head: conversationRecordHead({ threadId: input.threadId, startedAt: input.startedAt }),
     events: input.events.map(encodeConversationRecordEvent),
     ...(input.appDocuments === undefined ? {} : { appDocuments: input.appDocuments }),
     end: conversationRecordEnd({ endedAt: input.endedAt, cutOff: input.cutOff }),
   });
+  if (!seal.ok) throw new Error(`A record its reader would refuse: ${seal.reason}`);
+  const [dropped] = seal.value.droppedAppDocuments;
+  if (dropped !== undefined) {
+    throw new Error(`A document its reader would leave out: ${dropped.reason}`);
+  }
+  return seal.value.record;
 }
 
 /** The thread as its creation leaves it: what a client joining right then is sent. */

@@ -231,8 +231,14 @@ reason: no item and no text of the conversation.
   session's (42.21).
 - **`sealConversationRecord`** puts the head, the events, the documents and
   the end together, in the order they become known, with each part read as
-  its reader would read it (it throws on a part the reader would refuse or
-  leave out). The events go in as they are.
+  its reader would read it, and returns a result, like every reader here: a
+  head or an end the reader would refuse refuses the seal, and a document the
+  reader would leave out (an entry it refuses, or an id that repeats an
+  earlier one's, which no reader of one entry can see) is left out of the
+  record and named in `droppedAppDocuments`. The documents are the host's, so
+  the agent's to print, and the seal never throws on them. The events go in
+  as they are. `conversationRecordHead` and `conversationRecordEnd` build a
+  part from a side's own values, and throw on one the reader would refuse.
 - **An MCP app document's entry** (`ConversationRecordAppDocument`):
   `attachmentId` (the id the tool item's MCP app reference names), `sha256`
   (lowercase hex) and `bytes` of the document as the session saved it, and

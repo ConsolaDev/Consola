@@ -38,10 +38,18 @@ const document: ConversationRecordAppDocument = {
 
 const head = conversationRecordHead({ threadId: THREAD, startedAt: '2026-11-28T10:00:00.000Z' });
 const end = conversationRecordEnd({ endedAt: '2026-11-28T10:15:00.000Z', cutOff: null });
+/** The record a seal of good parts makes: none of them refused, no document left out. */
+const sealedFrom = (parts: Parameters<typeof sealConversationRecord>[0]) => {
+  const seal = sealConversationRecord(parts);
+  if (!seal.ok) throw new Error(seal.reason);
+  expect(seal.value.droppedAppDocuments).toEqual([]);
+  return seal.value.record;
+};
+
 const sealed = (
   overrides: { cutOff?: (typeof CONVERSATION_RECORD_CUT_OFF_REASONS)[number] } = {},
 ) =>
-  sealConversationRecord({
+  sealedFrom({
     head,
     events,
     appDocuments: [document],
@@ -110,7 +118,7 @@ describe('an ended session record’s frame', () => {
   });
 
   it('seals the record of a host that crashed: the sealer writes its end, not the host', () => {
-    const crashed = sealConversationRecord({
+    const crashed = sealedFrom({
       head,
       events: events.slice(0, 1),
       end: conversationRecordEnd({ endedAt: '2026-11-28T10:03:00.000Z', cutOff: 'unfinished' }),
@@ -345,18 +353,81 @@ describe('an ended session record’s frame', () => {
     }
   });
 
-  it('throws on a part its reader would refuse or leave out, so a sealer never writes one', () => {
+  it('builds a head and an end only from values its reader takes, for the side that writes its own', () => {
     expect(() =>
       conversationRecordHead({ threadId: '', startedAt: '2026-11-28T10:00:00Z' }),
     ).toThrow("`threadId` is not a thread's id");
     expect(() => conversationRecordEnd({ endedAt: 'soon', cutOff: null })).toThrow(
       '`endedAt` is not a UTC time in ISO form',
     );
+  });
+
+  // The documents are the host's, so the agent's to print: a sealer reads each line as it comes
+  // and cannot see a repeat in one entry, so the seal leaves out what the reader leaves out.
+  it('seals a record whose host printed the same document twice, keeping the first', () => {
+    const seal = sealConversationRecord({
+      head,
+      events,
+      appDocuments: [document, { ...document, bytes: 1 }],
+      end,
+    });
+    expect(seal).toEqual({
+      ok: true,
+      value: {
+        record: sealed(),
+        droppedAppDocuments: [
+          { index: 1, reason: "`appDocuments[1].attachmentId` repeats another document's" },
+        ],
+      },
+    });
+    if (seal.ok) {
+      expect(readConversationRecordFrame(wire(seal.value.record))).toEqual({
+        ok: true,
+        value: { ...sealed(), droppedAppDocuments: [] },
+      });
+    }
+  });
+
+  it('seals a record whose host printed a document with a bad hash, leaving it out', () => {
+    const seal = sealConversationRecord({
+      head,
+      events,
+      appDocuments: [{ ...document, sha256: 'not-a-digest' }, document],
+      end,
+    });
+    expect(seal).toEqual({
+      ok: true,
+      value: {
+        record: sealed(),
+        droppedAppDocuments: [
+          { index: 0, reason: '`appDocuments[0].sha256` is not a SHA-256 digest in lowercase hex' },
+        ],
+      },
+    });
+  });
+
+  it('refuses to seal a head or an end its reader would refuse, and never throws', () => {
+    expect(sealConversationRecord({ head: { ...head, threadId: ' padded' }, events, end })).toEqual(
+      { ok: false, reason: "`threadId` is not a thread's id" },
+    );
+    expect(sealConversationRecord({ head, events, end: { ...end, endedAt: 'soon' } })).toEqual({
+      ok: false,
+      reason: '`endedAt` is not a UTC time in ISO form',
+    });
+    const hostile: unknown[] = [
+      null,
+      5,
+      'x',
+      [],
+      { attachmentId: 7 },
+      { ...document, csp: 'none' },
+    ];
     expect(() =>
-      sealConversationRecord({ head, events, appDocuments: [document, document], end }),
-    ).toThrow('repeats an id');
-    expect(() =>
-      sealConversationRecord({ head, events, appDocuments: [{ ...document, bytes: -1 }], end }),
-    ).toThrow('`appDocuments[0].bytes`');
+      sealConversationRecord({ head, events, appDocuments: hostile, end }),
+    ).not.toThrow();
+    const seal = sealConversationRecord({ head, events, appDocuments: hostile, end });
+    expect(seal.ok && seal.value.droppedAppDocuments.map(({ index }) => index)).toEqual([
+      0, 1, 2, 3, 4, 5,
+    ]);
   });
 });

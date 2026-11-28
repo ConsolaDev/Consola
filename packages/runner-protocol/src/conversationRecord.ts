@@ -292,11 +292,28 @@ export function readConversationRecordFrame(value: unknown): ReadResult<Conversa
   if (!Array.isArray(appDocuments)) return refused('`appDocuments` is not a list');
   const end = readEndOf(value);
   if (!end.ok) return end;
+  const documents = readDocuments(appDocuments as unknown[]);
+  return read({
+    ...head.value,
+    events: events as unknown[],
+    appDocuments: documents.kept,
+    ...end.value,
+    droppedAppDocuments: documents.dropped,
+  });
+}
 
+/**
+ * The documents a reader keeps, and the ones it leaves out and why: an entry it refuses, or one
+ * that repeats an earlier one's id (the first is kept).
+ */
+function readDocuments(entries: readonly unknown[]): {
+  readonly kept: ConversationRecordAppDocument[];
+  readonly dropped: DroppedAppDocument[];
+} {
   const kept: ConversationRecordAppDocument[] = [];
   const dropped: DroppedAppDocument[] = [];
   const ids = new Set<string>();
-  for (const [index, entry] of (appDocuments as unknown[]).entries()) {
+  for (const [index, entry] of entries.entries()) {
     const entryRead = readDocument(entry, `appDocuments[${index}]`);
     if (!entryRead.ok) {
       dropped.push({ index, reason: entryRead.reason });
@@ -310,14 +327,7 @@ export function readConversationRecordFrame(value: unknown): ReadResult<Conversa
       kept.push(entryRead.value);
     }
   }
-
-  return read({
-    ...head.value,
-    events: events as unknown[],
-    appDocuments: kept,
-    ...end.value,
-    droppedAppDocuments: dropped,
-  });
+  return { kept, dropped };
 }
 
 /**
@@ -351,42 +361,42 @@ export function conversationRecordEnd(input: {
   return end.value;
 }
 
+/** A sealed record, and the documents the sealer left out of it, as its reader leaves them out. */
+export type SealedConversationRecord = {
+  readonly record: ConversationRecordJson;
+  readonly droppedAppDocuments: readonly DroppedAppDocument[];
+};
+
 /**
  * A whole record from its parts, ready for `JSON.stringify`, its fields in the order they become
  * known: the head, the events and the documents as the session stores them, then the end. The
- * events go in as they are, in order. Throws on a part its reader would refuse or leave out, so a
- * sealer never writes what the reader drops.
+ * events go in as they are, in order. The documents are the host's, so the agent's to write: one
+ * the reader would leave out (an entry it refuses, an id that repeats an earlier one's) is left
+ * out here too, and named in `droppedAppDocuments`, so a sealer never writes what the reader
+ * drops. A head or an end the reader would refuse refuses the seal. Never throws.
  */
 export function sealConversationRecord(parts: {
   readonly head: ConversationRecordHead;
   readonly events: readonly unknown[];
-  readonly appDocuments?: readonly ConversationRecordAppDocument[];
+  readonly appDocuments?: readonly unknown[];
   readonly end: ConversationRecordEnd;
-}): ConversationRecordJson {
-  const head = conversationRecordHead(parts.head);
-  const end = conversationRecordEnd(parts.end);
-  const appDocuments = parts.appDocuments ?? [];
-  const ids = new Set<string>();
-  for (const [index, entry] of appDocuments.entries()) {
-    const entryRead = readDocument(entry, `appDocuments[${index}]`);
-    if (!entryRead.ok) {
-      throw new Error(`A document its reader would leave out: ${entryRead.reason}`);
-    }
-    if (ids.has(entryRead.value.attachmentId)) {
-      throw new Error(
-        `A document its reader would leave out: \`appDocuments[${index}]\` repeats an id`,
-      );
-    }
-    ids.add(entryRead.value.attachmentId);
-  }
-  return {
-    format: head.format,
-    version: head.version,
-    threadId: head.threadId,
-    startedAt: head.startedAt,
-    events: [...parts.events],
-    appDocuments: [...appDocuments],
-    endedAt: end.endedAt,
-    cutOff: end.cutOff,
-  };
+}): ReadResult<SealedConversationRecord> {
+  const head = readHeadOf(parts.head);
+  if (!head.ok) return head;
+  const end = readEndOf(parts.end);
+  if (!end.ok) return end;
+  const documents = readDocuments(parts.appDocuments ?? []);
+  return read({
+    record: {
+      format: head.value.format,
+      version: head.value.version,
+      threadId: head.value.threadId,
+      startedAt: head.value.startedAt,
+      events: [...parts.events],
+      appDocuments: documents.kept,
+      endedAt: end.value.endedAt,
+      cutOff: end.value.cutOff,
+    },
+    droppedAppDocuments: documents.dropped,
+  });
 }
