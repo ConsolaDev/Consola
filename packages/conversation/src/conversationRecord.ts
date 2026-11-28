@@ -187,11 +187,7 @@ function pathOf(prefix: string, path: ReadonlyArray<PropertyKey | { readonly key
   for (const segment of path) {
     const key = Predicate.isObject(segment) ? segment.key : segment;
     rendered +=
-      typeof key === "number"
-        ? `[${key}]`
-        : rendered === ""
-          ? String(key)
-          : `.${String(key)}`;
+      typeof key === "number" ? `[${key}]` : rendered === "" ? String(key) : `.${String(key)}`;
   }
   return rendered;
 }
@@ -224,10 +220,12 @@ const refused = (reason: string): ConversationRecordRead => ({ ok: false, reason
 
 const STORED_EVENT_FIELDS = ["sequence", "commandId", "event"] as const;
 
-type ReadEvent = { readonly ok: true; readonly value: ConversationRecordEvent } | {
-  readonly ok: false;
-  readonly reason: string;
-};
+type ReadEvent =
+  | { readonly ok: true; readonly value: ConversationRecordEvent }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+    };
 
 /** Reads `events[index]`: a stored event of the record's thread, as the wire decodes it. */
 function readEvent(raw: unknown, index: number, threadId: ThreadId): ReadEvent {
@@ -427,11 +425,10 @@ export function conversationRecordStream(
   };
   return [
     snapshot,
-    ...rest.map(
-      (stored): OrchestrationV2ThreadStreamItem =>
-        stored.kind === "event"
-          ? { kind: "event", sequence: stored.sequence, event: stored.event }
-          : stored,
+    ...rest.map((stored): OrchestrationV2ThreadStreamItem =>
+      stored.kind === "event"
+        ? { kind: "event", sequence: stored.sequence, event: stored.event }
+        : stored,
     ),
   ];
 }

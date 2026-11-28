@@ -122,7 +122,9 @@ const document: ConversationRecordAppDocument = {
   csp: { connectDomains: ["https://api.sprocket.example"] },
 };
 
-const written = (overrides: { cutOff?: (typeof CONVERSATION_RECORD_CUT_OFF_REASONS)[number] } = {}) =>
+const written = (
+  overrides: { cutOff?: (typeof CONVERSATION_RECORD_CUT_OFF_REASONS)[number] } = {},
+) =>
   encodeConversationRecord({
     threadId: ThreadId.make(THREAD),
     startedAt: DateTime.makeUnsafe(time(0)),
@@ -155,7 +157,8 @@ const changed = (change: (record: Record<string, unknown>) => void) => {
   return record;
 };
 
-const eventsOf = (record: Record<string, unknown>) => record.events as Array<Record<string, unknown>>;
+const eventsOf = (record: Record<string, unknown>) =>
+  record.events as Array<Record<string, unknown>>;
 const eventAt = (record: Record<string, unknown>, index: number) =>
   eventsOf(record)[index] as Record<string, unknown> & { event: Record<string, unknown> };
 
@@ -169,9 +172,7 @@ describe("an ended session's record", () => {
     expect(DateTime.formatIso(record.endedAt)).toBe(time(15));
     expect(record.cutOff).toBeNull();
     expect(record.appDocuments).toEqual([document]);
-    expect(record.events).toEqual(
-      storedEvents().map((stored) => ({ kind: "event", ...stored })),
-    );
+    expect(record.events).toEqual(storedEvents().map((stored) => ({ kind: "event", ...stored })));
     // The JSON a writer hands on is plain JSON: nothing in it changes through a round trip.
     expect(overJson(written())).toEqual(written());
   });
@@ -314,9 +315,21 @@ describe("an ended session's record", () => {
       (json) => (json.format = "consola.runner-message"),
       "`format` is not a conversation record's",
     ],
-    ["no version", (json) => delete json.version, "`version` is not one this reader reads (it reads 1)"],
-    ["a newer version", (json) => (json.version = 2), "`version` is not one this reader reads (it reads 1)"],
-    ["a version as text", (json) => (json.version = "1"), "`version` is not one this reader reads (it reads 1)"],
+    [
+      "no version",
+      (json) => delete json.version,
+      "`version` is not one this reader reads (it reads 1)",
+    ],
+    [
+      "a newer version",
+      (json) => (json.version = 2),
+      "`version` is not one this reader reads (it reads 1)",
+    ],
+    [
+      "a version as text",
+      (json) => (json.version = "1"),
+      "`version` is not one this reader reads (it reads 1)",
+    ],
     ["no events", (json) => delete json.events, "the record has no `events`"],
     ["events that are not a list", (json) => (json.events = {}), "`events` is not a list"],
     ["no thread", (json) => delete json.threadId, /^`threadId`: /],
@@ -328,7 +341,11 @@ describe("an ended session's record", () => {
     ["an unknown cutOff", (json) => (json.cutOff = "lost"), /^`cutOff`: /],
     ["no appDocuments", (json) => delete json.appDocuments, /^`appDocuments`: /],
     ["a field the record does not name", (json) => (json.title = "Catalog portal"), /^`title`: /],
-    ["an event that is not an object", (json) => (eventsOf(json)[1] = 5 as never), "`events[1]` is not an object"],
+    [
+      "an event that is not an object",
+      (json) => (eventsOf(json)[1] = 5 as never),
+      "`events[1]` is not an object",
+    ],
     [
       "an event with no command",
       (json) => delete eventAt(json, 1).commandId,
@@ -362,11 +379,7 @@ describe("an ended session's record", () => {
       },
       "`events[3].event.payload.providerSessionId`: Expected string",
     ],
-    [
-      "an event with no type",
-      (json) => delete eventAt(json, 3).event.type,
-      /^`events\[3\]\.event/,
-    ],
+    ["an event with no type", (json) => delete eventAt(json, 3).event.type, /^`events\[3\]\.event/],
     [
       "an event that repeats a sequence",
       (json) => (eventAt(json, 2).sequence = 5),
@@ -390,7 +403,12 @@ describe("an ended session's record", () => {
         eventsOf(json).push({
           sequence: 11,
           commandId: null,
-          event: { id: "event-11", type: "run.from-a-future-host", threadId: "thread-sprocket-other", occurredAt: time(5) },
+          event: {
+            id: "event-11",
+            type: "run.from-a-future-host",
+            threadId: "thread-sprocket-other",
+            occurredAt: time(5),
+          },
         }),
       "`events[4].event.threadId` is not the record's thread",
     ],
@@ -417,7 +435,8 @@ describe("an ended session's record", () => {
     [
       "a document larger than an app's document may be",
       (json) =>
-        ((json.appDocuments as Array<Record<string, unknown>>)[0]!.bytes = MCP_APP_MAX_HTML_BYTES + 1),
+        ((json.appDocuments as Array<Record<string, unknown>>)[0]!.bytes =
+          MCP_APP_MAX_HTML_BYTES + 1),
       /^`appDocuments\[0\]\.bytes`: /,
     ],
     [
@@ -455,7 +474,11 @@ describe("an ended session's record", () => {
           (eventAt(json, 1).event.payload as Record<string, unknown>).status = secret;
         }),
       ),
-      reasonFor(changed((json) => ((json.appDocuments as Array<Record<string, unknown>>)[0]!.sha256 = secret))),
+      reasonFor(
+        changed(
+          (json) => ((json.appDocuments as Array<Record<string, unknown>>)[0]!.sha256 = secret),
+        ),
+      ),
     ];
     for (const reason of reasons) expect(reason).not.toContain(secret);
   });
