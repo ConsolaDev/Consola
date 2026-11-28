@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 import { organization } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closedPaths } from './accounts/adapters/auth/betterAuth.js';
 import { schema } from './accounts/adapters/persistence/schema.js';
@@ -882,6 +882,34 @@ describe('changing a role, removing someone, leaving', () => {
       // Sam is made a member again for the next change.
       expect((await setRole(sam.personId, 'member', dana, workspaceId)).status).toBe(200);
     }
+  });
+
+  it('keeps a removal whose cloud sessions cannot be ended, logs it, and answers as usual', async () => {
+    const { dana, lee, sam, workspaceId } = await acmeWith('member');
+    const log = logged();
+    // Ending Lee's cloud sessions fails: their table is not there to read.
+    await harness.db.company.execute(sql`alter table cloud_session rename to cloud_session_gone`);
+
+    const answer = await remove(lee.personId, dana, workspaceId);
+
+    expect(answer.status).toBe(200);
+    expect(answer.body.members.map((m: { id: string }) => m.id)).toEqual([
+      dana.personId,
+      sam.personId,
+    ]);
+    expect(await rolesIn(workspaceId)).toEqual({
+      [dana.personId]: 'owner',
+      [sam.personId]: 'member',
+    });
+    const refused = await company('/api/teams', lee, workspaceId);
+    expect(await answerOf('GET', '/api/teams', refused)).toEqual({
+      status: 403,
+      body: { error: 'not_a_member' },
+    });
+    expect(log()).toContain('Ending the cloud sessions of someone who left a workspace failed.');
+    // The failure is logged in Consola's words alone, and answered nowhere.
+    expect(log()).not.toContain('cloud_session');
+    expect(JSON.stringify(answer.body)).not.toContain('cloud_session');
   });
 
   it('lets an owner remove someone, and answers the members left', async () => {
