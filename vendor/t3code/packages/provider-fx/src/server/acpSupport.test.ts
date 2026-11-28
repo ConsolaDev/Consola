@@ -3,8 +3,8 @@ import { ProviderInstanceId } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as EffectAcpErrors from "effect-acp/errors";
-import type * as EffectAcpSchema from "effect-acp/compat";
+import * as EffectAcpErrors from "@consola/acp-protocol/errors";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import { ProviderAdapterV2RuntimePolicy } from "@consola/harness-core/server/ProviderAdapter";
 

@@ -10,7 +10,7 @@ import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpErrors from "effect-acp/errors";
+import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import type * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";

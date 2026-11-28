@@ -72,9 +72,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "effect-acp/errors";
-import type * as EffectAcpProtocol from "effect-acp/protocol";
-import type * as EffectAcpSchema from "effect-acp/compat";
+import * as EffectAcpErrors from "@consola/acp-protocol/errors";
+import type * as EffectAcpProtocol from "@consola/acp-protocol/protocol";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import {
   formatReadToolLabel,

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import type * as AcpSchema from "effect-acp/compat";
+import type * as AcpSchema from "@consola/acp-protocol/compat";
 
 import { responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
 import {

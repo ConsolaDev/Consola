@@ -1,5 +1,5 @@
 import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@consola/harness-core";
-import type * as EffectAcpSchema from "effect-acp/compat";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import type { AcpSessionModeState } from "./runtimeModel.ts";
 

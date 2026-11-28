@@ -6,7 +6,7 @@ import type {
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
-import type * as EffectCodexSchema from "effect-codex-app-server/schema";
+import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
 
 import {
   mcpToolPresentation as integrationToolPresentation,

@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type * as AcpSchema from "effect-acp/compat";
-import * as AcpErrors from "effect-acp/errors";
+import type * as AcpSchema from "@consola/acp-protocol/compat";
+import * as AcpErrors from "@consola/acp-protocol/errors";
 import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
 import type {
   AcpAdapterV2ExtensionContext,

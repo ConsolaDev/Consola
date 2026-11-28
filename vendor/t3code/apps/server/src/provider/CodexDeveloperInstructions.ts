@@ -1,5 +1,5 @@
 import type { AgentFeedbackMode } from "@consola/harness-core";
-import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
+import type { V2TurnStartParams__AdditionalContextEntry } from "@consola/codex-protocol/schema";
 import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
 
 import {

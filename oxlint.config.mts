@@ -23,6 +23,8 @@ export default defineConfig({
     'vendor/**',
     'packages/agent-ui/src/t3/**',
     // Forked out of t3code's copy; under Oxlint from 42.52 (Linear CON-220), with the other forks.
+    'packages/acp-protocol/**',
+    'packages/codex-protocol/**',
     'packages/conversation/**',
     'packages/harness-core/**',
     // Generated and compared byte for byte.

@@ -35,8 +35,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpSchema from "effect-acp/compat";
-import * as EffectAcpErrors from "effect-acp/errors";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";

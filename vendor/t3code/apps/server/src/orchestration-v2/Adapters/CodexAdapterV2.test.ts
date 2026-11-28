@@ -37,10 +37,10 @@ import {
   TurnItemId,
 } from "@consola/conversation";
 import { assert, describe, it } from "@effect/vitest";
-import * as CodexClient from "effect-codex-app-server/client";
-import * as CodexReplay from "effect-codex-app-server/replay";
-import * as CodexError from "effect-codex-app-server/errors";
-import type * as CodexSchema from "effect-codex-app-server/schema";
+import * as CodexClient from "@consola/codex-protocol/client";
+import * as CodexReplay from "@consola/codex-protocol/replay";
+import * as CodexError from "@consola/codex-protocol/errors";
+import type * as CodexSchema from "@consola/codex-protocol/schema";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";

@@ -1,4 +1,4 @@
-import type * as EffectAcpSchema from "effect-acp/compat";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type ProviderApprovalOption,
@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "effect-acp/errors";
+import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { normalizeModelSlug } from "@t3tools/shared/model";
 

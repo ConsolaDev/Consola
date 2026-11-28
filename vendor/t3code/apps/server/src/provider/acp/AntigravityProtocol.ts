@@ -12,8 +12,8 @@ import {
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import type * as EffectAcpSchema from "effect-acp/compat";
-import * as AcpWireSchema from "effect-acp/schema-v1";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import * as AcpWireSchema from "@consola/acp-protocol/schema-v1";
 
 import {
   ACP_RAW_INPUT_PATH_KEYS,

@@ -7,7 +7,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import * as AcpErrors from "effect-acp/errors";
+import * as AcpErrors from "@consola/acp-protocol/errors";
 
 import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import { makeAcpNativeLoggerFactory } from "./nativeLogging.ts";

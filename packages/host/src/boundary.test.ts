@@ -24,9 +24,10 @@ const ANY_PACKAGE = '*';
 const NODE_BUILTINS = 'node:*';
 /**
  * t3's test kits: `@t3tools/provider-testing`, any package's `testing` entry
- * (`@t3tools/provider-claude/testing`), Codex's app-server replay
- * (`effect-codex-app-server/replay`), and any `testkit` module of the lifted server
+ * (`@t3tools/provider-claude/testing`), and any `testkit` module of the lifted server
  * (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests only.
+ * Codex's app-server replay was one too until it left the copy with its package: as
+ * `@consola/codex-protocol/replay` it is a Consola package's, which no ring names (`NEVER`).
  */
 const TEST_KITS = 'test-kits';
 
@@ -400,8 +401,6 @@ function matches(pattern: string, specifier: string): boolean {
   if (pattern === TEST_KITS) {
     return (
       packageName(specifier) === '@t3tools/provider-testing' ||
-      specifier === 'effect-codex-app-server/replay' ||
-      specifier.startsWith('effect-codex-app-server/replay/') ||
       /\/testing$/.test(specifier) ||
       /(^|\/)testkit\//.test(specifier) ||
       /\.testkit\.ts$/.test(specifier)
@@ -542,10 +541,12 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@t3tools/server-orchestration/testing', false],
     ['runtime/x.ts', 't3/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
     ['runtime/x.ts', 't3/mcp/McpSessionRegistry.testkit.ts', false],
-    ['runtime/x.ts', 'effect-codex-app-server/replay', false],
-    ['adapters/x.ts', 'effect-codex-app-server/replay', false],
-    ['runtime/x.ts', 'effect-codex-app-server', true],
-    ['runtime/x.test.ts', 'effect-codex-app-server/replay', true],
+    // The protocol clients forked out of the copy are Consola packages, which no ring names: the
+    // harnesses that speak them will import them, not the host.
+    ['runtime/x.ts', '@consola/codex-protocol/client', false],
+    ['runtime/x.ts', '@consola/acp-protocol/client', false],
+    ['runtime/x.ts', '@consola/codex-protocol/replay', false],
+    ['runtime/x.test.ts', '@consola/codex-protocol/replay', false],
     ['runtime/x.test.ts', '@t3tools/provider-claude/testing', true],
     ['adapters/x.ts', '@t3tools/provider-claude/testing', false],
     ['bin.ts', '@t3tools/provider-testing/replayGate', false],
