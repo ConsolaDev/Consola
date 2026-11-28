@@ -1,7 +1,7 @@
 /**
  * The runner's sessions: each `session.start` the cell sends becomes a sandbox, made through
  * `@consola/sandbox`'s interface from the `consola-session` template, whose start script clones
- * the repository and runs `consola-host session` (`AGENTS.md`, "The `runner` command"). What the
+ * the repository and runs the session's host, `consola-host session` (`AGENTS.md`). What the
  * session's host prints on stdout becomes the cell's `session.update`s (`runnerDecisions.ts`);
  * how its command ends becomes the session's end, said once. Every sandbox is stopped: on the
  * cell's stop, after the host's `exit` line and a grace, at the lifetime cap (a stop's length
@@ -10,7 +10,12 @@
  * the runner not: each sandbox is leased for `SANDBOX_LEASE_SECONDS` and renewed while the runner
  * holds it, never past the cap.
  */
-import { isHostHeaders, isHostUrl } from '@consola/runner-protocol';
+import {
+  isHostHeaders,
+  isHostUrl,
+  readSessionLine,
+  SESSION_TEMPLATE,
+} from '@consola/runner-protocol';
 import type {
   AgentRunReport,
   HostHeaders,
@@ -33,11 +38,9 @@ import {
   HostLineBuffer,
   lifetimeStopAfterMs,
   offerRefusal,
-  readSessionLine,
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
   SESSION_START_ARGV,
-  SESSION_TEMPLATE,
   StderrTail,
   sandboxEnvFor,
   sandboxLifetimeSeconds,
@@ -50,7 +53,8 @@ import type { RunnerOffer, SandboxSecrets } from '../core/runnerDecisions.ts';
 
 /**
  * How long after the host's `exit` line the runner stops the sandbox itself, should the host not
- * have ended: longer than the 15 seconds the host takes at most to stop (`runHostProcess`).
+ * have ended: longer than the 15 seconds the host takes at most to stop (`@consola/host`'s
+ * `runHostProcess`).
  */
 export const EXIT_LINE_GRACE = Duration.seconds(30);
 
@@ -77,8 +81,8 @@ export const SANDBOX_STOP_TIMEOUT = Duration.seconds(30);
 
 /**
  * How long, from the moment the runner began stopping, a sandbox's `stop` and the wait for its
- * command may take, however late each of them begins: under the host's 15 s shutdown grace
- * (`runHostProcess`) less the 3 s the socket's close waits, so the socket closes and the process
+ * command may take, however late each of them begins: under the runner's 15 s shutdown grace
+ * (`runRunnerProcess`) less the 3 s the socket's close waits, so the socket closes and the process
  * exits on its own. Every end is said before this wait.
  */
 export const SHUTDOWN_STOP_TIMEOUT = Duration.seconds(10);

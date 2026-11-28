@@ -6,17 +6,12 @@
  *     [--port <n, default 7420>] [--bind <addr, default 127.0.0.1>]
  *     --pass-public-key <PEM file> | --dev
  *     [--idle-minutes <n, default 10>] [--state-dir <dir>]
+ *     [--agent-run <JSON file>]
  *
- * `consola-host runner` (below, and `AGENTS.md`): connects to a regional cell and runs each
- * session it is asked for in a sandbox of its own, where the session command runs.
- *
- *   consola-host runner --cell-url <wss://…/api/runner> --runner-id <id>
- *     [--idle-minutes <n, default 10>] [--max-session-minutes <n, default 480>]
- *
- * It prints JSON lines on stdout and nothing else (`HostLine`, `adapters/stdoutEvents.ts`): Track
- * B's runner starts it in a sandbox and reads them. t3's logs and every error go to stderr. It
- * exits 0 after `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the session has
- * stopped; 1, with a message on stderr and nothing on stdout, when it cannot start.
+ * It prints JSON lines on stdout and nothing else (`HostLine`, `adapters/stdoutEvents.ts`): the
+ * runner (`@consola/runner`) starts it in a sandbox and reads them. t3's logs and every error go
+ * to stderr. It exits 0 after `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the
+ * session has stopped; 1, with a message on stderr and nothing on stdout, when it cannot start.
  *
  * This is the host's only wiring: `runSession` takes the runtime as a parameter, and `main`
  * (which the bin, `main.ts`, calls) passes the production one. A test entry (`testing/replaySession.ts`) runs the same
@@ -39,15 +34,11 @@ import * as Logger from 'effect/Logger';
 import * as Schema from 'effect/Schema';
 import { readAgentRun } from '@consola/runner-protocol';
 import type { AgentRun } from '@consola/runner-protocol';
-import { sandboxesFrom } from '@consola/sandbox';
-import type { SandboxProvider } from '@consola/sandbox';
-import { makeCellSocket } from './adapters/cellSocket.ts';
 import { makeDevAccess } from './adapters/devPass.ts';
 import type { DevAccess } from './adapters/devPass.ts';
 import { PassKeyInvalid, parsePassKey } from './adapters/passVerifier.ts';
 import { listenHost } from './adapters/rpcServer.ts';
 import type { HostListening } from './adapters/rpcServer.ts';
-import { makeSandboxSessions } from './adapters/sandboxSessions.ts';
 import {
   currentStatus,
   reportAgentRun,
@@ -56,16 +47,6 @@ import {
 } from './adapters/stdoutEvents.ts';
 import { isLoopback } from './core/bind.ts';
 import { isIdle } from './core/idle.ts';
-import {
-  cellUrlProblem,
-  HARNESS_API_KEYS,
-  harnessesFromEnv,
-  readRepositories,
-  scrubSecrets,
-  secretValuesOf,
-  sessionTemplateFrom,
-} from './core/runnerDecisions.ts';
-import type { RunnerOffer, SandboxSecrets } from './core/runnerDecisions.ts';
 import type { SessionSpec } from './core/sessionSpec.ts';
 import * as ThreadRuntime from './runtime/threadRuntime.ts';
 
@@ -75,8 +56,6 @@ export const DEFAULT_BIND = '127.0.0.1';
 
 /** Spec §8.2: a session stops after ten minutes without a turn or a connected client. */
 export const DEFAULT_IDLE_MINUTES = 10;
-/** The longest a runner lets a session's sandbox run, whatever it does: eight hours. */
-export const DEFAULT_MAX_SESSION_MINUTES = 480;
 
 /** The session a `--dev` host serves when no `--session-id` is given. */
 export const DEV_SESSION_ID = 'dev-session';
@@ -97,14 +76,7 @@ const USAGE = `Usage:
     [--agent-run <JSON file: an agent run, which the host starts itself; never with --dev>]
 
   --dev makes a key pair in memory, ignores --pass-public-key, defaults --session-id to
-  ${DEV_SESSION_ID}, and prints a pass for the session after "ready".
-
-  consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runner-id <id>
-    [--idle-minutes <n, default ${DEFAULT_IDLE_MINUTES}>] [--max-session-minutes <n, default ${DEFAULT_MAX_SESSION_MINUTES}>]
-
-  It reads CONSOLA_RUNNER_SECRET, CONSOLA_RUNNER_REPOSITORIES (owner/name, comma-separated),
-  GIT_TOKEN, ANTHROPIC_API_KEY (offers claude), OPENAI_API_KEY (offers codex) and E2B_API_KEY
-  (its sandboxes' provider).`;
+  ${DEV_SESSION_ID}, and prints a pass for the session after "ready".`;
 
 /** The command line did not say what to run. `problem` names what is wrong, never a secret. */
 export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
@@ -178,8 +150,8 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
     if (command !== 'session') {
       return yield* refuse(
         command === undefined
-          ? 'Name the command: consola-host session, or consola-host runner.'
-          : `Unknown command ${command}; the command is session or runner.`,
+          ? 'Name the command: consola-host session.'
+          : `Unknown command ${command}; the command is session.`,
       );
     }
     if (extra.length > 0) return yield* refuse(`Unexpected argument ${extra.join(' ')}.`);
@@ -359,10 +331,10 @@ const untilIdle = (
   });
 
 /**
- * What the program does as it begins to stop, whatever stops it (a signal, a replacement, a
- * failure). Under `runHostProcess` it arms the forced exit, `SHUTDOWN_GRACE` later, so stopping
- * that hangs (a sandbox's provider, say) cannot keep the process alive; anywhere else (a test
- * running the program in its own process) it does nothing.
+ * What the program does as it begins to stop, whatever stops it (idle, a failure, a signal). Under
+ * `runHostProcess` it arms the forced exit, `SHUTDOWN_GRACE` later, so stopping that hangs (a
+ * provider session's, say) cannot keep the process alive; anywhere else (a test running the
+ * program in its own process) it does nothing.
  */
 export const HostStopping = Context.Reference<Effect.Effect<void>>('@consola/host/HostStopping', {
   defaultValue: () => Effect.void,
@@ -478,245 +450,7 @@ export const sessionCommand = (
   | ThreadRuntime.ThreadStreamEnded
 > => parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor)));
 
-/** What `consola-host runner` was asked to run: its flags, and what it read of its environment. */
-export type RunnerArgs = {
-  /** The cell's runner socket, checked by `cellUrlProblem`. */
-  readonly cellUrl: string;
-  readonly runnerId: string;
-  /** `CONSOLA_RUNNER_SECRET`, sent in the socket's upgrade only. */
-  readonly secret: string;
-  /** The repositories it offers and the harnesses its API keys offer. */
-  readonly offer: RunnerOffer;
-  /** What a sandbox is given: the git token and its harness's key. */
-  readonly secrets: SandboxSecrets;
-  /** The values of `RUNNER_SECRET_VARIABLES`, taken out of whatever it reports or logs. */
-  readonly secretValues: readonly string[];
-  /** A session host's idle minutes. */
-  readonly idleMinutes: number;
-  /** The lifetime cap of a session's sandbox, in minutes. */
-  readonly maxSessionMinutes: number;
-  /** The template sessions start from (`CONSOLA_SESSION_TEMPLATE`, else `consola-session`). */
-  readonly template: string;
-};
-
-/** The runner's environment, as `process.env` holds it. */
-export type RunnerEnv = Readonly<Record<string, string | undefined>>;
-
-/** Printable ASCII with no space, as the cell asks of `RUNNER_SECRET`: it goes in a header. */
-const isHeaderSafe = (value: string): boolean => /^[\x21-\x7e]+$/.test(value);
-
-const positiveMinutes = (value: string | undefined, fallback: number): number | null => {
-  const minutes = Number(value ?? fallback);
-  return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
-};
-
-/**
- * Reads `runner`, its flags (`argv` without node and the script) and its environment. A flag that
- * is wrong is a `UsageError`; a variable that is missing or wrong a `StartFailed`. Neither ever
- * quotes a secret.
- */
-export const parseRunnerArgs = (
-  argv: readonly string[],
-  env: RunnerEnv,
-): Effect.Effect<RunnerArgs, UsageError | StartFailed> =>
-  Effect.gen(function* () {
-    const refuse = (problem: string) => Effect.fail(new UsageError({ problem }));
-    const startFails = (problem: string) => Effect.fail(new StartFailed({ problem }));
-    const parsed = yield* Effect.try({
-      try: () =>
-        parseArgs({
-          args: [...argv],
-          strict: true,
-          allowPositionals: true,
-          options: {
-            'cell-url': { type: 'string' },
-            'runner-id': { type: 'string' },
-            'idle-minutes': { type: 'string' },
-            'max-session-minutes': { type: 'string' },
-          },
-        }),
-      catch: (error) =>
-        new UsageError({ problem: error instanceof Error ? error.message : String(error) }),
-    });
-    const [command, ...extra] = parsed.positionals;
-    if (command !== 'runner') return yield* refuse('The command is runner.');
-    if (extra.length > 0) return yield* refuse(`Unexpected argument ${extra.join(' ')}.`);
-    const values = parsed.values;
-    const cellUrl = values['cell-url'];
-    if (cellUrl === undefined || cellUrl === '') return yield* refuse('--cell-url is required.');
-    const urlProblem = cellUrlProblem(cellUrl);
-    if (urlProblem !== null) return yield* refuse(urlProblem);
-    const runnerId = values['runner-id'];
-    if (runnerId === undefined || runnerId === '') return yield* refuse('--runner-id is required.');
-    const idleMinutes = positiveMinutes(values['idle-minutes'], DEFAULT_IDLE_MINUTES);
-    if (idleMinutes === null) {
-      return yield* refuse('--idle-minutes must be a number of minutes above 0.');
-    }
-    const maxSessionMinutes = positiveMinutes(
-      values['max-session-minutes'],
-      DEFAULT_MAX_SESSION_MINUTES,
-    );
-    if (maxSessionMinutes === null) {
-      return yield* refuse('--max-session-minutes must be a number of minutes above 0.');
-    }
-
-    const secret = env.CONSOLA_RUNNER_SECRET ?? '';
-    if (secret === '') {
-      return yield* startFails(
-        'CONSOLA_RUNNER_SECRET is not set: the runner connects to its cell with it.',
-      );
-    }
-    if (!isHeaderSafe(secret)) {
-      return yield* startFails('CONSOLA_RUNNER_SECRET must be printable characters with no space.');
-    }
-    const repositories = readRepositories(env.CONSOLA_RUNNER_REPOSITORIES);
-    if (!repositories.ok) return yield* startFails(repositories.problem);
-    const template = sessionTemplateFrom(env);
-    if (!template.ok) return yield* startFails(template.problem);
-    const harnesses = harnessesFromEnv(env);
-    if (harnesses.length === 0) {
-      return yield* startFails(
-        `The runner offers no harness: set ${HARNESS_API_KEYS.claude} (claude) or ${HARNESS_API_KEYS.codex} (codex).`,
-      );
-    }
-    const gitToken = env.GIT_TOKEN === '' ? undefined : env.GIT_TOKEN;
-    const apiKeys = {
-      ...(env.ANTHROPIC_API_KEY ? { claude: env.ANTHROPIC_API_KEY } : {}),
-      ...(env.OPENAI_API_KEY ? { codex: env.OPENAI_API_KEY } : {}),
-    };
-    const args: RunnerArgs = {
-      cellUrl,
-      runnerId,
-      secret,
-      offer: { repositories: repositories.repositories, harnesses },
-      secrets: { gitToken, apiKeys },
-      secretValues: secretValuesOf(env),
-      idleMinutes,
-      maxSessionMinutes,
-      template: template.template,
-    };
-    return args;
-  });
-
-/** Another runner with this one's secret said hello to the cell, which closed this one's socket. */
-export class RunnerReplaced extends Schema.TaggedError<RunnerReplaced>()('RunnerReplaced', {
-  problem: Schema.String,
-}) {
-  override get message(): string {
-    return this.problem;
-  }
-}
-
-/**
- * The sandbox provider a runner starts its sessions on, from its environment, or null when none
- * is configured. A runner with none fails at start, and never falls back to a fake.
- */
-export type ProviderFor = (env: RunnerEnv) => Promise<SandboxProvider | null>;
-
-/**
- * Production's provider: E2B (`@consola/sandbox/e2b`), on Consola's account, where the
- * `consola-session` template is built (`sandbox-template/README.md`), with `E2B_API_KEY`. The key
- * is read here and handed to the provider, never left for E2B's SDK to find in the process's
- * environment, so it is one of `RUNNER_SECRET_VARIABLES`: scrubbed from everything the runner
- * says, and never given to a sandbox. Without it, none. E2B's provider is loaded here, as a
- * runner starts: a session's host, the same file, never loads E2B's SDK (`boundary.test.ts`).
- */
-export const productionProvider: ProviderFor = async (env) => {
-  // As it is, so the value the runner scrubs is the one E2B is given.
-  const apiKey = env.E2B_API_KEY ?? '';
-  if (apiKey.trim() === '') return null;
-  const { E2BProvider } = await import('@consola/sandbox/e2b');
-  return new E2BProvider({ apiKey });
-};
-
-/**
- * Runs the runner until it is stopped: its sessions (`makeSandboxSessions`) and its socket to the
- * cell (`makeCellSocket`), the cell's messages handed to the sessions. On SIGTERM, or once another
- * runner replaced it, every sandbox is stopped and its end told to the cell while the socket is
- * still open; then the socket closes. However it stops, `HostStopping` comes first. It logs to
- * stderr, scrubbed of its secrets, and never its environment; stdout stays empty.
- */
-export const runRunner = (
-  args: RunnerArgs,
-  provider: SandboxProvider,
-): Effect.Effect<void, RunnerReplaced> =>
-  Effect.gen(function* () {
-    const log = (message: string) =>
-      Effect.sync(() => {
-        process.stderr.write(`consola-host runner: ${scrubSecrets(message, args.secretValues)}\n`);
-      });
-    const { socket, sessions } = yield* Effect.acquireRelease(
-      Effect.gen(function* () {
-        const socket = yield* makeCellSocket({
-          url: args.cellUrl,
-          secret: args.secret,
-          runnerId: args.runnerId,
-          offer: args.offer,
-          log,
-        });
-        const sessions = yield* makeSandboxSessions({
-          sandboxes: sandboxesFrom(provider),
-          template: args.template,
-          offer: args.offer,
-          secrets: args.secrets,
-          secretValues: args.secretValues,
-          idleMinutes: args.idleMinutes,
-          maxLifetime: Duration.minutes(args.maxSessionMinutes),
-          report: socket.send,
-          log,
-        });
-        return { socket, sessions };
-      }),
-      // Every sandbox first, its end said on the open socket; the socket last.
-      ({ socket, sessions }) => sessions.stopAll.pipe(Effect.andThen(socket.close)),
-    );
-    // Added last, so the first to run as the scope closes: the forced exit is armed before any
-    // sandbox is asked to stop, on a replacement or a failure as on a signal.
-    const stopping = yield* HostStopping;
-    yield* Effect.addFinalizer(() => stopping);
-    yield* log(
-      `runner ${args.runnerId} offers ${args.offer.repositories.join(', ')} with ${args.offer.harnesses.join(', ')} on template ${args.template}; dialling ${args.cellUrl}`,
-    );
-    yield* socket.connect({
-      live: sessions.liveNow,
-      onMessage: (message) =>
-        message.type === 'session.start'
-          ? sessions.start(message)
-          : // A stop waits for the sandbox; the socket's next message does not.
-            sessions.stop(message.sessionId).pipe(Effect.forkDetach, Effect.asVoid),
-    });
-    yield* socket.replaced;
-    return yield* new RunnerReplaced({
-      problem:
-        'Another runner connected to the cell with this secret and replaced this one, which has stopped its sandboxes. Run one runner per secret.',
-    });
-  }).pipe(Effect.scoped);
-
-/**
- * `consola-host runner …`: `argv` and `env` read, a provider from `providerFor`, then the runner
- * run on it. No provider is a start failure.
- */
-export const runnerCommand = (
-  argv: readonly string[],
-  env: RunnerEnv,
-  providerFor: ProviderFor,
-): Effect.Effect<void, UsageError | StartFailed | RunnerReplaced> =>
-  Effect.gen(function* () {
-    const args = yield* parseRunnerArgs(argv, env);
-    const provider = yield* Effect.promise(() => providerFor(env));
-    if (provider === null) {
-      return yield* new StartFailed({
-        problem:
-          'No sandbox provider is configured, so the runner has nowhere to start sessions: set E2B_API_KEY to the key of the E2B account the consola-session template is built on.',
-      });
-    }
-    return yield* runRunner(args, provider);
-  });
-
-/** Whether `argv` asks for the runner rather than a session: its command comes first. */
-export const isRunnerCommand = (argv: readonly string[]): boolean => argv[0] === 'runner';
-
-/** How long the session (or the runner) may take to stop after a signal before the host gives up. */
+/** How long the session may take to stop after a signal before the host gives up. */
 const SHUTDOWN_GRACE = Duration.seconds(15);
 
 /** What stderr says when the host stops on a failure. */
@@ -726,7 +460,6 @@ const describeFailure = (cause: Cause.Cause<unknown>): string => {
   if (
     Schema.is(StartFailed)(error) ||
     Schema.is(PassKeyInvalid)(error) ||
-    Schema.is(RunnerReplaced)(error) ||
     Schema.is(ThreadRuntime.ThreadStreamEnded)(error)
   ) {
     return error.message;
@@ -739,12 +472,9 @@ const describeFailure = (cause: Cause.Cause<unknown>): string => {
  * interrupt it, which stops everything it started; then the process exits 0. It exits 0 when
  * `program` ends, and 1 with a message on stderr when it fails. Stopping, from a signal or once
  * `program` says it began to stop (`HostStopping`), may take `SHUTDOWN_GRACE`: past it the process
- * exits 1, saying the session (or runner) did not stop in time.
+ * exits 1, saying the session did not stop in time.
  */
-export const runHostProcess = <E>(
-  program: Effect.Effect<void, E>,
-  what: 'session' | 'runner' = 'session',
-): void => {
+export const runHostProcess = <E>(program: Effect.Effect<void, E>): void => {
   let armed = false;
   // The process exits from `teardown` either way, so this timer never keeps it alive.
   const armForcedExit = () => {
@@ -754,7 +484,7 @@ export const runHostProcess = <E>(
       Effect.sleep(SHUTDOWN_GRACE).pipe(
         Effect.andThen(
           Effect.sync(() =>
-            process.stderr.write(`consola-host: the ${what} did not stop in time.\n`, () =>
+            process.stderr.write('consola-host: the session did not stop in time.\n', () =>
               process.exit(1),
             ),
           ),
@@ -785,14 +515,9 @@ export const runHostProcess = <E>(
 };
 
 /**
- * The host's process for `argv`: the runner, or a session on the production runtime. `main.ts`,
- * the bin, calls it once it has loaded this module, its early signal handlers swapped for
- * `runHostProcess`'s.
+ * The host's process for `argv`: a session on the production runtime. `main.ts`, the bin, calls
+ * it once it has loaded this module, its early signal handlers swapped for `runHostProcess`'s.
  */
 export const main = (argv: readonly string[]): void => {
-  if (isRunnerCommand(argv)) {
-    runHostProcess(runnerCommand(argv, process.env, productionProvider), 'runner');
-  } else {
-    runHostProcess(sessionCommand(argv, ThreadRuntime.layer));
-  }
+  runHostProcess(sessionCommand(argv, ThreadRuntime.layer));
 };

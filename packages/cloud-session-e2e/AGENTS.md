@@ -20,10 +20,12 @@ no Google, no credential and no sandbox provider. Each case starts:
   `apps/cloud-api/.env` for any variable left unset, and in a worktree that
   file is the developer's own. A variable set empty is unset to the app but
   set to that loader, so the file cannot fill it;
-- the runner command over local sandboxes (`@consola/host`'s
-  `src/testing/replayRunner.ts`), whose sandboxes are processes of the host's
-  session command over a replayed Claude (`localProvider.ts`), with
-  `ANTHROPIC_API_KEY=test` and `GIT_TOKEN=test`.
+- the runner over local sandboxes (`@consola/runner`'s
+  `src/testing/localRunner.ts`, on its `localProvider.ts`), whose sandboxes
+  are processes of the host's session command over a replayed Claude
+  (`@consola/host`'s `src/testing/replaySession.ts`, which the test names in
+  `CONSOLA_TEST_SESSION_HOST`), with `ANTHROPIC_API_KEY=test` and
+  `GIT_TOKEN=test`.
 
 **Signing a person in without Google.** Each case starts the app three times
 on its folder, since PGlite takes one process per folder:
@@ -89,14 +91,16 @@ so on stderr.
   printed: the runner's secret, the auth secret, the pass key, the session
   secrets key, the session's token and every pass. The processes it
   starts get none of the runner's secret variables (`RUNNER_SECRET_VARIABLES`,
-  which `localProvider.ts` hands on: an E2B key, a git token, an API key) and
+  which the runner's `localProvider.ts` hands on: an E2B key, a git token, an
+  API key) and
   no `CONSOLA_` setting from the developer's shell, only the test's stand-ins.
   Fixtures use Acme, Sprocket and the `sprocket` org.
 - **Nothing is left running.** A case ends its sandboxes, the runner and the
   app, and the teardown kills whatever a failed case left.
-- **It uses the host's testing ring by path**, as `@consola/agent-ui`'s browser
-  tests do; `packages/host/AGENTS.md` ("The rings") lists what it reaches, so a
-  change there runs this test too.
+- **It uses the host's and the runner's testing rings by path**, as
+  `@consola/agent-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
+  ("The rings") and `packages/runner/AGENTS.md` ("Tests") list what it
+  reaches, so a change there runs this test too.
 
 ## Running it
 
@@ -105,13 +109,15 @@ pnpm exec turbo run test typecheck --filter=@consola/cloud-session-e2e
 ```
 
 Turborepo builds what the test spawns first (`^build`): its `devDependencies`
-name the cloud app, the session gateway, the host and the packages they load from `dist/`
-(`@consola/runner-protocol`, `@consola/sandbox`), and PGlite at the app's
-version, which writes the person into the app's folder.
+name the cloud app, the session gateway, the host, the runner and the
+packages they load from `dist/` (`@consola/runner-protocol`,
+`@consola/sandbox`), and PGlite at the app's version, which writes the person
+into the app's folder.
 `pnpm --filter @consola/cloud-session-e2e test` alone builds nothing: on a
 fresh checkout, or after changing one of those, run the line above (a case
 with no `dist/main.js` fails at once, naming it). CI checks the package in a
 job of its own, on Linux, as every workspace package
 (`.github/scripts/ci-scope.mjs`), whenever a change reaches the cloud app, the
-host or anything they load. The typecheck is the host's (`effect-tsgo`), since the
-test loads the host's own modules and, through them, t3's server.
+host, the runner or anything they load. The typecheck is the host's
+(`effect-tsgo`), since the test loads the host's own modules and, through
+them, t3's server.
