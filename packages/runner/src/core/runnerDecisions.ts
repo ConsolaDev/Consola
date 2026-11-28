@@ -9,9 +9,9 @@ import {
   AGENT_RUN_SUMMARY_MAX,
   HARNESSES,
   isRepository,
-  readHostLine,
+  REDACTED,
+  readSessionLine,
   readSessionTemplate,
-  readStartScriptLine,
   SESSION_TEMPLATE_VARIABLE,
 } from '@consola/runner-protocol';
 import type {
@@ -19,7 +19,6 @@ import type {
   AgentRunReport,
   EndedSession,
   Harness,
-  HostLine,
   Repository,
   SessionStart,
   SessionUpdate,
@@ -216,31 +215,6 @@ export class HostLineBuffer {
   }
 }
 
-/** One line a session's sandbox printed, as the runner reads it. */
-export type SessionLine =
-  | { readonly kind: 'host'; readonly line: HostLine }
-  /** The start script's `exit` (`StartScriptLine`): the clone failed, and the host never ran. */
-  | { readonly kind: 'clone-failed'; readonly message: string }
-  /** Anything else: not JSON, or no line the runner reads. */
-  | { readonly kind: 'other' };
-
-const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
-/** Reads one stdout line: the start script's own line, one of the host's, or neither. */
-export function readSessionLine(text: string): SessionLine {
-  const json = parseJson(text);
-  const script = readStartScriptLine(json);
-  if (script.ok) return { kind: 'clone-failed', message: script.value.message };
-  const line = readHostLine(json);
-  return line.ok ? { kind: 'host', line: line.value } : { kind: 'other' };
-}
-
 /**
  * What one stdout line tells the cell: a `title` its title, an `agent-run` the run's report, the
  * start script's `clone-failed` a failure with its message. Nothing for `status` and `dev-pass`
@@ -317,9 +291,6 @@ export function updateForExit(sessionId: string, end: SandboxEnd): SessionUpdate
   if (end.exitCode === 0) return failed("The session's host stopped without saying why.");
   return failed(end.lastStderrLine ?? `The session's host exited with code ${end.exitCode}.`);
 }
-
-/** What a secret becomes in text the runner sends or logs. */
-export const REDACTED = '[redacted]';
 
 /**
  * The shortest start of a secret taken out where text ends part-way through one. Shorter ones are

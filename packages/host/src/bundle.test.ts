@@ -22,9 +22,9 @@ import type * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
+import { REDACTED, readSessionLine } from '@consola/runner-protocol';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { isolateMachine } from './testing/machine.ts';
-import { REDACTED, readSessionLine } from './testing/sessionLine.ts';
 
 /**
  * The host as the `consola-session` sandbox template runs it: the ESM files `scripts/bundle.ts`

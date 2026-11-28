@@ -350,11 +350,18 @@ function layerOf(path: string): Layer | null {
 }
 
 /**
+ * Tests that sit beside no module of their own, and the module each tests: `bundle.test.ts` tests
+ * the bin as `scripts/bundle.ts` bundles it, and reads what it prints as the runner does.
+ */
+const TESTED_MODULE: Readonly<Record<string, string>> = { 'bundle.test.ts': 'bin' };
+
+/**
  * The Consola packages `file` may import: its layer's, or, for a test, the layer of the module it
- * sits beside (`bin.test.ts` is `bin`'s; `boundary.test.ts` beside no module takes none).
+ * sits beside or tests (`bin.test.ts` and `bundle.test.ts` are `bin`'s; `boundary.test.ts` beside
+ * no module takes none).
  */
 function consolaAllowedIn(file: string): string[] {
-  const module = file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
+  const module = TESTED_MODULE[file] ?? file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
   return layerOf(module)?.consola ?? [];
 }
 
@@ -517,6 +524,8 @@ describe('the dependency rule', () => {
     ['bin.ts', '@consola/runner-protocol', true],
     ['core/x.test.ts', '@consola/runner-protocol', true],
     ['x.test.ts', '@consola/runner-protocol', false],
+    ['bundle.test.ts', '@consola/runner-protocol', true],
+    ['bundle.test.ts', '@consola/sandbox', false],
     ...[
       'core/x.ts',
       'runtime/x.ts',

@@ -77,6 +77,7 @@ export {
   readPassClaims,
 } from './pass.js';
 export type { ReadResult } from './read.js';
+export { REDACTED, readSessionLine, type SessionLine } from './sessionLine.js';
 export {
   readSessionTemplate,
   SESSION_TEMPLATE,

@@ -10,7 +10,12 @@
  * the runner not: each sandbox is leased for `SANDBOX_LEASE_SECONDS` and renewed while the runner
  * holds it, never past the cap.
  */
-import { isHostHeaders, isHostUrl, SESSION_TEMPLATE } from '@consola/runner-protocol';
+import {
+  isHostHeaders,
+  isHostUrl,
+  readSessionLine,
+  SESSION_TEMPLATE,
+} from '@consola/runner-protocol';
 import type {
   AgentRunReport,
   HostHeaders,
@@ -33,7 +38,6 @@ import {
   HostLineBuffer,
   lifetimeStopAfterMs,
   offerRefusal,
-  readSessionLine,
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
   SESSION_START_ARGV,

@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { REDACTED } from '@consola/runner-protocol';
 import { E2BProvider } from '@consola/sandbox/e2b';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -24,12 +25,7 @@ import {
   StartFailed,
   UsageError,
 } from './bin.ts';
-import {
-  HARNESS_API_KEYS,
-  REDACTED,
-  RUNNER_SECRET_VARIABLES,
-  scrubSecrets,
-} from './core/runnerDecisions.ts';
+import { HARNESS_API_KEYS, RUNNER_SECRET_VARIABLES, scrubSecrets } from './core/runnerDecisions.ts';
 import { MACHINE_VARIABLES } from './testing/localProvider.ts';
 
 const SRC = import.meta.dirname;
