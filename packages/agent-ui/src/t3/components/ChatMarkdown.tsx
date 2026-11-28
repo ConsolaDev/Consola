@@ -52,8 +52,8 @@ import {
   type EditorId,
   type ServerConfig,
   type ScopedThreadRef,
-  type ServerProviderSkill,
 } from "@t3tools/contracts";
+import { type ServerProviderSkill } from "@consola/harness-core";
 import {
   AuthPreviewOperateScope,
   type EnvironmentId,
@@ -93,7 +93,7 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
-import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
+import { parseAssistantCitationHref } from "@consola/harness-core/server/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";

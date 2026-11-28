@@ -22,6 +22,7 @@
     "test": "pnpm --dir ../../apps/server exec vp test run --config ../../packages/provider-codex/vitest.config.ts --dir ."
   },
   "dependencies": {
+    "@consola/harness-core": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "t3": "workspace:*"
   },

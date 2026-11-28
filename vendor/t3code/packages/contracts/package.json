@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

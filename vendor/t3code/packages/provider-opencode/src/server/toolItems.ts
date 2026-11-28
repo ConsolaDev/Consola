@@ -1,7 +1,7 @@
 import type { OrchestrationV2TurnItem } from "@consola/conversation";
 import { parseGrepOutput } from "@t3tools/shared/grepOutput";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
 import {
   MAX_TOOL_OUTPUT_IMAGES,

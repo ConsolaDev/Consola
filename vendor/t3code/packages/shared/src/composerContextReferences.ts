@@ -9,13 +9,15 @@ import {
   type KnownComposerContextRecord,
   type ThreadContextRecord,
 } from "@consola/conversation";
-
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  isAttachmentOnlyBootstrapPrompt,
+} from "@consola/harness-core/server/composerContextReferences";
 
 const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -223,14 +225,6 @@ export function collectComposerContextReferences(
     });
   }
   return occurrences;
-}
-
-export const ATTACHMENT_ONLY_BOOTSTRAP_PROMPT =
-  "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
-
-/** Claude's ultrathink effort sends the prompt as `Ultrathink:\n<prompt>`. */
-export function isAttachmentOnlyBootstrapPrompt(text: string): boolean {
-  return text.replace(/^Ultrathink:\s*/i, "") === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT;
 }
 
 export function stripAttachmentOnlyBootstrapPrompt(text: string): string {

@@ -2,7 +2,7 @@ import { MspError, type ProcessExit, type SendUserTurnOptions } from "@muse-code
 import {
   MUSE_DEFAULT_MODEL,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProviderDriverKind,
   type ModelSelection,
@@ -41,10 +41,10 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import * as McpProviderSession from "@consola/harness-core/server/mcpSession";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
   MuseApproval,
@@ -80,29 +80,29 @@ import {
   type createMuseSdkHost,
   type MuseSdkHost,
 } from "./sdk.ts";
-import type * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
+import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
+import type { ManagedServerProvider } from "@consola/harness-core/server/snapshot";
 import {
   providerMessageTextWithAttachmentPaths,
   isProviderNativeImageAttachment,
-} from "@t3tools/provider-core/server/attachmentPrompt";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@consola/harness-core/server/attachmentPrompt";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import {
   backgroundWorkNotification,
   type BackgroundWorkReport,
-} from "@t3tools/provider-core/server/notification";
-import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+} from "@consola/harness-core/server/notification";
+import type * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
-} from "@t3tools/provider-core/server/failure";
+} from "@consola/harness-core/server/failure";
 import {
   makeSubagentChildThread,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
-} from "@t3tools/provider-core/server/subagentProjection";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+} from "@consola/harness-core/server/subagentProjection";
+import { turnScopedSelectionTransition } from "@consola/harness-core/server/selectionTransition";
 import { museItemStatus, museToolPresentation } from "./itemPresentation.ts";
 
 const MUSE_PROVIDER = ProviderDriverKind.make("muse");

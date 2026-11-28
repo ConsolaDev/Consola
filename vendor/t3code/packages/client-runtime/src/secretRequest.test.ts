@@ -1,8 +1,8 @@
 import {
-  SecretProviderId,
   SecretProviderKind,
   SecretRequestError,
 } from "@t3tools/contracts";
+import { SecretProviderId } from "@consola/harness-core";
 import {
   ThreadId,
   TurnItemId,

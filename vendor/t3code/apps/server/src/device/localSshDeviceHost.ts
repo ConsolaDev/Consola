@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import { runSshCommand } from "@t3tools/ssh/command";
 import * as Effect from "effect/Effect";
-import { HostnameLookupError } from "@t3tools/shared/HostProcess";
+import { HostnameLookupError } from "@consola/harness-core/server/HostProcess";
 
 export const LocalDeviceHostAddresses = Context.Reference<ReadonlySet<string>>(
   "LocalDeviceHostAddresses",

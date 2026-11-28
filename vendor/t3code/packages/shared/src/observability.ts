@@ -15,7 +15,6 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Tracer from "effect/Tracer";
 import { OtlpResource, OtlpTracer, OtlpSerialization } from "effect/observability";
-
 import { makeAsyncRotatingFileSink } from "./logging.ts";
 
 export const OtlpProtocol = Schema.Literals(["http/json", "http/protobuf"]);
@@ -126,37 +125,6 @@ export interface OtlpTraceRecord extends BaseTraceRecord {
 }
 
 export type TraceRecord = EffectTraceRecord | OtlpTraceRecord;
-
-function isStructuralTag(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 128 &&
-    /^[A-Za-z][A-Za-z0-9._:/-]*$/.test(value)
-  );
-}
-
-export function errorTag(error: unknown): string {
-  try {
-    if (typeof error === "object" && error !== null && "_tag" in error) {
-      return isStructuralTag(error._tag) ? error._tag : "TaggedError";
-    }
-    if (error instanceof Error) {
-      return isStructuralTag(error.name) ? error.name : "Error";
-    }
-  } catch {
-    return "UnknownError";
-  }
-  return typeof error;
-}
-
-export function causeErrorTag(cause: Cause.Cause<unknown>): string {
-  const failure = Cause.findErrorOption(cause);
-  if (Option.isSome(failure)) {
-    return errorTag(failure.value);
-  }
-  return cause.reasons[0]?._tag ?? "Empty";
-}
 
 export interface TraceSinkOptions {
   readonly filePath: string;
@@ -589,8 +557,6 @@ function redactExitCredentials(exit: Exit.Exit<unknown, unknown>): Exit.Exit<unk
 }
 
 const ROUTINE_ATTRIBUTE = "t3.trace.routine";
-/** Marks high-volume bookkeeping spans the local trace file may sample. SQLite spans count without it. */
-export const routineSpan = { [ROUTINE_ATTRIBUTE]: true } as const;
 
 /** Runs real work that a routine context (such as the workflow engine) calls without the routine marker. */
 export const withoutRoutineSpans = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

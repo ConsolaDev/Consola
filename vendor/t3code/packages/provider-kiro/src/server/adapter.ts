@@ -1,4 +1,4 @@
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import {
   type ModelSelection,
@@ -33,13 +33,13 @@ import {
   ProviderAdapterDriverCreateError,
   type ProviderAdapterDriver,
   type ProviderAdapterDriverCreateInput,
-} from "@t3tools/provider-core/server/adapterDriver";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+} from "@consola/harness-core/server/adapterDriver";
+import { makeProviderFailure } from "@consola/harness-core/server/failure";
+import type * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
+import type * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
+import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import {
   KIRO_AGENT_CONFIG_ID,
   KIRO_AUTOPILOT_CONFIG_ID,

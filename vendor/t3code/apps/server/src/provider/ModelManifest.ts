@@ -1,4 +1,4 @@
-import { ModelCapabilities } from "@t3tools/contracts";
+import { ModelCapabilities } from "@consola/harness-core";
 import {
   TrimmedNonEmptyString,
   type ProviderDriverKind,
@@ -23,7 +23,7 @@ import {
   ProviderCompatibilityPolicy,
   resolveProviderCompatibility,
 } from "./providerCompatibility.ts";
-import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
+import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
 
 const MODEL_MANIFEST_URL =
   "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json";

@@ -1,18 +1,21 @@
 import {
-  type CustomModelSetting,
-  MODEL_SLUG_ALIASES_BY_PROVIDER,
-  ModelCapabilities,
-  type ProviderOptionDescriptor,
-} from "@t3tools/contracts";
-import {
   type ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOptionSelection,
 } from "@consola/conversation";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { copySorted } from "./Array.ts";
+import {
+  type CustomModelSetting,
+  MODEL_SLUG_ALIASES_BY_PROVIDER,
+  ModelCapabilities,
+  type ProviderOptionDescriptor,
+} from "@consola/harness-core";
+import {
+  createModelCapabilities,
+  type CustomModelDefinition,
+  normalizeCustomModelSlug,
+} from "@consola/harness-core/server/model";
 
 const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make("codex");
 
@@ -29,14 +32,6 @@ export interface SelectableModelOption {
   slug: string;
   name: string;
   aliases?: ReadonlyArray<string> | undefined;
-}
-
-export function createModelCapabilities(input: {
-  optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
-}): ModelCapabilities {
-  return {
-    optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
-  };
 }
 
 function getRawSelectionValueById(
@@ -424,55 +419,6 @@ export function normalizeModelSlug(
     ? aliases[trimmed]
     : undefined;
   return typeof aliased === "string" ? aliased : trimmed;
-}
-
-/** Custom model identifiers are provider-owned, so only trim them; never expand aliases. */
-export function normalizeCustomModelSlug(model: string | null | undefined): string | null {
-  if (typeof model !== "string") {
-    return null;
-  }
-
-  return model.trim() || null;
-}
-
-export interface CustomModelDefinition {
-  readonly slug: string;
-  readonly name: string;
-  readonly capabilities: ModelCapabilities | null;
-}
-
-const decodeCustomModelCapabilities = Schema.decodeUnknownOption(ModelCapabilities);
-
-export function readCustomModelEntries(value: unknown): CustomModelDefinition[] {
-  if (!Array.isArray(value)) return [];
-  const entries: CustomModelDefinition[] = [];
-  const seen = new Set<string>();
-  for (const raw of value) {
-    const record =
-      typeof raw === "string"
-        ? { slug: raw }
-        : raw !== null && typeof raw === "object"
-          ? (raw as { slug?: unknown; name?: unknown; capabilities?: unknown })
-          : null;
-    if (!record) continue;
-    const slug = normalizeCustomModelSlug(typeof record.slug === "string" ? record.slug : null);
-    if (!slug || seen.has(slug)) continue;
-    seen.add(slug);
-    const name =
-      (typeof record.name === "string" ? normalizeCustomModelSlug(record.name) : null) ?? slug;
-    const capabilities =
-      record.capabilities === undefined || record.capabilities === null
-        ? null
-        : Option.getOrNull(decodeCustomModelCapabilities(record.capabilities));
-    entries.push({
-      slug,
-      name,
-      capabilities: capabilities
-        ? createModelCapabilities({ optionDescriptors: capabilities.optionDescriptors ?? [] })
-        : null,
-    });
-  }
-  return entries;
 }
 
 export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelSetting {

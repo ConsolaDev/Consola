@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { NotificationHandler } from "@muse-code/sdk";
-import { type ServerProviderModel } from "@t3tools/contracts";
+import { type ServerProviderModel } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { MuseSettings } from "../settings.ts";
 import { createModelSelection } from "@t3tools/shared/model";

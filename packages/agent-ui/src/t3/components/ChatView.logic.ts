@@ -22,16 +22,18 @@ import { getProviderModelCapabilities } from "../providerModels";
 import { sanitizeThreadErrorMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThread, ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
-  isProviderDriverKind,
   type PreviewAnnotationPayload,
-  type ServerProvider,
   type ScopedProjectRef,
   type ScopedThreadRef,
   type WorktreeSetupSnapshot,
 } from "@t3tools/contracts";
+import {
+  ANTIGRAVITY_DEFAULT_MODEL,
+  isProviderDriverKind,
+  type ServerProvider,
+} from "@consola/harness-core";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatFileAttachment,

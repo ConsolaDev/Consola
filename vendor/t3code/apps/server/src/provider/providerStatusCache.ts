@@ -1,9 +1,9 @@
 import {
   type ServerProvider,
   ServerProvider as ServerProviderSchema,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
-import { causeErrorTag } from "@t3tools/shared/observability";
+import { causeErrorTag } from "@consola/harness-core/server/observability";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

@@ -44,7 +44,7 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@consola/conversation";
-import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
+import { delegatedTaskProgress } from "@consola/harness-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -77,7 +77,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
-import { routineSpan } from "@t3tools/shared/observability";
+import { routineSpan } from "@consola/harness-core/server/observability";
 
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 

@@ -1,4 +1,4 @@
-import type { ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@consola/harness-core";
 import type { ProviderDriverKind } from "@consola/conversation";
 import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
 import { msg, T } from "gt-react";

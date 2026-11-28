@@ -37,15 +37,17 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
-  type ProviderOptionDescriptor,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   scheduledTaskThreadMode,
-  type ServerProvider,
-  type ServerProviderModel,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
+import {
+  type ProviderOptionDescriptor,
+  type ServerProvider,
+  type ServerProviderModel,
+} from "@consola/harness-core";
 import {
   CommandId,
   type RunId,
@@ -70,7 +72,7 @@ import {
   latestProviderTurnForAttempt,
 } from "@consola/conversation";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { backgroundWorkHoldsCompletion } from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@consola/conversation/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -100,7 +102,7 @@ import {
   delegatedTaskProgress,
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
-} from "@t3tools/provider-core/server/subagentProjection";
+} from "@consola/harness-core/server/subagentProjection";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,

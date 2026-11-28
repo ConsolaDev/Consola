@@ -1,22 +1,24 @@
 import { describe, expect, it } from "vite-plus/test";
-import { type ModelCapabilities } from "@t3tools/contracts";
+import { type ModelCapabilities } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 
 import {
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   buildProviderOptionSelectionsFromDescriptors,
-  createModelCapabilities,
   createModelSelection,
   DEFAULT_VARIANT_CHOICE_ID,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
-  readCustomModelEntries,
   modelSelectionsEqual,
   pickModelSelection,
   withImplicitFastModeDefault,
 } from "./model.ts";
+import {
+  createModelCapabilities,
+  readCustomModelEntries,
+} from "@consola/harness-core/server/model";
 
 const codexCaps: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [

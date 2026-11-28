@@ -1,9 +1,9 @@
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import {
-  DEFAULT_SERVER_SETTINGS,
   type ServerProvider,
   type UsageLimitSourceAccount,
   UsageLimitSourceId,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   EnvironmentId,
   ProviderDriverKind,

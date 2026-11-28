@@ -60,7 +60,7 @@ import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import type { UsageLimitSourceSnapshots } from "@consola/harness-core";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
@@ -73,10 +73,10 @@ import { ChatBannerLane } from "./chat/ChatBannerLane";
 import * as Schema from "effect/Schema";
 import {
   type PreviewAnnotationPayload,
-  type ServerProvider,
   type ScopedThreadRef,
   resolveIdleCompaction,
 } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,

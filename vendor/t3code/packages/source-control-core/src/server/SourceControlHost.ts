@@ -1,7 +1,6 @@
 import type {
   GitCommandError,
   ServerSettings,
-  ServerSettingsError,
   ServerSettingsPatch,
   VcsError,
   VcsListRemotesResult,
@@ -9,6 +8,7 @@ import type {
   VcsSwitchRefInput,
   VcsSwitchRefResult,
 } from "@t3tools/contracts";
+import type { ServerSettingsError } from "@consola/harness-core";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";

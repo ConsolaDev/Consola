@@ -4,16 +4,18 @@
  */
 import {
   type BrowserImportFailureReason,
-  isRuntimeModeAbove,
   managedCapabilityDenial as contractsManagedCapabilityDenial,
   managedUpdatesDenial as contractsManagedUpdatesDenial,
   type ManagedPolicySummary,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
-  type ProviderRuntimeModeLimit,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
+import {
+  isRuntimeModeAbove,
+  type ProviderRuntimeModeLimit,
+} from "@consola/harness-core";
 import { type RuntimeMode } from "@consola/conversation";
 import type { IdleCompactionMode } from "@t3tools/contracts/settings";
 import { mFallback, msg } from "gt-i18n";

@@ -1,12 +1,7 @@
 // @effect-diagnostics globalDate:off -- Usage windows are calendar days in the viewer's zone, derived from wall-clock "now" via Intl.
-import {
-  UsageDay,
-  type UsageResolution,
-  type UsageSource,
-  type UsageSummaryInput,
-} from "@t3tools/contracts";
-
+import { UsageDay, type UsageResolution, type UsageSummaryInput } from "@t3tools/contracts";
 import { sourceIdentity } from "./usageMerge.ts";
+import type { UsageSource } from "@consola/harness-core";
 
 const CURRENCY = new Intl.NumberFormat("en-US", {
   style: "currency",

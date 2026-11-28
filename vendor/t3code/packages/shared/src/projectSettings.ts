@@ -16,9 +16,9 @@ import {
   type ProjectId,
   type ThreadEnvMode,
 } from "@consola/conversation";
-import { readCustomModelEntries } from "./model.ts";
 import { normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
+import { readCustomModelEntries } from "@consola/harness-core/server/model";
 
 export type ProjectSettingSource = "environment" | "project" | "t3.json";
 

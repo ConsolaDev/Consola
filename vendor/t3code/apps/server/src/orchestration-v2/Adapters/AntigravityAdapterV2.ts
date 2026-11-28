@@ -1,7 +1,7 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type ProviderSetupError,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -17,8 +17,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as EffectAcpErrors from "effect-acp/errors";
 
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@consola/harness-core/server/runtimeInstructions";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {

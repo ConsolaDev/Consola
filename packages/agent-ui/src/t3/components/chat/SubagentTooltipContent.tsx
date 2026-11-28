@@ -1,4 +1,4 @@
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@consola/harness-core";
 import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItemStatus,

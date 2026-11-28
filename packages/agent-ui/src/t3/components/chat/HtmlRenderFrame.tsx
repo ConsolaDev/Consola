@@ -4,8 +4,8 @@ import {
   HTML_RENDER_COLUMN_WIDTH,
   htmlRenderFileName,
   htmlRenderFrameHeight,
-  type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
+import { type HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";

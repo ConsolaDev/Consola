@@ -1,7 +1,7 @@
 import {
   type AcpRegistryAcceptUrlAuthInput,
   type AcpRegistryUrlAuthAction,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

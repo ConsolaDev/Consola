@@ -11,8 +11,8 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
 } from "@consola/conversation";
-import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { subagentHoldsCompletion } from "@consola/harness-core/server/subagentProjection";
+import { backgroundWorkHoldsCompletion } from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { latestRootProviderFailure, runRanAfter } from "@consola/conversation/orchestrationV2ThreadError";
 

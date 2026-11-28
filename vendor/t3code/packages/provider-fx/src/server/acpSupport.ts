@@ -1,5 +1,5 @@
 import type * as EffectAcpSchema from "effect-acp/compat";
-import { type ProviderOptionDescriptor } from "@t3tools/contracts";
+import { type ProviderOptionDescriptor } from "@consola/harness-core";
 import {
   type ModelSelection,
   ProviderDriverKind,
@@ -22,7 +22,7 @@ import {
   acpPermissionDisposition,
   type AcpPermissionDisposition,
 } from "@t3tools/provider-acp/server/clientPolicy";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 
 export const FX_DRIVER_KIND = ProviderDriverKind.make("fx");
 /** T3's slug for "Default": the model `fx status` reports, never an fx model id. */

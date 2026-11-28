@@ -1,5 +1,5 @@
 import type { RunResult } from "@cursor/sdk";
-import { TextGenerationError } from "@t3tools/contracts";
+import { TextGenerationError } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { CursorSettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";

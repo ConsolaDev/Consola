@@ -1,4 +1,4 @@
-import type { CodexSettings } from "@t3tools/contracts";
+import type { CodexSettings } from "@consola/harness-core";
 import type { ProviderInstanceId } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";

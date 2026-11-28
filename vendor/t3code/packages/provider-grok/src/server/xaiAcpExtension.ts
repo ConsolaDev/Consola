@@ -1,4 +1,4 @@
-import type { UserInputQuestion } from "@t3tools/contracts";
+import type { UserInputQuestion } from "@consola/harness-core";
 import type { ProviderUserInputAnswers } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

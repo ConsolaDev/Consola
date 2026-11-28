@@ -25,10 +25,8 @@ import {
   formatSubagentDisplayTitle,
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
-import {
-  type ServerProvider,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   ProviderDriverKind,
   type ModelSelection,

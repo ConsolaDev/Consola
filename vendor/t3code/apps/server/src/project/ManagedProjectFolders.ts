@@ -9,7 +9,8 @@ import {
   type ProjectScript,
   type ThreadId,
 } from "@consola/conversation";
-import { foldLatinDiacritics, newProjectFolderName } from "@t3tools/shared/path";
+import { newProjectFolderName } from "@t3tools/shared/path";
+import { foldLatinDiacritics } from "@consola/harness-core/server/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

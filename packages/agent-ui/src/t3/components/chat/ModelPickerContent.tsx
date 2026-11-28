@@ -1,10 +1,10 @@
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@consola/harness-core";
 import {
   type ProviderInstanceId,
   type EnvironmentId,

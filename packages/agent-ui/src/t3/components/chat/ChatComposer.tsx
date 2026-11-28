@@ -31,8 +31,8 @@ import type {
   PreviewAnnotationPayload,
   ResolvedKeybindingsConfig,
   ScopedThreadRef,
-  ServerProvider,
 } from "@t3tools/contracts";
+import type { ServerProvider } from "@consola/harness-core";
 import type {
   AssistantCitation,
   ComposerContextId,

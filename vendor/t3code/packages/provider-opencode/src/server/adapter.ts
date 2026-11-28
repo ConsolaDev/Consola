@@ -9,15 +9,15 @@ import type {
   Todo as OpenCodeTodo,
   ToolPart,
 } from "@opencode-ai/sdk/v2";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
-import { causeErrorTag } from "@t3tools/shared/observability";
+import { causeErrorTag } from "@consola/harness-core/server/observability";
 import {
   type AgentFeedbackMode,
   defaultInstanceIdForDriver,
   ProviderSetupError,
   settingsSecretLiteral,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -58,35 +58,35 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import { brokenVersionDetail } from "@consola/harness-core/server/compatibility";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import { mcpToolPresentation } from "@consola/harness-core/server/mcpToolPresentation";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import {
   structuralProtocolMethod,
   summarizeNativeProtocolPayload,
-} from "@t3tools/provider-core/server/nativeProtocolLogging";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+} from "@consola/harness-core/server/nativeProtocolLogging";
+import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
+import { t3OrchestrationSystemPrompt } from "@consola/harness-core/server/orchestrationInstructions";
+import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
-import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
+import { makeProviderFailure } from "@consola/harness-core/server/failure";
+import { turnScopedSelectionTransition } from "@consola/harness-core/server/selectionTransition";
+import { providerMessageTextWithAttachmentPaths } from "@consola/harness-core/server/attachmentPrompt";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import {
   ProviderAdapterDriverCreateError,
   type ProviderAdapterDriver,
   type ProviderAdapterDriverCreateInput,
-} from "@t3tools/provider-core/server/adapterDriver";
+} from "@consola/harness-core/server/adapterDriver";
 import {
   makeSubagentChildThread,
   subagentThreadTitle,
-} from "@t3tools/provider-core/server/subagentProjection";
+} from "@consola/harness-core/server/subagentProjection";
 import { openCodeCommandFailed, openCodeToolOutput, openCodeToolTurnItem } from "./toolItems.ts";
 
 export const OPENCODE_PROVIDER = ProviderDriverKind.make("opencode");

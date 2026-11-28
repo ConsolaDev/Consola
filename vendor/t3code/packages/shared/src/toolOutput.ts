@@ -3,19 +3,15 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
-
-import {
-  HTML_RENDER_TOOL_NAME,
-  readHtmlRenderReference,
-  type HtmlRenderReference,
-} from "./htmlRender.ts";
+import { HTML_RENDER_TOOL_NAME, readHtmlRenderReference } from "./htmlRender.ts";
 import {
   claudeMcpToolName,
   MCP_APP_OUTPUT_KEY,
   readMcpAppReference,
   type McpAppReference,
 } from "@consola/conversation/mcpApp";
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import type { HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
+import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.

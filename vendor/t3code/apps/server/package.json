@@ -17,6 +17,7 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.321",
     "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
     "@effect/platform-node": "4.1.6",
     "@effect/platform-node-shared": "4.1.6",
     "@ff-labs/fff-node": "0.11.0",
@@ -25,7 +26,6 @@
     "@t3tools/issue-tracker-linear": "workspace:*",
     "@t3tools/provider-acp": "workspace:*",
     "@t3tools/provider-acp-registry": "workspace:*",
-    "@t3tools/provider-core": "workspace:*",
     "@t3tools/provider-cursor": "workspace:*",
     "@t3tools/provider-fx": "workspace:*",
     "@t3tools/provider-grok": "workspace:*",

@@ -11,6 +11,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "@consola/conversation";
+import { TextGenerationError } from "@consola/harness-core";
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
 const GitFilePath = Schema.String.check(Schema.isNonEmpty());
@@ -398,19 +399,6 @@ export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitC
   override get message(): string {
     const reason = this.reason === undefined ? "" : ` (${this.reason})`;
     return `Git command failed in ${this.operation} (${this.cwd}): ${this.detail}${reason}`;
-  }
-}
-
-export class TextGenerationError extends Schema.TaggedError<TextGenerationError>()(
-  "TextGenerationError",
-  {
-    operation: Schema.String,
-    detail: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Text generation failed in ${this.operation}: ${this.detail}`;
   }
 }
 

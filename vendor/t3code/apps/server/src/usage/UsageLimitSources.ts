@@ -1,17 +1,19 @@
 import {
+  type ServerSettings,
+  UsageLimitSourceConfig,
+} from "@t3tools/contracts";
+import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   HttpQuotaResponse,
   UsageLimitSourceError,
   type UsageLimitSourceConsumeResetCreditInput,
   type ProviderConsumeResetCreditResult,
-  type ServerSettings,
-  UsageLimitSourceConfig,
   settingsSecretLiteral,
   type UsageLimitSourceId,
   type UsageLimitSourceSnapshot,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderDriverKind } from "@consola/conversation";
-import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/server/backgroundActivitySettings";
 import { hubRoutes } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

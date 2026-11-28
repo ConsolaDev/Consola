@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "@consola/sandbox": "workspace:*",
     "@effect/platform-node": "catalog:",
@@ -23,7 +24,6 @@
     "@t3tools/provider-acp-registry": "workspace:*",
     "@t3tools/provider-claude": "workspace:*",
     "@t3tools/provider-codex": "workspace:*",
-    "@t3tools/provider-core": "workspace:*",
     "@t3tools/provider-opencode": "workspace:*",
     "@t3tools/provider-pi": "workspace:*",
     "@t3tools/server-orchestration": "workspace:*",

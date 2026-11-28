@@ -6,11 +6,11 @@ import {
   selectableProviderOptionChoices,
   isReasoningSelect,
 } from "@t3tools/client-runtime/model-traits";
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   type ProviderOptionDescriptor,
-  type ScopedThreadRef,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   type ModelSelection,
   type ProviderDriverKind,

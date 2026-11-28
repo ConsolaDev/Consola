@@ -1,8 +1,8 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   type ModelCapabilities,
-  type ScopedThreadRef,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   type ModelSelection,
   type ProviderDriverKind,

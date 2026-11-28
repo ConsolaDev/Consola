@@ -3,7 +3,7 @@ import type {
   ModelParameterValue,
   SDKModel,
 } from "@cursor/sdk";
-import type { ServerProviderModel } from "@t3tools/contracts";
+import type { ServerProviderModel } from "@consola/harness-core";
 import type { ModelSelection } from "@consola/conversation";
 import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
 

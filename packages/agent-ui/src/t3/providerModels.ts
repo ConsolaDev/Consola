@@ -5,12 +5,13 @@ import {
   type ModelCapabilities,
   type ServerProvider,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
 } from "@consola/conversation";
-import { createModelCapabilities, resolveSelectableModel } from "@t3tools/shared/model";
+import { resolveSelectableModel } from "@t3tools/shared/model";
+import { createModelCapabilities } from "@consola/harness-core/server/model";
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],

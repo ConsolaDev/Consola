@@ -1,7 +1,7 @@
 import type {
   ServerProvider,
   ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import type {
   ModelSelection,
   OrchestrationV2ModelSwitch,

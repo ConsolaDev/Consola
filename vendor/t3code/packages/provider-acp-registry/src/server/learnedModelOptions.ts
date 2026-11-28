@@ -1,11 +1,11 @@
+import { type ServerSettings } from "@t3tools/contracts";
 import {
   ProviderOptionDescriptor,
   type ServerProvider,
   type ServerProviderModel,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
-import { createModelCapabilities } from "@t3tools/shared/model";
+import { createModelCapabilities } from "@consola/harness-core/server/model";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

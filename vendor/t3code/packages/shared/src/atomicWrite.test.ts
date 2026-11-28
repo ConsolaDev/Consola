@@ -11,7 +11,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 
 import { writeFileStringAtomically } from "./atomicWrite.ts";
-import * as HostProcess from "./HostProcess.ts";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 
 it.layer(NodeServices.layer)("writeFileStringAtomically", (it) => {
   it.effect.each(HostProcess.Platform.defaultValue() === "linux" ? [39, 40, 41] : [])(

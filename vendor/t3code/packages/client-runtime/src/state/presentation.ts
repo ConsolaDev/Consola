@@ -3,8 +3,8 @@ import {
   resolveEnvironmentMachineKind,
   type EnvironmentMachineKind,
   type ServerConfig,
-  type ServerProvider,
 } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import { type EnvironmentId } from "@consola/conversation";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

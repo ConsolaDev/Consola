@@ -1,4 +1,4 @@
-import type { ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@consola/harness-core";
 import type { ModelSelection } from "@consola/conversation";
 import {
   buildProviderOptionSelectionsFromDescriptors,

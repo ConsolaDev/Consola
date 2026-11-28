@@ -1,12 +1,10 @@
-import {
-  assistantCitationsToPlainText,
-  splitsSurrogatePair,
-} from "@t3tools/shared/assistantCitations";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { assistantCitationsToPlainText } from "@consola/harness-core/server/assistantCitations";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   isAttachmentOnlyBootstrapPrompt,
-  replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
+} from "@consola/harness-core/server/composerContextReferences";
 import type { Nodes } from "hast";
 
 import { markdownTree } from "~/markdown/wordsHast";

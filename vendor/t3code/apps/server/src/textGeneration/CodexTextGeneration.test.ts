@@ -1,13 +1,13 @@
 import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProjectId,
   ProviderDriverKind,
   type ModelSelection,
 } from "@consola/conversation";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ProviderInstance } from "@consola/harness-core/server/driver";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -26,7 +26,7 @@ import * as Scope from "effect/Scope";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings } from "@t3tools/contracts";
+import { CodexSettings } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 
 import * as ServerConfig from "../config.ts";

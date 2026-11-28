@@ -1,13 +1,11 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   isAttachmentOnlyBootstrapPrompt,
-  replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
-import {
-  repositoryGroupingKeyOf,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/harness-core/server/composerContextReferences";
+import { repositoryGroupingKeyOf } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import { type ModelSelection } from "@consola/conversation";
 import {
   buildNewThreadLink,

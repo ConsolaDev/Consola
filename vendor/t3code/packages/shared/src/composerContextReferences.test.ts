@@ -9,7 +9,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { serializeAssistantCitation } from "./assistantCitations.ts";
 import {
-  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
   formatComposerContextHref,
   isImageReferencesOnly,
@@ -23,6 +22,9 @@ import {
   toComposerContextId,
   toKindScopedComposerContextId,
 } from "./composerContextReferences.ts";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+} from "@consola/harness-core/server/composerContextReferences";
 
 const ctx = (value: string) => value as ComposerContextId;
 

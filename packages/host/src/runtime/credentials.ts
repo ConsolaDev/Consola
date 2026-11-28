@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - A file's name decides whether it is a CLI's login.
 import { basename } from 'node:path';
-import type { ProviderDriver } from '@t3tools/provider-core/server/driver';
+import type { ProviderDriver } from '@consola/harness-core/server/driver';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as HttpClient from 'effect/http/HttpClient';

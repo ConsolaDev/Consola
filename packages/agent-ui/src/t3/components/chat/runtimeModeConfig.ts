@@ -2,10 +2,8 @@ import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-} from "@t3tools/contracts";
+import type { ManagedPolicySummary } from "@t3tools/contracts";
+import type { ProviderRuntimeModeLimit } from "@consola/harness-core";
 import type { RuntimeMode } from "@consola/conversation";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";

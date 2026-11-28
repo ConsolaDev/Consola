@@ -6,8 +6,8 @@ import {
   type PreviewStopLocalServerInput,
 } from "@t3tools/contracts";
 import { ThreadId } from "@consola/conversation";
-import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from "@t3tools/shared/preview";
 import * as Cause from "effect/Cause";

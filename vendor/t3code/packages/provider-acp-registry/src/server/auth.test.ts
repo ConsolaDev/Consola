@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { assert, it } from "@effect/vitest";
-import { type ProviderAuthState } from "@t3tools/contracts";
+import { type ProviderAuthState } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as Deferred from "effect/Deferred";

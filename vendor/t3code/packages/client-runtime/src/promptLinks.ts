@@ -1,8 +1,8 @@
 import {
   repositoryGroupingKeyOf,
   type PullRequestLinkedThreadsResult,
-  type ServerProvider,
 } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ModelSelection,

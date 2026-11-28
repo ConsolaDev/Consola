@@ -1,6 +1,6 @@
 import type { ThreadId } from "@consola/conversation";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { isNetworkPath } from "@t3tools/shared/path";
 import {
@@ -12,8 +12,8 @@ import {
   htmlRenderTheme,
   htmlRenderThemeFragment,
   injectHtmlRenderBootstrap,
-  type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
+import { type HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
 import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,

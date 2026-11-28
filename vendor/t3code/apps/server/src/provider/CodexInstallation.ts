@@ -2,12 +2,12 @@
 import {
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import { cliArchiveTarCommand, parseChecksums } from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@t3tools/shared/semver";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
+import { compareSemverVersions } from "@consola/harness-core/server/semver";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { resolveCommandPath, resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
