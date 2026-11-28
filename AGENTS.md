@@ -13,7 +13,7 @@ Consola is an Electron desktop application that provides a structured AI-assiste
 ```bash
 pnpm run dev              # Full dev environment (Vite HMR + tsc --watch + Electron auto-restart)
 pnpm run dev:cloud        # Consola Cloud: the API (3100) and the web app (5175)
-pnpm run dev:cloud:all    # All of it locally: API, web, runner and hooks tunnel (tools/dev-cloud.mjs)
+pnpm run dev:cloud:all    # All of it locally: API, web, session gateway, runner and hooks tunnel (tools/dev-cloud.mjs)
 pnpm run build            # Production build (all processes)
 pnpm start                # Run production build
 pnpm run test:e2e         # Run Playwright E2E tests
@@ -71,13 +71,16 @@ hides it, so the suite refuses to run and names the file to move.
 All commands above run from the repository root. The pnpm workspace contains
 `apps/desktop` (`consola`), `apps/website` (`@consola/website`),
 `apps/cloud-api` (`@consola/cloud-api`), `apps/cloud-web`
-(`@consola/cloud-web`), `packages/factory-spec` (`@consola/factory-spec`,
+(`@consola/cloud-web`), `apps/session-gateway` (`@consola/session-gateway`,
+AGPL, between the browser and every cloud session's host),
+`packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
 (`@consola/runner-protocol`, MIT), `packages/host` (`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
-app, a runner on local sandboxes and t3's client, with no credential) and the copied
+app, the session gateway, a runner on local sandboxes and t3's client, with
+no credential) and the copied
 t3code packages under `vendor/t3code/` ("Vendored t3code", below). Turborepo
 orchestrates builds, tests, and typechecking; the root runs leave `vendor/`
 out. Paths below beginning with `src/`, `scripts/`, or `dist/` are relative to
@@ -270,6 +273,28 @@ bot token) are sealed with AES-256-GCM under `CONNECTION_SECRETS_KEY`, by
 `SLACK_PUBLIC_URL` (a tunnel in development) is where Slack reaches the API,
 else `PUBLIC_URL`.
 
+The browser reaches a cloud session's host only through the session gateway
+(`apps/session-gateway`, its own `AGENTS.md`), a small service deployed apart
+from the API, so an API deploy never drops an open chat. Each running session
+is reached at an address of its own (`SESSION_GATEWAY_URL`,
+`<id>-<tag>.sessions.<domain>`, the tag the API's signature of the id), and
+session sandboxes are made locked: every port needs the sandbox provider's
+credential (E2B's traffic token), which `@consola/sandbox` hands out with an
+exposed port, the runner reports with the host's address (`hostHeaders`), and
+the API keeps sealed under `SESSION_SECRETS_KEY` (one of the runner's
+settings), adding it to its own calls to a host (a follow-up). The gateway is
+a fourth caller that is no person: it presents `GATEWAY_SECRET` to the API's
+gateway routes (`GET /api/gateway/sessions/{sessionId}/route`, a running
+session's host and its headers; `POST /api/gateway/sockets/check`, which
+sockets may stay open, answered from `member` live), checks every request's
+pass itself, offline, with the public half of the pass key, forwards the
+bytes with the sandbox's headers added, and closes within seconds a socket
+whose session ended or whose person lost access. Its core uses web-standard
+`Request`, `Response` and WebCrypto alone (its `boundary.test.ts`), so it can
+move to a Cloudflare Worker; it imports no workspace package but
+`@consola/runner-protocol`. With no gateway configured, a pass names the
+sandbox's own address, which no browser can reach.
+
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four
 exceptions. `cloud-api`'s `company` part, and only it (with the ring's own
@@ -320,7 +345,9 @@ in every cloud app, a new app included:
   `fetch` in its services.
 - The package graph cannot see a file read across apps, so
   `.github/scripts/ci-scope.mjs` checks the client with every change to the
-  API (`cloud-api` → `cloud-web`), and a new pair is added there.
+  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway`, whose
+  client of the gateway routes is typed the same way:
+  `src/adapters/api/apiContract.ts`), and a new pair is added there.
 
 `apps/cloud-api/AGENTS.md` ("The contract") holds the details and the
 library's traps.

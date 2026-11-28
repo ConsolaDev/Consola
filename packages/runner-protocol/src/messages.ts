@@ -1,5 +1,7 @@
 import { readAgentRun, readAgentRunReport } from './agentRun.js';
 import type { AgentRun, AgentRunReport } from './agentRun.js';
+import { readHostHeaders } from './hostHeaders.js';
+import type { HostHeaders } from './hostHeaders.js';
 import { fieldProblem, isId, isRecord, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
 
@@ -85,6 +87,11 @@ export type SessionUpdate = {
   sessionId: string;
   status?: SessionStatus;
   hostUrl?: string;
+  /**
+   * What every request to `hostUrl` must carry to reach the host through its sandbox's provider
+   * (`HostHeaders`), sent only with `hostUrl`: an address with none needs none.
+   */
+  hostHeaders?: HostHeaders;
   title?: string;
   error?: string;
   /** What the runner says of the session's agent run, for a session started as one. */
@@ -181,6 +188,7 @@ const UPDATE_FIELDS = [
   'sessionId',
   'status',
   'hostUrl',
+  'hostHeaders',
   'title',
   'error',
   'agentRun',
@@ -193,7 +201,7 @@ function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate>
   if (extra !== undefined) {
     return refused(`the update has \`${extra}\`, which the protocol does not name`);
   }
-  const { sessionId, status, hostUrl, title, error, agentRun } = message;
+  const { sessionId, status, hostUrl, hostHeaders, title, error, agentRun } = message;
   if (!isId(sessionId)) return refused("`sessionId` is not a session's id");
   const update: SessionUpdate = { type: 'session.update', sessionId };
   if (status !== undefined) {
@@ -203,6 +211,13 @@ function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate>
   if (hostUrl !== undefined) {
     if (!isHostUrl(hostUrl)) return refused('`hostUrl` is not the origin of a session host');
     update.hostUrl = hostUrl;
+  }
+  if (hostHeaders !== undefined) {
+    // The headers belong to the address: an update that changes no address names none.
+    if (hostUrl === undefined) return refused('`hostHeaders` comes only with `hostUrl`');
+    const headers = readHostHeaders(hostHeaders);
+    if (!headers.ok) return headers;
+    update.hostHeaders = headers.value;
   }
   if (title !== undefined) {
     if (!isId(title)) return refused('`title` is not text');

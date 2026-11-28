@@ -15,8 +15,9 @@ const readJson = <T>(text: string | null): T | null =>
 const writeJson = (value: unknown): string | null =>
   value === null ? null : JSON.stringify(value);
 
-// The columns are text; only this adapter wrote them, and only values the domain names.
-const toSession = (row: Row): CloudSession => ({
+// The columns are text; only this adapter wrote them, and only values the domain names. A host's
+// headers never ride with a session: only `findWithHost` reads them, sealed.
+const toSession = ({ hostHeaders: _sealed, ...row }: Row): CloudSession => ({
   ...row,
   repository: row.repository,
   harness: row.harness as CloudSession['harness'],
@@ -83,6 +84,18 @@ export function createCloudSessionStore(db: Database): CloudSessionStore {
             inArray(cloudSessions.status, [...LIVE_STATUSES]),
           ),
         );
+      return rows.map(toSession);
+    },
+    async findWithHost(sessionId) {
+      const [row] = await db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId));
+      return row ? { session: toSession(row), hostHeaders: row.hostHeaders } : null;
+    },
+    async findMany(sessionIds) {
+      if (sessionIds.length === 0) return [];
+      const rows = await db
+        .select()
+        .from(cloudSessions)
+        .where(inArray(cloudSessions.id, [...sessionIds]));
       return rows.map(toSession);
     },
     async update(sessionId, expected, changes) {

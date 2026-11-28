@@ -380,13 +380,14 @@ again refreshes the same runs.
 A workspace's runner (`consola-host runner`) connects out to the API, and the
 API hands it the cloud sessions people start. For the proof of concept one
 runner serves one workspace, admitted by a shared secret; enrolling runners
-comes later. Three variables in `.env`, all three or none:
+comes later. Four variables in `.env`, all four or none:
 
 | Variable | What it is |
 | --- | --- |
 | `RUNNER_SECRET` | What the runner presents, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`packages/host/.env`) holds the same value. |
 | `RUNNER_WORKSPACE_ID` | The one workspace the runner serves, by its id. Find it signed in, at `http://localhost:5175/api/workspaces` (each workspace's `id`). |
 | `PASS_PRIVATE_KEY` | The API's own Ed25519 private key, as a JSON Web Key on one line, which signs session passes: `pnpm --filter @consola/cloud-api pass-key:generate`. Keep it in `.env` only: anyone who has it can sign passes every session host accepts. |
+| `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which the runner reports. Changing it costs nothing lasting: each runner reports its sessions' hosts again once it reconnects. |
 
 With none set, the API still starts: no runner can connect, and starting a
 session answers 503 `no_runner`. With some but not all, or a key that is no
@@ -407,6 +408,27 @@ A person asks for a pass to their own running session with
 `{ "pass": "…", "hostUrl": "https://…", "expiresAt": <seconds> }`, never
 cached (`Cache-Control: no-store`). The pass lasts five minutes; the page asks
 for another. Any session that is not theirs, or not running, is 404.
+
+## The session gateway
+
+The browser reaches a session's host through the session gateway
+(`apps/session-gateway`, its `README.md`), each session at an address of its
+own, so a sandbox's ports stay locked and the browser never sees its address.
+Two variables in `.env`, both or neither:
+
+| Variable | What it is |
+| --- | --- |
+| `GATEWAY_SECRET` | What the gateway presents to the API's gateway routes, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The gateway's `GATEWAY_SECRET` holds the same value; it also signs each session's address. |
+| `SESSION_GATEWAY_URL` | Where a session is reached on the gateway, with `{session}` as the first label of its host: `http://{session}.sessions.localhost:3200` here, which every browser sends to this machine with no DNS. |
+
+With both, a pass's `hostUrl` and every session's answer name its gateway
+address (`http://<id>-<tag>.sessions.localhost:3200`), and
+`pnpm dev:cloud:all` starts the gateway beside the API. With neither, a pass
+names the sandbox's own address, which a browser reaches only while sandboxes
+have public ports, or on this machine. The gateway asks the API where a
+session's host is (`GET /api/gateway/sessions/<id>/route`) and whether its
+sockets may stay open (`POST /api/gateway/sockets/check`), both with that
+secret; `LOCAL_SANDBOXES=true` lets it reach sandboxes on this machine.
 
 ## The connection secrets key
 

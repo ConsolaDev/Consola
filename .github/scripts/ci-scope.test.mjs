@@ -32,12 +32,12 @@ test('a push to main checks everything', () => {
   );
 });
 
-test('a change to the cloud API checks the web app too, whose API types are generated from it', () => {
+test('a change to the cloud API checks the web app and the session gateway too, whose API types are generated from it', () => {
   for (const file of ['apps/cloud-api/openapi.json', 'apps/cloud-api/src/main.ts']) {
     assert.deepEqual(checks(pr([file], ['@consola/cloud-api'])), {
       desktop: false,
       website: false,
-      packages: ['@consola/cloud-api', '@consola/cloud-web'],
+      packages: ['@consola/cloud-api', '@consola/cloud-web', '@consola/session-gateway'],
     });
   }
 });

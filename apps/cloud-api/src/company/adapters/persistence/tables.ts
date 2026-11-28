@@ -25,6 +25,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { CellFailureCode, CloudSessionStatus } from '../../domain/cloudSession.js';
 import type { FactorySource } from '../../domain/factory.js';
+import type { Sealed } from '../../domain/slack.js';
 import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
 import type { ApprovalDecision } from '../../domain/runApproval.js';
 import { PHASES, RUN_KINDS, RUN_STATUSES, RUN_TRIGGERS, WAITING_ON } from '../../domain/run.js';
@@ -299,6 +300,9 @@ export const runApprovals = pgTable(
  * run no runner took. `origin` and `agent_run` (the runner's last report) are JSON as text, not
  * `json` or `jsonb`, which refuse a `\u0000` escape that a pull request's title or an agent's
  * summary can hold.
+ * `host_headers` is what a request to `host_url` must carry to reach the host through its sandbox's
+ * provider (a locked sandbox's credential, as its runner reported it), sealed under
+ * `SESSION_SECRETS_KEY` as the JSON of its headers; null when it needs none.
  */
 export const cloudSessions = pgTable(
   'cloud_session',
@@ -311,6 +315,7 @@ export const cloudSessions = pgTable(
     status: text('status').$type<CloudSessionStatus>().notNull(),
     title: text('title'),
     hostUrl: text('host_url'),
+    hostHeaders: text('host_headers').$type<Sealed>(),
     error: text('error'),
     errorCode: text('error_code').$type<CellFailureCode>(),
     runnerId: text('runner_id'),

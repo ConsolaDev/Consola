@@ -2,6 +2,7 @@ import { SandboxNotRunningError } from 'e2b';
 import type {
   ProviderCommand,
   ProviderKeepAlive,
+  ProviderPort,
   ProviderSandbox,
   SandboxProvider,
 } from '../../application/ports';
@@ -26,6 +27,9 @@ export interface E2BProviderOptions {
  * life, so attaching leaves its lifetime as it was: a lifetime is a hard maximum.
  */
 const ATTACH_TIMEOUT_MS = 1000;
+
+/** The header E2B asks every request to a locked sandbox's ports for. */
+const TRAFFIC_TOKEN_HEADER = 'e2b-traffic-access-token';
 
 /**
  * Sandboxes on E2B, on Consola's own account. It translates and decides nothing:
@@ -218,10 +222,16 @@ class E2BSandboxHandle implements ProviderSandbox {
     }
   }
 
-  async exposePort(port: number): Promise<string> {
+  async exposePort(port: number): Promise<ProviderPort> {
     // E2B works the address out locally, so only this handle's own note can refuse it.
     this.ensureRunning();
-    return `https://${this.inner.getHost(port)}`;
+    const token = this.inner.trafficAccessToken;
+    return {
+      url: `https://${this.inner.getHost(port)}`,
+      // A locked sandbox's every port answers 403 without its token (checked 2026-11-28, a
+      // WebSocket's upgrade included). A public one has no token, so needs no header.
+      headers: token ? { [TRAFFIC_TOKEN_HEADER]: token } : {},
+    };
   }
 
   stop(): Promise<void> {

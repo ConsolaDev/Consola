@@ -257,8 +257,54 @@ describe('the contract fails a provider that', () => {
     },
     {
       does: 'exposes every port at one address',
-      subject: () => broken(() => ({ exposePort: async () => 'https://one.fake-sandbox.test' })),
+      subject: () =>
+        broken(() => ({ exposePort: async () => ({ url: 'https://one.fake-sandbox.test' }) })),
       check: 'exposes each port at an address of its own',
+      error: ContractFailure,
+    },
+    {
+      does: "asks a public sandbox's ports for a credential",
+      subject: () =>
+        broken((inner) => ({
+          exposePort: async (port) => ({
+            ...(await inner.exposePort(port)),
+            headers: { 'x-sprocket-token': 'always' },
+          }),
+        })),
+      check: 'says what a client sends to reach a port',
+      error: ContractFailure,
+    },
+    {
+      does: 'forgets the headers a port needs on a handle attached by id',
+      subject: () => {
+        const inner = fake();
+        return over(inner, {
+          ...membersOf(inner),
+          attach: async (sandboxId) => {
+            const attached = await inner.attach(sandboxId);
+            return {
+              ...attached,
+              exposePort: async (port) => ({ url: (await attached.exposePort(port)).url }),
+            };
+          },
+        });
+      },
+      check: 'says what a client sends to reach a port',
+      error: ContractFailure,
+    },
+    {
+      does: 'gives a port other headers each time',
+      subject: () => {
+        let calls = 0;
+        return broken((inner) => ({
+          exposePort: async (port) => {
+            calls += 1;
+            const exposed = await inner.exposePort(port);
+            return { ...exposed, headers: { ...exposed.headers, 'x-call': String(calls) } };
+          },
+        }));
+      },
+      check: 'says what a client sends to reach a port',
       error: ContractFailure,
     },
     {

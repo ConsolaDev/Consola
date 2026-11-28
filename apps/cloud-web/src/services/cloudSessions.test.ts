@@ -439,6 +439,17 @@ describe('issuePass', () => {
     expect(await none.service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'no-runner' });
   });
 
+  it("takes a host at the session gateway's address, in production and in development", async () => {
+    for (const hostUrl of [
+      'https://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f.sessions.sprocket.test',
+      'http://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f.sessions.localhost:3200',
+    ]) {
+      const body = { ...pass, hostUrl };
+      const { service } = harness({ [PASS]: { status: 200, body } });
+      expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'issued', pass: body });
+    }
+  });
+
   it('is unavailable for a pass whose host is not an http(s) address', async () => {
     for (const hostUrl of ['javascript:alert(1)', 'not a url', 7420]) {
       const { service } = harness({ [PASS]: { status: 200, body: { ...pass, hostUrl } } });

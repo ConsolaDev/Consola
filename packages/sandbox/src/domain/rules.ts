@@ -135,6 +135,75 @@ export function exposedUrlProblem(url: unknown): string | null {
   return `The provider gave ${quoted(url)} as a port's address, which is no http or https URL.`;
 }
 
+/**
+ * How many headers a provider may ask a client to send to reach a port. A provider's credential
+ * is one header, or a few: never a list that grows.
+ */
+export const PORT_HEADERS_MAX = 4;
+
+/** A header's name as a provider gives it: lowercase, as HTTP/2 sends every name. */
+const HEADER_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/**
+ * A header's value: visible ASCII, spaces only inside, at most 1024 characters. No control
+ * character, so no line break, can end the header early and start another.
+ */
+const HEADER_VALUE = /^[\x21-\x7e](?:[\x20-\x7e]{0,1022}[\x21-\x7e])?$/;
+
+/**
+ * Headers a client or a proxy sets for itself, or that carry someone else's credential: no
+ * provider's may claim one, or a client adding it would replace its own (a session's pass rides
+ * in `authorization`).
+ */
+const RESERVED_HEADERS = new Set([
+  'authorization',
+  'connection',
+  'content-length',
+  'content-type',
+  'cookie',
+  'expect',
+  'forwarded',
+  'host',
+  'keep-alive',
+  'origin',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]);
+const RESERVED_HEADER_PREFIXES = ['proxy-', 'sec-', 'x-forwarded-'];
+
+/**
+ * The headers a provider says a client sends to reach `port`. A problem names the header, never
+ * its value, which is a credential.
+ */
+export function portHeadersProblem(port: number, headers: unknown): string | null {
+  if (headers === undefined) return null;
+  const what = `the headers port ${port} needs`;
+  if (headers === null || typeof headers !== 'object' || Array.isArray(headers)) {
+    return `The provider gave ${what} as something other than an object of names and values.`;
+  }
+  const entries = Object.entries(headers);
+  if (entries.length > PORT_HEADERS_MAX) {
+    return `The provider gave ${entries.length} headers for port ${port}, more than ${PORT_HEADERS_MAX}.`;
+  }
+  for (const [name, value] of entries) {
+    if (!HEADER_NAME.test(name)) {
+      return `The provider gave port ${port} a header whose name is not a lowercase header name.`;
+    }
+    if (
+      RESERVED_HEADERS.has(name) ||
+      RESERVED_HEADER_PREFIXES.some((prefix) => name.startsWith(prefix))
+    ) {
+      return `The provider gave port ${port} the header ${name}, which a client sets for itself.`;
+    }
+    if (typeof value !== 'string' || !HEADER_VALUE.test(value)) {
+      return `The provider gave port ${port} the header ${name} with a value no header can carry.`;
+    }
+  }
+  return null;
+}
+
 /** An id a provider gives a sandbox, or a template name a snapshot returns. */
 export function nameProblem(what: string, name: unknown): string | null {
   if (typeof name === 'string' && name.trim() !== '') return null;

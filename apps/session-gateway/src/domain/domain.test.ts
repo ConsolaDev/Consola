@@ -1,0 +1,157 @@
+import { PASS_AUDIENCE, PASS_TYPE } from '@consola/runner-protocol';
+import { describe, expect, it } from 'vitest';
+import { passRefused, preflight } from './answers.js';
+import { towardBrowser, towardHost } from './headers.js';
+import { bearerOf, judgePass, readPass } from './pass.js';
+import { kindOf } from './requests.js';
+import { hostSuffixOf, sessionOfHost } from './sessionHost.js';
+
+const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
+
+describe('a session’s address', () => {
+  it.each([
+    ['http://{session}.sessions.localhost:3200', '.sessions.localhost'],
+    ['https://{session}.sessions.sprocket.test', '.sessions.sprocket.test'],
+  ])('ends with the suffix of %s', (template, suffix) => {
+    expect(hostSuffixOf(template)).toBe(suffix);
+  });
+
+  it.each([
+    'https://sessions.sprocket.test',
+    'https://{session}.{session}.sprocket.test',
+    'https://s.{session}.sprocket.test',
+    'https://{session}',
+    'https://{session}.sessions.sprocket.test/chat',
+    'https://{session}.Sessions.sprocket.test',
+    'wss://{session}.sessions.sprocket.test',
+  ])('is no template in %s', (template) => {
+    expect(hostSuffixOf(template)).toBeNull();
+  });
+
+  it('names its session and its tag by its first label alone', () => {
+    const tag = '0123456789abcdef0123';
+    expect(sessionOfHost(`${SESSION}-${tag}.sessions.localhost`, '.sessions.localhost')).toEqual({
+      sessionId: SESSION,
+      tag,
+    });
+    for (const hostname of [
+      'sessions.localhost',
+      '.sessions.localhost',
+      `${SESSION}.sessions.localhost`,
+      `${SESSION}-${tag.slice(1)}.sessions.localhost`,
+      `${SESSION}-${tag.toUpperCase()}.sessions.localhost`,
+      `a.${SESSION}-${tag}.sessions.localhost`,
+      `${SESSION}-${tag}.sessions.localhost.evil.test`,
+      `-x-${tag}.sessions.localhost`,
+      `${'a'.repeat(43)}-${tag}.sessions.localhost`,
+      'sprocket.test',
+    ]) {
+      expect([hostname, sessionOfHost(hostname, '.sessions.localhost')]).toEqual([hostname, null]);
+    }
+  });
+});
+
+describe('a request’s kind', () => {
+  it('needs a pass but for the descriptor, and a preflight is the gateway’s', () => {
+    expect(kindOf('OPTIONS', '/anything')).toBe('preflight');
+    expect(kindOf('GET', '/.well-known/t3/environment')).toBe('descriptor');
+    expect(kindOf('POST', '/.well-known/t3/environment')).toBe('with-pass');
+    expect(kindOf('GET', '/api/auth/session')).toBe('with-pass');
+    expect(kindOf('GET', '/ws')).toBe('with-pass');
+    expect(kindOf('GET', '/mcp')).toBe('with-pass');
+  });
+});
+
+describe('a pass', () => {
+  const claims = {
+    aud: PASS_AUDIENCE,
+    sub: 'person-1',
+    ws: 'acme',
+    sid: SESSION,
+    iat: 1000,
+    exp: 1300,
+  } as const;
+
+  it('is read only with its typ and the protocol’s claims', () => {
+    expect(readPass(PASS_TYPE, claims)).toEqual(claims);
+    expect(readPass('JWT', claims)).toBeNull();
+    expect(readPass(PASS_TYPE, { ...claims, aud: 'consola-cell' })).toBeNull();
+    expect(readPass(PASS_TYPE, { ...claims, exp: 1000 + 301 })).toBeNull();
+    expect(readPass(PASS_TYPE, { ...claims, email: 'dana@sprocket.test' })).toBeNull();
+  });
+
+  it('is judged as the host judges it: the session, then the time, with skew for iat only', () => {
+    expect(judgePass(claims, SESSION, 1100)).toEqual({ ok: true });
+    expect(judgePass(claims, 'another', 1100)).toEqual({ ok: false, reason: 'wrong-session' });
+    expect(judgePass(claims, SESSION, 1300)).toEqual({ ok: false, reason: 'expired' });
+    expect(judgePass(claims, SESSION, 939)).toEqual({ ok: false, reason: 'not-yet-valid' });
+    expect(judgePass(claims, SESSION, 940)).toEqual({ ok: true });
+  });
+
+  it('is read from a bearer header alone', () => {
+    expect(bearerOf('Bearer abc.def.ghi')).toBe('abc.def.ghi');
+    expect(bearerOf('bearer   abc ')).toBe('abc');
+    expect(bearerOf('Basic abc')).toBe('');
+    expect(bearerOf(null)).toBe('');
+  });
+
+  it('refused reads as t3’s refusal of a credential, never which check failed', async () => {
+    expect(await passRefused('missing').json()).toMatchObject({ reason: 'missing_credential' });
+    for (const reason of ['invalid', 'wrong-session', 'expired', 'revoked'] as const) {
+      const answer = passRefused(reason);
+      expect(answer.status).toBe(401);
+      expect(await answer.json()).toEqual({
+        _tag: 'EnvironmentAuthInvalidError',
+        code: 'auth_invalid',
+        reason: 'invalid_credential',
+        traceId: 'untraced',
+      });
+    }
+    expect(preflight().headers.get('access-control-allow-headers')).toContain('authorization');
+  });
+});
+
+describe('headers', () => {
+  it('toward the host: the browser’s own, then the sandbox’s, never a hop’s, a cookie or a proxy’s', () => {
+    const incoming = new Headers({
+      authorization: 'Bearer pass',
+      'content-type': 'application/json',
+      connection: 'keep-alive, x-hop',
+      'x-hop': 'only here',
+      'keep-alive': 'timeout=5',
+      host: 'gateway.sprocket.test',
+      cookie: 'consola=1',
+      'x-forwarded-for': '203.0.113.7',
+      forwarded: 'for=203.0.113.7',
+      'accept-encoding': 'gzip',
+      'content-length': '12',
+    });
+    const out = towardHost(incoming, { 'e2b-traffic-access-token': 'token' });
+    expect(Object.fromEntries(out)).toEqual({
+      authorization: 'Bearer pass',
+      'content-type': 'application/json',
+      'e2b-traffic-access-token': 'token',
+      'accept-encoding': 'identity',
+    });
+  });
+
+  it('toward the browser: never a hop’s, a cookie, or what names the machine in front', () => {
+    const answer = new Headers({
+      'content-type': 'application/json',
+      'access-control-allow-origin': '*',
+      'transfer-encoding': 'chunked',
+      'content-length': '10',
+      'content-encoding': 'gzip',
+      'set-cookie': 'sandbox=1',
+      server: 'envd',
+      via: '1.1 edge',
+      'alt-svc': 'h3=":443"',
+      'x-e2b-sandbox': 'sbx-1',
+      'e2b-trace': 'x',
+    });
+    expect(Object.fromEntries(towardBrowser(answer))).toEqual({
+      'content-type': 'application/json',
+      'access-control-allow-origin': '*',
+    });
+  });
+});

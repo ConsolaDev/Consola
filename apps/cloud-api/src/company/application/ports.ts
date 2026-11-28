@@ -1,8 +1,17 @@
 // What the use cases need from the world outside, each implemented by an adapter.
 
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
-import type { AgentRun, FollowUp, Harness, PassClaims, Repository } from '@consola/runner-protocol';
+import type {
+  AgentRun,
+  FollowUp,
+  Harness,
+  HostHeaders,
+  PassClaims,
+  Repository,
+} from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
+import type { HostAddressPolicy } from '../domain/hostAddress.js';
+import type { Sealed } from '../domain/slack.js';
 import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
 import type {
   CheckedRun,
@@ -16,6 +25,7 @@ import type {
 } from '../domain/run.js';
 import type { ApprovalDecision, RunAnswer } from '../domain/runApproval.js';
 import type { Team } from '../domain/team.js';
+import type { SecretSealer } from './slackPorts.js';
 
 export type HealthProbe = {
   /** Whether the database answers a query, never throwing when it does not. */
@@ -246,13 +256,23 @@ export type RunnerChannel = {
   stopSession(runnerId: string, sessionId: string): Promise<void>;
 };
 
-/** What a use case may change on a row; a key left out stays. */
+/**
+ * What a use case may change on a row; a key left out stays. `hostHeaders` is what a request to
+ * the host's address must carry, sealed (`SecretSealer`), written with the address it belongs to:
+ * null when that address needs none.
+ */
 export type CloudSessionChanges = Partial<
   Pick<
     CloudSession,
     'status' | 'title' | 'hostUrl' | 'error' | 'errorCode' | 'endedAt' | 'agentRun'
   >
->;
+> & { hostHeaders?: Sealed | null };
+
+/**
+ * A session with what a request to its host must carry, still sealed: read only where the app or
+ * the gateway calls the host, so the headers never ride with a session anywhere else.
+ */
+export type SessionWithHost = { session: CloudSession; hostHeaders: Sealed | null };
 
 /** The app's record of its cloud sessions. Every method throws when the database does not answer. */
 export type CloudSessionStore = {
@@ -274,6 +294,13 @@ export type CloudSessionStore = {
   listOwn(workspaceId: string, personId: string): Promise<CloudSession[]>;
   /** The runner's sessions in its workspace that have not ended: `starting` or `running`. */
   listLive(runner: RunnerIdentity): Promise<CloudSession[]>;
+  /**
+   * One session by id, whoever's, with its host's sealed headers: for the app's own calls to a
+   * host (a follow-up) and the gateway's route to it, never for a person's request.
+   */
+  findWithHost(sessionId: string): Promise<SessionWithHost | null>;
+  /** The sessions of these ids that the app holds, whoever's, in no order: for the gateway. */
+  findMany(sessionIds: readonly string[]): Promise<CloudSession[]>;
   /**
    * Applies `changes` only if the row still has the status `expected`: a compare-and-set, so a
    * late update never overwrites an end. True when it applied.
@@ -322,11 +349,23 @@ export type HostChannel = {
    * deployment calls. Never throws: a failure is `failed`.
    */
   sendFollowUp(
-    session: { id: string; hostUrl: string },
+    session: { id: string; hostUrl: string; headers: HostHeaders },
     pass: string,
     followUp: FollowUp,
   ): Promise<HostFollowUpAnswer>;
 };
+
+/**
+ * Seals and opens what the app keeps secret for a session (`SESSION_SECRETS_KEY`): a sandbox's
+ * credential its runner reported. The same port as a connection's sealer, under a key of its own.
+ */
+export type SessionSecrets = SecretSealer;
+
+/**
+ * Where the browser reaches a session's host through the session gateway (`SESSION_GATEWAY_URL`):
+ * its address for a session, or null for an id that cannot be a host's label.
+ */
+export type SessionGateway = { addressOf(sessionId: string): string | null };
 
 /** Everything the cloud session use cases need. */
 export type CloudSessionPorts = {
@@ -338,13 +377,40 @@ export type CloudSessionPorts = {
   passes: PassSigner | null;
   /** The sessions' hosts, for a follow-up to a running agent run (`sendFollowUp`). */
   hosts: HostChannel;
+  /**
+   * Seals what a session's host needs to be reached, as its runner reports it, and opens it for
+   * the app's own calls and the gateway's. Null without a runner, whose key it is.
+   */
+  sessionSecrets: SessionSecrets | null;
+  /**
+   * The session gateway, when one is configured: a session's host is then named by its gateway
+   * address wherever the app names it to a browser (its pass, its answers), never by its sandbox's.
+   */
+  gateway: SessionGateway | null;
 };
 
 /** What sending a follow-up needs: the sessions, the time, a pass for its author, and the host. */
-export type FollowUpPorts = Pick<CloudSessionPorts, 'sessions' | 'clock' | 'passes' | 'hosts'>;
+export type FollowUpPorts = Pick<
+  CloudSessionPorts,
+  'sessions' | 'clock' | 'passes' | 'hosts' | 'sessionSecrets'
+>;
 
-/** What a runner's messages need: the sessions, and the time. */
-export type RunnerUpdatePorts = Pick<CloudSessionPorts, 'sessions' | 'clock'>;
+/** What a runner's messages need: the sessions, the time, and the sealer of a host's headers. */
+export type RunnerUpdatePorts = Pick<CloudSessionPorts, 'sessions' | 'clock' | 'sessionSecrets'>;
+
+/**
+ * What the session gateway's routes need: the sessions, who is in which workspace, the opener of
+ * a host's headers, and which host addresses the deployment calls (`hostAddressAllowed`), so a
+ * gateway is never routed to an address the app itself would not call.
+ */
+export type GatewayPorts = {
+  sessions: CloudSessionStore;
+  membership: MembershipReader;
+  sessionSecrets: SessionSecrets | null;
+  addresses: HostAddressPolicy;
+  /** Hears a route refused for an address the deployment does not call, by session id alone. */
+  report: (line: string) => void;
+};
 
 /**
  * What starting agent runs needs: the workspace's factories, to find their teams, and what a

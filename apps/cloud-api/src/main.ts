@@ -58,9 +58,14 @@ const server = serve({ fetch: api.app.fetch, hostname: '127.0.0.1', port: config
   );
   if (config.runner === null) {
     console.log(
-      'No runner is configured: RUNNER_SECRET, RUNNER_WORKSPACE_ID and PASS_PRIVATE_KEY are unset.',
+      'No runner is configured: RUNNER_SECRET, RUNNER_WORKSPACE_ID, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.',
     );
   }
+  console.log(
+    config.gateway === null
+      ? "No session gateway is configured (GATEWAY_SECRET, SESSION_GATEWAY_URL): a pass names a session's host where its runner reported it."
+      : `Session hosts are reached through the gateway, at ${config.gateway.addressTemplate}.`,
+  );
 });
 // The runner's socket (`GET /api/runner`) is a WebSocket upgrade, which never reaches `fetch`.
 api.injectWebSocket(server);

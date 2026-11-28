@@ -31,6 +31,18 @@ import { resolvePath } from './paths';
 export const FAKE_DEFAULT_CWD = '/home/user';
 
 /**
+ * The header a locked fake sandbox's ports need, as E2B's need its traffic token. Its value is
+ * `fakePortToken(id)`, made up and the same for every port of the sandbox; a sandbox created
+ * with `publicPorts` needs none.
+ */
+export const FAKE_PORT_HEADER = 'fake-sandbox-token';
+
+/** The value of `FAKE_PORT_HEADER` for the locked fake sandbox `sandboxId`. */
+export function fakePortToken(sandboxId: string): string {
+  return `fake-token-for-${sandboxId}`;
+}
+
+/**
  * A program a fake sandbox runs. What it returns is its exit code (`undefined` is 0). What it
  * throws rejects the command's result, which is how a test stands for a provider failing
  * mid-command: a `SandboxError` keeps its code, anything else becomes a `provider` error.
@@ -289,7 +301,10 @@ export class FakeProvider implements SandboxProvider {
       exposePort: async (port) => {
         ensureRunning();
         if (!sandbox.exposedPorts.includes(port)) sandbox.exposedPorts.push(port);
-        return `https://${port}-${sandbox.id}.fake-sandbox.test`;
+        const headers: Record<string, string> = sandbox.publicPorts
+          ? {}
+          : { [FAKE_PORT_HEADER]: fakePortToken(sandbox.id) };
+        return { url: `https://${port}-${sandbox.id}.fake-sandbox.test`, headers };
       },
       stop: async () => {
         if (sandbox.state !== 'stopped') sandbox.halt();
