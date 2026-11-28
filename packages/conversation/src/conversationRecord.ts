@@ -289,10 +289,11 @@ function keptWhole(csp: McpAppCsp): boolean {
 }
 
 /**
- * Reads a record, parsed from JSON, as strictly as the wire's own readers: an unknown `format` or
- * `version`, a frame field missing, one the record does not name, or one that is not what it
- * names, and an event that is malformed, of another thread, out of order, or not the thread's
- * creation where it must be are each refused with a reason that names the field. Never throws.
+ * Reads a record, parsed from JSON: its frame strictly, its events as the wire reads them. An
+ * unknown `format` or `version`, a frame field missing, one the record does not name, or one that
+ * is not what it names, and an event that is malformed, of another thread, out of order, or not
+ * the thread's creation where it must be are each refused with a reason that names the field.
+ * Never throws.
  */
 export function readConversationRecord(value: unknown): ConversationRecordRead {
   if (!Predicate.isObject(value) || Array.isArray(value)) {
