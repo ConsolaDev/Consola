@@ -46,6 +46,7 @@ const ACCOUNT_TABLES: Record<string, string> = {
   organization: 'the workspace registry: its id is the workspace id',
   member: "Better Auth's membership, keyed by organization_id",
   invitation: "Better Auth's membership, keyed by organization_id",
+  invitation_send: 'accounts: the invite emails sent, counted for the send limits',
 };
 
 /**

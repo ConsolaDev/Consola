@@ -42,6 +42,7 @@ const declaredTables = declared
 const ONLY_IN_THE_CHAIN: Record<string, string> = {
   member_organization_user_unique:
     "Better Auth's generator cannot write a composite index, and auth-schema.ts is never edited by hand",
+  invitation_pending_email_unique: "a partial index Better Auth's generator cannot write",
 };
 
 /** The app's one migration chain, `drizzle/`. */
@@ -390,6 +391,52 @@ describe('member', () => {
       ]);
     } finally {
       await client.close();
+    }
+  });
+});
+
+describe('invitation', () => {
+  const person = `insert into "user" (id, name, email, email_verified) values ('dana', 'dana', 'dana@sprocket.test', true)`;
+  const workspace = `insert into organization (id, name, slug, region, created_at) values ('ws-1', 'Sprocket', 'sprocket', 'eu', now())`;
+  const invite = (id: string, email: string, status: string) =>
+    `insert into invitation (id, organization_id, email, role, status, expires_at, inviter_id, token_hash) values ('${id}', 'ws-1', '${email}', 'member', '${status}', now() + interval '7 days', 'dana', 'hash-${id}')`;
+
+  it('holds one pending invitation per workspace and email, whatever the email case', async () => {
+    const database = openDatabase('pglite:memory');
+    try {
+      await migrateDatabase(database);
+      for (const statement of [person, workspace, invite('i-1', 'Lee@Sprocket.test', 'pending')]) {
+        await database.accounts.execute(sql.raw(statement));
+      }
+      await expect(
+        database.accounts.execute(sql.raw(invite('i-2', 'lee@sprocket.test', 'pending'))),
+      ).rejects.toThrow();
+      const rows = await rowsOf<{ id: string }>(database, sql`select id from invitation`);
+      expect(rows).toEqual([{ id: 'i-1' }]);
+    } finally {
+      await database.close();
+    }
+  });
+
+  it('lets an accepted invitation and a pending one share an email', async () => {
+    const database = openDatabase('pglite:memory');
+    try {
+      await migrateDatabase(database);
+      for (const statement of [
+        person,
+        workspace,
+        invite('i-1', 'lee@sprocket.test', 'accepted'),
+        invite('i-2', 'lee@sprocket.test', 'pending'),
+      ]) {
+        await database.accounts.execute(sql.raw(statement));
+      }
+      const rows = await rowsOf<{ id: string }>(
+        database,
+        sql`select id from invitation order by id`,
+      );
+      expect(rows).toEqual([{ id: 'i-1' }, { id: 'i-2' }]);
+    } finally {
+      await database.close();
     }
   });
 });

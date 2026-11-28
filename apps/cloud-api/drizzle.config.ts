@@ -6,6 +6,7 @@ export default defineConfig({
   dialect: 'postgresql',
   schema: [
     './src/accounts/adapters/persistence/auth-schema.ts',
+    './src/accounts/adapters/persistence/tables.ts',
     './src/company/adapters/persistence/tables.ts',
     './src/company/adapters/persistence/gitHubTables.ts',
     './src/company/adapters/persistence/slackTables.ts',
