@@ -28,15 +28,22 @@ describe('a session’s address', () => {
     expect(hostSuffixOf(template)).toBeNull();
   });
 
-  it('names its session by its first label alone', () => {
-    expect(sessionOfHost(`${SESSION}.sessions.localhost`, '.sessions.localhost')).toBe(SESSION);
+  it('names its session and its tag by its first label alone', () => {
+    const tag = '0123456789abcdef0123';
+    expect(sessionOfHost(`${SESSION}-${tag}.sessions.localhost`, '.sessions.localhost')).toEqual({
+      sessionId: SESSION,
+      tag,
+    });
     for (const hostname of [
       'sessions.localhost',
       '.sessions.localhost',
-      `a.${SESSION}.sessions.localhost`,
-      `${SESSION}.sessions.localhost.evil.test`,
-      `-x.sessions.localhost`,
-      `${'a'.repeat(64)}.sessions.localhost`,
+      `${SESSION}.sessions.localhost`,
+      `${SESSION}-${tag.slice(1)}.sessions.localhost`,
+      `${SESSION}-${tag.toUpperCase()}.sessions.localhost`,
+      `a.${SESSION}-${tag}.sessions.localhost`,
+      `${SESSION}-${tag}.sessions.localhost.evil.test`,
+      `-x-${tag}.sessions.localhost`,
+      `${'a'.repeat(43)}-${tag}.sessions.localhost`,
       'sprocket.test',
     ]) {
       expect([hostname, sessionOfHost(hostname, '.sessions.localhost')]).toEqual([hostname, null]);

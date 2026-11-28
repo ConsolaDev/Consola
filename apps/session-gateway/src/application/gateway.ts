@@ -14,15 +14,25 @@ import { bearerOf, judgePass } from '../domain/pass.js';
 import type { PassClaims, PassRefusal } from '../domain/pass.js';
 import { kindOf, PASS_PARAM, SOCKET_PATH, TICKET_PARAM, TICKET_PATH } from '../domain/requests.js';
 import { sessionOfHost } from '../domain/sessionHost.js';
-import type { Clock, Log, PassVerifier, SessionApi, SocketCheck, Upstream } from './ports.js';
+import type { SessionAddress } from '../domain/sessionHost.js';
+import type {
+  AddressTags,
+  Clock,
+  Log,
+  PassVerifier,
+  SessionApi,
+  SocketCheck,
+  Upstream,
+} from './ports.js';
 import { routeBook } from './routeBook.js';
 import type { Lookup, RouteBookLimits } from './routeBook.js';
 import { revocations, socketWatch } from './sockets.js';
-import { ticketBook } from './tickets.js';
+import { ticketBook, ticketRequests } from './tickets.js';
 
 export type GatewayPorts = {
   api: SessionApi;
   passes: PassVerifier;
+  addresses: AddressTags;
   upstream: Upstream;
   clock: Clock;
   log: Log;
@@ -151,8 +161,9 @@ function missing(lookup: Exclude<Lookup, { kind: 'route' }>): Response {
  * web-standard `Request` and `Response` alone, so any runtime that speaks them can serve it (the
  * Node adapter does now). In order, for a request:
  *
- * 1. **The address.** Its host name names the session (`sessionOfHost`); any other is 404, and
- *    nothing is asked of anyone.
+ * 1. **The address.** Its host name names the session and its tag (`sessionOfHost`), and the tag
+ *    must be the API's (`AddressTags`, offline); any other address is 404, and nothing is asked of
+ *    anyone, so an address nobody was given costs no lookup.
  * 2. **A preflight** is answered here, with what the host would allow, and never forwarded.
  * 3. **The pass**, for every request but the descriptor: `Authorization: Bearer`, its signature
  *    checked offline with the API's public key (`PassVerifier`), its claims by the host's rules
@@ -160,25 +171,37 @@ function missing(lookup: Exclude<Lookup, { kind: 'route' }>): Response {
  *    (`revocations`). A refused pass is t3's `401`, as the host answers it, and the request
  *    reaches nothing.
  * 4. **The body**, at most `REQUEST_BODY_MAX_BYTES` (413 past it).
- * 5. **The route**, asked of the API once per session and kept (`routeBook`).
+ * 5. **The route**, asked of the API once per session and kept (`routeBook`): by a request with a
+ *    verified pass on a budget of its own, by one with none (the descriptor, which t3's client
+ *    reads first, with no token) on another, so pass-less requests never delay a verified one's.
+ *    A ticket's request is limited per person, too (`ticketRequests`, 429).
  * 6. **Forwarding**, with the browser's end-to-end headers and the ones the sandbox needs
  *    (`towardHost`), and back without the hop's or the provider's (`towardBrowser`). A redirect, a
  *    `403`, `502`, `503` or `504` (what a sandbox's provider answers, never the host) or no answer
  *    at all is the gateway's own `502`, so nothing of the provider reaches the browser, and the
  *    route is asked again next time. A ticket the host issues is noted with the pass's person.
  *
- * A socket's upgrade is the host's `/ws` with a ticket the gateway saw issued
- * (`TICKET_PARAM`), never a pass; it is relayed for the ticket's person, and held, so the sockets'
+ * A socket's upgrade is the host's `/ws`, at a verified address, with a ticket the gateway saw
+ * issued (`TICKET_PARAM`), never a pass; it is served from the route held (a ticket was issued
+ * through it), never asking the API, relayed for the ticket's person, and held, so the sockets'
  * check can close it (`socketWatch`).
  */
 export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
   const bodyMax = settings.bodyMaxBytes ?? REQUEST_BODY_MAX_BYTES;
   const routes = routeBook(ports, settings.routes);
   const tickets = ticketBook(ports.clock);
+  const ticketAsks = ticketRequests(ports.clock);
   const refused = revocations(ports.clock);
   const watch = socketWatch(ports, { revoke: refused.revoke, forget: routes.forget });
 
   const nowSeconds = () => Math.floor(ports.clock.nowMs() / 1000);
+
+  /** The session address `url` names, once its tag checks; null for any other. */
+  async function addressOf(url: URL): Promise<SessionAddress | null> {
+    const address = sessionOfHost(url.hostname, settings.hostSuffix);
+    if (address === null) return null;
+    return (await ports.addresses.verify(address.sessionId, address.tag)) ? address : null;
+  }
 
   async function admit(
     request: Request,
@@ -198,8 +221,9 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const sessionId = sessionOfHost(url.hostname, settings.hostSuffix);
-    if (sessionId === null) return notFound();
+    const address = await addressOf(url);
+    if (address === null) return notFound();
+    const { sessionId } = address;
     const kind = kindOf(request.method, url.pathname);
     if (kind === 'preflight') return preflight();
 
@@ -208,11 +232,12 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
       const admitted = await admit(request, sessionId);
       if (!admitted.ok) return passRefused(admitted.reason);
       claims = admitted.claims;
+      if (url.pathname === TICKET_PATH && !ticketAsks.allow(claims.sub)) return tooMany();
     }
     const body = await boundedBody(request, bodyMax);
     if (body === null) return tooLarge();
 
-    const found = await routes.lookup(sessionId);
+    const found = await routes.lookup(sessionId, claims === null ? 'address' : 'pass');
     if (found.kind !== 'route') return missing(found);
     const target = atHost(found.route.hostUrl, `${url.pathname}${url.search}`);
     if (target === null) return notFound();
@@ -257,10 +282,11 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
 
   async function upgrade(request: Request): Promise<UpgradeDecision> {
     const url = new URL(request.url);
-    const sessionId = sessionOfHost(url.hostname, settings.hostSuffix);
-    if (sessionId === null || url.pathname !== SOCKET_PATH) {
+    const address = await addressOf(url);
+    if (address === null || url.pathname !== SOCKET_PATH) {
       return { kind: 'refuse', response: notFound() };
     }
+    const { sessionId } = address;
     // A pass is never taken in a socket's URL, which logs and tools show: only a ticket.
     const owner = url.searchParams.has(PASS_PARAM)
       ? null
@@ -273,7 +299,8 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
     ) {
       return { kind: 'close', ...NO_TICKET_CLOSE };
     }
-    const found = await routes.lookup(sessionId);
+    // Its ticket was issued through a request that held the route: an upgrade never asks the API.
+    const found = await routes.lookup(sessionId, 'held');
     if (found.kind !== 'route') return { kind: 'refuse', response: missing(found) };
     const target = atHost(found.route.hostUrl, `${url.pathname}${url.search}`);
     if (target === null) return { kind: 'refuse', response: notFound() };

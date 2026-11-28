@@ -4,8 +4,11 @@ import type { CloudSession } from './cloudSession.js';
 /**
  * The session gateway (`apps/session-gateway`): a small service of its own, deployed apart from
  * the app, through which the browser reaches a running session's host. Each session is reached
- * at an address of its own, `SESSION_GATEWAY_URL` with the session's id as the first label of
- * its host (`https://<session id>.sessions.<domain>`), so the browser never sees the sandbox's.
+ * at an address of its own, `SESSION_GATEWAY_URL` with the session's id and its address tag as
+ * the first label of its host (`https://<session id>-<tag>.sessions.<domain>`), so the browser
+ * never sees the sandbox's. The tag is the app's signature of the id, which the gateway checks
+ * offline before anything else, so an address nobody was given costs no one anything: not a
+ * lookup, not the API's time.
  * The gateway checks the pass itself, asks the app where the host is and what its sandbox needs
  * (`gatewayRoute`), forwards the bytes, and asks every few seconds whether the sockets it holds
  * may stay open (`maySocketStay`). These are the rules the app keeps about it.
@@ -15,19 +18,29 @@ import type { CloudSession } from './cloudSession.js';
 export const SESSION_PLACEHOLDER = '{session}';
 
 /**
- * A session id that can be the first label of a host name as the browser sends it: lowercase
- * letters, digits and inner dashes, 63 at most. Every session the app starts has a UUID, which
- * is one; an id that is not one (a browser lowercases a host) has no gateway address.
+ * A session's address tag, as the gateway checks it: the first 80 bits, in lowercase hex, of the
+ * HMAC-SHA256 of the session's id under a key both derive from `GATEWAY_SECRET` (HKDF-SHA256, no
+ * salt, `GATEWAY_ADDRESS_INFO`, 32 bytes). Only the app and the gateway can make one.
  */
-const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export const ADDRESS_TAG_LENGTH = 20;
+export const GATEWAY_ADDRESS_INFO = 'consola session gateway address v1';
+const ADDRESS_TAG = /^[0-9a-f]{20}$/;
+
+/**
+ * A session id that can stand in a host's first label with its tag, as the browser sends it:
+ * lowercase letters, digits and inner dashes, 42 at most, so the label (the id, a dash and the
+ * tag) is 63 at most. Every session the app starts has a UUID, which is one; an id that is not one
+ * (a browser lowercases a host) has no gateway address.
+ */
+const SESSION_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,40}[a-z0-9])?$/;
 
 /**
  * The address the browser reaches `sessionId`'s host at through the gateway: `template` with the
- * id in place of `SESSION_PLACEHOLDER`. Null for an id that cannot be a host's label.
+ * id and its tag in place of `SESSION_PLACEHOLDER`. Null for an id that cannot be a host's label.
  */
-export function gatewayAddressOf(template: string, sessionId: string): string | null {
-  if (!HOST_LABEL.test(sessionId)) return null;
-  return template.replace(SESSION_PLACEHOLDER, sessionId);
+export function gatewayAddressOf(template: string, sessionId: string, tag: string): string | null {
+  if (!SESSION_LABEL.test(sessionId) || !ADDRESS_TAG.test(tag)) return null;
+  return template.replace(SESSION_PLACEHOLDER, `${sessionId}-${tag}`);
 }
 
 /**

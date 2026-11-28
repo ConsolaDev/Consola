@@ -1622,11 +1622,18 @@ reached at an address of its own, and the browser never sees its sandbox's.
   neither. The URL is an origin whose host starts with `{session}.`
   (`https://{session}.sessions.consola.dev`; in development
   `http://{session}.sessions.localhost:3200`, which browsers send to loopback
-  with no DNS), checked by `config.ts`; `gatewayAddressOf`
-  (`domain/sessionGateway.ts`) fills in the session's id, and an id that cannot
-  be a host's label (lowercase letters, digits and inner dashes, 63 at most;
-  every UUID is one) has no address. With neither, no gateway is admitted and a
-  pass names the sandbox's own address.
+  with no DNS), checked by `config.ts`. `gatewayAddresses`
+  (`adapters/http/gateway.ts`) fills `{session}` in with the session's id and
+  its tag, `<id>-<tag>` (`gatewayAddressOf`, `domain/sessionGateway.ts`): the
+  first 80 bits, in hex, of the HMAC-SHA256 of the id under a key derived from
+  `GATEWAY_SECRET` (HKDF-SHA256, no salt, `GATEWAY_ADDRESS_INFO`), which the
+  gateway checks offline before anything else. t3's client reads a host's
+  descriptor first, with no token, so without the tag anyone could spend the
+  gateway's lookups (and this app's time) by naming made-up sessions. An id
+  that cannot stand in a host's label with its tag (lowercase letters, digits
+  and inner dashes, 42 at most; every UUID is one) has no address. With
+  neither setting, no gateway is admitted and a pass names the sandbox's own
+  address.
 - **What a browser is given.** With a gateway, a pass's `hostUrl` and every
   session answer's (`shownSession`: start, list, read, stop) are the session's
   gateway address, never its sandbox's; a session with no gateway address gets

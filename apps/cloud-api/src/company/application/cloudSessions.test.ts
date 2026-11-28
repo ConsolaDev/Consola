@@ -555,11 +555,13 @@ describe('issuePass', () => {
 
   describe('with a session gateway', () => {
     const TEMPLATE = 'https://{session}.sessions.sprocket.test';
+    const TAG = '0123456789abcdef0123';
+    const ADDRESS = `https://session-1-${TAG}.sessions.sprocket.test`;
     const withGateway = (fake: Fake): Fake => ({
       ...fake,
       ports: {
         ...fake.ports,
-        gateway: { addressOf: (sessionId) => gatewayAddressOf(TEMPLATE, sessionId) },
+        gateway: { addressOf: (sessionId) => gatewayAddressOf(TEMPLATE, sessionId, TAG) },
       },
     });
 
@@ -569,7 +571,7 @@ describe('issuePass', () => {
       const answer = await issuePass(fake.ports, caller(), 'session-1');
       expect(answer).toMatchObject({
         kind: 'ok',
-        hostUrl: 'https://session-1.sessions.sprocket.test',
+        hostUrl: ADDRESS,
       });
       const shown = [
         await getSession(fake.ports, caller(), 'session-1'),
@@ -578,7 +580,7 @@ describe('issuePass', () => {
       for (const each of shown) {
         expect(each).toMatchObject({
           kind: 'ok',
-          session: { hostUrl: 'https://session-1.sessions.sprocket.test' },
+          session: { hostUrl: ADDRESS },
         });
       }
       expect(JSON.stringify(shown)).not.toContain('e2b');

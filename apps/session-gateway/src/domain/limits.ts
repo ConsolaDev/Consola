@@ -39,8 +39,30 @@ export const REVOKED_FOR_MS = (PASS_MAX_LIFETIME_SECONDS + 60) * 1000;
 /** How long a socket ticket the gateway saw issued opens a socket: the host's own lifetime. */
 export const TICKET_LIFETIME_MS = 30_000;
 
-/** The most tickets held at once, the oldest dropped first. */
-export const TICKETS_MAX = 1024;
+/**
+ * The most tickets one person may hold for one session at once, their own oldest dropped first:
+ * t3's client asks for one per socket it opens, and opens one at a time. So asking in a loop
+ * drops only the asker's own tickets, never anyone else's.
+ */
+export const TICKETS_PER_PERSON_MAX = 4;
+
+/**
+ * The most tickets held at once, across everyone: a last resort past which the oldest of all is
+ * dropped, far past what `TICKETS_PER_PERSON_MAX` and `TICKET_REQUESTS_PER_SECOND` let a few
+ * people reach.
+ */
+export const TICKETS_MAX = 16_384;
+
+/**
+ * Ticket requests per person (a pass's `sub`), across their sessions: this many a second, in
+ * bursts of `TICKET_REQUEST_BURST`; past them, 429. t3's client asks for one per connection it
+ * opens, with growing delays between attempts.
+ */
+export const TICKET_REQUESTS_PER_SECOND = 1;
+export const TICKET_REQUEST_BURST = 6;
+
+/** The most people whose ticket requests are counted at once, the oldest forgotten first. */
+export const TICKET_REQUESTERS_MAX = 10_000;
 
 /**
  * How long a session's route is taken as it was, before the next new request asks the API again.
@@ -59,11 +81,20 @@ export const UNKNOWN_FOR_MS = 10_000;
 export const ROUTES_MAX = 10_000;
 
 /**
- * Lookups of sessions the gateway holds no route for, which anyone can cause by naming an address:
- * at most this many a second across every session, in bursts of `LOOKUP_BURST`.
+ * Lookups of sessions the gateway holds no route for, by a request with a pass it verified for
+ * the session: at most this many a second across every session, in bursts of `PASS_LOOKUP_BURST`.
+ * Nothing without a verified pass spends them.
  */
-export const LOOKUPS_PER_SECOND = 20;
-export const LOOKUP_BURST = 40;
+export const PASS_LOOKUPS_PER_SECOND = 20;
+export const PASS_LOOKUP_BURST = 40;
+
+/**
+ * Lookups by a request with no pass (the descriptor, which t3's client reads first, with no
+ * token), whose address's tag the gateway verified: a budget apart from the passes', so a flood
+ * of them never delays a verified request's lookup.
+ */
+export const ADDRESS_LOOKUPS_PER_SECOND = 10;
+export const ADDRESS_LOOKUP_BURST = 20;
 
 /** The most sockets one check asks the API about, as the API takes them. */
 export const SOCKET_CHECK_BATCH = 500;

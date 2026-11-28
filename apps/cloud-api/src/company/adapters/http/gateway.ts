@@ -1,9 +1,14 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { checkGatewaySockets, gatewayRoute, readSocketChecks } from '../../application/gateway.js';
-import type { GatewayPorts } from '../../application/ports.js';
+import type { GatewayPorts, SessionGateway } from '../../application/ports.js';
+import {
+  ADDRESS_TAG_LENGTH,
+  GATEWAY_ADDRESS_INFO,
+  gatewayAddressOf,
+} from '../../domain/sessionGateway.js';
 import { getGatewayRoute, postGatewaySocketCheck } from './gatewayContract.js';
 
 /** Every route `registerGatewayRoutes` registers. */
@@ -32,6 +37,27 @@ export function gatewayAdmission(secret: string | null): (authorization?: string
     // Compared even when nothing was presented, so a refusal takes as long either way.
     const matches = timingSafeEqual(digest(presented ?? ''), expected);
     return matches && presented !== undefined;
+  };
+}
+
+/**
+ * Each session's gateway address (`SESSION_GATEWAY_URL`, `gatewayAddressOf`), its label signed
+ * so the gateway can tell an address the app gave out from one anybody made up: the tag is the
+ * first `ADDRESS_TAG_LENGTH` hex characters of the HMAC-SHA256 of the session's id under a key
+ * derived from `secret` (HKDF-SHA256, no salt, `GATEWAY_ADDRESS_INFO`), as the gateway derives it.
+ */
+export function gatewayAddresses(template: string, secret: string): SessionGateway {
+  const key = Buffer.from(
+    hkdfSync('sha256', Buffer.from(secret, 'utf8'), Buffer.alloc(0), GATEWAY_ADDRESS_INFO, 32),
+  );
+  return {
+    addressOf(sessionId) {
+      const tag = createHmac('sha256', key)
+        .update(sessionId, 'utf8')
+        .digest('hex')
+        .slice(0, ADDRESS_TAG_LENGTH);
+      return gatewayAddressOf(template, sessionId, tag);
+    },
   };
 }
 

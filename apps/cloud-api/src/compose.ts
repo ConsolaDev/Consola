@@ -17,7 +17,11 @@ import { createInstallStateSigner } from './company/adapters/github/installState
 import { createHostChannel } from './company/adapters/host/hostChannel.js';
 import { createWebhookSignatures } from './company/adapters/github/webhookSignatures.js';
 import { COMPANY_ROUTES, registerCompanyRoutes } from './company/adapters/http/app.js';
-import { GATEWAY_ROUTES, registerGatewayRoutes } from './company/adapters/http/gateway.js';
+import {
+  GATEWAY_ROUTES,
+  gatewayAddresses,
+  registerGatewayRoutes,
+} from './company/adapters/http/gateway.js';
 import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
 import { GITHUB_ROUTES, registerGitHubRoutes } from './company/adapters/http/gitHub.js';
 import { GITHUB_WEBHOOK_PATH } from './company/adapters/http/gitHubContract.js';
@@ -42,7 +46,6 @@ import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
 import { answeringInSlack } from './company/application/slackAnswers.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
-import { gatewayAddressOf } from './company/domain/sessionGateway.js';
 import { SLACK_EVENTS_PATH_PREFIX } from './company/domain/slack.js';
 import type { CloudSessionPorts } from './company/application/ports.js';
 import type { CloudConfig } from './config.js';
@@ -209,9 +212,7 @@ export async function composeApi(
     hosts: createHostChannel({ addresses: config.sandboxHosts, report }),
     sessionSecrets,
     // With a gateway, the browser reaches a session's host at its gateway address alone.
-    gateway: gateway
-      ? { addressOf: (sessionId) => gatewayAddressOf(gateway.addressTemplate, sessionId) }
-      : null,
+    gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
   };
 
   const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });

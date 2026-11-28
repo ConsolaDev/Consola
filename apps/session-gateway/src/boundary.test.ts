@@ -95,6 +95,12 @@ const LAYERS: Layer[] = [
     noGlobals: NODE_GLOBALS,
   },
   {
+    at: 'adapters/address',
+    reaches: ['domain', 'application', 'adapters/address'],
+    allows: [],
+    noGlobals: NODE_GLOBALS,
+  },
+  {
     at: 'adapters/upstream',
     reaches: ['domain', 'application', 'adapters/upstream'],
     allows: [],

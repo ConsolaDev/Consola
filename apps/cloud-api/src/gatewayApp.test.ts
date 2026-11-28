@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHmac, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { readCellMessage } from '@consola/runner-protocol';
 import type { CellMessage } from '@consola/runner-protocol';
@@ -243,7 +243,12 @@ describe("the session gateway's route", () => {
 describe("a person's pages, with a gateway", () => {
   it("name the session's gateway address, never its sandbox's", async () => {
     const { app, person, sessionId } = await sessionRunning();
-    const address = `http://${sessionId}.sessions.localhost:3200`;
+    // The label's tag, derived as the gateway derives it, and only it can.
+    const key = Buffer.from(
+      hkdfSync('sha256', GATEWAY_SECRET, Buffer.alloc(0), 'consola session gateway address v1', 32),
+    );
+    const tag = createHmac('sha256', key).update(sessionId).digest('hex').slice(0, 20);
+    const address = `http://${sessionId}-${tag}.sessions.localhost:3200`;
 
     const pass = await app.request(`/api/cloud-sessions/${sessionId}/pass`, {
       method: 'POST',

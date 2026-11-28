@@ -1,3 +1,4 @@
+import { createAddressTags } from './adapters/address/addressTags.js';
 import { createSessionApi } from './adapters/api/sessionApi.js';
 import { serveGateway } from './adapters/node/server.js';
 import { createPassVerifier } from './adapters/pass/passVerifier.js';
@@ -39,6 +40,7 @@ export async function startGateway(
     {
       api: createSessionApi({ apiUrl: config.apiUrl, secret: config.secret }),
       passes: await createPassVerifier(config.passPublicKey),
+      addresses: await createAddressTags(config.secret),
       upstream: fetchUpstream(),
       clock,
       log,

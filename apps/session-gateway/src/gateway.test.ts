@@ -1,3 +1,4 @@
+import { createHmac, hkdfSync } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,7 +20,18 @@ import type { PassKeys } from './testing/passes.js';
 
 const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
 const OTHER = '7c1f0a52-3b8e-4d61-9a2f-5e4c3b2a1d0f';
-const ADDRESS = `${SESSION}.sessions.localhost`;
+/**
+ * A session's address as the API makes it: its id and its tag, the HMAC of the id under a key
+ * derived from the gateway's secret, made here with node:crypto as the API makes it.
+ */
+const addressOf = (sessionId: string, secret = GATEWAY_SECRET) => {
+  const key = Buffer.from(
+    hkdfSync('sha256', secret, Buffer.alloc(0), 'consola session gateway address v1', 32),
+  );
+  const tag = createHmac('sha256', key).update(sessionId).digest('hex').slice(0, 20);
+  return `${sessionId}-${tag}.sessions.localhost`;
+};
+const ADDRESS = addressOf(SESSION);
 /** How often the sockets' check runs here: fast, so a test sees it within a second. */
 const CHECK_EVERY_MS = 100;
 
@@ -268,7 +280,17 @@ describe('a request', () => {
   });
 
   it('to an address that is no session’s is 404, and asks nobody', async () => {
-    for (const address of ['sessions.localhost', 'a.b.sessions.localhost', 'sprocket.test']) {
+    for (const address of [
+      'sessions.localhost',
+      'a.b.sessions.localhost',
+      'sprocket.test',
+      // The session's own id, with no tag, or with a tag the API never made.
+      `${SESSION}.sessions.localhost`,
+      `${SESSION}-0123456789abcdef0123.sessions.localhost`,
+      addressOf(SESSION, 'another-secret-sprocket-0123456789abcdef'),
+      // Another session's tag on this one's id.
+      `${SESSION}-${addressOf(OTHER).split('.')[0]?.slice(-20)}.sessions.localhost`,
+    ]) {
       const answer = await ask('GET', '/.well-known/t3/environment', { address });
       expect([address, answer.status]).toEqual([address, 404]);
     }
@@ -277,7 +299,7 @@ describe('a request', () => {
   });
 
   it('for a session the API does not know is 404, asked once while it is kept unknown', async () => {
-    const unknown = `${OTHER}.sessions.localhost`;
+    const unknown = addressOf(OTHER);
     expect((await ask('GET', '/.well-known/t3/environment', { address: unknown })).status).toBe(
       404,
     );
@@ -285,6 +307,44 @@ describe('a request', () => {
       404,
     );
     expect(api.asked.routes).toEqual([OTHER]);
+  });
+
+  it('for a made-up address never spends a lookup, so a flood of them delays no one', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION });
+    // A pass for the session itself opens nothing at an address the API never gave out.
+    const forged = `${SESSION}-0123456789abcdef0123.sessions.localhost`;
+    const refused = await ask('GET', '/api/auth/session', {
+      address: forged,
+      headers: bearer(pass),
+    });
+    expect(refused.status).toBe(404);
+    // More made-up sessions than any lookup budget holds, each answered at once.
+    const statuses = new Set<number>();
+    for (let n = 0; n < 100; n += 1) {
+      const address = `${String(n).padStart(8, '0')}-made-up-0123456789abcdef0123.sessions.localhost`;
+      statuses.add((await ask('GET', '/.well-known/t3/environment', { address })).status);
+    }
+    expect(statuses).toEqual(new Set([404]));
+    expect(api.asked.routes).toEqual([]);
+    // The real session's chat starts as ever: its descriptor first, with no pass, then a ticket.
+    expect((await ask('GET', '/.well-known/t3/environment')).status).toBe(200);
+    await openSocket(pass);
+    expect(api.asked.routes).toEqual([SESSION]);
+  });
+
+  it('for tickets is limited per person, apart from everyone else', async () => {
+    const mine = await signPass(keys, { sessionId: SESSION, personId: 'person-loop' });
+    const statuses: number[] = [];
+    for (let n = 0; n < 8; n += 1) {
+      statuses.push(
+        (await ask('POST', '/api/auth/websocket-ticket/rpc', { headers: bearer(mine) })).status,
+      );
+    }
+    expect(statuses.slice(0, 6)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(statuses.slice(6)).toEqual([429, 429]);
+    // Another person of the session still gets theirs, and opens a socket with it.
+    const theirs = await signPass(keys, { sessionId: SESSION, personId: 'person-other' });
+    await openSocket(theirs);
   });
 
   it('whose body is over the cap is 413, and never reaches the host', async () => {
@@ -364,7 +424,7 @@ describe('a socket', () => {
     api.routes.set(OTHER, { hostUrl: other.hostUrl, headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN } });
     const pass = await signPass(keys, { sessionId: OTHER });
     const answer = await ask('POST', '/api/auth/websocket-ticket/rpc', {
-      address: `${OTHER}.sessions.localhost`,
+      address: addressOf(OTHER),
       headers: bearer(pass),
     });
     const { ticket } = JSON.parse(answer.body) as { ticket: string };

@@ -10,16 +10,21 @@ import {
 } from './sessionGateway.js';
 
 const TEMPLATE = 'https://{session}.sessions.sprocket.test';
+const TAG = '0123456789abcdef0123';
 
 describe('gatewayAddressOf', () => {
   it("fills the session's id in, as config.ts checks the template", () => {
     expect(SESSION_PLACEHOLDER).toBe(CONFIG_PLACEHOLDER);
-    expect(gatewayAddressOf(TEMPLATE, '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f')).toBe(
-      'https://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f.sessions.sprocket.test',
+    expect(gatewayAddressOf(TEMPLATE, '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f', TAG)).toBe(
+      `https://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f-${TAG}.sessions.sprocket.test`,
     );
-    expect(gatewayAddressOf('http://{session}.sessions.localhost:3200', 'session-1')).toBe(
-      'http://session-1.sessions.localhost:3200',
+    expect(gatewayAddressOf('http://{session}.sessions.localhost:3200', 'session-1', TAG)).toBe(
+      `http://session-1-${TAG}.sessions.localhost:3200`,
     );
+    // The label stays a host's: at most 63 characters, for an id of 42.
+    const longest = gatewayAddressOf(TEMPLATE, 'a'.repeat(42), TAG) ?? '';
+    expect(new URL(longest).hostname.split('.')[0]).toHaveLength(63);
+    expect(gatewayAddressOf(TEMPLATE, 'session-1', 'NOT-A-TAG')).toBeNull();
   });
 
   it.each([
@@ -28,10 +33,10 @@ describe('gatewayAddressOf', () => {
     ['a leading dash', '-session'],
     ['a trailing dash', 'session-'],
     ['an empty id', ''],
-    ['over 63 characters', 'a'.repeat(64)],
+    ['over 42 characters, past which its label is no host’s', 'a'.repeat(43)],
     ['a slash', 'session/1'],
   ])('names no address for an id with %s', (_what, id) => {
-    expect(gatewayAddressOf(TEMPLATE, id)).toBeNull();
+    expect(gatewayAddressOf(TEMPLATE, id, TAG)).toBeNull();
   });
 });
 

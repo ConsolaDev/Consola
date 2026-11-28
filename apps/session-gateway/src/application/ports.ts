@@ -46,6 +46,14 @@ export interface Upstream {
   send(request: Request): Promise<Response>;
 }
 
+/**
+ * Checks a session address's tag (`<id>-<tag>`): the API's signature of the session's id, offline.
+ * An address nobody was given fails it, and costs nothing more. Never throws.
+ */
+export interface AddressTags {
+  verify(sessionId: string, tag: string): Promise<boolean>;
+}
+
 export interface Clock {
   /** The time now, in milliseconds since the epoch. */
   nowMs(): number;

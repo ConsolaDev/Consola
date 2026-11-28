@@ -3,6 +3,7 @@ import { PASS_TYPE, passClaims } from '@consola/runner-protocol';
 import { CompactSign } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makePassKeys, signPass } from '../testing/passes.js';
+import { createAddressTags, GATEWAY_ADDRESS_INFO } from './address/addressTags.js';
 import { createSessionApi } from './api/sessionApi.js';
 import { createPassVerifier, PassKeyInvalid } from './pass/passVerifier.js';
 
@@ -54,6 +55,27 @@ describe('the pass verifier', () => {
         String((key as { x?: string }).x ?? 'none'),
       );
     }
+  });
+});
+
+describe('the address tags', () => {
+  it('check a tag made as the API makes it, and nothing else, in WebCrypto', async () => {
+    const { createHmac, hkdfSync } = await import('node:crypto');
+    const tagOf = (secret: string, sessionId: string) =>
+      createHmac(
+        'sha256',
+        Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), GATEWAY_ADDRESS_INFO, 32)),
+      )
+        .update(sessionId)
+        .digest('hex')
+        .slice(0, 20);
+    const tags = await createAddressTags(SECRET);
+    expect(await tags.verify('s-1', tagOf(SECRET, 's-1'))).toBe(true);
+    expect(await tags.verify('s-2', tagOf(SECRET, 's-1'))).toBe(false);
+    expect(await tags.verify('s-1', tagOf('another-secret-sprocket-0123456789abcdef', 's-1'))).toBe(
+      false,
+    );
+    expect(await tags.verify('s-1', '')).toBe(false);
   });
 });
 

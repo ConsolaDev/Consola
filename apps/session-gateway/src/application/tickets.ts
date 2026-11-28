@@ -1,5 +1,14 @@
-import { TICKET_LIFETIME_MS, TICKETS_MAX } from '../domain/limits.js';
+import {
+  TICKET_LIFETIME_MS,
+  TICKET_REQUEST_BURST,
+  TICKET_REQUESTERS_MAX,
+  TICKET_REQUESTS_PER_SECOND,
+  TICKETS_MAX,
+  TICKETS_PER_PERSON_MAX,
+} from '../domain/limits.js';
 import type { Clock } from './ports.js';
+import { tokenBucket } from './tokenBucket.js';
+import type { TokenBucket } from './tokenBucket.js';
 
 /**
  * Whose a socket ticket is. A socket opens with a ticket alone, never a pass, so the gateway
@@ -15,33 +24,108 @@ export type TicketOwner = {
   readonly passExpiresAt: number;
 };
 
+type Held = { readonly owner: TicketOwner; readonly until: number };
+
+const principalOf = (owner: Pick<TicketOwner, 'sessionId' | 'personId'>): string =>
+  JSON.stringify([owner.sessionId, owner.personId]);
+
 /**
  * The tickets the gateway saw issued: each opens a socket once, for `lifetimeMs` at most (the
- * host's own lifetime). At most `max` are held, the oldest dropped first, so a client holding a
- * pass cannot fill the gateway's memory with tickets it never uses. Never logged.
+ * host's own lifetime). Each person holds at most `perPerson` for a session, their own oldest
+ * dropped first, so asking in a loop pushes out only the asker's own tickets, never anyone
+ * else's. Past `max` across everyone, the oldest of all is dropped: a last resort, so a crowd of
+ * pass holders still cannot fill the gateway's memory. Never logged.
  */
-export function ticketBook(clock: Clock, limits: { lifetimeMs?: number; max?: number } = {}) {
+export function ticketBook(
+  clock: Clock,
+  limits: { lifetimeMs?: number; perPerson?: number; max?: number } = {},
+) {
   const lifetimeMs = limits.lifetimeMs ?? TICKET_LIFETIME_MS;
+  const perPerson = limits.perPerson ?? TICKETS_PER_PERSON_MAX;
   const max = limits.max ?? TICKETS_MAX;
-  const held = new Map<string, { readonly owner: TicketOwner; readonly until: number }>();
+  /** Every ticket, in the order recorded. */
+  const held = new Map<string, Held>();
+  /** Each principal's tickets, in the order recorded. */
+  const byPrincipal = new Map<string, string[]>();
+
+  const drop = (ticket: string): void => {
+    const found = held.get(ticket);
+    if (found === undefined) return;
+    held.delete(ticket);
+    const principal = principalOf(found.owner);
+    const theirs = byPrincipal.get(principal)?.filter((each) => each !== ticket) ?? [];
+    if (theirs.length === 0) byPrincipal.delete(principal);
+    else byPrincipal.set(principal, theirs);
+  };
+
   return {
     record(ticket: string, owner: TicketOwner): void {
-      held.delete(ticket);
-      held.set(ticket, { owner, until: clock.nowMs() + lifetimeMs });
+      drop(ticket);
+      const principal = principalOf(owner);
+      const now = clock.nowMs();
+      // Their own expired ones go first, then their own oldest, until they hold one fewer.
+      const theirs = (byPrincipal.get(principal) ?? []).filter((each) => {
+        const found = held.get(each);
+        if (found !== undefined && found.until > now) return true;
+        held.delete(each);
+        return false;
+      });
+      while (theirs.length >= perPerson) {
+        const oldest = theirs.shift();
+        if (oldest !== undefined) held.delete(oldest);
+      }
+      theirs.push(ticket);
+      byPrincipal.set(principal, theirs);
+      held.set(ticket, { owner, until: now + lifetimeMs });
       while (held.size > max) {
         const oldest = held.keys().next();
         if (oldest.done) break;
-        held.delete(oldest.value);
+        drop(oldest.value);
       }
     },
     /** The ticket's owner, once, while it lasts; null for one never seen, used or expired. */
     take(ticket: string): TicketOwner | null {
       const found = held.get(ticket);
-      held.delete(ticket);
+      drop(ticket);
       if (found === undefined || found.until <= clock.nowMs()) return null;
       return found.owner;
+    },
+    /** How many tickets are held. */
+    size(): number {
+      return held.size;
     },
   };
 }
 
 export type TicketBook = ReturnType<typeof ticketBook>;
+
+/**
+ * How often each person (a pass's `sub`) may ask for a socket ticket: `perSecond`, in bursts of
+ * `burst`, across every session. At most `max` people are counted at once, the one counted
+ * longest ago forgotten first.
+ */
+export function ticketRequests(
+  clock: Clock,
+  limits: { perSecond?: number; burst?: number; max?: number } = {},
+) {
+  const perSecond = limits.perSecond ?? TICKET_REQUESTS_PER_SECOND;
+  const burst = limits.burst ?? TICKET_REQUEST_BURST;
+  const max = limits.max ?? TICKET_REQUESTERS_MAX;
+  const buckets = new Map<string, TokenBucket>();
+  return {
+    /** Whether `personId` may ask for one more ticket now. */
+    allow(personId: string): boolean {
+      let bucket = buckets.get(personId);
+      if (bucket === undefined) {
+        bucket = tokenBucket(clock, perSecond, burst);
+        buckets.set(personId, bucket);
+        while (buckets.size > max) {
+          const oldest = buckets.keys().next();
+          if (oldest.done) break;
+          buckets.delete(oldest.value);
+        }
+      }
+      return bucket.take();
+    },
+  };
+}

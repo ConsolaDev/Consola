@@ -37,14 +37,30 @@ bytes: an open chat depends on the gateway and the host alone.
 ## How a request goes
 
 Each running session is reached at an address of its own,
-`SESSION_GATEWAY_URL` with the session's id as the first label of its host
-(`https://<session id>.sessions.<domain>`; `http://<id>.sessions.localhost:3200`
-in development, which browsers send to loopback with no DNS). The chat keeps
-only an address's origin, so the host name is what names the session
-(`domain/sessionHost.ts`). In order (`application/gateway.ts`):
+`SESSION_GATEWAY_URL` with the session's id and its address tag as the first
+label of its host (`https://<session id>-<tag>.sessions.<domain>`;
+`http://<id>-<tag>.sessions.localhost:3200` in development, which browsers
+send to loopback with no DNS). The chat keeps only an address's origin, so the
+host name is what names the session (`domain/sessionHost.ts`).
 
-1. **The address.** A host name that is no session's address is 404, and
-   nothing is asked of anyone.
+**The address tag** is the API's signature of the session's id: the first 80
+bits, in hex (`ADDRESS_TAG_LENGTH`, 20 characters), of the HMAC-SHA256 of the
+id under a key both derive from `GATEWAY_SECRET` (HKDF-SHA256, no salt,
+`consola session gateway address v1`, 32 bytes; the API's `gatewayAddresses`,
+the gateway's `adapters/address`, WebCrypto, compared in constant time). Why:
+t3's client reads the descriptor first, with no token
+(`client-runtime`'s `authorizeBearer` → `verifyDirectEndpoint`), so the first
+request for a session the gateway holds no route for has no pass to prove
+anything. Without a tag, anyone could spend the gateway's lookups, and the
+API's time, by naming made-up sessions, and every new chat would wait. With
+it, an address nobody was given is refused offline, before anything else,
+whatever it carries, and no lookup is ever made for it. The session's id is
+42 characters at most, so the label stays a host's (63).
+
+In order (`application/gateway.ts`):
+
+1. **The address.** A host name that is no session's address, or whose tag
+   is not the API's, is 404, and nothing is asked of anyone.
 2. **A preflight** (`OPTIONS`) is answered by the gateway, with what the host
    allows (t3's browser API CORS: any origin, no cookies), and never forwarded.
 3. **The pass.** Every request but the descriptor
@@ -63,11 +79,18 @@ only an address's origin, so the host name is what names the session
 4. **The body**, at most `REQUEST_BODY_MAX_BYTES` (1 MiB; 413 past it).
 5. **The route** (`application/routeBook.ts`): asked of the API once per
    session; used for `ROUTE_FRESH_MS` (5 minutes), then asked again by the next
-   new request, the route held kept while the API does not answer; an id the
-   API does not know is kept unknown for `UNKNOWN_FOR_MS` (10 s); one lookup
-   per session at a time; lookups of sessions not held limited across every
-   session (`LOOKUPS_PER_SECOND`, `LOOKUP_BURST`; 429 past them); at most
-   `ROUTES_MAX` held.
+   new request that may ask, the route held kept while the API does not
+   answer; an id the API does not know is kept unknown for `UNKNOWN_FOR_MS`
+   (10 s); one lookup per session at a time; at most `ROUTES_MAX` held. Who
+   may ask is the request's right (`LookupRight`): a request with a verified
+   pass, on a budget of its own (`PASS_LOOKUPS_PER_SECOND`,
+   `PASS_LOOKUP_BURST`) that nothing else spends; a request with no pass (the
+   descriptor), at a verified address only, on another
+   (`ADDRESS_LOOKUPS_PER_SECOND`, `ADDRESS_LOOKUP_BURST`), so pass-less
+   requests never delay a verified one's lookup; a socket's upgrade never
+   (`held`: its ticket was issued through a request that held the route).
+   Past a budget, a session with a route held keeps it, and one without is
+   429.
 6. **Forwarding** (`domain/headers.ts`): to the host's address (the path
    joined as text, and checked to stay at that origin), with the browser's
    end-to-end headers and the sandbox's (`towardHost`), never a hop's, a
@@ -78,18 +101,24 @@ only an address's origin, so the host name is what names the session
    sandbox's provider answers, never the host) or no answer is the gateway's
    own `502`, which names nothing of the provider, and the route is asked
    again next time (`doubt`).
-7. **A ticket.** When the host answers a ticket's request
-   (`POST /api/auth/websocket-ticket/rpc`), the gateway notes whose it is: the
-   pass's person (`application/tickets.ts`, 30 s, `TICKETS_MAX`, never
-   logged).
+7. **A ticket.** Ticket requests (`POST /api/auth/websocket-ticket/rpc`) are
+   limited per person, the pass's `sub`, across sessions
+   (`ticketRequests`: `TICKET_REQUESTS_PER_SECOND`, `TICKET_REQUEST_BURST`;
+   429 past them). When the host answers one, the gateway notes whose ticket
+   it is: the pass's person (`application/tickets.ts`, 30 s, never logged).
+   Each person holds at most `TICKETS_PER_PERSON_MAX` (4) for a session, their
+   own oldest dropped first, so one who asks in a loop pushes out only their
+   own tickets, never anyone else's; `TICKETS_MAX` across everyone is a last
+   resort.
 
 ## How a socket goes
 
-A socket is the host's `GET /ws` upgrade with a ticket in `wsTicket`, never a
-pass (one in a `pass` parameter is refused, as the host refuses it). It goes
-through with no pass, but only with a ticket the gateway saw issued, for the
-address's session, whose pass has not expired and whose person is not
-refused: the gateway takes the ticket (once), so it knows whose socket it is.
+A socket is the host's `GET /ws` upgrade, at a verified address, with a
+ticket in `wsTicket`, never a pass (one in a `pass` parameter is refused, as
+the host refuses it). It goes through with no pass, but only with a ticket the
+gateway saw issued, for the address's session, whose pass has not expired and
+whose person is not refused: the gateway takes the ticket (once), so it knows
+whose socket it is. It is served from the route held, never asking the API.
 Otherwise the socket is upgraded and closed with `4401` (`A valid socket
 ticket is required.`), as the host closes one, and t3's client asks for a new
 ticket, through the gateway: a ticket issued before the gateway restarted is
@@ -148,8 +177,9 @@ it.
   clock (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
   `process`…).
 - `src/adapters/api` (the API over `fetch`), `adapters/pass` (jose over
-  WebCrypto) and `adapters/upstream` (the hosts over `fetch`) use what every
-  web-standard runtime has: no `node:` builtin and no Node global.
+  WebCrypto), `adapters/address` (the address tags, WebCrypto) and
+  `adapters/upstream` (the hosts over `fetch`) use what every web-standard
+  runtime has: no `node:` builtin and no Node global.
 - `src/adapters/node` is the one place that is Node's: its HTTP server and the
   socket relay over `ws`.
 - The ring: `src/config.ts` (a pure parser of the environment, which may read
@@ -172,7 +202,8 @@ To add a layer, add a row to `LAYERS` in `src/boundary.test.ts` first.
 the key:
 
 - `GATEWAY_SECRET`: the API's `GATEWAY_SECRET`, at least 32 printable
-  characters with no space.
+  characters with no space. It is also what the address tags' key is derived
+  from.
 - `API_URL`: the API's origin (`http://127.0.0.1:3100` in development).
 - `SESSION_GATEWAY_URL`: the API's `SESSION_GATEWAY_URL`, whose host after
   `{session}` is the suffix every session's address ends with.
@@ -189,7 +220,9 @@ A test sits beside its module. `src/gateway.test.ts` starts the gateway as
 host behind a locked sandbox and the stand-in API. It checks the descriptor
 going through with the sandbox's headers added and the hop's and provider's
 taken out; every kind of refused pass reaching nothing; a preflight answered
-here; addresses that are no session's and sessions the API does not know;
+here; addresses that are no session's, or whose tag the API never made, and a
+flood of made-up ones spending no lookup while a real chat starts; ticket
+requests limited per person; sessions the API does not know;
 the body's cap; the provider's own answers and redirects as the gateway's
 `502`; a route held while the API is down; a socket with a ticket, its frames
 both ways and the host's close codes; sockets with no valid ticket closed

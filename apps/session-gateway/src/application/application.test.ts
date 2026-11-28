@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HostRoute, RouteAnswer, SessionApi, SocketCheck, SocketVerdict } from './ports.js';
 import { routeBook } from './routeBook.js';
 import { REVOKED_CLOSE, revocations, socketWatch } from './sockets.js';
-import { ticketBook } from './tickets.js';
+import { ticketBook, ticketRequests } from './tickets.js';
 
 const ROUTE: HostRoute = { hostUrl: 'https://7420-sbx.e2b.app', headers: { 'x-token': 't' } };
 
@@ -34,11 +34,11 @@ describe('routeBook', () => {
       { kind: 'route', route: ROUTE },
     );
     const book = routeBook({ api, clock, log: () => {} }, { freshMs: 1000 });
-    expect(await book.lookup('s-1')).toEqual({ kind: 'route', route: ROUTE });
-    expect(await book.lookup('s-1')).toEqual({ kind: 'route', route: ROUTE });
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
     expect(asked).toEqual(['s-1']);
     clock.now += 1000;
-    await book.lookup('s-1');
+    await book.lookup('s-1', 'pass');
     expect(asked).toEqual(['s-1', 's-1']);
   });
 
@@ -51,21 +51,21 @@ describe('routeBook', () => {
       { kind: 'unknown' },
     );
     const book = routeBook({ api, clock, log: (line) => lines.push(line) }, { freshMs: 10 });
-    await book.lookup('s-1');
+    await book.lookup('s-1', 'pass');
     clock.now += 10;
-    expect(await book.lookup('s-1')).toEqual({ kind: 'route', route: ROUTE });
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
     expect(lines).toEqual(['session s-1: the API did not answer; its route held is kept']);
-    expect(await book.lookup('s-1')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'unknown' });
   });
 
   it('keeps an unknown id unknown for a while, and is unavailable with nothing held', async () => {
     const clock = clockAt();
     const { api, asked } = apiAnswering({ kind: 'unknown' }, { kind: 'unavailable' });
     const book = routeBook({ api, clock, log: () => {} }, { unknownForMs: 500 });
-    expect(await book.lookup('s-2')).toEqual({ kind: 'unknown' });
-    expect(await book.lookup('s-2')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unknown' });
     clock.now += 500;
-    expect(await book.lookup('s-2')).toEqual({ kind: 'unavailable' });
+    expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unavailable' });
     expect(asked).toEqual(['s-2', 's-2']);
   });
 
@@ -82,7 +82,11 @@ describe('routeBook', () => {
       checkSockets: async () => [],
     };
     const book = routeBook({ api, clock: clockAt(), log: () => {} });
-    const waiting = [book.lookup('s-3'), book.lookup('s-3'), book.lookup('s-3')];
+    const waiting = [
+      book.lookup('s-3', 'pass'),
+      book.lookup('s-3', 'pass'),
+      book.lookup('s-3', 'pass'),
+    ];
     release({ kind: 'route', route: ROUTE });
     expect(await Promise.all(waiting)).toEqual(
       Array.from({ length: 3 }, () => ({ kind: 'route', route: ROUTE })),
@@ -97,12 +101,15 @@ describe('routeBook', () => {
       { kind: 'unknown' },
       { kind: 'unknown' },
     );
-    const book = routeBook({ api, clock, log: () => {} }, { lookupsPerSecond: 1, lookupBurst: 2 });
-    expect(await book.lookup('a')).toEqual({ kind: 'unknown' });
-    expect(await book.lookup('b')).toEqual({ kind: 'unknown' });
-    expect(await book.lookup('c')).toEqual({ kind: 'limited' });
+    const book = routeBook(
+      { api, clock, log: () => {} },
+      { passLookupsPerSecond: 1, passLookupBurst: 2 },
+    );
+    expect(await book.lookup('a', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('b', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('c', 'pass')).toEqual({ kind: 'limited' });
     clock.now += 1000;
-    expect(await book.lookup('c')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('c', 'pass')).toEqual({ kind: 'unknown' });
     expect(asked).toEqual(['a', 'b', 'c']);
   });
 
@@ -111,16 +118,54 @@ describe('routeBook', () => {
     const answers = Array.from({ length: 5 }, (): RouteAnswer => ({ kind: 'route', route: ROUTE }));
     const { api, asked } = apiAnswering(...answers);
     const book = routeBook({ api, clock, log: () => {} }, { max: 2 });
-    await book.lookup('a');
-    await book.lookup('b');
-    await book.lookup('c');
+    await book.lookup('a', 'pass');
+    await book.lookup('b', 'pass');
+    await book.lookup('c', 'pass');
     expect(book.size()).toBe(2);
-    await book.lookup('a');
+    await book.lookup('a', 'pass');
     expect(asked).toEqual(['a', 'b', 'c', 'a']);
     book.forget('a');
     book.doubt('c');
-    await book.lookup('c');
+    await book.lookup('c', 'pass');
     expect(asked).toEqual(['a', 'b', 'c', 'a', 'c']);
+  });
+});
+
+describe('routeBook, by who asks', () => {
+  it('never asks the API for a socket’s upgrade, which is served from a route held alone', async () => {
+    const clock = clockAt();
+    const { api, asked } = apiAnswering({ kind: 'route', route: ROUTE });
+    const book = routeBook({ api, clock, log: () => {} }, { freshMs: 10 });
+    expect(await book.lookup('s-1', 'held')).toEqual({ kind: 'unknown' });
+    expect(asked).toEqual([]);
+    await book.lookup('s-1', 'pass');
+    clock.now += 1000;
+    // Past fresh, a held route still serves an upgrade, which asks nothing.
+    expect(await book.lookup('s-1', 'held')).toEqual({ kind: 'route', route: ROUTE });
+    expect(asked).toEqual(['s-1']);
+  });
+
+  it('keeps the lookups of verified passes apart from what pass-less requests spend', async () => {
+    const clock = clockAt();
+    const unknown: RouteAnswer = { kind: 'unknown' };
+    const { api, asked } = apiAnswering(unknown, unknown, unknown, unknown, unknown);
+    const book = routeBook(
+      { api, clock, log: () => {} },
+      {
+        addressLookupsPerSecond: 1,
+        addressLookupBurst: 2,
+        passLookupsPerSecond: 1,
+        passLookupBurst: 2,
+      },
+    );
+    // Pass-less requests drain their own budget...
+    expect(await book.lookup('a', 'address')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('b', 'address')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('c', 'address')).toEqual({ kind: 'limited' });
+    // ...and a verified pass still gets its lookup.
+    expect(await book.lookup('c', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('d', 'pass')).toEqual({ kind: 'unknown' });
+    expect(asked).toEqual(['a', 'b', 'c', 'd']);
   });
 });
 
@@ -141,6 +186,51 @@ describe('ticketBook', () => {
     expect(book.take('t-3')).toBeNull();
     expect(book.take('t-5')).toEqual(owner);
     expect(book.take('')).toBeNull();
+  });
+});
+
+describe('ticketBook, per person', () => {
+  it('drops only the asker’s own oldest tickets, never another person’s', () => {
+    const clock = clockAt();
+    const book = ticketBook(clock, { perPerson: 2, max: 100 });
+    const theirs = { sessionId: 's-1', personId: 'p-other', passExpiresAt: 2000 };
+    const mine = { sessionId: 's-1', personId: 'p-loop', passExpiresAt: 2000 };
+    book.record('their-ticket', theirs);
+    for (let n = 0; n < 50; n += 1) book.record(`mine-${n}`, mine);
+    expect(book.size()).toBe(3);
+    expect(book.take('their-ticket')).toEqual(theirs);
+    expect(book.take('mine-48')).toEqual(mine);
+    expect(book.take('mine-49')).toEqual(mine);
+    expect(book.take('mine-47')).toBeNull();
+  });
+
+  it('counts a person’s tickets per session, and keeps the global cap as a last resort', () => {
+    const clock = clockAt();
+    const book = ticketBook(clock, { perPerson: 2, max: 3 });
+    const owner = (sessionId: string, personId: string) => ({
+      sessionId,
+      personId,
+      passExpiresAt: 2000,
+    });
+    book.record('a', owner('s-1', 'p-1'));
+    book.record('b', owner('s-2', 'p-1'));
+    book.record('c', owner('s-1', 'p-2'));
+    book.record('d', owner('s-2', 'p-2'));
+    expect(book.size()).toBe(3);
+    expect(book.take('a')).toBeNull();
+    expect(book.take('b')).toEqual(owner('s-2', 'p-1'));
+  });
+});
+
+describe('ticketRequests', () => {
+  it('limit each person’s ticket requests, apart from everyone else’s', () => {
+    const clock = clockAt();
+    const asks = ticketRequests(clock, { perSecond: 1, burst: 3 });
+    expect([asks.allow('p-1'), asks.allow('p-1'), asks.allow('p-1')]).toEqual([true, true, true]);
+    expect(asks.allow('p-1')).toBe(false);
+    expect(asks.allow('p-2')).toBe(true);
+    clock.now += 1000;
+    expect(asks.allow('p-1')).toBe(true);
   });
 });
 
