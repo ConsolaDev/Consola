@@ -150,9 +150,12 @@ here that the host fills.
   `@consola/conversation` (no `@consola/*`, no `@t3tools/*`), nothing outside
   `src/`, and no SDK; `package.json` has two dependencies, `effect` and
   `@consola/conversation`;
-- the contract side imports only `effect`, `@consola/conversation` (and its
-  entry points) and other contract-side files: never `src/server/`, never a
-  Node builtin, and it refers to no global that reaches the machine
+- the contract side imports only the modules of `effect` it uses
+  (`CONTRACT_EFFECT_MODULES`: `Duration`, `Effect`, `Schema`,
+  `SchemaTransformation`; some others do I/O themselves, and the test fails on a
+  listed one the side no longer uses), `@consola/conversation` (and its entry
+  points) and other contract-side files: never `src/server/`, never a Node
+  builtin, and it refers to no global that reaches the machine
   (`MACHINE_GLOBALS`, the list `conversation`'s test keeps). The client entry
   point and the root reach nothing else;
 - the server side may also import Node's builtins, by their `node:` names;

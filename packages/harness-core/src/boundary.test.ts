@@ -11,10 +11,10 @@ import { describe, expect, it } from 'vite-plus/test';
  * - **The contract side**: every source file outside `server/` and `testing/`. The provider and
  *   instance shapes, the harnesses' settings and their forms, model selection, usage limits, and
  *   the `client` entry point (labels, icons, the provider client registry), which a browser reads
- *   (`conversation-client`, 42.24). A file there imports only `effect`, `@consola/conversation`
- *   (the wire, which does no I/O either) and other contract-side files, never a `node:` builtin,
- *   and refers to no global that reaches the machine. `index.ts`, the package's root, holds only
- *   `export … from` of contract-side files.
+ *   (`conversation-client`, 42.24). A file there imports only the modules of `effect` it lists
+ *   (`CONTRACT_EFFECT_MODULES`), `@consola/conversation` (the wire, which does no I/O either) and
+ *   other contract-side files, never a `node:` builtin, and refers to no global that reaches the
+ *   machine. `index.ts`, the package's root, holds only `export … from` of contract-side files.
  * - **The server side**: `server/`, the Node half every harness runs on (sessions, turns, drivers,
  *   snapshots, the CLI helpers). It may also import Node's builtins and reach the machine.
  *
@@ -30,9 +30,23 @@ const ENTRY = 'index.ts';
 const CLIENT = 'client.ts';
 const PACKAGE = '@consola/harness-core';
 
-/** The packages a source file may import, by name or any module under it. */
+/** The packages a source file may import: effect (on the contract side, only the modules below). */
 const EFFECT = 'effect';
 const CONVERSATION = '@consola/conversation';
+/**
+ * The modules of `effect` the contract side may import. Not "any module of `effect`": some do
+ * I/O themselves (`effect/http/FetchHttpClient` calls `fetch`, `effect/process/ChildProcess`
+ * spawns), and the contract side would reach the machine through them while naming no global.
+ * Add a module only after reading what it reaches; the test fails on one the side no longer
+ * uses. The server side may import any. (`@consola/conversation`'s boundary test keeps the wire's
+ * own list.)
+ */
+const CONTRACT_EFFECT_MODULES = [
+  'effect/Duration',
+  'effect/Effect',
+  'effect/Schema',
+  'effect/SchemaTransformation',
+];
 /** The only workspace package any file may import. */
 const WORKSPACE_PACKAGES = /^@(consola|t3tools)\//;
 
@@ -304,7 +318,7 @@ function violationsOf(file: string, source: string): string[] {
     const name = packageName(specifier);
     if (name === CONVERSATION) return false;
     if (WORKSPACE_PACKAGES.test(specifier)) return true;
-    if (name === EFFECT) return false;
+    if (name === EFFECT) return contract && !CONTRACT_EFFECT_MODULES.includes(specifier);
     if (test) return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(name);
     if (contract) return true; // no builtin, no other package
     return !(specifier.startsWith('node:') && isBuiltin(specifier)); // the server side: Node's own
@@ -382,13 +396,23 @@ describe('the package is what a harness builds on: a contract side and a Node si
       expect(
         [...packages].filter(
           (specifier) =>
-            packageName(specifier) !== EFFECT && packageName(specifier) !== CONVERSATION,
+            !CONTRACT_EFFECT_MODULES.includes(specifier) &&
+            packageName(specifier) !== CONVERSATION,
         ),
         entry,
       ).toEqual([]);
     }
     // The root reaches every contract-side file the provider packages read through it.
     expect(reachedFrom(ENTRY).files.size).toBeGreaterThan(15);
+  });
+
+  it("the list of effect's modules holds what the contract side uses, and no more", () => {
+    const imported = new Set(
+      sourceFiles()
+        .filter(isContractFile)
+        .flatMap((file) => importsOf(readFileSync(join(SRC, file), 'utf8'), file)),
+    );
+    expect(CONTRACT_EFFECT_MODULES.filter((module) => !imported.has(module))).toEqual([]);
   });
 
   it('depends on effect and the wire alone', () => {
@@ -436,6 +460,9 @@ describe('the package is what a harness builds on: a contract side and a Node si
     ['settings.ts', './providerInstance.ts', true],
     ['client.ts', './model.ts', true],
     ['settings.ts', 'effect/Schema', true],
+    ['settings.ts', 'effect/http/FetchHttpClient', false],
+    ['client.ts', 'effect/process/ChildProcess', false],
+    ['settings.ts', 'effect', false],
     ['settings.ts', '@consola/conversation', true],
     ['settings.ts', '@consola/conversation/mcpApp', true],
     ['settings.ts', './server/ProviderHost.ts', false],
