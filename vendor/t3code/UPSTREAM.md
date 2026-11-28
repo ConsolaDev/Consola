@@ -29,6 +29,26 @@ t3 stays readable MIT code. A fix there can still be copied by hand, with
 attribution, when it is worth it; that is a change like any other, not a
 re-sync.
 
+## Forked out of this folder
+
+Packages that have left this folder as Consola's own. Each is MIT with t3's
+`LICENSE`, and every importer still here imports it by its new name (with a
+`workspace:*` dependency). That rename is the one edit a fork makes to what stays
+here: a copied or lifted file that imported a forked package differs from
+`c1bc3845` in those import lines (a `package.json`, in that dependency), and in
+nothing else. Every "byte for byte" below holds but for that.
+
+| Was here as | Is now | Issue |
+|---|---|---|
+| `effect-acp` (`packages/effect-acp`, 23 files) | `@consola/acp-protocol` (`packages/acp-protocol` in Consola's tree), regenerated from the Agent Client Protocol's releases | 42.5 (CON-173) |
+| `effect-codex-app-server` (`packages/effect-codex-app-server`, 21 files) | `@consola/codex-protocol` (`packages/codex-protocol`), regenerated from Codex's app-server protocol at a Codex release | 42.5 (CON-173) |
+
+A fork is a workspace package under `packages/`, so CI checks it in its own
+`package` job (its typecheck and tests), not in the `vendor` job below; a change
+to it still runs the `vendor` job too, for the packages here that import it. The
+tables below list what the last copy brought, the forks included; what is still
+here is the rest.
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
@@ -45,8 +65,8 @@ Asked for:
 | `@t3tools/shared` | `packages/shared` |
 | `@t3tools/provider-core` | `packages/provider-core` |
 | `@t3tools/client-runtime` | `packages/client-runtime` |
-| `effect-acp` | `packages/effect-acp` |
-| `effect-codex-app-server` | `packages/effect-codex-app-server` |
+| `effect-acp` | `packages/effect-acp` (forked out, above) |
+| `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
 | `@t3tools/provider-acp` | `packages/provider-acp` |
 | `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` |
 | `@t3tools/provider-opencode` | `packages/provider-opencode` |
@@ -79,7 +99,8 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
-set by a relative path.
+set by a relative path. Since the two forks above, 29 of them (1,505 files) are
+still here.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -91,7 +112,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all.
+are already here. 34 copied packages in all, 32 of them still here.
 
 ## Copied root files
 
@@ -128,7 +149,7 @@ they need, and gives them entry packages shaped like `provider-pi`. The rules:
   file is copied byte for byte from `c1bc3845`.
 - When a lifted file imports another server file, that file is lifted too,
   transitively. Nothing is stubbed or rewritten to avoid a copy. Imports of
-  the copied packages (`@t3tools/*`, `effect-acp`, …) stay package imports. A
+  the copied packages (`@t3tools/*`, and the forks' `@consola/*` names) stay package imports. A
   later lift (Codex, the orchestration) adds what its closure lacks to the
   same tree; files already there are not copied again. The last copy
   (`c1bc3845`) computed the tree again from every lift's seeds at once

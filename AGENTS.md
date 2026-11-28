@@ -80,7 +80,9 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, a runner on local sandboxes and t3's client, with
-no credential) and the copied
+no credential), the packages forked out of t3code (`packages/acp-protocol`,
+`@consola/acp-protocol`, and `packages/codex-protocol`,
+`@consola/codex-protocol`, both MIT) and the copied
 t3code packages under `vendor/t3code/` ("Vendored t3code", below). Turborepo
 orchestrates builds, tests, and typechecking; the root runs leave `vendor/`
 out. Paths below beginning with `src/`, `scripts/`, or `dist/` are relative to
@@ -419,6 +421,18 @@ one's `AGENTS.md` before changing it. The copied packages' own checks are not pa
 `pnpm test` or `pnpm typecheck`: run
 `pnpm run test:vendor` and `pnpm run typecheck:vendor` (CI's `vendor` job, on Linux, where a
 few of t3's tests assume Linux and fail on macOS).
+
+A fork leaves `vendor/t3code/` for `packages/<name>` under `@consola/<name>`, stays MIT with
+t3's `LICENSE`, keeps t3's toolchain (Effect 4, `effect-tsgo`, Vite+) and renames its Effect
+service keys to start with its package name (effect-tsgo's `deterministicKeys`). Every importer,
+in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
+A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
+job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). The forks so far are
+the two generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
+`packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
+protocol by its own `generate` script, never copied from t3, and `generate:check` fails unless
+the committed code is what that release generates; its README says how to move to the next
+release.
 
 ## Critical Patterns
 
