@@ -17,6 +17,12 @@ import { createInstallStateSigner } from './company/adapters/github/installState
 import { createHostChannel } from './company/adapters/host/hostChannel.js';
 import { createWebhookSignatures } from './company/adapters/github/webhookSignatures.js';
 import { COMPANY_ROUTES, registerCompanyRoutes } from './company/adapters/http/app.js';
+import {
+  GATEWAY_ROUTES,
+  gatewayAddresses,
+  registerGatewayRoutes,
+} from './company/adapters/http/gateway.js';
+import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
 import { GITHUB_ROUTES, registerGitHubRoutes } from './company/adapters/http/gitHub.js';
 import { GITHUB_WEBHOOK_PATH } from './company/adapters/http/gitHubContract.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
@@ -50,8 +56,9 @@ import type { AppDatabase } from './persistence/database.js';
 
 /**
  * Every route the app serves through its contract, in the order `composeApi` registers them:
- * accounts', company's, GitHub's, Slack's and the ring's health check. `openapi.test.ts` checks
- * that the composed app serves these and nothing else but `OUTSIDE_THE_CONTRACT`.
+ * accounts', company's, GitHub's, Slack's, the session gateway's and the ring's health check.
+ * `openapi.test.ts` checks that the composed app serves these and nothing else but
+ * `OUTSIDE_THE_CONTRACT`.
  */
 export const ROUTES = [
   ...ACCOUNT_ROUTES,
@@ -59,17 +66,24 @@ export const ROUTES = [
   ...GITHUB_ROUTES,
   ...SLACK_ROUTES,
   ...SLACK_EVENT_ROUTES,
+  ...GATEWAY_ROUTES,
   ...RING_ROUTES,
 ];
 
 /**
  * The paths Consola's origin check does not guard (`createFrontDoor`): every path under
  * Better Auth's `/api/auth/`, whose routes check their own trusted origins (`PUBLIC_URL`), as
- * they did before the apps merged; GitHub's webhook deliveries, exactly that path; and every
- * factory's Slack events, under `SLACK_EVENTS_PATH_PREFIX`. The last two carry no cookie and no
- * Origin, and are signed instead.
+ * they did before the apps merged; GitHub's webhook deliveries, exactly that path; every
+ * factory's Slack events, under `SLACK_EVENTS_PATH_PREFIX`; and the session gateway's check of its
+ * sockets, exactly that path. The last three carry no cookie and no Origin: the first two are
+ * signed, and the gateway presents its secret.
  */
-export const ORIGIN_EXEMPT = ['/api/auth/', GITHUB_WEBHOOK_PATH, SLACK_EVENTS_PATH_PREFIX] as const;
+export const ORIGIN_EXEMPT = [
+  '/api/auth/',
+  GITHUB_WEBHOOK_PATH,
+  SLACK_EVENTS_PATH_PREFIX,
+  GATEWAY_SOCKET_CHECK_PATH,
+] as const;
 
 /**
  * Runs work once the answer that started it is sent: on the next turn of the event loop, so the
@@ -170,6 +184,12 @@ export async function composeApi(
       })
     : keptInStep;
   const passKey = config.runner ? await createPassSigner(config.runner.passPrivateKey) : null;
+  // What a session's host needs to be reached (a locked sandbox's credential) is kept sealed under
+  // a key of the runner's own, never the connections' (`SESSION_SECRETS_KEY`, `config.ts`).
+  const sessionSecrets = config.runner
+    ? createSecretSealer(config.runner.sessionSecretsKey, 'SESSION_SECRETS_KEY')
+    : null;
+  const { gateway } = config;
   const runner = createRunnerSocket({
     settings:
       config.runner && passKey
@@ -179,7 +199,7 @@ export async function composeApi(
             passPublicKeyPem: passKey.publicKeyPem,
           }
         : null,
-    ports: { sessions, clock: systemClock },
+    ports: { sessions, clock: systemClock, sessionSecrets },
   });
   const cloudSessions: CloudSessionPorts = {
     sessions,
@@ -190,6 +210,9 @@ export async function composeApi(
     // A running session's host, at the address its runner reported, if the deployment calls it:
     // a follow-up's way in.
     hosts: createHostChannel({ addresses: config.sandboxHosts, report }),
+    sessionSecrets,
+    // With a gateway, the browser reaches a session's host at its gateway address alone.
+    gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
   };
 
   const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
@@ -288,6 +311,19 @@ export async function composeApi(
         }
       : null,
     log: console,
+  });
+
+  // The session gateway, which is no person and presents its secret: where a running session's
+  // host is, and which of the sockets it holds may stay open.
+  registerGatewayRoutes(app, {
+    secret: gateway?.secret ?? null,
+    ports: {
+      sessions,
+      membership,
+      sessionSecrets,
+      addresses: config.sandboxHosts,
+      report,
+    },
   });
 
   registerHealthRoute(app, [

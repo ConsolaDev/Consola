@@ -10,8 +10,13 @@
  * the runner not: each sandbox is leased for `SANDBOX_LEASE_SECONDS` and renewed while the runner
  * holds it, never past the cap.
  */
-import { isHostUrl } from '@consola/runner-protocol';
-import type { AgentRunReport, SessionStart, SessionUpdate } from '@consola/runner-protocol';
+import { isHostHeaders, isHostUrl } from '@consola/runner-protocol';
+import type {
+  AgentRunReport,
+  HostHeaders,
+  SessionStart,
+  SessionUpdate,
+} from '@consola/runner-protocol';
 import type { Sandbox, Sandboxes } from '@consola/sandbox';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -175,6 +180,8 @@ type Held = {
   ending: boolean;
   sawExitLine: boolean;
   hostUrl: string | null;
+  /** What a request to `hostUrl` carries to reach the host: a locked sandbox's credential. */
+  hostHeaders: HostHeaders;
   title: string | null;
   /** An agent run's last report, said again with the session's state after each `hello`. */
   agentRun: AgentRunReport | null;
@@ -370,13 +377,21 @@ export const makeSandboxSessions = (
             "The sandbox exposed the session's port at an address the cell does not take.",
           );
         }
+        if (!isHostHeaders(exposed.headers)) {
+          return yield* refuse(
+            "The sandbox's port needs headers the cell does not take, so nothing could reach it.",
+          );
+        }
         session.ready = true;
         session.hostUrl = exposed.url;
+        session.hostHeaders = exposed.headers;
+        // The headers are the sandbox's credential: they go to the cell, never to a log.
         yield* send(session, {
           type: 'session.update',
           sessionId: session.start.sessionId,
           status: 'running',
           hostUrl: exposed.url,
+          hostHeaders: exposed.headers,
         });
       });
 
@@ -476,13 +491,11 @@ export const makeSandboxSessions = (
             options.sandboxes.create({
               template: options.template ?? SESSION_TEMPLATE,
               env: sandboxEnvFor(session.start, options.secrets, options.idleMinutes),
+              // No `publicPorts`: the sandbox's ports stay locked to the provider's credential,
+              // which `ready` reports with the host's address, and the session gateway adds for
+              // the browser (Linear: "10.5 A session gateway: sandboxes stay private, the
+              // browser reaches the host through Consola", https://linear.app/consola/issue/CON-105).
               lifetimeSeconds,
-              // The browser reaches the host at the exposed address, and a browser's WebSocket
-              // cannot carry a provider's credential: the host guards its port with a pass, then
-              // a ticket. This opens every port in the sandbox, until a gateway stands in front
-              // (Linear: "10.5 A session gateway: sandboxes stay private, the browser reaches the
-              // host through Consola", https://linear.app/consola/issue/CON-105).
-              publicPorts: true,
             }),
           `The sandbox was not made ${withinCallTimeoutText}.`,
           // Made after all: nothing will use it, and nothing else would stop it.
@@ -642,6 +655,7 @@ export const makeSandboxSessions = (
           if (session.ready && session.hostUrl !== null) {
             state.status = 'running';
             state.hostUrl = session.hostUrl;
+            state.hostHeaders = session.hostHeaders;
           }
           if (session.title !== null) state.title = session.title;
           if (session.agentRun !== null) state.agentRun = session.agentRun;
@@ -678,6 +692,7 @@ export const makeSandboxSessions = (
           ending: false,
           sawExitLine: false,
           hostUrl: null,
+          hostHeaders: {},
           title: null,
           agentRun: null,
         };

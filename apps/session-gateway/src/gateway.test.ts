@@ -1,0 +1,523 @@
+import { createHmac, hkdfSync } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import type { IncomingHttpHeaders } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import WebSocket from 'ws';
+import { startGateway } from './compose.js';
+import type { RunningGateway } from './compose.js';
+import { loadConfig } from './config.js';
+import { SOCKET_FRAME_MAX_BYTES } from './domain/limits.js';
+import { GATEWAY_SECRET, startFakeApi } from './testing/fakeApi.js';
+import type { FakeApi } from './testing/fakeApi.js';
+import { SANDBOX_HEADER, SANDBOX_TOKEN, startFakeHost } from './testing/fakeHost.js';
+import type { FakeHost } from './testing/fakeHost.js';
+import { makePassKeys, signPass } from './testing/passes.js';
+import type { PassKeys } from './testing/passes.js';
+
+// The gateway as `main.ts` starts it (`startGateway`), on port 0, between real servers: a
+// stand-in for a session's host behind a locked sandbox (403 without its credential), and a
+// stand-in for the API's gateway routes, which can stop and start again as a deploy does.
+
+const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
+const OTHER = '7c1f0a52-3b8e-4d61-9a2f-5e4c3b2a1d0f';
+/**
+ * A session's address as the API makes it: its id and its tag, the HMAC of the id under a key
+ * derived from the gateway's secret, made here with node:crypto as the API makes it.
+ */
+const addressOf = (sessionId: string, secret = GATEWAY_SECRET) => {
+  const key = Buffer.from(
+    hkdfSync('sha256', secret, Buffer.alloc(0), 'consola session gateway address v1', 32),
+  );
+  const tag = createHmac('sha256', key).update(sessionId).digest('hex').slice(0, 20);
+  return `${sessionId}-${tag}.sessions.localhost`;
+};
+const ADDRESS = addressOf(SESSION);
+/** How often the sockets' check runs here: fast, so a test sees it within a second. */
+const CHECK_EVERY_MS = 100;
+
+let keys: PassKeys;
+let api: FakeApi;
+let host: FakeHost;
+let gateway: RunningGateway;
+let logged: string[];
+let opened: WebSocket[];
+
+const start = async () =>
+  startGateway(
+    loadConfig({
+      GATEWAY_SECRET,
+      API_URL: api.apiUrl,
+      SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+      PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
+      PORT: '0',
+    }),
+    { log: (line) => logged.push(line), checkEveryMs: CHECK_EVERY_MS },
+  );
+
+beforeEach(async () => {
+  keys = makePassKeys();
+  api = await startFakeApi();
+  host = await startFakeHost();
+  api.routes.set(SESSION, {
+    hostUrl: host.hostUrl,
+    headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN },
+  });
+  logged = [];
+  opened = [];
+  gateway = await start();
+});
+
+afterEach(async () => {
+  for (const socket of opened) socket.terminate();
+  await gateway.close();
+  await host.close();
+  await api.stop();
+  // Nothing the gateway said names its secret, the sandbox's credential or a ticket.
+  const said = logged.join('\n');
+  expect(said).not.toContain(GATEWAY_SECRET);
+  expect(said).not.toContain(SANDBOX_TOKEN);
+});
+
+type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
+
+/** A request to the gateway as a browser sends it to `address`: its host name in `Host`. */
+function ask(
+  method: string,
+  path: string,
+  options: { address?: string; headers?: Record<string, string>; body?: string } = {},
+): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const outgoing = httpRequest(
+      {
+        host: '127.0.0.1',
+        port: gateway.port,
+        method,
+        path,
+        headers: { host: `${options.address ?? ADDRESS}:3200`, ...options.headers },
+      },
+      (incoming) => {
+        let body = '';
+        incoming.on('data', (chunk: Buffer) => {
+          body += chunk.toString('utf8');
+        });
+        incoming.on('end', () =>
+          resolve({ status: incoming.statusCode ?? 0, headers: incoming.headers, body }),
+        );
+      },
+    );
+    outgoing.on('error', reject);
+    if (options.body !== undefined) outgoing.write(options.body);
+    outgoing.end();
+  });
+}
+
+const bearer = (pass: string) => ({ authorization: `Bearer ${pass}` });
+
+/** A ticket for `pass`, through the gateway, as t3's client asks for one. */
+async function ticketFor(pass: string): Promise<string> {
+  const answer = await ask('POST', '/api/auth/websocket-ticket/rpc', { headers: bearer(pass) });
+  expect(answer.status).toBe(200);
+  return (JSON.parse(answer.body) as { ticket: string }).ticket;
+}
+
+/** A socket to `address`'s `/ws` through the gateway, open, or the code it was closed with. */
+function socketTo(
+  path: string,
+  address = ADDRESS,
+): Promise<{ socket: WebSocket } | { closed: number } | { refused: number }> {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`ws://${address}:${gateway.port}${path}`, {
+      // Every session's address is this machine's, whatever its name resolves to here.
+      lookup: (_name: string, options: { all?: boolean }, found: (...args: unknown[]) => void) =>
+        options.all
+          ? found(null, [{ address: '127.0.0.1', family: 4 }])
+          : found(null, '127.0.0.1', 4),
+    } as WebSocket.ClientOptions);
+    opened.push(socket);
+    socket.once('open', () => resolve({ socket }));
+    socket.once('close', (code) => resolve({ closed: code }));
+    socket.once('unexpected-response', (_request, response) => {
+      resolve({ refused: response.statusCode ?? 0 });
+      socket.terminate();
+    });
+    socket.on('error', () => undefined);
+  });
+}
+
+/** The code a socket to `path` closes with, once it has opened or been refused. */
+function closedWith(path: string, address = ADDRESS): Promise<number> {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`ws://${address}:${gateway.port}${path}`, {
+      lookup: (_name: string, options: { all?: boolean }, found: (...args: unknown[]) => void) =>
+        options.all
+          ? found(null, [{ address: '127.0.0.1', family: 4 }])
+          : found(null, '127.0.0.1', 4),
+    } as WebSocket.ClientOptions);
+    opened.push(socket);
+    socket.once('close', (code) => resolve(code));
+    socket.once('unexpected-response', (_request, response) => {
+      resolve(response.statusCode ?? 0);
+      socket.terminate();
+    });
+    socket.on('error', () => undefined);
+  });
+}
+
+async function openSocket(pass: string): Promise<WebSocket> {
+  const ticket = await ticketFor(pass);
+  const opening = await socketTo(`/ws?wsTicket=${encodeURIComponent(ticket)}`);
+  if (!('socket' in opening)) {
+    throw new Error(`the socket did not open: ${JSON.stringify(opening)}`);
+  }
+  return opening.socket;
+}
+
+const nextMessage = (socket: WebSocket) =>
+  new Promise<string>((resolve) => socket.once('message', (data) => resolve(data.toString())));
+
+const closeOf = (socket: WebSocket) =>
+  new Promise<{ code: number; reason: string }>((resolve) =>
+    socket.once('close', (code, reason) => resolve({ code, reason: reason.toString() })),
+  );
+
+describe('a request', () => {
+  it('for the descriptor goes through with no pass, with the sandbox’s credential added, and back without the hop’s or the provider’s headers', async () => {
+    const answer = await ask('GET', '/.well-known/t3/environment', {
+      headers: { cookie: 'consola=1', 'x-forwarded-for': '203.0.113.7' },
+    });
+    expect(answer.status).toBe(200);
+    expect(JSON.parse(answer.body)).toMatchObject({ label: 'Consola host' });
+    const heard = host.heard.at(-1);
+    expect(heard?.headers[SANDBOX_HEADER]).toBe(SANDBOX_TOKEN);
+    expect(heard?.headers.cookie).toBeUndefined();
+    expect(heard?.headers['x-forwarded-for']).toBeUndefined();
+    expect(heard?.headers['accept-encoding']).toBe('identity');
+    expect(answer.headers.server).toBeUndefined();
+    expect(answer.headers['x-hop']).toBeUndefined();
+    expect(answer.headers['set-cookie']).toBeUndefined();
+    expect(answer.headers['access-control-allow-origin']).toBe('*');
+  });
+
+  it('with a pass for its session reaches the host, the pass and the body as sent', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION });
+    const answer = await ask('POST', '/echo', {
+      headers: { ...bearer(pass), 'content-type': 'application/json' },
+      body: '{"hello":"sprocket"}',
+    });
+    expect(answer.status).toBe(200);
+    expect(JSON.parse(answer.body)).toEqual({ echoed: '{"hello":"sprocket"}' });
+    expect(host.heard.at(-1)?.headers.authorization).toBe(`Bearer ${pass}`);
+    expect(logged.join('\n')).not.toContain(pass);
+  });
+
+  it('whose pass is missing, expired, another key’s, not a pass or another session’s never reaches the host, and reads as the host’s refusal', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const foreign = makePassKeys();
+    const refusals: Array<[string, Record<string, string>, string]> = [
+      ['none', {}, 'missing_credential'],
+      ['no bearer', { authorization: 'Basic abc' }, 'missing_credential'],
+      ['garbage', bearer('not-a-pass'), 'invalid_credential'],
+      [
+        'expired',
+        bearer(
+          await signPass(keys, { sessionId: SESSION, issuedAt: now - 400, lifetimeSeconds: 300 }),
+        ),
+        'invalid_credential',
+      ],
+      [
+        'issued in the future',
+        bearer(await signPass(keys, { sessionId: SESSION, issuedAt: now + 600 })),
+        'invalid_credential',
+      ],
+      [
+        'signed by another key',
+        bearer(await signPass(foreign, { sessionId: SESSION })),
+        'invalid_credential',
+      ],
+      [
+        'another typ',
+        bearer(await signPass(keys, { sessionId: SESSION, typ: 'JWT' })),
+        'invalid_credential',
+      ],
+      ['another session', bearer(await signPass(keys, { sessionId: OTHER })), 'invalid_credential'],
+    ];
+    for (const [what, headers, reason] of refusals) {
+      for (const [method, path] of [
+        ['POST', '/api/auth/websocket-ticket/rpc'],
+        ['GET', '/api/auth/session'],
+        ['GET', '/api/orchestration/shell'],
+        ['POST', '/agent-run/follow-ups'],
+        ['GET', '/mcp'],
+      ] as const) {
+        const answer = await ask(method, path, { headers });
+        expect([what, path, answer.status]).toEqual([what, path, 401]);
+        expect(answer.headers['access-control-allow-origin']).toBe('*');
+        expect(JSON.parse(answer.body)).toEqual({
+          _tag: 'EnvironmentAuthInvalidError',
+          code: 'auth_invalid',
+          reason,
+          traceId: 'untraced',
+        });
+      }
+    }
+    expect(host.heard).toEqual([]);
+    // Refused offline: the API was not even asked where the host is.
+    expect(api.asked.routes).toEqual([]);
+  });
+
+  it('is a preflight answered by the gateway, never the host', async () => {
+    const answer = await ask('OPTIONS', '/api/auth/websocket-ticket/rpc', {
+      headers: {
+        origin: 'http://localhost:5175',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'authorization',
+      },
+    });
+    expect(answer.status).toBe(204);
+    expect(answer.headers['access-control-allow-headers']).toContain('authorization');
+    expect(answer.headers['access-control-allow-methods']).toContain('POST');
+    expect(host.heard).toEqual([]);
+  });
+
+  it('to an address that is no session’s is 404, and asks nobody', async () => {
+    for (const address of [
+      'sessions.localhost',
+      'a.b.sessions.localhost',
+      'sprocket.test',
+      // The session's own id, with no tag, or with a tag the API never made.
+      `${SESSION}.sessions.localhost`,
+      `${SESSION}-0123456789abcdef0123.sessions.localhost`,
+      addressOf(SESSION, 'another-secret-sprocket-0123456789abcdef'),
+      // Another session's tag on this one's id.
+      `${SESSION}-${addressOf(OTHER).split('.')[0]?.slice(-20)}.sessions.localhost`,
+    ]) {
+      const answer = await ask('GET', '/.well-known/t3/environment', { address });
+      expect([address, answer.status]).toEqual([address, 404]);
+    }
+    expect(api.asked.routes).toEqual([]);
+    expect(host.heard).toEqual([]);
+  });
+
+  it('for a session the API does not know is 404, asked once while it is kept unknown', async () => {
+    const unknown = addressOf(OTHER);
+    expect((await ask('GET', '/.well-known/t3/environment', { address: unknown })).status).toBe(
+      404,
+    );
+    expect((await ask('GET', '/.well-known/t3/environment', { address: unknown })).status).toBe(
+      404,
+    );
+    expect(api.asked.routes).toEqual([OTHER]);
+  });
+
+  it('for a made-up address never spends a lookup, so a flood of them delays no one', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION });
+    // A pass for the session itself opens nothing at an address the API never gave out.
+    const forged = `${SESSION}-0123456789abcdef0123.sessions.localhost`;
+    const refused = await ask('GET', '/api/auth/session', {
+      address: forged,
+      headers: bearer(pass),
+    });
+    expect(refused.status).toBe(404);
+    // More made-up sessions than any lookup budget holds, each answered at once.
+    const statuses = new Set<number>();
+    for (let n = 0; n < 100; n += 1) {
+      const address = `${String(n).padStart(8, '0')}-made-up-0123456789abcdef0123.sessions.localhost`;
+      statuses.add((await ask('GET', '/.well-known/t3/environment', { address })).status);
+    }
+    expect(statuses).toEqual(new Set([404]));
+    expect(api.asked.routes).toEqual([]);
+    // The real session's chat starts as ever: its descriptor first, with no pass, then a ticket.
+    expect((await ask('GET', '/.well-known/t3/environment')).status).toBe(200);
+    await openSocket(pass);
+    expect(api.asked.routes).toEqual([SESSION]);
+  });
+
+  it('for tickets is limited per person, apart from everyone else', async () => {
+    const mine = await signPass(keys, { sessionId: SESSION, personId: 'person-loop' });
+    const statuses: number[] = [];
+    for (let n = 0; n < 8; n += 1) {
+      statuses.push(
+        (await ask('POST', '/api/auth/websocket-ticket/rpc', { headers: bearer(mine) })).status,
+      );
+    }
+    expect(statuses.slice(0, 6)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(statuses.slice(6)).toEqual([429, 429]);
+    // Another person of the session still gets theirs, and opens a socket with it.
+    const theirs = await signPass(keys, { sessionId: SESSION, personId: 'person-other' });
+    await openSocket(theirs);
+  });
+
+  it('whose body is over the cap is 413, and never reaches the host', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION });
+    const answer = await ask('POST', '/echo', {
+      headers: bearer(pass),
+      body: 'x'.repeat(1024 * 1024 + 1),
+    });
+    expect(answer.status).toBe(413);
+    expect(host.heard).toEqual([]);
+  });
+
+  it('that the sandbox’s provider answers, or that redirects elsewhere, is the gateway’s 502, naming nothing of the provider', async () => {
+    api.routes.set(SESSION, { hostUrl: host.hostUrl, headers: { [SANDBOX_HEADER]: 'wrong' } });
+    const pass = await signPass(keys, { sessionId: SESSION });
+    const locked = await ask('GET', '/api/auth/session', { headers: bearer(pass) });
+    expect(locked.status).toBe(502);
+    expect(locked.body).not.toContain('Sandbox');
+    expect(locked.headers['x-e2b-sandbox']).toBeUndefined();
+
+    api.routes.set(SESSION, {
+      hostUrl: host.hostUrl,
+      headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN },
+    });
+    // The route was doubted, so the next request asks the API again and finds the right one.
+    expect((await ask('GET', '/api/auth/session', { headers: bearer(pass) })).status).toBe(200);
+    const moved = await ask('GET', '/elsewhere', { headers: bearer(pass) });
+    expect(moved.status).toBe(502);
+    expect(moved.headers.location).toBeUndefined();
+  });
+
+  it('reaches the host while the API is down, with the route already held', async () => {
+    expect((await ask('GET', '/.well-known/t3/environment')).status).toBe(200);
+    await api.stop();
+    const pass = await signPass(keys, { sessionId: SESSION });
+    expect((await ask('GET', '/api/auth/session', { headers: bearer(pass) })).status).toBe(200);
+    await api.start();
+  });
+});
+
+describe('a socket', () => {
+  it('opens with a ticket the gateway saw issued, carries frames both ways, and the host sees the sandbox’s credential', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION });
+    const socket = await openSocket(pass);
+    const upgrade = host.heard.at(-1);
+    expect(upgrade?.path).toMatch(/^\/ws\?wsTicket=/);
+    expect(upgrade?.headers[SANDBOX_HEADER]).toBe(SANDBOX_TOKEN);
+    expect(upgrade?.headers.authorization).toBeUndefined();
+    const reply = nextMessage(socket);
+    socket.send('hello host');
+    expect(await reply).toBe('echo:hello host');
+    expect(host.received).toEqual(['hello host']);
+  });
+
+  it('with no ticket, one never issued, one used, or a pass in its URL is closed 4401 and never reaches the host', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION });
+    const ticket = await ticketFor(pass);
+    await openSocket(pass);
+    const heardBefore = host.heard.length;
+    for (const path of [
+      '/ws',
+      '/ws?wsTicket=never-issued',
+      `/ws?wsTicket=${ticket}&pass=${pass}`,
+    ]) {
+      expect([path, await closedWith(path)]).toEqual([path, 4401]);
+    }
+    // The ticket was taken by the socket that opened above: once.
+    const used = await ticketFor(pass);
+    await socketTo(`/ws?wsTicket=${used}`);
+    expect(await closedWith(`/ws?wsTicket=${used}`)).toBe(4401);
+    expect(host.heard.length).toBe(heardBefore + 2);
+    expect(await socketTo('/elsewhere')).toEqual({ refused: 404 });
+  });
+
+  it('opened with another session’s ticket is closed 4401', async () => {
+    const other = await startFakeHost();
+    api.routes.set(OTHER, { hostUrl: other.hostUrl, headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN } });
+    const pass = await signPass(keys, { sessionId: OTHER });
+    const answer = await ask('POST', '/api/auth/websocket-ticket/rpc', {
+      address: addressOf(OTHER),
+      headers: bearer(pass),
+    });
+    const { ticket } = JSON.parse(answer.body) as { ticket: string };
+    expect(await closedWith(`/ws?wsTicket=${ticket}`)).toBe(4401);
+    expect(other.heard.filter((each) => each.path.startsWith('/ws'))).toEqual([]);
+    await other.close();
+  });
+
+  it('passes the host’s own close through, its 4401 included', async () => {
+    const socket = await openSocket(await signPass(keys, { sessionId: SESSION }));
+    const closing = closeOf(socket);
+    socket.send('close-4401');
+    expect(await closing).toEqual({ code: 4401, reason: 'The session pass has expired.' });
+  });
+
+  it('is closed within seconds once the API refuses it, and its person cannot open it again', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION, personId: 'person-7' });
+    const socket = await openSocket(pass);
+    const closing = closeOf(socket);
+    api.keep = (check) => !(check.sessionId === SESSION && check.personId === 'person-7');
+    expect(await closing).toEqual({ code: 4403, reason: 'This session is no longer open to you.' });
+    expect(api.asked.checks.at(-1)).toEqual([{ sessionId: SESSION, personId: 'person-7' }]);
+    await vi.waitFor(() => expect(host.sockets.size).toBe(0));
+    // A pass they still hold opens nothing now, though the API would sign none.
+    const again = await ask('POST', '/api/auth/websocket-ticket/rpc', { headers: bearer(pass) });
+    expect(again.status).toBe(401);
+    // Another person of the session is not refused.
+    const others = await signPass(keys, { sessionId: SESSION, personId: 'person-8' });
+    await openSocket(others);
+  });
+
+  it('stays open while the API is down, through its restart, and is closed once it refuses', async () => {
+    const socket = await openSocket(await signPass(keys, { sessionId: SESSION }));
+    await api.stop();
+    const checksBefore = api.asked.checks.length;
+    await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS * 5));
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+    expect(logged).toContain('the API did not answer the sockets check; every socket is kept');
+    const reply = nextMessage(socket);
+    socket.send('still here');
+    expect(await reply).toBe('echo:still here');
+
+    await api.start();
+    await vi.waitFor(() => expect(api.asked.checks.length).toBeGreaterThan(checksBefore));
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+    const closing = closeOf(socket);
+    api.keep = () => false;
+    expect((await closing).code).toBe(4403);
+  });
+
+  it('closes on a frame over the cap, from either side, and relays none of it', async () => {
+    const toHost = await openSocket(await signPass(keys, { sessionId: SESSION }));
+    const closedUp = closeOf(toHost);
+    toHost.send('x'.repeat(SOCKET_FRAME_MAX_BYTES + 1));
+    // 1009 when the gateway's close frame arrives before the socket is cut, else 1006.
+    expect([1006, 1009]).toContain((await closedUp).code);
+    expect(host.received).toEqual([]);
+
+    const fromHost = await openSocket(await signPass(keys, { sessionId: SESSION }));
+    const closedDown = closeOf(fromHost);
+    let got = 0;
+    fromHost.on('message', () => {
+      got += 1;
+    });
+    fromHost.send(`big:${SOCKET_FRAME_MAX_BYTES + 1}`);
+    expect([1006, 1009]).toContain((await closedDown).code);
+    expect(got).toBe(0);
+    await vi.waitFor(() => expect(host.sockets.size).toBe(0));
+  });
+
+  it('is closed with 1001 when the gateway restarts, and opens again through the new one', async () => {
+    const pass = await signPass(keys, { sessionId: SESSION });
+    const socket = await openSocket(pass);
+    const closing = closeOf(socket);
+    const port = gateway.port;
+    await gateway.close();
+    expect((await closing).code).toBe(1001);
+    await vi.waitFor(() => expect(host.sockets.size).toBe(0));
+
+    gateway = await startGateway(
+      loadConfig({
+        GATEWAY_SECRET,
+        API_URL: api.apiUrl,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
+        PORT: String(port),
+      }),
+      { log: (line) => logged.push(line), checkEveryMs: CHECK_EVERY_MS },
+    );
+    // As t3's client does: a new ticket for the pass it holds, then the socket.
+    const again = await openSocket(pass);
+    const reply = nextMessage(again);
+    again.send('back');
+    expect(await reply).toBe('echo:back');
+  });
+});

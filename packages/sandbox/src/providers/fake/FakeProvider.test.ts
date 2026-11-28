@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sandboxesFrom } from '../../application/sandboxes';
 import { SandboxError } from '../../domain/errors';
-import { FAKE_DEFAULT_CWD, FakeProvider } from './FakeProvider';
+import { FAKE_DEFAULT_CWD, FAKE_PORT_HEADER, FakeProvider, fakePortToken } from './FakeProvider';
 import type { FakeProcess } from './FakeProvider';
 import { POSIX_PROGRAMS } from './posixPrograms';
 
@@ -289,10 +289,22 @@ describe('FakeProvider', () => {
   it('exposes a port at an address naming the port and the sandbox, and records it once', async () => {
     const fake = new FakeProvider();
     const sandbox = await fake.create({ template: 'base' });
-    expect(await sandbox.exposePort(7420)).toBe('https://7420-fake-1.fake-sandbox.test');
+    expect((await sandbox.exposePort(7420)).url).toBe('https://7420-fake-1.fake-sandbox.test');
     await sandbox.exposePort(7420);
     await sandbox.exposePort(8080);
     expect(fake.sandboxes[0]?.exposedPorts).toEqual([7420, 8080]);
+  });
+
+  it("asks a locked sandbox's ports for a made-up token of its own, and a public one's for none", async () => {
+    const fake = new FakeProvider();
+    const locked = await fake.create({ template: 'base' });
+    const open = await fake.create({ template: 'base', publicPorts: true });
+    const lockedHeaders = { [FAKE_PORT_HEADER]: fakePortToken('fake-1') };
+    expect((await locked.exposePort(7420)).headers).toEqual(lockedHeaders);
+    expect((await locked.exposePort(8080)).headers).toEqual(lockedHeaders);
+    expect((await (await fake.attach('fake-1')).exposePort(7420)).headers).toEqual(lockedHeaders);
+    expect((await open.exposePort(7420)).headers).toEqual({});
+    expect(fakePortToken('fake-2')).not.toBe(fakePortToken('fake-1'));
   });
 
   it('copies bytes in and out, so nobody shares them with its files', async () => {

@@ -66,6 +66,7 @@ function build(settings: 'set' | 'unset' = 'set'): RunnerSocket {
         ? { secret: SECRET, workspaceId: 'acme', passPublicKeyPem: passKey.publicKeyPem }
         : null,
     ports: {
+      sessionSecrets: null,
       sessions: {
         ...sessions,
         find: async (id: string) => {

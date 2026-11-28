@@ -17,6 +17,7 @@ const config: CloudConfig = {
   },
   githubWebhookSecret: 'sprocket-test-webhook-secret-0123456789',
   runner: null,
+  gateway: null,
   connectionSecretsKey: 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=',
   slackPublicUrl: 'http://localhost:5175',
   sandboxHosts: { suffixes: ['e2b.app'], local: false },
@@ -78,21 +79,33 @@ describe('describeStartupFailure', () => {
     expect(describeStartupFailure(failure, unset)).toContain('could not check');
   });
 
-  it("never shows the runner's secret or the pass key's private part", () => {
+  it("never shows the runner's secret, the pass key's private part or the session secrets key", () => {
     const secret = 'sprocket-runner-secret-0123456789abcdef';
     const d = 'private-part-of-the-pass-key-0123456789abc';
+    const sessionSecretsKey = 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=';
     const withRunner: CloudConfig = {
       ...config,
       runner: {
         secret,
         workspaceId: 'acme',
         passPrivateKey: { kty: 'OKP', crv: 'Ed25519', x: 'public-part', d },
+        sessionSecretsKey,
       },
     };
-    const failure = new Error(`refused ${secret} with {"d":"${d}"}`);
+    const failure = new Error(`refused ${secret} with {"d":"${d}"} sealed by ${sessionSecretsKey}`);
     expect(describeStartupFailure(failure, withRunner)).toBe(
-      'refused <hidden> with {"d":"<hidden>"}',
+      'refused <hidden> with {"d":"<hidden>"} sealed by <hidden>',
     );
+  });
+
+  it("never shows the gateway's secret", () => {
+    const secret = 'sprocket-gateway-secret-0123456789abcdef';
+    const withGateway: CloudConfig = {
+      ...config,
+      gateway: { secret, addressTemplate: 'https://{session}.sessions.sprocket.test' },
+    };
+    const failure = new Error(`the gateway presented ${secret}`);
+    expect(describeStartupFailure(failure, withGateway)).toBe('the gateway presented <hidden>');
   });
 
   it('never shows the connection secrets key', () => {

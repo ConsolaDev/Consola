@@ -102,6 +102,8 @@ function build(connected: Offer | null = offer, passSigner: PassSigner | null = 
     clock: { nowSeconds: () => 1000 },
     passes: passSigner,
     hosts: { sendFollowUp: async () => 'failed' },
+    sessionSecrets: null,
+    gateway: null,
   };
   // The routes behind the real caller check: who is signed in, with which workspace active, is
   // whoever the test says, a member there, and every request names that workspace as shown.

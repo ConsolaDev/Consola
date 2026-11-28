@@ -20,7 +20,12 @@ const channel = (options: { timeoutMs?: number; addresses?: typeof LOCAL } = {})
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   });
 
-const session = (hostUrl: string) => ({ id: SESSION, hostUrl });
+/** A session's host, with the headers its sandbox needs: none, unless a test gives some. */
+const session = (hostUrl: string, headers: Record<string, string> = {}) => ({
+  id: SESSION,
+  hostUrl,
+  headers,
+});
 const followUp = {
   key: 'slack:Ev0A1B2C3D4E',
   text: 'Please also check the cart page of sprocket/catalog-portal.',
@@ -85,6 +90,17 @@ describe('createHostChannel', () => {
     expect(heard[0]?.headers.authorization).toBe(`Bearer ${PASS}`);
     expect(heard[0]?.headers['content-type']).toBe('application/json');
     expect(JSON.parse(heard[0]?.body ?? '')).toEqual(followUp);
+  });
+
+  it("adds the headers the session's sandbox needs, and never lets them stand for the pass", async () => {
+    const { hostUrl, heard } = await host(json(200, { outcome: 'delivered' }));
+    const headers = { 'e2b-traffic-access-token': 'token-of-sbx-sprocket-1' };
+    expect(await channel().sendFollowUp(session(hostUrl, headers), PASS, followUp)).toBe(
+      'delivered',
+    );
+    expect(heard[0]?.headers['e2b-traffic-access-token']).toBe('token-of-sbx-sprocket-1');
+    expect(heard[0]?.headers.authorization).toBe(`Bearer ${PASS}`);
+    expect(reported.join('\n')).not.toContain('token-of-sbx-sprocket-1');
   });
 
   it('reads already-delivered', async () => {

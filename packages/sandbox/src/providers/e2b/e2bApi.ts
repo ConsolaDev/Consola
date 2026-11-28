@@ -22,6 +22,11 @@ export interface E2BApi {
 /** One E2B sandbox, as the provider uses it. */
 export interface E2BSandbox {
   readonly sandboxId: string;
+  /**
+   * The token a locked sandbox's ports need in `e2b-traffic-access-token`, as E2B hands it out
+   * on create and on connect alike; absent for a sandbox created with public traffic.
+   */
+  readonly trafficAccessToken?: string;
   /** Starts a command in the background, resolving once it runs. */
   startCommand(cmd: string, options: E2BCommandOptions): Promise<E2BCommandHandle>;
   readFile(path: string): Promise<Uint8Array>;
@@ -71,6 +76,7 @@ export function e2bApi(apiKey: string): E2BApi {
 function wrap(sandbox: Sandbox): E2BSandbox {
   return {
     sandboxId: sandbox.sandboxId,
+    ...(sandbox.trafficAccessToken && { trafficAccessToken: sandbox.trafficAccessToken }),
     startCommand: (cmd, options) =>
       sandbox.commands.run(cmd, { ...options, shell: [...options.shell], background: true }),
     readFile: (path) => sandbox.files.read(path, { format: 'bytes' }),

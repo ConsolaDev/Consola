@@ -1017,14 +1017,15 @@ consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runn
   `CONSOLA_REPOSITORY`, `CONSOLA_PASS_PUBLIC_KEY`,
   `CONSOLA_SESSION_IDLE_MINUTES`, `GIT_TOKEN` and the API key of that harness
   alone (`sandboxEnvFor`), and runs `consola-session-start`, its output only
-  listened to (`keepOutput: false`). It is created with `publicPorts`: the
-  browser reaches the host at the exposed address, and a browser's WebSocket
-  cannot carry the provider's credential, so the host guards its port itself
-  (a pass, then a ticket). That opens every port the sandbox listens on, a dev
-  server the person approves included, until a gateway stands in front
-  (Linear: "10.5 A session gateway: sandboxes stay private, the browser
-  reaches the host through Consola",
-  https://linear.app/consola/issue/CON-105). A second start for a session held is
+  listened to (`keepOutput: false`). It is created locked, with no
+  `publicPorts`: every port the sandbox listens on (a dev server the person
+  approves included) needs the provider's credential, which no browser holds.
+  The runner reports it with the host's address (`hostHeaders`), the cell keeps
+  it sealed, and the session gateway (`apps/session-gateway`) adds it to the
+  browser's requests once it has checked their pass (Linear: "10.5 A session
+  gateway: sandboxes stay private, the browser reaches the host through
+  Consola", https://linear.app/consola/issue/CON-105). So a chat that does not
+  go through the gateway reaches nothing. A second start for a session held is
   ignored; a start once the runner is stopping is `failed`, with no sandbox,
   since nothing would stop it.
 - **A session with no repository** (a `session.start` that leaves
@@ -1056,10 +1057,14 @@ consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runn
   cap comes first (`lifetimeStopAfterMs`, "Backstops").
 - **What a line becomes** (`readSessionLine`, `updateForLine`; stdout arrives in
   chunks, `HostLineBuffer` makes them lines). `ready` exposes the port it names
-  (never a fixed 7420) and says `{ status: 'running', hostUrl }` with the
-  provider's address, once it is an origin the cell takes (`isHostUrl`); an
-  address that cannot be had fails the session and stops its sandbox. `title`
-  says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
+  (never a fixed 7420) and says `{ status: 'running', hostUrl, hostHeaders }`
+  with the provider's address, once it is an origin the cell takes
+  (`isHostUrl`), and the headers a request there needs (`exposePort`'s
+  `headers`: a locked sandbox's credential, empty for public ports, checked by
+  `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
+  callers add; an address or headers that cannot be had fail the session and
+  stop its sandbox. The two are said again with `running` after every
+  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing. Once a session's end is said, a later `ready` exposes nothing.
@@ -1069,8 +1074,8 @@ consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runn
   the first `ready` exposes a port, of that sandbox; a `title` or an
   `agent-run` is scrubbed and bounded before the cell hears it ("Secrets",
   below); an `exit` starts the backstop that stops that sandbox, and lets
-  its end read as the host's own. `hostUrl` is the provider's address, never
-  a line's text.
+  its end read as the host's own. `hostUrl` and `hostHeaders` are the
+  provider's, never a line's text.
 - **An agent run's sandbox** (a `session.start` with `agentRun`; the protocol's
   `AGENTS.md`, "Agent runs"). Nothing else about an ordinary session changes.
   - Its variables (`sandboxEnvFor`) add `CONSOLA_AGENT_RUN`
@@ -1383,12 +1388,10 @@ Then, from the repository root:
 3. In the web app, open Sessions (`http://localhost:5175/#/sessions`), choose
    New session (`#/sessions/new`), and start a Claude session on the test
    repository. Its page says "Starting the sandbox…" until the runner reports
-   the host ready, then shows the chat. Its sandbox is created with public
-   ports, as every session sandbox is until a gateway stands in front
-   (Linear: "10.5 A session gateway: sandboxes stay private, the browser
-   reaches the host through Consola", https://linear.app/consola/issue/CON-105):
-   anyone with the sandbox's address reaches every port it listens on, though
-   the host's own still asks for a pass.
+   the host ready, then shows the chat. Its sandbox is created locked, so the chat
+   reaches it only through the session gateway: set the API's `GATEWAY_SECRET`
+   and `SESSION_GATEWAY_URL` (`apps/session-gateway/README.md`), and
+   `pnpm dev:cloud:all` starts the gateway beside the API.
 
 The check: ask the agent to add a line to the README and push a branch named
 `consola/demo`, approving what it asks; the branch appears on GitHub. Close the

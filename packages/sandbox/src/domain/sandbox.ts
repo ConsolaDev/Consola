@@ -75,4 +75,13 @@ export interface ExposedPort {
   readonly url: string;
   /** The URL's host, with its port when it names one. */
   readonly host: string;
+  /**
+   * What a client must send to reach the address, as HTTP headers (lowercase names), on every
+   * request and on a WebSocket's upgrade: a locked sandbox's credential, which the provider
+   * checks before anything in the sandbox sees the request. Empty when the sandbox's ports are
+   * public (`publicPorts`) or the provider needs none. A value is a credential: it never goes to a
+   * browser, a log or an error, so a client that cannot add headers (a browser's WebSocket)
+   * reaches a locked port only through something that adds them, a gateway.
+   */
+  readonly headers: Readonly<Record<string, string>>;
 }

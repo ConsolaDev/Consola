@@ -865,6 +865,8 @@ describe('routes', () => {
       'GET /api/slack/links',
       'DELETE /api/slack/links/:linkId',
       'POST /api/slack/events/:factoryId',
+      'GET /api/gateway/sessions/:sessionId/route',
+      'POST /api/gateway/sockets/check',
       'GET /api/health',
       'GET /api/runner',
     ]);

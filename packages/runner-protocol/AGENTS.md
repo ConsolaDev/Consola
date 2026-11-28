@@ -15,7 +15,8 @@ once so that no side keeps its own copy:
   (`runnerId`, the `repositories` and `harnesses` it offers, the
   `runningSessionIds` it still holds, and `endedSessions`, the sessions that
   ended while the socket was down, each with its real end) and
-  `session.update` (`status`, `hostUrl`, `title`, `error`, `agentRun`). Cell
+  `session.update` (`status`, `hostUrl`, `hostHeaders`, `title`, `error`,
+  `agentRun`). Cell
   to runner: `session.start` (with `agentRun` for an agent run, below) and
   `session.stop`. Read with `readRunnerMessage` and `readCellMessage`.
   `session.start`'s `repository` is optional: left out, the session has none
@@ -68,6 +69,20 @@ throws on what it reads.
   `hostUrl` is exactly what `exposePort` gives: `https:`, or `http:` for
   `127.0.0.1`, `localhost` and `[::1]` (local sandboxes), with no user info,
   path, query or fragment. `ws:` and `wss:` are refused.
+- **A host's headers** (`hostHeaders`, `HostHeaders`, read with
+  `readHostHeaders`) are what every request to `hostUrl` must carry to reach
+  the host through its sandbox's provider: a locked sandbox's credential
+  (E2B's traffic token), as `@consola/sandbox`'s `exposePort` names it. They
+  come only with `hostUrl` (refused otherwise), since they belong to that
+  address, and an update with an address and none says it needs none. At most
+  `HOST_HEADERS_MAX` (4); each name lowercase (`[a-z0-9][a-z0-9-]{0,63}`) and
+  none a client or proxy sets for itself (`authorization`, `cookie`, `host`,
+  `origin`, the hop-by-hop ones, `sec-*`, `proxy-*`, `x-forwarded-*`…), so a
+  caller adding them never replaces its own; each value visible ASCII, spaces
+  only inside, at most 1024 characters. A value is a credential: whoever
+  calls the host (the cell's follow-ups, the session gateway) adds them, and
+  none reaches a browser or a log. A refusal names neither a header nor its
+  value.
 - **Reasons name the field, never its contents**, so a reason can be logged.
   Branch on `ok`, never on a reason's wording.
 - **Sessions that ended while the socket was down** ride in `hello`'s
@@ -102,8 +117,8 @@ the agent can write the host's stdout. So a line is what the sandbox printed,
 never proof that the host printed it. The runner ties each stream to its own
 sandbox, so a line speaks only for that sandbox's session, and it trusts
 nothing a line says. The cell hears only what the runner checked: the
-`hostUrl` the provider gave for a port, never a line's text, and a title or a
-report scrubbed and bounded. `packages/host/AGENTS.md` ("The `runner`
+`hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
+and a title or a report scrubbed and bounded. `packages/host/AGENTS.md` ("The `runner`
 command") says what each line moves.
 
 ## Agent runs

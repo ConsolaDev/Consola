@@ -15,7 +15,7 @@ let ports: RunnerUpdatePorts;
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   sessions = createCloudSessionStore(db);
-  ports = { sessions, clock: { nowSeconds: () => 2000 } };
+  ports = { sessions, clock: { nowSeconds: () => 2000 }, sessionSecrets: null };
 });
 afterEach(async () => {
   await close();

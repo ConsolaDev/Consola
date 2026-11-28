@@ -1,0 +1,1 @@
+ALTER TABLE "cloud_session" ADD COLUMN "host_headers" text;

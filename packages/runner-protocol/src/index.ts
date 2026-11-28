@@ -33,6 +33,12 @@ export {
   readFollowUpReceipt,
 } from './followUp.js';
 export {
+  HOST_HEADERS_MAX,
+  type HostHeaders,
+  isHostHeaders,
+  readHostHeaders,
+} from './hostHeaders.js';
+export {
   HOST_LINE_TYPES,
   HOST_SESSION_STATUSES,
   type HostLine,

@@ -21,6 +21,9 @@ import type { E2BApi, E2BCommandHandle, E2BCommandOptions, E2BSandbox } from './
 
 const KEY = 'e2b_acme_test_key_0000';
 
+/** What a stub sandbox's traffic token starts with, before its id. */
+const TOKEN_OF = 'traffic-token-of-';
+
 const coded = (code: SandboxError['code'], message?: RegExp) =>
   expect.objectContaining({ code, ...(message && { message: expect.stringMatching(message) }) });
 
@@ -92,7 +95,10 @@ class StubSandbox implements E2BSandbox {
     this.files.set(path, content);
   });
 
-  constructor(readonly sandboxId: string) {}
+  constructor(
+    readonly sandboxId: string,
+    readonly trafficAccessToken?: string,
+  ) {}
 
   async startCommand(cmd: string, options: E2BCommandOptions): Promise<E2BCommandHandle> {
     const command = new StubCommand(cmd, options);
@@ -114,13 +120,16 @@ class StubSandbox implements E2BSandbox {
 
 function stubbed() {
   const made: StubSandbox[] = [];
-  const make = (sandboxId = `sbx-acme-${made.length + 1}`): StubSandbox => {
-    const sandbox = new StubSandbox(sandboxId);
+  /** A locked sandbox carries its traffic token, as E2B's does on create and on connect. */
+  const make = (sandboxId = `sbx-acme-${made.length + 1}`, locked = true): StubSandbox => {
+    const sandbox = new StubSandbox(sandboxId, locked ? `${TOKEN_OF}${sandboxId}` : undefined);
     made.push(sandbox);
     return sandbox;
   };
   const api = {
-    create: vi.fn<E2BApi['create']>(async () => make()),
+    create: vi.fn<E2BApi['create']>(async (_template, options) =>
+      make(undefined, options.network?.allowPublicTraffic !== true),
+    ),
     connect: vi.fn<E2BApi['connect']>(async (sandboxId) => make(sandboxId)),
     getInfo: vi.fn<E2BApi['getInfo']>(async () => ({ state: 'running' as const })),
     kill: vi.fn<E2BApi['kill']>(async () => true),
@@ -320,10 +329,30 @@ describe('E2BProvider', () => {
     await expect(handle.readFile('/tmp/x')).rejects.toEqual(coded('not-running'));
   });
 
-  it("exposes a port at https on E2B's host for it", async () => {
+  it("exposes a port at https on E2B's host for it, with the traffic token a locked sandbox needs", async () => {
     const { sandbox } = stubbed();
     const { handle } = await sandbox();
-    expect(await handle.exposePort(7420)).toBe('https://7420-sbx-acme-1.e2b.app');
+    expect(await handle.exposePort(7420)).toEqual({
+      url: 'https://7420-sbx-acme-1.e2b.app',
+      headers: { 'e2b-traffic-access-token': `${TOKEN_OF}sbx-acme-1` },
+    });
+  });
+
+  it('needs no header for a sandbox created with public ports, which E2B gives no token', async () => {
+    const { provider } = stubbed();
+    const handle = await provider.create({ template: 'base', publicPorts: true });
+    expect(await handle.exposePort(7420)).toEqual({
+      url: 'https://7420-sbx-acme-1.e2b.app',
+      headers: {},
+    });
+  });
+
+  it('hands out the traffic token through a handle attached by id, as E2B connects with it', async () => {
+    const { provider } = stubbed();
+    const attached = await provider.attach('sbx-sprocket-7');
+    expect((await attached.exposePort(7420)).headers).toEqual({
+      'e2b-traffic-access-token': `${TOKEN_OF}sbx-sprocket-7`,
+    });
   });
 
   it('attaches to a running sandbox without lengthening its life', async () => {
