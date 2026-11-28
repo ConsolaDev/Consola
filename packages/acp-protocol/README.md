@@ -31,15 +31,21 @@ named at its top:
   `schema.gen.ts`, `meta.unstable.json` gives `meta.gen.ts`.
 - `V1_SCHEMA_RELEASE`, today `schema-v1.21.0`: `schema.unstable.json` gives `schema-v1.gen.ts`.
 
-Each generated file names its release in its header. Nothing in `src/_generated` is edited by
-hand: it is exactly what the generator writes, formatted by `vp fmt`.
+A release is named by its tag, which only says where to look: its assets can be replaced. So
+`RELEASE_ASSET_SHA256` records the sha256 of all four assets, as GitHub records each one (the
+asset's `digest`), and the generator stops, naming the asset and both digests, when one it read
+is not the one recorded. Each generated file names its release in its header. Nothing in
+`src/_generated` is edited by hand: it is exactly what the generator writes, formatted by
+`vp fmt`.
 
 ```bash
 pnpm --filter @consola/acp-protocol generate         # download the releases, rewrite src/_generated
 pnpm --filter @consola/acp-protocol generate:check   # generate into a temporary folder; fail unless it matches
 ```
 
-Both need the network (two release downloads each). Neither runs in CI.
+Both download the four assets from GitHub (each tried three times), and fail, naming the
+address, when one cannot be had. CI runs `generate:check` in this package's `package` job, so a
+change to the generator or to `src/_generated` that does not match the releases fails there.
 
 ### What the generator changes on the way
 
@@ -66,7 +72,9 @@ object that declares properties but omits `additionalProperties` stays closed (`
    `schema-v2.0.0-*` for v2 (still a prerelease) and, if v1 moved too, a `schema-v1.*`. Each
    has `schema.unstable.json` and `meta.unstable.json`.
 2. Set `V2_SCHEMA_RELEASE` (and `V1_SCHEMA_RELEASE`) in `scripts/generate.ts`, and the release
-   names in this README.
+   names in this README. Record the new release's assets in `RELEASE_ASSET_SHA256`, with the
+   digests GitHub shows for them:
+   `gh api repos/agentclientprotocol/agent-client-protocol/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'`.
 3. Run `pnpm --filter @consola/acp-protocol generate`. If it throws on a construct it does not
    know (`Unsupported ACP schema …`), teach `normalizeSchemaKeywords` or `flattenCompositions`
    to rewrite it; never edit the output.

@@ -15,7 +15,7 @@ only `effect` (and `node:util`).
 | `./client` | `CodexAppServerClient`: wraps a `codex app-server` process, sends its requests and answers the server's | by hand |
 | `./protocol` | The JSON-RPC framing, request ids, logging | by hand |
 | `./errors` | The client's errors | by hand |
-| `./replay` | A stand-in app-server that plays back a recorded transcript. For tests only: `@consola/host` refuses it outside a test file | by hand |
+| `./replay` | A stand-in app-server that plays back a recorded transcript, for tests only (the lifted Codex adapter's replay fixtures use it). `@consola/host` imports nothing of this package, its tests included: its boundary test refuses every entry | by hand |
 | `./schema` | Every schema, the method maps and the namespaces (`v1`, `v2`, …) | generated (`src/_generated/*.gen.ts`), plus one constant |
 | `./rpc` | The method maps alone | generated (`src/_generated/meta.gen.ts`) |
 
@@ -42,8 +42,11 @@ pnpm --filter @consola/codex-protocol generate:check   # generate into a tempora
 ```
 
 Both need the network: four GitHub API calls (the tag and three folder listings) and a few
-hundred raw file downloads. Unauthenticated, the API allows 60 calls an hour; set
-`GITHUB_TOKEN` to lift that (it is sent to `api.github.com` only). Neither runs in CI.
+hundred raw file downloads, each tried three times; one that cannot be had fails the run,
+naming its address. Unauthenticated, the API allows 60 calls an hour; set `GITHUB_TOKEN` to
+lift that (it is sent to `api.github.com` only). CI runs `generate:check` in this package's
+`package` job, with the run's own token, so a change to the generator or to `src/_generated`
+that does not match the release fails there.
 
 `pnpm --filter @consola/codex-protocol probe` starts a real `codex app-server` (`CODEX_BIN`, or
 `codex` on the PATH, signed in as you are) and asks it `initialize`, `account/read` and

@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -266,10 +267,12 @@ const fetchText = Effect.fn("fetchText")(function* (url: string) {
     HttpClient.execute,
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap((okResponse) => okResponse.text),
+    // Tried three times, a second and then two apart, before the generator gives up.
+    Effect.retry({ times: 2, schedule: Schedule.exponential("1 second") }),
     Effect.mapError(
       (cause) =>
         new GeneratorError({
-          detail: `Failed to fetch ${url}`,
+          detail: `Could not fetch ${url} after three tries (${cause.message}). The generator reads Codex's release from GitHub: check the network${githubToken ? "" : " (or set GITHUB_TOKEN, if GitHub's API limit was reached)"}, then run it again.`,
           cause,
         }),
     ),

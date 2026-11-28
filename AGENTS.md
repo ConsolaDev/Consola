@@ -118,7 +118,10 @@ every package that depends on them), and each job runs for those alone, so
 a change to one cloud app never starts the desktop's macOS jobs. A new
 workspace package gets its own job without the workflow naming it, except
 under `vendor/`: the copied t3code packages are checked together, with their
-own scripts, in the `vendor` job. `@consola/agent-ui` has a job of its own,
+own scripts, in the `vendor` job. A package's job runs its typecheck, tests
+and build, and its `generate:check` when it has one (the protocol clients,
+whose code is checked against the release it is generated from, over the
+network, with the run's token). `@consola/agent-ui` has a job of its own,
 like the website, for its browser tests and the checks of its built library.
 The script also holds four rules the package graph cannot see:
 
@@ -430,9 +433,10 @@ A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). The forks so far are
 the two generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
 `packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
-protocol by its own `generate` script, never copied from t3, and `generate:check` fails unless
-the committed code is what that release generates; its README says how to move to the next
-release.
+protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's
+`package` job runs for any package that has it, fails unless the committed code is what that
+release generates (ACP's assets checked by their sha256, Codex's tag by its commit); its README
+says how to move to the next release.
 
 ## Critical Patterns
 

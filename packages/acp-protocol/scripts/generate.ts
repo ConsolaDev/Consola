@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
@@ -19,6 +20,25 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 // says how to move to a later one.
 const V2_SCHEMA_RELEASE = "schema-v2.0.0-alpha.3";
 const V1_SCHEMA_RELEASE = "schema-v1.21.0";
+
+type ReleaseAsset = "schema.unstable.json" | "meta.unstable.json";
+
+// The sha256 of every asset the generator reads, as GitHub records it for the release (each
+// asset's `digest`). A release's assets can be replaced after it is published, so the generator
+// stops, naming the asset and both digests, when one no longer is what is recorded here.
+const RELEASE_ASSET_SHA256: Readonly<Record<string, Readonly<Record<ReleaseAsset, string>>>> = {
+  [V2_SCHEMA_RELEASE]: {
+    "schema.unstable.json": "bbdf4ad0e4a07751860afbaf3de800a5c7f9f714f3621f8e667f232709dc497d",
+    "meta.unstable.json": "2c274308d2a773628bf6316b7f6c535cf87d2c1ceb495d02be9ee899dce0f0bc",
+  },
+  [V1_SCHEMA_RELEASE]: {
+    "schema.unstable.json": "7f77702b34e0a0558e77220e9007bf8ee161a976bb8ac5021aba1b7e7b2c5708",
+    "meta.unstable.json": "3026898232badf413624010d1343e20bef853e6705c62d6b56387cf9de6b0543",
+  },
+};
+
+// A download is tried three times, a second and then two apart, before the generator gives up.
+const DOWNLOAD_RETRY = { times: 2, schedule: Schedule.exponential("1 second") } as const;
 
 interface GenerateCommandError {
   readonly _tag: "GenerateCommandError";
@@ -83,12 +103,19 @@ const downloadFile = Effect.fn("downloadFile")(function* (url: string, outputPat
 
   yield* fs.makeDirectory(path.dirname(outputPath), { recursive: true });
 
-  const text = yield* HttpClient.get(url).pipe(
+  const bytes = yield* HttpClient.get(url).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
-    Effect.flatMap((response) => response.text),
+    Effect.flatMap((response) => response.arrayBuffer),
+    Effect.retry(DOWNLOAD_RETRY),
+    Effect.mapError(
+      (cause): GenerateCommandError => ({
+        _tag: "GenerateCommandError",
+        message: `Could not download ${url} after three tries (${cause.message}). The generator reads the release from GitHub: check the network, then run it again.`,
+      }),
+    ),
   );
 
-  yield* fs.writeFileString(outputPath, text);
+  yield* fs.writeFile(outputPath, new Uint8Array(bytes));
 });
 
 const downloadSchemas = Effect.fn("downloadSchemas")(function* (
@@ -98,6 +125,10 @@ const downloadSchemas = Effect.fn("downloadSchemas")(function* (
   const fs = yield* FileSystem.FileSystem;
   const baseUrl = `https://github.com/agentclientprotocol/agent-client-protocol/releases/download/${tag}`;
 
+  yield* Effect.addFinalizer(() =>
+    Effect.all([fs.remove(paths.schema), fs.remove(paths.meta)]).pipe(Effect.ignore),
+  );
+
   yield* Effect.all(
     [
       downloadFile(`${baseUrl}/schema.unstable.json`, paths.schema),
@@ -105,17 +136,36 @@ const downloadSchemas = Effect.fn("downloadSchemas")(function* (
     ],
     { concurrency: 2 },
   );
-
-  yield* Effect.addFinalizer(() =>
-    Effect.all([fs.remove(paths.schema), fs.remove(paths.meta)]).pipe(
-      Effect.ignoreCause({ log: true }),
-    ),
-  );
 });
 
-const readFileString = Effect.fn("readJsonFile")(function* (filePath: string) {
+const sha256Hex = (bytes: Uint8Array) =>
+  Effect.promise(() => globalThis.crypto.subtle.digest("SHA-256", new Uint8Array(bytes))).pipe(
+    Effect.map((digest) =>
+      Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+    ),
+  );
+
+// Reads a release asset the generator downloaded (or, with `--skip-download`, one put in its
+// place), and fails unless its sha256 is the one recorded for it.
+const readReleaseAsset = Effect.fn("readReleaseAsset")(function* (
+  filePath: string,
+  release: string,
+  asset: ReleaseAsset,
+) {
   const fs = yield* FileSystem.FileSystem;
-  return yield* fs.readFileString(filePath);
+  const bytes = yield* fs.readFile(filePath);
+  const expected = RELEASE_ASSET_SHA256[release]?.[asset];
+  const actual = yield* sha256Hex(bytes);
+  if (expected !== actual) {
+    return yield* Effect.fail<GenerateCommandError>({
+      _tag: "GenerateCommandError",
+      message:
+        expected === undefined
+          ? `No sha256 is recorded for ${asset} of ${release} (it is ${actual}). Check the release, then record it in RELEASE_ASSET_SHA256 in scripts/generate.ts.`
+          : `${asset} of ${release} has sha256 ${actual}, not the ${expected} recorded in scripts/generate.ts: the release's asset changed. Check the release before regenerating from it.`,
+    });
+  }
+  return new TextDecoder().decode(bytes);
 });
 
 const writeGeneratedFiles = Effect.fn("writeGeneratedFiles")(function* (
@@ -557,13 +607,24 @@ const generateSchemas = Effect.fn("generateSchemas")(function* (options: {
     );
   }
 
-  const upstreamSchema = yield* readFileString(upstreamSchemaPath).pipe(
-    Effect.flatMap(decodeUpstreamSchema),
-  );
-  const upstreamV1Schema = yield* readFileString(upstreamV1SchemaPath).pipe(
-    Effect.flatMap(decodeUpstreamSchema),
-  );
-  const upstreamMeta = yield* readFileString(upstreamMetaPath).pipe(Effect.flatMap(decodeMetaJson));
+  const upstreamSchema = yield* readReleaseAsset(
+    upstreamSchemaPath,
+    V2_SCHEMA_RELEASE,
+    "schema.unstable.json",
+  ).pipe(Effect.flatMap(decodeUpstreamSchema));
+  const upstreamV1Schema = yield* readReleaseAsset(
+    upstreamV1SchemaPath,
+    V1_SCHEMA_RELEASE,
+    "schema.unstable.json",
+  ).pipe(Effect.flatMap(decodeUpstreamSchema));
+  const upstreamMeta = yield* readReleaseAsset(
+    upstreamMetaPath,
+    V2_SCHEMA_RELEASE,
+    "meta.unstable.json",
+  ).pipe(Effect.flatMap(decodeMetaJson));
+  // v1's method names are rpc.ts's own (V1_AGENT_METHODS, V1_CLIENT_METHODS); its meta is
+  // only checked, so every asset the generator downloads is one it vouches for.
+  yield* readReleaseAsset(upstreamV1MetaPath, V1_SCHEMA_RELEASE, "meta.unstable.json");
   const v2Schema = generateSchemaOutput(upstreamSchema, V2_SCHEMA_RELEASE);
   const v1Schema = generateSchemaOutput(upstreamV1Schema, V1_SCHEMA_RELEASE);
 

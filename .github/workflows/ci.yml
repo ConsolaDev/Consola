@@ -289,6 +289,15 @@ jobs:
         run: pnpm exec turbo run typecheck --filter="$PACKAGE" --env-mode=loose
       - name: Test
         run: pnpm exec turbo run test --filter="$PACKAGE" --env-mode=loose
+      # A package generated from a protocol's release (packages/acp-protocol,
+      # packages/codex-protocol) checks its committed code is what that release
+      # generates. It downloads the release from GitHub, with this run's token
+      # for the API's rate limit, and a download that fails three times fails
+      # the step, naming its address. Packages without the script skip it.
+      - name: Generated code
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm --filter "$PACKAGE" run --if-present generate:check
       - name: Build
         run: pnpm exec turbo run build --filter="$PACKAGE" --env-mode=loose
 
