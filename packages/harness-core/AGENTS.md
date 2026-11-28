@@ -130,8 +130,9 @@ What is left of `contracts` and `shared` after the port is 42.54's (CON-222);
 Every harness and everything that reads a harness's shapes imports it: the
 copied provider packages and lifted server under `vendor/t3code` (and
 `contracts` and `shared` themselves, for what left them),
-`client-runtime`, `@consola/host` and `@consola/agent-ui`'s copy of t3's chat.
-Each depends on it (`"@consola/harness-core": "workspace:*"`).
+`client-runtime`, `@consola/host`, `@consola/harness-testing` (whose test
+provider host is this package's `ProviderHost`) and `@consola/agent-ui`'s copy
+of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
 
 The browser reads the contract side, and a few pure files of the server side
 too, but only through t3's copied views: `agent-ui`'s copy of t3's chat, and
@@ -142,10 +143,12 @@ so). Nothing new may: `conversation-client` (42.24) reads only each harness's
 `client` subpath, and a helper a browser needs moves to the contract side
 first.
 
-Next, in project 42's order: `harness-testing` (42.6, CON-174) imports only
-this package among workspace packages (its `TestProviderHost` can take
-`DEFAULT_PROVIDER_HOST_SETTINGS`), then `harness-acp` (42.7, CON-175) and
-the other harnesses (CON-176 to CON-181). A harness's `client` subpath imports this package's
+In project 42's order, `harness-testing` (42.6, CON-174,
+`packages/harness-testing/AGENTS.md`) came first among the harness packages: it
+imports this package and the wire alone, and its `TestProviderHost` holds
+`ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands
+others). Next are `harness-acp` (42.7, CON-175) and the other harnesses
+(CON-176 to CON-181), whose tests run on it. A harness's `client` subpath imports this package's
 contract side only, so a browser can read it. A harness that reaches into t3's
 server (Claude's adapter reads `config.ts`, `serverSettings.ts`,
 `processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that reach into a port

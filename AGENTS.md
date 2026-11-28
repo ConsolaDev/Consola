@@ -79,8 +79,9 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 (`@consola/runner-protocol`, MIT), `packages/conversation`
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
 copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
-harness builds on, forked out of t3's copy), `packages/host` (`@consola/host`,
-AGPL),
+harness builds on, forked out of t3's copy), `packages/harness-testing`
+(`@consola/harness-testing`, MIT, what harness tests run against, forked out of
+t3's copy, for tests only), `packages/host` (`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, a runner on local sandboxes and t3's client, with
@@ -147,7 +148,9 @@ ruleset requires. It passes when every job it waits on passed or was
 skipped. Desktop E2E runs but does not block a merge yet, because main has
 known failures. CodeQL (`codeql.yml`) and a dependency review run on every
 pull request, and the lint job checks every installed dependency's licence
-(`.github/scripts/check-licenses.mjs`).
+(`.github/scripts/check-licenses.mjs`) and that no package lists one made for
+tests (`@consola/harness-testing`) outside `devDependencies`
+(`.github/scripts/check-test-only-packages.mjs`).
 
 ## Architecture Overview
 
@@ -431,7 +434,12 @@ selection, usage limits) and the helpers of `shared` a harness imports (`HostPro
 and loads in a browser; its `server/` side is Node code; it imports no workspace package but
 `@consola/conversation` (its `boundary.test.ts`). A harness reads the host's settings through
 `ProviderHostSettings`, the seven fields of t3's `ServerSettings` it needs, which `ServerSettings`
-takes from it. A fork keeps
+takes from it. And `packages/harness-testing` (`@consola/harness-testing`, MIT, t3's `LICENSE`),
+what harness tests run against (42.6): t3's `provider-testing` (replays of recorded transcripts,
+their gates and checkout, fake CLIs, a provider host for tests), importing no workspace package
+but `harness-core` and `conversation` (its `boundary.test.ts`). It is for tests only: no package
+lists it outside `devDependencies` (`.github/scripts/check-test-only-packages.mjs`, in CI's
+`lint` job). A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
@@ -440,8 +448,9 @@ copy:
 serves t3's RPC behind a session pass, and in its runner role (`consola-host runner`) starts
 sessions in sandboxes through `@consola/sandbox` (on E2B, from the `consola-session` template in
 `packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
-speaking `@consola/runner-protocol` to the cloud app (with `@consola/conversation` and
-`@consola/harness-core`, the only four Consola packages it imports), and
+speaking `@consola/runner-protocol` to the cloud app (with `@consola/conversation`,
+`@consola/harness-core` and, in its tests, `@consola/harness-testing`, the only five Consola
+packages it imports), and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Read each
 one's `AGENTS.md` before changing it. The copied packages' own checks are not part of
@@ -455,9 +464,9 @@ service keys to start with its package name (effect-tsgo's `deterministicKeys`).
 in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
-`conversation` and `harness-core` (above), the forks so far are the two generated protocol
-clients, `packages/acp-protocol` (the Agent Client Protocol) and `packages/codex-protocol`
-(Codex's app-server). Each is regenerated from a named release of its
+`conversation`, `harness-core` and `harness-testing` (above), the forks so far are the two
+generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
+`packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
 protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's
 `package` job runs for any package that has it, fails unless the committed code is what that
 release generates (ACP's assets checked by their sha256, Codex's tag by its commit); its README

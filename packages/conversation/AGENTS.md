@@ -82,10 +82,11 @@ port is 42.54's (CON-222).
 
 Everything that speaks the wire imports it: `@consola/host`, the copied t3
 packages and lifted server under `vendor/t3code` (the orchestration and the
-providers), `@consola/agent-ui`'s copy of t3's chat, and
-`@consola/cloud-session-e2e`'s test, and `@consola/harness-core`. Later, the
-envelope of an ended session's record (42.4, CON-172, which lands here) and
-`conversation-client` (42.24, CON-192).
+providers), `@consola/agent-ui`'s copy of t3's chat,
+`@consola/cloud-session-e2e`'s test, `@consola/harness-core`, and
+`@consola/harness-testing` (the replay transcript's shapes, which its reader
+decodes). Later, the envelope of an ended session's record (42.4, CON-172,
+which lands here) and `conversation-client` (42.24, CON-192).
 
 ## The rule
 
