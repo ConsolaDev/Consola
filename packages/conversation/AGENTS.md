@@ -92,9 +92,17 @@ The package is a contract: it does no I/O and loads anywhere, a browser
 included, as `factory-spec` does. `src/boundary.test.ts` enforces it from the
 syntax tree:
 
-- a source file imports only `effect` (any module under it) and other source
-  files in `src/`: no other package, no `node:` builtin, no test code.
-  `package.json` has one dependency, `effect`;
+- a source file imports only the modules of `effect` the wire uses
+  (`EFFECT_MODULES`, fifteen today) and other source files in `src/`: no
+  other package, no other module of `effect` (some do I/O themselves:
+  `effect/http/FetchHttpClient` calls `fetch`), no `node:` builtin, no test
+  code. Of a module that also holds members that reach the machine, only the
+  members it is listed with: `effect/socket/Socket`'s `Socket` and `make`
+  (never `layerWebSocketConstructorGlobal`, which calls `globalThis.WebSocket`)
+  and `effect/DateTime`'s `toEpochMillis` (never `nowUnsafe`). A module or a
+  member joins the list only once what it reaches is read, and the test fails
+  on a listed one the wire no longer uses. `package.json` has one dependency,
+  `effect`;
 - it refers to no global that reaches the machine (`MACHINE_GLOBALS`): the
   process, the network, storage, `crypto`, `console`, `document`, `window`, the
   clock and the timers. Globals that do no I/O (`JSON`, `URL`, `TextEncoder`)

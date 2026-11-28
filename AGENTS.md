@@ -413,8 +413,9 @@ commit. The forks so far (`UPSTREAM.md`, "Forked out of this folder"):
 `packages/conversation` (`@consola/conversation`, MIT, t3's `LICENSE`), the thread's wire out
 of `contracts` and `shared` (42.2): its ids, items, commands, stream items, the thread's RPC
 methods (`WsThreadRpcGroup`, which `contracts`' `WsRpcGroup` merges) and MCP apps' shapes and
-checks, importing only `effect` and doing no I/O (its `boundary.test.ts`). Everything that
-speaks the wire imports it, the copied packages and `agent-ui`'s copy included. A fork keeps
+checks, importing only the modules of `effect` it lists and doing no I/O (its
+`boundary.test.ts`). Everything that speaks the wire imports it, the copied packages and
+`agent-ui`'s copy included. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the

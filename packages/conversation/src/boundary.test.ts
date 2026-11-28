@@ -8,9 +8,11 @@ import { describe, expect, it } from 'vite-plus/test';
 /**
  * Keeps the package a contract that loads anywhere, a browser included: everything that speaks
  * the wire imports it (the host, the orchestration, the clients), so it must carry nothing but
- * the wire. A source file imports only `effect` and other source files in `src/` (never another
- * package, never a `node:` builtin, never test code), and refers to no global that reaches the
- * machine (`process`, `fetch`, `console`, the clock and the timers). `index.ts` is the entry
+ * the wire. A source file imports only the modules of `effect` it is allowed (`EFFECT_MODULES`,
+ * and of a module that also reaches the machine, only the members it lists) and other source
+ * files in `src/` (never another package, never a `node:` builtin, never test code), and refers
+ * to no global that reaches the machine (`process`, `fetch`, `console`, the clock and the
+ * timers). `index.ts` is the entry
  * point and holds only `export … from`. Every Effect key it declares (a service, a reference, an
  * RPC middleware) starts with the package's name. Tests may reach the machine and import the
  * package's `devDependencies`, but no file, tests included, imports a workspace package or leaves
@@ -21,8 +23,39 @@ const SRC = import.meta.dirname;
 const ENTRY = 'index.ts';
 const PACKAGE = '@consola/conversation';
 
-/** The one package a source file may import, by its name or any module under it. */
+/** The one package a source file may import, and only the modules of it in `EFFECT_MODULES`. */
 const EFFECT = 'effect';
+
+/** Every member of a module. */
+const ALL = '*';
+
+/**
+ * The modules of `effect` a source file may import, each with the members it may use: `ALL`, or
+ * a list. Not "any module of `effect`": some do I/O themselves (`effect/http/FetchHttpClient`
+ * calls `fetch`, `effect/process/ChildProcess` spawns), and the wire would reach the machine through
+ * them while naming no global. So a module is here only when the wire needs it, and a module that
+ * also holds members that reach the machine is listed with the members the wire uses alone:
+ * `effect/socket/Socket`, whose `make` wraps a socket it is handed and whose
+ * `layerWebSocketConstructorGlobal` calls `globalThis.WebSocket`, and `effect/DateTime`, whose
+ * `nowUnsafe` reads the clock. Add a module, or a member, only after reading what it reaches.
+ */
+const EFFECT_MODULES: Readonly<Record<string, typeof ALL | readonly string[]>> = {
+  'effect/Array': ALL,
+  'effect/DateTime': ['toEpochMillis'],
+  'effect/Effect': ALL,
+  'effect/Option': ALL,
+  'effect/Predicate': ALL,
+  'effect/Schema': ALL,
+  'effect/SchemaAST': ALL,
+  'effect/SchemaGetter': ALL,
+  'effect/SchemaIssue': ALL,
+  'effect/SchemaTransformation': ALL,
+  'effect/Struct': ALL,
+  'effect/rpc/Rpc': ALL,
+  'effect/rpc/RpcGroup': ALL,
+  'effect/rpc/RpcMiddleware': ALL,
+  'effect/socket/Socket': ['Socket', 'make'],
+};
 
 /**
  * Globals that reach the machine or the network without an import: the process and its module
@@ -147,6 +180,50 @@ const isGlobalObject = (node: ts.Node): boolean =>
   ts.isIdentifier(node) && GLOBAL_OBJECTS.has(node.text);
 
 /**
+ * Whether an identifier is a property's or a member's own name (`request.process`,
+ * `{ fetch: 1 }`, a method, a type member) or a name being declared (a variable, a parameter, a
+ * function, a class, an import), rather than a reference to something in scope.
+ */
+function isOwnName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent)) return parent.name === node;
+  if (ts.isQualifiedName(parent)) return parent.right === node;
+  if (ts.isBindingElement(parent) || ts.isImportSpecifier(parent)) {
+    return parent.name === node || parent.propertyName === node;
+  }
+  if (ts.isExportSpecifier(parent)) {
+    // `export { a } from './y'` names another module's export; `export { a as b }` declares `b`.
+    const reexport = parent.parent.parent.moduleSpecifier !== undefined;
+    return reexport || (parent.propertyName !== undefined && parent.name === node);
+  }
+  if (
+    ts.isPropertyAssignment(parent) ||
+    ts.isPropertySignature(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isMethodDeclaration(parent) ||
+    ts.isMethodSignature(parent) ||
+    ts.isGetAccessorDeclaration(parent) ||
+    ts.isSetAccessorDeclaration(parent) ||
+    ts.isEnumMember(parent) ||
+    ts.isVariableDeclaration(parent) ||
+    ts.isParameter(parent) ||
+    ts.isFunctionDeclaration(parent) ||
+    ts.isFunctionExpression(parent) ||
+    ts.isClassDeclaration(parent) ||
+    ts.isClassExpression(parent) ||
+    ts.isInterfaceDeclaration(parent) ||
+    ts.isTypeAliasDeclaration(parent) ||
+    ts.isTypeParameterDeclaration(parent) ||
+    ts.isImportClause(parent) ||
+    ts.isNamespaceImport(parent) ||
+    ts.isImportEqualsDeclaration(parent)
+  ) {
+    return parent.name === node;
+  }
+  return false;
+}
+
+/**
  * Every name a source file refers to, as a value or a type. A name is not a reference when it
  * is a property's or a member's own name (`request.process`, `{ fetch: 1 }`, a method, a type
  * member), when it is being declared (a variable, a parameter, a function, a class, an import),
@@ -157,45 +234,6 @@ const isGlobalObject = (node: ts.Node): boolean =>
 function referencesOf(source: string, fileName = 'x.ts'): string[] {
   const tree = parse(source, fileName);
   const found: string[] = [];
-
-  const isOwnName = (node: ts.Identifier): boolean => {
-    const parent = node.parent;
-    if (ts.isPropertyAccessExpression(parent)) return parent.name === node;
-    if (ts.isQualifiedName(parent)) return parent.right === node;
-    if (ts.isBindingElement(parent) || ts.isImportSpecifier(parent)) {
-      return parent.name === node || parent.propertyName === node;
-    }
-    if (ts.isExportSpecifier(parent)) {
-      // `export { a } from './y'` names another module's export; `export { a as b }` declares `b`.
-      const reexport = parent.parent.parent.moduleSpecifier !== undefined;
-      return reexport || (parent.propertyName !== undefined && parent.name === node);
-    }
-    if (
-      ts.isPropertyAssignment(parent) ||
-      ts.isPropertySignature(parent) ||
-      ts.isPropertyDeclaration(parent) ||
-      ts.isMethodDeclaration(parent) ||
-      ts.isMethodSignature(parent) ||
-      ts.isGetAccessorDeclaration(parent) ||
-      ts.isSetAccessorDeclaration(parent) ||
-      ts.isEnumMember(parent) ||
-      ts.isVariableDeclaration(parent) ||
-      ts.isParameter(parent) ||
-      ts.isFunctionDeclaration(parent) ||
-      ts.isFunctionExpression(parent) ||
-      ts.isClassDeclaration(parent) ||
-      ts.isClassExpression(parent) ||
-      ts.isInterfaceDeclaration(parent) ||
-      ts.isTypeAliasDeclaration(parent) ||
-      ts.isTypeParameterDeclaration(parent) ||
-      ts.isImportClause(parent) ||
-      ts.isNamespaceImport(parent) ||
-      ts.isImportEqualsDeclaration(parent)
-    ) {
-      return parent.name === node;
-    }
-    return false;
-  };
 
   const isRequireImport = (node: ts.Identifier): boolean => {
     if (node.text !== 'require') return false;
@@ -266,6 +304,112 @@ function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
   return keys;
 }
 
+/** Whether an identifier names a member of a module in an `import('…').X.Y` type. */
+function inImportTypeQualifier(node: ts.Identifier): boolean {
+  let at: ts.Node = node;
+  while (ts.isQualifiedName(at.parent)) at = at.parent;
+  return ts.isImportTypeNode(at.parent) && at.parent.qualifier === at;
+}
+
+/** The members a module of `effect` is listed with, or undefined when it may use them all. */
+function listedMembersOf(specifier: string): readonly string[] | undefined {
+  const members = EFFECT_MODULES[specifier];
+  return members === undefined || members === ALL ? undefined : members;
+}
+
+/**
+ * Every member of a module listed with its members (`EFFECT_MODULES`) that a source file uses
+ * and the list does not name, as `<module>#<member>`: by a named import or re-export, by a type
+ * import (`import('…').X`), or through a namespace import, in a value or a type
+ * (`Socket.layerWebSocketConstructorGlobal`, `Socket.Socket`). What cannot be read member by
+ * member counts as `<module>#*`: a default import, `export *`, a dynamic `import()`,
+ * `typeof import('…')`, and the namespace used whole (passed on, spread). It does not follow
+ * scopes, so a local that shares a namespace's name is judged as the namespace.
+ */
+function unlistedMembersOf(source: string, fileName = 'x.ts'): string[] {
+  const tree = parse(source, fileName);
+  const found: string[] = [];
+  const namespaces = new Map<string, { specifier: string; members: readonly string[] }>();
+  const check = (specifier: string, members: readonly string[], member: string): void => {
+    if (!members.includes(member)) found.push(`${specifier}#${member}`);
+  };
+
+  for (const statement of tree.statements) {
+    if (
+      (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
+      statement.moduleSpecifier !== undefined &&
+      ts.isStringLiteralLike(statement.moduleSpecifier)
+    ) {
+      const specifier = statement.moduleSpecifier.text;
+      const members = listedMembersOf(specifier);
+      if (members === undefined) continue;
+      if (ts.isExportDeclaration(statement)) {
+        const clause = statement.exportClause;
+        if (clause === undefined || !ts.isNamedExports(clause)) found.push(`${specifier}#*`);
+        else {
+          for (const element of clause.elements) {
+            check(specifier, members, (element.propertyName ?? element.name).text);
+          }
+        }
+        continue;
+      }
+      const clause = statement.importClause;
+      if (clause === undefined) continue; // `import '…'` loads the module and uses nothing of it
+      if (clause.name !== undefined) found.push(`${specifier}#*`);
+      const bindings = clause.namedBindings;
+      if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
+        namespaces.set(bindings.name.text, { specifier, members });
+      } else if (bindings !== undefined) {
+        for (const element of bindings.elements) {
+          check(specifier, members, (element.propertyName ?? element.name).text);
+        }
+      }
+    }
+  }
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const first = node.arguments[0];
+      if (first !== undefined && ts.isStringLiteralLike(first)) {
+        if (listedMembersOf(first.text) !== undefined) found.push(`${first.text}#*`);
+      }
+    } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)
+    ) {
+      const specifier = node.argument.literal.text;
+      const members = listedMembersOf(specifier);
+      if (members !== undefined) {
+        const qualifier = node.qualifier;
+        if (node.isTypeOf || qualifier === undefined) found.push(`${specifier}#*`);
+        else {
+          const first = ts.isIdentifier(qualifier) ? qualifier : qualifier.left;
+          check(specifier, members, ts.isIdentifier(first) ? first.text : first.getText(tree));
+        }
+      }
+    } else if (
+      ts.isIdentifier(node) &&
+      namespaces.has(node.text) &&
+      !isOwnName(node) &&
+      !inImportTypeQualifier(node)
+    ) {
+      const { specifier, members } = namespaces.get(node.text)!;
+      const parent = node.parent;
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+        check(specifier, members, parent.name.text);
+      } else if (ts.isQualifiedName(parent) && parent.left === node) {
+        check(specifier, members, parent.right.text);
+      } else {
+        found.push(`${specifier}#*`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return [...new Set(found)];
+}
+
 function packageName(specifier: string): string {
   const parts = specifier.split('/');
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
@@ -273,8 +417,9 @@ function packageName(specifier: string): string {
 
 /**
  * Every way one file breaks the rule: `<file> imports <specifier>`, `<file> uses <global>`,
- * `<file> declares the key <key>`, or `<file> holds <statement>` for the entry point. `file` is
- * relative to `src/`; nothing is read from disk, so a test can feed it any source.
+ * `<file> uses <module>#<member>`, `<file> declares the key <key>`, or `<file> holds <statement>`
+ * for the entry point. `file` is relative to `src/`; nothing is read from disk, so a test can
+ * feed it any source.
  */
 function violationsOf(file: string, source: string): string[] {
   const test = isTestFile(file);
@@ -287,7 +432,8 @@ function violationsOf(file: string, source: string): string[] {
       return !test && isTestFile(`${target}.ts`); // test code would ship with the wire
     }
     if (specifier.startsWith(WORKSPACE_PACKAGES)) return true;
-    if (packageName(specifier) === EFFECT) return false;
+    // Tests may reach the machine, through any module of effect; the wire, only through its list.
+    if (packageName(specifier) === EFFECT) return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
     if (!test) return true; // the wire itself imports no other package and no builtin
     return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(packageName(specifier));
   };
@@ -295,6 +441,7 @@ function violationsOf(file: string, source: string): string[] {
   const imports = importsOf(source, file)
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
+  const members = test ? [] : unlistedMembersOf(source, file).map((use) => `${file} uses ${use}`);
   const globals = test
     ? []
     : [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))];
@@ -307,6 +454,7 @@ function violationsOf(file: string, source: string): string[] {
       : [];
   return [
     ...imports,
+    ...members,
     ...globals.map((name) => `${file} uses ${name}`),
     ...keys,
     ...statements,
@@ -375,10 +523,16 @@ describe('the package is a contract: it does no I/O and imports only effect', ()
 
   it.each([
     ['rpc.ts', './orchestrationV2.ts', true],
-    ['rpc.ts', 'effect', true],
     ['rpc.ts', 'effect/Schema', true],
     ['rpc.ts', 'effect/rpc/RpcGroup', true],
     ['rpc.ts', 'effect/socket/Socket', true],
+    ['rpc.ts', 'effect', false],
+    ['rpc.ts', 'effect/http/FetchHttpClient', false],
+    ['rpc.ts', 'effect/http/HttpClient', false],
+    ['rpc.ts', 'effect/process/ChildProcess', false],
+    ['rpc.ts', 'effect/FileSystem', false],
+    ['rpc.ts', 'effect/Console', false],
+    ['rpc.ts', 'effect/Clock', false],
     ['rpc.ts', 'effect-acp', false],
     ['rpc.ts', '@effect/platform-node/NodeSocket', false],
     ['rpc.ts', '@effect/vitest', false],
@@ -396,14 +550,110 @@ describe('the package is a contract: it does no I/O and imports only effect', ()
     ['rpc.test.ts', 'node:vm', true],
     ['rpc.test.ts', 'typescript', true],
     ['rpc.test.ts', './rpc.ts', true],
+    ['rpc.test.ts', 'effect', true],
+    ['rpc.test.ts', 'effect/http/FetchHttpClient', true],
     ['rpc.test.ts', 'jose', false],
     ['rpc.test.ts', '@t3tools/contracts', false],
     ['rpc.test.ts', '@consola/host', false],
     ['rpc.test.ts', '../../host/src/testing/t3Client.ts', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
-    expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
+    expect(violationsOf(file, `import * as x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],
     );
+  });
+
+  it("the list of effect's modules holds what the wire uses, and no more", () => {
+    const sources = sourceFiles()
+      .filter((file) => !isTestFile(file))
+      .map((file) => [file, readFileSync(join(SRC, file), 'utf8')] as const);
+    const imported = new Set(sources.flatMap(([file, source]) => importsOf(source, file)));
+    expect(Object.keys(EFFECT_MODULES).filter((module) => !imported.has(module))).toEqual([]);
+    for (const [module, members] of Object.entries(EFFECT_MODULES)) {
+      if (members === ALL) continue;
+      const namespace = new RegExp(`import \\* as (\\w+) from "${module}"`);
+      const used = sources.flatMap(([, source]) => {
+        const name = namespace.exec(source)?.[1];
+        if (name === undefined) return [];
+        return [...source.matchAll(new RegExp(`\\b${name}\\.(\\w+)`, 'g'))].map((m) => m[1]);
+      });
+      expect([...new Set(used)].sort(), module).toEqual([...members].sort());
+    }
+  });
+
+  it.each([
+    [
+      'a namespace member',
+      "import * as Socket from 'effect/socket/Socket';\nconst layer = Socket.layerWebSocketConstructorGlobal;",
+      'effect/socket/Socket#layerWebSocketConstructorGlobal',
+    ],
+    [
+      'a named import',
+      "import { layerWebSocketConstructorGlobal } from 'effect/socket/Socket';",
+      'effect/socket/Socket#layerWebSocketConstructorGlobal',
+    ],
+    [
+      'a renamed import',
+      "import { makeWebSocket as connect } from 'effect/socket/Socket';",
+      'effect/socket/Socket#makeWebSocket',
+    ],
+    [
+      'a type member',
+      "import * as Socket from 'effect/socket/Socket';\nlet c: Socket.WebSocketConstructor;",
+      'effect/socket/Socket#WebSocketConstructor',
+    ],
+    [
+      'a re-export',
+      "export { layerWebSocketConstructorGlobal } from 'effect/socket/Socket';",
+      'effect/socket/Socket#layerWebSocketConstructorGlobal',
+    ],
+    ['export *', "export * from 'effect/socket/Socket';", 'effect/socket/Socket#*'],
+    ['a default import', "import Socket from 'effect/socket/Socket';", 'effect/socket/Socket#*'],
+    [
+      'the namespace used whole',
+      "import * as Socket from 'effect/socket/Socket';\nconst all = Socket;",
+      'effect/socket/Socket#*',
+    ],
+    [
+      'a dynamic import()',
+      "const Socket = await import('effect/socket/Socket');",
+      'effect/socket/Socket#*',
+    ],
+    ['typeof import()', "let S: typeof import('effect/socket/Socket');", 'effect/socket/Socket#*'],
+    [
+      'an import() type',
+      "let c: import('effect/socket/Socket').WebSocketConstructor;",
+      'effect/socket/Socket#WebSocketConstructor',
+    ],
+    [
+      'the clock, through DateTime',
+      "import * as DateTime from 'effect/DateTime';\nconst now = DateTime.nowUnsafe();",
+      'effect/DateTime#nowUnsafe',
+    ],
+  ])('the checker refuses a member of a listed module the list leaves out: %s', (_name, source, use) => {
+    expect(violationsOf('socketFrameParts.ts', source)).toEqual([`socketFrameParts.ts uses ${use}`]);
+  });
+
+  it('the checker allows the members a listed module is listed with, and every member of the rest', () => {
+    const source = [
+      "import * as Socket from 'effect/socket/Socket';",
+      "import { make } from 'effect/socket/Socket';",
+      "import * as DateTime from 'effect/DateTime';",
+      "import * as Effect from 'effect/Effect';",
+      'export function wrap(socket: Socket.Socket): Socket.Socket {',
+      '  return Socket.make({ reader: socket.reader, writer: socket.writer });',
+      '}',
+      'const at = (time: number) => DateTime.toEpochMillis(time);',
+      "let c: import('effect/socket/Socket').Socket;",
+      'const sleeps = Effect.sleep(1);',
+      'const other = { Socket: 1, DateTime: 2 };',
+    ].join('\n');
+    expect(violationsOf('socketFrameParts.ts', source)).toEqual([]);
+  });
+
+  it('the checker lets tests use any member of any module of effect', () => {
+    const source =
+      "import * as Socket from 'effect/socket/Socket';\nconst layer = Socket.layerWebSocketConstructorGlobal;";
+    expect(violationsOf('socketFrameParts.test.ts', source)).toEqual([]);
   });
 
   it('the checker refuses every global that reaches the machine', () => {
