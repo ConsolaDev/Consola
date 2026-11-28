@@ -1,10 +1,12 @@
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestReferenceCandidate,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+} from "@consola/conversation";
 import {
   debouncedPullRequestCompletionSearch,
   detectPullRequestComposerTrigger,

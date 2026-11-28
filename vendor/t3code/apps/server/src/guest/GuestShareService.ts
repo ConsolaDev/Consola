@@ -1,16 +1,18 @@
 import {
-  type ChatAttachment,
-  ChatAttachmentId,
-  CommandId,
   GUEST_SHARE_TTL_MS,
-  GuestMessageId,
   GuestShareCreateError,
   type GuestShareCreateInput,
   type GuestShareCreateResult,
-  GuestShareId,
   type GuestRedeemRequest,
   type GuestStreamEvent,
   type GuestSubmitRequest,
+} from "@t3tools/contracts";
+import {
+  type ChatAttachment,
+  ChatAttachmentId,
+  CommandId,
+  GuestMessageId,
+  GuestShareId,
   type OrchestrationV2AppThread,
   type OrchestrationV2CommandOutputFrame,
   type OrchestrationV2DomainEvent,
@@ -19,7 +21,7 @@ import {
   type OrchestrationV2TurnItem,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";

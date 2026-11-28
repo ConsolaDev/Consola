@@ -5,11 +5,13 @@ import {
 } from "@t3tools/client-runtime/environment";
 import type {
   DeviceServiceState,
-  EnvironmentId,
   PreviewSessionSnapshot,
   ScopedThreadRef,
-  ThreadId,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ThreadId,
+} from "@consola/conversation";
 import { AsyncResult } from "effect/reactivity";
 
 import { getClientSettings } from "../../hooks/useSettings";

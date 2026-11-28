@@ -7,9 +7,9 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import {
   SOURCE_CONTROL_MEDIA_ASSET,
   type AssetResource,
-  type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 

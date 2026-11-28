@@ -23,11 +23,13 @@ import {
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
 import {
   type ContextMenuItem,
-  type EnvironmentId,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
-  type ThreadId,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ThreadId,
+} from "@consola/conversation";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { AsyncResult } from "effect/reactivity";
 import {

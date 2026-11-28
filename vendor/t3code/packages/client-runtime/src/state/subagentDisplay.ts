@@ -1,10 +1,10 @@
+import type { ServerProvider } from "@t3tools/contracts";
 import type {
   ModelSelection,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2ThreadShell,
   OrchestrationProjectShell,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";

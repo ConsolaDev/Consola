@@ -1,5 +1,6 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDetail, PullRequestRef } from "@t3tools/contracts";
+import type { PullRequestDetail, PullRequestRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { msg, T, useGT } from "gt-react";
 import { useState } from "react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";

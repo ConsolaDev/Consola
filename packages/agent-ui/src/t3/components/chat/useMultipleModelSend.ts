@@ -6,7 +6,7 @@ import {
   type ModelSelection,
   type RuntimeMode,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";

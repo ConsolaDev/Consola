@@ -16,11 +16,11 @@ import {
   mergeAcpChangedPaths,
   type AcpChangedPaths,
 } from "./clientPolicy.ts";
+import type { ToolLifecycleItemType } from "@t3tools/contracts";
 import type {
   OrchestrationV2ProviderThreadNativeMetadata,
   ThreadTokenUsageSnapshot,
-  ToolLifecycleItemType,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

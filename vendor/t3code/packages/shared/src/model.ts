@@ -2,12 +2,14 @@ import {
   type CustomModelSetting,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
+  type ProviderOptionDescriptor,
+} from "@t3tools/contracts";
+import {
   type ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ProviderOptionDescriptor,
   type ProviderOptionSelection,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { copySorted } from "./Array.ts";

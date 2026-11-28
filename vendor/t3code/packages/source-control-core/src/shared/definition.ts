@@ -1,14 +1,16 @@
 import {
   type PullRequestAction,
   type PullRequestReviewVerdict,
-  type RepositoryIdentity,
   secretSetting,
   SettingsSecretValue,
-  SourceControlProviderKind,
   type SourceControlProviderInfo,
+} from "@t3tools/contracts";
+import {
+  type RepositoryIdentity,
+  SourceControlProviderKind,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   canonicalRepositoryPath,
   normalizeGitRemoteUrl,

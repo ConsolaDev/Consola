@@ -1,9 +1,9 @@
 import {
-  ORCHESTRATION_V2_WS_METHODS,
   type TerminalAttachStreamEvent,
   type TerminalEvent,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@consola/conversation";
 import type * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

@@ -3,8 +3,8 @@ import {
   CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
-  TrimmedString,
 } from "@t3tools/contracts";
+import { TrimmedString } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

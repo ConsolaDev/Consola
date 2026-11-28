@@ -20,17 +20,9 @@
       "types": "./src/authScopeOptions.ts",
       "import": "./src/authScopeOptions.ts"
     },
-    "./orchestrationV2ThreadError": {
-      "types": "./src/orchestrationV2ThreadError.ts",
-      "import": "./src/orchestrationV2ThreadError.ts"
-    },
     "./delimitedPreview": {
       "types": "./src/delimitedPreview.ts",
       "import": "./src/delimitedPreview.ts"
-    },
-    "./socketFrameParts": {
-      "types": "./src/socketFrameParts.ts",
-      "import": "./src/socketFrameParts.ts"
     },
     "./composerPullRequestMatches": {
       "types": "./src/composerPullRequestMatches.ts",
@@ -468,18 +460,6 @@
       "types": "./src/nodeSqliteClient.ts",
       "import": "./src/nodeSqliteClient.ts"
     },
-    "./orchestrationV2BoundedSnapshot": {
-      "types": "./src/orchestrationV2BoundedSnapshot.ts",
-      "import": "./src/orchestrationV2BoundedSnapshot.ts"
-    },
-    "./orchestrationV2DedupedBodies": {
-      "types": "./src/orchestrationV2DedupedBodies.ts",
-      "import": "./src/orchestrationV2DedupedBodies.ts"
-    },
-    "./orchestrationV2Timeline": {
-      "types": "./src/orchestrationV2Timeline.ts",
-      "import": "./src/orchestrationV2Timeline.ts"
-    },
     "./t3McpToolPresentation": {
       "types": "./src/t3McpToolPresentation.ts",
       "import": "./src/t3McpToolPresentation.ts"
@@ -495,10 +475,6 @@
     "./orchestrationV2PendingBackgroundWork": {
       "types": "./src/orchestrationV2PendingBackgroundWork.ts",
       "import": "./src/orchestrationV2PendingBackgroundWork.ts"
-    },
-    "./orchestrationV2ManualContinuation": {
-      "types": "./src/orchestrationV2ManualContinuation.ts",
-      "import": "./src/orchestrationV2ManualContinuation.ts"
     },
     "./hostClassification": {
       "types": "./src/hostClassification.ts",
@@ -604,10 +580,6 @@
       "types": "./src/inlineSkills.ts",
       "import": "./src/inlineSkills.ts"
     },
-    "./mcpApp": {
-      "types": "./src/mcpApp.ts",
-      "import": "./src/mcpApp.ts"
-    },
     "./atomicWrite": {
       "types": "./src/atomicWrite.ts",
       "import": "./src/atomicWrite.ts"
@@ -702,6 +674,7 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@consola/conversation": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@t3tools/contracts": "workspace:*",

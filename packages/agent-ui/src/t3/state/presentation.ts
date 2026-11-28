@@ -4,7 +4,7 @@ import {
   createEnvironmentPresentationAtoms,
   createEnvironmentSummaryAtoms,
 } from "@t3tools/client-runtime/state/presentation";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";

@@ -1,14 +1,13 @@
 import * as Schema from "effect/Schema";
-
 import {
   CommandId,
   IsoDateTime,
   NonNegativeInt,
   ThreadId,
+  ThreadLinkedPullRequest,
+  ThreadTitleRegeneration,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { ThreadLinkedPullRequest } from "./threadPullRequest.ts";
-import { ThreadTitleRegeneration } from "./threadTitle.ts";
+} from "@consola/conversation";
 
 export function hasOnlyPairedSurrogates(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {

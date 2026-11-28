@@ -1,6 +1,4 @@
 import { Schema } from "effect";
-
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   PREVIEW_VIEWPORT_MAX_AREA,
   PreviewRenderedViewportSize,
@@ -9,8 +7,13 @@ import {
   PreviewViewportSetting,
   PreviewViewportSize,
 } from "./preview.ts";
-import { ProviderInstanceId } from "./providerInstance.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 const BoundedUrl = Schema.String.check(Schema.isTrimmed())
   .check(Schema.isNonEmpty())

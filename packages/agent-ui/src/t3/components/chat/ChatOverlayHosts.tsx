@@ -1,11 +1,13 @@
 import type {
   DeviceServiceState,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
+import type {
   EnvironmentId,
   MessageId,
   OrchestrationV2ThreadProjection,
-  ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import { useAtomValue } from "@effect/atom-react";
 import { T, Var } from "gt-react";

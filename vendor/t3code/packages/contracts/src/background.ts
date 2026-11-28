@@ -1,13 +1,12 @@
 import * as Schema from "effect/Schema";
-
 import {
   AuthSessionId,
   EnvironmentId,
+  ProviderInstanceId,
   RpcClientId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { ProviderInstanceId } from "./providerInstance.ts";
+} from "@consola/conversation";
 
 export const BackgroundBooleanState = Schema.Literals(["true", "false", "unknown"]);
 export type BackgroundBooleanState = typeof BackgroundBooleanState.Type;

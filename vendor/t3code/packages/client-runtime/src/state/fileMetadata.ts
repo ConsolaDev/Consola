@@ -1,12 +1,14 @@
 import {
   FILESYSTEM_METADATA_BATCH_LIMIT,
-  type EnvironmentId,
   type FilesystemEntryMetadata,
   type ProjectEntry,
   type ScopedThreadRef,
-  type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ThreadId,
+} from "@consola/conversation";
 import { normalizeProjectPathForComparison, resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

@@ -11,13 +11,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
-  IssueTrackerKind,
   type IssueCapabilities,
   type IssueEvent,
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
 } from "@t3tools/contracts";
+import { IssueTrackerKind } from "@consola/conversation";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

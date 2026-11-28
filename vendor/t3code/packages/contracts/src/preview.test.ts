@@ -1,13 +1,13 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { EnvironmentId, ThreadId } from "./baseSchemas.ts";
+import { EnvironmentId, ThreadId } from "@consola/conversation";
 import {
   PreviewAutomationHost,
   PreviewAutomationInvalidSelectorError,
   PreviewAutomationStatus,
 } from "./previewAutomation.ts";
-import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderInstanceId } from "@consola/conversation";
 
 const decodeAutomationHost = Schema.decodeUnknownSync(PreviewAutomationHost);
 const decodeAutomationStatus = Schema.decodeUnknownSync(PreviewAutomationStatus);

@@ -3,7 +3,7 @@ import {
   OrchestrationV2ThreadProjection,
   ProviderSessionId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

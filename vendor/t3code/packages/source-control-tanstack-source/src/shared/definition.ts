@@ -1,4 +1,5 @@
-import { makeProviderSettingsSchema, SourceControlProviderKind } from "@t3tools/contracts";
+import { makeProviderSettingsSchema } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,

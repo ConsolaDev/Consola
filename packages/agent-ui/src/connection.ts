@@ -5,7 +5,7 @@
 import { BearerConnectionCredential, CredentialStore } from '@t3tools/client-runtime/connection';
 import type { EnvironmentRegistry } from '@t3tools/client-runtime/connection';
 import { Persistence } from '@t3tools/client-runtime/platform';
-import { EnvironmentId } from '@t3tools/contracts';
+import { EnvironmentId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';

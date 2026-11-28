@@ -1,9 +1,9 @@
+import type { PullRequestRef } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   ProjectId,
-  PullRequestRef,
   RepositoryIdentity,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { canonicalRepositoryPath } from "@t3tools/shared/git";
 import type { ChangeRequestLink } from "@t3tools/source-control-core/shared/definition";
 

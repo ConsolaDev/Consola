@@ -1,11 +1,11 @@
 import {
-  AuthDiagnosticsReadScope,
   sessionGrantsScope,
   type ServerConfig,
   type SessionGrantInput,
   type UsageAccessRequest,
   type UsageSummary,
 } from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope } from "@consola/conversation";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { mFallback, msg } from "gt-i18n";

@@ -1,12 +1,14 @@
 import {
-  AuthOrchestrationOperateScope,
   buildRemoteOpenUrl,
   EDITORS,
   type ContextMenuItem,
   type EditorId,
-  type EnvironmentId,
   type ContextMenuSource,
 } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+} from "@consola/conversation";
 
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { resolveDiffPathForWorkspace } from "./diffFileActions";

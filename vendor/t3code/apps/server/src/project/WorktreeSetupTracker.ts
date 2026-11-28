@@ -1,10 +1,10 @@
 import type {
-  ThreadId,
   WorktreeSetupSnapshot,
   WorktreeSetupStage,
   WorktreeSetupStageId,
   WorktreeSetupStageStatus,
 } from "@t3tools/contracts";
+import type { ThreadId } from "@consola/conversation";
 import {
   WORKTREE_SETUP_DETAIL_MAX_LENGTH,
   WORKTREE_SETUP_ERROR_MAX_LENGTH,

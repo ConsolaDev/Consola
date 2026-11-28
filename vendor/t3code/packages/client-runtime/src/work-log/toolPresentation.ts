@@ -5,7 +5,7 @@ import type {
   ToolActivityNativeAppReference,
   ToolActivitySource,
   ToolActivitySurface,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 export interface ExtractedToolActivityPresentation {
   readonly viewedImagePath?: string;

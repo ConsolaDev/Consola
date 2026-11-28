@@ -1,5 +1,5 @@
 import type * as EffectAcpSchema from "effect-acp/compat";
-import type { ProviderApprovalOption, RuntimeMode } from "@t3tools/contracts";
+import type { ProviderApprovalOption, RuntimeMode } from "@consola/conversation";
 import type { KiroSettings } from "../settings.ts";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

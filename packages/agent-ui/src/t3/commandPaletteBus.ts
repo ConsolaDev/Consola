@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
+import type { PullRequestLinkedThreadsResult } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 
 import type { DraftId } from "./composerDraftStore";
 import { dispatchCommandPalette, isCommandPaletteMounted } from "./commandPaletteStore";

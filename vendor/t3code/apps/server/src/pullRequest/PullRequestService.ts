@@ -19,8 +19,6 @@ import {
   PullRequestOperationError,
   PullRequestUnavailableError,
   resolvePullRequestAuthorFilter,
-  type OrchestrationProjectShell,
-  type ProjectId,
   type PullRequestAction,
   type PullRequestActionInput,
   type PullRequestActivity,
@@ -46,7 +44,6 @@ import {
   type PullRequestListStatsInput,
   type PullRequestFilterOptions,
   type PullRequestFilterOptionsInput,
-  type PullRequestActor,
   type PullRequestReferenceCandidate,
   type PullRequestLabel,
   type PullRequestListStatsResult,
@@ -63,7 +60,6 @@ import {
   type PullRequestLabelCandidateList,
   type PullRequestLabelChangeInput,
   type PullRequestSetFilesViewedInput,
-  type PullRequestState,
   type PullRequestSubmitReviewInput,
   PullRequestStack,
   PullRequestSummary,
@@ -73,9 +69,15 @@ import {
   type PullRequestThreadCommentsResult,
   type PullRequestUpdateInput,
   type SourceControlProviderInfo,
+} from "@t3tools/contracts";
+import {
+  type OrchestrationProjectShell,
+  type ProjectId,
+  type PullRequestActor,
+  type PullRequestState,
   SourceControlProviderKind,
   type ThreadPullRequestKey,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 

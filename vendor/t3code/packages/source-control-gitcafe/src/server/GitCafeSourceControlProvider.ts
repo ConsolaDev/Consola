@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -6,11 +6,13 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import {
-  PositiveInt,
   SourceControlProviderError,
-  TrimmedNonEmptyString,
   type ChangeRequest,
 } from "@t3tools/contracts";
+import {
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 import {
   probeSourceControlProvider,
   providerAuth,

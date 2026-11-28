@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
-
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { TrimmedNonEmptyString } from "@consola/conversation";
 
 // Separate module avoids an import cycle between settings and provider instance contracts.
 // Final once shipped: older builds drop entries whose key fails here, and erase them on their next save.

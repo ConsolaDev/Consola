@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { type DiscoveredLocalServer } from "@t3tools/contracts";
 import {
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
-  type DiscoveredLocalServer,
   type EnvironmentId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

@@ -1,8 +1,12 @@
 import * as Schema from "effect/Schema";
-
-import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { HostPowerSnapshot } from "./background.ts";
 import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "./ipc.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
 

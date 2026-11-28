@@ -1,4 +1,5 @@
-import type { ProjectId, ScopedThreadRef, ThreadPullRequestLink } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ProjectId, ThreadPullRequestLink } from "@consola/conversation";
 import {
   sourceControlClients,
   UNKNOWN_SOURCE_CONTROL_CLIENT,

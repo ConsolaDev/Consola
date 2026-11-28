@@ -7,14 +7,16 @@ import {
   type ManagedProviderInstance,
   type ManagedProviderLimits,
   type ManagedPolicySummary,
-  ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
-  type ProviderInstanceId,
   resolveProviderInstanceEnabled,
-  type RuntimeMode,
   type ServerSettings,
 } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  type ProviderInstanceId,
+  type RuntimeMode,
+} from "@consola/conversation";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";

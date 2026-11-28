@@ -9,11 +9,11 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
-  type EnvironmentId,
   type ProjectIgnoredFile,
   type ScopedProjectRef,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import {
   type CloneProtocol,
   cloneUrlForProtocol,

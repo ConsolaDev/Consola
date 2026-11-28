@@ -39,8 +39,9 @@ import {
 import { loadReplay, REPLAY_TITLE, sendMessage } from '@consola/host/src/testing/replay.ts';
 import { connectHost, connectT3Client, hostSocketUrl } from '@consola/host/src/testing/t3Client.ts';
 import { RUNNER_SECRET_VARIABLES } from '@consola/runner/src/testing/localProvider.ts';
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from '@t3tools/contracts';
-import type { OrchestrationV2ThreadStreamItem } from '@t3tools/contracts';
+import { WS_METHODS } from '@t3tools/contracts';
+import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import type { OrchestrationV2ThreadStreamItem } from '@consola/conversation';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';

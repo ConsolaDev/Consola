@@ -6,8 +6,8 @@ import {
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
   type SourceControlProviderInfo,
-  type SourceControlProviderKind,
 } from "@t3tools/contracts";
+import { type SourceControlProviderKind } from "@consola/conversation";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import type * as Cause from "effect/Cause";

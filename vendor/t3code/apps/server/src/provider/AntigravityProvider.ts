@@ -1,14 +1,16 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
-  ProviderDriverKind,
   type AntigravitySettings,
   type ProviderSetupError,
-  type RuntimeMode,
   type ServerProvider,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  type RuntimeMode,
+} from "@consola/conversation";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

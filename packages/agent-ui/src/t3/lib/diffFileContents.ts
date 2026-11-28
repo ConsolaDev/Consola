@@ -5,7 +5,6 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
   PullRequestDiffFileContentsInput,
   PullRequestDiffFileContentsResult,
   PullRequestRef,
@@ -13,6 +12,7 @@ import type {
   ReviewDiffFileContentsResult,
   ReviewDiffPreviewSourceKind,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 
 import { m } from "../i18n/messages";
 import { resolveFileDiffPath } from "./diffRendering";

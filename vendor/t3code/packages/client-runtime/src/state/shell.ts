@@ -1,16 +1,18 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
+  type ExecutionEnvironmentDescriptor,
+  type ServerConfig,
+} from "@t3tools/contracts";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadShell,
-  type ServerConfig,
   type ThreadId,
   type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

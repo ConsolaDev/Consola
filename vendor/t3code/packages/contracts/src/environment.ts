@@ -1,19 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-
 import {
   EnvironmentId,
   ForwardCompatibleOptional,
   ProjectId,
+  RepositoryIdentity,
   ThreadId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { SourceControlProviderKind } from "./sourceControl.ts";
-
-export const ORCHESTRATION_PROTOCOL_VERSION = 2;
-export const ORCHESTRATION_PROTOCOL_VERSION_TEXT = "2";
-export const ORCHESTRATION_PROTOCOL_QUERY_PARAM = "orchestrationProtocol";
-export const ORCHESTRATION_PROTOCOL_HEADER = "x-t3-orchestration-protocol";
+} from "@consola/conversation";
 
 /** Wire shapes a client understands, comma-separated; a client that omits one gets the older shape. */
 export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
@@ -51,10 +45,6 @@ export const ExecutionEnvironmentPlatform = Schema.Struct({
   arch: ExecutionEnvironmentPlatformArch,
   machine: ForwardCompatibleOptional(EnvironmentMachineKind),
 });
-
-// Kept outside settings.ts to avoid an orchestration import cycle.
-export const ThreadEnvMode = Schema.Literals(["local", "worktree"]);
-export type ThreadEnvMode = typeof ThreadEnvMode.Type;
 
 export const WorktreeSubmodules = Schema.Literals(["recursive", "top-level", "none"]);
 export type WorktreeSubmodules = typeof WorktreeSubmodules.Type;
@@ -244,34 +234,6 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   capabilities: ExecutionEnvironmentCapabilities,
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;
-
-export const RepositoryIdentityLocator = Schema.Struct({
-  source: Schema.Literal("git-remote"),
-  remoteName: TrimmedNonEmptyString,
-  remoteUrl: TrimmedNonEmptyString,
-});
-export type RepositoryIdentityLocator = typeof RepositoryIdentityLocator.Type;
-
-export const RepositoryOrigin = Schema.Struct({
-  canonicalKey: TrimmedNonEmptyString,
-  remoteUrl: Schema.optionalKey(TrimmedNonEmptyString),
-  displayName: Schema.optionalKey(TrimmedNonEmptyString),
-});
-export type RepositoryOrigin = typeof RepositoryOrigin.Type;
-
-export const RepositoryIdentity = Schema.Struct({
-  canonicalKey: TrimmedNonEmptyString,
-  locator: RepositoryIdentityLocator,
-  webUrl: Schema.optionalKey(TrimmedNonEmptyString),
-  /** Work tree root, or the git dir for a bare repository. */
-  rootPath: Schema.optionalKey(TrimmedNonEmptyString),
-  displayName: Schema.optionalKey(TrimmedNonEmptyString),
-  provider: Schema.optionalKey(SourceControlProviderKind),
-  owner: Schema.optionalKey(TrimmedNonEmptyString),
-  name: Schema.optionalKey(TrimmedNonEmptyString),
-  origin: Schema.optionalKey(RepositoryOrigin),
-});
-export type RepositoryIdentity = typeof RepositoryIdentity.Type;
 
 export function repositoryGroupingKeyOf(identity: RepositoryIdentity): string {
   return identity.origin?.canonicalKey ?? identity.canonicalKey;

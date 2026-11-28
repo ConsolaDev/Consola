@@ -1,9 +1,9 @@
 import {
   AuthStandardClientScopes,
-  EnvironmentId,
   type ServerConfig,
   type ServerConfigStreamEvent,
 } from "@t3tools/contracts";
+import { EnvironmentId } from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import { RelayClientTracer } from "@t3tools/shared/relayTracing";
 import * as Cause from "effect/Cause";

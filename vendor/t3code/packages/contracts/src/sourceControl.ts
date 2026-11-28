@@ -1,13 +1,11 @@
 import * as Schema from "effect/Schema";
-import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { VcsDriverKind } from "./vcs.ts";
-
-/** Accept unknown hosts so clients can fall back to generic presentation. */
-export const SourceControlProviderKind = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(64),
-  Schema.isPattern(/^[a-z][a-z0-9-]*$/),
-).pipe(Schema.brand("SourceControlProviderKind"));
-export type SourceControlProviderKind = typeof SourceControlProviderKind.Type;
+import {
+  GitRefName,
+  PositiveInt,
+  SourceControlProviderKind,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 export const SourceControlProviderInfo = Schema.Struct({
   kind: SourceControlProviderKind,

@@ -4,11 +4,13 @@ import {
   WS_METHODS,
   PullRequestRef,
   PullRequestInvalidateInput,
-  PullRequestState,
-  type EnvironmentId,
   type PullRequestRoutingResult,
   type PullRequestRoutingIdentityResult,
 } from "@t3tools/contracts";
+import {
+  PullRequestState,
+  type EnvironmentId,
+} from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

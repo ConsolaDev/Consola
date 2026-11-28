@@ -1,9 +1,7 @@
 import {
-  AuthMcpClientAccess,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
   EnvironmentHttpApi,
-  EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   MCP_PEER_LINK_SOFTWARE_ID,
   type PeerLink,
@@ -12,6 +10,10 @@ import {
   type PeerLinkName,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
+import {
+  AuthMcpClientAccess,
+  EnvironmentId,
+} from "@consola/conversation";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

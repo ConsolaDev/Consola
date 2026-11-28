@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { ProviderInstanceId } from '@t3tools/contracts';
+import { ProviderInstanceId } from '@consola/conversation';
 import * as HostProcess from '@t3tools/shared/HostProcess';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

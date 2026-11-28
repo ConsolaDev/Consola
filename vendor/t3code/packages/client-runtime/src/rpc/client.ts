@@ -7,15 +7,17 @@ import {
   withI18nMessage,
 } from "../errors/translatable.ts";
 import {
-  EnvironmentAuthorizationError,
   clientRpcRequiredScopes,
   authScopeRequiredResponse,
-  type AuthEnvironmentScope,
-  type EnvironmentId,
   type ClientGuardedRpcTag,
-  ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  EnvironmentAuthorizationError,
+  type AuthEnvironmentScope,
+  type EnvironmentId,
+  ORCHESTRATION_V2_WS_METHODS,
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

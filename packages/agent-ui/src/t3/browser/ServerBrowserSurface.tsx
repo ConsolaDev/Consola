@@ -16,10 +16,10 @@ import {
   previewStreamHostSetupMessage,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type {
-  EnvironmentId,
   PreviewStreamHostSetup,
   PreviewViewportSetting,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import {
   type ClipboardEvent,
   type FormEvent,

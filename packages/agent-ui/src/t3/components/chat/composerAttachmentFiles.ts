@@ -2,7 +2,7 @@ import {
   type EnvironmentId,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,

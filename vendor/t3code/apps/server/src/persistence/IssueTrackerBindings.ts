@@ -6,10 +6,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import {
   IssueTrackerAccountId,
-  IssueTrackerKind,
   IssueTrackerProjectBinding,
-  ProjectId,
 } from "@t3tools/contracts";
+import {
+  IssueTrackerKind,
+  ProjectId,
+} from "@consola/conversation";
 
 import {
   PersistenceDecodeError,

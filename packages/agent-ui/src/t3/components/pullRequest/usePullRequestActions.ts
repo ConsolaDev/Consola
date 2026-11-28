@@ -5,8 +5,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
@@ -15,6 +13,10 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+} from "@consola/conversation";
 import { msg } from "gt-react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";

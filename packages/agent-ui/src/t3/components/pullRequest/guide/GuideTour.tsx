@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef, PullRequestReviewGuide } from "@t3tools/contracts";
+import type { PullRequestRef, PullRequestReviewGuide } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { T, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 

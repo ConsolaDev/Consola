@@ -1,11 +1,13 @@
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   AntigravitySettings,
-  ProviderDriverKind,
   ProviderSetupError,
-  RuntimeMode,
   settingsSecretLiteral,
 } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  RuntimeMode,
+} from "@consola/conversation";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";

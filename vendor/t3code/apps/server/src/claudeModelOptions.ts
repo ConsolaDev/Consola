@@ -1,4 +1,4 @@
-import type { ModelSelection } from "@t3tools/contracts";
+import type { ModelSelection } from "@consola/conversation";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,

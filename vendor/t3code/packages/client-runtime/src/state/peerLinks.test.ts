@@ -1,11 +1,13 @@
 import {
-  EnvironmentId,
   PeerLinkThreadReadError,
   WS_METHODS,
-  type OrchestrationV2ThreadHistoryPage,
-  type OrchestrationV2ThreadStreamItem,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadHistoryPage,
+  type OrchestrationV2ThreadStreamItem,
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

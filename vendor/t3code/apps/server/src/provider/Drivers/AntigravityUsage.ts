@@ -1,4 +1,5 @@
-import { type AntigravitySettings, ProviderInstanceId, UsageReadError } from "@t3tools/contracts";
+import { type AntigravitySettings, UsageReadError } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@consola/conversation";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type {

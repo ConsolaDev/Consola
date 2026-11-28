@@ -12,10 +12,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import {
   IssueOperationError,
-  IssueTrackerKind,
   IssueUnavailableError,
   type IssueTrackerAccountId,
-  SourceControlProviderKind,
   type IssueCandidates,
   type IssueCandidatesInput,
   type IssueCommentInput,
@@ -39,9 +37,13 @@ import {
   type IssueTrackerProjectBinding,
   issueTrackerBindingScopes,
   type IssueUpdateInput,
+} from "@t3tools/contracts";
+import {
+  IssueTrackerKind,
+  SourceControlProviderKind,
   type OrchestrationProjectShell,
   type ProjectId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
   IssueTrackerError,

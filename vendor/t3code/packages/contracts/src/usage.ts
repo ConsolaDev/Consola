@@ -1,7 +1,11 @@
 import * as Schema from "effect/Schema";
-
-import { ForwardCompatibleArray, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import {
+  ForwardCompatibleArray,
+  NonNegativeInt,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 /** Bump for incompatible UsageSummary changes; skipped unknown array variants need no bump. */
 export const USAGE_CONTRACT_VERSION = 6 as const;

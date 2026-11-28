@@ -2,17 +2,19 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
-  EnvironmentId,
-  type EnvironmentId as EnvironmentIdType,
   GitActionProgressPhase,
   type GitActionProgressEvent,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
   GitStackedAction,
-  type ThreadId,
-  type ProjectId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type EnvironmentId as EnvironmentIdType,
+  type ThreadId,
+  type ProjectId,
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

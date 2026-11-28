@@ -1,12 +1,14 @@
 import {
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
   EnvironmentId,
   ProjectId,
   ThreadId,
   type EnvironmentId as EnvironmentIdType,
   type ProjectId as ProjectIdType,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 export function scopeProjectRef(
   environmentId: EnvironmentIdType,

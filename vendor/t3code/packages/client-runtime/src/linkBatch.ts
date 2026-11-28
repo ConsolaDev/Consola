@@ -1,11 +1,13 @@
 import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   type PeerLinkCreateInput,
   type PeerLinkFailureKind,
   type PeerLinkSummary,
   peerLinkFailureKind,
 } from "@t3tools/contracts";
+import {
+  type AuthMcpClientAccess,
+  type EnvironmentId,
+} from "@consola/conversation";
 import * as Result from "effect/Result";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

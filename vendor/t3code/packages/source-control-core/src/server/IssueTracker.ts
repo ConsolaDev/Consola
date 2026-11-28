@@ -21,12 +21,12 @@ import type {
   IssueReactionContent,
   IssueSummary,
   IssueTemplateList,
-  IssueTrackerKind,
   IssueTrackerScope,
   IssueViewerPermissions,
   StandaloneIssueTrackerDescriptor,
 } from "@t3tools/contracts";
-import { IssueTrackerKind as IssueTrackerKindSchema } from "@t3tools/contracts";
+import type { IssueTrackerKind } from "@consola/conversation";
+import { IssueTrackerKind as IssueTrackerKindSchema } from "@consola/conversation";
 import type { IssueLink } from "../shared/definition.ts";
 
 /**

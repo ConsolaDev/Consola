@@ -1,11 +1,13 @@
 import {
   GitCommandError,
-  type EnvironmentId,
   type EnvironmentMachineKind,
   type VcsRef,
-  type ProjectId,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProjectId,
+} from "@consola/conversation";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import * as Schema from "effect/Schema";

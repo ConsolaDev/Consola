@@ -1,12 +1,14 @@
 import * as Schema from "effect/Schema";
 
 import {
-  EnvironmentId,
   ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
   IssueInvolvement,
   IssueListState,
-  ProjectId,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+} from "@consola/conversation";
 
 /**
  * What the issues page remembers between visits; the selection in the URL is not part of it.

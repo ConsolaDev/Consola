@@ -1,10 +1,10 @@
 import type {
-  PullRequestActor,
   PullRequestCapabilities,
   PullRequestComment,
   PullRequestDetail,
   PullRequestViewerPermissions,
 } from "@t3tools/contracts";
+import type { PullRequestActor } from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

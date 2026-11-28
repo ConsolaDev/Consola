@@ -1,11 +1,13 @@
 import {
   type DesktopSshEnvironmentTarget,
-  EnvironmentId,
-  type OrchestrationV2ShellSnapshot,
-  ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
   type ServerConfig,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2ShellSnapshot,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

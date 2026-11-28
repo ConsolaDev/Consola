@@ -1,10 +1,12 @@
 import {
-  EnvironmentId,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ProviderInstanceId,
+} from "@consola/conversation";
 import {
   collectLimitAccounts,
   collectLimitPools,

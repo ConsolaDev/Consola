@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   htmlRenderFileName,

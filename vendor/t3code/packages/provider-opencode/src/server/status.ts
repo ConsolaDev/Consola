@@ -1,6 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
-  ProviderDriverKind,
   type ModelCapabilities,
   type ProviderOptionDescriptor,
   type ServerProvider,
@@ -9,6 +8,7 @@ import {
   type ServerProviderSlashCommand,
   settingsSecretLiteral,
 } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@consola/conversation";
 import type { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";

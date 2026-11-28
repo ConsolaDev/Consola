@@ -6,14 +6,14 @@ import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { SessionPhase } from "../../types";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type MessageId,
-  type ScopedThreadRef,
   type ThreadId,
   type RunId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import {

@@ -5,10 +5,10 @@ import {
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import {
-  type ModelSelection,
   repositoryGroupingKeyOf,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { type ModelSelection } from "@consola/conversation";
 import {
   buildNewThreadLink,
   parsePromptLinkRepository,

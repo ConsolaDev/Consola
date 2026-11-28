@@ -1,11 +1,11 @@
 import type {
-  ProviderInstanceId,
   ServerSettings,
   UsageProviderKind,
   UsageReadError,
   UsageSource,
   UsageTokenTotals,
 } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@consola/conversation";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 

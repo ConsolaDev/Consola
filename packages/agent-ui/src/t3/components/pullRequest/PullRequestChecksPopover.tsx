@@ -1,11 +1,13 @@
 import type * as React from "react";
 import type {
-  EnvironmentId,
   PullRequestCheck,
-  PullRequestChecksState,
   PullRequestRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PullRequestChecksState,
+} from "@consola/conversation";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

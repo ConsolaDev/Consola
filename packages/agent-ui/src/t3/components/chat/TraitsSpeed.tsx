@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@consola/conversation";
 import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
 import { msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";

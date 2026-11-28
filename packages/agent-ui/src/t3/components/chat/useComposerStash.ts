@@ -1,13 +1,13 @@
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { ChatComposerProps } from "./ChatComposer";
+import { type PreviewAnnotationPayload } from "@t3tools/contracts";
 import {
   type ComposerContextRecord,
   type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type PreviewAnnotationPayload,
   type ThreadContextRecord,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   type ComposerFileAttachment,
   type ComposerThreadDraftState,

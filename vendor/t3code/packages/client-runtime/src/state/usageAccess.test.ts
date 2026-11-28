@@ -1,10 +1,10 @@
+import { type ServerConfig } from "@t3tools/contracts";
 import {
   AuthDiagnosticsReadScope,
   AuthOrchestrationReadScope,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveUsageAccess, unansweredUsageAccessRequests } from "./usageAccess.ts";

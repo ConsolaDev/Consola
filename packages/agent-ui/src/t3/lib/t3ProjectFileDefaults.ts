@@ -1,9 +1,9 @@
 import {
   T3_PROJECT_FILE_NAME,
-  type EnvironmentId,
   type ProjectReadFileResult,
   type T3ProjectFile,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";

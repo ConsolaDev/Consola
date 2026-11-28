@@ -17,21 +17,23 @@ import {
 import {
   ProjectSearchContentsError,
   PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH,
-  THREAD_SEARCH_QUERY_MAX_LENGTH,
 } from "@t3tools/contracts";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@consola/conversation";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { type VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
 import type {
-  EnvironmentId,
-  OrchestrationV2GetTurnItemResult,
   ProjectContentMatch,
   ProjectEntry,
   ProjectEntryKind,
-  ThreadId,
-  TurnItemId,
   VcsListRefsResult,
   VcsRef,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2GetTurnItemResult,
+  ThreadId,
+  TurnItemId,
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

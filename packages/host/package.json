@@ -15,6 +15,7 @@
     "template:build": "node scripts/bundle.ts && node scripts/build-template.ts"
   },
   "dependencies": {
+    "@consola/conversation": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@t3tools/contracts": "workspace:*",

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { type CommandId, ProjectId } from "./baseSchemas.ts";
+import { type CommandId, ProjectId } from "@consola/conversation";
+import { ProviderInstanceEnvironment } from "./providerInstance.ts";
 import {
   ProviderDriverKind,
-  ProviderInstanceEnvironment,
   ProviderInstanceId,
-} from "./providerInstance.ts";
+} from "@consola/conversation";
 import {
   ClientSettingsSchema,
   ClientSettingsPatch,

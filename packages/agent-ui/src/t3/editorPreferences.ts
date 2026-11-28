@@ -1,10 +1,12 @@
 import {
-  AuthOrchestrationOperateScope,
   EDITORS,
   EditorId,
+} from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   mapAtomCommandResult,
   type AtomCommandFailure,

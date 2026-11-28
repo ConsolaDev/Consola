@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedProjectKey, scopedProjectKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectCloneSnapshot, ScopedProjectRef } from "@t3tools/contracts";
+import type { ProjectCloneSnapshot, ScopedProjectRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { create } from "zustand";
 

@@ -1,6 +1,6 @@
 // Two chats on one session, in one page and in two windows, share its registration and its pass.
 import { CredentialStore, EnvironmentRegistry } from '@t3tools/client-runtime/connection';
-import { EnvironmentId } from '@t3tools/contracts';
+import { EnvironmentId } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { afterEach, beforeAll, expect, it } from 'vite-plus/test';

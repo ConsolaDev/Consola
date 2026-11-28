@@ -1,14 +1,16 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, ProviderThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ThreadId } from "./baseSchemas.ts";
-import {
-  getProviderAttachmentLimitError,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  ChatAttachment,
-} from "./chatAttachment.ts";
-import { ModelSelection } from "./modelSelection.ts";
-import { ProviderInteractionMode } from "./providerPolicy.ts";
 import { SignInUrl } from "./providerSetup.ts";
+import {
+  ChatAttachment,
+  getProviderAttachmentLimitError,
+  IsoDateTime,
+  ModelSelection,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  ProviderInteractionMode,
+  ProviderThreadId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 export const ProviderSendTurnInput = Schema.Struct({
   threadId: ThreadId,

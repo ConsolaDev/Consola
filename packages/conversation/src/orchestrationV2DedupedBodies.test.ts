@@ -4,11 +4,13 @@ import {
   MessageId,
   NodeId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
   TurnItemId,
+} from "./baseSchemas.ts";
+import {
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "./orchestrationV2.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

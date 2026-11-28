@@ -1,4 +1,5 @@
-import { type EnvironmentContextRecord, resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import { type EnvironmentContextRecord } from "@consola/conversation";
 
 import { useGT } from "gt-react";
 

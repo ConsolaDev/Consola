@@ -2,8 +2,8 @@ import {
   IssueLinkedThreadsResult,
   IssueOperationError,
   threadIssueKeysEqual,
-  type ThreadIssueKey,
 } from "@t3tools/contracts";
+import { type ThreadIssueKey } from "@consola/conversation";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
