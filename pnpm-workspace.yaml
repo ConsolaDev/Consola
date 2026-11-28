@@ -10,15 +10,15 @@ packages:
 # Versions the copied t3code packages ask for with `catalog:`, at t3's values
 # (vendor/t3code/UPSTREAM.md). Consola's own packages pin their versions.
 catalog:
-  '@effect/graphql-generator': 4.1.5
-  '@effect/openapi-generator': 4.1.5
-  '@effect/platform-node': 4.1.5
-  '@effect/vitest': 4.1.5
+  '@effect/graphql-generator': 4.1.6
+  '@effect/openapi-generator': 4.1.6
+  '@effect/platform-node': 4.1.6
+  '@effect/vitest': 4.1.6
   '@noble/curves': 1.9.1
   '@noble/hashes': 1.8.0
   '@pierre/diffs': 1.7.0-beta.4
   '@types/node': 24.12.4
-  effect: 4.1.5
+  effect: 4.1.6
   mdast-util-directive: 3.1.0
   micromark-extension-directive: 4.0.0
   micromark-util-character: 2.1.1
@@ -27,11 +27,13 @@ catalog:
   rehype-raw: 7.0.0
   rehype-sanitize: 6.0.0
   remark-breaks: 4.0.0
+  remark-cjk-friendly: 2.3.4
+  remark-cjk-friendly-gfm-strikethrough: 2.3.3
   remark-gfm: 4.0.1
   remark-parse: 11.0.0
   remark-rehype: 11.1.2
   unified: 11.0.5
-  vite-plus: 1.4.0
+  vite-plus: 1.8.0
   yaml: ^2.9.0
 
 # Which dependencies may run their install scripts. pnpm fails an install on
@@ -69,15 +71,13 @@ overrides:
   '@effect/vitest>vitest': '-'
   # OpenCode 2's client, protocol and schema pin an exact Effect, and their
   # schemas fail to decode under a second copy of it.
-  '@opencode/client>effect': 4.1.5
-  '@opencode/protocol>effect': 4.1.5
-  '@opencode/schema>effect': 4.1.5
+  '@opencode/client>effect': 4.1.6
+  '@opencode/protocol>effect': 4.1.6
+  '@opencode/schema>effect': 4.1.6
   # t3's markdown pipeline parses math with its fork of the tokenizer.
   remark-math>micromark-extension-math: npm:micromark-extension-llm-math@3.1.0
-  # @consola/agent-ui's copied chat, as t3 resolves it: @pierre/trees pins @pierre/theming
-  # 1.0.0, whose peer range predates @pierre/theme 2 (t3's own override), and Tiptap's menus
-  # stay on the core and pm version the chat names (t3's lockfile has them at 3.31.3).
-  '@pierre/trees>@pierre/theming': 1.0.2
+  # @consola/agent-ui's copied chat, as t3 resolves it: Tiptap's menus stay on the
+  # core and pm version the chat names (t3's lockfile has them at 3.31.3).
   '@tiptap/react>@tiptap/extension-bubble-menu': 3.31.3
   '@tiptap/react>@tiptap/extension-floating-menu': 3.31.3
   # The Claude Agent SDK is always given the person's own Claude executable, so
@@ -102,20 +102,32 @@ peerDependencyRules:
     '@vitest/mocker@5>vite': '*'
     # @consola/agent-ui builds with React's Vite plugin on the same Vite+ build.
     '@vitejs/plugin-react@6>vite': '*'
+    # Vite+ 1.8 installs Vitest 5's browser providers and UI, and pnpm links them as
+    # optional peers of Consola's own Vitest 4, which loads them only in browser mode
+    # or with --ui. No Vitest 4 config of Consola's uses either.
+    vitest@4>@vitest/browser-playwright: '*'
+    vitest@4>@vitest/browser-preview: '*'
+    vitest@4>@vitest/ui: '*'
 
 # t3's @effect/vitest patch imports vite-plus/test (vendor/t3code/UPSTREAM.md).
 packageExtensions:
   '@effect/vitest@*':
     dependencies:
-      vite-plus: 1.4.0
+      vite-plus: 1.8.0
 
 patchedDependencies:
   '@xterm/addon-webgl@0.19.0': patches/@xterm__addon-webgl@0.19.0.patch
   '@xterm/xterm@6.0.0': patches/@xterm__xterm@6.0.0.patch
   # Copied from t3code with the packages that install them (vendor/t3code/UPSTREAM.md).
-  '@cursor/sdk@1.4.2': patches/@cursor__sdk@1.4.2.patch
-  '@effect/platform-node-shared@4.1.5': patches/@effect__platform-node-shared@4.1.5.patch
-  '@effect/vitest@4.1.5': patches/@effect__vitest@4.1.5.patch
+  '@cursor/sdk@1.5.2': patches/@cursor__sdk@1.5.2.patch
+  '@effect/platform-node-shared@4.1.6': patches/@effect__platform-node-shared@4.1.6.patch
+  '@effect/vitest@4.1.6': patches/@effect__vitest@4.1.6.patch
+  '@generaltranslation/format@0.1.9': patches/@generaltranslation__format@0.1.9.patch
+  '@legendapp/list@3.9.0': patches/@legendapp__list@3.9.0.patch
+  '@vitest/browser@5.1.1': patches/@vitest__browser@5.1.1.patch
+  '@zip.js/zip.js@2.25.0': patches/@zip.js__zip.js@2.25.0.patch
+  effect@4.1.6: patches/effect@4.1.6.patch
+  gt-i18n@1.0.40: patches/gt-i18n@1.0.40.patch
   '@ff-labs/fff-node@0.11.0': patches/@ff-labs__fff-node@0.11.0.patch
   '@muse-code/sdk@1.4.6': patches/@muse-code__sdk@1.4.6.patch
   '@pierre/diffs@1.7.0-beta.4': patches/@pierre__diffs@1.7.0-beta.4.patch
