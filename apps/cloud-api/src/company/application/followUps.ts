@@ -1,6 +1,7 @@
 import { passClaims } from '@consola/runner-protocol';
 import { FOLLOW_UP_PASS_SECONDS, followUpBody, followUpReach } from '../domain/followUp.js';
 import type { FollowUpRequest } from '../domain/followUp.js';
+import { openHostHeaders } from './hostHeaders.js';
 import type { FollowUpPorts } from './ports.js';
 
 export type { FollowUpAuthor, FollowUpRequest } from '../domain/followUp.js';
@@ -18,7 +19,8 @@ export type { FollowUpAuthor, FollowUpRequest } from '../domain/followUp.js';
  *   stopped included), or it is another workspace's, a person's session, or none. What picks
  *   an ended run up again is CON-39's and 41.8's to decide, not this;
  * - `host_unreachable`: the host could not be reached, or did not take it, or the app has no pass
- *   key to reach a host with. Nothing is known to be delivered; sending it again is safe;
+ *   key to reach a host with, or cannot open the headers its sandbox needs. Nothing is known to be
+ *   delivered; sending it again is safe;
  * - `host_not_allowed`: the address the session's runner reported is not one this deployment
  *   calls (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`), so nothing was sent;
  * - `invalid`: the follow-up is not one the host would read (`reason` names the field).
@@ -40,7 +42,8 @@ export type FollowUpAnswer =
  *
  * The app signs a pass for the author (`sub`) in the session's workspace, for
  * `FOLLOW_UP_PASS_SECONDS`, and sends it with the follow-up straight to the session's host, at
- * the address its runner reported; no runner relays it. Whether the author may talk to the run
+ * the address its runner reported, with the headers its sandbox needs (a locked sandbox's
+ * credential, kept sealed); no runner relays it. Whether the author may talk to the run
  * (a member who sees its factory, say) is the caller's to decide first: this checks only that the
  * session is a running agent run of `workspaceId`. Throws only when the sessions cannot be read
  * or the pass cannot be signed.
@@ -53,9 +56,12 @@ export async function sendFollowUp(
   const body = followUpBody(request);
   if (!body.ok) return { kind: 'invalid', reason: body.reason };
 
-  const reach = followUpReach(await ports.sessions.find(target.sessionId), target.workspaceId);
+  const found = await ports.sessions.findWithHost(target.sessionId);
+  const reach = followUpReach(found?.session ?? null, target.workspaceId);
   if (reach.kind !== 'host') return { kind: reach.kind };
   if (!ports.passes) return { kind: 'host_unreachable' };
+  const headers = openHostHeaders(ports.sessionSecrets, found?.hostHeaders ?? null);
+  if (headers === null) return { kind: 'host_unreachable' };
 
   const claims = passClaims({
     personId: request.author.personId,
@@ -65,7 +71,7 @@ export async function sendFollowUp(
     lifetimeSeconds: FOLLOW_UP_PASS_SECONDS,
   });
   const pass = await ports.passes.sign(claims);
-  const session = { id: target.sessionId, hostUrl: reach.hostUrl };
+  const session = { id: target.sessionId, hostUrl: reach.hostUrl, headers };
   switch (await ports.hosts.sendFollowUp(session, pass, body.value)) {
     case 'delivered':
       return { kind: 'delivered' };

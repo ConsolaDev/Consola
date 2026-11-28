@@ -51,7 +51,8 @@ async function receiptOf(response: Response): Promise<HostFollowUpAnswer> {
 
 /**
  * The sessions' hosts over HTTP (`fetch`): a follow-up is `POST <hostUrl>` + `FOLLOW_UP_PATH`,
- * with the pass as bearer and the protocol's body as JSON, and its answer read by the protocol's
+ * with the pass as bearer, the headers the session's sandbox needs (`HostHeaders`: a locked
+ * sandbox's credential) and the protocol's body as JSON, and its answer read by the protocol's
  * reader (`@consola/runner-protocol`, "Follow-ups").
  *
  * The address is the one the session's runner reported. Before anything is sent, it must be one
@@ -60,7 +61,7 @@ async function receiptOf(response: Response): Promise<HostFollowUpAnswer> {
  * is never followed, so the pass goes to that address alone. The name is not resolved again here,
  * so a name under an allowed suffix that points at a private address is not caught (a known limit
  * of the POC). The call gives up after `timeoutMs`, and reads at most a few kilobytes of the
- * answer. Nothing else is logged: not the address, the pass or the text.
+ * answer. Nothing else is logged: not the address, the pass, the headers or the text.
  */
 export function createHostChannel(options: {
   addresses: HostAddressPolicy;
@@ -69,7 +70,7 @@ export function createHostChannel(options: {
 }): HostChannel {
   const timeoutMs = options.timeoutMs ?? HOST_CALL_TIMEOUT_MS;
   return {
-    async sendFollowUp({ id, hostUrl }, pass, followUp) {
+    async sendFollowUp({ id, hostUrl, headers }, pass, followUp) {
       if (!hostAddressAllowed(hostUrl, options.addresses)) {
         options.report(
           `Session ${id}: its host's address is not one this deployment calls (SANDBOX_HOST_SUFFIXES, LOCAL_SANDBOXES), so no follow-up was sent.`,
@@ -81,6 +82,9 @@ export function createHostChannel(options: {
         response = await fetch(new URL(FOLLOW_UP_PATH, hostUrl), {
           method: 'POST',
           headers: {
+            // What the sandbox's provider asks for (its credential, for a locked sandbox): names the
+            // protocol never lets clash with the app's own below.
+            ...headers,
             authorization: `Bearer ${pass}`,
             'content-type': 'application/json',
             accept: 'application/json',

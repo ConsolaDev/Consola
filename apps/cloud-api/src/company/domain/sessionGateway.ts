@@ -1,0 +1,90 @@
+import { isSeenBy } from './cloudSession.js';
+import type { CloudSession } from './cloudSession.js';
+
+/**
+ * The session gateway (`apps/session-gateway`): a small service of its own, deployed apart from
+ * the app, through which the browser reaches a running session's host. Each session is reached
+ * at an address of its own, `SESSION_GATEWAY_URL` with the session's id as the first label of
+ * its host (`https://<session id>.sessions.<domain>`), so the browser never sees the sandbox's.
+ * The gateway checks the pass itself, asks the app where the host is and what its sandbox needs
+ * (`gatewayRoute`), forwards the bytes, and asks every few seconds whether the sockets it holds
+ * may stay open (`maySocketStay`). These are the rules the app keeps about it.
+ */
+
+/** What stands for a session's id in the gateway's address (`SESSION_GATEWAY_URL`). */
+export const SESSION_PLACEHOLDER = '{session}';
+
+/**
+ * A session id that can be the first label of a host name as the browser sends it: lowercase
+ * letters, digits and inner dashes, 63 at most. Every session the app starts has a UUID, which
+ * is one; an id that is not one (a browser lowercases a host) has no gateway address.
+ */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * The address the browser reaches `sessionId`'s host at through the gateway: `template` with the
+ * id in place of `SESSION_PLACEHOLDER`. Null for an id that cannot be a host's label.
+ */
+export function gatewayAddressOf(template: string, sessionId: string): string | null {
+  if (!HOST_LABEL.test(sessionId)) return null;
+  return template.replace(SESSION_PLACEHOLDER, sessionId);
+}
+
+/**
+ * The most sockets one check may ask about: a gateway asks about every socket it holds in one
+ * call, every few seconds, and holds more in more calls.
+ */
+export const GATEWAY_SOCKET_CHECKS_MAX = 500;
+
+/** A socket the gateway holds open: the session it reaches, for the person whose pass opened it. */
+export type SocketCheck = { sessionId: string; personId: string };
+
+/** The longest id a check names: ids are UUIDs, and the protocol's ids are short. */
+const ID_MAX = 256;
+
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && value.length <= ID_MAX;
+
+/**
+ * A check's body: exactly `{ sockets }`, a list of at most `GATEWAY_SOCKET_CHECKS_MAX` sockets,
+ * each exactly `{ sessionId, personId }`, two ids. Never throws.
+ */
+export function readSocketChecks(
+  body: unknown,
+): { ok: true; value: SocketCheck[] } | { ok: false } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return { ok: false };
+  const record = body as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length !== 1 || keys[0] !== 'sockets') return { ok: false };
+  const { sockets } = record;
+  if (!Array.isArray(sockets) || sockets.length > GATEWAY_SOCKET_CHECKS_MAX) return { ok: false };
+  const checks: SocketCheck[] = [];
+  for (const socket of sockets as unknown[]) {
+    if (typeof socket !== 'object' || socket === null || Array.isArray(socket)) {
+      return { ok: false };
+    }
+    const fields = socket as Record<string, unknown>;
+    const names = Object.keys(fields);
+    if (names.length !== 2 || !names.includes('sessionId') || !names.includes('personId')) {
+      return { ok: false };
+    }
+    const { sessionId, personId } = fields;
+    if (!isId(sessionId) || !isId(personId)) return { ok: false };
+    checks.push({ sessionId, personId });
+  }
+  return { ok: true, value: checks };
+}
+
+/**
+ * Whether a socket may stay open: its session still runs, its person still sees it (their own, or
+ * one of the workspace's agent runs, `isSeenBy`) and is still a member of its workspace. Anything
+ * else is closed: the session ended, or the person was removed or can no longer see it.
+ */
+export function maySocketStay(
+  session: CloudSession | null,
+  check: SocketCheck,
+  isMember: boolean,
+): boolean {
+  if (session === null || session.status !== 'running' || !isMember) return false;
+  return isSeenBy(session, { workspaceId: session.workspaceId, personId: check.personId });
+}

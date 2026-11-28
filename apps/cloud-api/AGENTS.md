@@ -12,7 +12,9 @@ One app, with one database and one migration chain, hosted in one region
 (the deployment's `REGION`). It listens on `127.0.0.1:3100` (`PORT`). The web
 app (`apps/cloud-web`) reaches it through the web app's own origin, since Vite
 proxies `/api` here; a workspace's runner reaches it over the runner's socket;
-GitHub reaches it with the App's webhooks.
+GitHub reaches it with the App's webhooks; the session gateway
+(`apps/session-gateway`) asks it where a session's host is (below, "The
+session gateway").
 
 It holds two kinds of data, in two parts of the app (below):
 
@@ -243,10 +245,13 @@ Each part is built in rings, and imports point inward only.
   - `slack/` is Slack's Web API over `fetch` (`slackApi.ts`), the signed
     state of an "Add to Slack" (`installStateSigner.ts`) and the one-time
     links' tokens (`linkTokens.ts`), with `node:crypto`;
-  - `sealing/` seals and opens the secrets kept for connections (Slack's
-    client and signing secrets and bot tokens) with AES-256-GCM under
-    `CONNECTION_SECRETS_KEY` (`secretSealer.ts`). It is the only code that
-    names a cipher (`src/boundary.test.ts`, `SEALING`);
+  - `sealing/` seals and opens what the app keeps secret with AES-256-GCM
+    (`secretSealer.ts`), as two sealers on keys of their own: the
+    connections' (Slack's client and signing secrets and bot tokens) under
+    `CONNECTION_SECRETS_KEY`, and the sessions' (what a session's host needs
+    to be reached, below, "The session gateway") under `SESSION_SECRETS_KEY`.
+    It is the only code that names a cipher (`src/boundary.test.ts`,
+    `SEALING`);
   - `token/` is jose: the `PassSigner`, on the app's pass key, with the public
     half it derives (`passSigner.ts`);
   - `clock/` is the machine's clock, the `Clock`;
@@ -256,8 +261,8 @@ Each part is built in rings, and imports point inward only.
     `applyRunnerUpdate` itself. With no runner configured, its channel is
     `noRunner`, which answers that none is connected;
   - `host/` is the `HostChannel`, how the app reaches a running session's
-    host, over `fetch`, at the address its runner reported
-    (`hostChannel.ts`), to an address the deployment calls
+    host, over `fetch`, at the address its runner reported, with the headers
+    its sandbox needs (`hostChannel.ts`), to an address the deployment calls
     (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`; below, "Agent runs").
 
 ### The composition ring
@@ -305,7 +310,8 @@ Each part is built in rings, and imports point inward only.
 - `src/startupError.ts` words a failure to start, with every secret the
   configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
   client secrets, the webhook secret, the database's address and any password
-  in it, `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and `CONNECTION_SECRETS_KEY`.
+  in it, `RUNNER_SECRET`, `PASS_PRIVATE_KEY`, `CONNECTION_SECRETS_KEY`,
+  `SESSION_SECRETS_KEY` and `GATEWAY_SECRET`.
 - `src/config.ts` parses the environment, `REGION` included (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
@@ -452,9 +458,11 @@ header. The workspace is the session's active one, and the role is read from
   through `whoIsAsking`), Slack's callback (`GET /api/slack/oauth/callback`,
   a redirect whose signed state says who started it, below, "Slack"), Slack's
   events (`POST /api/slack/events/{factoryId}`, signed with the factory's
-  signing secret, below, "Requests from Slack") and the runner's socket
-  (`GET /api/runner`, behind the runner's secret) take no `requireCaller` and
-  no `x-consola-workspace`,
+  signing secret, below, "Requests from Slack"), the runner's socket
+  (`GET /api/runner`, behind the runner's secret) and the session gateway's
+  routes (`GET /api/gateway/sessions/{sessionId}/route` and
+  `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
+  session gateway") take no `requireCaller` and no `x-consola-workspace`,
   since no page calls them through the client. A new one needs a reason as
   good, and the company suite's "every route" test has to name it
   (`OPEN_ROUTES`).
@@ -547,7 +555,9 @@ Better Auth's own routes, which check their own trusted origins
 `POST /api/github/webhooks`, which carry no cookie and no Origin, and whose
 signature is what is checked ("Webhooks"); and every factory's Slack events,
 under `/api/slack/events/` (`SLACK_EVENTS_PATH_PREFIX`), signed the same way
-("Requests from Slack"). `src/accountsApp.test.ts` pins
+("Requests from Slack"); and the session gateway's check of its sockets,
+`POST /api/gateway/sockets/check` (`GATEWAY_SOCKET_CHECK_PATH`), which carries
+the gateway's secret and no cookie ("The session gateway"). `src/accountsApp.test.ts` pins
 accounts' route list, so a new route is added there on purpose.
 
 ## A workspace is born whole
@@ -1263,7 +1273,9 @@ runner through the `RunnerChannel` port.
   answer `{ pass, hostUrl, expiresAt }` for a `running` session the caller
   sees (their own, or an agent run) whose host has reported its address;
   anything else is 404 `not_found`, and an app with no pass key is 503
-  `no_runner`. Every answer the route gives is `Cache-Control: no-store` (the
+  `no_runner`. With a gateway configured, `hostUrl` is the session's gateway
+  address, never its sandbox's, and so is every session answer's `hostUrl`
+  (`shownSession`; below, "The session gateway"). Every answer the route gives is `Cache-Control: no-store` (the
   contract declares the header); the caller check's answers come before it.
   The pass is a compact JWS, EdDSA, `typ` `PASS_TYPE`, over the protocol's
   `passClaims` (`aud` `PASS_AUDIENCE`, `sub` the person, `ws`, `sid`, `iat`,
@@ -1517,9 +1529,11 @@ app never has to reach it (`company/adapters/runner/runnerSocket.ts`). Read
 `packages/runner-protocol/AGENTS.md` first: the messages are its, and it
 calls this side of the socket the cell.
 
-- **Configuration.** `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID` and
-  `PASS_PRIVATE_KEY` go together: all three, or none, or the app refuses to
-  start, naming each one missing. With none, every runner is refused and the
+- **Configuration.** `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`,
+  `PASS_PRIVATE_KEY` and `SESSION_SECRETS_KEY` go together: all four, or
+  none, or the app refuses to start, naming each one missing. The session
+  secrets key seals what a session's host needs to be reached (below, "The
+  session gateway"), which only a runner reports. With none, every runner is refused and the
   session routes answer 503 `no_runner`. `config.ts` checks that the secret is
   at least 32 printable characters with no space, and that the key is a JSON
   object; `createPassSigner` refuses one that is not an Ed25519 private key,
@@ -1574,6 +1588,83 @@ calls this side of the socket the cell.
   public half, and `stopSession` a `session.stop`, only on the open socket of
   the runner named, for its workspace; otherwise each rejects, and the use
   cases already answer that.
+
+## The session gateway
+
+A cloud session's chat reaches its host through the session gateway
+(`apps/session-gateway`, its own `AGENTS.md`), a small service deployed apart
+from this app, so a deploy here never drops an open chat (Linear: "10.5 A
+session gateway: sandboxes stay private, the browser reaches the host through
+Consola", https://linear.app/consola/issue/CON-105). Each running session is
+reached at an address of its own, and the browser never sees its sandbox's.
+
+- **The host's headers.** A locked sandbox answers 403 unless every request
+  carries its credential (E2B's traffic token). The runner reports it with the
+  host's address, as `session.update`'s `hostHeaders`
+  (`@consola/runner-protocol`), and `applyRunnerUpdate` keeps it sealed in
+  `cloud_session.host_headers` (`sealHostHeaders`, `application/hostHeaders.ts`:
+  the JSON of the headers, AES-256-GCM under `SESSION_SECRETS_KEY`; null for
+  none), replaced with each address it comes with. It never rides with a
+  `CloudSession`: the store strips the column (`toSession`), and only
+  `findWithHost` reads it, for the app's own calls to a host (a follow-up adds
+  the headers, `HostChannel`) and the gateway's route. `openHostHeaders` gives
+  `{}` for none and null for headers it cannot open (another key, or changed),
+  and a call then reaches nothing: a follow-up is `host_unreachable`, a route
+  503. Nothing logs them.
+- **Why a key of its own**, not `CONNECTION_SECRETS_KEY`: a sandbox's
+  credential lives as long as its session, and every runner reports its
+  sessions' hosts again after each `hello`, which it says as it reconnects
+  when the app restarts. So `SESSION_SECRETS_KEY` can change at any restart at
+  no lasting cost, where changing the connections' key loses every factory's
+  Slack app; and neither sealer opens what the other sealed.
+- **Configuration.** `GATEWAY_SECRET` (at least 32 printable characters with
+  no space, as the runner's) and `SESSION_GATEWAY_URL` go together: both, or
+  neither. The URL is an origin whose host starts with `{session}.`
+  (`https://{session}.sessions.consola.dev`; in development
+  `http://{session}.sessions.localhost:3200`, which browsers send to loopback
+  with no DNS), checked by `config.ts`; `gatewayAddressOf`
+  (`domain/sessionGateway.ts`) fills in the session's id, and an id that cannot
+  be a host's label (lowercase letters, digits and inner dashes, 63 at most;
+  every UUID is one) has no address. With neither, no gateway is admitted and a
+  pass names the sandbox's own address.
+- **What a browser is given.** With a gateway, a pass's `hostUrl` and every
+  session answer's (`shownSession`: start, list, read, stop) are the session's
+  gateway address, never its sandbox's; a session with no gateway address gets
+  no pass (404). The row keeps the sandbox's, for the route and the app's own
+  calls.
+- **The routes** (`company/adapters/http/gatewayContract.ts`, served by
+  `gateway.ts`, `GATEWAY_ROUTES`). The gateway is no person: each route checks
+  `Authorization: Bearer <GATEWAY_SECRET>` first, as route middleware, as
+  SHA-256 hashes compared with `timingSafeEqual` (`gatewayAdmission`), so a
+  refusal takes as long whatever was presented; anything else, or no gateway
+  configured, is 401 `gateway_refused`. They take no session and no
+  `x-consola-workspace` (the company suite's `OPEN_ROUTES`), and every answer
+  is `Cache-Control: no-store`. Nothing logs the secret, a route's headers or
+  what a refused request presented.
+  - `GET /api/gateway/sessions/{sessionId}/route` (`gatewayRoute`): 200
+    `{ hostUrl, headers }` for a `running` session with an address the
+    deployment calls (`hostAddressAllowed`: so a runner cannot point the gateway
+    at an address the app itself would not call; one it does not is logged by
+    the session's id alone); 404 `not_found` otherwise; 503 `unavailable` when
+    the headers cannot be opened or the database does not answer. It says
+    nothing of who may use the route: the gateway checks every request's pass
+    for the session itself, offline, with the pass key's public half.
+  - `POST /api/gateway/sockets/check` (`checkGatewaySockets`), outside the
+    origin check (`ORIGIN_EXEMPT`): `{ sockets: [{ sessionId, personId }] }`,
+    at most `GATEWAY_SOCKET_CHECKS_MAX` (500), read by `readSocketChecks` (400
+    `invalid_request` otherwise; 413 past `GATEWAY_CHECK_MAX_BYTES`; the secret
+    before the body), answered in the order asked with `keep` for each
+    (`maySocketStay`): its session runs, its person still sees it (`isSeenBy`:
+    their own, or an agent run of its workspace) and is still a member of its
+    workspace, read live through the `MembershipReader`, once per person and
+    workspace. The sessions are read in one query (`findMany`). The gateway
+    closes every socket answered `false`, and keeps them all while this does
+    not answer (503).
+- **Tests.** `src/gatewayApp.test.ts` drives the routes through `composeApi`
+  with a runner on a real socket reporting a host and its headers;
+  `application/gateway.test.ts`, `application/hostHeaders.test.ts` and
+  `domain/sessionGateway.test.ts` the rules; `cloudSessions.test.ts` the seal
+  and the addresses a page is given.
 
 ## Slack
 

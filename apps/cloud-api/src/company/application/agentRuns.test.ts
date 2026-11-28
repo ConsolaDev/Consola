@@ -121,6 +121,8 @@ function portsFor(connected: Offer | null = offer) {
     clock,
     passes: null,
     hosts: { sendFollowUp: async () => 'failed' },
+    sessionSecrets: null,
+    gateway: null,
     factories,
     runs: stores.runs,
     report,

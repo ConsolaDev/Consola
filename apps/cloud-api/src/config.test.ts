@@ -31,6 +31,7 @@ describe('loadConfig', () => {
       github: null,
       githubWebhookSecret: null,
       runner: null,
+      gateway: null,
       connectionSecretsKey: null,
       slackPublicUrl: 'http://localhost:5175',
       sandboxHosts: { suffixes: ['e2b.app'], local: false },
@@ -252,51 +253,73 @@ describe('loadConfig', () => {
   });
 });
 
-// Stand-ins, never real credentials: a runner secret and a pass key's JWK on one line.
+// Stand-ins, never real credentials: a runner secret, a pass key's JWK on one line, and a
+// session secrets key (32 bytes in base64).
 const SECRET = 'sprocket-runner-secret-0123456789abcdef';
 const JWK = { kty: 'OKP', crv: 'Ed25519', x: 'x-of-the-key', d: 'd-of-the-key' };
+const SESSION_KEY = 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=';
 const runner = {
   RUNNER_SECRET: SECRET,
   RUNNER_WORKSPACE_ID: 'acme',
   PASS_PRIVATE_KEY: JSON.stringify(JWK),
+  SESSION_SECRETS_KEY: SESSION_KEY,
 };
 
 describe('loadConfig, the runner and its passes', () => {
-  it('has no runner when none of its three settings is set, or each is empty', () => {
+  it('has no runner when none of its four settings is set, or each is empty', () => {
     expect(loadConfig(valid).runner).toBeNull();
     expect(
-      loadConfig({ ...valid, RUNNER_SECRET: '', RUNNER_WORKSPACE_ID: '', PASS_PRIVATE_KEY: '' })
-        .runner,
+      loadConfig({
+        ...valid,
+        RUNNER_SECRET: '',
+        RUNNER_WORKSPACE_ID: '',
+        PASS_PRIVATE_KEY: '',
+        SESSION_SECRETS_KEY: '',
+      }).runner,
     ).toBeNull();
   });
 
-  it('reads all three together, the key as the JSON object it holds', () => {
+  it('reads all four together, the key as the JSON object it holds', () => {
     expect(loadConfig({ ...valid, ...runner }).runner).toEqual({
       secret: SECRET,
       workspaceId: 'acme',
       passPrivateKey: JWK,
+      sessionSecretsKey: SESSION_KEY,
     });
   });
 
-  it.each([['RUNNER_SECRET'], ['RUNNER_WORKSPACE_ID'], ['PASS_PRIVATE_KEY']] as const)(
-    'refuses the other two without %s, so no session starts without a key',
-    (left) => {
-      for (const unset of [undefined, '']) {
-        const failure = failureOf({ ...valid, ...runner, [left]: unset });
-        expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${left}: `))]);
-        expect(failure.message).not.toContain(SECRET);
-        expect(failure.message).not.toContain('d-of-the-key');
-      }
-    },
-  );
+  it.each([
+    ['RUNNER_SECRET'],
+    ['RUNNER_WORKSPACE_ID'],
+    ['PASS_PRIVATE_KEY'],
+    ['SESSION_SECRETS_KEY'],
+  ] as const)('refuses the other three without %s, so no session starts without a key', (left) => {
+    for (const unset of [undefined, '']) {
+      const failure = failureOf({ ...valid, ...runner, [left]: unset });
+      expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${left}: `))]);
+      expect(failure.message).not.toContain(SECRET);
+      expect(failure.message).not.toContain('d-of-the-key');
+      expect(failure.message).not.toContain(SESSION_KEY);
+    }
+  });
 
-  it('refuses one of the three alone, naming the two it needs', () => {
+  it('refuses one of the four alone, naming the three it needs', () => {
     const failure = failureOf({ ...valid, RUNNER_SECRET: SECRET });
     expect(failure.problems).toEqual([
-      expect.stringMatching(/^RUNNER_WORKSPACE_ID: /),
+      expect.stringMatching(/^RUNNER_WORKSPACE_ID: .*all four/),
       expect.stringMatching(/^PASS_PRIVATE_KEY: /),
+      expect.stringMatching(/^SESSION_SECRETS_KEY: /),
     ]);
     expect(failure.message).not.toContain(SECRET);
+  });
+
+  it.each([
+    ['too short', 'c3Byb2NrZXQ='],
+    ['not base64', `${'!'.repeat(43)}=`],
+  ])('refuses a SESSION_SECRETS_KEY that is %s, never quoting it', (_what, key) => {
+    const failure = failureOf({ ...valid, ...runner, SESSION_SECRETS_KEY: key });
+    expect(failure.problems).toEqual([expect.stringMatching(/^SESSION_SECRETS_KEY: /)]);
+    expect(failure.message).not.toContain(key);
   });
 
   it.each([
@@ -326,7 +349,72 @@ describe('loadConfig, the runner and its passes', () => {
       expect.stringMatching(/^BETTER_AUTH_SECRET: /),
       expect.stringMatching(/^RUNNER_WORKSPACE_ID: /),
       expect.stringMatching(/^PASS_PRIVATE_KEY: /),
+      expect.stringMatching(/^SESSION_SECRETS_KEY: /),
     ]);
+  });
+});
+
+describe('loadConfig, the session gateway', () => {
+  const GATEWAY_SECRET = 'sprocket-gateway-secret-0123456789abcdef';
+
+  it('has no gateway when neither of its settings is set, or each is empty', () => {
+    expect(loadConfig(valid).gateway).toBeNull();
+    expect(
+      loadConfig({ ...valid, GATEWAY_SECRET: '', SESSION_GATEWAY_URL: '' }).gateway,
+    ).toBeNull();
+  });
+
+  it.each([
+    ['https://{session}.sessions.sprocket.example', 'https://{session}.sessions.sprocket.example'],
+    ['http://{session}.sessions.localhost:3200', 'http://{session}.sessions.localhost:3200'],
+    ['https://{session}.sessions.sprocket.example/', 'https://{session}.sessions.sprocket.example'],
+    [' http://{session}.sessions.localhost:3200 ', 'http://{session}.sessions.localhost:3200'],
+  ])('reads %s with its secret', (url, addressTemplate) => {
+    expect(loadConfig({ ...valid, GATEWAY_SECRET, SESSION_GATEWAY_URL: url }).gateway).toEqual({
+      secret: GATEWAY_SECRET,
+      addressTemplate,
+    });
+  });
+
+  it.each([
+    ['no placeholder', 'https://sessions.sprocket.example'],
+    ['the placeholder twice', 'https://{session}.{session}.sprocket.example'],
+    ['the placeholder after the first label', 'https://s.{session}.sprocket.example'],
+    ['the placeholder as the whole host', 'https://{session}'],
+    ['the placeholder inside a label', 'https://x{session}.sessions.sprocket.example'],
+    ['a path', 'https://{session}.sessions.sprocket.example/chat'],
+    ['a query', 'https://{session}.sessions.sprocket.example?x=1'],
+    ['another scheme', 'wss://{session}.sessions.sprocket.example'],
+    ['capitals, which a browser would change', 'https://{session}.Sessions.sprocket.example'],
+  ])('refuses a SESSION_GATEWAY_URL with %s', (_what, url) => {
+    expect(failureOf({ ...valid, GATEWAY_SECRET, SESSION_GATEWAY_URL: url }).problems).toEqual([
+      expect.stringMatching(/^SESSION_GATEWAY_URL: /),
+    ]);
+  });
+
+  it('refuses either setting without the other, never quoting the secret', () => {
+    const withoutUrl = failureOf({ ...valid, GATEWAY_SECRET });
+    expect(withoutUrl.problems).toEqual([
+      expect.stringMatching(/^SESSION_GATEWAY_URL: is required when GATEWAY_SECRET is set/),
+    ]);
+    expect(withoutUrl.message).not.toContain(GATEWAY_SECRET);
+    expect(
+      failureOf({ ...valid, SESSION_GATEWAY_URL: 'https://{session}.sessions.sprocket.example' })
+        .problems,
+    ).toEqual([expect.stringMatching(/^GATEWAY_SECRET: is required/)]);
+  });
+
+  it.each([
+    ['shorter than 32 characters', 'short-secret'],
+    ['with a space', 'sprocket gateway secret 0123456789abcdef'],
+  ])('refuses a GATEWAY_SECRET %s, never quoting it', (_what, secret) => {
+    const failure = failureOf({
+      ...valid,
+      GATEWAY_SECRET: secret,
+      SESSION_GATEWAY_URL: 'https://{session}.sessions.sprocket.example',
+    });
+    expect(failure.problems).toEqual([expect.stringMatching(/^GATEWAY_SECRET: /)]);
+    expect(failure.message).not.toContain(secret);
   });
 });
 

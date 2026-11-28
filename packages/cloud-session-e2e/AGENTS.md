@@ -13,8 +13,9 @@ no Google, no credential and no sandbox provider. Each case starts:
 - the cloud app as it is built, `@consola/cloud-api`'s `dist/main.js`, on a
   PGlite folder of the test's own, with every variable it reads set by the
   test (`DATABASE_URL`, `PORT`, `PUBLIC_URL`, a `BETTER_AUTH_SECRET`, stand-in
-  Google settings, `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID` and a
-  `PASS_PRIVATE_KEY` made for the run, and the GitHub App's settings and
+  Google settings, `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, and a
+  `PASS_PRIVATE_KEY` and a `SESSION_SECRETS_KEY` made for the run, and the
+  GitHub App's settings and
   `BETTER_AUTH_SECRETS` empty): the app's `main.ts` loads
   `apps/cloud-api/.env` for any variable left unset, and in a worktree that
   file is the developer's own. A variable set empty is unset to the app but
@@ -66,8 +67,8 @@ the runner said before it closed its socket.
   must have seen that machine's home and no config folder.
 - **No real credential.** Every secret is made by the test or is a stand-in,
   and none may show in what the app (each of its three runs) or the runner
-  printed: the runner's secret, the auth secret, the pass key, the session's
-  token and every pass. The processes it
+  printed: the runner's secret, the auth secret, the pass key, the session
+  secrets key, the session's token and every pass. The processes it
   starts get none of the runner's secret variables (`RUNNER_SECRET_VARIABLES`,
   which `localProvider.ts` hands on: an E2B key, a git token, an API key) and
   no `CONSOLA_` setting from the developer's shell, only the test's stand-ins.

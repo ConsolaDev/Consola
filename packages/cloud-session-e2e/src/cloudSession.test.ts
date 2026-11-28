@@ -62,6 +62,8 @@ const REPLAY_RUNNER = join(
 // sandbox and scrubs from everything it says. Better Auth signs session cookies with the app's
 // `BETTER_AUTH_SECRET`, and so does the test.
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
+/** The key the app seals what reaches a session's host with: made for the run. */
+const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
 const AUTH_SECRET = 'auth-secret-sprocket-e2e-0123456789abcdef';
 const RUNNER_ID = 'r-1';
 const REPOSITORY = 'sprocket/catalog-portal';
@@ -287,6 +289,7 @@ const appEnvironment = (
   RUNNER_SECRET: runner === null ? '' : RUNNER_SECRET,
   RUNNER_WORKSPACE_ID: runner === null ? '' : runner.workspaceId,
   PASS_PRIVATE_KEY: runner === null ? '' : JSON.stringify(runner.passPrivateKey),
+  SESSION_SECRETS_KEY: runner === null ? '' : SESSION_SECRETS_KEY,
 });
 
 /** Starts the app on a free port, once it listens. */
@@ -502,7 +505,14 @@ const expectNothingSecretPrinted = (passes: readonly string[]) => {
     runner.stdout(),
     runner.stderr(),
   ].join('\n');
-  const secrets = [RUNNER_SECRET, AUTH_SECRET, String(passPrivateKey.d), signedIn.token, ...passes];
+  const secrets = [
+    RUNNER_SECRET,
+    AUTH_SECRET,
+    SESSION_SECRETS_KEY,
+    String(passPrivateKey.d),
+    signedIn.token,
+    ...passes,
+  ];
   for (const secret of secrets) {
     expect(printed).not.toContain(secret);
   }

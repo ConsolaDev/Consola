@@ -1,10 +1,14 @@
+import { randomBytes } from 'node:crypto';
 import { PASS_AUDIENCE, PASS_MAX_LIFETIME_SECONDS } from '@consola/runner-protocol';
 import type { PassClaims, SessionUpdate } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
+import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
+import { gatewayAddressOf } from '../domain/sessionGateway.js';
 import type { Caller } from '../domain/caller.js';
+import { openHostHeaders } from './hostHeaders.js';
 import { callerAs } from './membership.test-helpers.js';
 import {
   applyRunnerUpdate,
@@ -66,6 +70,8 @@ function setup(connected: Offer | null = offer, passes: PassSigner | null = pass
     clock: { nowSeconds: () => now.value },
     passes,
     hosts: { sendFollowUp: async () => 'failed' },
+    sessionSecrets: null,
+    gateway: null,
   };
   return { ports, channel, now };
 }
@@ -321,6 +327,42 @@ describe('applyRunnerUpdate', () => {
     });
   });
 
+  it("keeps the headers the host's address needs sealed, never on the session, and replaces them with the address", async () => {
+    const { ports } = await started();
+    const secrets = createSecretSealer(randomBytes(32).toString('base64'), 'SESSION_SECRETS_KEY');
+    const sealing = { ...ports, sessionSecrets: secrets };
+    const headers = { 'e2b-traffic-access-token': 'token-of-sbx-sprocket-1' };
+    await applyRunnerUpdate(
+      sealing,
+      RUNNER,
+      update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example', hostHeaders: headers }),
+    );
+    const found = await ports.sessions.findWithHost('session-1');
+    expect(found?.session).toMatchObject({
+      status: 'running',
+      hostUrl: 'https://3000-abc.e2b.example',
+    });
+    expect(JSON.stringify(found?.session)).not.toContain('token-of-sbx-sprocket-1');
+    expect(found?.hostHeaders).not.toBeNull();
+    expect(found?.hostHeaders).not.toContain('token-of-sbx-sprocket-1');
+    expect(openHostHeaders(secrets, found?.hostHeaders ?? null)).toEqual(headers);
+    expect(await ports.sessions.find('session-1')).not.toHaveProperty('hostHeaders');
+    // A later update without an address leaves them; one with an address and none drops them.
+    await applyRunnerUpdate(sealing, RUNNER, update({ title: 'Fix the cart' }));
+    expect(
+      openHostHeaders(
+        secrets,
+        (await ports.sessions.findWithHost('session-1'))?.hostHeaders ?? null,
+      ),
+    ).toEqual(headers);
+    await applyRunnerUpdate(
+      sealing,
+      RUNNER,
+      update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example', hostHeaders: {} }),
+    );
+    expect((await ports.sessions.findWithHost('session-1'))?.hostHeaders).toBeNull();
+  });
+
   it("keeps a runner's failure message in error, with no code of the app's", async () => {
     const { ports, now } = await started();
     now.value = 1200;
@@ -509,5 +551,68 @@ describe('issuePass', () => {
   it('is no_runner when the app has no pass key', async () => {
     const { ports } = await running(setup(offer, null));
     expect(await issuePass(ports, caller(), 'session-1')).toEqual({ kind: 'no_runner' });
+  });
+
+  describe('with a session gateway', () => {
+    const TEMPLATE = 'https://{session}.sessions.sprocket.test';
+    const withGateway = (fake: Fake): Fake => ({
+      ...fake,
+      ports: {
+        ...fake.ports,
+        gateway: { addressOf: (sessionId) => gatewayAddressOf(TEMPLATE, sessionId) },
+      },
+    });
+
+    it("names the session's gateway address, never its sandbox's, in the pass and every answer", async () => {
+      const fake = withGateway(setup());
+      await running(fake);
+      const answer = await issuePass(fake.ports, caller(), 'session-1');
+      expect(answer).toMatchObject({
+        kind: 'ok',
+        hostUrl: 'https://session-1.sessions.sprocket.test',
+      });
+      const shown = [
+        await getSession(fake.ports, caller(), 'session-1'),
+        { kind: 'ok', session: (await listSessions(fake.ports, caller()))[0] },
+      ];
+      for (const each of shown) {
+        expect(each).toMatchObject({
+          kind: 'ok',
+          session: { hostUrl: 'https://session-1.sessions.sprocket.test' },
+        });
+      }
+      expect(JSON.stringify(shown)).not.toContain('e2b');
+      const stopped = await stopSession(fake.ports, caller(), 'session-1');
+      expect(JSON.stringify(stopped)).not.toContain('e2b');
+      // The row keeps the sandbox's address, for the gateway's route and the app's own calls.
+      expect((await fake.ports.sessions.find('session-1'))?.hostUrl).toBe(
+        'https://3000-abc.e2b.example',
+      );
+    });
+
+    it('names no address while the host has none, and gives no pass for an id with no gateway address', async () => {
+      const fake = withGateway(setup());
+      await startSession(fake.ports, caller(), request);
+      expect(await getSession(fake.ports, caller(), 'session-1')).toMatchObject({
+        session: { hostUrl: null },
+      });
+      const capitals = {
+        ...fake,
+        ports: { ...fake.ports, ids: { newId: () => 'Session-Upper' } },
+      };
+      await startSession(capitals.ports, caller(), request);
+      await applyRunnerUpdate(capitals.ports, RUNNER, {
+        type: 'session.update',
+        sessionId: 'Session-Upper',
+        status: 'running',
+        hostUrl: 'https://3000-abc.e2b.example',
+      });
+      expect(await issuePass(capitals.ports, caller(), 'Session-Upper')).toEqual({
+        kind: 'not_found',
+      });
+      expect(await getSession(capitals.ports, caller(), 'Session-Upper')).toMatchObject({
+        session: { hostUrl: null },
+      });
+    });
   });
 });
