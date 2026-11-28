@@ -48,6 +48,7 @@
     "test": "vp test run"
   },
   "dependencies": {
+    "@consola/runner-protocol": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

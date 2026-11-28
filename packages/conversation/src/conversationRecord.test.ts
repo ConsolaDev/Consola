@@ -1,9 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
+import {
+  APP_DOCUMENT_POLICY_DOMAIN_MAX,
+  APP_DOCUMENT_POLICY_DOMAINS_MAX,
+  APP_DOCUMENT_POLICY_KEYS,
+  readConversationRecordAppDocument,
+  readConversationRecordFrame,
+} from "@consola/runner-protocol";
 import * as Schema from "effect/Schema";
 
-import { ThreadId } from "./baseSchemas.ts";
 import {
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
   CONVERSATION_RECORD_CUT_OFF_REASONS,
   CONVERSATION_RECORD_FORMAT,
   CONVERSATION_RECORD_VERSION,
@@ -13,7 +19,7 @@ import {
   readConversationRecord,
 } from "./conversationRecord.ts";
 import type { ConversationRecord, ConversationRecordAppDocument } from "./conversationRecord.ts";
-import { MCP_APP_MAX_HTML_BYTES } from "./mcpApp.ts";
+import { injectMcpAppCsp, MCP_APP_MAX_HTML_BYTES, readMcpAppCsp } from "./mcpApp.ts";
 import { OrchestrationV2StoredEvent } from "./orchestrationV2.ts";
 
 const THREAD = "thread-sprocket-catalog-portal";
@@ -115,7 +121,7 @@ const decodeStored = Schema.decodeUnknownSync(
 );
 const storedEvents = () => decodeStored(wireEvents());
 
-const document: ConversationRecordAppDocument = {
+const appDocument: ConversationRecordAppDocument = {
   attachmentId: "thread-sprocket-catalog-portal-html-1",
   sha256: "a".repeat(64),
   bytes: 2048,
@@ -126,11 +132,11 @@ const written = (
   overrides: { cutOff?: (typeof CONVERSATION_RECORD_CUT_OFF_REASONS)[number] } = {},
 ) =>
   encodeConversationRecord({
-    threadId: ThreadId.make(THREAD),
-    startedAt: DateTime.makeUnsafe(time(0)),
+    threadId: THREAD,
+    startedAt: time(0),
     events: storedEvents(),
-    appDocuments: [document],
-    endedAt: DateTime.makeUnsafe(time(15)),
+    appDocuments: [appDocument],
+    endedAt: time(15),
     cutOff: overrides.cutOff ?? null,
   });
 
@@ -162,22 +168,81 @@ const eventsOf = (record: Record<string, unknown>) =>
 const eventAt = (record: Record<string, unknown>, index: number) =>
   eventsOf(record)[index] as Record<string, unknown> & { event: Record<string, unknown> };
 
+/**
+ * A message whose image's source carries an accessibility tree `depth` nodes deep: deeper than
+ * Effect's decoder can walk on the stack (`SnapShotAccessibilityNode` is recursive).
+ */
+const deepMessage = (depth: number) => {
+  let node: Record<string, unknown> = { role: "leaf", bounds: null, children: [] };
+  for (let level = 0; level < depth; level += 1) {
+    node = { role: "group", bounds: null, children: [node] };
+  }
+  return {
+    sequence: 11,
+    commandId: null,
+    event: {
+      id: "event-11",
+      type: "message.updated",
+      threadId: THREAD,
+      occurredAt: time(5),
+      payload: {
+        createdBy: "user",
+        creationSource: "web",
+        id: "message-1",
+        threadId: THREAD,
+        runId: null,
+        nodeId: null,
+        role: "user",
+        text: "Here is the catalog page.",
+        attachments: [
+          {
+            type: "image",
+            id: "image-1",
+            name: "catalog.png",
+            mimeType: "image/png",
+            sizeBytes: 10,
+            source: {
+              kind: "snap-shot",
+              capturedAt: time(5),
+              appName: "Catalog portal",
+              windowTitle: "Catalog portal",
+              accessibility: {
+                format: "element-tree",
+                coordinateSpace: "captured-image",
+                imageSize: { width: 10, height: 10 },
+                truncated: false,
+                root: node,
+              },
+            },
+          },
+        ],
+        streaming: false,
+        createdAt: time(5),
+        updatedAt: time(5),
+      },
+    },
+  };
+};
+
 describe("an ended session's record", () => {
   it("reads back what was written, after JSON both ways", () => {
     const record = readOk(overJson(written()));
-    expect(record.format).toBe(CONVERSATION_RECORD_FORMAT);
-    expect(record.version).toBe(CONVERSATION_RECORD_VERSION);
-    expect(record.threadId).toBe(THREAD);
-    expect(DateTime.formatIso(record.startedAt)).toBe(time(0));
-    expect(DateTime.formatIso(record.endedAt)).toBe(time(15));
-    expect(record.cutOff).toBeNull();
-    expect(record.appDocuments).toEqual([document]);
-    expect(record.events).toEqual(storedEvents().map((stored) => ({ kind: "event", ...stored })));
+    expect(record).toEqual({
+      format: CONVERSATION_RECORD_FORMAT,
+      version: CONVERSATION_RECORD_VERSION,
+      threadId: THREAD,
+      startedAt: time(0),
+      events: storedEvents().map((stored) => ({ kind: "event", ...stored })),
+      appDocuments: [appDocument],
+      endedAt: time(15),
+      cutOff: null,
+      droppedAppDocuments: [],
+    });
     // The JSON a writer hands on is plain JSON: nothing in it changes through a round trip.
     expect(overJson(written())).toEqual(written());
   });
 
-  it("writes its fields in the order they become known: the head, the body, then the end", () => {
+  it("is runner-protocol's frame around the events, each in the wire's JSON", () => {
     expect(Object.keys(written())).toEqual([
       "format",
       "version",
@@ -188,9 +253,11 @@ describe("an ended session's record", () => {
       "endedAt",
       "cutOff",
     ]);
-    // Each event is what the wire's JSON says of it, so the record holds it as the wire did.
     expect(written().events).toEqual(storedEvents().map(encodeConversationRecordEvent));
     expect(written().events).toEqual(wireEvents());
+    // A side that never opens an item reads the same frame, and the events as JSON values.
+    const frame = readConversationRecordFrame(overJson(written()));
+    expect(frame.ok && frame.value.events).toEqual(wireEvents());
   });
 
   it.each(CONVERSATION_RECORD_CUT_OFF_REASONS)("reads a record cut off as %s", (cutOff) => {
@@ -201,10 +268,10 @@ describe("an ended session's record", () => {
     const record = readOk(
       overJson(
         encodeConversationRecord({
-          threadId: ThreadId.make(THREAD),
-          startedAt: DateTime.makeUnsafe(time(0)),
+          threadId: THREAD,
+          startedAt: time(0),
           events: [],
-          endedAt: DateTime.makeUnsafe(time(1)),
+          endedAt: time(1),
           cutOff: "unfinished",
         }),
       ),
@@ -241,15 +308,43 @@ describe("an ended session's record", () => {
             },
           },
         );
-        // A field a newer host added to a known item is left out, as the wire leaves it out.
-        (eventAt(json, 1).event.payload as Record<string, unknown>).glow = "bright";
       }),
     );
     expect(record.events.slice(-2)).toEqual([
       { kind: "unknown-event", sequence: 11, eventType: "run.from-a-future-host" },
       { kind: "unknown-event", sequence: 12, eventType: "turn-item.updated" },
     ]);
-    expect(record.events[1]).toEqual({ kind: "event", ...storedEvents()[1] });
+  });
+
+  it("leaves out a field it does not name, wherever a newer writer added one", () => {
+    const record = readOk(
+      changed((json) => {
+        json.title = "Catalog portal";
+        eventAt(json, 1).storedBy = "a newer host";
+        (eventAt(json, 1).event.payload as Record<string, unknown>).glow = "bright";
+        const documents = json.appDocuments as Array<Record<string, unknown>>;
+        (documents[0]!.csp as Record<string, unknown>).workerDomains = [
+          "https://worker.sprocket.example",
+        ];
+      }),
+    );
+    expect(record).toEqual(readOk(overJson(written())));
+  });
+
+  it("leaves out a document it cannot keep, and reads the rest of the record", () => {
+    const record = readOk(
+      changed((json) => {
+        const documents = json.appDocuments as Array<Record<string, unknown>>;
+        documents.push(
+          { ...appDocument, bytes: 1 },
+          { ...appDocument, attachmentId: "html-2", bytes: MCP_APP_MAX_HTML_BYTES * 2 },
+          { ...appDocument, attachmentId: "html-3", csp: { connectDomains: ["javascript:x"] } },
+        );
+      }),
+    );
+    expect(record.appDocuments).toEqual([appDocument]);
+    expect(record.droppedAppDocuments.map(({ index }) => index)).toEqual([1, 2, 3]);
+    expect(record.events).toHaveLength(wireEvents().length);
   });
 
   it("replays as the thread stream a client joining at the thread's creation reads", () => {
@@ -300,47 +395,16 @@ describe("an ended session's record", () => {
     ]);
   });
 
-  it.each([
-    ["null", null, "the record is not an object"],
-    ["a list", [], "the record is not an object"],
-    ["text", "a record", "the record is not an object"],
-  ])("refuses %s", (_name, value, reason) => {
-    expect(reasonFor(value)).toBe(reason);
-  });
-
   it.each<[string, (record: Record<string, unknown>) => void, string | RegExp]>([
-    ["no format", (json) => delete json.format, "`format` is not a conversation record's"],
-    [
-      "another format",
-      (json) => (json.format = "consola.runner-message"),
-      "`format` is not a conversation record's",
-    ],
-    [
-      "no version",
-      (json) => delete json.version,
-      "`version` is not one this reader reads (it reads 1)",
-    ],
+    // The frame's refusals are runner-protocol's, given as it words them.
     [
       "a newer version",
       (json) => (json.version = 2),
       "`version` is not one this reader reads (it reads 1)",
     ],
-    [
-      "a version as text",
-      (json) => (json.version = "1"),
-      "`version` is not one this reader reads (it reads 1)",
-    ],
-    ["no events", (json) => delete json.events, "the record has no `events`"],
+    ["no end", (json) => delete json.endedAt, "the record has no `endedAt`"],
     ["events that are not a list", (json) => (json.events = {}), "`events` is not a list"],
-    ["no thread", (json) => delete json.threadId, /^`threadId`: /],
-    ["a blank thread", (json) => (json.threadId = "  "), /^`threadId`: /],
-    ["no start", (json) => delete json.startedAt, /^`startedAt`: /],
-    ["a start that is no time", (json) => (json.startedAt = "yesterday"), /^`startedAt`: /],
-    ["no end", (json) => delete json.endedAt, /^`endedAt`: /],
-    ["no cutOff", (json) => delete json.cutOff, /^`cutOff`: /],
-    ["an unknown cutOff", (json) => (json.cutOff = "lost"), /^`cutOff`: /],
-    ["no appDocuments", (json) => delete json.appDocuments, /^`appDocuments`: /],
-    ["a field the record does not name", (json) => (json.title = "Catalog portal"), /^`title`: /],
+    // The events' refusals are this package's.
     [
       "an event that is not an object",
       (json) => (eventsOf(json)[1] = 5 as never),
@@ -350,11 +414,6 @@ describe("an ended session's record", () => {
       "an event with no command",
       (json) => delete eventAt(json, 1).commandId,
       "`events[1]` has no `commandId`",
-    ],
-    [
-      "an event with a field the record does not name",
-      (json) => (eventAt(json, 1).kind = "event"),
-      "`events[1]` has `kind`, which the record does not name",
     ],
     [
       "an event whose command is blank",
@@ -374,8 +433,7 @@ describe("an ended session's record", () => {
     [
       "a known event whose payload is of another type",
       (json) => {
-        const payload = eventAt(json, 3).event.payload as Record<string, unknown>;
-        payload.providerSessionId = 5;
+        (eventAt(json, 3).event.payload as Record<string, unknown>).providerSessionId = 5;
       },
       "`events[3].event.payload.providerSessionId`: Expected string",
     ],
@@ -392,9 +450,7 @@ describe("an ended session's record", () => {
     ],
     [
       "an event of another thread",
-      (json) => {
-        eventAt(json, 3).event.threadId = "thread-sprocket-other";
-      },
+      (json) => (eventAt(json, 3).event.threadId = "thread-sprocket-other"),
       "`events[3].event.threadId` is not the record's thread",
     ],
     [
@@ -422,45 +478,18 @@ describe("an ended session's record", () => {
       (json) => (json.events = []),
       "`events` is empty, but `cutOff` says the record is whole",
     ],
-    [
-      "a document with no hash",
-      (json) => delete (json.appDocuments as Array<Record<string, unknown>>)[0]!.sha256,
-      /^`appDocuments\[0\]\.sha256`: /,
-    ],
-    [
-      "a document whose hash is not SHA-256 in lowercase hex",
-      (json) => ((json.appDocuments as Array<Record<string, unknown>>)[0]!.sha256 = "A".repeat(64)),
-      /^`appDocuments\[0\]\.sha256`: /,
-    ],
-    [
-      "a document larger than an app's document may be",
-      (json) =>
-        ((json.appDocuments as Array<Record<string, unknown>>)[0]!.bytes =
-          MCP_APP_MAX_HTML_BYTES + 1),
-      /^`appDocuments\[0\]\.bytes`: /,
-    ],
-    [
-      "a document with a field the record does not name",
-      (json) => ((json.appDocuments as Array<Record<string, unknown>>)[0]!.html = "<p>app</p>"),
-      /^`appDocuments\[0\]\.html`: /,
-    ],
-    [
-      "a document named twice",
-      (json) => (json.appDocuments as Array<unknown>).push(document),
-      "`appDocuments[1].attachmentId` repeats another document's",
-    ],
-    [
-      "a document whose policy holds a domain an app's policy may not",
-      (json) =>
-        ((json.appDocuments as Array<Record<string, unknown>>)[0]!.csp = {
-          connectDomains: ["javascript:alert(1)"],
-        }),
-      "`appDocuments[0].csp` holds what an MCP app's policy may not",
-    ],
   ])("refuses %s", (_name, change, reason) => {
     const refusal = reasonFor(changed(change));
     if (typeof reason === "string") expect(refusal).toBe(reason);
     else expect(refusal).toMatch(reason);
+  });
+
+  it("refuses an event that nests deeper than a decoder's stack, and does not throw", () => {
+    const record = changed((json) => eventsOf(json).push(deepMessage(3_000)));
+    expect(() => readConversationRecord(record)).not.toThrow();
+    expect(reasonFor(record)).toBe("`events[4]` could not be decoded (it may nest too deeply)");
+    // The same message, shallow, reads: what refused it was its depth.
+    expect(readOk(changed((json) => eventsOf(json).push(deepMessage(3)))).events).toHaveLength(5);
   });
 
   it("names the field in a reason, never what the field held", () => {
@@ -474,13 +503,38 @@ describe("an ended session's record", () => {
           (eventAt(json, 1).event.payload as Record<string, unknown>).status = secret;
         }),
       ),
-      reasonFor(
-        changed(
-          (json) => ((json.appDocuments as Array<Record<string, unknown>>)[0]!.sha256 = secret),
-        ),
-      ),
     ];
     for (const reason of reasons) expect(reason).not.toContain(secret);
+  });
+
+  it("quotes at most a key's first characters, since a record's keys can be the host's", () => {
+    const record = changed((json) => {
+      eventsOf(json).push({
+        sequence: 11,
+        commandId: null,
+        event: {
+          id: "event-11",
+          type: "turn-item.updated",
+          threadId: THREAD,
+          occurredAt: time(5),
+          payload: {
+            ...notice("item-question", null, "user_input_request"),
+            requestId: "request-1",
+            questions: [],
+            questionAnswer: {
+              requestId: "request-1",
+              // A question's id is the host's to choose; its text must be text.
+              questionTextById: { ["k".repeat(500)]: 5 },
+              answers: {},
+              attachmentsByQuestionId: {},
+            },
+          },
+        },
+      });
+    });
+    expect(reasonFor(record)).toBe(
+      `\`events[4].event.payload.questionAnswer.questionTextById.${"k".repeat(63)}…\`: Expected string`,
+    );
   });
 
   it("never throws on what it reads", () => {
@@ -491,11 +545,76 @@ describe("an ended session's record", () => {
       { format: CONVERSATION_RECORD_FORMAT, version: CONVERSATION_RECORD_VERSION, events: [null] },
       { ...overJson(written()), events: [[], {}, "event"] },
       { ...overJson(written()), appDocuments: null },
-      { ...overJson(written()), appDocuments: [{ csp: { connectDomains: 5 } }] },
+      { ...overJson(written()), events: [deepMessage(10_000)] },
     ];
     for (const value of values) {
       expect(() => readConversationRecord(value)).not.toThrow();
       expect(readConversationRecord(value).ok).toBe(false);
     }
+  });
+});
+
+/** Every list of a policy at its fullest: as many domains as t3 keeps, each as long as it keeps. */
+const fullestPolicy = () =>
+  Object.fromEntries(
+    APP_DOCUMENT_POLICY_KEYS.map((key) => [
+      key,
+      Array.from({ length: APP_DOCUMENT_POLICY_DOMAINS_MAX }, (_, index) => {
+        const head = `https://${key.toLowerCase()}${index}.`;
+        return `${head}${"a".repeat(APP_DOCUMENT_POLICY_DOMAIN_MAX - head.length)}`;
+      }),
+    ]),
+  );
+
+describe("the frame's MCP app documents, held to t3's own checks", () => {
+  it.each<[string, unknown]>([
+    ["one list", { connectDomains: ["https://api.sprocket.example"] }],
+    ["a wildcard and a port", { resourceDomains: ["https://*.sprocket.example:8443"] }],
+    ["sockets", { connectDomains: ["wss://live.sprocket.example"] }],
+    ["every list at its fullest", fullestPolicy()],
+    ["a domain t3 drops", { connectDomains: ["https://api.sprocket.example", "ftp://files"] }],
+    ["a script URL", { frameDomains: ["javascript:alert(1)"] }],
+    ["a path", { baseUriDomains: ["https://sprocket.example/app"] }],
+    ["an empty list", { connectDomains: [] }],
+    [
+      "one domain too many",
+      {
+        connectDomains: Array.from(
+          { length: APP_DOCUMENT_POLICY_DOMAINS_MAX + 1 },
+          (_, index) => `https://api${index}.sprocket.example`,
+        ),
+      },
+    ],
+    [
+      "a domain one character too long",
+      { connectDomains: [`https://${"a".repeat(APP_DOCUMENT_POLICY_DOMAIN_MAX)}.example`] },
+    ],
+    ["a list that is not a list", { connectDomains: "https://api.sprocket.example" }],
+    ["a list t3 does not name", { workerDomains: ["https://worker.sprocket.example"] }],
+    ["no list at all", {}],
+  ])("keeps a policy with %s exactly when t3's reader keeps it whole", (_name, csp) => {
+    const read = readConversationRecordAppDocument({ ...appDocument, csp });
+    const kept = readMcpAppCsp(csp);
+    // t3's reader keeps a policy whole when it drops none of the lists t3 names, nor a domain.
+    const whole = APP_DOCUMENT_POLICY_KEYS.every((key) => {
+      const given = (csp as Record<string, unknown>)[key];
+      return given === undefined || JSON.stringify(kept?.[key]) === JSON.stringify(given);
+    });
+    expect(read.ok).toBe(whole);
+    if (read.ok) expect(read.value.csp).toEqual(kept);
+  });
+
+  it("holds the largest document t3 can save under the frame's cap", () => {
+    // t3 caps the tool's document, then saves it with the policy written in (`McpAppSnapshot`).
+    const largest = injectMcpAppCsp(
+      "x".repeat(MCP_APP_MAX_HTML_BYTES),
+      readMcpAppCsp(fullestPolicy()),
+    );
+    const bytes = new TextEncoder().encode(largest).byteLength;
+    expect(bytes).toBeGreaterThan(MCP_APP_MAX_HTML_BYTES);
+    expect(bytes).toBeLessThanOrEqual(CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES);
+    expect(
+      readConversationRecordAppDocument({ ...appDocument, bytes, csp: fullestPolicy() }).ok,
+    ).toBe(true);
   });
 });

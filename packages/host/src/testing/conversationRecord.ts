@@ -1,7 +1,7 @@
 // What the tests of an ended session's record share (`@consola/conversation/conversationRecord`):
 // the record a session's stored events make, read back and folded as a client folds the live
 // stream, to compare with what a client watching the session folded.
-import { OrchestrationV2ThreadProjection, ThreadId } from '@consola/conversation';
+import { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { OrchestrationV2ThreadStreamItem } from '@consola/conversation';
 import {
   conversationRecordStream,
@@ -72,10 +72,10 @@ export const storedProjection = Effect.fn('storedProjection')(function* (
   if (created === undefined) return yield* Effect.die(new Error('no event was stored'));
   const kept = yield* Schema.encodeEffect(JsonText)(
     encodeConversationRecord({
-      threadId: ThreadId.make(sessionId),
-      startedAt: created.event.occurredAt,
+      threadId: sessionId,
+      startedAt: DateTime.formatIso(created.event.occurredAt),
       events,
-      endedAt: yield* DateTime.now,
+      endedAt: DateTime.formatIso(yield* DateTime.now),
       cutOff: null,
     }),
   ).pipe(Effect.orDie);

@@ -1,110 +1,58 @@
 /**
  * The envelope of an ended session's stored record: what is kept of a conversation once its host
  * has gone (a cloud session's sandbox stops after ten idle minutes). Consola's own, not t3's, and
- * MIT as the rest of the package: the host writes it, the runner and the cloud app carry it and
- * keep it, and a client reads it back.
+ * MIT as the rest of the package.
  *
- * The record is one JSON object. Every field but `events` is its frame: which conversation it is,
- * the format's version, when it started and ended, whether it is whole, and the MCP app documents
- * it names. The frame holds no item and no text of the conversation, so a side that never parses
- * an item (the runner, the cloud app) can store and serve a record, and assemble one from parts,
- * by its frame alone, with `events` an array of JSON values it does not open. Only the packages
- * that read items (the host, a conversation client) read `events`, here.
+ * The record is one JSON object. Its frame (format, version, which thread, when it started and
+ * ended, whether it is whole, the MCP app documents it names) is `@consola/runner-protocol`'s,
+ * so the sides that never open an item (the runner, the cloud app, the session gateway) read and
+ * write it with that package alone. Its `events` are this package's: the thread's stored events,
+ * as the session's host replays them (`ThreadHandle.events(after)`, the session's own thread
+ * only), projected for the wire and each in the wire's JSON. This file reads the whole record:
+ * the frame through runner-protocol, then each event as a live client decodes the same event on
+ * the wire, so an event or a turn item of a type it does not know is kept as an `unknown-event`
+ * and skipped, and a record written by a newer host still reads; a known one must decode in full.
  *
- * `events` holds the thread's stored events in the order the host's `events(after)` replays them
- * (`OrchestrationV2StoredEvent`, projected for the wire), each in the wire's JSON. A reader
- * decodes each as a live client decodes the same event on the wire: an event or a turn item of a
- * type it does not know is kept as an `unknown-event` and skipped, so a record written by a newer
- * host still reads; a known one must decode in full.
+ * The record keeps what the wire carried, no more: command output and diffs the wire left out
+ * (`outputOmitted`, the capped checkpoint files) stay out, and an ended conversation cannot fetch
+ * them on demand, as a live one can.
  */
+import {
+  conversationRecordEnd,
+  conversationRecordHead,
+  readConversationRecordFrame,
+  sealConversationRecord,
+} from "@consola/runner-protocol";
+import type {
+  ConversationRecordAppDocument,
+  ConversationRecordCutOff,
+  ConversationRecordFrame,
+  ConversationRecordJson,
+} from "@consola/runner-protocol";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-import { CommandId, NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { MCP_APP_MAX_HTML_BYTES, readMcpAppCsp } from "./mcpApp.ts";
-import type { McpAppCsp } from "./mcpApp.ts";
+import { CommandId } from "./baseSchemas.ts";
 import { OrchestrationV2StoredEvent, OrchestrationV2ThreadStreamItem } from "./orchestrationV2.ts";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
 } from "./orchestrationV2.ts";
 
-/** What a record's `format` says: this JSON is a conversation's record. */
-export const CONVERSATION_RECORD_FORMAT = "consola.conversation-record";
-
-/**
- * The record's version: the one this package writes, and the only one its reader reads. A change
- * a reader of this version could misread is a new version, and the reader keeps reading every
- * version it ever read, since a record is kept long after its host is gone.
- */
-export const CONVERSATION_RECORD_VERSION = 1;
-
-/**
- * Why a record is not whole, when it is not (`cutOff`):
- *
- * - `copy-fell-behind`: the host could not copy out every event as fast as the session stored
- *   them, and left some out rather than hold up a turn.
- * - `too-large`: the record reached its size cap, and what followed was not kept.
- * - `unfinished`: the session ended before its host said the record was done (a crash, the
- *   sandbox's lifetime), so its last events may be missing.
- *
- * A new reason joins the reader before any writer uses it.
- */
-export const CONVERSATION_RECORD_CUT_OFF_REASONS = [
-  "copy-fell-behind",
-  "too-large",
-  "unfinished",
-] as const;
-export type ConversationRecordCutOff = (typeof CONVERSATION_RECORD_CUT_OFF_REASONS)[number];
-
-const isSha256 = Schema.makeFilter((value: string) => /^[0-9a-f]{64}$/.test(value), {
-  expected: "a SHA-256 digest in lowercase hex",
-});
-
-const Domains = Schema.Array(Schema.String);
-
-const McpAppCspSchema = Schema.Struct({
-  connectDomains: Schema.optionalKey(Domains),
-  resourceDomains: Schema.optionalKey(Domains),
-  frameDomains: Schema.optionalKey(Domains),
-  baseUriDomains: Schema.optionalKey(Domains),
-});
-
-/**
- * An MCP app's saved document (`ui://`), as the record names it. The document itself is not in
- * the record: its bytes travel and are kept beside it, as a blob named by `sha256`, so a document
- * (up to `MCP_APP_MAX_HTML_BYTES`) never has to fit in a part of the record, and the one who
- * serves it can check what it serves against the hash (42.46, CON-214, carries and keeps them;
- * until then a record names none).
- *
- * - `attachmentId`: the id the tool item's MCP app reference names (`McpAppReference`).
- * - `sha256` and `bytes`: the saved document's digest, in lowercase hex, and its length in bytes.
- * - `csp`: the content security policy the tool declared, as `readMcpAppCsp` keeps it, which the
- *   one who serves the document sends with it.
- */
-export const ConversationRecordAppDocument = Schema.Struct({
-  attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-  sha256: Schema.String.check(isSha256),
-  bytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(MCP_APP_MAX_HTML_BYTES)),
-  csp: Schema.optionalKey(McpAppCspSchema),
-});
-export type ConversationRecordAppDocument = typeof ConversationRecordAppDocument.Type;
-
-/** The frame: every field of a record but `events`, in JSON (times as ISO strings). */
-const ConversationRecordFrameJson = Schema.Struct({
-  format: Schema.Literal(CONVERSATION_RECORD_FORMAT),
-  version: Schema.Literal(CONVERSATION_RECORD_VERSION),
-  threadId: ThreadId,
-  startedAt: Schema.DateTimeUtcFromString,
-  appDocuments: Schema.Array(ConversationRecordAppDocument),
-  endedAt: Schema.DateTimeUtcFromString,
-  cutOff: Schema.NullOr(Schema.Literals(CONVERSATION_RECORD_CUT_OFF_REASONS)),
-});
-
-/** A time in UTC, as the wire's schemas hold one (Effect's `DateTime.Utc`). */
-type Utc = typeof Schema.DateTimeUtc.Type;
+export {
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
+  CONVERSATION_RECORD_CUT_OFF_REASONS,
+  CONVERSATION_RECORD_FORMAT,
+  CONVERSATION_RECORD_VERSION,
+} from "@consola/runner-protocol";
+export type {
+  ConversationRecordAppDocument,
+  ConversationRecordCutOff,
+  ConversationRecordJson,
+  DroppedAppDocument,
+} from "@consola/runner-protocol";
 
 /** One of a record's events, as its reader gives it. */
 export type ConversationRecordEvent =
@@ -117,46 +65,28 @@ export type ConversationRecordEvent =
   /** An event, or a turn item, of a type this reader does not know: skipped, as the wire skips it. */
   | { readonly kind: "unknown-event"; readonly sequence: number; readonly eventType: string };
 
-/** A record as its reader gives it. */
-export interface ConversationRecord {
-  readonly format: typeof CONVERSATION_RECORD_FORMAT;
-  readonly version: typeof CONVERSATION_RECORD_VERSION;
-  /** Which conversation it is: the thread's id (on a host, the session's). */
-  readonly threadId: ThreadId;
-  /** When the session started. */
-  readonly startedAt: Utc;
+/**
+ * A record as its reader gives it: the frame as runner-protocol reads it (times as ISO strings,
+ * the documents it kept and the ones it left out), and the events decoded.
+ */
+export interface ConversationRecord extends Omit<ConversationRecordFrame, "events"> {
   /**
    * The thread's stored events, in sequence order: the first is the thread's creation
    * (`thread.created`), and a sequence only grows (the host's store numbers every thread's events
    * together, so they need not be consecutive).
    */
   readonly events: ReadonlyArray<ConversationRecordEvent>;
-  /** The MCP app documents the record names; their bytes are kept beside it. */
-  readonly appDocuments: ReadonlyArray<ConversationRecordAppDocument>;
-  /** When the session ended. */
-  readonly endedAt: Utc;
-  /** Null for a whole record; otherwise why it is not (`CONVERSATION_RECORD_CUT_OFF_REASONS`). */
-  readonly cutOff: ConversationRecordCutOff | null;
 }
 
 /** What a writer hands `encodeConversationRecord`: the frame's values and the stored events. */
 export interface ConversationRecordInput {
-  readonly threadId: ThreadId;
-  readonly startedAt: Utc;
+  readonly threadId: string;
+  /** A UTC time in ISO form. */
+  readonly startedAt: string;
+  /** The session's own thread's events, as `ThreadHandle.events(after)` gives them. */
   readonly events: ReadonlyArray<OrchestrationV2StoredEvent>;
   readonly appDocuments?: ReadonlyArray<ConversationRecordAppDocument>;
-  readonly endedAt: Utc;
-  readonly cutOff: ConversationRecordCutOff | null;
-}
-
-/** A record in JSON. Its frame is typed; its events are JSON values only an item reader opens. */
-export interface ConversationRecordJson {
-  readonly format: typeof CONVERSATION_RECORD_FORMAT;
-  readonly version: typeof CONVERSATION_RECORD_VERSION;
-  readonly threadId: string;
-  readonly startedAt: string;
-  readonly events: ReadonlyArray<unknown>;
-  readonly appDocuments: ReadonlyArray<typeof ConversationRecordAppDocument.Encoded>;
+  /** A UTC time in ISO form. */
   readonly endedAt: string;
   readonly cutOff: ConversationRecordCutOff | null;
 }
@@ -169,12 +99,7 @@ export type ConversationRecordRead =
   | { readonly ok: true; readonly value: ConversationRecord }
   | { readonly ok: false; readonly reason: string };
 
-const encodeFrame = Schema.encodeSync(ConversationRecordFrameJson);
 const encodeStoredEvent = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2StoredEvent));
-// The frame is strict: a field the record does not name is refused, so nothing rides along.
-const decodeFrame = Schema.decodeUnknownResult(ConversationRecordFrameJson, {
-  onExcessProperty: "error",
-});
 // An event decodes as the wire decodes it, so a newer host's fields and kinds are skipped.
 const decodeStreamItem = Schema.decodeUnknownResult(
   Schema.toCodecJson(OrchestrationV2ThreadStreamItem),
@@ -183,19 +108,29 @@ const decodeCommandId = Schema.decodeUnknownResult(Schema.toCodecJson(Schema.Nul
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
 
+/** How much of a key a reason quotes: a record's keys can come from what the host wrote. */
+const KEY_MAX = 64;
+
+/** How much of a schema's message a reason keeps: a union's lists every member it expected. */
+const MESSAGE_MAX = 160;
+
+const capped = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+
 /** A field's path as a reason names it: `events[3].event.payload`. */
 function pathOf(prefix: string, path: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>) {
   let rendered = prefix;
   for (const segment of path) {
     const key = Predicate.isObject(segment) ? segment.key : segment;
-    rendered +=
-      typeof key === "number" ? `[${key}]` : rendered === "" ? String(key) : `.${String(key)}`;
+    if (typeof key === "number") {
+      rendered += `[${key}]`;
+    } else {
+      const name = capped(String(key), KEY_MAX);
+      rendered += rendered === "" ? name : `.${name}`;
+    }
   }
   return rendered;
 }
-
-/** How much of a schema's message a reason keeps: a union's lists every member it expected. */
-const MESSAGE_MAX = 160;
 
 /**
  * A schema's problem as a reason: the field's path, then what was expected there. Of the
@@ -209,40 +144,19 @@ function issueReason(prefix: string, error: Schema.SchemaError): string {
       best === undefined || (issue.path?.length ?? 0) > (best.path?.length ?? 0) ? issue : best,
     undefined,
   );
-  if (deepest === undefined) return `\`${prefix === "" ? "the record" : prefix}\` is not valid`;
+  if (deepest === undefined) return `\`${prefix}\` is not valid`;
   const field = pathOf(prefix, deepest.path ?? []);
-  const message =
-    deepest.message.length <= MESSAGE_MAX
-      ? deepest.message
-      : `${deepest.message.slice(0, MESSAGE_MAX - 1)}…`;
-  return `\`${field === "" ? "the record" : field}\`: ${message}`;
+  return `\`${field}\`: ${capped(deepest.message, MESSAGE_MAX)}`;
 }
-
-const refused = (reason: string): ConversationRecordRead => ({ ok: false, reason });
 
 const STORED_EVENT_FIELDS = ["sequence", "commandId", "event"] as const;
 
 type ReadEvent =
   | { readonly ok: true; readonly value: ConversationRecordEvent }
-  | {
-      readonly ok: false;
-      readonly reason: string;
-    };
+  | { readonly ok: false; readonly reason: string };
 
-/** Reads `events[index]`: a stored event of the record's thread, as the wire decodes it. */
-function readEvent(raw: unknown, index: number, threadId: ThreadId): ReadEvent {
-  const at = `events[${index}]`;
-  if (!Predicate.isObject(raw) || Array.isArray(raw)) {
-    return { ok: false, reason: `\`${at}\` is not an object` };
-  }
-  const missing = STORED_EVENT_FIELDS.find((field) => !Object.hasOwn(raw, field));
-  if (missing !== undefined) return { ok: false, reason: `\`${at}\` has no \`${missing}\`` };
-  const extra = Object.keys(raw).find(
-    (field) => !(STORED_EVENT_FIELDS as ReadonlyArray<string>).includes(field),
-  );
-  if (extra !== undefined) {
-    return { ok: false, reason: `\`${at}\` has \`${extra}\`, which the record does not name` };
-  }
+/** Decodes `events[index]` as the wire decodes the same event. May throw: see `readEvent`. */
+function decodeEvent(raw: Record<string, unknown>, at: string, threadId: string): ReadEvent {
   const commandId = decodeCommandId(raw.commandId);
   if (Result.isFailure(commandId)) {
     return { ok: false, reason: issueReason(`${at}.commandId`, commandId.failure) };
@@ -273,115 +187,84 @@ function readEvent(raw: unknown, index: number, threadId: ThreadId): ReadEvent {
   };
 }
 
-const CSP_KEYS = ["connectDomains", "resourceDomains", "frameDomains", "baseUriDomains"] as const;
-
-/** Whether `readMcpAppCsp` keeps the policy whole: nothing in it an app's reader would drop. */
-function keptWhole(csp: McpAppCsp): boolean {
-  const kept = readMcpAppCsp(csp) ?? {};
-  return CSP_KEYS.every((key) => {
-    const given = csp[key];
-    const read = kept[key];
-    if (given === undefined) return read === undefined;
-    return (
-      read !== undefined &&
-      read.length === given.length &&
-      read.every((domain, index) => domain === given[index])
-    );
-  });
+/**
+ * Reads `events[index]`: a stored event of the record's thread (`sequence`, `commandId` and
+ * `event`; a field it does not name is left out). The host is untrusted, and a value can nest
+ * deeper than a decoder's stack (an accessibility tree in an image's source, say): Effect's
+ * `Result` adapter then throws, so whatever throws refuses the event instead.
+ */
+function readEvent(raw: unknown, index: number, threadId: string): ReadEvent {
+  const at = `events[${index}]`;
+  if (!Predicate.isObject(raw) || Array.isArray(raw)) {
+    return { ok: false, reason: `\`${at}\` is not an object` };
+  }
+  const missing = STORED_EVENT_FIELDS.find((field) => !Object.hasOwn(raw, field));
+  if (missing !== undefined) return { ok: false, reason: `\`${at}\` has no \`${missing}\`` };
+  try {
+    return decodeEvent(raw, at, threadId);
+  } catch {
+    return { ok: false, reason: `\`${at}\` could not be decoded (it may nest too deeply)` };
+  }
 }
 
 /**
- * Reads a record, parsed from JSON: its frame strictly, its events as the wire reads them. An
- * unknown `format` or `version`, a frame field missing, one the record does not name, or one that
- * is not what it names, and an event that is malformed, of another thread, out of order, or not
- * the thread's creation where it must be are each refused with a reason that names the field.
- * Never throws.
+ * Reads a record, parsed from JSON: its frame as runner-protocol reads it, then its events as
+ * the wire reads them. The frame's refusals are runner-protocol's (an unknown `format` or
+ * `version`, a missing or malformed head or end field), and a document it cannot keep is left
+ * out and named in `droppedAppDocuments`. An event that is malformed, of another thread, out of
+ * order, or not the thread's creation where it must be refuses the record with a reason that
+ * names the field, and so does a whole record with no event. Never throws.
  */
 export function readConversationRecord(value: unknown): ConversationRecordRead {
-  if (!Predicate.isObject(value) || Array.isArray(value)) {
-    return refused("the record is not an object");
-  }
-  if (value.format !== CONVERSATION_RECORD_FORMAT) {
-    return refused("`format` is not a conversation record's");
-  }
-  if (value.version !== CONVERSATION_RECORD_VERSION) {
-    return refused(
-      `\`version\` is not one this reader reads (it reads ${CONVERSATION_RECORD_VERSION})`,
-    );
-  }
-  if (!Object.hasOwn(value, "events")) return refused("the record has no `events`");
-  const { events, ...frameFields } = value;
-  if (!Array.isArray(events)) return refused("`events` is not a list");
+  const frame = readConversationRecordFrame(value);
+  if (!frame.ok) return frame;
+  const { threadId, cutOff } = frame.value;
 
-  const frame = decodeFrame(frameFields);
-  if (Result.isFailure(frame)) return refused(issueReason("", frame.failure));
-  const { threadId, appDocuments, cutOff } = frame.success;
-
-  const read: ConversationRecordEvent[] = [];
-  for (const [index, raw] of events.entries()) {
+  const events: ConversationRecordEvent[] = [];
+  for (const [index, raw] of frame.value.events.entries()) {
     const event = readEvent(raw, index, threadId);
-    if (!event.ok) return refused(event.reason);
-    const previous = read.at(-1);
+    if (!event.ok) return event;
+    const previous = events.at(-1);
     if (previous !== undefined && event.value.sequence <= previous.sequence) {
-      return refused(`\`events[${index}].sequence\` does not come after the event before it`);
+      return {
+        ok: false,
+        reason: `\`events[${index}].sequence\` does not come after the event before it`,
+      };
     }
     if (
       index === 0 &&
       (event.value.kind !== "event" || event.value.event.type !== "thread.created")
     ) {
-      return refused("`events[0]` is not the thread's creation (`thread.created`)");
+      return { ok: false, reason: "`events[0]` is not the thread's creation (`thread.created`)" };
     }
-    read.push(event.value);
+    events.push(event.value);
   }
-  if (read.length === 0 && cutOff === null) {
-    return refused("`events` is empty, but `cutOff` says the record is whole");
+  if (events.length === 0 && cutOff === null) {
+    return { ok: false, reason: "`events` is empty, but `cutOff` says the record is whole" };
   }
-
-  const attachmentIds = new Set<string>();
-  for (const [index, saved] of appDocuments.entries()) {
-    if (attachmentIds.has(saved.attachmentId)) {
-      return refused(`\`appDocuments[${index}].attachmentId\` repeats another document's`);
-    }
-    attachmentIds.add(saved.attachmentId);
-    if (saved.csp !== undefined && !keptWhole(saved.csp)) {
-      return refused(`\`appDocuments[${index}].csp\` holds what an MCP app's policy may not`);
-    }
-  }
-
-  return { ok: true, value: { ...frame.success, events: read } };
+  return { ok: true, value: { ...frame.value, events } };
 }
 
-/** One stored event as a record holds it: the wire's JSON of `{ sequence, commandId, event }`. */
+/**
+ * One stored event as a record holds it: the wire's JSON of `{ sequence, commandId, event }`.
+ * What the host writes for each event of the session's own thread.
+ */
 export function encodeConversationRecordEvent(stored: OrchestrationV2StoredEvent): unknown {
   return encodeStoredEvent(stored);
 }
 
 /**
- * A record in JSON, ready for `JSON.stringify`, its fields in the order they become known: the
- * head (`format`, `version`, `threadId`, `startedAt`) as the copy begins, then the events and the
- * documents as the session stores them, then the end (`endedAt`, `cutOff`) once it is sealed.
- * Throws on input its own types allow but the record does not (a blank id, say).
+ * A whole record in JSON, ready for `JSON.stringify`, for a writer that holds every part at once
+ * (a test, say): runner-protocol's head and end around the events, sealed. Throws on input the
+ * reader would refuse.
  */
 export function encodeConversationRecord(input: ConversationRecordInput): ConversationRecordJson {
-  const frame = encodeFrame({
-    format: CONVERSATION_RECORD_FORMAT,
-    version: CONVERSATION_RECORD_VERSION,
-    threadId: input.threadId,
-    startedAt: input.startedAt,
-    appDocuments: input.appDocuments ?? [],
-    endedAt: input.endedAt,
-    cutOff: input.cutOff,
-  });
-  return {
-    format: frame.format,
-    version: frame.version,
-    threadId: frame.threadId,
-    startedAt: frame.startedAt,
+  return sealConversationRecord({
+    head: conversationRecordHead({ threadId: input.threadId, startedAt: input.startedAt }),
     events: input.events.map(encodeConversationRecordEvent),
-    appDocuments: frame.appDocuments,
-    endedAt: frame.endedAt,
-    cutOff: frame.cutOff,
-  };
+    ...(input.appDocuments === undefined ? {} : { appDocuments: input.appDocuments }),
+    end: conversationRecordEnd({ endedAt: input.endedAt, cutOff: input.cutOff }),
+  });
 }
 
 /** The thread as its creation leaves it: what a client joining right then is sent. */
