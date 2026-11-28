@@ -19,7 +19,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   turn, nothing done for the idle minutes) and `SessionSpec`. No
   `node:` builtin, no `effect/process`, `ws` or `jose`, and no global that
   touches the machine (`process`, `fetch`, `WebSocket`, timers). It may name the
-  vendored `@t3tools/contracts` and `@consola/runner-protocol` (below). The
+  vendored `@t3tools/contracts`, `@consola/conversation` and
+  `@consola/runner-protocol` (below). The
   runner's decisions live here too (`runnerDecisions.ts`, "The `runner`
   command"), and an agent run's (`agentRun.ts`, `agentRunTools.ts`,
   `mcpProtocol.ts`, and `followUp.ts`, a person's follow-up as the orchestrator
@@ -84,10 +85,15 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but two, each by
-its own name and never a path inside it (`@consola/sandbox/dist/index.js` is
-refused): `@consola/runner-protocol` (MIT), what a runner and its cell, the
-cloud app, say to each other, which does no I/O, so every ring may name it; and
+No file imports another `@consola/*` package, tests included, but three, each
+by its own name or an entry point it exports, never a path inside it
+(`@consola/sandbox/dist/index.js` is refused): `@consola/runner-protocol` (MIT),
+what a runner and its cell, the cloud app, say to each other, which does no
+I/O, so every ring may name it; `@consola/conversation` (MIT), the thread's
+wire forked out of t3's `contracts` and `shared` (its ids, items, commands and
+RPC methods, and entry points such as `@consola/conversation/socketFrameParts`,
+read from its `package.json` `exports`), which does no I/O either, so every
+ring may name it too; and
 `@consola/sandbox`, the interface the runner starts sandboxes through, in
 `adapters`, `testing` and `bin.ts` only, never `core` or `runtime`. One entry
 point of `@consola/sandbox` is named on its own: `@consola/sandbox/e2b`, the E2B
@@ -105,7 +111,9 @@ the session template.
 ## Vendored t3 code is imported, never copied
 
 The agent adapters, contracts and chat RPC come from `vendor/t3code/` and are
-imported by their package names. The copy at t3's `c1bc3845` (2026-11-28) is the
+imported by their package names, and so does the thread's wire, now forked out
+of it into `@consola/conversation` (`packages/conversation/AGENTS.md`): the
+host's names from t3's `contracts` and `shared` that left them come from there. The copy at t3's `c1bc3845` (2026-11-28) is the
 last one: nothing re-syncs with t3 again. From the next issue of project 42 on,
 the port forks t3's packages into Consola's own and edits copied files as it
 forks them, and a change is no longer recorded file by file in
@@ -240,7 +248,9 @@ type ThreadServerView = {
 ## The WebSocket server
 
 `src/adapters/rpcServer.ts` serves one session's thread to t3's chat UI at
-`ws://<host>:<port>/ws`, with Effect's RPC server over t3's own `WsRpcGroup`,
+`ws://<host>:<port>/ws`, with Effect's RPC server over t3's own `WsRpcGroup`
+(`@t3tools/contracts`', which merges the thread's methods,
+`@consola/conversation`'s `WsThreadRpcGroup`, into the rest),
 one RPC server per connection, as t3's `ws.ts` runs it. `listenHost(options)`
 listens in the caller's scope and answers the port (`0` asks for an ephemeral
 one) and `connectedClients()`, the connections open now (each counts from the
