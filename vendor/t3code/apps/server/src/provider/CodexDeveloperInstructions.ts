@@ -1,5 +1,5 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts";
-import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
+import type { V2TurnStartParams__AdditionalContextEntry } from "@consola/codex-protocol/schema";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {

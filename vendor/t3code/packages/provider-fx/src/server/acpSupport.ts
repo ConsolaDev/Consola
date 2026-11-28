@@ -1,4 +1,4 @@
-import type * as EffectAcpSchema from "effect-acp/compat";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import { type ProviderOptionDescriptor } from "@t3tools/contracts";
 import {
   type ModelSelection,
@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "effect-acp/errors";
+import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { collectSessionConfigOptionValues } from "@t3tools/provider-acp/server/runtimeModel";

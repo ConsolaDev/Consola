@@ -8,7 +8,7 @@ import {
   type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import type { GrokSettings } from "../settings.ts";
-import type * as EffectAcpSchema from "effect-acp/compat";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

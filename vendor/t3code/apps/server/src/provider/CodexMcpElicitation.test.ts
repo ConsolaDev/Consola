@@ -1,7 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 
 import { describe, it } from "vite-plus/test";
-import type * as EffectCodexSchema from "effect-codex-app-server/schema";
+import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
 
 import { describeMcpElicitation, toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
 

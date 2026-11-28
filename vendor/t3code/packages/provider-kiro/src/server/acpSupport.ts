@@ -1,4 +1,4 @@
-import type * as EffectAcpSchema from "effect-acp/compat";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import type { ProviderApprovalOption, RuntimeMode } from "@consola/conversation";
 import type { KiroSettings } from "../settings.ts";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpErrors from "effect-acp/errors";
+import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import {
   acpPermissionDisposition,
