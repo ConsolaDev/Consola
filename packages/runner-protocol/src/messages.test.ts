@@ -116,6 +116,44 @@ describe('readRunnerMessage', () => {
     expect(readRunnerMessage(wire(full))).toEqual({ ok: true, value: full });
     expect(readRunnerMessage(wire({ type: 'session.update', sessionId: 's-1' })).ok).toBe(true);
   });
+  it("reads session.update with the headers its host's address needs", () => {
+    const value = {
+      ...update,
+      status: 'running',
+      hostUrl: 'https://7420-x.e2b.app',
+      hostHeaders: { 'e2b-traffic-access-token': 'tok-sprocket' },
+    };
+    expect(readRunnerMessage(wire(value))).toEqual({ ok: true, value });
+    const none = { ...value, hostHeaders: {} };
+    expect(readRunnerMessage(wire(none))).toEqual({ ok: true, value: none });
+  });
+  it("refuses a host's headers sent without its address, naming the fields", () => {
+    const read = readRunnerMessage(wire({ ...update, hostHeaders: { 'x-token': 'tok' } }));
+    expect(read).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/hostHeaders.*hostUrl/),
+    });
+  });
+  it.each([
+    ['headers that are no object', 'x-token: hunter2'],
+    ['headers in a list', [['x-token', 'hunter2']]],
+    ['five headers', Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`x-t-${n}`, 'hunter2']))],
+    ['a name in capitals', { 'X-Token': 'hunter2' }],
+    ['the authorization header', { authorization: 'hunter2' }],
+    ['the host header', { host: 'hunter2' }],
+    ["a WebSocket's header", { 'sec-websocket-protocol': 'hunter2' }],
+    ['a value with a line break', { 'x-token': 'hunter2\r\nx-more: 1' }],
+    ['a value that is no string', { 'x-token': 2 }],
+    ['an empty value', { 'x-token': '' }],
+    ['a value too long', { 'x-token': `hunter2${'a'.repeat(1024)}` }],
+  ])("refuses %s as a host's headers, never quoting them", (_name, hostHeaders) => {
+    const read = readRunnerMessage(
+      wire({ ...update, hostUrl: 'https://7420-x.e2b.app', hostHeaders }),
+    );
+    expect(read).toEqual({ ok: false, reason: expect.stringContaining('hostHeaders') });
+    expect(JSON.stringify(read)).not.toContain('hunter2');
+    expect(JSON.stringify(read)).not.toContain('token');
+  });
   it("reads session.update with an agent run's report", () => {
     const value = { ...update, agentRun: agentRunReport };
     expect(readRunnerMessage(wire(value))).toEqual({ ok: true, value });
