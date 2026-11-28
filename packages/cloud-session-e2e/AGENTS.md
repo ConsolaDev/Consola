@@ -13,8 +13,9 @@ no Google, no credential and no sandbox provider. Each case starts:
 - the cloud app as it is built, `@consola/cloud-api`'s `dist/main.js`, on a
   PGlite folder of the test's own, with every variable it reads set by the
   test (`DATABASE_URL`, `PORT`, `PUBLIC_URL`, a `BETTER_AUTH_SECRET`, stand-in
-  Google settings, `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID` and a
-  `PASS_PRIVATE_KEY` made for the run, and the GitHub App's settings and
+  Google settings, `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, and a
+  `PASS_PRIVATE_KEY` and a `SESSION_SECRETS_KEY` made for the run, and the
+  GitHub App's settings and
   `BETTER_AUTH_SECRETS` empty): the app's `main.ts` loads
   `apps/cloud-api/.env` for any variable left unset, and in a worktree that
   file is the developer's own. A variable set empty is unset to the app but
@@ -56,6 +57,25 @@ and its sandbox's processes. The second case stops the runner with SIGTERM
 while a session runs, and the app must hold that session `stopped`, the end
 the runner said before it closed its socket.
 
+The third case runs a session through the session gateway
+(`apps/session-gateway`, built: its `dist/main.js`). The app starts again on
+its port with `GATEWAY_SECRET` and `SESSION_GATEWAY_URL`
+(`http://{session}.sessions.localhost:<port>`), so the runner dials it again,
+and the gateway starts beside it with the same secret, the app's address and
+the public half of the pass key alone. The session's answers and its pass
+name its gateway address (`<id>-<tag>`), never the sandbox's; the app gives
+the gateway, and only it, the sandbox's route; a refused pass reads at the
+gateway exactly as the host words it; t3's own client, through the gateway
+(a ticket at the session's address, then the socket there), gets the
+fixture's answer; the app restarts while that socket is open, and the socket
+still answers (`server.probe`); and once the session is stopped the gateway
+reaches its host no more. Every variable the app reads is set by the test,
+`LOCAL_SANDBOXES=true` and the gateway's settings included (empty for the
+first two cases), so the developer's `.env` fills none. The case needs
+`*.localhost` to resolve to loopback, as browsers and most systems' resolvers
+(macOS's, systemd-resolved's) do; where it does not, it is skipped, and says
+so on stderr.
+
 ## Rules
 
 - **No CLI of the developer's runs.** The test process takes the host's setup
@@ -66,8 +86,8 @@ the runner said before it closed its socket.
   must have seen that machine's home and no config folder.
 - **No real credential.** Every secret is made by the test or is a stand-in,
   and none may show in what the app (each of its three runs) or the runner
-  printed: the runner's secret, the auth secret, the pass key, the session's
-  token and every pass. The processes it
+  printed: the runner's secret, the auth secret, the pass key, the session
+  secrets key, the session's token and every pass. The processes it
   starts get none of the runner's secret variables (`RUNNER_SECRET_VARIABLES`,
   which `localProvider.ts` hands on: an E2B key, a git token, an API key) and
   no `CONSOLA_` setting from the developer's shell, only the test's stand-ins.
@@ -85,7 +105,7 @@ pnpm exec turbo run test typecheck --filter=@consola/cloud-session-e2e
 ```
 
 Turborepo builds what the test spawns first (`^build`): its `devDependencies`
-name the cloud app, the host and the packages they load from `dist/`
+name the cloud app, the session gateway, the host and the packages they load from `dist/`
 (`@consola/runner-protocol`, `@consola/sandbox`), and PGlite at the app's
 version, which writes the person into the app's folder.
 `pnpm --filter @consola/cloud-session-e2e test` alone builds nothing: on a

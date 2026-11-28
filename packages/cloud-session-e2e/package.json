@@ -14,6 +14,7 @@
     "@consola/host": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "@consola/sandbox": "workspace:*",
+    "@consola/session-gateway": "workspace:*",
     "@electric-sql/pglite": "^0.5.17",
     "@t3tools/contracts": "workspace:*",
     "@types/node": "catalog:",

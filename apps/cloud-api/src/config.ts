@@ -29,6 +29,30 @@ export type RunnerConfig = {
    * key.
    */
   passPrivateKey: Record<string, unknown>;
+  /**
+   * `SESSION_SECRETS_KEY`: 32 bytes in base64, the AES-256-GCM key that seals what a session's
+   * host needs to be reached (a locked sandbox's credential, which its runner reports). A key of
+   * its own, not `CONNECTION_SECRETS_KEY`: a sandbox's credential lives as long as its session,
+   * and its runner reports it again after every `hello`, so this key can change at any restart at
+   * no lasting cost, where changing that one loses every factory's Slack app. Never logged.
+   */
+  sessionSecretsKey: string;
+};
+
+/**
+ * The session gateway (`apps/session-gateway`), through which the browser reaches a session's
+ * host: the secret it presents to the app's gateway routes, and where it serves each session.
+ * Neither is set without the other. The secret is never logged.
+ */
+export type GatewayConfig = {
+  /** `GATEWAY_SECRET`: what the gateway presents (`Authorization: Bearer`). */
+  secret: string;
+  /**
+   * `SESSION_GATEWAY_URL`: the origin a session is reached at, with `{session}` as the first label
+   * of its host, such as `https://{session}.sessions.consola.dev` or
+   * `http://{session}.sessions.localhost:3200`.
+   */
+  addressTemplate: string;
 };
 
 /**
@@ -61,6 +85,11 @@ export type CloudConfig = {
   githubWebhookSecret: string | null;
   /** Null when none of the runner's settings is set: then no runner connects, nor session starts. */
   runner: RunnerConfig | null;
+  /**
+   * Null when neither of the gateway's settings is set: then no gateway is admitted, and a pass
+   * names the session's host as its runner reported it.
+   */
+  gateway: GatewayConfig | null;
   /**
    * `CONNECTION_SECRETS_KEY`: 32 bytes in base64, the AES-256-GCM key that seals the secrets
    * Consola keeps for its connections (Slack's). Null when unset: then Slack is off. It is never
@@ -117,9 +146,24 @@ const required = (what: string, hint?: string) => {
 const SECRETS_KEY = /^[A-Za-z0-9+/]{43}=$/;
 const MAKE_A_SECRETS_KEY = '`pnpm --filter @consola/cloud-api secrets-key:generate` makes one';
 
-/** The runner's three settings, which go together: a runner needs the key, and the key a runner. */
-const RUNNER_SETTINGS = ['RUNNER_SECRET', 'RUNNER_WORKSPACE_ID', 'PASS_PRIVATE_KEY'] as const;
+/**
+ * The runner's four settings, which go together: a runner needs the pass key, and its sessions'
+ * hosts the key that seals what reaches them; neither key means anything without a runner.
+ */
+const RUNNER_SETTINGS = [
+  'RUNNER_SECRET',
+  'RUNNER_WORKSPACE_ID',
+  'PASS_PRIVATE_KEY',
+  'SESSION_SECRETS_KEY',
+] as const;
 type RunnerSetting = (typeof RUNNER_SETTINGS)[number];
+
+/** The gateway's two settings, which go together. */
+const GATEWAY_SETTINGS = ['GATEWAY_SECRET', 'SESSION_GATEWAY_URL'] as const;
+type GatewaySetting = (typeof GATEWAY_SETTINGS)[number];
+
+/** What stands for a session's id in `SESSION_GATEWAY_URL`. */
+export const SESSION_PLACEHOLDER = '{session}';
 
 /** As long as `BETTER_AUTH_SECRET` must be: the secret is all that admits a runner. */
 const MIN_RUNNER_SECRET_LENGTH = 32;
@@ -141,14 +185,48 @@ function jsonObjectOf(value: string): Record<string, unknown> | null {
   }
 }
 
+/**
+ * One problem for each setting of `group` missing beside one that is set; none when all or none
+ * are. `needs` says why they go together: "a runner needs all four, or none".
+ */
+function togetherProblems<Name extends string>(
+  group: readonly Name[],
+  values: Record<Name, string | undefined>,
+  needs: string,
+): string[] {
+  const set = group.filter((name) => values[name] !== undefined);
+  if (set.length === 0 || set.length === group.length) return [];
+  const given = `${set.join(' and ')} ${set.length === 1 ? 'is' : 'are'} set`;
+  return group
+    .filter((name) => values[name] === undefined)
+    .map((name) => `${name}: is required when ${given}: ${needs}`);
+}
+
 /** One problem for each runner setting missing beside one that is set; none when all or none are. */
 function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>): string[] {
-  const set = RUNNER_SETTINGS.filter((name) => values[name] !== undefined);
-  if (set.length === 0 || set.length === RUNNER_SETTINGS.length) return [];
-  const given = `${set.join(' and ')} ${set.length === 1 ? 'is' : 'are'} set`;
-  return RUNNER_SETTINGS.filter((name) => values[name] === undefined).map(
-    (name) => `${name}: is required when ${given}: a runner needs all three, or none`,
-  );
+  return togetherProblems(RUNNER_SETTINGS, values, 'a runner needs all four, or none');
+}
+
+/** One problem for each gateway setting missing beside the other; none when both or none are. */
+function gatewaySettingProblems(values: Record<GatewaySetting, string | undefined>): string[] {
+  return togetherProblems(GATEWAY_SETTINGS, values, 'a gateway needs both, or neither');
+}
+
+/**
+ * `SESSION_GATEWAY_URL` as a template, or null when it is not one: an http or https origin, with
+ * no path, query or fragment, whose host starts with `{session}.` and names it once. So every
+ * session's address is the same origin but for its first label.
+ */
+function gatewayTemplateOf(value: string): string | null {
+  const parts = value.split(SESSION_PLACEHOLDER);
+  if (parts.length !== 2) return null;
+  const [scheme = '', rest = ''] = parts;
+  if ((scheme !== 'https://' && scheme !== 'http://') || !rest.startsWith('.')) return null;
+  // Any session's address must be that origin exactly: a label in its place, and nothing after.
+  const sample = `${scheme}s${rest}`;
+  const origin = originOf(sample);
+  if (origin === null || origin !== sample.replace(/\/$/, '')) return null;
+  return `${scheme}${SESSION_PLACEHOLDER}${rest.replace(/\/$/, '')}`;
 }
 
 const rawEnv = z.object({
@@ -210,6 +288,32 @@ const rawEnv = z.object({
     .string()
     .regex(SECRETS_KEY, `must be 32 random bytes in base64 (${MAKE_A_SECRETS_KEY})`)
     .optional(),
+  // No message quotes the value: it is a key.
+  SESSION_SECRETS_KEY: z
+    .string()
+    .regex(SECRETS_KEY, `must be 32 random bytes in base64 (${MAKE_A_SECRETS_KEY})`)
+    .optional(),
+  // No message quotes the value: it is a secret.
+  GATEWAY_SECRET: z
+    .string()
+    .min(MIN_RUNNER_SECRET_LENGTH, `must be at least 32 characters (${MAKE_A_SECRET})`)
+    .regex(
+      HEADER_SAFE,
+      'must be printable ASCII with no spaces, since the gateway sends it in a header',
+    )
+    .optional(),
+  SESSION_GATEWAY_URL: z
+    .string()
+    .transform((value, context) => {
+      const template = gatewayTemplateOf(value.trim());
+      if (template) return template;
+      context.addIssue({
+        code: 'custom',
+        message: `must be an http or https origin whose host starts with ${SESSION_PLACEHOLDER}., such as https://${SESSION_PLACEHOLDER}.sessions.example.com, with no path, query or fragment`,
+      });
+      return z.NEVER;
+    })
+    .optional(),
 });
 
 /** An optional variable set to nothing is unset, as `.env.example` leaves one. */
@@ -220,6 +324,7 @@ const OPTIONAL = [
   'REGION',
   'PORT',
   ...RUNNER_SETTINGS,
+  ...GATEWAY_SETTINGS,
   'CONNECTION_SECRETS_KEY',
   'SLACK_PUBLIC_URL',
 ] as const;
@@ -341,6 +446,11 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RUNNER_SECRET: input.RUNNER_SECRET,
     RUNNER_WORKSPACE_ID: input.RUNNER_WORKSPACE_ID,
     PASS_PRIVATE_KEY: input.PASS_PRIVATE_KEY,
+    SESSION_SECRETS_KEY: input.SESSION_SECRETS_KEY,
+  });
+  const gatewayMissing = gatewaySettingProblems({
+    GATEWAY_SECRET: input.GATEWAY_SECRET,
+    SESSION_GATEWAY_URL: input.SESSION_GATEWAY_URL,
   });
   const github = readGitHubApp(env);
   const webhookSecret = readWebhookSecret(env.GITHUB_WEBHOOK_SECRET);
@@ -348,6 +458,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   if (
     !result.success ||
     runnerMissing.length > 0 ||
+    gatewayMissing.length > 0 ||
     !github.ok ||
     !webhookSecret.ok ||
     !sandboxHosts.ok
@@ -356,6 +467,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     throw new ConfigError([
       ...issues.map((issue) => `${String(issue.path[0])}: ${issue.message}`),
       ...runnerMissing,
+      ...gatewayMissing,
       ...(github.ok ? [] : github.problems),
       ...(webhookSecret.ok ? [] : [webhookSecret.problem]),
       ...(sandboxHosts.ok ? [] : sandboxHosts.problems),
@@ -366,6 +478,9 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RUNNER_SECRET: secret,
     RUNNER_WORKSPACE_ID: workspaceId,
     PASS_PRIVATE_KEY: passPrivateKey,
+    SESSION_SECRETS_KEY: sessionSecretsKey,
+    GATEWAY_SECRET: gatewaySecret,
+    SESSION_GATEWAY_URL: addressTemplate,
   } = parsed;
   return {
     databaseUrl: parsed.DATABASE_URL,
@@ -377,8 +492,15 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     github: github.app,
     githubWebhookSecret: webhookSecret.secret,
     runner:
-      secret !== undefined && workspaceId !== undefined && passPrivateKey !== undefined
-        ? { secret, workspaceId, passPrivateKey }
+      secret !== undefined &&
+      workspaceId !== undefined &&
+      passPrivateKey !== undefined &&
+      sessionSecretsKey !== undefined
+        ? { secret, workspaceId, passPrivateKey, sessionSecretsKey }
+        : null,
+    gateway:
+      gatewaySecret !== undefined && addressTemplate !== undefined
+        ? { secret: gatewaySecret, addressTemplate }
         : null,
     connectionSecretsKey: parsed.CONNECTION_SECRETS_KEY ?? null,
     slackPublicUrl: parsed.SLACK_PUBLIC_URL ?? parsed.PUBLIC_URL,

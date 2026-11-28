@@ -39,8 +39,9 @@ function secretsOf(config: CloudConfig): string[] {
   } catch {
     // A pglite: address has no password.
   }
+  if (config.gateway) secrets.push(config.gateway.secret);
   if (config.runner) {
-    secrets.push(config.runner.secret);
+    secrets.push(config.runner.secret, config.runner.sessionSecretsKey);
     // The pass key's private part, however the rest of the key is written out.
     const { d } = config.runner.passPrivateKey;
     if (typeof d === 'string') secrets.push(d);
@@ -52,7 +53,8 @@ function secretsOf(config: CloudConfig): string[] {
 /**
  * One plain line for a failure while the API starts: the error's own words, never the database
  * address or its password, `BETTER_AUTH_SECRET`, the Google or GitHub client secret, the webhook
- * secret, the runner's secret, the pass key or the connection secrets key.
+ * secret, the runner's secret, the pass key, the connection and session secrets keys or the
+ * gateway's secret.
  */
 export function describeStartupFailure(error: unknown, config: CloudConfig): string {
   const message =

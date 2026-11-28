@@ -4619,6 +4619,206 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gateway/sessions/{sessionId}/route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where a running session's host is, for the session gateway
+         * @description The gateway asks once per session and keeps the answer while the session runs. It says nothing of who may use the route: the gateway checks each request's pass for the session itself. The address is one the deployment calls (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`); a session whose address is not is `not_found`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The session runs, at that address. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GatewayRoute"];
+                    };
+                };
+                /** @description No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "gateway_refused";
+                        };
+                    };
+                };
+                /** @description No running session has that id with an address the deployment calls: none, one still starting, or one ended. */
+                404: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The database does not answer, or the session's headers cannot be opened (sealed under a key the app no longer has, until its runner reports them again). The gateway asks again later. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/gateway/sockets/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which of the sockets the session gateway holds may stay open
+         * @description The gateway asks every few seconds, in one call, about every socket it holds, and closes those that may not stay. While this does not answer, it keeps them. Membership is read live, so a person removed from the workspace loses their sockets at the next check. The secret is checked before the body is read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GatewaySocketChecks"];
+                };
+            };
+            responses: {
+                /** @description Each socket, with whether it may stay. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GatewaySocketVerdicts"];
+                    };
+                };
+                /** @description Not exactly `{ sockets }`, each exactly `{ sessionId, personId }`, or more than 500 of them. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "gateway_refused";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The gateway keeps its sockets. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -5559,6 +5759,34 @@ export interface components {
              * @enum {string}
              */
             result: "accepted" | "duplicate" | "ignored";
+        };
+        /** @description Where the gateway forwards a running session's traffic. */
+        GatewayRoute: {
+            /** @description The origin the session's host listens on, as its runner reported it. */
+            hostUrl: string;
+            /** @description What every request to `hostUrl` must carry, beside its own, to reach the host through its sandbox's provider: a locked sandbox's credential (E2B's traffic token), the protocol's `HostHeaders`. Empty when it needs none. Never sent to a browser or logged. */
+            headers: {
+                [key: string]: string;
+            };
+        };
+        /** @description Each socket asked about, in the order asked, with whether it may stay open. */
+        GatewaySocketVerdicts: {
+            sockets: {
+                sessionId: string;
+                personId: string;
+                /** @description Whether it may stay open: its session runs, and its person still sees it and is still a member of its workspace. False closes it. */
+                keep: boolean;
+            }[];
+        };
+        /** @description The sockets a gateway holds open. */
+        GatewaySocketChecks: {
+            /** @description At most 500; a gateway holding more asks in more calls. */
+            sockets: {
+                /** @description The session the socket reaches. */
+                sessionId: string;
+                /** @description The person whose pass opened it: the pass's `sub`. */
+                personId: string;
+            }[];
         };
     };
     responses: never;

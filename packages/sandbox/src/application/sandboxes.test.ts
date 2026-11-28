@@ -29,7 +29,7 @@ function spy(
     },
     exposePort: async (port) => {
       calls.push(`exposePort ${port}`);
-      return `https://${port}-spy-1.spy.test`;
+      return { url: `https://${port}-spy-1.spy.test` };
     },
     stop: async () => {
       calls.push('stop');
@@ -157,8 +157,13 @@ describe('sandboxesFrom turns every failure into a SandboxError', () => {
     ['a sandbox with no id', [{ id: '' }]],
     ['an exit code below zero', [{}, {}, { wait: async () => -1 }]],
     ['an exit code that is not whole', [{}, {}, { wait: async () => 1.5 }]],
-    ['a port address that is no URL', [{ exposePort: async () => '7420-spy.test' }]],
-    ['a port address that is not http', [{ exposePort: async () => 'ftp://spy.test' }]],
+    ['a port address that is no URL', [{ exposePort: async () => ({ url: '7420-spy.test' }) }]],
+    ['a port address that is not http', [{ exposePort: async () => ({ url: 'ftp://spy.test' }) }]],
+    [
+      'a port answered with a bare address',
+      [{ exposePort: async () => 'https://spy.test' as never }],
+    ],
+    ['a port answered with nothing', [{ exposePort: async () => null as never }]],
     ['a file read as text', [{ readFile: async () => 'text' as never }]],
   ])('refuses %s from the provider', async (_name, args) => {
     const { sandboxes } = spy(...args);
@@ -186,7 +191,7 @@ describe('sandboxesFrom stops a sandbox whose answer it refuses', () => {
       start: async () => ({ wait: async () => 0, kill: async () => undefined }),
       readFile: async () => new Uint8Array(),
       writeFile: async () => undefined,
-      exposePort: async () => 'https://spy.test',
+      exposePort: async () => ({ url: 'https://spy.test' }),
       stop: async () => {
         stopped += 1;
       },
@@ -320,14 +325,72 @@ describe('a sandbox from sandboxesFrom', () => {
     expect(await sandbox.readTextFile('/tmp/t.txt')).toBe('héllo ✓');
   });
 
-  it('gives an exposed port its URL and host', async () => {
+  it('gives an exposed port its URL and host, and no headers when the provider names none', async () => {
     const { sandboxes } = spy();
     const sandbox = await sandboxes.create({ template: 'base' });
     expect(await sandbox.exposePort(7420)).toEqual({
       port: 7420,
       url: 'https://7420-spy-1.spy.test',
       host: '7420-spy-1.spy.test',
+      headers: {},
     });
+  });
+
+  it("hands out a copy of the headers a provider's port needs, which nobody can change", async () => {
+    const theirs = { 'x-sprocket-token': 'tok-1' };
+    const { sandboxes } = spy({
+      exposePort: async () => ({ url: 'https://spy.test', headers: theirs }),
+    });
+    const sandbox = await sandboxes.create({ template: 'base' });
+    const exposed = await sandbox.exposePort(7420);
+    expect(exposed.headers).toEqual({ 'x-sprocket-token': 'tok-1' });
+    theirs['x-sprocket-token'] = 'changed';
+    expect(exposed.headers).toEqual({ 'x-sprocket-token': 'tok-1' });
+    expect(Object.isFrozen(exposed.headers)).toBe(true);
+  });
+
+  const SECRET = 'value-that-is-a-credential';
+  it.each<[string, unknown]>([
+    ['headers that are no object', 'x-token: 1'],
+    ['headers in a list', [['x-token', SECRET]]],
+    ['a name in capitals', { 'X-Token': SECRET }],
+    ['a name with a space', { 'x token': SECRET }],
+    ['a name a client sets for itself', { authorization: SECRET }],
+    ['a host header', { host: SECRET }],
+    ['a hop-by-hop header', { connection: SECRET }],
+    ["a WebSocket's own header", { 'sec-websocket-key': SECRET }],
+    ["a proxy's header", { 'x-forwarded-for': SECRET }],
+    ['a value that is no string', { 'x-token': 7 }],
+    ['an empty value', { 'x-token': '' }],
+    ['a value with a line break', { 'x-token': `${SECRET}\r\nx-other: 1` }],
+    ['a value with a NUL', { 'x-token': `${SECRET}\u0000` }],
+    ['a value that is not ASCII', { 'x-token': `${SECRET}é` }],
+    ['a value with spaces around it', { 'x-token': ` ${SECRET} ` }],
+    ['a value too long', { 'x-token': 'a'.repeat(1025) }],
+    ['five headers', Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`x-token-${n}`, SECRET]))],
+  ])('refuses a port whose provider gives %s, never quoting a value', async (_name, headers) => {
+    const { sandboxes } = spy({
+      exposePort: async () => ({ url: 'https://spy.test', headers: headers as never }),
+    });
+    const sandbox = await sandboxes.create({ template: 'base' });
+    const refusal = await sandbox.exposePort(7420).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refusal).toEqual(coded('provider', /port 7420/));
+    expect(String((refusal as Error).message)).not.toContain(SECRET);
+  });
+
+  it('takes four headers, spaces inside a value and every visible character', async () => {
+    const headers = {
+      'x-a': 'v a l u e',
+      'x-b': '!~"#$%&()*+,-./:;<=>?@[\\]^_`{|}',
+      'x-c': 'a'.repeat(1024),
+      '0-d': 'd',
+    };
+    const { sandboxes } = spy({ exposePort: async () => ({ url: 'https://spy.test', headers }) });
+    const sandbox = await sandboxes.create({ template: 'base' });
+    expect((await sandbox.exposePort(7420)).headers).toEqual(headers);
   });
 
   it('stops once, however often or concurrently asked', async () => {
@@ -465,7 +528,7 @@ describe('capabilities', () => {
       start: async () => ({ wait: async () => 0, kill: async () => undefined }),
       readFile: async () => new Uint8Array(),
       writeFile: async () => undefined,
-      exposePort: async () => 'https://spy.test',
+      exposePort: async () => ({ url: 'https://spy.test' }),
       stop: async () => undefined,
     };
     const sandboxes = sandboxesFrom({

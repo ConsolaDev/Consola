@@ -642,6 +642,40 @@ importers:
         specifier: ^9.1.0
         version: 9.1.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
 
+  apps/session-gateway:
+    dependencies:
+      '@consola/runner-protocol':
+        specifier: workspace:*
+        version: link:../../packages/runner-protocol
+      jose:
+        specifier: ^6.2.10
+        version: 6.2.10
+      openapi-fetch:
+        specifier: ^0.17.0
+        version: 0.17.0
+      ws:
+        specifier: ^8.23.0
+        version: 8.23.0
+    devDependencies:
+      '@types/node':
+        specifier: ^20.11.19
+        version: 20.19.31
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      openapi-typescript:
+        specifier: ^7.13.0
+        version: 7.13.0(typescript@5.9.3)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@20.19.31)(vite@7.3.8(@types/node@20.19.31)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
+
   apps/website:
     dependencies:
       '@fontsource-variable/jetbrains-mono':
@@ -992,6 +1026,9 @@ importers:
       '@consola/sandbox':
         specifier: workspace:*
         version: link:../sandbox
+      '@consola/session-gateway':
+        specifier: workspace:*
+        version: link:../../apps/session-gateway
       '@electric-sql/pglite':
         specifier: ^0.5.17
         version: 0.5.17

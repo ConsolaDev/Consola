@@ -1,0 +1,328 @@
+import { describe, expect, it } from 'vitest';
+import type { HostRoute, RouteAnswer, SessionApi, SocketCheck, SocketVerdict } from './ports.js';
+import { routeBook } from './routeBook.js';
+import { REVOKED_CLOSE, revocations, socketWatch } from './sockets.js';
+import { ticketBook, ticketRequests } from './tickets.js';
+
+const ROUTE: HostRoute = { hostUrl: 'https://7420-sbx.e2b.app', headers: { 'x-token': 't' } };
+
+const clockAt = (start = 1_000_000) => {
+  const clock = { now: start, nowMs: () => clock.now };
+  return clock;
+};
+
+/** An API whose route answers are `answers`, in turn, each lookup recorded. */
+function apiAnswering(...answers: RouteAnswer[]) {
+  const asked: string[] = [];
+  const api: SessionApi = {
+    async route(sessionId) {
+      asked.push(sessionId);
+      return answers.shift() ?? { kind: 'unavailable' };
+    },
+    async checkSockets() {
+      return [];
+    },
+  };
+  return { api, asked };
+}
+
+describe('routeBook', () => {
+  it('asks the API once for a route, and again once it is no longer fresh', async () => {
+    const clock = clockAt();
+    const { api, asked } = apiAnswering(
+      { kind: 'route', route: ROUTE },
+      { kind: 'route', route: ROUTE },
+    );
+    const book = routeBook({ api, clock, log: () => {} }, { freshMs: 1000 });
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
+    expect(asked).toEqual(['s-1']);
+    clock.now += 1000;
+    await book.lookup('s-1', 'pass');
+    expect(asked).toEqual(['s-1', 's-1']);
+  });
+
+  it('keeps the route it holds while the API does not answer, and drops it once the API says unknown', async () => {
+    const clock = clockAt();
+    const lines: string[] = [];
+    const { api } = apiAnswering(
+      { kind: 'route', route: ROUTE },
+      { kind: 'unavailable' },
+      { kind: 'unknown' },
+    );
+    const book = routeBook({ api, clock, log: (line) => lines.push(line) }, { freshMs: 10 });
+    await book.lookup('s-1', 'pass');
+    clock.now += 10;
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
+    expect(lines).toEqual(['session s-1: the API did not answer; its route held is kept']);
+    expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'unknown' });
+  });
+
+  it('keeps an unknown id unknown for a while, and is unavailable with nothing held', async () => {
+    const clock = clockAt();
+    const { api, asked } = apiAnswering({ kind: 'unknown' }, { kind: 'unavailable' });
+    const book = routeBook({ api, clock, log: () => {} }, { unknownForMs: 500 });
+    expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unknown' });
+    clock.now += 500;
+    expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unavailable' });
+    expect(asked).toEqual(['s-2', 's-2']);
+  });
+
+  it('asks once for every request waiting on the same session', async () => {
+    let release: (answer: RouteAnswer) => void = () => {};
+    let asked = 0;
+    const api: SessionApi = {
+      route: () => {
+        asked += 1;
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+      checkSockets: async () => [],
+    };
+    const book = routeBook({ api, clock: clockAt(), log: () => {} });
+    const waiting = [
+      book.lookup('s-3', 'pass'),
+      book.lookup('s-3', 'pass'),
+      book.lookup('s-3', 'pass'),
+    ];
+    release({ kind: 'route', route: ROUTE });
+    expect(await Promise.all(waiting)).toEqual(
+      Array.from({ length: 3 }, () => ({ kind: 'route', route: ROUTE })),
+    );
+    expect(asked).toBe(1);
+  });
+
+  it('limits lookups across sessions, past which an id with nothing held is limited', async () => {
+    const clock = clockAt();
+    const { api, asked } = apiAnswering(
+      { kind: 'unknown' },
+      { kind: 'unknown' },
+      { kind: 'unknown' },
+    );
+    const book = routeBook(
+      { api, clock, log: () => {} },
+      { passLookupsPerSecond: 1, passLookupBurst: 2 },
+    );
+    expect(await book.lookup('a', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('b', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('c', 'pass')).toEqual({ kind: 'limited' });
+    clock.now += 1000;
+    expect(await book.lookup('c', 'pass')).toEqual({ kind: 'unknown' });
+    expect(asked).toEqual(['a', 'b', 'c']);
+  });
+
+  it('holds at most its cap, the oldest dropped, and forgets or doubts a route on asking', async () => {
+    const clock = clockAt();
+    const answers = Array.from({ length: 5 }, (): RouteAnswer => ({ kind: 'route', route: ROUTE }));
+    const { api, asked } = apiAnswering(...answers);
+    const book = routeBook({ api, clock, log: () => {} }, { max: 2 });
+    await book.lookup('a', 'pass');
+    await book.lookup('b', 'pass');
+    await book.lookup('c', 'pass');
+    expect(book.size()).toBe(2);
+    await book.lookup('a', 'pass');
+    expect(asked).toEqual(['a', 'b', 'c', 'a']);
+    book.forget('a');
+    book.doubt('c');
+    await book.lookup('c', 'pass');
+    expect(asked).toEqual(['a', 'b', 'c', 'a', 'c']);
+  });
+});
+
+describe('routeBook, by who asks', () => {
+  it('never asks the API for a socket’s upgrade, which is served from a route held alone', async () => {
+    const clock = clockAt();
+    const { api, asked } = apiAnswering({ kind: 'route', route: ROUTE });
+    const book = routeBook({ api, clock, log: () => {} }, { freshMs: 10 });
+    expect(await book.lookup('s-1', 'held')).toEqual({ kind: 'unknown' });
+    expect(asked).toEqual([]);
+    await book.lookup('s-1', 'pass');
+    clock.now += 1000;
+    // Past fresh, a held route still serves an upgrade, which asks nothing.
+    expect(await book.lookup('s-1', 'held')).toEqual({ kind: 'route', route: ROUTE });
+    expect(asked).toEqual(['s-1']);
+  });
+
+  it('keeps the lookups of verified passes apart from what pass-less requests spend', async () => {
+    const clock = clockAt();
+    const unknown: RouteAnswer = { kind: 'unknown' };
+    const { api, asked } = apiAnswering(unknown, unknown, unknown, unknown, unknown);
+    const book = routeBook(
+      { api, clock, log: () => {} },
+      {
+        addressLookupsPerSecond: 1,
+        addressLookupBurst: 2,
+        passLookupsPerSecond: 1,
+        passLookupBurst: 2,
+      },
+    );
+    // Pass-less requests drain their own budget...
+    expect(await book.lookup('a', 'address')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('b', 'address')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('c', 'address')).toEqual({ kind: 'limited' });
+    // ...and a verified pass still gets its lookup.
+    expect(await book.lookup('c', 'pass')).toEqual({ kind: 'unknown' });
+    expect(await book.lookup('d', 'pass')).toEqual({ kind: 'unknown' });
+    expect(asked).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe('ticketBook', () => {
+  it('opens a socket once per ticket, while it lasts, the oldest dropped past its cap', () => {
+    const clock = clockAt();
+    const book = ticketBook(clock, { lifetimeMs: 1000, max: 2 });
+    const owner = { sessionId: 's-1', personId: 'p-1', passExpiresAt: 2000 };
+    book.record('t-1', owner);
+    expect(book.take('t-1')).toEqual(owner);
+    expect(book.take('t-1')).toBeNull();
+    book.record('t-2', owner);
+    clock.now += 1000;
+    expect(book.take('t-2')).toBeNull();
+    book.record('t-3', owner);
+    book.record('t-4', owner);
+    book.record('t-5', owner);
+    expect(book.take('t-3')).toBeNull();
+    expect(book.take('t-5')).toEqual(owner);
+    expect(book.take('')).toBeNull();
+  });
+});
+
+describe('ticketBook, per person', () => {
+  it('drops only the asker’s own oldest tickets, never another person’s', () => {
+    const clock = clockAt();
+    const book = ticketBook(clock, { perPerson: 2, max: 100 });
+    const theirs = { sessionId: 's-1', personId: 'p-other', passExpiresAt: 2000 };
+    const mine = { sessionId: 's-1', personId: 'p-loop', passExpiresAt: 2000 };
+    book.record('their-ticket', theirs);
+    for (let n = 0; n < 50; n += 1) book.record(`mine-${n}`, mine);
+    expect(book.size()).toBe(3);
+    expect(book.take('their-ticket')).toEqual(theirs);
+    expect(book.take('mine-48')).toEqual(mine);
+    expect(book.take('mine-49')).toEqual(mine);
+    expect(book.take('mine-47')).toBeNull();
+  });
+
+  it('counts a person’s tickets per session, and keeps the global cap as a last resort', () => {
+    const clock = clockAt();
+    const book = ticketBook(clock, { perPerson: 2, max: 3 });
+    const owner = (sessionId: string, personId: string) => ({
+      sessionId,
+      personId,
+      passExpiresAt: 2000,
+    });
+    book.record('a', owner('s-1', 'p-1'));
+    book.record('b', owner('s-2', 'p-1'));
+    book.record('c', owner('s-1', 'p-2'));
+    book.record('d', owner('s-2', 'p-2'));
+    expect(book.size()).toBe(3);
+    expect(book.take('a')).toBeNull();
+    expect(book.take('b')).toEqual(owner('s-2', 'p-1'));
+  });
+});
+
+describe('ticketRequests', () => {
+  it('limit each person’s ticket requests, apart from everyone else’s', () => {
+    const clock = clockAt();
+    const asks = ticketRequests(clock, { perSecond: 1, burst: 3 });
+    expect([asks.allow('p-1'), asks.allow('p-1'), asks.allow('p-1')]).toEqual([true, true, true]);
+    expect(asks.allow('p-1')).toBe(false);
+    expect(asks.allow('p-2')).toBe(true);
+    clock.now += 1000;
+    expect(asks.allow('p-1')).toBe(true);
+  });
+});
+
+describe('revocations', () => {
+  it('refuse a pair for a while, then let it be', () => {
+    const clock = clockAt();
+    const refused = revocations(clock, { forMs: 1000 });
+    const pair = { sessionId: 's-1', personId: 'p-1' };
+    refused.revoke(pair);
+    expect(refused.isRevoked(pair)).toBe(true);
+    expect(refused.isRevoked({ sessionId: 's-1', personId: 'p-2' })).toBe(false);
+    clock.now += 1000;
+    expect(refused.isRevoked(pair)).toBe(false);
+  });
+});
+
+describe('socketWatch', () => {
+  function watching(verdict: (check: SocketCheck) => boolean | 'fail') {
+    const calls: SocketCheck[][] = [];
+    const lines: string[] = [];
+    const revoked: SocketCheck[] = [];
+    const forgotten: string[] = [];
+    const api: SessionApi = {
+      route: async () => ({ kind: 'unknown' }),
+      async checkSockets(checks): Promise<readonly SocketVerdict[]> {
+        calls.push([...checks]);
+        if (checks.some((check) => verdict(check) === 'fail')) throw new Error('down');
+        return checks.map((check) => ({ ...check, keep: verdict(check) === true }));
+      },
+    };
+    const watch = socketWatch(
+      { api, clock: clockAt(), log: (line) => lines.push(line) },
+      { revoke: (pair) => revoked.push(pair), forget: (id) => forgotten.push(id) },
+      2,
+    );
+    const closed: string[] = [];
+    const hold = (sessionId: string, personId: string, name: string) =>
+      watch.hold({
+        sessionId,
+        personId,
+        close: (code, reason) => closed.push(`${name} ${code} ${reason}`),
+      });
+    return { watch, calls, lines, revoked, forgotten, closed, hold };
+  }
+
+  it('asks about each pair once, in batches, and closes every socket of a refused pair', async () => {
+    const w = watching((check) => check.personId !== 'p-2');
+    w.hold('s-1', 'p-1', 'a');
+    w.hold('s-1', 'p-1', 'b');
+    w.hold('s-1', 'p-2', 'c');
+    w.hold('s-2', 'p-1', 'd');
+    await w.watch.check();
+    expect(w.calls).toEqual([
+      [
+        { sessionId: 's-1', personId: 'p-1' },
+        { sessionId: 's-1', personId: 'p-2' },
+      ],
+      [{ sessionId: 's-2', personId: 'p-1' }],
+    ]);
+    expect(w.closed).toEqual([`c ${REVOKED_CLOSE.code} ${REVOKED_CLOSE.reason}`]);
+    expect(w.revoked).toEqual([{ sessionId: 's-1', personId: 'p-2', keep: false }]);
+    expect(w.forgotten).toEqual(['s-1']);
+    expect(w.watch.count()).toBe(3);
+  });
+
+  it('keeps every socket while the API does not answer, and says so once', async () => {
+    let down = true;
+    const w = watching(() => (down ? 'fail' : true));
+    w.hold('s-1', 'p-1', 'a');
+    await w.watch.check();
+    await w.watch.check();
+    expect(w.closed).toEqual([]);
+    expect(w.lines).toEqual(['the API did not answer the sockets check; every socket is kept']);
+    down = false;
+    await w.watch.check();
+    expect(w.lines.at(-1)).toBe('the API answers the sockets check again');
+  });
+
+  it('asks nothing with no socket held, and nothing more of one released', async () => {
+    const w = watching(() => true);
+    await w.watch.check();
+    const release = w.hold('s-1', 'p-1', 'a');
+    release();
+    await w.watch.check();
+    expect(w.calls).toEqual([]);
+  });
+
+  it('closes every socket as the gateway stops', () => {
+    const w = watching(() => true);
+    w.hold('s-1', 'p-1', 'a');
+    w.watch.closeAll(1001, 'The gateway is restarting.');
+    expect(w.closed).toEqual(['a 1001 The gateway is restarting.']);
+    expect(w.watch.count()).toBe(0);
+  });
+});

@@ -3368,6 +3368,92 @@
         ],
         "additionalProperties": false,
         "description": "What became of one of Slack’s events."
+      },
+      "GatewayRoute": {
+        "type": "object",
+        "properties": {
+          "hostUrl": {
+            "type": "string",
+            "description": "The origin the session's host listens on, as its runner reported it."
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What every request to `hostUrl` must carry, beside its own, to reach the host through its sandbox's provider: a locked sandbox's credential (E2B's traffic token), the protocol's `HostHeaders`. Empty when it needs none. Never sent to a browser or logged."
+          }
+        },
+        "required": [
+          "hostUrl",
+          "headers"
+        ],
+        "additionalProperties": false,
+        "description": "Where the gateway forwards a running session's traffic."
+      },
+      "GatewaySocketVerdicts": {
+        "type": "object",
+        "properties": {
+          "sockets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string"
+                },
+                "personId": {
+                  "type": "string"
+                },
+                "keep": {
+                  "type": "boolean",
+                  "description": "Whether it may stay open: its session runs, and its person still sees it and is still a member of its workspace. False closes it."
+                }
+              },
+              "required": [
+                "sessionId",
+                "personId",
+                "keep"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "sockets"
+        ],
+        "additionalProperties": false,
+        "description": "Each socket asked about, in the order asked, with whether it may stay open."
+      },
+      "GatewaySocketChecks": {
+        "type": "object",
+        "properties": {
+          "sockets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "description": "The session the socket reaches."
+                },
+                "personId": {
+                  "type": "string",
+                  "description": "The person whose pass opened it: the pass's `sub`."
+                }
+              },
+              "required": [
+                "sessionId",
+                "personId"
+              ]
+            },
+            "description": "At most 500; a gateway holding more asks in more calls."
+          }
+        },
+        "required": [
+          "sockets"
+        ],
+        "description": "The sockets a gateway holds open."
       }
     },
     "parameters": {}
@@ -11348,6 +11434,348 @@
                       "additionalProperties": false
                     }
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gateway/sessions/{sessionId}/route": {
+      "get": {
+        "summary": "Where a running session's host is, for the session gateway",
+        "description": "The gateway asks once per session and keeps the answer while the session runs. It says nothing of who may use the route: the gateway checks each request's pass for the session itself. The address is one the deployment calls (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`); a session whose address is not is `not_found`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session runs, at that address.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayRoute"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "gateway_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No running session has that id with an address the deployment calls: none, one still starting, or one ended.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer, or the session's headers cannot be opened (sealed under a key the app no longer has, until its runner reports them again). The gateway asks again later.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gateway/sockets/check": {
+      "post": {
+        "summary": "Which of the sockets the session gateway holds may stay open",
+        "description": "The gateway asks every few seconds, in one call, about every socket it holds, and closes those that may not stay. While this does not answer, it keeps them. Membership is read live, so a person removed from the workspace loses their sockets at the next check. The secret is checked before the body is read.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewaySocketChecks"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Each socket, with whether it may stay.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewaySocketVerdicts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not exactly `{ sockets }`, each exactly `{ sessionId, personId }`, or more than 500 of them.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "gateway_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer. The gateway keeps its sockets.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

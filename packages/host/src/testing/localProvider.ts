@@ -24,6 +24,7 @@ import type {
   Command,
   CreateSandboxOptions,
   ProviderCommand,
+  ProviderPort,
   ProviderSandbox,
   SandboxProvider,
 } from '@consola/sandbox';
@@ -263,9 +264,10 @@ class LocalSandbox implements ProviderSandbox {
     writeFileSync(this.pathOf(path), content);
   }
 
-  async exposePort(port: number): Promise<string> {
+  async exposePort(port: number): Promise<ProviderPort> {
     this.ensureRunning();
-    return `http://127.0.0.1:${port}`;
+    // Loopback needs no credential: a local sandbox's ports are open to this machine.
+    return { url: `http://127.0.0.1:${port}` };
   }
 
   async stop(): Promise<void> {

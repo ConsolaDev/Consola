@@ -145,11 +145,11 @@ async function runnerSays(update: {
   error?: string;
   agentRun?: AgentRunReport;
 }) {
-  await applyRunnerUpdate({ sessions, clock: { nowSeconds: () => NOW + 60 } }, RUNNER, {
-    type: 'session.update',
-    sessionId: 'session-1',
-    ...update,
-  });
+  await applyRunnerUpdate(
+    { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
+    RUNNER,
+    { type: 'session.update', sessionId: 'session-1', ...update },
+  );
   await afterTheChanges();
 }
 
@@ -253,6 +253,8 @@ describe('answering in the thread', () => {
         clock: { nowSeconds: () => NOW + 90 },
         passes: null,
         hosts: { sendFollowUp: async () => 'failed' },
+        sessionSecrets: null,
+        gateway: null,
       },
       callerAs('person-fay', 'member', 'sprocket'),
       'session-1',

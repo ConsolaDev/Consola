@@ -15,18 +15,21 @@ export const SECRETS_KEY_BYTES = 32;
 const PART = /^[A-Za-z0-9_-]+$/;
 
 /**
- * Seals the secrets Consola keeps for its connections (Slack's client and signing secrets and
- * bot tokens) with AES-256-GCM under `CONNECTION_SECRETS_KEY`: `v1.<iv>.<ciphertext>.<tag>`, each
- * part base64url, a new random IV every time. Opening checks the tag, so a text sealed under
+ * Seals the secrets Consola keeps with AES-256-GCM under one key: `v1.<iv>.<ciphertext>.<tag>`,
+ * each part base64url, a new random IV every time. Opening checks the tag, so a text sealed under
  * another key, or changed, opens to nothing (null). This is the only code that seals or opens
- * one (`src/boundary.test.ts`), and it logs nothing.
+ * one (`src/boundary.test.ts`), and it logs nothing. There are two sealers, each on a key of its
+ * own: the connections' (Slack's client and signing secrets and bot tokens) under
+ * `CONNECTION_SECRETS_KEY`, and the sessions' (what a session's host needs to be reached, a locked
+ * sandbox's credential) under `SESSION_SECRETS_KEY`. So neither opens what the other sealed.
  *
- * `key` is the variable's value, 32 bytes in base64, which `config.ts` checks the shape of.
+ * `key` is the variable's value, 32 bytes in base64, which `config.ts` checks the shape of, and
+ * `name` the variable's name, for the one message it can throw.
  */
-export function createSecretSealer(key: string): SecretSealer {
+export function createSecretSealer(key: string, name = 'CONNECTION_SECRETS_KEY'): SecretSealer {
   const secretKey = Buffer.from(key, 'base64');
   if (secretKey.length !== SECRETS_KEY_BYTES) {
-    throw new Error(`The connection secrets key must be ${SECRETS_KEY_BYTES} bytes.`);
+    throw new Error(`${name} must be ${SECRETS_KEY_BYTES} bytes.`);
   }
 
   return {

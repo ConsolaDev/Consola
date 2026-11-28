@@ -1,0 +1,149 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { PASS_TYPE, passClaims } from '@consola/runner-protocol';
+import { CompactSign } from 'jose';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makePassKeys, signPass } from '../testing/passes.js';
+import { createAddressTags, GATEWAY_ADDRESS_INFO } from './address/addressTags.js';
+import { createSessionApi } from './api/sessionApi.js';
+import { createPassVerifier, PassKeyInvalid } from './pass/passVerifier.js';
+
+const SECRET = 'sprocket-gateway-secret-0123456789abcdef';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('the pass verifier', () => {
+  it('takes a pass the API signed, and nothing else', async () => {
+    const keys = makePassKeys();
+    const verifier = await createPassVerifier(keys.publicJwk);
+    const pass = await signPass(keys, { sessionId: 's-1', issuedAt: 1000 });
+    expect(await verifier.verify(pass)).toMatchObject({ sid: 's-1', sub: 'person-1', iat: 1000 });
+    expect(await verifier.verify(await signPass(makePassKeys(), { sessionId: 's-1' }))).toBeNull();
+    expect(
+      await verifier.verify(await signPass(keys, { sessionId: 's-1', typ: 'JWT' })),
+    ).toBeNull();
+    expect(await verifier.verify('a.b.c')).toBeNull();
+    expect(await verifier.verify('')).toBeNull();
+    // An unsigned token, `none`, never checks.
+    const claims = passClaims({
+      personId: 'p',
+      workspaceId: 'w',
+      sessionId: 's-1',
+      issuedAt: 1000,
+      lifetimeSeconds: 60,
+    });
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const unsigned = `${encode({ alg: 'none', typ: PASS_TYPE })}.${encode(claims)}.`;
+    expect(await verifier.verify(unsigned)).toBeNull();
+    // Nor one signed with HMAC under the public key's bytes.
+    const hmac = await new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
+      .setProtectedHeader({ alg: 'HS256', typ: PASS_TYPE })
+      .sign(new TextEncoder().encode(String(keys.publicJwk.x)));
+    expect(await verifier.verify(hmac)).toBeNull();
+  });
+
+  it('refuses a key with a private part, or of another kind, naming no key', async () => {
+    const privateJwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+    const x25519 = generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' });
+    for (const key of [privateJwk, x25519, { kty: 'OKP', crv: 'Ed25519' }, {}]) {
+      const refusal = await createPassVerifier(key as Record<string, unknown>).catch(
+        (error: unknown) => error,
+      );
+      expect(refusal).toBeInstanceOf(PassKeyInvalid);
+      expect(String((refusal as Error).message)).not.toContain(
+        String((key as { x?: string }).x ?? 'none'),
+      );
+    }
+  });
+});
+
+describe('the address tags', () => {
+  it('check a tag made as the API makes it, and nothing else, in WebCrypto', async () => {
+    const { createHmac, hkdfSync } = await import('node:crypto');
+    const tagOf = (secret: string, sessionId: string) =>
+      createHmac(
+        'sha256',
+        Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), GATEWAY_ADDRESS_INFO, 32)),
+      )
+        .update(sessionId)
+        .digest('hex')
+        .slice(0, 20);
+    const tags = await createAddressTags(SECRET);
+    expect(await tags.verify('s-1', tagOf(SECRET, 's-1'))).toBe(true);
+    expect(await tags.verify('s-2', tagOf(SECRET, 's-1'))).toBe(false);
+    expect(await tags.verify('s-1', tagOf('another-secret-sprocket-0123456789abcdef', 's-1'))).toBe(
+      false,
+    );
+    expect(await tags.verify('s-1', '')).toBe(false);
+  });
+});
+
+describe('the API client', () => {
+  /** `fetch` answering `answer` for every call, each call recorded. */
+  function stubFetch(answer: () => Response | Promise<Response>) {
+    const calls: Request[] = [];
+    vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
+      calls.push(new Request(input, init));
+      return answer();
+    });
+    return calls;
+  }
+  const api = () => createSessionApi({ apiUrl: 'http://127.0.0.1:3100', secret: SECRET });
+  const json = (status: number, value: unknown) =>
+    new Response(JSON.stringify(value), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  it('asks for a route with its secret, and reads it as a host’s', async () => {
+    const calls = stubFetch(() =>
+      json(200, {
+        hostUrl: 'https://7420-sbx.e2b.app',
+        headers: { 'e2b-traffic-access-token': 't' },
+      }),
+    );
+    expect(await api().route('s/1')).toEqual({
+      kind: 'route',
+      route: { hostUrl: 'https://7420-sbx.e2b.app', headers: { 'e2b-traffic-access-token': 't' } },
+    });
+    expect(calls[0]?.url).toBe('http://127.0.0.1:3100/api/gateway/sessions/s%2F1/route');
+    expect(calls[0]?.headers.get('authorization')).toBe(`Bearer ${SECRET}`);
+    expect(calls[0]?.redirect).toBe('error');
+  });
+
+  it.each([
+    ['a 404', () => json(404, { error: 'not_found' }), 'unknown'],
+    ['a 401', () => json(401, { error: 'gateway_refused' }), 'unavailable'],
+    ['a 503', () => json(503, { error: 'unavailable' }), 'unavailable'],
+    ['no answer', () => Promise.reject(new TypeError('fetch failed')), 'unavailable'],
+    [
+      'an address that is no host’s',
+      () => json(200, { hostUrl: 'http://10.0.0.7', headers: {} }),
+      'unavailable',
+    ],
+    [
+      'headers no host has',
+      () => json(200, { hostUrl: 'https://h.e2b.app', headers: { host: 'x' } }),
+      'unavailable',
+    ],
+    ['no JSON', () => new Response('<html>', { status: 200 }), 'unavailable'],
+  ])('reads %s as %s', async (_what, answer, kind) => {
+    stubFetch(answer);
+    expect(await api().route('s-1')).toEqual({ kind });
+  });
+
+  it('checks sockets in one call, and rejects an answer it cannot read', async () => {
+    const calls = stubFetch(() =>
+      json(200, { sockets: [{ sessionId: 's-1', personId: 'p-1', keep: false }] }),
+    );
+    expect(await api().checkSockets([{ sessionId: 's-1', personId: 'p-1' }])).toEqual([
+      { sessionId: 's-1', personId: 'p-1', keep: false },
+    ]);
+    expect(await calls[0]?.json()).toEqual({ sockets: [{ sessionId: 's-1', personId: 'p-1' }] });
+    stubFetch(() => json(200, { sockets: [{ sessionId: 's-1', keep: 'no' }] }));
+    await expect(api().checkSockets([])).rejects.toThrow();
+    stubFetch(() => json(503, { error: 'unavailable' }));
+    await expect(api().checkSockets([])).rejects.toThrow();
+  });
+});

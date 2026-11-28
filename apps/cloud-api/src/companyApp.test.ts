@@ -1,4 +1,4 @@
-import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import {
@@ -48,6 +48,7 @@ import {
   postTeam,
   putTeamMember,
 } from './company/adapters/http/contract.js';
+import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
 import { GITHUB_WEBHOOK_PATH, postGitHubWebhook } from './company/adapters/http/gitHubContract.js';
 import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { createDrizzleStores } from './company/adapters/persistence/stores.js';
@@ -372,6 +373,9 @@ const OPEN_ROUTES: Record<string, number> = {
   'GET /api/slack/oauth/callback': 302,
   [`POST ${SLACK_EVENTS_PATH_PREFIX}:factoryId`]: 503,
   'GET /api/runner': 401,
+  // The session gateway's, behind its own secret: none is configured here, so none is admitted.
+  'GET /api/gateway/sessions/:sessionId/route': 401,
+  [`POST ${GATEWAY_SOCKET_CHECK_PATH}`]: 401,
 };
 
 /** The methods that change something, which the front door lets through only from the web app. */
@@ -441,6 +445,7 @@ describe('every route', () => {
       ({ method, path }) =>
         CHANGES.has(method) &&
         path !== GITHUB_WEBHOOK_PATH &&
+        path !== GATEWAY_SOCKET_CHECK_PATH &&
         !path.startsWith(SLACK_EVENTS_PATH_PREFIX),
     );
     expect(changes.length).toBeGreaterThan(10);
@@ -1835,10 +1840,12 @@ describe('a runner and its passes', () => {
     unknown
   >;
   /** The runner's settings, for a runner that serves `workspaceId`. */
+  const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
   const runnerFor = (workspaceId: string) => ({
     RUNNER_SECRET,
     RUNNER_WORKSPACE_ID: workspaceId,
     PASS_PRIVATE_KEY: JSON.stringify(passJwk),
+    SESSION_SECRETS_KEY,
   });
 
   /** A session row as runner-1 holds it for `who`, in their workspace. */
