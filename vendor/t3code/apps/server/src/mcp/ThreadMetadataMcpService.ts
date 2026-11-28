@@ -1,13 +1,15 @@
 import {
-  CommandId,
   OrchestratorMcpFailure,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
   type ThreadMetadataMcpAction,
   type ThreadMetadataMcpUpdateInput,
   type ThreadMetadataMcpUpdateResult,
-  ThreadId,
 } from "@t3tools/contracts";
+import {
+  CommandId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Command,
+  ThreadId,
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

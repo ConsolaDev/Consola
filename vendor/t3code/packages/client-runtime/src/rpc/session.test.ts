@@ -1,6 +1,5 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   ServerConfig,
   type ServerConfig as ServerConfigType,
   ServerConfigStreamEvent,
@@ -10,7 +9,8 @@ import {
   UsageLimitSourceId,
   CALM_HOST_PRESSURE,
 } from "@t3tools/contracts";
-import { splitSocketFrame } from "@t3tools/shared/socketFrameParts";
+import { EnvironmentId } from "@consola/conversation";
+import { splitSocketFrame } from "@consola/conversation/socketFrameParts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

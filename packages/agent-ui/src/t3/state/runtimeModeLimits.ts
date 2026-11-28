@@ -1,8 +1,8 @@
+import type { ProviderRuntimeModeLimit } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   ProviderInstanceId,
-  ProviderRuntimeModeLimit,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { createContext } from "react";
 
 import { useEnvironmentQuery } from "./query";

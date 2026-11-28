@@ -2,12 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { resolvePullRequestDetailChecks } from "@t3tools/client-runtime/pull-request-checks";
 import { pullRequestPendingEditsFor } from "@t3tools/client-runtime/state/pull-requests";
 import {
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
   type PullRequestListEntry,
   type PullRequestRef,
-  type ProjectId,
 } from "@t3tools/contracts";
+import {
+  AuthSourceControlWriteScope,
+  type EnvironmentId,
+  type ProjectId,
+} from "@consola/conversation";
 import { useState } from "react";
 
 import { usePullRequestChecksRefresh } from "~/hooks/usePullRequestChecksRefresh";

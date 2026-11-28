@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "./sourceControl.ts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";

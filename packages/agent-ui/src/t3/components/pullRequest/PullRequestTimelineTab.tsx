@@ -7,13 +7,15 @@ import { holdLinkedNodeInView } from "./holdLinkedNodeInView";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type {
-  EnvironmentId,
-  PullRequestActor,
   PullRequestComment,
   PullRequestDetailView,
   PullRequestRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PullRequestActor,
+} from "@consola/conversation";
 import {
   ChevronDownIcon,
   CircleCheckIcon,

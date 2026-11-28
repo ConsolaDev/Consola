@@ -1,16 +1,16 @@
 import { removeAgentCredits } from "@t3tools/source-control-core/server/mergeMessage";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type {
-  PullRequestActor,
   PullRequestCapabilities,
   PullRequestReaction,
   PullRequestThreadComment,
   PullRequestViewerPermissions,
 } from "@t3tools/contracts";
+import type { PullRequestActor } from "@consola/conversation";
 
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 import type { GitLabDiffRefs, GitLabMergeRequestListState } from "./gitLabMergeRequestJson.ts";

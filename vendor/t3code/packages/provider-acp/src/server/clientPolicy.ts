@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { RuntimeMode } from "@consola/conversation";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

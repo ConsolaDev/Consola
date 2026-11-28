@@ -1,42 +1,23 @@
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
-import {
-  AuthOrchestrationOperateScope,
-  AuthAccessWriteScope,
-  AuthSettingsWriteScope,
-  AuthProvidersManageScope,
-  type AuthEnvironmentScope,
-} from "./auth.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import {
-  EnvironmentId,
-  ForwardCompatibleNullable,
-  ForwardCompatibleOptional,
-  OmittedWhenNull,
-  ProjectId,
-  ThreadId,
-  TrimmedNonEmptyString,
-  TrimmedString,
-} from "./baseSchemas.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
-import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
+import { EnvironmentMachineKind, WorktreeSubmodules } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
-  ProviderOptionSelections,
 } from "./model.ts";
-import { ModelSelection } from "./modelSelection.ts";
-import { ProjectScript, type ProjectMutation } from "./project.ts";
-import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
+import { type ProjectMutation } from "./project.ts";
+import { DEFAULT_RUNTIME_MODE } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
   BrowserRecordingFrameRate,
@@ -48,11 +29,7 @@ import {
   PreviewViewportSetting,
   PreviewZoomFactor,
 } from "./preview.ts";
-import {
-  ProviderInstanceConfig,
-  ProviderInstanceId,
-  ProviderDriverKind,
-} from "./providerInstance.ts";
+import { ProviderInstanceConfig } from "./providerInstance.ts";
 import { PullRequestMergeMethod } from "./pullRequest.ts";
 import {
   CloudSpeechModelId,
@@ -63,6 +40,28 @@ import {
   SpeechModelUnloadTimeout,
   SpeechPostProcessingPromptSettings,
 } from "./speech.ts";
+import {
+  AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  EnvironmentId,
+  ForwardCompatibleNullable,
+  ForwardCompatibleOptional,
+  ModelSelection,
+  OmittedWhenNull,
+  ProjectId,
+  ProjectScript,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderOptionSelections,
+  RuntimeMode,
+  ThreadEnvMode,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TrimmedString,
+} from "@consola/conversation";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;

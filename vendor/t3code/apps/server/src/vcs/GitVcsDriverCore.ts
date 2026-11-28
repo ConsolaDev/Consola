@@ -35,9 +35,9 @@ import {
   type ReviewDiffPreviewInput,
   type ReviewDiffFileStat,
   type ReviewDiffPreviewSource,
-  trimAsciiWhitespace,
   type VcsRef,
 } from "@t3tools/contracts";
+import { trimAsciiWhitespace } from "@consola/conversation";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";

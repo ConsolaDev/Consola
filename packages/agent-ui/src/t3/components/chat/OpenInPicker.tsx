@@ -1,11 +1,13 @@
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
-  AuthOrchestrationOperateScope,
   buildRemoteOpenUrl,
   EditorId,
-  type EnvironmentId,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+} from "@consola/conversation";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useRef } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";

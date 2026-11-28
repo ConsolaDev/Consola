@@ -1,4 +1,4 @@
-import type { ProviderApprovalDecision, ProviderApprovalOption } from "@t3tools/contracts";
+import type { ProviderApprovalDecision, ProviderApprovalOption } from "@consola/conversation";
 import * as Schema from "effect/Schema";
 import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
 

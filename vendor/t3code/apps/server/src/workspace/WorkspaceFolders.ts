@@ -1,7 +1,4 @@
 import {
-  PROJECT_TRACKED_FOLDERS_MAX,
-  type ProjectId,
-  type ProjectTrackedFolder,
   type TaskFolder,
   type WorkspaceFolder,
   WorkspaceFoldersError,
@@ -10,6 +7,11 @@ import {
   type WorkspaceScanFoldersInput,
   type WorkspaceScanFoldersResult,
 } from "@t3tools/contracts";
+import {
+  PROJECT_TRACKED_FOLDERS_MAX,
+  type ProjectId,
+  type ProjectTrackedFolder,
+} from "@consola/conversation";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as HostProcess from "@t3tools/shared/HostProcess";

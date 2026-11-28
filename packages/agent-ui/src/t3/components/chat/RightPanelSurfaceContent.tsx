@@ -1,15 +1,17 @@
 import { useGT } from "gt-react";
 import type {
   EditorId,
-  EnvironmentId,
-  IssueTrackerKind,
   PreviewAnnotationPayload,
-  ProjectId,
   ResolvedKeybindingsConfig,
   ScopedThreadRef,
+} from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";

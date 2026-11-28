@@ -2,7 +2,7 @@
 // the new session is registered only once this page holds it, and only with the new pass. The
 // session's hold, pass and registration start again (`SessionChat`'s key in `AgentChat.tsx`).
 import { CredentialStore, EnvironmentRegistry } from '@t3tools/client-runtime/connection';
-import { EnvironmentId } from '@t3tools/contracts';
+import { EnvironmentId } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { beforeAll, expect, it } from 'vite-plus/test';

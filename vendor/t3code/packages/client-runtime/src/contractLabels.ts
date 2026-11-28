@@ -11,10 +11,10 @@ import {
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
   type ProviderRuntimeModeLimit,
-  type RuntimeMode,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
+import { type RuntimeMode } from "@consola/conversation";
 import type { IdleCompactionMode } from "@t3tools/contracts/settings";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

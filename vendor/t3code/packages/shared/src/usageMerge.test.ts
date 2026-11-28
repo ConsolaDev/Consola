@@ -1,12 +1,12 @@
 import {
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
-  type EnvironmentId,
   type UsageBucket,
   type UsageDay,
   type UsageProviderKind,
   UsageSummary,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 

@@ -2,9 +2,11 @@ import {
   MAX_SCRIPT_ID_LENGTH,
   SCRIPT_RUN_COMMAND_PATTERN,
   type KeybindingCommand,
+} from "@t3tools/contracts";
+import {
   type ProjectId,
   type ProjectScript,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as Schema from "effect/Schema";

@@ -1,11 +1,13 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type {
-  EnvironmentId,
-  RunId,
   ScopedThreadRef,
-  ThreadId,
   WorktreeSetupSnapshot,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  RunId,
+  ThreadId,
+} from "@consola/conversation";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";

@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - A session's project is named after its folder.
 import { basename } from 'node:path';
-import { CommandId, ProjectId, ThreadId } from '@t3tools/contracts';
+import { CommandId, ProjectId, ThreadId } from '@consola/conversation';
 import type {
   OrchestrationV2Command,
   OrchestrationV2StoredEvent,
@@ -11,7 +11,7 @@ import type {
   OrchestrationV2ThreadShell,
   RuntimeMode,
   TurnItemId,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import type { AnyProviderDriver } from '@t3tools/provider-core/server/driver';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';

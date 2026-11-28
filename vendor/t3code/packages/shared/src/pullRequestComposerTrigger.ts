@@ -1,10 +1,10 @@
 import type {
-  PullRequestActor,
   PullRequestCapabilities,
   PullRequestFilterOptions,
   PullRequestReferenceCandidate,
   PullRequestReferenceSigil,
 } from "@t3tools/contracts";
+import type { PullRequestActor } from "@consola/conversation";
 
 import { replaceTextRange } from "./composerTrigger.ts";
 

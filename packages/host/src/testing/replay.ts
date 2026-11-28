@@ -2,13 +2,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandId, MessageId, ThreadId } from '@t3tools/contracts';
+import { CommandId, MessageId, ThreadId } from '@consola/conversation';
+import type { ServerProvider } from '@t3tools/contracts';
 import type {
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
-  ServerProvider,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import { ClaudeOrchestratorReplayHarness } from '@t3tools/provider-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@t3tools/provider-core/server/driver';
 import type { ThreadTitleGenerationInput } from '@t3tools/provider-core/server/textGeneration';

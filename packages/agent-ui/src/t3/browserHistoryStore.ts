@@ -4,12 +4,12 @@ import {
   scopeProjectRef,
 } from "@t3tools/client-runtime/environment";
 import {
-  type EnvironmentId,
   INCOGNITO_BROWSER_PROFILE_ID,
   type PreviewSessionSnapshot,
   type ScopedProjectRef,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 

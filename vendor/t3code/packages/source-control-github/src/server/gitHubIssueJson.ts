@@ -1,6 +1,6 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@consola/conversation";
 import type {
   IssueActor,
   IssueComment,
@@ -10,8 +10,8 @@ import type {
   IssueState,
   IssueTemplate,
   IssueViewerPermissions,
-  PullRequestState,
 } from "@t3tools/contracts";
+import type { PullRequestState } from "@consola/conversation";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import type { TrackerIssueSummary } from "@t3tools/source-control-core/server/IssueTracker";
 

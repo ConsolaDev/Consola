@@ -3,6 +3,12 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
+  type GitCommandError,
+  type GitManagerServiceError,
+  TaskFolderError,
+  TextGenerationError,
+} from "@t3tools/contracts";
+import {
   CommandId,
   type ChatAttachment,
   type MessageId,
@@ -20,12 +26,8 @@ import {
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
-  type GitCommandError,
-  type GitManagerServiceError,
-  TaskFolderError,
-  TextGenerationError,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -96,7 +98,7 @@ export interface ThreadLaunchInitialMessage {
   readonly senderThreadId?: ThreadId;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
-  readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
+  readonly context?: import("@consola/conversation").OrchestrationMessageContext | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
 }

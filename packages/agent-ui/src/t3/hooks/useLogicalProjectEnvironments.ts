@@ -1,11 +1,11 @@
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import {
   type EnvironmentId,
   type ProjectId,
-  resolveEnvironmentMachineKind,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import {

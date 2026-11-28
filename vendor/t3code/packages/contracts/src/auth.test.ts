@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import {
   AuthEnvironmentScopes,
-  AuthEnvironmentScope,
   authScopeRequiredResponse,
   AuthGrantScopes,
   AuthStandardClientScopes,
@@ -11,6 +10,7 @@ import {
   AuthSessionState,
   sessionGrantsScope,
 } from "./auth.ts";
+import { AuthEnvironmentScope } from "@consola/conversation";
 
 describe("authorization grants", () => {
   it("decodes legacy review credentials without offering them in new grants", () => {

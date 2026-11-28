@@ -14,9 +14,9 @@ import {
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-  EnvironmentId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { EnvironmentId } from "@consola/conversation";
 import {
   type RelayEnvironmentLinkResponse,
   type RelayManagedEndpointProviderKind,

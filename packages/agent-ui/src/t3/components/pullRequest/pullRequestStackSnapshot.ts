@@ -1,4 +1,5 @@
-import type { PullRequestRef, PullRequestStack, ThreadPullRequestLink } from "@t3tools/contracts";
+import type { PullRequestRef, PullRequestStack } from "@t3tools/contracts";
+import type { ThreadPullRequestLink } from "@consola/conversation";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";

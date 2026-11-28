@@ -1,22 +1,20 @@
 import * as Schema from "effect/Schema";
-
 import {
   CommandId,
   ForwardCompatibleArray,
   IsoDateTime,
+  ModelSelection,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
+  ProviderInteractionMode,
+  RuntimeMode,
   ScheduledTaskId,
   SecretRef,
   ThreadId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { ModelSelection } from "./modelSelection.ts";
-import {
-  OrchestrationV2Actor,
-  OrchestrationV2CreationSource,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-} from "./orchestrationV2.ts";
-import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+} from "@consola/conversation";
 
 const TimeOfDay = TrimmedNonEmptyString.check(
   Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/),

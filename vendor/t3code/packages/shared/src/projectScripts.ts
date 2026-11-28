@@ -1,4 +1,5 @@
-import type { ProjectId, ProjectScript, ServerSettings } from "@t3tools/contracts";
+import type { ServerSettings } from "@t3tools/contracts";
+import type { ProjectId, ProjectScript } from "@consola/conversation";
 
 type ProjectScriptSettings = Pick<
   ServerSettings,

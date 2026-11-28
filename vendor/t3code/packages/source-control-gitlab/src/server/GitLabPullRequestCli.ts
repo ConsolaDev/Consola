@@ -16,7 +16,6 @@ import { resolvePullRequestAuthorFilter, VcsProcessExitError } from "@t3tools/co
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import type {
   PullRequestAction,
-  PullRequestActor,
   PullRequestReferenceCandidate,
   PullRequestReferenceSigil,
   PullRequestCheck,
@@ -38,6 +37,7 @@ import type {
   PullRequestReviewVerdict,
   PullRequestReviewerCandidateList,
 } from "@t3tools/contracts";
+import type { PullRequestActor } from "@consola/conversation";
 
 import * as GitLabCli from "./GitLabCli.ts";
 import {

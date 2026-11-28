@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   allowsPreviewTunnel,
-  type EnvironmentId,
   type PreviewRuntime,
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "~/connection/catalog";

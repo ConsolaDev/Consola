@@ -1,15 +1,17 @@
 import {
+  type Project,
+  type ProjectCreatePayload,
+  type ProjectUpdatePayload,
+  type ProjectSnapshot,
+} from "@t3tools/contracts";
+import {
   CommandId,
   type OrchestrationProjectShell,
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectId,
-  type Project,
-  type ProjectCreatePayload,
   type ProjectTrackedFolder,
-  type ProjectUpdatePayload,
-  type ProjectSnapshot,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";

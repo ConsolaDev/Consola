@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime";
-import type { OrchestrationV2Subagent, OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2Subagent, OrchestrationV2ThreadProjection } from "@consola/conversation";
 import { copySorted } from "@t3tools/shared/Array";
 
 import { isActiveSubagentStatus, isTerminalSubagentStatus } from "./subagentRuntime.ts";

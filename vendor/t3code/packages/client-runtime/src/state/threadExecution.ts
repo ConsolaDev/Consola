@@ -5,12 +5,17 @@ import {
   latestUnheldRun,
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
-} from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@consola/conversation/orchestrationV2ThreadError";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type ProviderOptionDescriptor,
+  type ServerProvider,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
-  PROVIDER_DISPLAY_NAMES,
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -18,16 +23,13 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderGoal,
   type OrchestrationV2ProviderSession,
-  type ProviderOptionDescriptor,
-  type ServerProvider,
-  type ServerProviderModel,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2ThreadProjection,
   orchestrationV2RunWorkStartedAt,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
@@ -40,7 +42,7 @@ import {
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
-import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { unsentManualContinuationSource } from "@consola/conversation/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 

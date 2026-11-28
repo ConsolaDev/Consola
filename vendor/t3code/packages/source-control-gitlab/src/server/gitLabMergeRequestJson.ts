@@ -4,25 +4,27 @@ import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type {
-  PullRequestActor,
   PullRequestCheck,
   PullRequestCheckStatus,
-  PullRequestChecksState,
   PullRequestComment,
   PullRequestCommit,
   PullRequestLabel,
-  PullRequestMergeability,
   PullRequestMergeCapabilities,
   PullRequestMergeMethod,
   PullRequestReaction,
   PullRequestReactionContent,
   PullRequestReferenceCandidate,
-  PullRequestReviewDecision,
   PullRequestConversationThread,
   PullRequestReviewerCandidate,
-  PullRequestState,
 } from "@t3tools/contracts";
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
+import type {
+  PullRequestActor,
+  PullRequestChecksState,
+  PullRequestMergeability,
+  PullRequestReviewDecision,
+  PullRequestState,
+} from "@consola/conversation";
+import { TrimmedNonEmptyString } from "@consola/conversation";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import type { ProviderChangeRequestWatchFingerprint } from "@t3tools/source-control-core/server/PullRequestProvider";

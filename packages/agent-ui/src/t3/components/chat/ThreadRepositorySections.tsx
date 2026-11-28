@@ -14,12 +14,14 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
-  ProjectId,
   ScopedThreadRef,
   TaskFolder,
-  ThreadId,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@consola/conversation";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ChevronDownIcon,

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  EnvironmentId,
   retainTerminalSnapshotHistory,
   retainedTerminalHistory,
   terminalSequenceStateAfter,
   TerminalSessionSnapshot,
-  ThreadId,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+} from "@consola/conversation";
 
 import {
   applyTerminalAttachStreamEvent,

@@ -1,8 +1,8 @@
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
 import type {
-  ExecutionEnvironmentCapabilities,
   ThreadId,
   ThreadPullRequestKey,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { EnvironmentThreadShell } from "./state/models.ts";
 import { normalizeThreadPullRequestKey } from "./threadPullRequests.ts";
 

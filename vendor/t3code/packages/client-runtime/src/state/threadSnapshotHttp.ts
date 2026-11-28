@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadDetailSnapshot, ThreadId } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadDetailSnapshot, ThreadId } from "@consola/conversation";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

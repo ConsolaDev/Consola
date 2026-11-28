@@ -8,7 +8,6 @@ import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-
 import {
   AuthAccessTokenResult,
   AuthBrowserSessionRequest,
@@ -35,24 +34,13 @@ import {
   AuthApproveConnectDeviceResult,
   AuthRevokeConnectDeviceInput,
   AuthRevokeConnectDeviceResult,
-  AuthEnvironmentScope,
   AuthTokenExchangeRequest,
   AuthSessionState,
   AuthWebSocketTicketParams,
   AuthWebSocketTicketResult,
   ServerAuthSessionMethod,
 } from "./auth.ts";
-import {
-  ExecutionEnvironmentDescriptor,
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-} from "./environment.ts";
-import {
-  DpopFailureReason,
-  AuthSessionId,
-  ThreadId,
-  TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
+import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import {
   CloudSpeechApiKey,
   CloudSpeechError,
@@ -73,14 +61,6 @@ import {
 } from "./speech.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
-import {
-  OrchestrationV2ShellHttpSnapshot,
-  OrchestrationV2ShellResumable,
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadDetailSnapshot,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadTranscript,
-} from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
   PullRequestDiffInput,
@@ -97,6 +77,21 @@ import {
   RelayEnvironmentMintResponse,
   RelayLinkProofRequest,
 } from "./relay.ts";
+import {
+  AuthEnvironmentScope,
+  AuthSessionId,
+  DpopFailureReason,
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+  OrchestrationV2ShellHttpSnapshot,
+  OrchestrationV2ShellResumable,
+  OrchestrationV2ThreadBoundedSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadTranscript,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),

@@ -45,6 +45,7 @@
     "@betteroffice/fonts": "0.5.0",
     "@betteroffice/pptx": "0.6.1",
     "@betteroffice/xlsx": "0.6.1",
+    "@consola/conversation": "workspace:*",
     "@daypicker/react": "10.0.1",
     "@dnd-kit/core": "6.3.1",
     "@dnd-kit/modifiers": "9.0.0",

@@ -1,10 +1,12 @@
 import {
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
   type ProviderUsageAccess,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@consola/conversation";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { usageAccessReadsLabel } from "@t3tools/client-runtime/state/usage-access";
 import {

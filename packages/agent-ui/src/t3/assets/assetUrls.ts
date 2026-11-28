@@ -9,7 +9,8 @@ import {
   resolveAssetUrl,
 } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import { AssetResource } from "@t3tools/contracts";
+import { EnvironmentId } from "@consola/conversation";
 import { AsyncResult } from "effect/reactivity";
 
 import { assetEnvironment } from "~/state/assets";

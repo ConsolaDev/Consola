@@ -1,9 +1,9 @@
 import { useAtomCommand } from "~/state/use-atom-command";
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestReviewerCandidate,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import {
   hostReviewerQuery,
   reviewerCandidateView,

@@ -1,10 +1,10 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   type EnvironmentId,
   isListedThreadLineage,
   type OrchestrationV2ThreadShell,
-  type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import { threadKey } from "./entities.ts";
 

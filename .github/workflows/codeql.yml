@@ -45,15 +45,17 @@ jobs:
           build-mode: none
           # The copied t3code is third-party code kept byte for byte
           # (vendor/t3code/UPSTREAM.md), as Biome already treats it. Its
-          # alerts are triaged in Linear CON-97, not by this gate. The forks out
-          # of it are skipped too, until 42.52 brings them under Consola's
-          # checks (Linear CON-220).
+          # alerts are triaged in Linear CON-97, not by this gate. The packages
+          # forked out of it (packages/acp-protocol, packages/codex-protocol,
+          # packages/conversation) are left out with it until 42.52 (Linear
+          # CON-220) brings the forks under CodeQL, Biome and Oxlint.
           config: |
             paths-ignore:
               - vendor/**
               - packages/agent-ui/src/t3/**
               - packages/acp-protocol/**
               - packages/codex-protocol/**
+              - packages/conversation/**
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

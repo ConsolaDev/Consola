@@ -4,10 +4,10 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
   PullRequestFilesViewedResult,
   PullRequestRef,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 
 import { msg } from "gt-react";
 

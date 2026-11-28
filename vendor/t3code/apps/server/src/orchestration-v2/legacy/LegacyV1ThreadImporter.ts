@@ -2,10 +2,10 @@ import {
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
 } from "../../sourceControl/threadPullRequests.ts";
+import { DEFAULT_MODEL } from "@t3tools/contracts";
 import {
   ChatAttachment,
   OrchestrationMessageContext,
-  DEFAULT_MODEL,
   EventId,
   MessageId,
   ModelSelection,
@@ -20,7 +20,7 @@ import {
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";

@@ -1,9 +1,8 @@
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
-
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
-import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
+import { ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
+import { isRuntimeModeAbove } from "./providerPolicy.ts";
+import { ProviderDriverKind, RuntimeMode, TrimmedNonEmptyString } from "@consola/conversation";
 
 /**
  * One server setting an administrator manages, keyed in the policy by its dot path in the

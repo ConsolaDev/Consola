@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CodexSettings, type ProviderReplayTranscript } from "@t3tools/contracts";
+import { CodexSettings } from "@t3tools/contracts";
+import { type ProviderReplayTranscript } from "@consola/conversation";
 import * as CodexClient from "@consola/codex-protocol/client";
 import type * as CodexError from "@consola/codex-protocol/errors";
 import * as CodexReplay from "@consola/codex-protocol/replay";

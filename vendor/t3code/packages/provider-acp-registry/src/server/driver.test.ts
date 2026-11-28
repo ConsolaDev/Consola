@@ -3,9 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AcpRegistryOperationError,
   DEFAULT_SERVER_SETTINGS,
-  ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@consola/conversation";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";

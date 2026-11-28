@@ -10,9 +10,9 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
-  AuthSessionId,
   ServerAuthSessionMethod,
 } from "@t3tools/contracts";
+import { AuthSessionId } from "@consola/conversation";
 
 import {
   type AuthSessionRepositoryError,

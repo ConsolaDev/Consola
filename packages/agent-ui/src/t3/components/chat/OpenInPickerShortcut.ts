@@ -1,9 +1,9 @@
 import {
   buildRemoteOpenUrl,
   type EditorId,
-  type EnvironmentId,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { msg } from "gt-react";
 import { useEffect } from "react";
 

@@ -2,11 +2,11 @@ import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { ManagedPolicyDocument } from "@t3tools/contracts";
 import type {
-  ManagedPolicyDocument,
   ProviderDriverKind,
   ProviderReplayTranscript,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

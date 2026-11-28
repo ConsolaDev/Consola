@@ -1,9 +1,13 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
-  repositoryRewindCheckpoint,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
+} from "@t3tools/contracts";
+import { repositoryRewindCheckpoint } from "@consola/conversation";
+import type {
+  VcsStatusResult,
+  WorkspaceFolder,
 } from "@t3tools/contracts";
 import type {
   CheckpointScopeId,
@@ -13,9 +17,7 @@ import type {
   OrchestrationV2ThreadProjection,
   RunId,
   ThreadTurnRepositoryDiff,
-  VcsStatusResult,
-  WorkspaceFolder,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { isAbsolutePath } from "@t3tools/shared/path";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];

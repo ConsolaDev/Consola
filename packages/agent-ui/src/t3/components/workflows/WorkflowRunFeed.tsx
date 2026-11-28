@@ -6,12 +6,14 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  EnvironmentId,
-  ThreadId,
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowRunReference,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+} from "@consola/conversation";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react";

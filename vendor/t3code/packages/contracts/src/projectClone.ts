@@ -1,11 +1,12 @@
 import * as Schema from "effect/Schema";
-
-import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { SourceControlCloneProtocol, SourceControlRepositoryInfo } from "./sourceControl.ts";
 import {
-  SourceControlCloneProtocol,
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
   SourceControlProviderKind,
-  SourceControlRepositoryInfo,
-} from "./sourceControl.ts";
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 export const PROJECT_CLONE_DETAIL_MAX_LENGTH = 200;
 export const PROJECT_CLONE_ERROR_MAX_LENGTH = 1000;

@@ -5,12 +5,10 @@ import type {
   PullRequestStackMembership,
   PullRequestAction,
   PullRequestStackHead,
-  PullRequestActor,
   PullRequestReferenceCandidate,
   PullRequestReferenceSigil,
   PullRequestBaseComparison,
   PullRequestCapabilities,
-  PullRequestChecksState,
   PullRequestCheck,
   PullRequestChecks,
   PullRequestComment,
@@ -23,12 +21,10 @@ import type {
   PullRequestMergeCapabilities,
   PullRequestMergeMethod,
   PullRequestMergeQueueRemoval,
-  PullRequestMergeability,
   PullRequestOmittedFileStat,
   PullRequestReaction,
   PullRequestReactionContent,
   PullRequestReviewCommentDraft,
-  PullRequestReviewDecision,
   PullRequestOverviewThread,
   PullRequestReviewThread,
   PullRequestThreadCommentsResult,
@@ -36,14 +32,20 @@ import type {
   PullRequestReviewerCandidateList,
   PullRequestReviewerKind,
   PullRequestLabelCandidateList,
-  PullRequestState,
   PullRequestPreview,
   PullRequestUpdateMethod,
   PullRequestViewerPermissions,
   PullRequestVisibility,
-  SourceControlProviderKind,
 } from "@t3tools/contracts";
-import { SourceControlProviderKind as SourceControlProviderKindSchema } from "@t3tools/contracts";
+import type {
+  PullRequestActor,
+  PullRequestChecksState,
+  PullRequestMergeability,
+  PullRequestReviewDecision,
+  PullRequestState,
+  SourceControlProviderKind,
+} from "@consola/conversation";
+import { SourceControlProviderKind as SourceControlProviderKindSchema } from "@consola/conversation";
 
 export class PullRequestProviderError extends Schema.TaggedError<PullRequestProviderError>()(
   "PullRequestProviderError",

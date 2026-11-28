@@ -1,8 +1,8 @@
 import {
   ProviderSetupError,
   type ProviderAuthMethod,
-  type ProviderInstanceId,
 } from "@t3tools/contracts";
+import { type ProviderInstanceId } from "@consola/conversation";
 import type { AcpRegistrySettings } from "../settings.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as NodeUtil from "node:util";

@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
-
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { TrimmedNonEmptyString } from "@consola/conversation";
 
 const TabKey = {
   threadId: TrimmedNonEmptyString,

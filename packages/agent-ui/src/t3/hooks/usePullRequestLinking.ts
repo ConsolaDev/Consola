@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef, ThreadPullRequestLink } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadPullRequestLink } from "@consola/conversation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

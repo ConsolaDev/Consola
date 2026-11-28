@@ -1,4 +1,4 @@
-import type { TurnTokenUsage } from "@t3tools/contracts";
+import type { TurnTokenUsage } from "@consola/conversation";
 import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
 
 type CodexCumulativeTokenUsage = {

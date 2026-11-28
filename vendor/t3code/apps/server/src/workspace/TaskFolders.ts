@@ -1,25 +1,27 @@
 import {
   GitCommandError,
   isRuntimeModeAbove,
-  linkOriginIsFenced,
   managedPolicyDeniedMessage,
   managedRuntimeModeDenial,
-  type OrchestrationV2LinkOrigin,
-  type ProjectId,
-  type ProjectTrackedFolder,
-  type ProviderInteractionMode,
-  type RuntimeMode,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
   TaskFolderError,
   type TaskFolderRepository,
-  type ThreadId,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
   type WorkspaceLayoutCommandsResult,
   type WorktreeLayoutCommandKind,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
+import {
+  linkOriginIsFenced,
+  type OrchestrationV2LinkOrigin,
+  type ProjectId,
+  type ProjectTrackedFolder,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+  type ThreadId,
+} from "@consola/conversation";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";

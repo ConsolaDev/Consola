@@ -1,16 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  AuthFilesystemWriteScope,
-  EnvironmentId,
-  ProjectId,
   ProjectReadFileError,
   ProjectReadFileInput,
   ProjectReadFileResult,
-  ThreadId,
   type AuthSessionState,
   type ScopedProjectRef,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@consola/conversation";
 import { vi } from "vite-plus/test";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

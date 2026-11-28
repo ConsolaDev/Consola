@@ -1,15 +1,17 @@
 import { vi } from "vite-plus/test";
 import {
-  EnvironmentId,
-  AuthOrchestrationReadScope,
-  AuthSourceControlWriteScope,
-  ThreadId,
-  ProjectId,
   WS_METHODS,
   type GitActionProgressEvent,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  AuthOrchestrationReadScope,
+  AuthSourceControlWriteScope,
+  ThreadId,
+  ProjectId,
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

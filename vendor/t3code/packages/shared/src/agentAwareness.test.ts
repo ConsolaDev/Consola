@@ -1,12 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import type { Project } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationV2ThreadShell,
-  Project,
   ThreadId,
-} from "@t3tools/contracts";
-import { ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
+} from "@consola/conversation";
+import { ProviderInstanceId, RuntimeRequestId } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 
 import { projectThreadAwarenessV2 } from "./agentAwareness.ts";

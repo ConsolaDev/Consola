@@ -1,7 +1,6 @@
 import { toIsoUtc } from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as Schema from "effect/Schema";
 import type {
-  PullRequestActor,
   PullRequestCheck,
   PullRequestCheckStatus,
   PullRequestComment,
@@ -10,6 +9,7 @@ import type {
   PullRequestReactionContent,
   PullRequestReviewThread,
 } from "@t3tools/contracts";
+import type { PullRequestActor } from "@consola/conversation";
 import type { ProviderChangeRequest } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { dedupeChecks } from "@t3tools/source-control-core/server/pullRequestChecks";
 import { forgejoHeadBranch } from "./forgejoPullRequests.ts";

@@ -31,23 +31,70 @@ re-sync.
 
 ## Forked out of this folder
 
-Packages that have left this folder as Consola's own. Each is MIT with t3's
-`LICENSE`, and every importer still here imports it by its new name (with a
-`workspace:*` dependency). That rename is the one edit a fork makes to what stays
-here: a copied or lifted file that imported a forked package differs from
-`c1bc3845` in those import lines (a `package.json`, in that dependency), and in
-nothing else. Every "byte for byte" below holds but for that.
+What the port has moved out of the copy, and where it went. The counts and
+lists below ("Copied packages", "Lifted by Consola", "The chat view") are the
+copy's at `c1bc3845`; this section is what has left it since.
 
-| Was here as | Is now | Issue |
-|---|---|---|
-| `effect-acp` (`packages/effect-acp`, 23 files) | `@consola/acp-protocol` (`packages/acp-protocol` in Consola's tree), regenerated from the Agent Client Protocol's releases | 42.5 (CON-173) |
-| `effect-codex-app-server` (`packages/effect-codex-app-server`, 21 files) | `@consola/codex-protocol` (`packages/codex-protocol`), regenerated from Codex's app-server protocol at a Codex release | 42.5 (CON-173) |
+### The wire: `@consola/conversation` (42.2, CON-170)
+
+`packages/conversation` (`packages/conversation/AGENTS.md`) holds the thread's
+wire, out of `contracts` and `shared`. Every importer in this folder and in
+`packages/agent-ui/src/t3` imports those names from `@consola/conversation`
+(the package) or `@consola/conversation/<helper>` (an entry point), and every
+package here that does depends on it (`"@consola/conversation":
+"workspace:*"`).
+
+- Gone from `packages/contracts/src`, moved whole (`git mv`):
+  `assistantCitations.ts`, `baseSchemas.ts`, `chatAttachment.ts`,
+  `checkpointDiff.ts`, `composerContext.ts`, `mcpApps.ts`, `modelSelection.ts`,
+  `orchestrationDispatch.ts`, `orchestrationProject.ts`, `orchestrationV2.ts`,
+  `orchestrationV2IdTable.ts`, `threadPullRequest.ts`, `threadSearch.ts`,
+  `threadTags.ts`, `threadTitle.ts`, with the tests of seven of them
+  (`baseSchemas`, `chatAttachment`, `composerContext`, `modelSelection`,
+  `orchestrationV2`, `orchestrationV2IdTable`, `threadPullRequest`).
+  `src/index.ts` no longer exports them.
+- Split, the part the wire names moved and the rest kept here:
+  `agentFeedback.ts`, `auth.ts`, `environment.ts`, `guestShare.ts`,
+  `issue.ts`, `model.ts`, `project.ts`, `providerInstance.ts`,
+  `providerPolicy.ts`, `providerRuntime.ts`, `pullRequest.ts`,
+  `sourceControl.ts`, and `rpc.ts` (the thread's methods, as
+  `WsThreadRpcGroup`, which `WsRpcGroup` merges; `MCP_APPS_WS_METHODS`, which
+  `WS_METHODS` spreads; `RpcScopeAuthorization`). What stayed imports what
+  moved from `@consola/conversation`, and so does every other file of
+  `contracts` that read a moved name.
+- Gone from `packages/shared/src`, moved whole, and from its `exports`:
+  `mcpApp.ts`, `socketFrameParts.ts`, `orchestrationV2BoundedSnapshot.ts`,
+  `orchestrationV2DedupedBodies.ts`, `orchestrationV2ThreadError.ts`,
+  `orchestrationV2ManualContinuation.ts`, `orchestrationV2Timeline.ts`, with
+  their tests; `mcpApp.test.ts`'s `mcpAppFromToolItem` cases, which test
+  `toolOutput.ts`, stayed as `src/toolOutput.mcpApp.test.ts`.
+
+`delimitedPreview.ts` and `orchestrationV2PendingBackgroundWork.ts` stayed in
+`shared`: the first is a view's (a CSV attachment's preview, read only by
+`agent-ui`'s copy of t3's chat), and the second reads t3's MCP tool
+presentation (`t3McpToolPresentation.ts`) to name background work. The harness
+parts of `contracts` are 42.3's (CON-171), and what is left of `contracts` and
+`shared` 42.54's (CON-222).
+
+### The protocol clients: `@consola/acp-protocol` and `@consola/codex-protocol` (42.5, CON-173)
+
+Two packages left this folder whole, as Consola's own, each MIT with t3's
+`LICENSE`:
+
+| Was here as | Is now |
+|---|---|
+| `effect-acp` (`packages/effect-acp`, 23 files) | `@consola/acp-protocol` (`packages/acp-protocol` in Consola's tree), regenerated from the Agent Client Protocol's releases |
+| `effect-codex-app-server` (`packages/effect-codex-app-server`, 21 files) | `@consola/codex-protocol` (`packages/codex-protocol`), regenerated from Codex's app-server protocol at a Codex release |
+
+Every importer here imports them by their new names, with a `workspace:*`
+dependency. That rename is the one edit this fork made to what stays here: a
+copied or lifted file that imported either package differs from `c1bc3845` in
+those import lines (a `package.json`, in that dependency), and in nothing else.
 
 A fork is a workspace package under `packages/`, so CI checks it in its own
-`package` job (its typecheck and tests), not in the `vendor` job below; a change
-to it still runs the `vendor` job too, for the packages here that import it. The
-tables below list what the last copy brought, the forks included; what is still
-here is the rest.
+`package` job (its typecheck, tests and `generate:check`), not in the
+`vendor` job below; a change to it still runs the `vendor` job too, for the
+packages here that import it.
 
 ## Copied packages
 
@@ -99,8 +146,8 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
-set by a relative path. Since the two forks above, 29 of them (1,505 files) are
-still here.
+set by a relative path. Since the protocol clients left (above), 29 of them are still here,
+holding 1,480 files now that the wire's have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -1600,7 +1647,8 @@ socket, and its session read. One more file is lifted for it, byte for byte
 
 - `httpCors.ts`: t3's browser API CORS lists
   (`browserApiCorsAllowedMethods`, `browserApiCorsAllowedHeaders`). It imports
-  only `@t3tools/contracts`.
+  only `@t3tools/contracts` (since 42.2, the one name it reads,
+  `ORCHESTRATION_PROTOCOL_HEADER`, from `@consola/conversation`).
 
 The host's answers follow these t3 handlers (lines at `c1bc3845`, re-read for
 the last copy): `http.ts` `layerBrowserApiCors` (315-340, the packaged default:
@@ -2896,13 +2944,15 @@ left. Nothing re-syncs it again.
 |---|---|---|
 | `packages/*/package.json` (all 34) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
 
-No other copied file differs from `c1bc3845`, the lifted files in
+At the copy no other copied file differed from `c1bc3845`, the lifted files in
 `apps/server/` included (its `tsconfig.json` too). `apps/server/package.json` is
 Consola's, not t3's, though it keeps t3's name, `t3`.
 
 This is the last time the table is kept file by file. From the next issue of
 project 42 on, the port edits copied files as it forks them, and records why in its
-own commits and packages, not here ("This is the last copy", above).
+own commits and packages, not here ("This is the last copy", above). What has left
+the folder is under "Forked out of this folder"; the files here that import it (their
+imports, and their `package.json` dependency on it) are its importers, changed with it.
 
 **Dropped at the last copy: the OpenCode Go edit.** Until `c1bc3845`,
 `packages/provider-opencode/src/server/driver.ts` passed `enabled: false` to its
@@ -3020,7 +3070,10 @@ In the repository root:
   (or the change checks everything) the script's `vendor` output runs the
   job below. `@consola/agent-ui` has a job of its own (`Agent UI`), for its
   browser tests and the checks of its built library, and `@consola/host` is
-  checked by the per-package matrix.
+  checked by the per-package matrix. So is each package forked out of this
+  folder (`@consola/conversation`), with its own tests, since it is not under
+  `vendor/`; a change to it is a change to every copied package that imports
+  it, so the `vendor` job runs too.
 - `.github/scripts/check-licenses.mjs`: main's licence check reads every
   installed package's `license`. The copy brings two SDKs whose licences
   Consola cannot ship under, `@anthropic-ai/claude-agent-sdk` (Anthropic's

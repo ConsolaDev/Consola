@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
-
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { TrimmedNonEmptyString } from "@consola/conversation";
 
 export const AdvertisedEndpointProviderKind = Schema.Literals([
   "core",

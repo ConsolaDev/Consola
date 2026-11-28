@@ -7,11 +7,11 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
-  IssueTrackerKind,
   type IssueCapabilities,
   type IssueEvent,
   type IssueViewerPermissions,
 } from "@t3tools/contracts";
+import { IssueTrackerKind } from "@consola/conversation";
 import {
   IssueTrackerError,
   type IssueInvolvementFilter,

@@ -1,4 +1,8 @@
 import {
+  WS_METHODS,
+  type ProjectMutation,
+} from "@t3tools/contracts";
+import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -13,12 +17,10 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
   type OrchestrationV2ThreadProjection,
-  type ProjectMutation,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";

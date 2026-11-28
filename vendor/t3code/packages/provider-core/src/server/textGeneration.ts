@@ -1,11 +1,13 @@
 import type {
   BranchNamingOptions,
-  ChatAttachment,
-  ModelSelection,
-  ProjectId,
   PullRequestReviewGuide,
   TextGenerationError,
 } from "@t3tools/contracts";
+import type {
+  ChatAttachment,
+  ModelSelection,
+  ProjectId,
+} from "@consola/conversation";
 import type * as Effect from "effect/Effect";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";

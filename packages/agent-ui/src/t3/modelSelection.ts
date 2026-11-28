@@ -2,13 +2,15 @@ import {
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
+  type ServerProvider,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import {
   type ModelSelection,
   type ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   type CustomModelDefinition,
   createModelSelection,

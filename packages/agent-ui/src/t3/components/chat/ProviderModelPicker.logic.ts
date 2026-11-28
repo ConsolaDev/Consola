@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@consola/conversation";
 
 import type { ModelEsque } from "./providerIconUtils";
 

@@ -1,4 +1,5 @@
-import { requireSettingsSecretLiteral, SourceControlProviderKind } from "@t3tools/contracts";
+import { requireSettingsSecretLiteral } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,11 +16,11 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
   SourceControlProviderError,
-  TrimmedNonEmptyString,
   type ChangeRequest,
   type SourceControlProviderDiscoveryItem,
   type SourceControlRepositoryCloneUrls,
 } from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@consola/conversation";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";

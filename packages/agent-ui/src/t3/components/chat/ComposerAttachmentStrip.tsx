@@ -1,10 +1,10 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import type {
   ChatAttachment,
   ChatFileAttachment,
   EnvironmentId,
-  ScopedThreadRef,
   SnapShotSource,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { T, useGT, useMessages } from "gt-react";
 import {

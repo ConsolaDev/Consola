@@ -22,10 +22,10 @@ export default defineConfig({
     // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
     'vendor/**',
     'packages/agent-ui/src/t3/**',
-    // Forked out of vendor/t3code. Consola's checks skip each fork until 42.52 brings
-    // them under them (Linear CON-220).
+    // Forked out of t3code's copy; under Oxlint from 42.52 (Linear CON-220), with the other forks.
     'packages/acp-protocol/**',
     'packages/codex-protocol/**',
+    'packages/conversation/**',
     // Generated and compared byte for byte.
     'apps/cloud-web/src/domain/apiContract.ts',
     'apps/session-gateway/src/adapters/api/apiContract.ts',

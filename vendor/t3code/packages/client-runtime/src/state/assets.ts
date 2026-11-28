@@ -3,10 +3,10 @@ import {
   type AssetCreateUrlResult,
   type AssetImageDimensions,
   AssetResource,
-  EnvironmentId,
   type ProjectCloneSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { EnvironmentId } from "@consola/conversation";
 import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import {

@@ -3,15 +3,17 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   resolveProjectProviderInstanceEnabled,
-  type ModelSelection,
-  type ProjectId,
-  type ProviderDriverKind,
-  ProviderInstanceId,
   type ServerProvider,
   type ServerProviderModel,
   type ServerSettings,
   type ServerProviderState,
 } from "@t3tools/contracts";
+import {
+  type ModelSelection,
+  type ProjectId,
+  type ProviderDriverKind,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,

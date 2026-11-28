@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageModelFilter, UsageSummaryInput } from "@t3tools/contracts";
+import type { UsageModelFilter, UsageSummaryInput } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";

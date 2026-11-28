@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
-import { GitRefName, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { GitCommandError } from "./git.ts";
 import { VcsError } from "./vcs.ts";
+import { GitRefName, TrimmedNonEmptyString } from "@consola/conversation";
 
 // An object id or HEAD, never an option-looking ref, since it is passed to git as a revision.
 const ReviewMergeBase = Schema.String.check(

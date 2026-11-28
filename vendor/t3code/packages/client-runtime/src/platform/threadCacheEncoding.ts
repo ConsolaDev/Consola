@@ -1,8 +1,8 @@
-import { OrchestrationV2ThreadProjectionJson } from "@t3tools/contracts";
+import { OrchestrationV2ThreadProjectionJson } from "@consola/conversation";
 import {
   omitLocalVisibleTurnItems,
   restoreLocalVisibleTurnItems,
-} from "@t3tools/shared/orchestrationV2BoundedSnapshot";
+} from "@consola/conversation/orchestrationV2BoundedSnapshot";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

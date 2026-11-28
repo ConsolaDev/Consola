@@ -9,11 +9,11 @@ import * as Schema from "effect/Schema";
 import type {
   PullRequestCapabilities,
   PullRequestComment,
-  PullRequestMergeability,
   PullRequestReviewThread,
   PullRequestViewerPermissions,
 } from "@t3tools/contracts";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import type { PullRequestMergeability } from "@consola/conversation";
+import { SourceControlProviderKind } from "@consola/conversation";
 import {
   PullRequestProviderError,
   type ProviderChangeRequest,

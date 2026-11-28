@@ -13,9 +13,6 @@ import {
   PullRequestListResult,
   PullRequestOperationError,
   PullRequestUnavailableError,
-  type EnvironmentId,
-  type ProjectId,
-  type PullRequestChecksState,
   type PullRequestFilesViewedResult,
   type PullRequestListInput,
   type PullRequestFilterOptionsInput,
@@ -23,8 +20,13 @@ import {
   type PullRequestListEntry,
   type PullRequestRef,
   type PullRequestSummary,
-  type ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProjectId,
+  type PullRequestChecksState,
+  type ThreadPullRequestLink,
+} from "@consola/conversation";
 import {
   threadPullRequestKeyOf,
   visibleThreadPullRequests,

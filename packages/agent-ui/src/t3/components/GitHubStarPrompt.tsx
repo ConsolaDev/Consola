@@ -1,4 +1,4 @@
-import { type EnvironmentId, SourceControlProviderKind } from "@t3tools/contracts";
+import { type EnvironmentId, SourceControlProviderKind } from "@consola/conversation";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";

@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { ServerSettingsError } from "@t3tools/contracts";
 import {
   CheckpointScopeId,
   ChatAttachmentId,
@@ -26,10 +27,9 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  ServerSettingsError,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Exit from "effect/Exit";

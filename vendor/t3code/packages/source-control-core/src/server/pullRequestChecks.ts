@@ -1,8 +1,8 @@
 import type {
   PullRequestCheck,
   PullRequestCheckStatus,
-  PullRequestChecksState,
 } from "@t3tools/contracts";
+import type { PullRequestChecksState } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

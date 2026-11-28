@@ -1,9 +1,9 @@
 import {
-  SourceControlProviderKind,
   type PullRequestDetail,
   type PullRequestReaction,
   type PullRequestReactionContent,
 } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

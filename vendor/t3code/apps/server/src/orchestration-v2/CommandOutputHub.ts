@@ -4,7 +4,7 @@ import {
   type OrchestrationV2CommandOutputFrame,
   type OrchestrationV2SubscribeCommandOutputInput,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

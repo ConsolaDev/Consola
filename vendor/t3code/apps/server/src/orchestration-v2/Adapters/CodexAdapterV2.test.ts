@@ -7,9 +7,13 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  CodexSettings,
+  ProviderSetupError,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import {
   CommandId,
   CheckpointId,
-  CodexSettings,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -25,15 +29,13 @@ import {
   type ProviderApprovalDecision,
   ProviderInstanceId,
   ProviderSessionId,
-  ProviderSetupError,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexClient from "@consola/codex-protocol/client";
 import * as CodexReplay from "@consola/codex-protocol/replay";
@@ -45,7 +47,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
-import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
+import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@consola/conversation/mcpApp";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as Fiber from "effect/Fiber";

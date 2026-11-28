@@ -1,11 +1,13 @@
 import {
-  EnvironmentId,
-  ThreadId,
   type TerminalOpenInput,
   type TerminalResizeInput,
   type TerminalWriteInput,
   type TerminalCloseInput,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+} from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";

@@ -1,4 +1,5 @@
-import { SourceControlSignInError, type SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlSignInError } from "@t3tools/contracts";
+import { type SourceControlProviderKind } from "@consola/conversation";
 import {
   defineSourceControlDriver,
   withOwnServices,

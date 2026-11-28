@@ -1,16 +1,18 @@
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type {
-  CommandId,
-  EnvironmentId,
   ProjectMutation,
-  ProjectTrackedFolder,
-  ProjectId,
   ServerConfig,
   ServerSettings,
   SourceControlDiscoveryResult,
   SourceControlRepositoryInfo,
 } from "@t3tools/contracts";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import type {
+  CommandId,
+  EnvironmentId,
+  ProjectTrackedFolder,
+  ProjectId,
+} from "@consola/conversation";
+import { SourceControlProviderKind } from "@consola/conversation";
 import { cloneUrlRepositoryPath, isScpLikeCloneUrl } from "@t3tools/shared/cloneUrl";
 import {
   isAbsolutePath,

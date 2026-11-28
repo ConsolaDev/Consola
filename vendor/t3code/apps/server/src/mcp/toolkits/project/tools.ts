@@ -1,6 +1,16 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
+  Project,
+  ProjectCreatePayload,
+  ProjectUpdatePayload,
+  OrchestratorMcpClientRequestId,
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+  SourceControlCloneRepositoryInput,
+  SourceControlCloneRepositoryResult,
+} from "@t3tools/contracts";
+import {
   NonNegativeInt,
   ModelSelection,
   TrimmedNonEmptyString,
@@ -12,16 +22,8 @@ import {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   RuntimeMode,
   ProviderInteractionMode,
-  Project,
-  ProjectCreatePayload,
-  ProjectUpdatePayload,
   ProjectId,
-  OrchestratorMcpClientRequestId,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
-  SourceControlCloneRepositoryInput,
-  SourceControlCloneRepositoryResult,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";

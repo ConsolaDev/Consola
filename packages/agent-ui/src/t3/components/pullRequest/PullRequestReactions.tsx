@@ -1,10 +1,10 @@
 import { useAtomCommand } from "~/state/use-atom-command";
 import type {
-  EnvironmentId,
   PullRequestReaction,
   PullRequestReactionContent,
   PullRequestRef,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { SmilePlusIcon } from "lucide-react";
 import { useState } from "react";

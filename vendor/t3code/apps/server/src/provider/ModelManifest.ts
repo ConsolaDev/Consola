@@ -1,8 +1,8 @@
+import { ModelCapabilities } from "@t3tools/contracts";
 import {
-  ModelCapabilities,
   TrimmedNonEmptyString,
   type ProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

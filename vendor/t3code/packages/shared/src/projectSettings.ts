@@ -1,9 +1,7 @@
 import {
-  type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectFileBackedSettingKey,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
   resolveProjectProviderInstanceEnabled,
@@ -11,9 +9,13 @@ import {
   type ResolvedServerSettings,
   type ServerSettings,
   type T3ProjectFile,
-  type ThreadEnvMode,
   type WorktreeCleanupRules,
 } from "@t3tools/contracts";
+import {
+  type ModelSelection,
+  type ProjectId,
+  type ThreadEnvMode,
+} from "@consola/conversation";
 import { readCustomModelEntries } from "./model.ts";
 import { normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";

@@ -1,10 +1,12 @@
 import {
-  IssueTrackerKind,
   issueTrackerBindingScopes,
   type IssueRef,
   type IssueTrackerConnectionList,
-  type RepositoryIdentity,
 } from "@t3tools/contracts";
+import {
+  IssueTrackerKind,
+  type RepositoryIdentity,
+} from "@consola/conversation";
 import {
   LINEAR_HOST,
   LINEAR_KIND,

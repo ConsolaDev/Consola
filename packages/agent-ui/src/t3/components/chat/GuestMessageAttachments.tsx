@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@t3tools/contracts";
+import type { ChatAttachment } from "@consola/conversation";
 import { useGT, useMessages } from "gt-react";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 

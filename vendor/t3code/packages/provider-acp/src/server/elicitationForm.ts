@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2UserInputQuestion,
   ProviderUserInputAnswers,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import { unknownRecord } from "./clientPolicy.ts";

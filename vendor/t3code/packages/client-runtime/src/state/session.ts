@@ -1,14 +1,16 @@
 import { pipe } from "effect/Function";
 import {
-  type AuthEnvironmentScope,
   AuthSessionState,
   EnvironmentAuthInvalidError,
-  type EnvironmentId,
   EnvironmentOperationForbiddenError,
   EnvironmentScopeRequiredError,
   type ServerConfig,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import {
+  type AuthEnvironmentScope,
+  type EnvironmentId,
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

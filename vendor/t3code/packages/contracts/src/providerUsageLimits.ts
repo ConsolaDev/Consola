@@ -1,13 +1,13 @@
 import * as Schema from "effect/Schema";
-
+import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import {
   ForwardCompatibleArray,
   IsoDateTime,
   NonNegativeInt,
+  ProviderDriverKind,
+  ProviderInstanceId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
-import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
+} from "@consola/conversation";
 
 /** Stable per-provider ids let sparse updates merge with full probes. */
 export const ServerProviderUsageWindow = Schema.Struct({

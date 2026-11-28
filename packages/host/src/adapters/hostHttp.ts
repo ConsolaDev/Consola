@@ -35,20 +35,22 @@
  * `authenticated: false`, as t3's does.
  */
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   AuthSessionState,
   AuthWebSocketTicketResult,
   authScopeResponse,
   EnvironmentAuthInvalidError,
   EnvironmentResourceNotFoundError,
   ExecutionEnvironmentDescriptor,
+} from '@t3tools/contracts';
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   OrchestrationV2ShellHttpSnapshot,
   OrchestrationV2ShellResumable,
   OrchestrationV2ThreadBoundedSnapshot,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import type { ServerAuthDescriptor } from '@t3tools/contracts';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';

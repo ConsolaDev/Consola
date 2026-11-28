@@ -21,7 +21,6 @@ import type {
 } from "@pierre/diffs";
 import type { CodeViewAnnotationArgs, CodeViewDiffItem } from "@pierre/diffs/react";
 import type {
-  EnvironmentId,
   PullRequestDetailView,
   PullRequestDiffSide,
   PullRequestDiffResult,
@@ -32,6 +31,7 @@ import type {
   PullRequestThreadCommentsResult,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import {
   ChevronDownIcon,

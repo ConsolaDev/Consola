@@ -12,7 +12,7 @@ import {
   TerminalProviderEnvironmentError,
   terminalSequenceStateAfter,
 } from "./terminal.ts";
-import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderInstanceId } from "@consola/conversation";
 
 const encodeTerminalError = Schema.encodeUnknownSync(TerminalError);
 const decodeTerminalError = Schema.decodeUnknownSync(TerminalError);

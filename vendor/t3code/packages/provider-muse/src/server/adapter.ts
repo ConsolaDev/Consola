@@ -1,6 +1,9 @@
 import { MspError, type ProcessExit, type SendUserTurnOptions } from "@muse-code/sdk";
 import {
   MUSE_DEFAULT_MODEL,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import {
   ProviderDriverKind,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -21,9 +24,8 @@ import {
   type OrchestrationV2PlanStep,
   type ProviderApprovalDecision,
   type RuntimeRequestId,
-  type ServerProviderModel,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { MuseSettings } from "../settings.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";

@@ -40,19 +40,21 @@ import {
   type AgentFeedbackMode,
   CodexSettings,
   defaultInstanceIdForDriver,
+  ProviderMcpSignInError,
+  ProviderSetupError,
+  type ServerProviderCompatibilityAdvisory,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2GoalCommand,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
   ProviderDriverKind,
-  ProviderMcpSignInError,
-  ProviderSetupError,
-  type ServerProviderCompatibilityAdvisory,
-  type ServerProviderModel,
   isDelegatedAppThread,
   ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -93,7 +95,7 @@ import type {
   ProviderTurnId,
   ProviderInstanceId,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as CodexClient from "@consola/codex-protocol/client";
 import * as CodexErrors from "@consola/codex-protocol/errors";
 import * as CodexSchema from "@consola/codex-protocol/schema";
@@ -148,7 +150,7 @@ import {
   MCP_APP_MIME_TYPE,
   MCP_APP_OUTPUT_KEY,
   MCP_APP_RESOURCE_SCHEME,
-} from "@t3tools/shared/mcpApp";
+} from "@consola/conversation/mcpApp";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
   ProviderAdapterDriverCreateError,

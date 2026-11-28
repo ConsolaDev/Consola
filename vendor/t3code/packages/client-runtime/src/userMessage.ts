@@ -8,7 +8,7 @@ import {
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2UserMessageInputIntent,
   ScheduledTaskId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
