@@ -1,17 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off - A ticket is asked for over node:http, which no test's fetch stub reaches.
 import { request } from 'node:http';
 import type { WsRpcProtocolClient } from '@t3tools/client-runtime/rpc';
+import { WS_METHODS, WsRpcGroup } from '@t3tools/contracts';
 import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
-  WS_METHODS,
-  WsRpcGroup,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import type { ServerConfig } from '@t3tools/contracts';
 import {
   joinSocketFrameParts,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
-} from '@t3tools/shared/socketFrameParts';
+} from '@consola/conversation/socketFrameParts';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';

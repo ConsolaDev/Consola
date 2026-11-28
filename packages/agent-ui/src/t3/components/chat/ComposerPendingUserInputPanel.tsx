@@ -1,4 +1,5 @@
-import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type RuntimeRequestId } from "@consola/conversation";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
 import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";

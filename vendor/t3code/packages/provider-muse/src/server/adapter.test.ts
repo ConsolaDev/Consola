@@ -4,8 +4,8 @@ import { vi } from "vite-plus/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { MspError } from "@muse-code/sdk";
+import { MUSE_DEFAULT_MODEL } from "@t3tools/contracts";
 import {
-  MUSE_DEFAULT_MODEL,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -20,7 +20,7 @@ import {
   ThreadId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { MuseSettings } from "../settings.ts";

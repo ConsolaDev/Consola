@@ -1,17 +1,19 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import {
-  IsoDateTime,
-  NonNegativeInt,
   resolvePullRequestAuthorFilter,
-  TrimmedNonEmptyString,
   type PullRequestCapabilities,
   type PullRequestListFilters,
   type PullRequestStackHead,
 } from "@t3tools/contracts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 import {
   gitHubActionsJobId,
   PullRequestProviderError,

@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef } from "@t3tools/contracts";
+import type { PullRequestRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";

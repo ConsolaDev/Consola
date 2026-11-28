@@ -1,9 +1,9 @@
 import {
-  SourceControlProviderKind,
   SourceControlSignInError,
   type SourceControlSignInFailure,
   type SourceControlSignInPrompt,
 } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 import * as Clock from "effect/Clock";

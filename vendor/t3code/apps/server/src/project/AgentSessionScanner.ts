@@ -7,15 +7,17 @@ import {
   AgentSessionScanError,
   ClaudeSettings,
   CodexSettings,
-  ProviderDriverKind,
-  ProviderInstanceId,
   resolveProviderInstanceEnabled,
-  trimAsciiWhitespace,
   type AgentSessionProjectCandidate,
   type AgentSessionProjectGit,
   type AgentSessionScanResult,
   type ProviderInstanceConfig,
 } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  trimAsciiWhitespace,
+} from "@consola/conversation";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

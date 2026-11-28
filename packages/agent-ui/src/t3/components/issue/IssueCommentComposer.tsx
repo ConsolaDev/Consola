@@ -1,5 +1,6 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@t3tools/contracts";
+import type { IssueCommentAudience, IssueRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { msg, useGT } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
 import { useRef, useState } from "react";

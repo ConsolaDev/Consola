@@ -7,7 +7,8 @@ import {
   type DeviceStreamStatus,
 } from "@t3tools/client-runtime/device/stream";
 import type { DeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform, EnvironmentId } from "@t3tools/contracts";
+import type { DevicePlatform } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { Atom } from "effect/reactivity";
 
 import { m } from "~/i18n/messages";

@@ -1,11 +1,11 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   CommandId,
   type EnvironmentId,
   type ModelSelection,
-  type ScopedThreadRef,
   type ThreadId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,

@@ -1,12 +1,12 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { type ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type EnvironmentId,
   type ProjectScript,
   type ProjectScriptIcon,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

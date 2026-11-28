@@ -1,10 +1,12 @@
 import {
-  AuthTerminalOperateScope,
-  type EnvironmentId,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
-  type ThreadId,
 } from "@t3tools/contracts";
+import {
+  AuthTerminalOperateScope,
+  type EnvironmentId,
+  type ThreadId,
+} from "@consola/conversation";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";

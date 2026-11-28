@@ -1,9 +1,9 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
   type AssistantCitation,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { useGT } from "gt-react";
 import { QuoteIcon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";

@@ -8,13 +8,15 @@ import {
   type TerminalSessionState,
 } from "@t3tools/client-runtime/state/terminal";
 import {
+  TerminalAttachInput,
+  type TerminalSummary,
+} from "@t3tools/contracts";
+import {
   EnvironmentId,
   ThreadId,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
-  TerminalAttachInput,
-  type TerminalSummary,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

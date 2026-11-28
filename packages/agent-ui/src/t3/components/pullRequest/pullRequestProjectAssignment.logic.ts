@@ -1,13 +1,15 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   PULL_REQUEST_LIST_PROJECT_LIMIT,
-  type EnvironmentId,
   type EnvironmentMachineKind,
-  type ProjectId,
   type PullRequestProviderSummary,
+} from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProjectId,
   type RepositoryIdentity,
   type SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 export interface AssignableProject {
   readonly id: ProjectId;

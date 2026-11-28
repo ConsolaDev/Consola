@@ -10,12 +10,12 @@ import * as Schema from "effect/Schema";
 import type * as DateTime from "effect/DateTime";
 
 import {
-  TrimmedNonEmptyString,
   VcsProcessExitError,
   type SourceControlRepositoryVisibility,
   type VcsError,
   type VcsProcessExitFailureKind,
 } from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@consola/conversation";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";

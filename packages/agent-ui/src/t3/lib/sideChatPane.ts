@@ -4,10 +4,10 @@ import {
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
 import type {
-  OrchestrationV2ThreadShell,
   ScopedThreadRef,
   SideThreadOpenTarget,
 } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadShell } from "@consola/conversation";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";

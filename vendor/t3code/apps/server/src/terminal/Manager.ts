@@ -42,8 +42,8 @@ import {
   type TerminalWriteInput,
   ClaudeSettings,
   CodexSettings,
-  ProviderInstanceId,
 } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@consola/conversation";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";

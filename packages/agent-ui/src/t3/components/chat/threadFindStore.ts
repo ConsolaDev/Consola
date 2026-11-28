@@ -1,8 +1,8 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import type {
   OrchestrationThreadSearchMatch,
   OrchestrationV2SearchThreadResult,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   findSearchTokenRanges,

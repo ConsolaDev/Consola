@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 
 import type { RemoteOpenMode } from "../../remoteOpen";
 

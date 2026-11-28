@@ -1,10 +1,10 @@
 import {
   SecretReference,
-  type EnvironmentId,
   type SecretProviderConfig,
   type SecretProviderId,
   type SecretProviderKind,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-definitions/registry";
 import { invalidSecretReferenceText } from "@t3tools/client-runtime/secret-request";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";

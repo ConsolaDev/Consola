@@ -1,10 +1,12 @@
 import {
-  ThreadId,
-  type OrchestrationV2LinkOrigin,
   type Project,
-  type ProjectId,
   type TerminalCwdNotFoundError,
 } from "@t3tools/contracts";
+import {
+  ThreadId,
+  type OrchestrationV2LinkOrigin,
+  type ProjectId,
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

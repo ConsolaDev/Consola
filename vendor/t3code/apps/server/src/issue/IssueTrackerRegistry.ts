@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { IssueTrackerKind } from "@t3tools/contracts";
+import type { IssueTrackerKind } from "@consola/conversation";
 import * as JiraDriver from "@t3tools/issue-tracker-jira/server/driver";
 import * as LinearDriver from "@t3tools/issue-tracker-linear/server/driver";
 import {

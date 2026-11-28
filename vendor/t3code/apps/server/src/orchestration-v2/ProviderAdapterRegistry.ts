@@ -1,9 +1,11 @@
 import {
-  ProviderInstanceId,
   ProviderSetupError,
-  type OrchestrationV2ProviderCapabilities,
   type ServerProvider,
 } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  type OrchestrationV2ProviderCapabilities,
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -2,9 +2,11 @@ import {
   SecretProviderId,
   SecretProviderKind,
   SecretRequestError,
+} from "@t3tools/contracts";
+import {
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

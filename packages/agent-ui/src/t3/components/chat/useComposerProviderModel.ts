@@ -5,12 +5,14 @@ import {
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
 import {
-  type ModelSelection,
-  type ProjectId,
-  ProviderDriverKind,
   type ScopedThreadRef,
   type ServerProvider,
 } from "@t3tools/contracts";
+import {
+  type ModelSelection,
+  type ProjectId,
+  ProviderDriverKind,
+} from "@consola/conversation";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,

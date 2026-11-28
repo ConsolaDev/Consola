@@ -1,11 +1,13 @@
 import type {
+  ScopedProjectRef,
+  ServerConfig,
+} from "@t3tools/contracts";
+import type {
   EnvironmentId,
   OrchestrationProjectShell,
   OrchestrationV2ShellSnapshot,
   ProjectId,
-  ScopedProjectRef,
-  ServerConfig,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentProject } from "./models.ts";

@@ -1,7 +1,7 @@
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
 
 import {
@@ -14,7 +14,7 @@ import {
   MCP_APP_OUTPUT_KEY,
   readMcpAppReference,
   type McpAppReference,
-} from "./mcpApp.ts";
+} from "@consola/conversation/mcpApp";
 import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";

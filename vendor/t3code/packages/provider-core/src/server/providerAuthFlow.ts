@@ -4,8 +4,8 @@ import {
   type ProviderAuthMethod,
   type ProviderAuthResponse,
   type ProviderAuthState,
-  type ProviderInstanceId,
 } from "@t3tools/contracts";
+import { type ProviderInstanceId } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

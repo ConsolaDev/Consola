@@ -1,12 +1,14 @@
 import {
-  type AuthSessionId,
   type BackgroundPolicySnapshot,
   type BackgroundScope,
   type ClientActivityLease,
   type ClientActivityReportInput,
   type HostPowerSnapshot,
-  type RpcClientId,
 } from "@t3tools/contracts";
+import {
+  type AuthSessionId,
+  type RpcClientId,
+} from "@consola/conversation";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,

@@ -1,19 +1,19 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import type {
   ProjectCloneSnapshot,
   ProjectCloneStage,
   ProjectCloneStartInput,
   ProjectCloneStartResult,
-  ProjectId,
   SourceControlCloneProtocol,
   SourceControlRepositoryInfo,
 } from "@t3tools/contracts";
+import type { ProjectId } from "@consola/conversation";
 import {
-  OrchestrationDispatchCommandError,
   PROJECT_CLONE_DETAIL_MAX_LENGTH,
   PROJECT_CLONE_ERROR_MAX_LENGTH,
   SourceControlRepositoryError,
 } from "@t3tools/contracts";
+import { OrchestrationDispatchCommandError } from "@consola/conversation";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

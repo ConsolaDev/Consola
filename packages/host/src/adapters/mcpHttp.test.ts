@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - A test key for the server's pass check.
 import { generateKeyPairSync } from 'node:crypto';
-import { ThreadId } from '@t3tools/contracts';
+import { ThreadId } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';

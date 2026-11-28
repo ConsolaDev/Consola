@@ -1,18 +1,20 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import type {
+  ScopedProjectRef,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
+import type {
   EnvironmentId,
   OrchestrationV2ShellSnapshot,
   ProjectId,
-  ScopedProjectRef,
-  ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 

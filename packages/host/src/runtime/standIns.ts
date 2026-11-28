@@ -1,4 +1,5 @@
-import { EnvironmentId, TerminalNotRunningError } from '@t3tools/contracts';
+import { TerminalNotRunningError } from '@t3tools/contracts';
+import { EnvironmentId } from '@consola/conversation';
 import * as McpProviderSessions from '@t3tools/provider-core/server/McpProviderSessions';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';

@@ -10,15 +10,17 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import type {
+  PullRequestListInput,
+  ServerProvider,
+} from "@t3tools/contracts";
+import type {
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  PullRequestListInput,
-  ServerProvider,
   ThreadId,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,

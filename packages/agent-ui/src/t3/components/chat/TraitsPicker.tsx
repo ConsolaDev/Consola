@@ -7,14 +7,16 @@ import {
   isReasoningSelect,
 } from "@t3tools/client-runtime/model-traits";
 import {
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
   type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
   type ScopedThreadRef,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import {
+  type ModelSelection,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ProviderOptionSelection,
+} from "@consola/conversation";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

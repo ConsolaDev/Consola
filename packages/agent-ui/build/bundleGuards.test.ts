@@ -186,6 +186,25 @@ describe('third-party notices', () => {
     expect(packageDirOf('\0virtual')).toBeNull();
   });
 
+  it("finds the repository's own packages by their real path, never this one", () => {
+    const packages = fileURLToPath(new URL('../../', import.meta.url));
+    expect(packageDirOf(join(packages, 'conversation', 'src', 'orchestrationV2.ts'))).toBe(
+      join(packages, 'conversation'),
+    );
+    expect(packageDirOf(join(OWN_SOURCES, 'AgentChat.tsx'))).toBeNull();
+    expect(packageDirOf(join(OWN_SOURCES, 't3', 'components', 'ChatView.tsx'))).toBeNull();
+  });
+
+  it("gives a fork of t3code's code its own entry, under t3's notice", () => {
+    const packages = fileURLToPath(new URL('../../', import.meta.url));
+    const [conversation] = noticesFor([join(packages, 'conversation')]);
+    expect([conversation?.name, conversation?.license, conversation?.text]).toEqual([
+      '@consola/conversation',
+      'MIT',
+      T3_LICENSE,
+    ]);
+  });
+
   /** A licence's terms, long enough to be one (`MIN_LICENSE_TEXT`). */
   const terms = 'Permission is hereby granted, free of charge. '.repeat(6);
 

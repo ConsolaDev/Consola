@@ -1,11 +1,7 @@
 import {
-  type EnvironmentId,
-  type ModelSelection,
   type ServerSettings,
-  type ProjectId,
   resolveProjectProviderInstanceEnabled,
   type UsageLimitsReport,
-  type ProviderInstanceId,
   type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
   isProviderAvailable,
@@ -17,6 +13,12 @@ import {
   type UsageLimitSourceSnapshot,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ModelSelection,
+  type ProjectId,
+  type ProviderInstanceId,
+} from "@consola/conversation";
 
 import * as DateTime from "effect/DateTime";
 

@@ -1,10 +1,10 @@
+import { AuthStandardClientScopes } from "@t3tools/contracts";
 import {
-  AuthStandardClientScopes,
   EnvironmentId,
   type AuthEnvironmentScope,
   type DpopFailureReason,
   ORCHESTRATION_PROTOCOL_VERSION,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

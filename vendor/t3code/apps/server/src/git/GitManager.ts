@@ -35,18 +35,20 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   VcsStatusResult,
-  ModelSelection,
-  type OrchestrationV2TurnItem,
-  type ProjectId,
   PROVIDER_DISPLAY_NAMES,
-  ProviderDriverKind,
   SourceControlProviderError,
   type SourceControlWritingStyleSettings,
-  type ThreadId,
-  type ThreadPullRequestKey,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
 } from "@t3tools/contracts";
+import {
+  ModelSelection,
+  type OrchestrationV2TurnItem,
+  type ProjectId,
+  ProviderDriverKind,
+  type ThreadId,
+  type ThreadPullRequestKey,
+} from "@consola/conversation";
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
@@ -71,8 +73,8 @@ import { sourceControlDefinitions } from "../sourceControl/sourceControlDefiniti
 import {
   GitManagerError,
   GitPullRequestMaterializationError,
-  trimAsciiWhitespace,
 } from "@t3tools/contracts";
+import { trimAsciiWhitespace } from "@consola/conversation";
 import {
   historicalMessage,
   renderHistory,

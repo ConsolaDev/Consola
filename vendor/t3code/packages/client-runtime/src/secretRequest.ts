@@ -2,12 +2,12 @@ import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
   SecretReference,
   secretRequestPageUrl,
-  type OrchestrationV2TurnItem,
   type SecretProviderId,
   type SecretRequestAnswerInput,
   type ServerConfig,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { type OrchestrationV2TurnItem } from "@consola/conversation";
 import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-definitions/registry";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

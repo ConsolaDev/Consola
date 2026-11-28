@@ -1,4 +1,4 @@
-import type { OrchestrationV2CommandOutputFrame } from "@t3tools/contracts";
+import type { OrchestrationV2CommandOutputFrame } from "@consola/conversation";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

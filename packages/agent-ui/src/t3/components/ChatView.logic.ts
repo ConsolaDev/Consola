@@ -3,7 +3,7 @@ import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
-import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
+import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@consola/conversation";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
@@ -14,7 +14,7 @@ import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2Pend
 import {
   latestUnheldRun,
   usageLimitRunPresentedAsLatest,
-} from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@consola/conversation/orchestrationV2ThreadError";
 import * as Option from "effect/Option";
 import type { SetStateAction } from "react";
 import { applyClaudePromptEffortPrefix, resolvePromptInjectedEffort } from "@t3tools/shared/model";
@@ -23,32 +23,34 @@ import { sanitizeThreadErrorMessage, thrownErrorMessage } from "@t3tools/client-
 import type { EnvironmentThread, ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
+  isProviderDriverKind,
+  type PreviewAnnotationPayload,
+  type ServerProvider,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+  type WorktreeSetupSnapshot,
+} from "@t3tools/contracts";
+import {
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatFileAttachment,
   type CommandId,
   type EnvironmentId,
-  isProviderDriverKind,
   ProjectId,
   type MessageId,
   type ModelSelection,
   type OrchestrationMessageContext,
-  type PreviewAnnotationPayload,
   ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderThreadId,
-  type ServerProvider,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
   type ThreadContextRecord,
   type EnvironmentContextRecord,
   type ResponseContextRecord,
   type ThreadId,
   type ThreadLinkedPullRequest,
   type RunId,
-  type WorktreeSetupSnapshot,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import * as DateTime from "effect/DateTime";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";

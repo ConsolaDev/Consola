@@ -37,10 +37,10 @@ import {
   type ResolvedPos,
 } from "@tiptap/pm/model";
 import type {
-  AssistantCitation,
   ComposerContextClipboardFragment,
   ServerProviderSkill,
 } from "@t3tools/contracts";
+import type { AssistantCitation } from "@consola/conversation";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

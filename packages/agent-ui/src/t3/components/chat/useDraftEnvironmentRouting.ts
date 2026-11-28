@@ -6,13 +6,15 @@ import { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvi
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
+  resolveProjectProviderInstanceEnabled,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
+import {
   type EnvironmentId,
   type ProviderDriverKind,
   ProviderInstanceId,
-  resolveProjectProviderInstanceEnabled,
-  type ScopedProjectRef,
   type ThreadContextRecord,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   scopedThreadKey,
   scopeProjectRef,

@@ -1,17 +1,17 @@
 import { presentThreadShell } from "./models.ts";
 import { threadKey } from "./entities.ts";
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   EnvironmentId,
   EventId,
   MessageId,
   ThreadId,
-  type ScopedThreadRef,
   NodeId,
   ProviderSessionId,
   RuntimeRequestId,
   TurnItemId,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";

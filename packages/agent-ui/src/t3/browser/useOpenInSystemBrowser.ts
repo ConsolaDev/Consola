@@ -1,4 +1,4 @@
-import { AuthTerminalOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthTerminalOperateScope, type EnvironmentId } from "@consola/conversation";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { msg } from "gt-react";
 

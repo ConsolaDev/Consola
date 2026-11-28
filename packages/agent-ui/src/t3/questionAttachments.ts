@@ -6,13 +6,13 @@ import {
   resolvedQuestionDraftKeys,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   RuntimeRequestId,
-  ScopedThreadRef,
   ThreadContextRecord,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { create } from "zustand";
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import {

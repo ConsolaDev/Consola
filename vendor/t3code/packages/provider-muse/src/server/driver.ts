@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import { type ServerProvider } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@consola/conversation";
 import { MuseSettings } from "../settings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

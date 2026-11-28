@@ -8,9 +8,9 @@ import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/sta
 import {
   type DeviceDetail,
   type DeviceServiceState,
-  type EnvironmentId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import { useMessages } from "gt-react";
 import * as Option from "effect/Option";

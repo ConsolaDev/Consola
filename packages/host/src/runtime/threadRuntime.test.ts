@@ -1,5 +1,5 @@
-import { CommandId, ThreadId } from '@t3tools/contracts';
-import type { ModelSelection, OrchestrationV2Command, RuntimeMode } from '@t3tools/contracts';
+import { CommandId, ThreadId } from '@consola/conversation';
+import type { ModelSelection, OrchestrationV2Command, RuntimeMode } from '@consola/conversation';
 import type { OrchestratorV2ScenarioResult } from '@t3tools/server-orchestration/testing';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';

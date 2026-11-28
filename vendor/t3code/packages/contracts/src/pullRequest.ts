@@ -2,34 +2,28 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-
 import {
-  GitRefName,
   ForwardCompatibleArray,
+  GitRefName,
   IsoDateTime,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+  PullRequestActor,
+  PullRequestChecksState,
+  PullRequestMergeability,
+  PullRequestReviewDecision,
+  PullRequestState,
+  SourceControlProviderKind,
   ThreadId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { SourceControlProviderKind } from "./sourceControl.ts";
+} from "@consola/conversation";
 
 export const PullRequestInvolvement = Schema.Literals(["all", "reviewing", "authored"]);
 export type PullRequestInvolvement = typeof PullRequestInvolvement.Type;
 
-export const PullRequestState = Schema.Literals(["open", "closed", "merged"]);
-export type PullRequestState = typeof PullRequestState.Type;
-
 export const PullRequestListState = Schema.Literals(["all", "open", "closed", "merged"]);
 export type PullRequestListState = typeof PullRequestListState.Type;
-
-export const PullRequestReviewDecision = Schema.Literals([
-  "approved",
-  "changes-requested",
-  "review-required",
-]);
-export type PullRequestReviewDecision = typeof PullRequestReviewDecision.Type;
 
 const PullRequestQualifierValue = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
 const PullRequestQualifierValues = Schema.Array(PullRequestQualifierValue).check(
@@ -48,12 +42,6 @@ export const PullRequestListFilters = Schema.Struct({
   author: Schema.optional(PullRequestQualifierValue),
 });
 export type PullRequestListFilters = typeof PullRequestListFilters.Type;
-
-export const PullRequestChecksState = Schema.Literals(["passing", "failing", "pending"]);
-export type PullRequestChecksState = typeof PullRequestChecksState.Type;
-
-export const PullRequestMergeability = Schema.Literals(["mergeable", "conflicting", "unknown"]);
-export type PullRequestMergeability = typeof PullRequestMergeability.Type;
 
 /** `fast-forward` refuses unless the head contains the base, where `rebase` rewrites the branch onto it. */
 export const PullRequestMergeMethod = Schema.Literals([
@@ -84,14 +72,6 @@ export type PullRequestUpdateMethod = typeof PullRequestUpdateMethod.Type;
 
 export const PullRequestBaseComparison = Schema.Literals(["up-to-date", "behind", "unknown"]);
 export type PullRequestBaseComparison = typeof PullRequestBaseComparison.Type;
-
-export const PullRequestActor = Schema.Struct({
-  isBot: Schema.optional(Schema.Boolean),
-  login: TrimmedNonEmptyString,
-  name: Schema.NullOr(Schema.String),
-  avatarUrl: Schema.NullOr(Schema.String),
-});
-export type PullRequestActor = typeof PullRequestActor.Type;
 
 export const PullRequestLabel = Schema.Struct({
   name: TrimmedNonEmptyString,

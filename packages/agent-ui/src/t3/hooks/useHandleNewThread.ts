@@ -7,8 +7,8 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ScopedProjectRef,
   type T3ProjectFile,
-  type ThreadId,
 } from "@t3tools/contracts";
+import { type ThreadId } from "@consola/conversation";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import {
   composerDraftHasUserContent,

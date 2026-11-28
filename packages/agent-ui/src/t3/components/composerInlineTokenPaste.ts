@@ -1,9 +1,9 @@
-import { ComposerContextId } from "@t3tools/contracts";
+import { ComposerContextId } from "@consola/conversation";
 import type {
   ComposerContextClipboardFragment,
-  ComposerContextRecord,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type { ComposerContextRecord } from "@consola/conversation";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,

@@ -1,11 +1,13 @@
 import type {
   EditorId,
+  ResolvedKeybindingsConfig,
+} from "@t3tools/contracts";
+import type {
   EnvironmentId,
   ProjectId,
   ProjectScript,
-  ResolvedKeybindingsConfig,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";

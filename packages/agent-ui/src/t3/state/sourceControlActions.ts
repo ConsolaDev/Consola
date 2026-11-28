@@ -11,16 +11,18 @@ import {
   type RunVcsStackedActionInput,
 } from "@t3tools/client-runtime/state/vcs";
 import {
+  type GitResolvePullRequestResult,
+  type SourceControlCloneProtocol,
+  type SourceControlRepositoryVisibility,
+} from "@t3tools/contracts";
+import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   type EnvironmentId,
-  type GitResolvePullRequestResult,
-  type SourceControlCloneProtocol,
   type SourceControlProviderKind,
-  type SourceControlRepositoryVisibility,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 

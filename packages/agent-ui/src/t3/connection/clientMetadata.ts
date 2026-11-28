@@ -1,9 +1,9 @@
 import type {
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
-  ClientOs,
   DesktopBridge,
 } from "@t3tools/contracts";
+import type { ClientOs } from "@consola/conversation";
 
 export interface BrowserIdentity {
   readonly userAgent: string;

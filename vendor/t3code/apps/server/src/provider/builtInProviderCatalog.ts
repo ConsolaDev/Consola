@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
 import type * as Stream from "effect/Stream";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 

@@ -1,14 +1,16 @@
 import {
   repositoryGroupingKeyOf,
+  type PullRequestLinkedThreadsResult,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import {
   type EnvironmentId,
   type ModelSelection,
-  type PullRequestLinkedThreadsResult,
   type RepositoryIdentity,
-  type ServerProvider,
   type ThreadLinkedPullRequest,
   type ThreadId,
   type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { resolveSelectableModel, type SelectableModelOption } from "@t3tools/shared/model";
 import type { AsyncResult } from "effect/reactivity";
 import type { PromptLinkPullRequest, PromptLinkRepository } from "@t3tools/shared/promptLinks";

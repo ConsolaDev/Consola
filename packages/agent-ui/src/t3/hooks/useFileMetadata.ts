@@ -1,8 +1,8 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   AuthFilesystemReadScope,
   type EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   parseFileUrlHref,
   resolvePathLinkTarget,

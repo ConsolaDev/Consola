@@ -8,20 +8,22 @@ import {
   AgentSessionImportProjectNotFoundError,
   AgentSessionScanError,
   AgentSessionSource,
+  type AgentSessionImportInput,
+  type AgentSessionImportResult,
+} from "@t3tools/contracts";
+import {
   EventId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
   ThreadId,
   TurnItemId,
-  type AgentSessionImportInput,
-  type AgentSessionImportResult,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";

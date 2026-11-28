@@ -12,8 +12,12 @@ import type {
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
-  isOrchestrationV2WorkActive,
   defaultInstanceIdForDriver,
+  type ServerProviderModel,
+  type ServerProviderSkill,
+} from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
   type ChatAttachment,
   type ModelSelection,
   type OrchestrationV2ConversationMessage,
@@ -28,10 +32,8 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   type ProviderInstanceId,
-  type ServerProviderModel,
-  type ServerProviderSkill,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

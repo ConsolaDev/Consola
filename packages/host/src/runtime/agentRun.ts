@@ -17,7 +17,8 @@
  */
 import { createHash } from 'node:crypto';
 import type { AgentRun, AgentRunAgent } from '@consola/runner-protocol';
-import { CommandId, MessageId, ThreadId } from '@t3tools/contracts';
+import { CommandId, MessageId, ThreadId } from '@consola/conversation';
+import type { ServerProvider } from '@t3tools/contracts';
 import type {
   ModelSelection,
   OrchestrationV2Command,
@@ -28,9 +29,8 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
   ProjectId,
-  ServerProvider,
   TurnItemId,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';

@@ -1,4 +1,4 @@
-import { type UserInputAttachmentAnswerPayload } from "@t3tools/contracts";
+import { type UserInputAttachmentAnswerPayload } from "@consola/conversation";
 import { composerContextProviderTextForDisplay } from "@t3tools/shared/composerContextReferences";
 
 function record(value: unknown): Record<string, unknown> | undefined {

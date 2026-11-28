@@ -9,7 +9,7 @@ import type {
   ModelSelection,
   OrchestrationMessageContext,
   ResponseContextRecord,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,

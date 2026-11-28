@@ -1,4 +1,5 @@
-import type { ModelSelection, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ModelSelection } from "@consola/conversation";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

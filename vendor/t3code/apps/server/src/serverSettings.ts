@@ -1,16 +1,11 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  ModelSelection,
-  ProjectId,
-  ProjectScript,
   keepUnknownOverrideKeys,
   ProjectSettingsOverrides,
   type ProviderInstanceConfig,
   type ProviderInstanceMutation,
   defaultInstanceIdForDriver,
   isProviderDriverKind,
-  ProviderDriverKind,
-  ProviderInstanceId,
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
   ServerSettings,
@@ -22,6 +17,13 @@ import {
   type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import {
+  ModelSelection,
+  ProjectId,
+  ProjectScript,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

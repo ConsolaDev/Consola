@@ -5,14 +5,14 @@ import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
+import { type ServerProvider } from "@t3tools/contracts";
 import {
   type EnvironmentId,
   type ModelSelection,
   ProviderInstanceId,
-  type ServerProvider,
   type ThreadId,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";

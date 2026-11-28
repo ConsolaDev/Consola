@@ -11,14 +11,14 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
+import { type ServerProvider } from "@t3tools/contracts";
 import {
   type EnvironmentId,
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type RuntimeMode,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";

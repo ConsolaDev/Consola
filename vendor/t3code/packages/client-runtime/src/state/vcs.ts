@@ -1,11 +1,11 @@
 import {
-  type EnvironmentId,
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsRefreshStatusResult,
   type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

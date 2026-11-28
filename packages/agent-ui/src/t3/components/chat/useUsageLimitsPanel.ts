@@ -1,11 +1,13 @@
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
 import type {
-  EnvironmentId,
-  ProviderInstanceId,
   ServerProvider,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import { collectProviderUsageLimits, hasProviderUsageLimits } from "@t3tools/shared/usageLimits";
 import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";

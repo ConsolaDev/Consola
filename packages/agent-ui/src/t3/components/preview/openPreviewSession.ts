@@ -1,5 +1,4 @@
 import type {
-  EnvironmentId,
   PreviewAppearancePreference,
   PreviewOpenInput,
   PreviewRuntime,
@@ -8,6 +7,7 @@ import type {
   PreviewZoomFactor,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";

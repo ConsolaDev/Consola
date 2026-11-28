@@ -81,7 +81,7 @@ import {
   claudeMcpToolPrefix,
   MCP_APP_OUTPUT_KEY,
   mcpAppToolResourceUri,
-} from "@t3tools/shared/mcpApp";
+} from "@consola/conversation/mcpApp";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
@@ -95,11 +95,16 @@ import {
 } from "@t3tools/shared/claudeCompaction";
 import {
   type AgentFeedbackMode,
+  ClaudeSettings,
+  defaultInstanceIdForDriver,
+  ProviderMcpSignInError,
+  type ProviderRuntimeModeLimitReason,
+  resolveIdleCompaction,
+} from "@t3tools/contracts";
+import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  ClaudeSettings,
   TrimmedNonEmptyString,
-  defaultInstanceIdForDriver,
   isCompactionCommandMessage,
   parseGoalCommand,
   type MessageId,
@@ -126,20 +131,17 @@ import {
   type OrchestrationV2WebSearchResult,
   type ProviderApprovalDecision,
   type ProviderApprovalFullAccessOverride,
-  ProviderMcpSignInError,
   type ProviderApprovalOption,
   type ProviderApprovalPushHooks,
   ProviderDriverKind,
   type ProviderInstanceId,
-  type ProviderRuntimeModeLimitReason,
   type ProviderRequestKind,
   type ProviderUserInputAnswers,
   type ProviderThreadId,
   type RunId,
   type ThreadId,
-  resolveIdleCompaction,
   isDelegatedAppThread,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure note filter.

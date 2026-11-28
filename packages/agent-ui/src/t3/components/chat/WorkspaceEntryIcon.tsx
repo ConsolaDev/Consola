@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useMessages } from "gt-react";
 

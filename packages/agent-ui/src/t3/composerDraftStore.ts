@@ -5,11 +5,18 @@ import {
 } from "./components/chat/composerAttachmentFiles";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
-  ResponseContextRecord,
-  ElementContextDetails,
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
+  PreviewAnnotationPayloadSchema,
+  type PreviewAnnotationPayload,
+  type ServerProvider,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
+  ResponseContextRecord,
+  ElementContextDetails,
   EnvironmentId,
   ModelSelection,
   ProjectId,
@@ -19,18 +26,13 @@ import {
   ProviderOptionSelection,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderOptionSelections,
-  PreviewAnnotationPayloadSchema,
   PastedTextAttachmentSource,
-  type PreviewAnnotationPayload,
   RuntimeMode,
   ThreadContextRecord,
   EnvironmentContextRecord,
-  type ServerProvider,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
   ThreadId,
   SnapShotSource,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   parseScopedProjectKey,
   parseScopedThreadKey,

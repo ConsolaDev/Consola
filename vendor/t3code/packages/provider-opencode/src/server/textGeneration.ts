@@ -2,11 +2,13 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
-  NonNegativeInt,
-  ProviderDriverKind,
   settingsSecretLiteral,
   TextGenerationError,
 } from "@t3tools/contracts";
+import {
+  NonNegativeInt,
+  ProviderDriverKind,
+} from "@consola/conversation";
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";

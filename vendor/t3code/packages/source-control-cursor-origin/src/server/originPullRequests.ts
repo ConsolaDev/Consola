@@ -8,14 +8,16 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type {
   ChangeRequest,
-  PullRequestActor,
   PullRequestCheck,
   PullRequestCheckStatus,
+} from "@t3tools/contracts";
+import type {
+  PullRequestActor,
   PullRequestChecksState,
   PullRequestMergeability,
   PullRequestState,
-} from "@t3tools/contracts";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+} from "@consola/conversation";
+import { SourceControlProviderKind } from "@consola/conversation";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { parseChangeRequestUrl } from "../shared/definition.ts";
 

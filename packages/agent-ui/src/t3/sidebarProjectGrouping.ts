@@ -1,8 +1,8 @@
 import type {
-  EnvironmentId,
   ScopedProjectRef,
   SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import {
   buildProjectGroups,
   derivePhysicalProjectKey,

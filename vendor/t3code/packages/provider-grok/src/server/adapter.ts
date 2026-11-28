@@ -7,14 +7,14 @@ import {
 import { discoverGrokSkills, leadingGrokSkillMention } from "./skills.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
+import { defaultInstanceIdForDriver } from "@t3tools/contracts";
 import {
-  defaultInstanceIdForDriver,
   NonNegativeInt,
   ProviderDriverKind,
   type OrchestrationV2ProviderCapabilities,
   type RuntimeMode,
   type ThreadTokenUsageSnapshot,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { GrokSettings } from "../settings.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

@@ -1,9 +1,9 @@
 import {
-  type EnvironmentId,
   type PeerLinkSummary,
   type PeerLinkThreadInput,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

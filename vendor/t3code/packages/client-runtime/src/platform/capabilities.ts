@@ -2,8 +2,8 @@ import {
   type AuthClientPresentationMetadata,
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentTarget,
-  EnvironmentId,
 } from "@t3tools/contracts";
+import { EnvironmentId } from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

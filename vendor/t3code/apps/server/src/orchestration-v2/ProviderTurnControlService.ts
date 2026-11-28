@@ -9,7 +9,7 @@ import {
   RunAttemptId,
   ThreadId,
   withMessageSenderNote,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

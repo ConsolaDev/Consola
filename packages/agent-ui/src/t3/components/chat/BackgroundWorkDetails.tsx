@@ -1,10 +1,10 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   type EnvironmentId,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2RemoteTaskChild,
-  type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
