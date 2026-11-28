@@ -2,15 +2,14 @@ import type { OrchestrationV2ThreadProjection } from '@t3tools/contracts';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import { isActiveRun } from 't3/orchestration-v2/CommandPolicy.ts';
-import type { AgentRunReport } from '@consola/runner-protocol';
+import type { AgentRunReport, HostLine, HostSessionStatus } from '@consola/runner-protocol';
 import { sameReport } from '../core/agentRun.ts';
-import type { HostLine, SessionStatus } from '../core/hostLine.ts';
 import type { AgentRunSession, ThreadHandle } from '../runtime/threadRuntime.ts';
 
-// The lines' types live in `core/`, where the runner's decisions read them; they are said here.
-export { HOST_LINE_TYPES, type HostLine, type SessionStatus } from '../core/hostLine.ts';
-
-/** A `HostLine` as printed: one JSON object on one line. */
+/**
+ * A `HostLine` as printed: one JSON object on one line. The runner reads it with
+ * `@consola/runner-protocol`'s `readHostLine`.
+ */
 export const encodeHostLine = (line: HostLine): string => `${JSON.stringify(line)}\n`;
 
 /**
@@ -29,7 +28,7 @@ export const writeHostLine = (line: HostLine): Effect.Effect<void> =>
  */
 export function sessionStatusOf(
   projection: Pick<OrchestrationV2ThreadProjection, 'runs' | 'runtimeRequests'>,
-): SessionStatus {
+): HostSessionStatus {
   if (projection.runtimeRequests.some((request) => request.status === 'pending')) return 'waiting';
   if (projection.runs.some(isActiveRun)) return 'working';
   return 'idle';
@@ -39,13 +38,15 @@ export function sessionStatusOf(
  * The session's status now: its thread's (`sessionStatusOf`), or for an agent run every thread's
  * (`AgentRunHandle.view`): a child that runs, or a report not yet delivered, keeps it `working`.
  */
-export function currentStatus(handle: Pick<ThreadHandle, 'snapshot' | 'agentRun'>): SessionStatus {
+export function currentStatus(
+  handle: Pick<ThreadHandle, 'snapshot' | 'agentRun'>,
+): HostSessionStatus {
   const agentRun = handle.agentRun ?? null;
   return agentRun === null ? sessionStatusOf(handle.snapshot()) : agentRun.view().status;
 }
 
 /** What the runner was last told of the session: `ready` says idle and the thread's title. */
-export type SaidOfSession = { readonly status: SessionStatus; readonly title: string };
+export type SaidOfSession = { readonly status: HostSessionStatus; readonly title: string };
 
 /**
  * Follows the thread's projection (`handle.snapshots()`, which starts with the current one) and
@@ -60,10 +61,10 @@ export const reportSession = (
   said: SaidOfSession,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
-    let status: SessionStatus = said.status;
+    let status: HostSessionStatus = said.status;
     let title = said.title;
     const agentRun = handle.agentRun ?? null;
-    const sayStatus = (nextStatus: SessionStatus) =>
+    const sayStatus = (nextStatus: HostSessionStatus) =>
       Effect.suspend(() => {
         if (nextStatus === status) return Effect.void;
         status = nextStatus;

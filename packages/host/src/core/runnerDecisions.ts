@@ -10,6 +10,7 @@ import {
   AGENT_RUN_SUMMARY_MAX,
   HARNESSES,
   isRepository,
+  readHostLine,
   readStartScriptLine,
 } from '@consola/runner-protocol';
 import type {
@@ -17,12 +18,11 @@ import type {
   AgentRunReport,
   EndedSession,
   Harness,
+  HostLine,
   Repository,
   SessionStart,
   SessionUpdate,
 } from '@consola/runner-protocol';
-import { readHostLine } from './hostLine.ts';
-import type { HostLine } from './hostLine.ts';
 
 /** The template a session's sandbox starts from (`sandbox-template/`, built on E2B under this name). */
 export const SESSION_TEMPLATE = 'consola-session';
@@ -246,7 +246,7 @@ export function readSessionLine(text: string): SessionLine {
   const script = readStartScriptLine(json);
   if (script.ok) return { kind: 'clone-failed', message: script.value.message };
   const line = readHostLine(json);
-  return line === null ? { kind: 'other' } : { kind: 'host', line };
+  return line.ok ? { kind: 'host', line: line.value } : { kind: 'other' };
 }
 
 /**

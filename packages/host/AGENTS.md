@@ -21,8 +21,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   touches the machine (`process`, `fetch`, `WebSocket`, timers). It may name the
   vendored `@t3tools/contracts` and `@consola/runner-protocol` (below). The
   runner's decisions live here too (`runnerDecisions.ts`, "The `runner`
-  command"), and the host's stdout lines (`hostLine.ts`: `HostLine` and its
-  reader), and an agent run's (`agentRun.ts`, `agentRunTools.ts`,
+  command"), and an agent run's (`agentRun.ts`, `agentRunTools.ts`,
   `mcpProtocol.ts`, and `followUp.ts`, a person's follow-up as the orchestrator
   reads it; "Agent runs").
 - `src/runtime/` holds Effect services over the vendored t3 packages. It may
@@ -803,8 +802,9 @@ The runner role (`consola-host runner`) starts it in a sandbox and reads its std
 session's thread (`ThreadRuntime.open`), then listens (`listenHost`), so
 `ready` means a client can connect now.
 
-- **Stdout is JSON lines and nothing else** (`HostLine`,
-  `adapters/stdoutEvents.ts`), each flushed before the next is written:
+- **Stdout is JSON lines and nothing else** (`@consola/runner-protocol`'s
+  `HostLine`, printed by `adapters/stdoutEvents.ts`; the runner reads them
+  with the protocol's `readHostLine`), each flushed before the next is written:
   `{"type":"ready","port":<n>}` (the port it got), with `--dev`
   `{"type":"dev-pass","pass":"<jwt>","expiresInSeconds":43200}`, then
   `{"type":"title","title":"…"}` and
@@ -1103,6 +1103,14 @@ consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runn
   message, and is read only before `ready` (the script prints it before the
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing. Once a session's end is said, a later `ready` exposes nothing.
+  The lines are untrusted: the agent in the sandbox can print on the host's
+  stdout, so any line may be its own. Each stream is read for its own
+  sandbox's session alone, and a line moves nothing but that session. Only
+  the first `ready` exposes a port, of that sandbox; a `title` or an
+  `agent-run` is scrubbed and bounded before the cell hears it ("Secrets",
+  below); an `exit` starts the backstop that stops that sandbox, and lets
+  its end read as the host's own. `hostUrl` and `hostHeaders` are the
+  provider's, never a line's text.
 - **An agent run's sandbox** (a `session.start` with `agentRun`; the protocol's
   `AGENTS.md`, "Agent runs"). Nothing else about an ordinary session changes.
   - Its variables (`sandboxEnvFor`) add `CONSOLA_AGENT_RUN`
@@ -1121,8 +1129,8 @@ consola-host runner --cell-url <wss://…/api/runner, or ws: to loopback> --runn
     that commit (a failure is its one `clone-failed` line), then passes
     `--agent-run "$CONSOLA_AGENT_RUN"` to the host.
   - The host's `{"type":"agent-run","state":…,"summary"?:…,"agents"?:[…]}` line
-    (`HostLine`, read by `readAgentRunReport`) becomes `session.update { sessionId,
-    agentRun }`, scrubbed (`scrubAgentRunReport`: summaries and ids, then bounded
+    (`HostLine`, read by `readHostLine`, which reads its report with
+    `readAgentRunReport`) becomes `session.update { sessionId, agentRun }`, scrubbed (`scrubAgentRunReport`: summaries and ids, then bounded
     to `AGENT_RUN_SUMMARY_MAX`; a dispatched agent whose name holds a secret is
     left out). The last report is kept and said again with the session's
     `running` state after every `hello`.

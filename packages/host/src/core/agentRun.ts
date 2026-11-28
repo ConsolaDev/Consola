@@ -11,13 +11,13 @@ import type {
   AgentRunReport,
   AgentRunState,
   DispatchedAgent,
+  HostSessionStatus,
 } from '@consola/runner-protocol';
 import type {
   OrchestrationV2Run,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadProjection,
 } from '@t3tools/contracts';
-import type { SessionStatus } from './hostLine.ts';
 
 /** The most dispatched agents that may run at once; a dispatch past it is refused. */
 export const MAX_RUNNING_AGENTS = 4;
@@ -210,7 +210,7 @@ export type ChildFacts = {
 export type Completion = { readonly summary: string; readonly afterMessageId: string | null };
 
 /** The run's report and the session's status (`status` line, idle exit), together. */
-export type AgentRunView = { readonly report: AgentRunReport; readonly status: SessionStatus };
+export type AgentRunView = { readonly report: AgentRunReport; readonly status: HostSessionStatus };
 
 /** Whether two views say the same: a line is printed only when the view changes. */
 export const sameView = (a: AgentRunView, b: AgentRunView): boolean =>
@@ -254,7 +254,7 @@ export function agentRunView(input: {
         : hasEnded({ status: orchestrator.lastRunStatus })
           ? 'failed'
           : 'working';
-  const status: SessionStatus = waiting ? 'waiting' : busy ? 'working' : 'idle';
+  const status: HostSessionStatus = waiting ? 'waiting' : busy ? 'working' : 'idle';
 
   const said =
     completion !== null && completion.afterMessageId === (orchestrator.lastMessage?.id ?? null)

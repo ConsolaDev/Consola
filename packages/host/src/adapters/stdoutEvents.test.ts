@@ -1,3 +1,5 @@
+import { HOST_LINE_TYPES } from '@consola/runner-protocol';
+import type { HostLine } from '@consola/runner-protocol';
 import { CommandId, ThreadId } from '@t3tools/contracts';
 import type { RuntimeMode } from '@t3tools/contracts';
 import * as Duration from 'effect/Duration';
@@ -23,12 +25,10 @@ import {
 import {
   currentStatus,
   encodeHostLine,
-  HOST_LINE_TYPES,
   reportAgentRun,
   reportSession,
   sessionStatusOf,
 } from './stdoutEvents.ts';
-import type { HostLine } from './stdoutEvents.ts';
 
 /** Every test runs on a machine of its own, with fake CLIs (`../testing/machine.ts`). */
 isolateMachine();

@@ -7,9 +7,9 @@ Paths below are relative to `packages/runner-protocol`.
 
 ## What it is
 
-What a runner (`consola-host runner`) and its cell, the cloud app
-(`apps/cloud-api`), say to each other, written once so that neither keeps its
-own copy:
+What a runner (`consola-host runner`), its cell, the cloud app
+(`apps/cloud-api`), and the session hosts it starts say to each other, written
+once so that no side keeps its own copy:
 
 - the messages over the runner's socket. Runner to cell: `hello`
   (`runnerId`, the `repositories` and `harnesses` it offers, the
@@ -24,6 +24,8 @@ own copy:
 - the session pass both sides check: `PASS_AUDIENCE`, `PASS_TYPE` (the JWS
   `typ`), `PASS_MAX_LIFETIME_SECONDS`, `PassClaims`, `passClaims` (builds the
   claims, throws on a grant the reader would refuse) and `readPassClaims`;
+- the lines a session's host prints on its stdout, `HostLine`, read with
+  `readHostLine` ("The host's lines", below);
 - the start script's own line, `StartScriptLine` (`exit` with `clone-failed`),
   read with `readStartScriptLine`. It is not one of the host's lines;
 - a follow-up, what the cell sends an agent run's host for its orchestrator
@@ -88,6 +90,37 @@ throws on what it reads.
   so a session that ended keeps its real end instead of becoming "the runner
   restarted".
 
+## The host's lines
+
+A session's host (`consola-host session`) tells its runner what it is doing
+by printing lines on its stdout (`src/hostLine.ts`). Each line is one JSON
+object, a `HostLine`, and the host prints nothing else there:
+
+- `ready` with the `port` it serves the session at (1 to 65535). The session
+  is idle, and its thread has its first title.
+- `dev-pass` with a `pass` and its `expiresInSeconds`, with `--dev` only, right
+  after `ready`.
+- `title` with the thread's `title` (it may be empty) and `status` with the
+  session's `status`, each as it changes. A status is one of
+  `HOST_SESSION_STATUSES` (`working`, `waiting`, `idle`). It is not
+  `SessionStatus`, which the runner tells the cell.
+- `exit` with the `reason` `idle`: the host is stopping by itself.
+- `agent-run` with an agent run's report (`AgentRunReport`, "Agent runs"
+  below) as it changes, its fields beside `type`.
+
+`readHostLine` reads one line, parsed from JSON, as strictly as the other
+readers. `HOST_LINE_TYPES` names every `type`. The start script's
+`clone-failed` line is none of them.
+
+**The lines are untrusted.** The host shares its sandbox with the agent, and
+the agent can write the host's stdout. So a line is what the sandbox printed,
+never proof that the host printed it. The runner ties each stream to its own
+sandbox, so a line speaks only for that sandbox's session, and it trusts
+nothing a line says. The cell hears only what the runner checked: the
+`hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
+and a title or a report scrubbed and bounded. `packages/host/AGENTS.md` ("The `runner`
+command") says what each line moves.
+
 ## Agent runs
 
 A session can start as an agent run (`src/agentRun.ts`): an automation's
@@ -147,6 +180,8 @@ pass for the person who wrote it (`sub`), and a JSON body of at most
 The cell and the runner deploy apart and every reader refuses what it does not
 know, so the side that reads goes first: add a field or a message to the
 reader and its handling, then to the sender. Removing one goes the other way.
+A host and its runner deploy apart too (the host from the session template),
+so the same order holds for the host's lines.
 
 ## Building and using it
 

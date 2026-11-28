@@ -27,13 +27,13 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
+import { HOST_LINE_TYPES } from '@consola/runner-protocol';
 import { E2BProvider } from '@consola/sandbox/e2b';
 import { decodeJwt } from 'jose';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { DEV_PASS_SECONDS } from './adapters/devPass.ts';
-import { HOST_LINE_TYPES } from './adapters/stdoutEvents.ts';
 import {
   DEFAULT_MAX_SESSION_MINUTES,
   DEV_SESSION_ID,
