@@ -34,11 +34,11 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@consola/acp-protocol": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@t3tools/provider-testing": "workspace:*",
     "@types/node": "catalog:",
-    "effect-acp": "workspace:*",
     "vite-plus": "catalog:"
   }
 }

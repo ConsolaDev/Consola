@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type * as EffectAcpSchema from "effect-acp/compat";
+import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import {
   decideToolCallUpdateEmission,
