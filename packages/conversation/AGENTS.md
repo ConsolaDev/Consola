@@ -25,10 +25,14 @@ folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
   URI, its content security policy, the documents' bootstraps);
 - the helpers both ends use to read the wire the same way: the socket's frame
   parts, the bounded snapshot, deduplicated bodies, a run's failure, the manual
-  continuation and the timeline (the entry points below).
+  continuation and the timeline (the entry points below);
+- the envelope of an ended session's record (`conversationRecord.ts`, 42.4,
+  CON-172): what is kept of a conversation once its host has gone ("An ended
+  session's record", below).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code, and it
-is a contract other people build against (root `AGENTS.md`, "Licensing").
+is a contract other people build against (root `AGENTS.md`, "Licensing"). The
+record's envelope is Consola's own code, MIT like the rest.
 
 ## Where each file came from
 
@@ -61,6 +65,8 @@ t3's names stay until 42.51 (CON-219).
 - **Their tests** came with them. `mcpApp.test.ts`'s cases for `shared`'s
   `toolOutput.ts` (`mcpAppFromToolItem`) stayed in `shared`, as
   `toolOutput.mcpApp.test.ts`.
+- **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
+  has no counterpart of.
 - **Changed:** `RpcScopeAuthorization`'s key is
   `@consola/conversation/rpc/RpcScopeAuthorization` (t3's was
   `t3/contracts/RpcScopeAuthorization`). A middleware's key names it in the
@@ -78,13 +84,103 @@ is 42.54's (CON-222).
   stays internal, as in t3).
 - `@consola/conversation/<helper>`: each file from `shared`, an entry point of
   its own, as `@t3tools/shared/<helper>` was (`package.json` `exports`).
+- `@consola/conversation/conversationRecord`: the record's envelope, an entry
+  point of its own, so the barrel stays what `contracts` exported.
 
 Everything that speaks the wire imports it: `@consola/host`, the copied t3
 packages and lifted server under `vendor/t3code` (the orchestration and the
 providers), `@consola/agent-ui`'s copy of t3's chat, and
-`@consola/cloud-session-e2e`'s test. Later, `harness-core` (42.3), the
-envelope of an ended session's record (42.4, CON-172, which lands here) and
-`conversation-client` (42.24, CON-192).
+`@consola/cloud-session-e2e`'s test. Later, `harness-core` (42.3) and
+`conversation-client` (42.24, CON-192), which reads a stored record back
+(42.27, CON-195).
+
+## An ended session's record
+
+A cloud session's conversation lives in its sandbox's memory, and the sandbox
+stops after ten idle minutes. To show an ended conversation, the session host
+prints its record (42.23, CON-191), the runner copies it out in numbered
+batches and seals it (42.22, CON-190, over `runner-protocol`'s messages, 42.20,
+CON-188), and cloud-api keeps it and serves it back (42.21, CON-189). The
+envelope is the one shape all of them agree on, in `src/conversationRecord.ts`.
+
+**What it holds.** One JSON object, `CONVERSATION_RECORD_VERSION` (1) of
+`CONVERSATION_RECORD_FORMAT`:
+
+- `format` and `version`;
+- `threadId`: which conversation it is (on a host, the session's id);
+- `startedAt` and `endedAt`, ISO times: when the session started and ended;
+- `events`: the thread's stored events, in the order the host's
+  `events(after)` replays them (`OrchestrationV2StoredEvent`:
+  `{ sequence, commandId, event }`, projected for the wire, each in the wire's
+  JSON, `encodeConversationRecordEvent`). The first is the thread's creation
+  (`thread.created`), and a sequence only grows; the host's store numbers every
+  thread's events together, so they need not be consecutive;
+- `appDocuments`: the MCP app documents the record names, each by the
+  `attachmentId` its tool item's app reference names, with the saved
+  document's `sha256` (lowercase hex), its length in `bytes` and the `csp` the
+  tool declared (as `readMcpAppCsp` keeps it). The documents' bytes are not in
+  the record: they travel and are kept beside it, as blobs named by their hash,
+  so a document (up to `MCP_APP_MAX_HTML_BYTES`, more than a socket frame)
+  never has to fit in a part of the record, and whoever serves one checks it
+  against its hash. 42.46 (CON-214) carries and keeps them; until then a
+  record names none;
+- `cutOff`: null for a whole record, or why it is not
+  (`CONVERSATION_RECORD_CUT_OFF_REASONS`): `copy-fell-behind` (the host left
+  events out rather than hold up a turn), `too-large` (the record reached its
+  size cap) or `unfinished` (the session ended before its host said the record
+  was done: a crash, the sandbox's lifetime). A new reason joins the reader
+  before any writer uses it.
+
+`encodeConversationRecord` writes the fields in the order they become known:
+the head (`format`, `version`, `threadId`, `startedAt`) as the copy begins,
+then the events and the documents as the session stores them, then the end
+(`endedAt`, `cutOff`) at the seal.
+
+**cloud-api never opens it.** Every field but `events` is the record's frame:
+ids, times, hashes, a policy's domains and a reason, and no item and no text
+of the conversation. A side that never parses an item (the runner, cloud-api,
+which imports no conversation package) stores, serves and assembles a record
+by its frame alone, with `events` an array of JSON values it does not open,
+each part's events in order. So a new kind of item needs no cloud-api deploy.
+Sizes and caps are `runner-protocol`'s (42.20): the envelope states none.
+
+**Reading it** (`readConversationRecord`) is for the packages that read
+items: the host's tests now, `conversation-client` later. It returns
+`{ ok: true, value }` or `{ ok: false, reason }`, and never throws.
+
+- **The frame is strict.** An unknown `format` or `version`, a missing field,
+  a field the record does not name, a value that is not what the field names,
+  a document named twice and a policy holding what an app's policy may not are
+  refused. A change a reader of a version could misread is a new version, and
+  the reader keeps reading every version it ever read, since a record is kept
+  long after its host is gone.
+- **The events read as the wire reads them.** Each decodes through the wire's
+  own stream item (`OrchestrationV2ThreadStreamItem`'s `event`), so an event
+  or a turn item of a type the reader does not know is kept as an
+  `unknown-event` and skipped, and a field a newer host added is left out: a
+  record written by a newer host still reads, as its live stream did. A known
+  event must decode in full. An event of another thread, out of order, or a
+  first event that is not `thread.created` is refused, and so is a whole
+  record (`cutOff` null) with no event.
+- **A reason names the field** (`events[3].event.payload.status`) and what was
+  expected there, never what the field held, so it can be logged. Of the
+  problems a union reports, the reason names the deepest.
+
+**Reading it back** (`conversationRecordStream`): the record as the thread
+stream a client joining at the thread's creation would have read, a snapshot
+of the thread as created, then every event after it. A client folds it with
+the reducer it folds the live stream with (t3's `applyThreadStreamItem`), so
+the stored conversation shows as the live one did. `@consola/host`'s
+`rpcServer.test.ts` (t3's client over the host's socket, the `simple` replay)
+and `threadRuntime.test.ts` (`tool_call_denied_write`, with its approval) fold
+a replayed session both ways, live and from its record after JSON, and find
+the same projection (`testing/conversationRecord.ts`).
+
+**One thread.** A record holds the session's own thread. An agent run's
+dispatched agents' threads are not in it: project 41 makes each agent a run of
+its own, with its own record. Keeping a record is not resuming it: a
+conversation that outlives its sandbox is project 27's (and, for an
+orchestrator, CON-39's).
 
 ## The rule
 

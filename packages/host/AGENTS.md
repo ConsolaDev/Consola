@@ -50,8 +50,12 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   (the session command over a replay, which `bin.test.ts` starts with node),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one),
   `localProvider.ts` (a `SandboxProvider` whose sandboxes are a temporary
-  folder and a `replaySession.ts` process, its ports `http://127.0.0.1:<port>`)
-  and `replayRunner.ts` (the runner command over it).
+  folder and a `replaySession.ts` process, its ports `http://127.0.0.1:<port>`),
+  `replayRunner.ts` (the runner command over it) and `conversationRecord.ts` (a
+  session's stored events kept as an ended session's record in JSON, read back
+  and folded as t3's client folds the live stream; `rpcServer.test.ts` and
+  `threadRuntime.test.ts` compare it with what a client watching the session
+  folded).
   No other ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
   seams, and reach `bin.ts` to run its command.

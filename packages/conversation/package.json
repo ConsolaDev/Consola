@@ -2,7 +2,7 @@
   "name": "@consola/conversation",
   "version": "0.0.0",
   "private": true,
-  "description": "A conversation's wire: the thread's ids, items, commands, stream items and RPC methods, and MCP apps' shapes and checks. A fork of the thread part of t3code's contracts and the wire half of its shared.",
+  "description": "A conversation's wire: the thread's ids, items, commands, stream items and RPC methods, and MCP apps' shapes and checks, and the envelope of an ended session's record. A fork of the thread part of t3code's contracts and the wire half of its shared.",
   "license": "MIT",
   "type": "module",
   "exports": {
