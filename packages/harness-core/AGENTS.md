@@ -133,6 +133,15 @@ copied provider packages and lifted server under `vendor/t3code` (and
 `client-runtime`, `@consola/host` and `@consola/agent-ui`'s copy of t3's chat.
 Each depends on it (`"@consola/harness-core": "workspace:*"`).
 
+The browser reads the contract side, and a few pure files of the server side
+too, but only through t3's copied views: `agent-ui`'s copy of t3's chat, and
+`shared`'s files it reads, reach `server/assistantCitations.ts`,
+`composerContextReferences.ts`, `git.ts`, `model.ts`, `path.ts`,
+`relaySigning.ts` and `semver.ts` (none imports a builtin; its build would say
+so). Nothing new may: `conversation-client` (42.24) reads only each harness's
+`client` subpath, and a helper a browser needs moves to the contract side
+first.
+
 Next, in project 42's order: `harness-testing` (42.6, CON-174) imports only
 this package among workspace packages (its `TestProviderHost` can take
 `DEFAULT_PROVIDER_HOST_SETTINGS`), then `harness-acp` (42.7, CON-175) and
