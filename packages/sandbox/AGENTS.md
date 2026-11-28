@@ -52,6 +52,19 @@ an in-memory fake provider for other packages' tests, and the E2B provider
 - A sandbox's exposed ports need the provider's own credential, unless
   `create` asks for `publicPorts`, which opens every port it listens on to
   anyone with the address. Ask for it only where what listens guards itself.
+  `exposePort` says what that credential is: its `headers` (lowercase names)
+  are what a client sends with every request to the address, a WebSocket's
+  upgrade included, and are empty when the ports are public or the provider
+  locks none. They are the same for every port of a sandbox and through a
+  handle attached by its id. A value is a credential: it never reaches a
+  browser, a log or a message, so a browser reaches a locked port only through
+  something that adds the headers (the session gateway). `sandboxesFrom`
+  refuses a provider's headers past `PORT_HEADERS_MAX` (4), with a name that
+  is not lowercase, one a client or proxy sets for itself (`host`,
+  `authorization`, `cookie`, the hop-by-hop ones, `sec-*`, `proxy-*`,
+  `x-forwarded-*`…), or a value with a control character, outside visible
+  ASCII or over 1024 characters, and its refusal names the header, never the
+  value.
 - A runner that restarted reaches what it left by id: `attach(id)` for a
   handle (`not-found` once it stopped), `stop(id)` to end it (stopping one
   that is gone does nothing). Keep the ids somewhere that survives the
@@ -74,7 +87,8 @@ an in-memory fake provider for other packages' tests, and the E2B provider
   provider fails a command whose folder is not there. `fake.sandboxes` says
   what was asked of it: each sandbox's template, variables, state, lifetime
   and `remainingSeconds`, `publicPorts`, commands and exposed ports, and its
-  files.
+  files. A locked fake sandbox's ports need `FAKE_PORT_HEADER` with
+  `fakePortToken(id)`, made up; a public one's need none.
   `POSIX_PROGRAMS` holds stand-ins for the few POSIX tools the contract runs.
 
 ## The layers
@@ -172,8 +186,11 @@ its top (`LAYERS`), so a new folder is added there first.
      for a port, a different one for each port and each sandbox. A sandbox
      created with `publicPorts` has every port reached there with no
      credential of the provider's (a browser's WebSocket included), and
-     whatever listens guards itself; without it, a provider that can lock
-     its ports keeps them locked.
+     whatever listens guards itself, so its port's `headers` are empty;
+     without it, a provider that can lock its ports keeps them locked, and
+     its `headers` name its credential, the same for every port and every
+     handle on the sandbox, an attached one included. Never put a header's
+     value in a message;
    - a lifetime is a hard maximum: the provider stops the sandbox once it
      runs out, and `attach` never lengthens it (an SDK whose "connect"
      extends a timeout, as E2B's does, needs telling not to);
@@ -225,12 +242,16 @@ reruns the live contract.
   header (`e2b-traffic-access-token`, else `403`), which a browser cannot
   add to a WebSocket. With `publicPorts`, anyone with the address reaches
   every port the sandbox listens on (E2B's setting is per sandbox, not per
-  port). E2B's own control channel keeps its own token either way. Only the
-  runner's session sandboxes ask for it, and only until a gateway stands in
-  front of them (Linear: "10.5 A session gateway: sandboxes stay private,
-  the browser reaches the host through Consola",
-  https://linear.app/consola/issue/CON-105). The interface does not hand out
-  the traffic token yet; the gateway will need it.
+  port). E2B's own control channel keeps its own token either way. A locked
+  sandbox's port is exposed with that token as its one header,
+  `e2b-traffic-access-token`, read from the SDK's `trafficAccessToken`, which
+  E2B hands out on create and on connect alike, so a handle attached by id has
+  it too; a public sandbox has none, and its ports need no header. Checked on
+  2026-11-28 (e2b 2.64.0): without the header a locked port answers 403, a
+  WebSocket's upgrade included, and with it the request goes through; a wrong
+  token is 403. The session gateway (Linear: "10.5 A session gateway:
+  sandboxes stay private, the browser reaches the host through Consola",
+  https://linear.app/consola/issue/CON-105) adds it for the browser.
 - **Errors.** A missing file or template is `not-found`; a sandbox E2B says
   is gone is `not-running` to a handle and `not-found` to `attach`; an id
   E2B calls invalid (400) is `not-found` to `attach` and nothing to stop.

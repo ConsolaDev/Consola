@@ -80,6 +80,15 @@ function inSandbox(
   };
 }
 
+/** Whether two ports need the same headers, in any order. */
+function sameHeaders(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => a[name] === b[name]);
+}
+
 const MISSING_FILE = `${DIR}/no-such-file`;
 const NO_SUCH_SANDBOX = 'consola-contract-no-such-sandbox';
 
@@ -325,6 +334,37 @@ export const sandboxContract: readonly ContractCheck[] = [
         holds(theirs.url !== first.url, `Two sandboxes expose port 7420 at ${first.url}.`);
       });
     }),
+  },
+  {
+    name: 'says what a client sends to reach a port: the same headers each time, through a handle attached by its id too, and none once its ports are public',
+    run: async ({ provider, template }) => {
+      const sandboxes = sandboxesFrom(provider);
+      // A header's value is a credential, so a failure names headers, never their values.
+      await sandboxes.withSandbox({ template }, async (locked) => {
+        const first = (await locked.exposePort(7420)).headers;
+        holds(
+          sameHeaders((await locked.exposePort(7420)).headers, first),
+          'Exposing port 7420 twice gave two sets of headers.',
+        );
+        holds(
+          sameHeaders((await locked.exposePort(7421)).headers, first),
+          "Ports 7420 and 7421 of one sandbox need other headers: a sandbox's credential is its own, not a port's.",
+        );
+        const attached = await sandboxes.attach(locked.id);
+        holds(
+          sameHeaders((await attached.exposePort(7420)).headers, first),
+          'A handle attached by its id gives port 7420 other headers than the handle that created the sandbox.',
+        );
+      });
+      await sandboxes.withSandbox({ template, publicPorts: true }, async (open) => {
+        const { headers } = await open.exposePort(7420);
+        const names = Object.keys(headers);
+        holds(
+          names.length === 0,
+          `A sandbox with public ports needs ${names.join(', ')} to reach port 7420.`,
+        );
+      });
+    },
   },
   {
     name: 'ends its running commands when it stops',

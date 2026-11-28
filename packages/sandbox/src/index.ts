@@ -10,10 +10,12 @@ export {
 } from './domain/capabilities';
 export { isSandboxError, SandboxError, type SandboxErrorCode } from './domain/errors';
 export type { Command, CommandResult, CreateSandboxOptions, ExposedPort } from './domain/sandbox';
+export { PORT_HEADERS_MAX } from './domain/rules';
 export type {
   ProviderCommand,
   ProviderKeepAlive,
   ProviderPausing,
+  ProviderPort,
   ProviderSandbox,
   ProviderSnapshots,
   SandboxProvider,
@@ -37,6 +39,8 @@ export {
 export { ContractFailure } from './contract/expect';
 export {
   FAKE_DEFAULT_CWD,
+  FAKE_PORT_HEADER,
+  fakePortToken,
   type FakeCommandRecord,
   type FakeFiles,
   type FakeProcess,

@@ -53,8 +53,11 @@ export interface ProviderSandbox {
   readFile(path: string): Promise<Uint8Array>;
   /** Writes the file whole, replacing one that is there and creating missing folders. */
   writeFile(path: string, content: Uint8Array): Promise<void>;
-  /** The http or https address the port is reached at from outside the sandbox. */
-  exposePort(port: number): Promise<string>;
+  /**
+   * Where the port is reached from outside the sandbox, and what a client sends to reach it
+   * there. The same each time for a port.
+   */
+  exposePort(port: number): Promise<ProviderPort>;
   /**
    * Ends every command still running in the sandbox (each `wait` settles with null), then the
    * sandbox itself. Stopping a sandbox that has stopped already does nothing. From then on every
@@ -64,6 +67,19 @@ export interface ProviderSandbox {
    * tell.
    */
   stop(): Promise<void>;
+}
+
+/** An exposed port, as a provider answers it. */
+export interface ProviderPort {
+  /** The http or https address. */
+  readonly url: string;
+  /**
+   * The headers (lowercase names) a client must send with every request to `url`, a
+   * WebSocket's upgrade included: the provider's credential for a locked sandbox. Absent or
+   * empty when the sandbox's ports are public, or the provider locks none. Never put a value in
+   * a message.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface ProviderCommand {

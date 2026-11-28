@@ -9,6 +9,7 @@ import {
   lifetimeProblem,
   nameProblem,
   pathProblem,
+  portHeadersProblem,
   portProblem,
   sandboxIdProblem,
   templateProblem,
@@ -60,6 +61,7 @@ export interface Sandbox {
   readTextFile(path: string): Promise<string>;
   /** Writes the file whole (a string as UTF-8), creating missing folders. */
   writeFile(path: string, content: string | Uint8Array): Promise<void>;
+  /** Where `port` is reached from outside, and the headers a client sends to reach it there. */
   exposePort(port: number): Promise<ExposedPort>;
   /** Stops the sandbox. Calling it again, or while it stops, waits for the same stop. */
   stop(): Promise<void>;
@@ -371,9 +373,19 @@ class GuardedSandbox implements Sandbox {
   async exposePort(port: number): Promise<ExposedPort> {
     refuseIf(portProblem(port));
     this.ensureRunning();
-    const url = await fromProvider(() => this.inner.exposePort(port));
-    refuseFromProvider(exposedUrlProblem(url));
-    return { port, url, host: new URL(url).host };
+    const answer = await fromProvider(() => this.inner.exposePort(port));
+    if (answer === null || typeof answer !== 'object') {
+      refuseFromProvider(`The provider answered exposing port ${port} with no address.`);
+    }
+    const { url, headers } = answer;
+    refuseFromProvider(exposedUrlProblem(url) ?? portHeadersProblem(port, headers));
+    // A copy of the provider's own, so nothing the provider keeps changes what was handed out.
+    return {
+      port,
+      url,
+      host: new URL(url).host,
+      headers: Object.freeze({ ...headers }),
+    };
   }
 
   stop(): Promise<void> {
