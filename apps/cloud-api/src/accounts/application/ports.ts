@@ -29,9 +29,45 @@ export type MembershipStore = {
   membersOf(workspaceId: string): Promise<WorkspaceMember[]>;
 };
 
+/**
+ * Changes to who is in a workspace and as what. Each is one transaction that holds the
+ * workspace's owners and the person's row while it judges (`wouldLeaveNoOwner`), so two changes at
+ * once never leave a workspace without an owner: the second is judged on what the first left.
+ */
+export type MembershipWrites = {
+  /**
+   * Gives the person `role` in the workspace. `not-a-member` when they are not in it, and
+   * `last-owner` when they are its only owner and `role` is not owner: then nothing changes.
+   */
+  changeRole(change: {
+    workspaceId: string;
+    personId: string;
+    role: WorkspaceRole;
+  }): Promise<'changed' | 'not-a-member' | 'last-owner'>;
+  /**
+   * Takes the person out of the workspace, together with whatever the rest of the app keeps of
+   * them there (their places in its teams, their Slack links), or none of it. `not-a-member` when
+   * they are not in it, and `last-owner` when they are its only owner: then nothing changes. A
+   * failure part-way changes nothing either, and rejects.
+   */
+  remove(ids: {
+    workspaceId: string;
+    personId: string;
+  }): Promise<'removed' | 'not-a-member' | 'last-owner'>;
+};
+
+/**
+ * What the rest of the app does once someone is out of a workspace, after their removal (or
+ * their leaving) is written: it ends their cloud sessions there. It never rejects: a failure is
+ * the adapter's to log, and the removal stands.
+ */
+export type Departures = {
+  left(ids: { workspaceId: string; personId: string }): Promise<void>;
+};
+
 export type SessionStore = {
-  /** Makes the workspace the session's active one. */
-  setActiveWorkspace(ids: { sessionId: string; workspaceId: string }): Promise<void>;
+  /** Makes the workspace the session's active one, or leaves it with none (null). */
+  setActiveWorkspace(ids: { sessionId: string; workspaceId: string | null }): Promise<void>;
   /** The active workspace of the person's most recently used session that has one, if any. */
   lastActiveWorkspace(userId: string): Promise<string | null>;
 };

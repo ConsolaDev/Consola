@@ -7,7 +7,11 @@ import { migrate as migrateNodePg } from 'drizzle-orm/node-postgres/migrator';
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
 import pg from 'pg';
-import type { Database as AccountsDatabase } from '../accounts/adapters/persistence/database.js';
+import type {
+  Database as AccountsDatabase,
+  Transaction as AccountsTransaction,
+} from '../accounts/adapters/persistence/database.js';
+import type { MembershipHooks } from '../accounts/adapters/persistence/membershipWrites.js';
 import { schema as accountsSchema } from '../accounts/adapters/persistence/schema.js';
 import type { WorkspaceStoreHooks } from '../accounts/adapters/persistence/workspaceStore.js';
 import type {
@@ -15,6 +19,7 @@ import type {
   Transaction as CompanyTransaction,
 } from '../company/adapters/persistence/database.js';
 import * as gitHubTables from '../company/adapters/persistence/gitHubTables.js';
+import { leaveWorkspace } from '../company/adapters/persistence/membership.js';
 import { schema as companySchema } from '../company/adapters/persistence/schema.js';
 import { openWorkspace } from '../company/adapters/persistence/teams.js';
 
@@ -106,15 +111,30 @@ export async function migrateDatabase(database: OpenDatabase): Promise<void> {
 }
 
 /**
+ * The one cast of a transaction, for company's side of a change accounts makes: accounts opened
+ * it, typed over accounts' tables, and company writes its own tables in it. Both parts' Drizzle
+ * instances are on one client (above), so it is a transaction on the one database whatever its
+ * type says, and company's hooks build their queries from company's tables alone, never through
+ * the schema's relational queries.
+ */
+const inCompany = (tx: AccountsTransaction): CompanyTransaction =>
+  tx as unknown as CompanyTransaction;
+
+/**
  * What accounts' workspace store runs inside the transaction that makes a workspace: company's
  * `openWorkspace`, which makes its first team with the owner in it, so a workspace is born whole
  * or not at all.
  */
 export const workspaceOpening: WorkspaceStoreHooks = {
-  onCreated: (tx, opened) =>
-    // The one cast of a transaction: accounts opened it, typed over accounts' tables, and company
-    // writes its own tables in it. Both parts' Drizzle instances are on one client (above), so it
-    // is a transaction on the one database whatever its type says, and `openWorkspace` builds its
-    // queries from company's tables alone, never through the schema's relational queries.
-    openWorkspace(tx as unknown as CompanyTransaction, opened),
+  onCreated: (tx, opened) => openWorkspace(inCompany(tx), opened),
+};
+
+/**
+ * What accounts' membership writes run inside the transaction that takes a person out of a
+ * workspace (a removal, or their leaving): company's `leaveWorkspace`, which takes them out of
+ * every team there and drops their Slack links there, so a team never lists someone the
+ * workspace no longer has, and a failure leaves them in both.
+ */
+export const membershipChanges: MembershipHooks = {
+  onLeft: (tx, left) => leaveWorkspace(inCompany(tx), left),
 };

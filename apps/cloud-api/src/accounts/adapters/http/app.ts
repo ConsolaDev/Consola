@@ -1,8 +1,21 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { describeMe } from '../../application/me.js';
-import { listActiveWorkspaceMembers } from '../../application/members.js';
-import type { MembershipStore, SessionStore, WorkspaceStore } from '../../application/ports.js';
+import {
+  changeMemberRole,
+  leaveWorkspace,
+  listActiveWorkspaceMembers,
+  removeMember,
+} from '../../application/members.js';
+import type { MembersList } from '../../application/members.js';
+import type {
+  Departures,
+  MembershipStore,
+  MembershipWrites,
+  SessionStore,
+  WorkspaceStore,
+} from '../../application/ports.js';
 import {
   createWorkspace,
   listMyWorkspaces,
@@ -19,9 +32,12 @@ import {
 import type { MyWorkspace } from '../../domain/workspace.js';
 import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
 import {
+  deleteActiveWorkspaceMember,
   getActiveWorkspaceMembers,
   getMe,
   listWorkspaces,
+  patchActiveWorkspaceMember,
+  postLeaveActiveWorkspace,
   postWorkspace,
   putActiveWorkspace,
   putActiveWorkspaceIcon,
@@ -35,6 +51,13 @@ const workspaceAnswer = (workspace: MyWorkspace) => ({
   canManage: mayManageWorkspace(workspace.role),
 });
 
+/** The members answer, as the contract names it (`MembersList`): the use case's, less its kind. */
+const membersAnswer = ({ members, canInvite, inviteRoles }: MembersList) => ({
+  members,
+  canInvite,
+  inviteRoles,
+});
+
 /** The request's session, set by `requireSession` on the routes that need one. */
 type WithSession = { Variables: { session: SignedIn } };
 
@@ -46,7 +69,10 @@ export type AccountRouteDeps = {
   currentSession: (headers: Headers) => Promise<SignedIn | null>;
   workspaces: WorkspaceStore;
   memberships: MembershipStore;
+  membershipWrites: MembershipWrites;
   sessions: SessionStore;
+  /** What the rest of the app does once someone is out of a workspace: ends their sessions. */
+  departures: Departures;
   /** The deployment's region, which every new workspace is made in. */
   region: Region;
 };
@@ -65,7 +91,16 @@ export type AccountRouteDeps = {
  * request is 401 whatever it sends.
  */
 export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps): void {
-  const { handleAuth, currentSession, workspaces, memberships, sessions, region } = deps;
+  const {
+    handleAuth,
+    currentSession,
+    workspaces,
+    memberships,
+    membershipWrites,
+    sessions,
+    departures,
+    region,
+  } = deps;
 
   app.all('/api/auth/*', (c) => handleAuth(c.req.raw));
 
@@ -137,10 +172,61 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
         return c.json({ error: 'no_active_workspace' } as const, 409);
       }
       if (answer.kind === 'not-a-member') return c.json({ error: 'not_a_member' } as const, 403);
-      return c.json(
-        { members: answer.members, canInvite: answer.canInvite, inviteRoles: answer.inviteRoles },
-        200,
+      return c.json(membersAnswer(answer), 200);
+    },
+  );
+
+  // A change to one member of the session's active workspace. Neither the workspace nor anyone's
+  // role comes from the request: both are read from the database, and the rules decide.
+  app.openapi(
+    {
+      ...patchActiveWorkspaceMember,
+      middleware: [requireSession, requireShownWorkspace] as const,
+    },
+    async (c) => {
+      const answer = await changeMemberRole(
+        { memberships, membershipWrites },
+        c.var.session,
+        c.req.valid('param').personId,
+        c.req.valid('json'),
       );
+      if (answer.kind === 'changed') return c.json(membersAnswer(answer), 200);
+      return memberChangeRefused(c, answer.kind);
+    },
+  );
+
+  app.openapi(
+    {
+      ...deleteActiveWorkspaceMember,
+      middleware: [requireSession, requireShownWorkspace] as const,
+    },
+    async (c) => {
+      const answer = await removeMember(
+        { memberships, membershipWrites, departures },
+        c.var.session,
+        c.req.valid('param').personId,
+      );
+      if (answer.kind === 'removed') return c.json(membersAnswer(answer), 200);
+      return memberChangeRefused(c, answer.kind);
+    },
+  );
+
+  app.openapi(
+    {
+      ...postLeaveActiveWorkspace,
+      middleware: [requireSession, requireShownWorkspace] as const,
+    },
+    async (c) => {
+      const answer = await leaveWorkspace(
+        { memberships, membershipWrites, sessions, departures },
+        c.var.session,
+      );
+      if (answer.kind === 'no-workspace') {
+        return c.json({ error: 'no_active_workspace' } as const, 409);
+      }
+      if (answer.kind === 'not-a-member') return c.json({ error: 'not_a_member' } as const, 403);
+      if (answer.kind === 'last-owner') return c.json({ error: 'last_owner' } as const, 409);
+      return c.json({ workspace: answer.workspace && workspaceAnswer(answer.workspace) }, 200);
     },
   );
 
@@ -181,6 +267,25 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
             return c.json({ error: 'invalid_workspace', problems } as const, 400);
           }),
   );
+}
+
+/** How a change to one member that was not made is answered, by why. */
+function memberChangeRefused(
+  c: Context,
+  why: 'no-workspace' | 'not-a-member' | 'member-not-found' | 'not-allowed' | 'last-owner',
+) {
+  switch (why) {
+    case 'no-workspace':
+      return c.json({ error: 'no_active_workspace' } as const, 409);
+    case 'not-a-member':
+      return c.json({ error: 'not_a_member' } as const, 403);
+    case 'member-not-found':
+      return c.json({ error: 'member_not_found' } as const, 404);
+    case 'not-allowed':
+      return c.json({ error: 'not_allowed' } as const, 403);
+    case 'last-owner':
+      return c.json({ error: 'last_owner' } as const, 409);
+  }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

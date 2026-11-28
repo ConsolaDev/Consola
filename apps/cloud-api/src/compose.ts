@@ -10,6 +10,7 @@ import { ACCOUNT_ROUTES, registerAccountRoutes } from './accounts/adapters/http/
 import { createMembershipReader } from './accounts/adapters/persistence/membershipReader.js';
 import { createDrizzleStores as createAccountStores } from './accounts/adapters/persistence/stores.js';
 import { checkHealth as checkAccountsHealth } from './accounts/application/health.js';
+import type { Departures } from './accounts/application/ports.js';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/gitHubApp.js';
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
@@ -43,6 +44,7 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
+import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
 import { answeringInSlack } from './company/application/slackAnswers.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
@@ -51,7 +53,7 @@ import type { CloudSessionPorts } from './company/application/ports.js';
 import type { CloudConfig } from './config.js';
 import { createFrontDoor } from './http/frontDoor.js';
 import { RING_ROUTES, registerHealthRoute } from './http/health.js';
-import { workspaceOpening } from './persistence/database.js';
+import { membershipChanges, workspaceOpening } from './persistence/database.js';
 import type { AppDatabase } from './persistence/database.js';
 
 /**
@@ -120,7 +122,9 @@ export type Api = {
  * built on its own view of the database; company's routes and GitHub's learn who is asking from
  * accounts' sessions (`whoIsAskingOf`) and their role from accounts' `member`
  * (`createMembershipReader`). A workspace is made with its first team in the same transaction
- * (`workspaceOpening`).
+ * (`workspaceOpening`), and a person who leaves one is taken out of its teams and Slack links in
+ * the transaction that takes them out of it (`membershipChanges`), then their cloud sessions
+ * there end (`departures`). The ring's hooks are taken as the app is built.
  *
  * A GitHub App key that cannot be read or is not an RSA private key, and a pass key that is not
  * an Ed25519 private key, fail here, as a `ConfigError`. With a runner configured, the pass key's
@@ -134,7 +138,9 @@ export async function composeApi(
   const { db, config } = deps;
   const report = (line: string) => console.error(line);
 
-  const accounts = createAccountStores(db.accounts, workspaceOpening);
+  // Company's side of a workspace's making and of a person's leaving it, each run inside
+  // accounts' own transaction (`src/persistence/database.ts`).
+  const accounts = createAccountStores(db.accounts, { ...workspaceOpening, ...membershipChanges });
   const membership = createMembershipReader(db.accounts);
   const company = createCompanyStores(db.company);
   const gitHubStores = createGitHubStores(db.company);
@@ -215,6 +221,15 @@ export async function composeApi(
     gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
   };
 
+  // Once someone is out of a workspace (removed, or left), their cloud sessions there end. The
+  // removal is written by then, so a failure here is logged and changes nothing of it.
+  const departures: Departures = {
+    left: (left) =>
+      endSessionsOfFormerMember(cloudSessions, left).catch(() => {
+        report('Ending the cloud sessions of someone who left a workspace failed.');
+      }),
+  };
+
   const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
 
   registerAccountRoutes(app, {
@@ -222,7 +237,9 @@ export async function composeApi(
     currentSession: currentSessionOf(auth),
     workspaces: accounts.workspaces,
     memberships: accounts.memberships,
+    membershipWrites: accounts.membershipWrites,
     sessions: accounts.sessions,
+    departures,
     region: config.region,
   });
 

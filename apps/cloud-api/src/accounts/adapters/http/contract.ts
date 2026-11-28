@@ -189,6 +189,18 @@ export const ListedMember = WorkspaceMember.extend({
     'whether they may remove them, and whether it is their own row to leave.',
 });
 
+export const MembersList = z
+  .strictObject({
+    members: z.array(ListedMember),
+    canInvite: z.boolean(),
+    inviteRoles: z.array(z.enum(WORKSPACE_ROLES)),
+  })
+  .openapi('MembersList', {
+    description:
+      'The members, with their roles and what the person may do with each, and whether and as ' +
+      'which roles they may invite.',
+  });
+
 export const getActiveWorkspaceMembers = createRoute({
   method: 'get',
   path: '/api/me/workspace/members',
@@ -197,21 +209,143 @@ export const getActiveWorkspaceMembers = createRoute({
     'Every member of the workspace may list them. A person is named by the id the rest of ' +
     'the API knows them by (`id`), so the web app can put a name to the ids other answers hold.',
   responses: {
-    200: json(
-      z.strictObject({
-        members: z.array(ListedMember),
-        canInvite: z.boolean(),
-        inviteRoles: z.array(z.enum(WORKSPACE_ROLES)),
-      }),
-      'The members, with their roles and what the person may do with each, and whether and as ' +
-        'which roles they may invite.',
-    ),
+    200: json(MembersList, 'The members, and what the person may do with each.'),
     401: signedOut,
     403: json(
       failure('not_a_member'),
       'The person is not in the workspace their session names, any more or ever.',
     ),
     409: json(failure('no_active_workspace'), 'The session has no active workspace.'),
+  },
+});
+
+export const MemberRoleChange = z
+  .object({ role: z.enum(WORKSPACE_ROLES) })
+  .openapi('MemberRoleChange', { description: 'The role the member is to have.' });
+
+const memberParams = z.object({
+  personId: z
+    .string()
+    .openapi({ param: { name: 'personId', in: 'path' }, description: "The member's id." }),
+});
+
+const shownWorkspace =
+  `Takes \`${WORKSPACE_HEADER}\`: the workspace the page shows, which must be the session’s ` +
+  'active one.';
+
+const noHeader = `There is no \`${WORKSPACE_HEADER}\` header.`;
+
+/** A change to one member of the active workspace, refused before or by its rules. */
+const memberChangeRefused = (own: string, badRequest = noHeader) => ({
+  400: json(failure('invalid_request'), badRequest),
+  401: signedOut,
+  403: {
+    content: {
+      'application/json': {
+        schema: z.union([failure('not_a_member'), failure('not_allowed'), failure('bad_origin')]),
+      },
+    },
+    description:
+      `The person is not in the workspace (\`not_a_member\`), may not ${own} ` +
+      '(`not_allowed`), or the change did not come from the web app (`bad_origin`).',
+  },
+  404: json(
+    failure('member_not_found'),
+    'The workspace has no member with that id, whether or not they are in another.',
+  ),
+  409: {
+    content: {
+      'application/json': {
+        schema: z.union([
+          failure('no_active_workspace'),
+          failure('workspace_switched'),
+          failure('last_owner'),
+        ]),
+      },
+    },
+    description:
+      'The session has no active workspace, the page shows another one than the session’s ' +
+      '(another tab switched it), or the change would leave the workspace with no owner ' +
+      '(`last_owner`).',
+  },
+});
+
+export const patchActiveWorkspaceMember = createRoute({
+  method: 'patch',
+  path: '/api/me/workspace/members/{personId}',
+  summary: 'Give a member of my active workspace another role',
+  description:
+    'An owner may give anyone any role; an admin may give anyone but an owner the admin or ' +
+    'member role; a member may change no role. The last owner keeps theirs. ' +
+    shownWorkspace,
+  request: { params: memberParams, ...body(MemberRoleChange) },
+  responses: {
+    200: json(MembersList, 'The members, with the change made.'),
+    ...memberChangeRefused(
+      'give the member that role',
+      `The body is not what the route takes, or there is no \`${WORKSPACE_HEADER}\` header.`,
+    ),
+    415: unsupportedMediaType,
+  },
+});
+
+export const deleteActiveWorkspaceMember = createRoute({
+  method: 'delete',
+  path: '/api/me/workspace/members/{personId}',
+  summary: 'Remove a member from my active workspace',
+  description:
+    'An owner may remove anyone else, an admin anyone else but an owner, and a member no one; ' +
+    'nobody removes themselves (they leave instead), and the last owner stays. The member is ' +
+    'taken out of every team of the workspace and their Slack links there go, and their cloud ' +
+    `sessions there end. ${shownWorkspace}`,
+  request: { params: memberParams },
+  responses: {
+    200: json(MembersList, 'The members left.'),
+    ...memberChangeRefused('remove that member, themselves included'),
+  },
+});
+
+export const LeftWorkspace = z
+  .strictObject({ workspace: z.union([MyWorkspace, z.null()]) })
+  .openapi('LeftWorkspace', {
+    description: 'The workspace the person’s session opens now, or null when they are in none.',
+  });
+
+export const postLeaveActiveWorkspace = createRoute({
+  method: 'post',
+  path: '/api/me/workspace/leave',
+  summary: 'Leave my active workspace',
+  description:
+    'Anyone may leave but the last owner. The person is taken out of every team of the ' +
+    'workspace and their Slack links there go, and their cloud sessions there end. Their ' +
+    'session then opens the workspace a new session would, or none. ' +
+    shownWorkspace,
+  responses: {
+    200: json(LeftWorkspace, 'The person is out of the workspace.'),
+    400: json(failure('invalid_request'), noHeader),
+    401: signedOut,
+    403: {
+      content: {
+        'application/json': { schema: z.union([failure('not_a_member'), failure('bad_origin')]) },
+      },
+      description:
+        'The person is not in the workspace (`not_a_member`), or the change did not come from ' +
+        'the web app (`bad_origin`).',
+    },
+    409: {
+      content: {
+        'application/json': {
+          schema: z.union([
+            failure('no_active_workspace'),
+            failure('workspace_switched'),
+            failure('last_owner'),
+          ]),
+        },
+      },
+      description:
+        'The session has no active workspace, the page shows another one than the session’s ' +
+        '(another tab switched it), or the person is the workspace’s last owner (`last_owner`).',
+    },
   },
 });
 
@@ -254,6 +388,9 @@ export const ACCOUNT_ROUTES = [
   putActiveWorkspace,
   putActiveWorkspaceIcon,
   getActiveWorkspaceMembers,
+  patchActiveWorkspaceMember,
+  deleteActiveWorkspaceMember,
+  postLeaveActiveWorkspace,
   listWorkspaces,
   postWorkspace,
 ];

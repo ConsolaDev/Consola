@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import {
+  mayChangeRoleTo,
   mayInviteAs,
+  mayManage,
   mayManageInvitation,
   memberActions,
   wouldLeaveNoOwner,
@@ -24,6 +26,36 @@ describe('mayManageInvitation', () => {
     expect(mayManageInvitation('admin', 'admin')).toBe(true);
     expect(mayManageInvitation('admin', 'member')).toBe(true);
     for (const invited of ROLES) expect(mayManageInvitation('member', invited)).toBe(false);
+  });
+});
+
+describe('mayManage', () => {
+  it('lets an owner manage anyone, an admin anyone but an owner, a member no one', () => {
+    for (const target of ROLES) expect(mayManage('owner', target)).toBe(true);
+    expect(mayManage('admin', 'owner')).toBe(false);
+    expect(mayManage('admin', 'admin')).toBe(true);
+    expect(mayManage('admin', 'member')).toBe(true);
+    for (const target of ROLES) expect(mayManage('member', target)).toBe(false);
+  });
+
+  it('is the rule for invitations too', () => {
+    for (const caller of ROLES) {
+      for (const target of ROLES) {
+        expect(mayManageInvitation(caller, target)).toBe(mayManage(caller, target));
+      }
+    }
+  });
+});
+
+describe('mayChangeRoleTo', () => {
+  it('gives an owner every role for anyone, an admin up to its own for all but an owner, a member none', () => {
+    for (const target of ROLES) {
+      expect(mayChangeRoleTo('owner', target)).toEqual(['owner', 'admin', 'member']);
+    }
+    expect(mayChangeRoleTo('admin', 'owner')).toEqual([]);
+    expect(mayChangeRoleTo('admin', 'admin')).toEqual(['admin', 'member']);
+    expect(mayChangeRoleTo('admin', 'member')).toEqual(['admin', 'member']);
+    for (const target of ROLES) expect(mayChangeRoleTo('member', target)).toEqual([]);
   });
 });
 

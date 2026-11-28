@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closedPaths } from './accounts/adapters/auth/betterAuth.js';
 import { schema } from './accounts/adapters/persistence/schema.js';
 import { WORKSPACE_HEADER } from './shared/workspaceHeader.js';
-import { teamMembers, teams } from './company/adapters/persistence/tables.js';
+import { slackPersonLinks } from './company/adapters/persistence/slackTables.js';
+import { cloudSessions, teamMembers, teams } from './company/adapters/persistence/tables.js';
 import { ROUTES } from './compose.js';
-import { workspaceOpening } from './persistence/database.js';
+import { membershipChanges, workspaceOpening } from './persistence/database.js';
 import { startApi } from './testing/harness.js';
 import type { Harness } from './testing/harness.js';
 
@@ -534,7 +535,8 @@ describe('a workspace is born whole', () => {
   it('a workspace whose opening fails leaves no row behind: no workspace, member or team', async () => {
     const log = logged();
     // The company part's opening, run as the composition runs it, and then failing: what it
-    // wrote must go with the rest.
+    // wrote must go with the rest. The composition takes the ring's hooks as it builds the app,
+    // so the app is built again once the hook is replaced.
     const opening = workspaceOpening.onCreated;
     if (!opening) throw new Error('The composition opens no workspace.');
     vi.spyOn(workspaceOpening as Required<typeof workspaceOpening>, 'onCreated').mockImplementation(
@@ -543,6 +545,7 @@ describe('a workspace is born whole', () => {
         throw new Error('The company part could not open the workspace.');
       },
     );
+    await restart({});
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
 
     const response = await harness.app.request('/api/workspaces', {
@@ -562,7 +565,9 @@ describe('a workspace is born whole', () => {
 
     // Once the opening works again, the same slug makes the workspace.
     vi.mocked(workspaceOpening.onCreated as NonNullable<typeof opening>).mockRestore();
-    expect((await makeWorkspace(dana.headers)).slug).toBe('acme');
+    await restart({});
+    const again = await signIn('dana@acme.test', 'Dana Ortiz');
+    expect((await makeWorkspace(again.headers)).slug).toBe('acme');
   });
 });
 
@@ -644,6 +649,528 @@ describe('GET /api/me/workspace/members', () => {
       status: 403,
       body: { error: 'not_a_member' },
     });
+  });
+});
+
+describe('changing a role, removing someone, leaving', () => {
+  const MEMBER_PATH = '/api/me/workspace/members/{personId}';
+  const LEAVE_PATH = '/api/me/workspace/leave';
+
+  /** A change to one member, as a page that shows `workspaceId` sends it. */
+  async function toMember(
+    method: 'PATCH' | 'DELETE',
+    personId: string,
+    who: { headers: Headers },
+    workspaceId: string,
+    body?: unknown,
+  ) {
+    const init: RequestInit = { method, headers: fromBrowser(shows(who.headers, workspaceId)) };
+    if (body !== undefined) init.body = JSON.stringify(body);
+    const response = await harness.app.request(`/api/me/workspace/members/${personId}`, init);
+    return answerOf(method, MEMBER_PATH, response);
+  }
+
+  const setRole = (personId: string, role: unknown, who: { headers: Headers }, ws: string) =>
+    toMember('PATCH', personId, who, ws, { role });
+  const remove = (personId: string, who: { headers: Headers }, ws: string) =>
+    toMember('DELETE', personId, who, ws);
+
+  async function leave(who: { headers: Headers }, workspaceId: string) {
+    const response = await harness.app.request(LEAVE_PATH, {
+      method: 'POST',
+      headers: fromBrowser(shows(who.headers, workspaceId)),
+    });
+    return answerOf('POST', LEAVE_PATH, response);
+  }
+
+  /** Each member's role in the workspace, by person, as stored. */
+  async function rolesIn(workspaceId: string) {
+    const rows = await db()
+      .select({ userId: schema.member.userId, role: schema.member.role })
+      .from(schema.member)
+      .where(eq(schema.member.organizationId, workspaceId));
+    return Object.fromEntries(rows.map((row) => [row.userId, row.role]));
+  }
+
+  /** Puts `who` in the workspace with `role`, with it active in their session. */
+  async function joins(
+    workspaceId: string,
+    who: { personId: string; headers: Headers },
+    role: string,
+  ) {
+    await addMember(workspaceId, who.personId, role);
+    const opened = await send('PUT', '/api/me/workspace', { workspaceId }, who.headers);
+    expect(opened.status).toBe(200);
+  }
+
+  /** Dana's workspace, with Lee and Sam in it in the roles given, each with it active. */
+  async function acmeWith(leeRole: string, samRole = 'member') {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const workspace = await makeWorkspace(dana.headers);
+    const lee = await signIn('lee@acme.test', 'Lee Park');
+    const sam = await signIn('sam@acme.test', 'Sam Roe');
+    await joins(workspace.id, lee, leeRole);
+    await joins(workspace.id, sam, samRole);
+    return { dana, lee, sam, workspaceId: workspace.id };
+  }
+
+  /** A company request from `who`'s page on `workspaceId`. */
+  function company(
+    path: string,
+    who: { headers: Headers },
+    workspaceId: string,
+    init: RequestInit = {},
+  ) {
+    return harness.app.request(path, {
+      ...init,
+      headers: fromBrowser(shows(who.headers, workspaceId)),
+    });
+  }
+
+  it('is 401 signed out, whatever is sent', async () => {
+    const anyone = { headers: new Headers() };
+    expect(await setRole('someone', 'admin', anyone, 'ws')).toEqual({
+      status: 401,
+      body: { error: 'signed_out' },
+    });
+    expect(await remove('someone', anyone, 'ws')).toEqual({
+      status: 401,
+      body: { error: 'signed_out' },
+    });
+    expect(await leave(anyone, 'ws')).toEqual({ status: 401, body: { error: 'signed_out' } });
+  });
+
+  it('lets an owner make a member an admin', async () => {
+    const { dana, lee, workspaceId } = await acmeWith('member');
+
+    const answer = await setRole(lee.personId, 'admin', dana, workspaceId);
+    expect(answer.status).toBe(200);
+    // The members answer, as the list gives it.
+    expect(answer.body).toEqual((await get('/api/me/workspace/members', dana.headers)).body);
+    expect(answer.body.canInvite).toBe(true);
+    expect(answer.body.members.find((m: { id: string }) => m.id === lee.personId)).toMatchObject({
+      role: 'admin',
+      actions: { roles: ['owner', 'admin', 'member'], remove: true },
+    });
+    expect((await rolesIn(workspaceId))[lee.personId]).toBe('admin');
+  });
+
+  it('never lets an admin make an owner, or change one', async () => {
+    const { dana, lee, sam, workspaceId } = await acmeWith('admin');
+
+    expect(await setRole(sam.personId, 'owner', lee, workspaceId)).toEqual({
+      status: 403,
+      body: { error: 'not_allowed' },
+    });
+    expect(await setRole(dana.personId, 'member', lee, workspaceId)).toEqual({
+      status: 403,
+      body: { error: 'not_allowed' },
+    });
+    expect(await setRole(lee.personId, 'owner', lee, workspaceId)).toEqual({
+      status: 403,
+      body: { error: 'not_allowed' },
+    });
+    expect(await remove(dana.personId, lee, workspaceId)).toEqual({
+      status: 403,
+      body: { error: 'not_allowed' },
+    });
+    expect(await rolesIn(workspaceId)).toEqual({
+      [dana.personId]: 'owner',
+      [lee.personId]: 'admin',
+      [sam.personId]: 'member',
+    });
+    // Up to their own role, they may.
+    expect((await setRole(sam.personId, 'admin', lee, workspaceId)).status).toBe(200);
+    expect((await rolesIn(workspaceId))[sam.personId]).toBe('admin');
+  });
+
+  it('never lets a member change a role, or remove anyone', async () => {
+    const { dana, lee, sam, workspaceId } = await acmeWith('member');
+
+    for (const [personId, role] of [
+      [sam.personId, 'admin'],
+      [lee.personId, 'admin'],
+      [dana.personId, 'member'],
+    ] as const) {
+      expect(await setRole(personId, role, lee, workspaceId)).toEqual({
+        status: 403,
+        body: { error: 'not_allowed' },
+      });
+    }
+    expect(await remove(sam.personId, lee, workspaceId)).toEqual({
+      status: 403,
+      body: { error: 'not_allowed' },
+    });
+    expect(await rolesIn(workspaceId)).toEqual({
+      [dana.personId]: 'owner',
+      [lee.personId]: 'member',
+      [sam.personId]: 'member',
+    });
+  });
+
+  it('keeps the last owner', async () => {
+    const { dana, workspaceId } = await acmeWith('admin');
+
+    expect(await setRole(dana.personId, 'admin', dana, workspaceId)).toEqual({
+      status: 409,
+      body: { error: 'last_owner' },
+    });
+    expect(await leave(dana, workspaceId)).toEqual({ status: 409, body: { error: 'last_owner' } });
+    expect((await rolesIn(workspaceId))[dana.personId]).toBe('owner');
+    expect((await get('/api/me', dana.headers)).body.workspace).toMatchObject({ id: workspaceId });
+  });
+
+  it('leaves one owner when two owners demote each other at once', async () => {
+    const { dana, lee, workspaceId } = await acmeWith('owner');
+    // At once: each request has read who may act before either writes. PGlite runs one query at
+    // a time, so two requests sent together may not overlap at all (the second then reads Lee as
+    // a member, and is refused as one). So each is held as its write begins, until the other's
+    // has begun too; the row locks then decide which goes first.
+    const accounts = harness.db.accounts;
+    const transaction = accounts.transaction.bind(accounts);
+    let held = 0;
+    let letGo: (() => void) | undefined;
+    vi.spyOn(accounts, 'transaction').mockImplementation(async (work, config) => {
+      if (held < 2) {
+        held += 1;
+        if (letGo) letGo();
+        else await new Promise<void>((resolve) => (letGo = resolve));
+      }
+      return transaction(work, config);
+    });
+
+    const answers = await Promise.all([
+      setRole(lee.personId, 'member', dana, workspaceId),
+      setRole(dana.personId, 'member', lee, workspaceId),
+    ]);
+    expect(answers.map((answer) => answer.status).sort((a, b) => a - b)).toEqual([200, 409]);
+    expect(answers.find((answer) => answer.status === 409)?.body).toEqual({ error: 'last_owner' });
+    const roles = await rolesIn(workspaceId);
+    expect([roles[dana.personId], roles[lee.personId]].sort()).toEqual(['member', 'owner']);
+  });
+
+  it('lets an owner remove someone, and answers the members left', async () => {
+    const { dana, lee, sam, workspaceId } = await acmeWith('admin');
+
+    const answer = await remove(lee.personId, dana, workspaceId);
+    expect(answer.status).toBe(200);
+    expect(answer.body.members.map((m: { id: string }) => m.id)).toEqual([
+      dana.personId,
+      sam.personId,
+    ]);
+    expect(await rolesIn(workspaceId)).toEqual({
+      [dana.personId]: 'owner',
+      [sam.personId]: 'member',
+    });
+  });
+
+  it('refuses to remove oneself, someone not in the workspace, or a page of another workspace', async () => {
+    const { dana, lee, workspaceId } = await acmeWith('admin');
+    const stranger = await signIn('kim@elsewhere.test', 'Kim Lund');
+    const other = await makeWorkspace(stranger.headers, { name: 'Elsewhere', slug: 'elsewhere' });
+
+    expect(await remove(dana.personId, dana, workspaceId)).toEqual({
+      status: 403,
+      body: { error: 'not_allowed' },
+    });
+    for (const personId of [stranger.personId, 'nobody']) {
+      expect(await remove(personId, dana, workspaceId)).toEqual({
+        status: 404,
+        body: { error: 'member_not_found' },
+      });
+      expect(await setRole(personId, 'admin', dana, workspaceId)).toEqual({
+        status: 404,
+        body: { error: 'member_not_found' },
+      });
+    }
+    // A page that shows another workspace than the session's changes nothing.
+    expect(await remove(lee.personId, dana, other.id)).toEqual({
+      status: 409,
+      body: { error: 'workspace_switched' },
+    });
+    expect(await leave(lee, other.id)).toEqual({
+      status: 409,
+      body: { error: 'workspace_switched' },
+    });
+    const bare = await harness.app.request(`/api/me/workspace/members/${lee.personId}`, {
+      method: 'DELETE',
+      headers: fromBrowser(dana.headers),
+    });
+    expect(await answerOf('DELETE', MEMBER_PATH, bare)).toEqual({
+      status: 400,
+      body: { error: 'invalid_request' },
+    });
+    expect((await rolesIn(workspaceId))[lee.personId]).toBe('admin');
+    expect((await rolesIn(other.id))[stranger.personId]).toBe('owner');
+  });
+
+  it('refuses a role that is not one, and a body that is not JSON', async () => {
+    const { dana, lee, workspaceId } = await acmeWith('member');
+
+    for (const role of ['superuser', null, 7]) {
+      expect(await setRole(lee.personId, role, dana, workspaceId)).toEqual({
+        status: 400,
+        body: { error: 'invalid_request' },
+      });
+    }
+    const headers = fromBrowser(shows(dana.headers, workspaceId));
+    headers.set('content-type', 'text/plain;charset=UTF-8');
+    const plain = await harness.app.request(`/api/me/workspace/members/${lee.personId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ role: 'admin' }),
+    });
+    expect(await answerOf('PATCH', MEMBER_PATH, plain)).toEqual({
+      status: 415,
+      body: { error: 'unsupported_media_type' },
+    });
+    expect((await rolesIn(workspaceId))[lee.personId]).toBe('member');
+  });
+
+  it('refuses a change from anywhere but the web app', async () => {
+    const { dana, lee, workspaceId } = await acmeWith('member');
+    const headers = fromBrowser(shows(dana.headers, workspaceId));
+    headers.set('origin', 'http://localhost:3000');
+    for (const [method, path] of [
+      ['PATCH', `/api/me/workspace/members/${lee.personId}`],
+      ['DELETE', `/api/me/workspace/members/${lee.personId}`],
+      ['POST', LEAVE_PATH],
+    ] as const) {
+      const response = await harness.app.request(path, {
+        method,
+        headers,
+        body: JSON.stringify({ role: 'admin' }),
+      });
+      const template = path === LEAVE_PATH ? LEAVE_PATH : MEMBER_PATH;
+      expect(await answerOf(method, template, response)).toEqual({
+        status: 403,
+        body: { error: 'bad_origin' },
+      });
+    }
+    expect((await rolesIn(workspaceId))[lee.personId]).toBe('member');
+  });
+
+  it('takes a removed person out of every team and Slack link', async () => {
+    const { dana, lee, sam, workspaceId } = await acmeWith('member');
+    const made = await company('/api/teams', dana, workspaceId, {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Design' }),
+    });
+    expect(made.status).toBe(201);
+    const listed = (await (await company('/api/teams', dana, workspaceId)).json()) as {
+      teams: Array<{ id: string; name: string; memberIds: string[] }>;
+    };
+    for (const team of listed.teams) {
+      for (const person of [lee, sam]) {
+        const put = await company(
+          `/api/teams/${team.id}/members/${person.personId}`,
+          dana,
+          workspaceId,
+          {
+            method: 'PUT',
+          },
+        );
+        expect(put.status).toBe(200);
+      }
+    }
+    await harness.db.company.insert(slackPersonLinks).values([
+      {
+        workspaceId,
+        slackTeamId: 'T-ACME',
+        slackUserId: 'U-LEE',
+        personId: lee.personId,
+        linkedAt: new Date(),
+      },
+      {
+        workspaceId,
+        slackTeamId: 'T-ACME',
+        slackUserId: 'U-SAM',
+        personId: sam.personId,
+        linkedAt: new Date(),
+      },
+    ]);
+
+    expect((await remove(lee.personId, dana, workspaceId)).status).toBe(200);
+
+    const after = (await (await company('/api/teams', dana, workspaceId)).json()) as {
+      teams: Array<{ name: string; memberIds: string[] }>;
+    };
+    expect(after.teams.map((team) => [team.name, team.memberIds])).toEqual([
+      ['General', [dana.personId, sam.personId]],
+      ['Design', [sam.personId]],
+    ]);
+    expect(
+      await harness.db.company
+        .select({ personId: slackPersonLinks.personId })
+        .from(slackPersonLinks)
+        .where(eq(slackPersonLinks.workspaceId, workspaceId)),
+    ).toEqual([{ personId: sam.personId }]);
+  });
+
+  it('refuses a removed person on their next request', async () => {
+    const { dana, lee, workspaceId } = await acmeWith('admin');
+    expect((await company('/api/teams', lee, workspaceId)).status).toBe(200);
+
+    expect((await remove(lee.personId, dana, workspaceId)).status).toBe(200);
+
+    const refused = await company('/api/teams', lee, workspaceId);
+    expect(await answerOf('GET', '/api/teams', refused)).toEqual({
+      status: 403,
+      body: { error: 'not_a_member' },
+    });
+    expect(await get('/api/me/workspace/members', lee.headers)).toEqual({
+      status: 403,
+      body: { error: 'not_a_member' },
+    });
+  });
+
+  it('moves the session on when someone leaves', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const acmeWorkspace = await makeWorkspace(dana.headers);
+    const sam = await signIn('sam@sprocket.test', 'Sam Roe');
+    const sprocket = await makeWorkspace(sam.headers, { name: 'Sprocket', slug: 'sprocket' });
+    const lee = await signIn('lee@acme.test', 'Lee Park');
+    await joins(sprocket.id, lee, 'admin');
+    await joins(acmeWorkspace.id, lee, 'member');
+
+    const left = await leave(lee, acmeWorkspace.id);
+    const sprocketAsLee = {
+      ...sprocket,
+      role: 'admin',
+      icon: null,
+      canManage: true,
+    };
+    expect(left).toEqual({ status: 200, body: { workspace: sprocketAsLee } });
+    expect((await get('/api/me', lee.headers)).body.workspace).toEqual(sprocketAsLee);
+    expect(await rolesIn(acmeWorkspace.id)).toEqual({ [dana.personId]: 'owner' });
+
+    expect(await leave(lee, sprocket.id)).toEqual({ status: 200, body: { workspace: null } });
+    expect((await get('/api/me', lee.headers)).body.workspace).toBeNull();
+    expect((await get('/api/workspaces', lee.headers)).body).toEqual({ workspaces: [] });
+  });
+
+  it('takes someone who leaves out of every team and Slack link too', async () => {
+    const { dana, lee, workspaceId } = await acmeWith('member');
+    const listed = (await (await company('/api/teams', dana, workspaceId)).json()) as {
+      teams: Array<{ id: string }>;
+    };
+    const [general] = listed.teams;
+    if (!general) throw new Error('The workspace has no first team.');
+    await company(`/api/teams/${general.id}/members/${lee.personId}`, dana, workspaceId, {
+      method: 'PUT',
+    });
+    await harness.db.company.insert(slackPersonLinks).values({
+      workspaceId,
+      slackTeamId: 'T-ACME',
+      slackUserId: 'U-LEE',
+      personId: lee.personId,
+      linkedAt: new Date(),
+    });
+
+    expect((await leave(lee, workspaceId)).status).toBe(200);
+
+    expect(
+      await harness.db.company
+        .select({ personId: teamMembers.personId })
+        .from(teamMembers)
+        .where(eq(teamMembers.personId, lee.personId)),
+    ).toEqual([]);
+    expect(
+      await harness.db.company
+        .select()
+        .from(slackPersonLinks)
+        .where(eq(slackPersonLinks.personId, lee.personId)),
+    ).toEqual([]);
+  });
+
+  it('ends the cloud sessions of someone removed, and of someone who leaves', async () => {
+    const { dana, lee, sam, workspaceId } = await acmeWith('member');
+    const session = (id: string, personId: string) => ({
+      id,
+      workspaceId,
+      personId,
+      repository: 'sprocket/catalog-portal',
+      harness: 'claude',
+      status: 'running' as const,
+      runnerId: 'runner-1',
+      createdAt: 1000,
+    });
+    await harness.db.company
+      .insert(cloudSessions)
+      .values([
+        session('s-lee', lee.personId),
+        session('s-sam', sam.personId),
+        session('s-dana', dana.personId),
+      ]);
+    const statusOf = async (id: string) =>
+      (
+        await harness.db.company
+          .select({ status: cloudSessions.status, endedAt: cloudSessions.endedAt })
+          .from(cloudSessions)
+          .where(eq(cloudSessions.id, id))
+      )[0];
+
+    expect((await remove(lee.personId, dana, workspaceId)).status).toBe(200);
+    expect(await statusOf('s-lee')).toEqual({ status: 'stopped', endedAt: expect.any(Number) });
+    expect(await statusOf('s-sam')).toEqual({ status: 'running', endedAt: null });
+
+    expect((await leave(sam, workspaceId)).status).toBe(200);
+    expect(await statusOf('s-sam')).toEqual({ status: 'stopped', endedAt: expect.any(Number) });
+    expect(await statusOf('s-dana')).toEqual({ status: 'running', endedAt: null });
+  });
+
+  it('rolls the removal back when the company hook throws', async () => {
+    const log = logged();
+    // Company's side of the removal, run as the composition runs it, and then failing: the
+    // removal and what the hook changed must go back together. The composition takes the ring's
+    // hooks as it builds the app, so it is built again once the hook is replaced.
+    const leaving = membershipChanges.onLeft;
+    if (!leaving) throw new Error('The composition hands company no removal.');
+    vi.spyOn(membershipChanges as Required<typeof membershipChanges>, 'onLeft').mockImplementation(
+      async (tx, ids) => {
+        await leaving(tx, ids);
+        throw new Error('The company part could not take the person out.');
+      },
+    );
+    await restart({});
+    const { dana, lee, workspaceId } = await acmeWith('member');
+    const listed = (await (await company('/api/teams', dana, workspaceId)).json()) as {
+      teams: Array<{ id: string }>;
+    };
+    const [general] = listed.teams;
+    if (!general) throw new Error('The workspace has no first team.');
+    await company(`/api/teams/${general.id}/members/${lee.personId}`, dana, workspaceId, {
+      method: 'PUT',
+    });
+    await harness.db.company.insert(slackPersonLinks).values({
+      workspaceId,
+      slackTeamId: 'T-ACME',
+      slackUserId: 'U-LEE',
+      personId: lee.personId,
+      linkedAt: new Date(),
+    });
+
+    const response = await harness.app.request(`/api/me/workspace/members/${lee.personId}`, {
+      method: 'DELETE',
+      headers: fromBrowser(shows(dana.headers, workspaceId)),
+    });
+
+    expect(response.status).toBe(500);
+    expect(log()).toContain('The company part could not take the person out.');
+    expect((await rolesIn(workspaceId))[lee.personId]).toBe('member');
+    expect(
+      await harness.db.company
+        .select({ personId: teamMembers.personId })
+        .from(teamMembers)
+        .where(eq(teamMembers.personId, lee.personId)),
+    ).toEqual([{ personId: lee.personId }]);
+    expect(
+      await harness.db.company
+        .select({ personId: slackPersonLinks.personId })
+        .from(slackPersonLinks)
+        .where(eq(slackPersonLinks.personId, lee.personId)),
+    ).toEqual([{ personId: lee.personId }]);
+    expect((await company('/api/teams', lee, workspaceId)).status).toBe(200);
   });
 });
 
@@ -896,6 +1423,9 @@ describe('routes', () => {
       'PUT /api/me/workspace',
       'PUT /api/me/workspace/icon',
       'GET /api/me/workspace/members',
+      'PATCH /api/me/workspace/members/:personId',
+      'DELETE /api/me/workspace/members/:personId',
+      'POST /api/me/workspace/leave',
       'GET /api/workspaces',
       'POST /api/workspaces',
       'GET /api/teams',

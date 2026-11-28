@@ -287,17 +287,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The members, with their roles and what the person may do with each, and whether and as which roles they may invite. */
+                /** @description The members, and what the person may do with each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            members: components["schemas"]["ListedMember"][];
-                            canInvite: boolean;
-                            inviteRoles: ("owner" | "admin" | "member")[];
-                        };
+                        "application/json": components["schemas"]["MembersList"];
                     };
                 };
                 /** @description Nobody is signed in. */
@@ -340,6 +336,330 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/members/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member from my active workspace
+         * @description An owner may remove anyone else, an admin anyone else but an owner, and a member no one; nobody removes themselves (they leave instead), and the last owner stays. The member is taken out of every team of the workspace and their Slack links there go, and their cloud sessions there end. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The member's id. */
+                    personId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The members left. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MembersList"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), may not remove that member, themselves included (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no member with that id, whether or not they are in another. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "member_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the change would leave the workspace with no owner (`last_owner`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "last_owner";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Give a member of my active workspace another role
+         * @description An owner may give anyone any role; an admin may give anyone but an owner the admin or member role; a member may change no role. The last owner keeps theirs. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The member's id. */
+                    personId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberRoleChange"];
+                };
+            };
+            responses: {
+                /** @description The members, with the change made. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MembersList"];
+                    };
+                };
+                /** @description The body is not what the route takes, or there is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), may not give the member that role (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no member with that id, whether or not they are in another. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "member_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the change would leave the workspace with no owner (`last_owner`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "last_owner";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/me/workspace/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave my active workspace
+         * @description Anyone may leave but the last owner. The person is taken out of every team of the workspace and their Slack links there go, and their cloud sessions there end. Their session then opens the workspace a new session would, or none. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The person is out of the workspace. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LeftWorkspace"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the person is the workspace’s last owner (`last_owner`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "last_owner";
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -4924,6 +5244,12 @@ export interface components {
         WorkspaceIconChange: {
             icon: string | null;
         };
+        /** @description The members, with their roles and what the person may do with each, and whether and as which roles they may invite. */
+        MembersList: {
+            members: components["schemas"]["ListedMember"][];
+            canInvite: boolean;
+            inviteRoles: ("owner" | "admin" | "member")[];
+        };
         /** @description A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave. */
         ListedMember: components["schemas"]["WorkspaceMember"] & {
             actions: {
@@ -4940,6 +5266,15 @@ export interface components {
             image: string | null;
             /** @enum {string} */
             role: "owner" | "admin" | "member";
+        };
+        /** @description The role the member is to have. */
+        MemberRoleChange: {
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+        };
+        /** @description The workspace the person’s session opens now, or null when they are in none. */
+        LeftWorkspace: {
+            workspace: components["schemas"]["MyWorkspace"] | null;
         };
         /** @description Every problem, in the order the rules name them. */
         InvalidWorkspace: {

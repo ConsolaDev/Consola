@@ -1,12 +1,26 @@
-import type { SignedIn } from '../domain/person.js';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import type { MemberActions } from '../domain/memberRules.js';
-import { mayInviteAs, memberActions } from '../domain/memberRules.js';
-import type { WorkspaceMember } from '../domain/workspace.js';
-import type { MembershipStore } from './ports.js';
+import { mayChangeRoleTo, mayInviteAs, mayManage, memberActions } from '../domain/memberRules.js';
+import type { SignedIn } from '../domain/person.js';
+import type { MyWorkspace, WorkspaceMember } from '../domain/workspace.js';
+import type { Departures, MembershipStore, MembershipWrites, SessionStore } from './ports.js';
+import { workspaceForNewSession } from './workspaces.js';
 
 /** A member with what the caller may do with them. */
 export type ListedMember = WorkspaceMember & { actions: MemberActions };
+
+/**
+ * A workspace's members as one of them sees the list: each with what they may do with them, and
+ * whether, and as which roles, they may invite someone.
+ */
+export type MembersList = {
+  members: ListedMember[];
+  canInvite: boolean;
+  inviteRoles: WorkspaceRole[];
+};
+
+/** Why a change to the active workspace's members was not made, before anything was written. */
+type NotInTheWorkspace = { kind: 'no-workspace' } | { kind: 'not-a-member' };
 
 /**
  * The members of the session's active workspace, with their roles, in the order they joined.
@@ -17,26 +31,13 @@ export type ListedMember = WorkspaceMember & { actions: MemberActions };
 export async function listActiveWorkspaceMembers(
   memberships: MembershipStore,
   session: SignedIn,
-): Promise<
-  | {
-      kind: 'listed';
-      members: ListedMember[];
-      canInvite: boolean;
-      inviteRoles: WorkspaceRole[];
-    }
-  | { kind: 'no-workspace' }
-  | { kind: 'not-a-member' }
-> {
-  const { person, activeWorkspaceId } = session;
-  if (activeWorkspaceId === null) return { kind: 'no-workspace' };
-  const workspace = await memberships.workspaceFor({
-    workspaceId: activeWorkspaceId,
-    userId: person.id,
-  });
-  if (!workspace) return { kind: 'not-a-member' };
+): Promise<({ kind: 'listed' } & MembersList) | NotInTheWorkspace> {
+  const found = await callerWorkspace(memberships, session);
+  if (found.kind !== 'found') return found;
+  const { workspace } = found;
   const members = await memberships.membersOf(workspace.id);
   const ownerCount = members.filter((member) => member.role === 'owner').length;
-  const caller = { personId: person.id, role: workspace.role };
+  const caller = { personId: session.person.id, role: workspace.role };
   const inviteRoles = [...mayInviteAs(workspace.role)];
   return {
     kind: 'listed',
@@ -47,4 +48,156 @@ export async function listActiveWorkspaceMembers(
     canInvite: inviteRoles.length > 0,
     inviteRoles,
   };
+}
+
+/**
+ * Gives a member of the session's active workspace another role. The caller's role and the
+ * member's are read from the database, never from the request, and the caller may give only a
+ * role `mayChangeRoleTo` allows (`not-allowed` otherwise). Someone not in the workspace is
+ * `member-not-found`. A change that would leave the workspace with no owner is `last-owner`,
+ * judged on the rows as they are when it is written, so two owners demoting each other at once
+ * leave one. Answers the members as the caller now sees them.
+ */
+export async function changeMemberRole(
+  stores: { memberships: MembershipStore; membershipWrites: MembershipWrites },
+  session: SignedIn,
+  personId: string,
+  request: { role: WorkspaceRole },
+): Promise<
+  | ({ kind: 'changed' } & MembersList)
+  | NotInTheWorkspace
+  | { kind: 'member-not-found' | 'not-allowed' | 'last-owner' }
+> {
+  const found = await callerAndMember(stores.memberships, session, personId);
+  if (found.kind !== 'found') return found;
+  const { workspace, member } = found;
+  if (!mayChangeRoleTo(workspace.role, member.role).includes(request.role)) {
+    return { kind: 'not-allowed' };
+  }
+
+  const changed = await stores.membershipWrites.changeRole({
+    workspaceId: workspace.id,
+    personId,
+    role: request.role,
+  });
+  if (changed === 'not-a-member') return { kind: 'member-not-found' };
+  if (changed === 'last-owner') return { kind: 'last-owner' };
+  return listedAs('changed', stores.memberships, session);
+}
+
+/**
+ * Takes a member out of the session's active workspace, with their places in its teams and
+ * their Slack links there, then ends their cloud sessions there (`Departures`). Only someone who
+ * may act on them may (`mayManage`); nobody removes themselves (`not-allowed`: they leave
+ * instead). Someone not in the workspace is `member-not-found`, and the last owner is
+ * `last-owner`. Answers the members as the caller now sees them.
+ */
+export async function removeMember(
+  stores: {
+    memberships: MembershipStore;
+    membershipWrites: MembershipWrites;
+    departures: Departures;
+  },
+  session: SignedIn,
+  personId: string,
+): Promise<
+  | ({ kind: 'removed' } & MembersList)
+  | NotInTheWorkspace
+  | { kind: 'member-not-found' | 'not-allowed' | 'last-owner' }
+> {
+  const found = await callerAndMember(stores.memberships, session, personId);
+  if (found.kind !== 'found') return found;
+  const { workspace, member } = found;
+  if (personId === session.person.id || !mayManage(workspace.role, member.role)) {
+    return { kind: 'not-allowed' };
+  }
+
+  const removed = await stores.membershipWrites.remove({ workspaceId: workspace.id, personId });
+  if (removed === 'not-a-member') return { kind: 'member-not-found' };
+  if (removed === 'last-owner') return { kind: 'last-owner' };
+  await stores.departures.left({ workspaceId: workspace.id, personId });
+  return listedAs('removed', stores.memberships, session);
+}
+
+/**
+ * Takes the person out of their session's active workspace, as a removal does (`removeMember`),
+ * unless they are its last owner (`last-owner`). Their session then opens the workspace a new
+ * one would (`defaultActiveWorkspace`, of those they are still in), or none, which is the answer.
+ */
+export async function leaveWorkspace(
+  stores: {
+    memberships: MembershipStore;
+    membershipWrites: MembershipWrites;
+    sessions: SessionStore;
+    departures: Departures;
+  },
+  session: SignedIn,
+): Promise<
+  { kind: 'left'; workspace: MyWorkspace | null } | NotInTheWorkspace | { kind: 'last-owner' }
+> {
+  const found = await callerWorkspace(stores.memberships, session);
+  if (found.kind !== 'found') return found;
+  const workspaceId = found.workspace.id;
+  const personId = session.person.id;
+
+  const removed = await stores.membershipWrites.remove({ workspaceId, personId });
+  if (removed === 'not-a-member') return { kind: 'not-a-member' };
+  if (removed === 'last-owner') return { kind: 'last-owner' };
+  await stores.departures.left({ workspaceId, personId });
+
+  const next = await workspaceForNewSession(stores, personId);
+  await stores.sessions.setActiveWorkspace({ sessionId: session.sessionId, workspaceId: next });
+  const workspace =
+    next === null
+      ? null
+      : await stores.memberships.workspaceFor({ workspaceId: next, userId: personId });
+  return { kind: 'left', workspace };
+}
+
+/** The session's active workspace as the person sees it, or why there is none to act in. */
+async function callerWorkspace(
+  memberships: MembershipStore,
+  session: SignedIn,
+): Promise<{ kind: 'found'; workspace: MyWorkspace } | NotInTheWorkspace> {
+  if (session.activeWorkspaceId === null) return { kind: 'no-workspace' };
+  const workspace = await memberships.workspaceFor({
+    workspaceId: session.activeWorkspaceId,
+    userId: session.person.id,
+  });
+  return workspace ? { kind: 'found', workspace } : { kind: 'not-a-member' };
+}
+
+/** The caller's workspace and the member a change is for, with each one's role as stored. */
+async function callerAndMember(
+  memberships: MembershipStore,
+  session: SignedIn,
+  personId: string,
+): Promise<
+  | { kind: 'found'; workspace: MyWorkspace; member: { role: WorkspaceRole } }
+  | NotInTheWorkspace
+  | { kind: 'member-not-found' }
+> {
+  const found = await callerWorkspace(memberships, session);
+  if (found.kind !== 'found') return found;
+  const member = await memberships.workspaceFor({
+    workspaceId: found.workspace.id,
+    userId: personId,
+  });
+  if (!member) return { kind: 'member-not-found' };
+  return { kind: 'found', workspace: found.workspace, member };
+}
+
+/**
+ * The members as the caller sees them once a change is written, under `kind`. A caller no longer
+ * in the workspace by then (another change took them out meanwhile) is `not-a-member`.
+ */
+async function listedAs<const Kind extends string>(
+  kind: Kind,
+  memberships: MembershipStore,
+  session: SignedIn,
+): Promise<({ kind: Kind } & MembersList) | NotInTheWorkspace> {
+  const listed = await listActiveWorkspaceMembers(memberships, session);
+  if (listed.kind !== 'listed') return listed;
+  const { kind: _listed, ...list } = listed;
+  return { kind, ...list };
 }
