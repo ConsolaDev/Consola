@@ -23,11 +23,11 @@ It connects to one `@consola/host` session (`packages/host`) and renders t3's ch
   `vendor/t3code/UPSTREAM.md` (`c1bc3845`), at the same relative paths: everything
   `ChatView.tsx` imports, the i18n provider and runtime `AgentChat` mounts, their translations,
   `index.css` (t3's Tailwind entry and theme), `vite-env.d.ts` and `markdown/wordsWasm.d.ts`.
-  `src/gt.config.json`, `src/t3-root/` and `deps/` (t3's `@pierre/words` tarball) are t3 files
-  that copied files import from outside `apps/web/src`. Biome does not lint them. "The chat
-  view" in `UPSTREAM.md` lists every file and how the set was computed, and what was not copied
-  (Apple's device models, which have no redistribution licence: `vite.config.ts` resolves their
-  imports to an empty URL).
+  `src/gt.config.json` and `src/t3-root/` are t3 files that copied files import from outside
+  `apps/web/src`, and `deps/` holds t3's `@pierre/words` tarball, which `package.json` installs
+  as t3's web app does. Biome does not lint them. "The chat view" in `UPSTREAM.md` lists every
+  file and how the set was computed, and what was not copied (Apple's device models, which have
+  no redistribution licence: `vite.config.ts` resolves their imports to an empty URL).
 - **That copy is the last one.** Nothing re-syncs `src/t3/` with t3 again. From the next issue
   of project 42 ("The t3 fork") on, the port replaces this package with Consola's own
   conversation view, and edits copied files as it goes; a change is no longer recorded file by
