@@ -27,8 +27,9 @@ folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
   parts, the bounded snapshot, deduplicated bodies, a run's failure, the manual
   continuation and the timeline (the entry points below);
 - the envelope of an ended session's record (`conversationRecord.ts`, 42.4,
-  CON-172): what is kept of a conversation once its host has gone ("An ended
-  session's record", below).
+  CON-172): what is kept of a conversation once its host has gone, its events
+  around `@consola/runner-protocol`'s frame ("An ended session's record",
+  below).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code, and it
 is a contract other people build against (root `AGENTS.md`, "Licensing"). The
@@ -100,71 +101,68 @@ A cloud session's conversation lives in its sandbox's memory, and the sandbox
 stops after ten idle minutes. To show an ended conversation, the session host
 prints its record (42.23, CON-191), the runner copies it out in numbered
 batches and seals it (42.22, CON-190, over `runner-protocol`'s messages, 42.20,
-CON-188), and cloud-api keeps it and serves it back (42.21, CON-189). The
-envelope is the one shape all of them agree on, in `src/conversationRecord.ts`.
+CON-188), and cloud-api keeps it and serves it back (42.21, CON-189).
 
-**What it holds.** One JSON object, `CONVERSATION_RECORD_VERSION` (1) of
-`CONVERSATION_RECORD_FORMAT`:
+**Two packages, one record.** The record is one JSON object. Its frame
+(`format`, `version`, `threadId`, `startedAt`, `appDocuments`, `endedAt`,
+`cutOff`) is `@consola/runner-protocol`'s (`packages/runner-protocol/AGENTS.md`,
+"An ended session's record", which says what each field holds and who writes
+it), so the runner, cloud-api and the session gateway read, write and
+assemble a record with that package alone, and never open an item: a new kind
+of item needs no cloud-api deploy. Its `events` are this package's, in
+`src/conversationRecord.ts`, which builds on the frame and re-exports its
+version, format, cut-off reasons and document descriptor.
 
-- `format` and `version`;
-- `threadId`: which conversation it is (on a host, the session's id);
-- `startedAt` and `endedAt`, ISO times: when the session started and ended;
-- `events`: the thread's stored events, in the order the host's
-  `events(after)` replays them (`OrchestrationV2StoredEvent`:
-  `{ sequence, commandId, event }`, projected for the wire, each in the wire's
-  JSON, `encodeConversationRecordEvent`). The first is the thread's creation
-  (`thread.created`), and a sequence only grows; the host's store numbers every
-  thread's events together, so they need not be consecutive;
-- `appDocuments`: the MCP app documents the record names, each by the
-  `attachmentId` its tool item's app reference names, with the saved
-  document's `sha256` (lowercase hex), its length in `bytes` and the `csp` the
-  tool declared (as `readMcpAppCsp` keeps it). The documents' bytes are not in
-  the record: they travel and are kept beside it, as blobs named by their hash,
-  so a document (up to `MCP_APP_MAX_HTML_BYTES`, more than a socket frame)
-  never has to fit in a part of the record, and whoever serves one checks it
-  against its hash. 42.46 (CON-214) carries and keeps them; until then a
-  record names none;
-- `cutOff`: null for a whole record, or why it is not
-  (`CONVERSATION_RECORD_CUT_OFF_REASONS`): `copy-fell-behind` (the host left
-  events out rather than hold up a turn), `too-large` (the record reached its
-  size cap) or `unfinished` (the session ended before its host said the record
-  was done: a crash, the sandbox's lifetime). A new reason joins the reader
-  before any writer uses it.
+**The events.** The session's own thread's stored events, in the order
+`ThreadHandle.events(after)` replays them (`OrchestrationV2StoredEvent`:
+`{ sequence, commandId, event }`), each in the wire's JSON
+(`encodeConversationRecordEvent`, what the host writes for each). The first is
+the thread's creation (`thread.created`), and a sequence only grows: the
+host's store numbers every thread's events together, so they need not be
+consecutive. Only the session's own thread: `ThreadHandle.events` is that
+thread's, while the host's shell view (`ThreadShellView.events`) also yields
+an agent run's dispatched agents' threads, which a writer reading it must
+leave out (the reader refuses an event of another thread). Project 41 makes
+each agent a run of its own, with its own record.
 
-`encodeConversationRecord` writes the fields in the order they become known:
-the head (`format`, `version`, `threadId`, `startedAt`) as the copy begins,
-then the events and the documents as the session stores them, then the end
-(`endedAt`, `cutOff`) at the seal.
-
-**cloud-api never opens it.** Every field but `events` is the record's frame:
-ids, times, hashes, a policy's domains and a reason, and no item and no text
-of the conversation. A side that never parses an item (the runner, cloud-api,
-which imports no conversation package) stores, serves and assembles a record
-by its frame alone, with `events` an array of JSON values it does not open,
-each part's events in order. So a new kind of item needs no cloud-api deploy.
-Sizes and caps are `runner-protocol`'s (42.20): the envelope states none.
+**What the record keeps is the wire's projection.** The events are projected
+for the wire as the host's socket sends them: command output and large diffs
+the wire left out (`outputOmitted`, the capped checkpoint file lists) stay
+out, and an ended conversation cannot fetch them on demand, as a live one
+can.
 
 **Reading it** (`readConversationRecord`) is for the packages that read
-items: the host's tests now, `conversation-client` later. It returns
-`{ ok: true, value }` or `{ ok: false, reason }`, and never throws.
+items: the host's tests now, `conversation-client` later. It reads the frame
+with runner-protocol's `readConversationRecordFrame`, then each event, and
+returns `{ ok: true, value }` or `{ ok: false, reason }`. It never throws.
 
-- **The frame is strict.** An unknown `format` or `version`, a missing field,
-  a field the record does not name, a value that is not what the field names,
-  a document named twice and a policy holding what an app's policy may not are
-  refused. A change a reader of a version could misread is a new version, and
-  the reader keeps reading every version it ever read, since a record is kept
-  long after its host is gone.
+- **The frame's rules are runner-protocol's**: an unknown `format` or
+  `version`, or a missing or malformed head or end field, refuses the record;
+  a field it does not name is left out; a document it cannot keep (a repeated
+  id, a policy t3 would not keep, a size over the cap) is left out and named
+  in `droppedAppDocuments`, and the rest reads, the tool shown as a plain row.
 - **The events read as the wire reads them.** Each decodes through the wire's
   own stream item (`OrchestrationV2ThreadStreamItem`'s `event`), so an event
   or a turn item of a type the reader does not know is kept as an
-  `unknown-event` and skipped, and a field a newer host added is left out: a
+  `unknown-event` and skipped, and a field a newer host added is left out (an
+  item's, or the event's own beside `sequence`, `commandId` and `event`): a
   record written by a newer host still reads, as its live stream did. A known
   event must decode in full. An event of another thread, out of order, or a
   first event that is not `thread.created` is refused, and so is a whole
   record (`cutOff` null) with no event.
+- **The host is untrusted**, and an event can nest deeper than Effect's
+  decoder can walk on the stack (an accessibility tree in an image's source,
+  say), where Effect's `Result` adapter throws. The reader refuses such an
+  event (`could not be decoded`) instead of throwing.
 - **A reason names the field** (`events[3].event.payload.status`) and what was
   expected there, never what the field held, so it can be logged. Of the
-  problems a union reports, the reason names the deepest.
+  problems a union reports, the reason names the deepest. A key it quotes is
+  cut to 64 characters (`KEY_MAX`), and the message to 160 (`MESSAGE_MAX`),
+  since a record's keys can be the host's.
+- **The version rule** is the frame's: an optional field that a reader which
+  does not know it can leave out keeps the version, and readers leave out
+  what they do not know; a change a reader could misread is a new version,
+  and readers deploy first.
 
 **Reading it back** (`conversationRecordStream`): the record as the thread
 stream a client joining at the thread's creation would have read, a snapshot
@@ -176,11 +174,14 @@ and `threadRuntime.test.ts` (`tool_call_denied_write`, with its approval) fold
 a replayed session both ways, live and from its record after JSON, and find
 the same projection (`testing/conversationRecord.ts`).
 
-**One thread.** A record holds the session's own thread. An agent run's
-dispatched agents' threads are not in it: project 41 makes each agent a run of
-its own, with its own record. Keeping a record is not resuming it: a
-conversation that outlives its sandbox is project 27's (and, for an
-orchestrator, CON-39's).
+**Held to t3's checks.** `src/conversationRecord.test.ts` holds the frame's
+copies of t3's rules to t3's own code: a policy is kept by the frame exactly
+when `readMcpAppCsp` keeps it whole, and the largest document t3 can save
+(`injectMcpAppCsp` of a document at `MCP_APP_MAX_HTML_BYTES` with every
+policy list full) is under `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`.
+
+Keeping a record is not resuming it: a conversation that outlives its sandbox
+is project 27's (and, for an orchestrator, CON-39's).
 
 ## The rule
 
@@ -189,16 +190,23 @@ included, as `factory-spec` does. `src/boundary.test.ts` enforces it from the
 syntax tree:
 
 - a source file imports only the modules of `effect` the wire uses
-  (`EFFECT_MODULES`, sixteen today) and other source files in `src/`: no
-  other package, no other module of `effect` (some do I/O themselves:
-  `effect/http/FetchHttpClient` calls `fetch`), no `node:` builtin, no test
-  code. Of a module that also holds members that reach the machine, only the
-  members it is listed with: `effect/socket/Socket`'s `Socket` and `make`
-  (never `layerWebSocketConstructorGlobal`, which calls `globalThis.WebSocket`)
-  and `effect/DateTime`'s `toEpochMillis` (never `nowUnsafe`). A module or a
+  (`EFFECT_MODULES`, sixteen today), `@consola/runner-protocol` by its name
+  alone, and other source files in `src/`: no other package, no other module
+  of `effect` (some do I/O themselves: `effect/http/FetchHttpClient` calls
+  `fetch`), no `node:` builtin, no test code. Of a module that also holds
+  members that reach the machine, only the members it is listed with:
+  `effect/socket/Socket`'s `Socket` and `make` (never
+  `layerWebSocketConstructorGlobal`, which calls `globalThis.WebSocket`) and
+  `effect/DateTime`'s `toEpochMillis` (never `nowUnsafe`). A module or a
   member joins the list only once what it reaches is read, and the test fails
-  on a listed one the wire no longer uses. `package.json` has one dependency,
-  `effect`;
+  on a listed one the wire no longer uses. `package.json` has two
+  dependencies, `effect` and `@consola/runner-protocol`;
+- `@consola/runner-protocol` is allowed because the record's frame lives
+  there ("An ended session's record") and it keeps this rule itself: no
+  dependency, no I/O, loads anywhere (its own `boundary.test.ts`). It is built
+  (`dist/`), so this package's checks need it built first, which Turborepo
+  does (`pnpm exec turbo run test --filter=@consola/conversation`), and a
+  change to it reaches every package that imports this one;
 - it refers to no global that reaches the machine (`MACHINE_GLOBALS`): the
   process, the network, storage, `crypto`, `console`, `document`, `window`, the
   clock and the timers. Globals that do no I/O (`JSON`, `URL`, `TextEncoder`)
@@ -211,7 +219,7 @@ syntax tree:
   `package.json` is a file under `src/`.
 
 Tests may reach the machine and import the package's `devDependencies`, but no
-file imports a workspace package or leaves `src/`.
+file imports another workspace package or leaves `src/`.
 
 ## Toolchain and checks
 
@@ -224,6 +232,10 @@ Vite+ for tests (`vite.config.ts`, the package's own) and `effect-tsgo`
 pnpm --filter @consola/conversation test        # vp test run
 pnpm --filter @consola/conversation typecheck   # effect-tsgo tsrs --noEmit
 ```
+
+Both read `@consola/runner-protocol` from its `dist/`: build it first
+(`pnpm --filter @consola/runner-protocol build`), or run them through
+Turborepo, which does.
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Biome, Oxlint and

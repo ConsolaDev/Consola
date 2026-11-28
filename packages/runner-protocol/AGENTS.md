@@ -30,7 +30,10 @@ once so that no side keeps its own copy:
   read with `readStartScriptLine`. It is not one of the host's lines;
 - a follow-up, what the cell sends an agent run's host for its orchestrator
   (`FollowUp`, `readFollowUp`, `readFollowUpReceipt`; "Follow-ups", below).
-  It goes from the cell to the host directly, never over the runner's socket.
+  It goes from the cell to the host directly, never over the runner's socket;
+- the frame of an ended session's record (`src/conversationRecord.ts`): what
+  the host, the runner and the cloud app write and read of a record without
+  opening its items ("An ended session's record", below).
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
@@ -38,7 +41,10 @@ skew applies to `iat` only) and `sid`.
 
 The cloud app's `company` part and the host import it, from any layer
 (`company`'s `domain` and `application` included); the app's `accounts` part
-never does. It is MIT, with its own `LICENSE`, because people who
+never does. So does `@consola/conversation`, for the record's frame its
+envelope builds on: this package keeps that package's rule too (no
+dependency, no I/O, loads anywhere, a browser included), so a change here
+reaches it and everything that imports it. It is MIT, with its own `LICENSE`, because people who
 run their own runners build against it (root `AGENTS.md`, Licensing). It must
 not import from `apps/*` or any other workspace package.
 
@@ -85,6 +91,10 @@ throws on what it reads.
   value.
 - **Reasons name the field, never its contents**, so a reason can be logged.
   Branch on `ok`, never on a reason's wording.
+- **The one exception is a record's frame**, which is kept long after it is
+  written and read by readers of every age: its reader leaves out a field it
+  does not name (and does not give it back, so nothing rides along) instead of
+  refusing the record ("An ended session's record", below).
 - **Sessions that ended while the socket was down** ride in `hello`'s
   `endedSessions`. The cell applies them before it judges `runningSessionIds`,
   so a session that ended keeps its real end instead of becoming "the runner
@@ -174,6 +184,75 @@ pass for the person who wrote it (`sub`), and a JSON body of at most
   (`packages/host/AGENTS.md`, "Agent runs").
 - The text is untrusted. The host fences it, and nothing puts it in a command
   line or an environment variable.
+
+## An ended session's record
+
+A cloud session's conversation lives in its sandbox's memory, and the
+sandbox stops after ten idle minutes. Its record is what is kept: one JSON
+object, `CONVERSATION_RECORD_VERSION` (1) of `CONVERSATION_RECORD_FORMAT`.
+Its `events` are the conversation's items, which only a package that reads
+items opens (`@consola/conversation/conversationRecord`, which builds on this
+file, `packages/conversation/AGENTS.md`). Every other field is the frame,
+defined here, so the runner, the cloud app and the session gateway read,
+write and assemble a record with this package alone, and none of them ever
+opens an item. The frame holds ids, times, hashes, a policy's domains and a
+reason: no item and no text of the conversation.
+
+| Field | What it holds | Who writes it |
+| -- | -- | -- |
+| `format`, `version` | this JSON is a record, of this version | the host, in the head (`conversationRecordHead`) |
+| `threadId` | which conversation: the thread's id, on a host the session's | the host, in the head |
+| `startedAt` | when the session started (a UTC time in ISO form) | the host, in the head |
+| `events` | the session's own thread's stored events, in order, each a JSON value the frame never opens | the host, each as the session stores it |
+| `appDocuments` | the MCP app documents the record names (below) | the host, each as the session saves it |
+| `endedAt` | when the session ended (a UTC time in ISO form) | the sealer, in the end (`conversationRecordEnd`) |
+| `cutOff` | null for a whole record, or why it is not | the sealer, in the end |
+
+- **The sealer writes the end, never the host**: the runner when the session
+  ends, for whatever reason, or the cloud app for a record no runner sealed.
+  So a host that crashed, and writes nothing more, still leaves a record with
+  an end. `cutOff` is one of `CONVERSATION_RECORD_CUT_OFF_REASONS`:
+  `copy-fell-behind` (the host said it left events out rather than hold up a
+  turn), `too-large` (the record reached its size cap) and `unfinished` (the
+  session ended before its host said the record was done: a crash, the
+  sandbox's lifetime). The sealer checks that the head's `threadId` is the
+  session's (42.21).
+- **`sealConversationRecord`** puts the head, the events, the documents and
+  the end together, in the order they become known, with each part read as
+  its reader would read it (it throws on a part the reader would refuse or
+  leave out). The events go in as they are.
+- **An MCP app document's entry** (`ConversationRecordAppDocument`):
+  `attachmentId` (the id the tool item's MCP app reference names), `sha256`
+  (lowercase hex) and `bytes` of the document as the session saved it, and
+  the `csp` the tool declared, which whoever serves the document sends with
+  it. The document's bytes are not in the record: they travel and are kept
+  beside it, as a blob named by its hash, so a document never has to fit in a
+  part of the record and whoever serves it checks it against the hash (42.46,
+  CON-214). `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` is t3's cap on the
+  tool's document (5 MiB) plus 72 KiB for the policy t3 writes into what it
+  saves (`injectMcpAppCsp`, about 66 KB at most). A policy is read as t3 reads
+  one (`APP_DOCUMENT_POLICY_KEYS`, at most `APP_DOCUMENT_POLICY_DOMAINS_MAX`
+  domains of `APP_DOCUMENT_POLICY_DOMAIN_MAX` characters, each a
+  scheme-qualified origin); `@consola/conversation`'s tests hold the two to
+  t3's own checks.
+- **Reading it.** `readConversationRecordFrame` reads the whole frame and gives
+  `events` back unopened; `readConversationRecordHead`,
+  `readConversationRecordEnd` and `readConversationRecordAppDocument` read one
+  part, wherever a protocol carries it. An unknown `format` or `version`, a
+  missing or malformed head or end field, and an `events` or `appDocuments`
+  that is not a list refuse the record. A document whose entry is refused, or
+  that repeats another's id, is left out and named in `droppedAppDocuments`,
+  and the rest of the record reads: its tool shows as a plain row.
+- **The version rule.** A field added as optional, which a reader that does
+  not know it leaves out without misreading the rest, keeps the version, and
+  every reader leaves out a field it does not name (a record's, a document's,
+  a policy list t3 does not name). A change a reader of this version could
+  misread (a field's meaning, a required field, a new `cutOff` reason) is a
+  new version or waits until every reader knows it, and a reader keeps
+  reading every version it ever read, since a record is kept long after its
+  host is gone. Readers deploy first, as below.
+- **Size.** The frame states no cap on a whole record: its numbered batches,
+  their acks and the seal, and their caps, are 42.20's (CON-188).
 
 ## Changing the protocol
 
