@@ -137,7 +137,10 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
         return c.json({ error: 'no_active_workspace' } as const, 409);
       }
       if (answer.kind === 'not-a-member') return c.json({ error: 'not_a_member' } as const, 403);
-      return c.json({ members: answer.members }, 200);
+      return c.json(
+        { members: answer.members, canInvite: answer.canInvite, inviteRoles: answer.inviteRoles },
+        200,
+      );
     },
   );
 

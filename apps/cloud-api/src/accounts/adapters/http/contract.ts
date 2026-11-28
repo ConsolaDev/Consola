@@ -177,6 +177,18 @@ export const WorkspaceMember = z
     description: 'A member of a workspace, as its other members see them.',
   });
 
+export const ListedMember = WorkspaceMember.extend({
+  actions: z.strictObject({
+    roles: z.array(z.enum(WORKSPACE_ROLES)),
+    remove: z.boolean(),
+    leave: z.boolean(),
+  }),
+}).openapi('ListedMember', {
+  description:
+    'A member, with what the person asking may do with them: the roles they may set them to, ' +
+    'whether they may remove them, and whether it is their own row to leave.',
+});
+
 export const getActiveWorkspaceMembers = createRoute({
   method: 'get',
   path: '/api/me/workspace/members',
@@ -186,8 +198,13 @@ export const getActiveWorkspaceMembers = createRoute({
     'the API knows them by (`id`), so the web app can put a name to the ids other answers hold.',
   responses: {
     200: json(
-      z.strictObject({ members: z.array(WorkspaceMember) }),
-      'The members, with their roles.',
+      z.strictObject({
+        members: z.array(ListedMember),
+        canInvite: z.boolean(),
+        inviteRoles: z.array(z.enum(WORKSPACE_ROLES)),
+      }),
+      'The members, with their roles and what the person may do with each, and whether and as ' +
+        'which roles they may invite.',
     ),
     401: signedOut,
     403: json(

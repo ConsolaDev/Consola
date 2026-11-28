@@ -287,14 +287,16 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The members, with their roles. */
+                /** @description The members, with their roles and what the person may do with each, and whether and as which roles they may invite. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
-                            members: components["schemas"]["WorkspaceMember"][];
+                            members: components["schemas"]["ListedMember"][];
+                            canInvite: boolean;
+                            inviteRoles: ("owner" | "admin" | "member")[];
                         };
                     };
                 };
@@ -4921,6 +4923,14 @@ export interface components {
         /** @description An icon from the desktop app’s set, or null to take the icon off. */
         WorkspaceIconChange: {
             icon: string | null;
+        };
+        /** @description A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave. */
+        ListedMember: components["schemas"]["WorkspaceMember"] & {
+            actions: {
+                roles: ("owner" | "admin" | "member")[];
+                remove: boolean;
+                leave: boolean;
+            };
         };
         /** @description A member of a workspace, as its other members see them. */
         WorkspaceMember: {

@@ -246,6 +246,51 @@
         ],
         "description": "An icon from the desktop app’s set, or null to take the icon off."
       },
+      "ListedMember": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/WorkspaceMember"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "type": "object",
+                "properties": {
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "admin",
+                        "member"
+                      ]
+                    }
+                  },
+                  "remove": {
+                    "type": "boolean"
+                  },
+                  "leave": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "roles",
+                  "remove",
+                  "leave"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "actions"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave."
+      },
       "WorkspaceMember": {
         "type": "object",
         "properties": {
@@ -3851,7 +3896,7 @@
         "description": "Every member of the workspace may list them. A person is named by the id the rest of the API knows them by (`id`), so the web app can put a name to the ids other answers hold.",
         "responses": {
           "200": {
-            "description": "The members, with their roles.",
+            "description": "The members, with their roles and what the person may do with each, and whether and as which roles they may invite.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3860,12 +3905,28 @@
                     "members": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/WorkspaceMember"
+                        "$ref": "#/components/schemas/ListedMember"
+                      }
+                    },
+                    "canInvite": {
+                      "type": "boolean"
+                    },
+                    "inviteRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "owner",
+                          "admin",
+                          "member"
+                        ]
                       }
                     }
                   },
                   "required": [
-                    "members"
+                    "members",
+                    "canInvite",
+                    "inviteRoles"
                   ],
                   "additionalProperties": false
                 }

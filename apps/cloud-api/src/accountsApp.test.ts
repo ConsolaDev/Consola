@@ -589,7 +589,7 @@ describe('GET /api/me/workspace/members', () => {
 
     const answer = await get(path, dana.headers);
     expect(answer.status).toBe(200);
-    expect(answer.body.members).toEqual([
+    expect(answer.body.members).toMatchObject([
       {
         id: dana.personId,
         name: 'Dana Ortiz',
@@ -598,6 +598,41 @@ describe('GET /api/me/workspace/members', () => {
         role: 'owner',
       },
       { id: lee.personId, name: 'Lee Park', email: 'lee@acme.test', image: null, role: 'member' },
+    ]);
+  });
+
+  it('tells an owner what they may do with each member', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const workspace = await makeWorkspace(dana.headers);
+    const lee = await signIn('lee@acme.test', 'Lee Park');
+    const sam = await signIn('sam@acme.test', 'Sam Roe');
+    await addMember(workspace.id, lee.personId, 'admin');
+    await addMember(workspace.id, sam.personId, 'member');
+
+    const answer = await get(path, dana.headers);
+    expect(answer.body.canInvite).toBe(true);
+    expect(answer.body.inviteRoles).toEqual(['owner', 'admin', 'member']);
+    expect(answer.body.members.map((m: { actions: unknown }) => m.actions)).toEqual([
+      { roles: [], remove: false, leave: false },
+      { roles: ['owner', 'admin', 'member'], remove: true, leave: false },
+      { roles: ['owner', 'admin', 'member'], remove: true, leave: false },
+    ]);
+  });
+
+  it('tells a member they may do nothing but leave', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const workspace = await makeWorkspace(dana.headers);
+    const lee = await signIn('lee@acme.test', 'Lee Park');
+    await addMember(workspace.id, lee.personId, 'member');
+    await send('PUT', '/api/me/workspace', { workspaceId: workspace.id }, lee.headers);
+
+    const answer = await get(path, lee.headers);
+    expect(answer.status).toBe(200);
+    expect(answer.body.canInvite).toBe(false);
+    expect(answer.body.inviteRoles).toEqual([]);
+    expect(answer.body.members.map((m: { actions: unknown }) => m.actions)).toEqual([
+      { roles: [], remove: false, leave: false },
+      { roles: [], remove: false, leave: true },
     ]);
   });
 
@@ -734,7 +769,6 @@ describe('PUT /api/me/workspace/icon', () => {
   it('reads a logo it did not write as no icon', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
-    const page = shows(dana.headers, workspace.id);
     await db()
       .update(schema.organization)
       .set({ logo: 'https://example.test/logo.png' })
