@@ -57,7 +57,8 @@ const HEALTH_FACTS: Record<McpHealth, string> = {
   ok: 'Connected: the server answered and its tools were read.',
   unreachable: 'The server did not answer.',
   // The API says `refused` for a refused key, a server that does not speak MCP and an answer too large.
-  refused: 'The server refused the connection, or does not speak MCP at this address.',
+  refused:
+    'The server refused the connection, does not speak MCP at this address, or answered with too much to read.',
   needs_reconnect: 'Consola can no longer read this connection’s key.',
 };
 

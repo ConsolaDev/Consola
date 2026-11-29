@@ -122,7 +122,8 @@ describe('the words', () => {
   it('names all three causes of a refusal and what to check', () => {
     const words = healthWords('refused', 'settings');
     expect(words).toContain('refused the connection');
-    expect(words).toContain('does not speak MCP');
+    expect(words).toContain('does not speak MCP at this address');
+    expect(words).toContain('answered with too much to read');
     expect(words).toContain('address and key');
   });
 
