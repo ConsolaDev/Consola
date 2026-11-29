@@ -365,7 +365,7 @@ describe('member', () => {
   });
 
   it('keeps the earliest of the rows a person had twice before, and every other row', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0004_mcp_connections');
+    const { client, migrateTheRest } = await migratedAsFarAs('0005_conversation_records');
     try {
       for (const statement of [
         person('dana'),
