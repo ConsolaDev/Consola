@@ -47,6 +47,20 @@ export {
   sealConversationRecord,
 } from './conversationRecord.js';
 export {
+  CONVERSATION_RECORD_GIVE_UP_MS,
+  CONVERSATION_RECORD_LINE_MAX_BYTES,
+  CONVERSATION_RECORD_MAX_BYTES,
+  CONVERSATION_RECORD_RESENDS_MAX,
+  CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES,
+  type ConversationRecordCopy,
+  type ConversationRecordCopyStep,
+  cutOffForHostCopy,
+  EMPTY_CONVERSATION_RECORD_COPY,
+  judgeConversationRecordMessage,
+  type RefusedRecordCutOff,
+  sealConversationRecordParts,
+} from './conversationRecordCopy.js';
+export {
   FOLLOW_UP_AUTHOR_LABEL_MAX,
   FOLLOW_UP_BODY_MAX_BYTES,
   FOLLOW_UP_OUTCOMES,
@@ -66,13 +80,19 @@ export {
 } from './hostHeaders.js';
 export {
   HOST_LINE_TYPES,
+  HOST_RECORD_COPY_OUTCOMES,
   HOST_SESSION_STATUSES,
   type HostLine,
+  type HostRecordCopyOutcome,
+  type HostRecordDone,
   type HostSessionStatus,
   readHostLine,
 } from './hostLine.js';
 export {
+  CONVERSATION_RECORD_BATCH_MAX_BYTES,
   type CellMessage,
+  type ConversationRecordPart,
+  conversationRecordBatchBytes,
   ENDED_STATUSES,
   type EndedSession,
   type EndedStatus,
@@ -82,6 +102,12 @@ export {
   isHostUrl,
   isRepository,
   type Repository,
+  RECORD_REFUSAL_REASON_MAX,
+  type RecordAck,
+  type RecordBatch,
+  type RecordRefusal,
+  type RecordResend,
+  type RecordSeal,
   readCellMessage,
   readRunnerMessage,
   RUNNER_SOCKET_FRAME_LIMIT_BYTES,

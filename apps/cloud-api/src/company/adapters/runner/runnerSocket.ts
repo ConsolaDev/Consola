@@ -121,7 +121,8 @@ function readFrame(data: unknown): ReadResult<RunnerMessage> {
  *   everything an earlier socket sent is applied or dropped.
  * - **Updates** reach `applyRunnerUpdate`, those of a socket that has since closed included,
  *   unless another socket's `hello` came first. What cannot be read is logged with its reason
- *   alone, never the frame, and dropped; the socket stays open.
+ *   alone, never the frame, and dropped; the socket stays open. A record's batch or seal is
+ *   logged by its type alone and dropped, unanswered, until the app keeps records (42.21).
  *
  * With `settings` null (no runner configured), every request is 401 and no runner connects.
  */
@@ -282,11 +283,14 @@ export function createRunnerSocket(deps: {
         // A handler that throws must neither stop the later messages nor leave an unhandled
         // rejection (which ends the process): log the reason alone, never a body.
         queue = queue
-          .then(() =>
-            message.type === 'hello'
-              ? hello(connection, message, settings)
-              : update(connection, message, settings),
-          )
+          .then(() => {
+            if (message.type === 'hello') return hello(connection, message, settings);
+            if (message.type === 'session.update') return update(connection, message, settings);
+            // A record's batch or seal: the app keeps no record until 42.21 (CON-189). Dropped
+            // unanswered, so a runner that copies one holds it and sends it again.
+            report(`The cell dropped a runner's ${message.type}: it keeps no record yet.`);
+            return undefined;
+          })
           .catch((error: unknown) => {
             try {
               report(`The cell could not handle a runner's message: ${describe(error)}`);

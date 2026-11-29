@@ -8,9 +8,9 @@ Paths below are relative to `packages/harness-testing`.
 ## What it is
 
 What harness tests run against: replays of recorded provider transcripts, fake
-CLIs, and a provider host for tests. It is t3code's `provider-testing`, forked
-out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this
-folder") by 42.6 (Linear CON-174) of project 42 ("The t3 fork"). It comes first
+CLIs, a provider host for tests, and two fixture helpers. It is t3code's
+`provider-testing`, forked out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`,
+"Forked out of this folder") by 42.6 (Linear CON-174) of project 42 ("The t3 fork"). It comes first
 among the harnesses, so each later fork (`harness-acp`, 42.7, and the harnesses
 after it, CON-175 to CON-181) points its tests at it.
 
@@ -49,6 +49,24 @@ package has no root.
   `ProviderHostSettings`, `DEFAULT_PROVIDER_HOST_SETTINGS` unless the test
   hands others; `contracts`' `ServerSettings` satisfies them, so a test may
   still hand those.
+- `gitRepositoryEnv`: `unsetInheritedGitRepositoryEnv`, the `GIT_DIR`,
+  `GIT_INDEX_FILE` and other repository selectors a test run inherited (from
+  `git bisect run`, `git rebase --exec` or a hook), as a child's environment
+  that unsets them, so a fixture's git works on its own repository.
+- `symlinks`: `symlinksSupported`, whether this machine can make a symlink
+  (Windows needs Developer Mode or elevation), probed once as the module
+  loads, for a test to skip its symlink fixtures.
+
+The last two are copies of `shared`'s `testing/gitRepositoryEnv.ts` and
+`testing/symlinks.ts`, which stay in `shared` while the copy still reads them:
+`gitRepositoryEnv` through the setup file t3's root test config runs
+(`shared/src/testing/gitEnv.ts`), `symlinks` in vendored tests (Codex's
+`CodexHomeLayout.test.ts`, Cursor's `adapter.test.ts` and `skills.test.ts`,
+`ssh`'s and `source-control-github`'s). A forked package's tests take them from
+here, never from `shared`, and never make another copy: a fork that brings such
+a test points its import at `@consola/harness-testing/symlinks` or
+`@consola/harness-testing/gitRepositoryEnv`. (harness-core keeps its own copies
+in `src/testing/`: it cannot import this package, which imports it.)
 
 Who uses it: the provider packages' tests and the lifted server's test kits and
 tests under `vendor/t3code` (which move with each harness as it forks), and
@@ -70,6 +88,8 @@ with these changes:
   `contracts`' `ServerSettings`, so the package imports no `contracts`.
 - `replayWorkspace.ts` reads `src/gitRepositoryEnv.ts`, a copy of `shared`'s
   `testing/gitRepositoryEnv.ts`, so it imports no `shared`.
+- **New entry points:** `gitRepositoryEnv` and `symlinks` (`src/symlinks.ts`, a
+  copy of `shared`'s `testing/symlinks.ts`), for the harnesses' forked tests.
 - **New:** `src/testing/`, copies of the setup files t3's root test config ran
   for the package (`longTempDir.ts`, `providerEnv.ts`, `gitEnv.ts`), as
   harness-core has; `vite.config.ts`, `tsconfig.json` and
@@ -99,8 +119,10 @@ Tests and `src/testing/` may also import the package's `devDependencies`.
 **It stays in tests.** That is checked across the workspace, in CI's `lint`
 job, which runs on every pull request: `.github/scripts/check-test-only-packages.mjs`
 fails when any workspace package (Consola's or a copied one) lists it in
-`dependencies`, `optionalDependencies`, `peerDependencies` or a bundled list.
-Where inside a package it may be imported is that package's boundary test's to
+`dependencies`, `optionalDependencies`, `peerDependencies` or a bundled list,
+whether by its name, under an alias (`"kit": "npm:@consola/harness-testing@*"`,
+`workspace:@consola/harness-testing@*`) or by a path to its folder (`link:`,
+`file:`, `portal:`, `workspace:../harness-testing`). Where inside a package it may be imported is that package's boundary test's to
 say: `@consola/host`'s lets its `testing` ring and its tests name it, and no
 other ring.
 

@@ -170,6 +170,10 @@ lines and that dependency, is the one edit this fork made to what stays here.
   `contracts`' `ServerSettings`, which still satisfies it, so the tests here
   that hand it `DEFAULT_SERVER_SETTINGS` are unchanged; and `replayWorkspace.ts`
   reads a copy of `shared`'s `testing/gitRepositoryEnv.ts`, which `shared` keeps.
+- That copy, and one of `shared`'s `testing/symlinks.ts`, are entry points of
+  their own (`@consola/harness-testing/gitRepositoryEnv`, `/symlinks`): a test
+  forked out of this folder takes them from there, while what stays here reads
+  `shared`'s.
 - It is for tests only: no package lists it outside `devDependencies`
   (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job).
 - The root `tsconfig.effect.json` and `vite.config.ts` here still name

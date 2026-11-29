@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_RUN_SUMMARY_MAX } from './agentRun.js';
-import { HOST_LINE_TYPES, HOST_SESSION_STATUSES, readHostLine } from './hostLine.js';
+import { conversationRecordHead } from './conversationRecord.js';
+import {
+  HOST_LINE_TYPES,
+  HOST_RECORD_COPY_OUTCOMES,
+  HOST_SESSION_STATUSES,
+  readHostLine,
+} from './hostLine.js';
 import type { HostLine } from './hostLine.js';
 import { readStartScriptLine } from './startScript.js';
 
@@ -38,6 +44,10 @@ describe('readHostLine', () => {
       'dev-pass',
       'exit',
       'ready',
+      'record-app-document',
+      'record-done',
+      'record-event',
+      'record-head',
       'status',
       'title',
     ]);
@@ -98,6 +108,137 @@ describe('readHostLine', () => {
     const run = readHostLine(wire({ type: 'agent-run', state: 'hunter2' }));
     expect(run).toEqual({ ok: false, reason: expect.stringContaining('state') });
     expect(JSON.stringify(run)).not.toContain('hunter2');
+  });
+
+  describe("the session's record", () => {
+    const head = conversationRecordHead({
+      threadId: 'session-sprocket-catalog-portal',
+      startedAt: '2026-11-28T10:00:00.000Z',
+    });
+    const document = {
+      attachmentId: 'session-sprocket-catalog-portal-html-1',
+      sha256: 'a'.repeat(64),
+      bytes: 2048,
+      csp: { connectDomains: ['https://api.sprocket.example'] },
+    };
+
+    it.each<HostLine>([
+      { type: 'record-head', head },
+      {
+        type: 'record-event',
+        event: { sequence: 2, commandId: null, event: { type: 'thread.created' } },
+      },
+      { type: 'record-event', event: null },
+      { type: 'record-event', event: [[['a kind no reader here names']]] },
+      { type: 'record-app-document', document },
+      ...HOST_RECORD_COPY_OUTCOMES.map(
+        (copy): HostLine => ({ type: 'record-done', copy, events: 12, appDocuments: 1 }),
+      ),
+      { type: 'record-done', copy: 'whole', events: 0, appDocuments: 0 },
+    ])('reads %j', (line) => {
+      expect(readHostLine(wire(line))).toEqual({ ok: true, value: line });
+    });
+
+    it('names what a host says of its copy', () => {
+      expect(HOST_RECORD_COPY_OUTCOMES).toEqual(['whole', 'fell-behind', 'too-large']);
+    });
+
+    it("leaves out what a newer host added to the record's head or a document, never refusing it", () => {
+      const newerHead = { type: 'record-head', head: { ...head, title: 'A newer head field' } };
+      expect(readHostLine(wire(newerHead))).toEqual({
+        ok: true,
+        value: { type: 'record-head', head },
+      });
+      const newerDocument = {
+        type: 'record-app-document',
+        document: { ...document, csp: { ...document.csp, workerDomains: [] }, kind: 'html' },
+      };
+      expect(readHostLine(wire(newerDocument))).toEqual({
+        ok: true,
+        value: { type: 'record-app-document', document },
+      });
+    });
+
+    it.each<[string, unknown, string]>([
+      ['a head line with no head', { type: 'record-head' }, 'head'],
+      [
+        "a head that is no record's",
+        { type: 'record-head', head: { ...head, version: 2 } },
+        'version',
+      ],
+      [
+        'a head with no thread',
+        { type: 'record-head', head: { ...head, threadId: '' } },
+        'threadId',
+      ],
+      ['an extra field on the head line', { type: 'record-head', head, sequence: 1 }, 'sequence'],
+      ['an event line with no event', { type: 'record-event' }, 'event'],
+      ['an extra field on the event line', { type: 'record-event', event: {}, n: 3 }, 'n'],
+      ['a document line with no document', { type: 'record-app-document' }, 'document'],
+      [
+        'a document with no hash',
+        { type: 'record-app-document', document: { ...document, sha256: 'A' } },
+        'sha256',
+      ],
+      ['a document that is no object', { type: 'record-app-document', document: 'x' }, 'document'],
+      ['a done line with no word', { type: 'record-done', events: 1, appDocuments: 0 }, 'copy'],
+      [
+        "a done line in the seal's words",
+        { type: 'record-done', copy: 'unfinished', events: 1, appDocuments: 0 },
+        'copy',
+      ],
+      [
+        'a done line that ends the record',
+        { type: 'record-done', copy: 'whole', events: 1, appDocuments: 0, cutOff: null },
+        'cutOff',
+      ],
+      [
+        'a done line with no event count',
+        { type: 'record-done', copy: 'whole', appDocuments: 0 },
+        'events',
+      ],
+      [
+        'a done line with no document count',
+        { type: 'record-done', copy: 'whole', events: 1 },
+        'appDocuments',
+      ],
+      [
+        'a negative count',
+        { type: 'record-done', copy: 'whole', events: -1, appDocuments: 0 },
+        'events',
+      ],
+      [
+        'a count that is not whole',
+        { type: 'record-done', copy: 'whole', events: 1, appDocuments: 0.5 },
+        'appDocuments',
+      ],
+      [
+        'a count as text',
+        { type: 'record-done', copy: 'whole', events: '1', appDocuments: 0 },
+        'events',
+      ],
+    ])('refuses %s, naming the field', (_case, value, field) => {
+      expect(readHostLine(wire(value))).toEqual({
+        ok: false,
+        reason: expect.stringContaining(field),
+      });
+    });
+
+    it('never quotes what a field held', () => {
+      for (const value of [
+        { type: 'record-head', head: { ...head, startedAt: 'hunter2' } },
+        {
+          type: 'record-app-document',
+          document: { ...document, attachmentId: 7, sha256: 'hunter2' },
+        },
+        { type: 'record-done', copy: 'hunter2', events: 1, appDocuments: 0 },
+        { type: 'record-done', copy: 'whole', events: 'hunter2', appDocuments: 0 },
+      ]) {
+        const read = readHostLine(wire(value));
+        expect(read.ok).toBe(false);
+        expect(JSON.stringify(read)).not.toContain('hunter2');
+      }
+    });
   });
 
   it("is never the start script's line, nor the other way round", () => {

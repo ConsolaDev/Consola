@@ -318,7 +318,8 @@ and its runners say to each other: the runner socket's messages, the readers
 of a repository and a harness, the session pass's claims, the lines a session
 host prints for its runner, a follow-up the app sends an agent run's host, and
 the frame of an ended session's record, which the app keeps without opening
-its items. It does no
+its items, with the numbered batches, acks and seal that copy it out of the
+sandbox. It does no
 I/O, so any layer of `company` may import it; before changing it, read
 `packages/runner-protocol/AGENTS.md`. `company` also imports
 `packages/factory-spec` (`@consola/factory-spec`), the factory files' schema
@@ -444,10 +445,11 @@ and `shared/`) does no I/O and loads in a browser; its `server/` side is Node co
 `ProviderHostSettings`, the eight fields of t3's `ServerSettings` it needs, which `ServerSettings`
 takes from it. And `packages/harness-testing` (`@consola/harness-testing`, MIT, t3's `LICENSE`),
 what harness tests run against (42.6): t3's `provider-testing` (replays of recorded transcripts,
-their gates and checkout, fake CLIs, a provider host for tests), importing no workspace package
-but `harness-core` and `conversation` (its `boundary.test.ts`). It is for tests only: no package
-lists it outside `devDependencies` (`.github/scripts/check-test-only-packages.mjs`, in CI's
-`lint` job). A fork keeps
+their gates and checkout, fake CLIs, a provider host for tests) and the fixture helpers a forked
+test takes from it rather than from `shared` (`gitRepositoryEnv`, `symlinks`), importing no
+workspace package but `harness-core` and `conversation` (its `boundary.test.ts`). It is for tests
+only: no package lists it outside `devDependencies`, by name, alias or path
+(`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
