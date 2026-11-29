@@ -2134,7 +2134,10 @@ reached at an address of its own, and the browser never sees its sandbox's.
     (`{ attachmentId, sha256, bytes, csp?, text }`) for a document a sealed
     record of the session keeps beside it, the copy its runner carried out of
     the sandbox, read back from its bytes as the text they were made from; 404
-    `not_found` for none (no sealed record, a document left out, another id);
+    `not_found` for none (no sealed record, a document left out, another id,
+    and an id no record keeps, holding U+0000 or a lone surrogate or past
+    `CONVERSATION_RECORD_ID_MAX`, which never reaches the database: a text
+    column would refuse it, and a 503 is one the gateway retries);
     503 when the database does not answer. It is the one place a saved
     document leaves the app, and only to the gateway, which checks the text
     against `sha256` before it serves it on an origin of its own (42.45,

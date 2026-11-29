@@ -1,3 +1,4 @@
+import { CONVERSATION_RECORD_ID_MAX, isStorableText } from '@consola/runner-protocol';
 import type { HostHeaders } from '@consola/runner-protocol';
 import { hostAddressAllowed } from '../domain/hostAddress.js';
 import { maySocketStay } from '../domain/sessionGateway.js';
@@ -7,6 +8,10 @@ import type { KeptAppDocument } from '../domain/sessionRecord.js';
 import type { GatewayPorts } from './ports.js';
 
 export { readSocketChecks } from '../domain/sessionGateway.js';
+
+/** Whether an id is one a sealed record's documents could be kept under. */
+const isKeptId = (id: string): boolean =>
+  id.length > 0 && id.length <= CONVERSATION_RECORD_ID_MAX && isStorableText(id);
 
 /** A decoder that keeps a leading byte order mark, which a default one drops. */
 const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -36,6 +41,9 @@ export async function gatewayAppDocument(
   sessionId: string,
   attachmentId: string,
 ): Promise<GatewayAppDocumentAnswer> {
+  // An id no record keeps (a U+0000, a lone surrogate, past the longest) is none, and never
+  // reaches the store, whose text columns would refuse it rather than find nothing.
+  if (!isKeptId(sessionId) || !isKeptId(attachmentId)) return { kind: 'not_found' };
   const kept = await ports.records.appDocumentOf(sessionId, attachmentId);
   if (kept === null) return { kind: 'not_found' };
   const { content, ...entry } = kept;

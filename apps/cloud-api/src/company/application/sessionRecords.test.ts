@@ -583,6 +583,13 @@ describe("a record's MCP app documents", () => {
       })),
     });
     expect(await rowsOf('s-1')).toEqual({ entries: 1, contents: 1 });
+    // Nor does the route take such an id to the store: none is kept.
+    for (const id of [...odd, 'h'.repeat(257)]) {
+      expect(await gatewayAppDocument({ records }, 's-1', id)).toEqual({ kind: 'not_found' });
+      expect(await gatewayAppDocument({ records }, `s-1${id.slice(-1)}`, 's-1-html-😀')).toEqual({
+        kind: 'not_found',
+      });
+    }
   });
 
   it('keeps a policy-less document with no policy, and the documents go with the session', async () => {
