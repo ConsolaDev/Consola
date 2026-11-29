@@ -133,6 +133,35 @@ test('a change to the chat view alone runs its job and nothing vendored', () => 
   assert.deepEqual(jobs(result), { agentUi: true, vendor: false, packages: [] });
 });
 
+test("a change to the orchestration runs the vendor job, whose ssh launcher test runs its ssh helper by path", () => {
+  const withSsh = [...withOwnJobs, '@consola/orchestration', '@t3tools/ssh'];
+  const result = scope({
+    event: 'pull_request',
+    changedFiles: ['packages/orchestration/src/cloud/serviceProtocol.ts'],
+    affected: ['@consola/host', '@consola/orchestration'],
+    all: withSsh,
+    vendored: [...vendored, '@t3tools/ssh'],
+  });
+  assert.deepEqual(jobs(result), {
+    agentUi: false,
+    vendor: true,
+    packages: ['@consola/host', '@consola/orchestration'],
+  });
+  // Once `ssh` has left the copy (42.54), the rule names nothing.
+  const withoutSsh = scope({
+    event: 'pull_request',
+    changedFiles: ['packages/orchestration/src/cloud/serviceProtocol.ts'],
+    affected: ['@consola/host', '@consola/orchestration'],
+    all: [...withOwnJobs, '@consola/orchestration'],
+    vendored,
+  });
+  assert.deepEqual(jobs(withoutSsh), {
+    agentUi: false,
+    vendor: false,
+    packages: ['@consola/host', '@consola/orchestration'],
+  });
+});
+
 // The chat view's page tests read the desktop's and cloud-web's CSS as files
 // (packages/agent-ui/src/testing/embeddingPages.ts), which the graph cannot see.
 const onChatView = (changedFiles, affected) =>

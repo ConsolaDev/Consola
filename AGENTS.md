@@ -150,7 +150,7 @@ and build, and its `generate:check` when it has one (the protocol clients,
 whose code is checked against the release it is generated from, over the
 network, with the run's token). `@consola/agent-ui` has a job of its own,
 like the website, for its browser tests and the checks of its built library.
-The script also holds four rules the package graph cannot see:
+The script also holds five rules the package graph cannot see:
 
 - A change to the desktop checks the website too, because the site's demo
   imports the desktop's renderer by path, not as a dependency.
@@ -161,6 +161,11 @@ The script also holds four rules the package graph cannot see:
   lockfile installs) checks
   agent-ui too. `ci-scope.test.mjs` fails when that module reads a file the
   rule does not name.
+- A change to `@consola/orchestration` runs the `vendor` job, because the
+  copied `ssh` package's launcher test runs its `cli/sshHelper.ts` by path
+  (and so the orchestration files that helper imports), while the
+  orchestration depends on `ssh`, never the other way; until 42.54 (CON-222)
+  takes both out.
 - A change to CI itself, the root `package.json`, `pnpm-workspace.yaml`,
   `turbo.json` or `patches/` checks everything.
 - A push to main checks everything.
