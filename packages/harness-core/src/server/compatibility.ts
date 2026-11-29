@@ -1,5 +1,6 @@
-import type { ProviderDriverKind } from "@consola/conversation";
+import type { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
 import * as Effect from "effect/Effect";
+import { ProviderSetupError } from "../providerSetup.ts";
 import type { ServerProviderCompatibilityAdvisory } from "../serverProvider.ts";
 
 /** Rates a detected provider version against the host's compatibility policy. */
@@ -21,4 +22,18 @@ export function brokenVersionDetail(input: {
   const target =
     input.advisory.recommendedVersion ?? input.advisory.recommendedRange ?? "a newer version";
   return `${input.name} ${input.version} does not work with this T3 Code release. ${input.action ?? `Update ${input.name}`} to ${target}, then retry.`;
+}
+
+/** The one refusal for a runtime the policy rates `broken`; `action` names how this runtime is updated. */
+export function brokenRuntimeError(input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly name: string;
+  readonly version: string;
+  readonly advisory: ServerProviderCompatibilityAdvisory | undefined;
+  readonly action?: string;
+}): ProviderSetupError | undefined {
+  const detail = brokenVersionDetail(input);
+  return detail === undefined
+    ? undefined
+    : new ProviderSetupError({ instanceId: input.instanceId, operation: "runtime", detail });
 }

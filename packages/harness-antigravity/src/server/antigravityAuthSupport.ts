@@ -1,7 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Effect's symlink has no type argument, and Windows needs a junction to link without elevation.
 import * as NodeFSP from "node:fs/promises";
 
-import type { AntigravityAuthMethod } from "@consola/harness-core";
 import type { ProviderInstanceId } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@consola/harness-core/server/nodeRuntime";
@@ -23,7 +22,8 @@ import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionR
 import {
   antigravityUserSkillDirectories,
   resolveAntigravityUserHome,
-} from "./Drivers/AntigravitySkills.ts";
+} from "./AntigravitySkills.ts";
+import type { AntigravityAuthMethod } from "../settings.ts";
 
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";

@@ -680,6 +680,7 @@
   "dependencies": {
     "@consola/conversation": "workspace:*",
     "@consola/harness-acp-registry": "workspace:*",
+    "@consola/harness-antigravity": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@consola/harness-fx": "workspace:*",
     "@consola/harness-grok": "workspace:*",
