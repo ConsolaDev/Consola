@@ -567,6 +567,15 @@ describe('consola-runner', () => {
 });
 
 describe("consola-runner and a session's record", () => {
+  /** Sandboxes whose stand-in host prints its session's record. */
+  const RECORDING_HOST = JSON.stringify([...STAND_IN_HOST, '--record']);
+  /** Sandboxes whose stand-in host prints a record whose head names another session's thread. */
+  const SPOILING_HOST = JSON.stringify([
+    ...STAND_IN_HOST,
+    '--record-thread',
+    'session-sprocket-someone-else',
+  ]);
+
   const startOn = (cell: { send: (message: unknown) => void }, sessionId: string) => {
     const { publicKey } = generateKeyPairSync('ed25519');
     cell.send({
@@ -600,10 +609,7 @@ describe("consola-runner and a session's record", () => {
         const runner = yield* startRunner(
           LOCAL_RUNNER,
           ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          {
-            ...RUNNER_ENV,
-            CONSOLA_TEST_SESSION_HOST: JSON.stringify([...STAND_IN_HOST, '--record']),
-          },
+          { ...RUNNER_ENV, CONSOLA_TEST_SESSION_HOST: RECORDING_HOST },
         );
         expect(yield* cell.next).toMatchObject({ type: 'hello', copyingSessionIds: [] });
         const sessionId = 'session-sprocket-runner-rec';
@@ -662,14 +668,7 @@ describe("consola-runner and a session's record", () => {
         const runner = yield* startRunner(
           LOCAL_RUNNER,
           ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          {
-            ...RUNNER_ENV,
-            CONSOLA_TEST_SESSION_HOST: JSON.stringify([
-              ...STAND_IN_HOST,
-              '--record-thread',
-              'session-sprocket-someone-else',
-            ]),
-          },
+          { ...RUNNER_ENV, CONSOLA_TEST_SESSION_HOST: SPOILING_HOST },
         );
         expect(yield* cell.next).toMatchObject({ type: 'hello' });
         const sessionId = 'session-sprocket-runner-spoiled';

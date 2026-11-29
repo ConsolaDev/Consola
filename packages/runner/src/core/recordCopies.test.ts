@@ -577,8 +577,8 @@ describe('RecordCopies', () => {
 describe("RecordCopies and the runner's secrets", () => {
   const GIT_TOKEN = 'ghp_sprocketGitToken0123';
   const API_KEY = 'sk-ant-sprocket-0123';
-  // One JSON has to escape, and one a URL encodes.
-  const ODD = 'odd"secret\\sprocket/0123';
+  // One JSON has to escape, and a URL encodes.
+  const ODD = String.raw`odd"secret\sprocket/0123`;
   const SECRETS = [GIT_TOKEN, API_KEY, ODD];
 
   it('takes them out of every string and key of what a record line carries, before anything is held, and keeps the JSON whole', () => {

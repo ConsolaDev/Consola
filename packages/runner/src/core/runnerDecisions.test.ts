@@ -440,7 +440,7 @@ describe('scrubSecrets', () => {
 
 describe('JsonScrubber', () => {
   const TOKEN = 'ghp_sprocketToken0123';
-  const QUOTED = 'a"b\\c0123';
+  const QUOTED = String.raw`a"b\c0123`;
 
   it("takes secrets out of a value's strings and keys, and leaves the rest as it was", () => {
     const scrubber = new JsonScrubber([TOKEN, QUOTED, '']);

@@ -59,7 +59,16 @@ and its sandbox's processes. The second case stops the runner with SIGTERM
 while a session runs, and the app must hold that session `stopped`, the end
 the runner said before it closed its socket.
 
-The third case runs a session through the session gateway
+The record's case starts the runner again with its sandboxes running the
+runner's stand-in host with `--record` (`@consola/runner`'s
+`src/testing/standInHost.ts`, which prints the record `standInRecord.ts`
+holds; the real host prints its own from 42.23, CON-191). The app holds the
+session's record `copying` while it runs (`GET
+/api/cloud-sessions/{sessionId}/record`), and once a person stops it, sealed by
+the runner and whole: its head names the session's thread, its events are the
+stand-in's, and its end is the runner's.
+
+The gateway's case runs a session through the session gateway
 (`apps/session-gateway`, built: its `dist/main.js`). The app starts again on
 its port with `GATEWAY_SECRET` and `SESSION_GATEWAY_URL`
 (`http://{session}.sessions.localhost:<port>`), so the runner dials it again,
@@ -73,7 +82,7 @@ fixture's answer; the app restarts while that socket is open, and the socket
 still answers (`server.probe`); and once the session is stopped the gateway
 reaches its host no more. Every variable the app reads is set by the test,
 `LOCAL_SANDBOXES=true` and the gateway's settings included (empty for the
-first two cases), so the developer's `.env` fills none. The case needs
+other cases), so the developer's `.env` fills none. The case needs
 `*.localhost` to resolve to loopback, as browsers and most systems' resolvers
 (macOS's, systemd-resolved's) do; where it does not, it is skipped, and says
 so on stderr.

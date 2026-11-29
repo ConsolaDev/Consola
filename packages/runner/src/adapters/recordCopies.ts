@@ -65,7 +65,7 @@ export type RecordCopier = {
 export const makeRecordCopier = (options: RecordCopierOptions): Effect.Effect<RecordCopier> =>
   Effect.sync(() => {
     const copies = new RecordCopies({
-      ...(options.limits === undefined ? {} : { limits: options.limits }),
+      limits: options.limits ?? {},
       secrets: options.secretValues,
     });
     const tick = options.tick ?? RECORD_TICK;
