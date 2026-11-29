@@ -26,6 +26,7 @@ export default defineConfig({
     'packages/acp-protocol/**',
     'packages/codex-protocol/**',
     'packages/conversation/**',
+    'packages/harness-acp/**',
     'packages/harness-core/**',
     'packages/harness-opencode/**',
     'packages/harness-pi/**',

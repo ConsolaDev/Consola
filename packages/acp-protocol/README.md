@@ -82,10 +82,11 @@ object that declares properties but omits `additionalProperties` stays closed (`
    (`AGENT_METHODS`, `CLIENT_METHODS`); `rpc.ts` says which of them the client sends and
    answers, and `compat.ts` what importers see.
 5. Check this package and everything that imports it:
-   `pnpm --filter @consola/acp-protocol typecheck`, `… test`, then `pnpm run typecheck:vendor`
-   and `pnpm run test:vendor` (`provider-acp`, `provider-acp-registry`, `provider-fx`,
-   `provider-grok`, `provider-kiro` and the lifted server's Antigravity files, until they are
-   forked too).
+   `pnpm --filter @consola/acp-protocol typecheck`, `… test`, then
+   `pnpm --filter @consola/harness-acp typecheck` and `… test` (the shared ACP adapter, forked
+   out of t3's `provider-acp`), then `pnpm run typecheck:vendor` and `pnpm run test:vendor`
+   (`provider-acp-registry`, `provider-fx`, `provider-grok`, `provider-kiro` and the lifted
+   server's Antigravity files, until they are forked too).
 6. Run `generate:check`, and commit the script, this README and `src/_generated` together.
 
 ## What changed from t3's copy
