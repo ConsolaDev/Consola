@@ -134,7 +134,8 @@ describe('hostRefusalWords', () => {
   });
 
   it('keeps every other refusal in t3’s words', () => {
-    const orchestrationWords = 'A queued user message can only be sent now while the thread is stopped.';
+    const orchestrationWords =
+      'A queued user message can only be sent now while the thread is stopped.';
     expect(hostRefusalWords(orchestrationWords)).toBe(orchestrationWords);
   });
 });

@@ -623,7 +623,8 @@ const layerHandlers = (
               // `detail`, or its generic message when it has none; t3's words for the queue's
               // commands where they name what Consola does not offer (`hostRefusalWords`).
               const orchestrationWords = userFacingDispatchErrorMessage(error.cause);
-              const detail = orchestrationWords === undefined ? undefined : hostRefusalWords(orchestrationWords);
+              const detail =
+                orchestrationWords === undefined ? undefined : hostRefusalWords(orchestrationWords);
               return new OrchestrationV2DispatchCommandError({
                 commandId: command.commandId,
                 commandType: command.type,
