@@ -1,5 +1,5 @@
 import { FolderGit2, MessageCircleQuestion, MessagesSquare, Workflow } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import {
   CONVERSATION_LATER_TITLE,
@@ -8,6 +8,7 @@ import {
 } from '../domain/runMessages';
 import {
   conversationSlackSource,
+  isEnded,
   repositoryTitle,
   repositoryWords,
   sessionScreen,
@@ -146,10 +147,12 @@ export function RequestPane({
 
 /**
  * A request's conversation with the orchestrator. A request that runs in a cloud session (an
- * agent run, `conversation` set) holds that session here (`SessionConversation`): while it runs,
- * its chat (`SessionChat`), in a frame of its own, with the request as its first message and the
- * runner's report of the agents it dispatched above it; once it has ended, the request as it was
- * sent, the session's words and that report. Any other request (`conversation === null`) shows
+ * agent run, `conversation` set) holds that session here (`SessionConversation`): its chat
+ * (`SessionChat`), in a frame of its own, with the request as its first message and the runner's
+ * report of the agents it dispatched above it, live while it runs and read from the session's
+ * record once it has ended, under the session's words. Until the chat has a conversation to show
+ * (its record not read yet, or never kept), the request as it was sent stands above it. Any other
+ * request (`conversation === null`) shows
  * what the API holds, the request as the person gave it and its open question's time and
  * deadline, and says plainly what will join them.
  *
@@ -206,9 +209,10 @@ function Conversation({
 
 /**
  * A request's conversation held in its cloud session, read as its session page reads it
- * (`useCloudSession`). While the session runs, the chat fills a frame of its own
- * (`.run-session[data-running]`), the chat itself holding the request as its first message;
- * otherwise the request as it was sent comes first, then what the session says.
+ * (`useCloudSession`). While there is a chat (the session runs, or has ended and is read from its
+ * record), it fills a frame of its own (`.run-session[data-chat]`), the chat itself holding the
+ * request as its first message; until it has a conversation to show, and while the session
+ * starts, the request as it was sent comes first, then what the session says.
  */
 function SessionHeld({
   detail,
@@ -224,12 +228,21 @@ function SessionHeld({
   now: number;
 }) {
   const { view, access, readNow, connect } = useCloudSession(workspace, sessionId);
+  // Whether the chat shows a conversation, which then holds the request as its first message.
+  const [showsConversation, setShowsConversation] = useState(false);
   const session = view.kind === 'shown' ? view.session : null;
   const running = session !== null && sessionScreen(session).kind === 'running';
+  const withChat =
+    running ||
+    (session !== null &&
+      isEnded(session.status) &&
+      (access.kind === 'live' || access.kind === 'stored'));
   return (
     <div className="run-conversation">
       <SlackSourceLine detail={detail} session={session} />
-      {!running && <RequestMessage detail={detail} members={members} now={now} />}
+      {!running && !(withChat && showsConversation) && (
+        <RequestMessage detail={detail} members={members} now={now} />
+      )}
       {view.kind === 'loading' && (
         <p className="run-session-words" role="status">
           {CONNECTING_WORDS}
@@ -246,7 +259,7 @@ function SessionHeld({
         </div>
       )}
       {session && (
-        <div className="run-session" data-running={running ? '' : undefined}>
+        <div className="run-session" data-chat={withChat ? '' : undefined}>
           {view.kind === 'shown' && view.failedAt && (
             <p className="run-session-stale" role="status">
               {sessionRefreshFailedWords(view.failedAt)}
@@ -257,6 +270,7 @@ function SessionHeld({
             access={access}
             connect={connect}
             onRetry={readNow}
+            onShowsConversation={setShowsConversation}
           />
         </div>
       )}

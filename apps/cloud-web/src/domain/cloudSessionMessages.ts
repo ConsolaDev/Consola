@@ -12,6 +12,7 @@ import type {
   StopAnswer,
 } from './cloudSession';
 import { clockTime } from './runWords';
+import type { RecordCutOff } from './sessionChat';
 
 /** What the Sessions pages say: the API answers in codes, and the page words each. */
 
@@ -70,6 +71,61 @@ export const CHAT_UNREACHABLE_WORDS = 'The session couldn’t be reached.';
 /** The chat's connection failed, and tries again by itself: the client's words for why, then that. */
 export function chatRetryingWords(failure: string): string {
   return `${failure} Trying again…`;
+}
+
+/** An ended session's conversation, while its chat's code loads. */
+export const CONVERSATION_LOADING_WORDS = 'Loading the conversation…';
+
+/** The host refused the session's thread: its words show in the timeline, and this beside Try again. */
+export const THREAD_REFUSED_WORDS = 'This session’s host would not show its conversation.';
+
+/** Once a session has ended: the first read of its conversation's record is under way. */
+export const RECORD_READING_WORDS = 'Reading this session’s conversation…';
+
+/** Once a session has ended: its conversation's record is not saved yet, and is read again. */
+export const RECORD_SAVING_WORDS = 'Saving this session’s conversation…';
+
+/** A read of the record got no answer, and another follows by itself: why, then that. */
+export function recordReadRetryingWords(failure: string): string {
+  return `${failure} Trying again…`;
+}
+
+/** No part of the session's record was ever kept, and the reads have stopped. */
+export const RECORD_NOT_KEPT_WORDS = 'This session’s conversation was not kept.';
+
+/** The record was copied in part and never sealed, and the reads have stopped. */
+export const RECORD_NOT_SAVED_WORDS = 'This session’s conversation was not saved in full.';
+
+/** The record was sealed, but Consola could not put it together, or the page could not read it. */
+export const RECORD_UNREADABLE_WORDS = 'This session’s conversation was kept, but can’t be read.';
+
+/** After any of those, on a page that followed the session live: what it saw stays on screen. */
+export const SHOWS_WHAT_WAS_SEEN_WORDS = 'This page shows what it saw while the session ran.';
+
+/** Why a sealed record ends early, in the page's words: a reason the client gains is named here. */
+const CUT_OFF_REASONS: Readonly<Record<RecordCutOff, string>> = {
+  'copy-fell-behind': 'its copy fell behind',
+  'too-large': 'it grew too large to keep whole',
+  unfinished: 'the session stopped before it was saved in full',
+};
+
+/**
+ * A sealed record that is not whole: what shows ends early, or, on a page that followed the
+ * session live and saw more than the record holds, what was kept ends early and the page shows
+ * what it saw.
+ */
+export function cutOffWords(cutOff: RecordCutOff, seenLive: boolean): string {
+  const reason = CUT_OFF_REASONS[cutOff];
+  return seenLive
+    ? `What was kept of this conversation ends early: ${reason}. ${SHOWS_WHAT_WAS_SEEN_WORDS}`
+    : `This conversation may end early: ${reason}.`;
+}
+
+/** The app views a sealed record left out: their tools show as plain rows. */
+export function appsNotKeptWords(count: number): string {
+  return count === 1
+    ? 'An app in this conversation was not kept, so its tool shows as a plain row.'
+    : `${count} apps in this conversation were not kept, so their tools show as plain rows.`;
 }
 
 /** The label of the picker of the model the next message runs on. */

@@ -303,7 +303,8 @@ the record cloud-api keeps (`packages/conversation/AGENTS.md` and
 `apps/cloud-api/AGENTS.md`, "An ended session's record"). A view should not
 care which, so `state/conversation.ts` (42.27, CON-195) gives it one
 `Conversation` either way: a `state` (`ConversationState`) whose `stream` is
-the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
+the projection to draw, `projections`, `command`, `ended`, `readRecordNow`
+and `followAgain`.
 
 - **Two ways in.** `openLiveConversation(threadId, { source })` follows the
   session on the supervisor's sessions (`followThread`), and the projection is
@@ -347,7 +348,9 @@ the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
   (`withSealedRecord`) once it holds at least as much (its last sequence is at
   least the live one's), which a whole record of a session followed to its end
   always does. The projection is then the same when the live view held the
-  whole thread (`conversation.test.ts`); a page that joined a long thread
+  whole thread (`conversation.test.ts`), plus what the thread stored after the
+  page let its host go (a session host's stop: its provider session stopped,
+  and a turn it cut off cancelled); a page that joined a long thread
   mid-way holds a window of it (`partial`, a `historyCursor` to older turns),
   and the record holds all of it, so at the switch the older turns appear and
   there is no older history left to load. A record's events are always its
@@ -363,7 +366,15 @@ the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
   `refusal`, its times, the app documents it names, and the ones left out
   (`droppedAppDocuments`, each `by` the `sealer`, at its place among the
   documents the copy named, or this client's `reader`, at its place in the
-  record). The words a page shows for each are the app's (CON-200).
+  record). The words a page shows for each are the app's (cloud-web's
+  `domain/sessionChat.ts`, `recordNoticeOf`, 42.32, CON-200).
+- **A thread the host refuses says why.** While live, `error` is the host's
+  words for a thread it refused (`thread` is `failed`, the follower's
+  `ConversationThreadState.error`), null otherwise and once ended; a view
+  hands it to `conversation-ui`'s timeline. The follower cannot retry that by
+  itself, so `followAgain` (a person's Try again) subscribes again on the
+  session there is (`ConversationThread.resubscribe`), and does nothing once
+  the session has ended.
 - **No command once ended.** `command(effect)` runs one of `./operations`'
   commands on the session's host while the conversation is `live`, and
   otherwise fails with `ConversationEndedError` ("This session has ended: its
@@ -538,7 +549,10 @@ it keeps the record), and a conversation opened from the record alone is the
 same. With no runner here to copy what the session
 host prints (42.23, CON-191), that record is the host's stored events sealed by
 the test, as the host's own record tests make it; `@consola/cloud-session-e2e`
-reads the one the host printed, through a runner and the app. `gateway.test.ts` is a
+reads the one the host printed, through a runner and the app. A fifth follows a
+thread the session does not serve: the host refuses it, in words the state
+carries (`error`), and `followAgain` has it loaded and refused once more.
+`gateway.test.ts` is a
 cloud session's path: the session gateway's own code (`startGateway`, its test
 API standing in for cloud-api's gateway routes) in front of a replay host
 that takes passes signed by a key the test makes (`startReplayHost`'s
