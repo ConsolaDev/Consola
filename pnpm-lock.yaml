@@ -695,6 +695,9 @@ importers:
 
   apps/session-gateway:
     dependencies:
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../../packages/conversation
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../../packages/runner-protocol

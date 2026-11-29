@@ -59,7 +59,8 @@ async function sha256Of(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 
 /**
  * The API's saved app documents (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`),
- * as `createSessionApi` asks the API, with the gateway's secret, never following a redirect. An
+ * for the person a grant names (`personId`, which the API checks still sees the session, live), as
+ * `createSessionApi` asks the API, with the gateway's secret, never following a redirect. An
  * answer is read up to `DOCUMENT_ANSWER_MAX_BYTES`, its entry as the record's frame reads one
  * (`readConversationRecordAppDocument`), and its text checked against the entry before it is
  * handed on (`appDocumentMismatch`, with WebCrypto's SHA-256 of its UTF-8): what is not the
@@ -74,13 +75,13 @@ export function createAppDocuments(options: {
   const timeoutMs = options.timeoutMs ?? API_CALL_TIMEOUT_MS;
   const client = createClient<paths>({ baseUrl: options.apiUrl });
   return {
-    async appDocument(sessionId, attachmentId) {
+    async appDocument(sessionId, attachmentId, personId) {
       let response: Response;
       try {
         ({ response } = await client.GET(
           '/api/gateway/sessions/{sessionId}/app-documents/{attachmentId}',
           {
-            params: { path: { sessionId, attachmentId } },
+            params: { path: { sessionId, attachmentId }, query: { personId } },
             headers: { authorization: `Bearer ${options.secret}`, accept: 'application/json' },
             redirect: 'error',
             signal: AbortSignal.timeout(timeoutMs),

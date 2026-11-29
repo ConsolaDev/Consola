@@ -1,7 +1,7 @@
 import { createAddressTags } from './adapters/address/addressTags.js';
-import { createSessionApi } from './adapters/api/sessionApi.js';
+import { createAppDocuments, createSessionApi } from './adapters/api/sessionApi.js';
 import { serveGateway } from './adapters/node/server.js';
-import { createPassVerifier } from './adapters/pass/passVerifier.js';
+import { createGrantVerifier, createPassVerifier } from './adapters/pass/passVerifier.js';
 import { fetchUpstream } from './adapters/upstream/upstream.js';
 import { createGateway } from './application/gateway.js';
 import type { Gateway, GatewaySettings } from './application/gateway.js';
@@ -42,10 +42,24 @@ export async function startGateway(
       passes: await createPassVerifier(config.passPublicKey),
       addresses: await createAddressTags(config.secret),
       upstream: fetchUpstream(),
+      documents: createAppDocuments({ apiUrl: config.apiUrl, secret: config.secret }),
+      grants: await createGrantVerifier(config.passPublicKey),
       clock,
       log,
     },
-    { hostSuffix: config.hostSuffix, ...options.settings },
+    {
+      hostSuffix: config.hostSuffix,
+      ...options.settings,
+      // Saved app documents, each session's on an origin of its own, framed by the web app alone.
+      appDocuments:
+        config.appDocuments === null
+          ? undefined
+          : {
+              hostSuffix: config.appDocuments.hostSuffix,
+              webOrigin: config.appDocuments.webOrigin,
+              ...options.settings?.appDocuments,
+            },
+    },
   );
   const served = await serveGateway({ gateway, port: config.port, host: config.host, log });
   const timer = setInterval(() => {

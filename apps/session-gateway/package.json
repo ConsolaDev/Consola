@@ -15,6 +15,7 @@
     "api:generate": "vitest run src/adapters/api/apiContract.test.ts --update"
   },
   "dependencies": {
+    "@consola/conversation": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "jose": "^6.2.10",
     "openapi-fetch": "^0.17.0",

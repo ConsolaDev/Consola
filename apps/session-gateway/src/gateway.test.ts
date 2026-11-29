@@ -1,6 +1,7 @@
-import { createHmac, hkdfSync } from 'node:crypto';
+import { createHash, createHmac, hkdfSync } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
+import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { startGateway } from './compose.js';
@@ -11,7 +12,7 @@ import { GATEWAY_SECRET, startFakeApi } from './testing/fakeApi.js';
 import type { FakeApi } from './testing/fakeApi.js';
 import { SANDBOX_HEADER, SANDBOX_TOKEN, startFakeHost } from './testing/fakeHost.js';
 import type { FakeHost } from './testing/fakeHost.js';
-import { makePassKeys, signPass } from './testing/passes.js';
+import { makePassKeys, signGrant, signPass } from './testing/passes.js';
 import type { PassKeys } from './testing/passes.js';
 
 // The gateway as `main.ts` starts it (`startGateway`), on port 0, between real servers: a
@@ -24,14 +25,18 @@ const OTHER = '7c1f0a52-3b8e-4d61-9a2f-5e4c3b2a1d0f';
  * A session's address as the API makes it: its id and its tag, the HMAC of the id under a key
  * derived from the gateway's secret, made here with node:crypto as the API makes it.
  */
-const addressOf = (sessionId: string, secret = GATEWAY_SECRET) => {
+const addressOf = (sessionId: string, secret = GATEWAY_SECRET, under = 'sessions') => {
   const key = Buffer.from(
     hkdfSync('sha256', secret, Buffer.alloc(0), 'consola session gateway address v1', 32),
   );
   const tag = createHmac('sha256', key).update(sessionId).digest('hex').slice(0, 20);
-  return `${sessionId}-${tag}.sessions.localhost`;
+  return `${sessionId}-${tag}.${under}.localhost`;
 };
 const ADDRESS = addressOf(SESSION);
+/** The session's app origin, where its saved app documents are served: the same label. */
+const APP_ADDRESS = addressOf(SESSION, GATEWAY_SECRET, 'apps');
+/** The web app's origin, the one page that may frame an app document. */
+const WEB_URL = 'http://localhost:5175';
 /** How often the sockets' check runs here: fast, so a test sees it within a second. */
 const CHECK_EVERY_MS = 100;
 
@@ -48,10 +53,16 @@ const start = async () =>
       GATEWAY_SECRET,
       API_URL: api.apiUrl,
       SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+      APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+      WEB_URL,
       PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
       PORT: '0',
     }),
-    { log: (line) => logged.push(line), checkEveryMs: CHECK_EVERY_MS },
+    {
+      log: (line) => logged.push(line),
+      checkEveryMs: CHECK_EVERY_MS,
+      settings: { appDocuments: { hostSuffix: '.apps.localhost', webOrigin: WEB_URL, burst: 6 } },
+    },
   );
 
 beforeEach(async () => {
@@ -519,5 +530,174 @@ describe('a socket', () => {
     const reply = nextMessage(again);
     again.send('back');
     expect(await reply).toBe('echo:back');
+  });
+});
+
+describe("an ended session's saved app document", () => {
+  const ATTACHMENT = 'mcp-app-sprocket-1';
+  const HTML =
+    '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><p>The sprocket catalog</p>';
+  const CSP = { connectDomains: ['https://catalog-portal.sprocket.example'] };
+  const keep = (text = HTML) =>
+    api.documents.set(
+      SESSION,
+      new Map([
+        [
+          ATTACHMENT,
+          {
+            attachmentId: ATTACHMENT,
+            sha256: createHash('sha256').update(HTML, 'utf8').digest('hex'),
+            bytes: Buffer.byteLength(HTML, 'utf8'),
+            csp: CSP,
+            text,
+          },
+        ],
+      ]),
+    );
+  const grantFor = (over: Partial<Parameters<typeof signGrant>[1]> = {}) =>
+    signGrant(keys, { sessionId: SESSION, attachmentId: ATTACHMENT, ...over });
+  /** The document's address with `grant`, as a page's frame asks for it, at the app origin. */
+  const load = async (grant: string, options: Parameters<typeof ask>[2] = {}, path = ATTACHMENT) =>
+    ask('GET', `/${encodeURIComponent(path)}?grant=${encodeURIComponent(grant)}`, {
+      address: APP_ADDRESS,
+      ...options,
+    });
+
+  it("is served on the session's app origin as every server of saved documents answers it, the tool's policy with it", async () => {
+    keep();
+    const answer = await load(await grantFor({ personId: 'person-3' }));
+    expect(answer.status).toBe(200);
+    const expected = mcpAppDocumentResponse({ html: HTML, csp: CSP, frameAncestors: [WEB_URL] });
+    expect(answer.body).toBe(expected.body);
+    for (const [name, value] of Object.entries(expected.headers)) {
+      expect([name, answer.headers[name.toLowerCase()]]).toEqual([name, value]);
+    }
+    const policy = String(answer.headers['content-security-policy']);
+    expect(policy).toContain('sandbox allow-scripts allow-forms');
+    expect(policy).toContain('connect-src https://catalog-portal.sprocket.example');
+    expect(policy).toContain("form-action 'none'");
+    expect(policy).toContain(`frame-ancestors ${WEB_URL}`);
+    expect(answer.headers['cache-control']).toBe('no-store');
+    // No page of another origin may read it, and nothing of the gateway's own rides along.
+    expect(answer.headers['access-control-allow-origin']).toBeUndefined();
+    expect(answer.headers['set-cookie']).toBeUndefined();
+    // Asked of the API for the grant's person, and never of the sandbox.
+    expect(api.asked.documents).toEqual([
+      { sessionId: SESSION, attachmentId: ATTACHMENT, personId: 'person-3' },
+    ]);
+    expect(host.heard).toEqual([]);
+  });
+
+  it('carries the policy the API keeps, never one the request names', async () => {
+    keep();
+    const grant = await grantFor();
+    const answer = await ask(
+      'GET',
+      `/${ATTACHMENT}?grant=${encodeURIComponent(grant)}&csp=${encodeURIComponent('connect-src *')}`,
+      {
+        address: APP_ADDRESS,
+        headers: { 'content-security-policy': "connect-src *; frame-ancestors *" },
+      },
+    );
+    expect(answer.status).toBe(200);
+    expect(answer.headers['content-security-policy']).toBe(
+      mcpAppDocumentResponse({ html: HTML, csp: CSP, frameAncestors: [WEB_URL] }).headers[
+        'Content-Security-Policy'
+      ],
+    );
+  });
+
+  it('is refused with no valid grant for this very document, and the API is never asked', async () => {
+    keep();
+    const now = Math.floor(Date.now() / 1000);
+    for (const grant of [
+      '',
+      'not-a-grant',
+      await signPass(keys, { sessionId: SESSION }),
+      await signGrant(makePassKeys(), { sessionId: SESSION, attachmentId: ATTACHMENT }),
+      await grantFor({ typ: 'JWT' }),
+      await grantFor({ sessionId: OTHER }),
+      await grantFor({ attachmentId: 'mcp-app-sprocket-2' }),
+      await grantFor({ issuedAt: now - 120, lifetimeSeconds: 60 }),
+      await grantFor({ issuedAt: now + 600 }),
+    ]) {
+      const answer = await load(grant);
+      expect([grant.slice(0, 16), answer.status]).toEqual([grant.slice(0, 16), 401]);
+      expect(answer.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(answer.headers['cache-control']).toBe('no-store');
+    }
+    expect(api.asked.documents).toEqual([]);
+  });
+
+  it('is found at no other address, path or method, and reaches nothing of the host', async () => {
+    keep();
+    const grant = await grantFor();
+    // An app origin whose tag the API never made, and another session's app origin.
+    const forged = `${SESSION}-0000000000000000000a.apps.localhost`;
+    expect((await load(grant, { address: forged })).status).toBe(404);
+    expect((await load(grant, { address: addressOf(OTHER, GATEWAY_SECRET, 'apps') })).status).toBe(
+      401,
+    );
+    // A path that names no document, the host's own paths among them.
+    for (const path of ['/', `/${ATTACHMENT}/x`, '/.well-known/t3/environment']) {
+      const answer = await ask('GET', `${path}?grant=${encodeURIComponent(grant)}`, {
+        address: APP_ADDRESS,
+      });
+      expect([path, answer.status]).toEqual([path, 404]);
+    }
+    const posted = await ask('POST', `/${ATTACHMENT}?grant=${encodeURIComponent(grant)}`, {
+      address: APP_ADDRESS,
+      body: '{}',
+    });
+    expect(posted.status).toBe(405);
+    expect(posted.headers.allow).toBe('GET');
+    // A socket at the app origin is no session's.
+    expect(await closedWith('/ws?wsTicket=x', APP_ADDRESS)).toBe(404);
+    // And the session's own address serves no document: it is the host's, behind a pass.
+    expect((await load(grant, { address: ADDRESS })).status).toBe(401);
+    expect(api.asked.documents).toEqual([]);
+    expect(host.heard).toEqual([]);
+  });
+
+  it("is 404 once the API says its person no longer sees the session, or keeps no such document", async () => {
+    keep();
+    api.sees = ({ personId }) => personId !== 'person-9';
+    expect((await load(await grantFor({ personId: 'person-9' }))).status).toBe(404);
+    api.documents.clear();
+    expect((await load(await grantFor())).status).toBe(404);
+  });
+
+  it('is never served when the API answers with bytes that are not its entry’s, or not at all', async () => {
+    keep('<!doctype html><p>The sprocket catalog, changed</p>');
+    const broken = await load(await grantFor());
+    expect(broken.status).toBe(502);
+    expect(broken.body).not.toContain('catalog');
+    expect(logged.join('\n')).toContain(`session ${SESSION}: an app document was refused`);
+    expect(logged.join('\n')).not.toContain('catalog');
+    await api.stop();
+    const away = await load(await grantFor());
+    expect(away.status).toBe(503);
+    expect(away.headers['retry-after']).toBe('2');
+  });
+
+  it('is limited per person, across sessions', async () => {
+    keep();
+    const statuses: number[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      statuses.push((await load(await grantFor({ personId: 'person-4' }))).status);
+    }
+    expect(statuses.slice(0, 6)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(statuses.slice(6)).toContain(429);
+    // Another person is not held up by them.
+    expect((await load(await grantFor({ personId: 'person-5' }))).status).toBe(200);
+  });
+
+  it("is refused to a person the API refused a socket to, with a grant they still hold", async () => {
+    keep();
+    const socket = await openSocket(await signPass(keys, { sessionId: SESSION, personId: 'person-7' }));
+    const closing = closeOf(socket);
+    api.keep = (check) => check.personId !== 'person-7';
+    expect((await closing).code).toBe(4403);
+    expect((await load(await grantFor({ personId: 'person-7' }))).status).toBe(401);
   });
 });

@@ -2,10 +2,10 @@ import { generateKeyPairSync } from 'node:crypto';
 import { PASS_TYPE, passClaims } from '@consola/runner-protocol';
 import { CompactSign } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makePassKeys, signPass } from '../testing/passes.js';
+import { makePassKeys, signGrant, signPass } from '../testing/passes.js';
 import { createAddressTags, GATEWAY_ADDRESS_INFO } from './address/addressTags.js';
 import { createAppDocuments, createSessionApi } from './api/sessionApi.js';
-import { createPassVerifier, PassKeyInvalid } from './pass/passVerifier.js';
+import { createGrantVerifier, createPassVerifier, PassKeyInvalid } from './pass/passVerifier.js';
 
 const SECRET = 'sprocket-gateway-secret-0123456789abcdef';
 
@@ -41,6 +41,35 @@ describe('the pass verifier', () => {
       .setProtectedHeader({ alg: 'HS256', typ: PASS_TYPE })
       .sign(new TextEncoder().encode(String(keys.publicJwk.x)));
     expect(await verifier.verify(hmac)).toBeNull();
+  });
+
+  it('takes a grant for an app document the API signed, never a pass, and a grant is no pass', async () => {
+    const keys = makePassKeys();
+    const grants = await createGrantVerifier(keys.publicJwk);
+    const passes = await createPassVerifier(keys.publicJwk);
+    const grant = await signGrant(keys, { sessionId: 's-1', attachmentId: 'a-1', issuedAt: 1000 });
+    expect(await grants.verify(grant)).toMatchObject({
+      sid: 's-1',
+      att: 'a-1',
+      sub: 'person-1',
+      iat: 1000,
+      exp: 1060,
+    });
+    expect(await passes.verify(grant)).toBeNull();
+    expect(await grants.verify(await signPass(keys, { sessionId: 's-1' }))).toBeNull();
+    // Another key, another `typ`, and a grant's claims under a pass's `typ`.
+    expect(
+      await grants.verify(await signGrant(makePassKeys(), { sessionId: 's-1', attachmentId: 'a-1' })),
+    ).toBeNull();
+    expect(
+      await grants.verify(
+        await signGrant(keys, { sessionId: 's-1', attachmentId: 'a-1', typ: PASS_TYPE }),
+      ),
+    ).toBeNull();
+    expect(await grants.verify('a.b.c')).toBeNull();
+    await expect(
+      createGrantVerifier(generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' })),
+    ).rejects.toBeInstanceOf(PassKeyInvalid);
   });
 
   it('refuses a key with a private part, or of another kind, naming no key', async () => {
@@ -149,12 +178,12 @@ describe('the API client', () => {
     it('is asked for with its secret, and handed on only once its bytes are its entry’s', async () => {
       const kept = await entry();
       const calls = stubFetch(() => json(200, { ...kept, text: HTML }));
-      expect(await documents().appDocument('s-1', 's-1-html-1')).toEqual({
+      expect(await documents().appDocument('s-1', 's-1-html-1', 'person-1')).toEqual({
         kind: 'document',
         document: { entry: kept, html: HTML },
       });
       expect(calls[0]?.url).toBe(
-        'http://127.0.0.1:3100/api/gateway/sessions/s-1/app-documents/s-1-html-1',
+        'http://127.0.0.1:3100/api/gateway/sessions/s-1/app-documents/s-1-html-1?personId=person-1',
       );
       expect(calls[0]?.headers.get('authorization')).toBe(`Bearer ${SECRET}`);
       expect(calls[0]?.redirect).toBe('error');
@@ -169,7 +198,7 @@ describe('the API client', () => {
         [{ ...kept, sha256: 'not-a-digest', text: HTML }, 'its entry'],
       ] as const) {
         stubFetch(() => json(200, answer));
-        const read = await documents().appDocument('s-1', 's-1-html-1');
+        const read = await documents().appDocument('s-1', 's-1-html-1', 'person-1');
         expect(read.kind).toBe('refused');
         expect(read.kind === 'refused' ? read.reason : '').toContain(reason);
         expect(JSON.stringify(read)).not.toContain('catalog');
@@ -184,7 +213,7 @@ describe('the API client', () => {
       ['no JSON', () => new Response('<html>', { status: 200 }), 'unavailable'],
     ])('reads %s as %s', async (_what, answer, kind) => {
       stubFetch(answer);
-      expect(await documents().appDocument('s-1', 's-1-html-1')).toEqual({ kind });
+      expect(await documents().appDocument('s-1', 's-1-html-1', 'person-1')).toEqual({ kind });
     });
   });
 
