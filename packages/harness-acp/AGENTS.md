@@ -109,6 +109,15 @@ Every file of `provider-acp`, moved whole (`git mv`, its history follows) but
   its `Acp`-named types as aliases of harness-core's, and words harness-core's
   refusal of a platform (`PosixProcessTreeUnsupportedError`) as its own
   `AcpProcessGroupTerminationError`, as before.
+- **Since the fork** (42.13, CON-181): a call pending when the connection ends
+  fails with the end the runtime recorded (`terminationErrorRef`, the agent's exit
+  and its stderr), not as interrupted. The end closes the runtime's scope, and the
+  RPC client resumes the calls still pending as interrupted, which could come
+  before the end's own error reached them, so Antigravity's install read an agent
+  that aborted as cancelled (`runLoggedRequest`). A stop the runtime was asked for
+  records no end, so its calls are still interrupted. `AcpSessionRuntime.test.ts`
+  runs an agent that closes its stdin and aborts, at once and a moment later, with
+  `acp-protocol`'s half of the fix (a failed write named by the agent's exit).
 - **From `shared`:** `src/server/mcpResponsePayloads.ts`, with its test, moved
   whole: only the MCP-over-ACP bridge read it, so it is this package's, not
   harness-core's (which holds what two or more harnesses share).
@@ -153,8 +162,8 @@ and each builds what it needs (a terminal runs Node itself,
 So an ACP harness that imports this package reaches nothing its own boundary
 test refuses: `harness-grok`, `harness-kiro`, `harness-fx` and
 `harness-acp-registry` (42.8) each import `harness-core`, `conversation`,
-`acp-protocol` and this package alone among workspace packages, and
-`harness-antigravity` (42.13) may.
+`acp-protocol` and this package alone among workspace packages, and so does
+`harness-antigravity` (42.13).
 
 ## Toolchain and checks
 
