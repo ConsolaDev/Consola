@@ -446,15 +446,16 @@ and `shared/`) does no I/O and loads in a browser; its `server/` side is Node co
 `ProviderHostSettings`, the eight fields of t3's `ServerSettings` it needs, which `ServerSettings`
 takes from it. And `packages/harness-testing` (`@consola/harness-testing`, MIT, t3's `LICENSE`),
 what harness tests run against (42.6): t3's `provider-testing` (replays of recorded transcripts,
-their gates and checkout, fake CLIs, a provider host for tests), importing no workspace package
-but `harness-core` and `conversation` (its `boundary.test.ts`). It is for tests only: no package
-lists it outside `devDependencies` (`.github/scripts/check-test-only-packages.mjs`, in CI's
-`lint` job). And `packages/harness-acp` (`@consola/harness-acp`, MIT, t3's `LICENSE`), the
-shared adapter the Agent Client Protocol harnesses are built on (42.7): t3's `provider-acp`
-(the ACP session runtime, the adapter over harness-core's contract, the client's file, terminal
-and permission policy, the MCP-over-ACP bridge), which Grok, Kiro, FX, the ACP registry and
-Antigravity build on, importing no workspace package but `harness-core`, `conversation` and
-`acp-protocol` (its `boundary.test.ts`). A fork keeps
+their gates and checkout, fake CLIs, a provider host for tests) and the fixture helpers a forked
+test takes from it rather than from `shared` (`gitRepositoryEnv`, `symlinks`), importing no
+workspace package but `harness-core` and `conversation` (its `boundary.test.ts`). It is for tests
+only: no package lists it outside `devDependencies`, by name, alias or path
+(`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). And `packages/harness-acp`
+(`@consola/harness-acp`, MIT, t3's `LICENSE`), the shared adapter the Agent Client Protocol
+harnesses are built on (42.7): t3's `provider-acp` (the ACP session runtime, the adapter over
+harness-core's contract, the client's file, terminal and permission policy, the MCP-over-ACP
+bridge), which Grok, Kiro, FX, the ACP registry and Antigravity build on, importing no workspace
+package but `harness-core`, `conversation` and `acp-protocol` (its `boundary.test.ts`). A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
