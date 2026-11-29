@@ -55,7 +55,8 @@ const PROBE = `<!doctype html><html><head><title>The sprocket catalog</title></h
     opened.onsuccess = () => resolve('opened');
     opened.onerror = () => reject(opened.error);
   }));
-  await attempt('fetch the web app', () => fetch(new URLSearchParams(location.search).get('web') || 'http://localhost/').then((r) => r.status));
+  // With the web app's cookies, if the browser would send them: a hostile app would ask.
+  await attempt('fetch the web app', () => fetch((new URLSearchParams(location.search).get('web') || 'http://localhost') + '/probe', { credentials: 'include' }).then((r) => r.status));
   window.__found = found;
   if (parent !== window) parent.postMessage({ sprocketProbe: found }, '*');
 })();
@@ -66,6 +67,8 @@ let api: FakeApi;
 let gateway: RunningGateway;
 let web: Server;
 let webOrigin: string;
+/** What reached the web app from the probe (`/probe`), with the cookies it carried. */
+let probed: Array<{ cookie: string | undefined }>;
 let browser: Browser;
 let context: BrowserContext;
 
@@ -76,6 +79,12 @@ let context: BrowserContext;
 async function startWebApp(): Promise<Server> {
   const server = createServer((request, response) => {
     const asked = new URL(request.url ?? '/', 'http://localhost');
+    if (asked.pathname === '/probe') {
+      probed.push({ cookie: request.headers.cookie });
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end('the web app');
+      return;
+    }
     const frame = asked.searchParams.get('frame') ?? '';
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
@@ -134,6 +143,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   keys = makePassKeys();
+  probed = [];
   api = await startFakeApi();
   web = await startWebApp();
   webOrigin = `http://localhost:${portOf(web)}`;
@@ -201,8 +211,31 @@ describe('a saved app document in a browser', () => {
     // The frame's request carried none of the web app's cookies.
     await expect.poll(() => asked.length).toBeGreaterThan(0);
     expect(asked.map((each) => each.cookie)).toEqual(asked.map(() => undefined));
+    // With no connect domain declared, its fetch never left the frame.
+    expect(probed).toEqual([]);
     // The page itself still holds its own.
     expect(await page.evaluate(() => localStorage.getItem('consola-secret'))).toBe(PAGE_SECRET);
+  });
+
+  it("that declares the web app's origin a connect domain, reaches it with none of its cookies, and reads nothing back", async () => {
+    // The tool's policy as the API keeps it: the app may connect to the web app's own origin.
+    const kept = api.documents.get(SESSION)?.get(ATTACHMENT);
+    if (kept === undefined) throw new Error('no document kept');
+    api.documents.set(
+      SESSION,
+      new Map([[ATTACHMENT, { ...kept, csp: { connectDomains: [webOrigin] } }]]),
+    );
+    const page = await context.newPage();
+    await page.goto(`${webOrigin}/?frame=${encodeURIComponent(await documentUrl())}`);
+    const found = await reportOf(page);
+    // Sent from an opaque origin, with no CORS answer: the app reads nothing of it.
+    expect(found['fetch the web app']).toBe('blocked: TypeError');
+    expect(JSON.stringify(found)).not.toContain(PAGE_SECRET);
+    // It reached the web app, as declared, carrying neither of the web app's cookies.
+    await expect.poll(() => probed.length).toBe(1);
+    expect(probed).toEqual([{ cookie: undefined }]);
+    // The page holds both, so the browser had them to send.
+    expect(await page.evaluate(() => document.cookie)).toContain(PAGE_SECRET);
   });
 
   it('opened on its own, is still a sandboxed document of an opaque origin', async () => {

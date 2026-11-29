@@ -373,9 +373,12 @@ read strictly).
 installs it, as CI's package job does): framed by a stand-in for the web app
 as `conversation-ui`'s frame does (`MCP_APP_FRAME_SANDBOX`), from the gateway's
 app origin, the document reads none of the page's cookies (its HttpOnly
-session cookie is not even sent) or storage, nor its own origin's (opaque);
-opened on its own it is still sandboxed; and a page of any other origin than
-`WEB_URL` cannot frame it (`frame-ancestors`).
+session cookie is not even sent) or storage, nor its own origin's (opaque),
+and its `fetch` of the web app, with `credentials: 'include'`, never leaves
+the frame; a tool that declares the web app's own origin a connect domain
+reaches it with neither of its cookies, and reads nothing of the answer (no
+CORS); opened on its own it is still sandboxed; and a page of any other
+origin than `WEB_URL` cannot frame it (`frame-ancestors`).
 
 `packages/cloud-session-e2e` runs a session end to end through this gateway,
 against the built cloud app and a runner on local sandboxes, with
