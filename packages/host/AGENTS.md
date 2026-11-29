@@ -100,17 +100,19 @@ selection) every ring may name, and whose Node side
 (`@consola/harness-core/server/…`: the driver and adapter contracts, the
 provider host, `HostProcess`) the rings that run t3's runtime may (`runtime`,
 `adapters`, `testing`, `bin.ts`), never `core`; the harnesses the host
-registers that have left the copy, `@consola/harness-codex`,
-`@consola/harness-opencode` and `@consola/harness-pi` (MIT; Codex forked out of
-t3's lifted server, OpenCode and Pi out of `provider-opencode` and
-`provider-pi`: `packages/harness-codex/AGENTS.md`,
+registers that have left the copy, `@consola/harness-acp-registry`,
+`@consola/harness-codex`, `@consola/harness-opencode` and `@consola/harness-pi`
+(MIT; Codex forked out of t3's lifted server, the others out of
+`provider-acp-registry`, `provider-opencode` and `provider-pi`:
+`packages/harness-acp-registry/AGENTS.md`, `packages/harness-codex/AGENTS.md`,
 `packages/harness-opencode/AGENTS.md`, `packages/harness-pi/AGENTS.md`), Node
 code which the same rings may name, never `core`, each entry point by its own
 name (`@consola/harness-codex/server`; none has a root), an entry named
 `testing` staying a test kit (below, `HARNESSES` in `boundary.test.ts`;
 `TEST_KITS` knows a harness's kit only by that name, so a fork that exports a
 kit under another name extends `TEST_KITS` in the same change, or the rings
-take it for Node code); and
+take it for Node code; Grok's, Kiro's and FX's harnesses, which the host does
+not register, are refused); and
 `@consola/harness-testing`
 (MIT), what harness tests run against, forked out of t3's `provider-testing`
 (`packages/harness-testing/AGENTS.md`: replays, fake CLIs, a provider host for
@@ -135,8 +137,9 @@ wire, `@consola/conversation` (`packages/conversation/AGENTS.md`), and what ever
 harness builds on, `@consola/harness-core` (t3's `provider-core` with the harness
 parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host's
 names from t3's `contracts`, `shared` and `provider-core` that left them come from
-there, and OpenCode's and Pi's drivers from the harness packages forked out of
-it, `@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
+there, and the drivers of the ACP registry, OpenCode and Pi from the harness
+packages forked out of it, `@consola/harness-acp-registry`,
+`@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
 `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3 again. From
 the next issue of project 42 on, the port forks t3's packages into Consola's
 own and edits copied files as it forks them, and a change is no longer recorded

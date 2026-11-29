@@ -1,13 +1,13 @@
 import { AntigravitySettings, ClaudeSettings, isProviderDriverKind } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import { codexClient } from "@consola/harness-codex/client";
-import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
+import { acpRegistryClient } from "@consola/harness-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
 import { modelShortName } from "@consola/harness-core/modelShortName";
 import { cursorClient } from "@t3tools/provider-cursor/client";
-import { fxClient } from "@t3tools/provider-fx/client";
-import { grokClient } from "@t3tools/provider-grok/client";
-import { kiroClient } from "@t3tools/provider-kiro/client";
+import { fxClient } from "@consola/harness-fx/client";
+import { grokClient } from "@consola/harness-grok/client";
+import { kiroClient } from "@consola/harness-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@consola/harness-opencode/client";
 import { piClient } from "@consola/harness-pi/client";

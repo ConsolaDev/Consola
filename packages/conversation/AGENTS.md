@@ -94,7 +94,9 @@ packages and lifted server under `vendor/t3code` (the orchestration and the
 providers), `@consola/agent-ui`'s copy of t3's chat,
 `@consola/cloud-session-e2e`'s test, `@consola/harness-core`,
 `@consola/harness-testing` (the replay transcript's shapes, which its reader
-decodes) and `@consola/harness-acp` (the shared ACP adapter). Later, `conversation-client` (42.24, CON-192), which reads a stored
+decodes), `@consola/harness-acp` (the shared ACP adapter), the ACP harnesses
+on it (`@consola/harness-grok`, `harness-kiro`, `harness-fx`,
+`harness-acp-registry`), and `@consola/harness-opencode` and `harness-pi`. Later, `conversation-client` (42.24, CON-192), which reads a stored
 record back (42.27, CON-195).
 
 ## An ended session's record

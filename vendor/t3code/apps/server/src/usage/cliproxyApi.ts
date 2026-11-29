@@ -18,9 +18,8 @@ import {
   GROK_USAGE_URL,
   GrokUsageResponse,
   grokUsageResponseToLimits,
-} from "@t3tools/provider-grok/server";
-import { codexPlanLabel } from "@consola/harness-codex/server";
-import { codexRateLimitsToLimits } from "@consola/harness-codex/server";
+} from "@consola/harness-grok/server";
+import { codexPlanLabel, codexRateLimitsToLimits } from "@consola/harness-codex/server";
 import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
 import { makeUnavailableUsageLimits } from "@consola/harness-core/server/usageLimits";
 

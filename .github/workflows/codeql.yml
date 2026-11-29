@@ -47,8 +47,10 @@ jobs:
           # (vendor/t3code/UPSTREAM.md), as Biome already treats it. Its
           # alerts are triaged in Linear CON-97, not by this gate. The packages
           # forked out of it (packages/acp-protocol, packages/codex-protocol,
-          # packages/conversation, packages/harness-acp, packages/harness-codex,
-          # packages/harness-core, packages/harness-opencode, packages/harness-pi,
+          # packages/conversation, packages/harness-acp,
+          # packages/harness-acp-registry, packages/harness-codex,
+          # packages/harness-core, packages/harness-fx, packages/harness-grok,
+          # packages/harness-kiro, packages/harness-opencode, packages/harness-pi,
           # packages/harness-testing) are left out with it until 42.52 (Linear
           # CON-220) brings the forks under CodeQL, Biome and Oxlint.
           config: |
@@ -59,8 +61,12 @@ jobs:
               - packages/codex-protocol/**
               - packages/conversation/**
               - packages/harness-acp/**
+              - packages/harness-acp-registry/**
               - packages/harness-codex/**
               - packages/harness-core/**
+              - packages/harness-fx/**
+              - packages/harness-grok/**
+              - packages/harness-kiro/**
               - packages/harness-opencode/**
               - packages/harness-pi/**
               - packages/harness-testing/**

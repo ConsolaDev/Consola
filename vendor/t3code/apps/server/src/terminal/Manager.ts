@@ -53,7 +53,7 @@ import { stripAppImageRuntimeEnv } from "@consola/harness-core/shared/appImageRu
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@consola/harness-core/server/shell";
 
-import { acpRegistryManagedBinaryDirectories } from "@t3tools/provider-acp-registry/server";
+import { acpRegistryManagedBinaryDirectories } from "@consola/harness-acp-registry/server";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
