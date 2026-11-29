@@ -29,7 +29,10 @@ export interface ConversationAppHost {
    * Where the app's saved document is served (`mcpAppDocumentResponse` answers it): desktop
    * main's protocol (42.43) or the session gateway's app origin (42.45), never the page's origin.
    * Undefined, or an address the view refuses (`appDocumentAddress`), and the tool is drawn as a
-   * plain row.
+   * plain row. Asked once each time an app's frame opens. A new host (another object) is asked
+   * again by every row that shows no app, still asking or a plain row for want of a document, so
+   * an embedding app whose documents become available (an ended session's record sealed) hands
+   * in a new host then; an app already drawn is never reloaded for one.
    */
   readonly documentUrl: (app: McpAppReference) => string | undefined | Promise<string | undefined>;
   /** Runs the app's commands: its tool calls, reads, context and messages. */
