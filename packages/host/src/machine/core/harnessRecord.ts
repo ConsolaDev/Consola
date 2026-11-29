@@ -78,7 +78,7 @@ export function readHarnessRecord(value: unknown): HarnessRecord | { readonly pr
   return {
     id,
     driverId,
-    extraArgs: extraArgs as string[],
+    extraArgs,
     ...(binaryPath === undefined ? {} : { binaryPath }),
     ...(configDir === undefined ? {} : { configDir }),
   };
@@ -91,7 +91,9 @@ export function readHarnessRecord(value: unknown): HarnessRecord | { readonly pr
  */
 export function launchArgsOf(args: readonly string[]): string {
   return args
-    .map((arg) => (/^[^\s'"\\]+$/.test(arg) ? arg : `"${arg.replace(/["\\]/g, '\\$&')}"`))
+    .map((arg) =>
+      /^[^\s'"\\]+$/.test(arg) ? arg : `"${arg.replaceAll(/["\\]/g, String.raw`\$&`)}"`,
+    )
     .join(' ');
 }
 

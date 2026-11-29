@@ -34,7 +34,7 @@ export class SocketPathRefused extends Schema.TaggedError<SocketPathRefused>()(
   }
 }
 
-const PROBE_TIMEOUT_MS = 2_000;
+const PROBE_TIMEOUT_MS = 2000;
 
 const found = (path: string): FoundAtPath => {
   let stats: Stats;

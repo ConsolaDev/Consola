@@ -9,8 +9,8 @@ The host runs Consola's agent packages (the orchestration, `@consola/orchestrati
 over the harnesses it registers) for Consola sessions and serves t3's chat RPC to
 a browser. It is one package with two programs over one shared core: the session
 host, for one session in a sandbox (`src/session/`, `consola-host session`), and
-the machine host, for many sessions on a Mac (`src/machine/`, 42.19, CON-187, to
-come). Both run the same orchestration, harnesses, guards and conversation
+the machine host, for many sessions on a Mac (`src/machine/`, `consola-machine-host`,
+42.19, CON-187). Both run the same orchestration, harnesses, guards and conversation
 server, and differ only in settings: sessions per process, who may connect,
 where the record lives, and what goes out. A workspace's runner, which starts the
 host in each cloud session's sandbox and reads what it prints, is a package of
@@ -75,10 +75,21 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   the runtime (`consola-host session`, below). 42.18 (CON-186) gives the session
   program an entry point and a bundle of its own.
 
-**The machine host**, 42.19 (CON-187), will be `src/machine/` the same way, over
-the core: a Unix socket in place of a port and a pass (a `HostAccess` of its
-own), many sessions in one process, its record on disk. Nothing in the core
-needs it yet, and no core ring may reach it.
+**The machine host** is `src/machine/`, with the same three rings over the
+core's, and its own bin and wiring ("The machine host", below):
+
+- `machine/core/` (pure, held to what `core` is held to): a harness record and
+  the instance it becomes (`harnessRecord.ts`), and desktop main's requests
+  (`requests.ts`).
+- `machine/runtime/`: its sessions on one composition (`machineSessions.ts`).
+- `machine/adapters/`: its server on a Unix socket (`machineServer.ts`, over
+  the core's `listenHost`).
+- `machine/main.ts`, its bin (`consola-machine-host`), which reaches
+  `machine/bin.ts` alone, as `main.ts` reaches `bin.ts`; and `machine/bin.ts`,
+  where the core and the machine program meet: its arguments, the ready line
+  and the process.
+
+No ring of either program reaches the other's, and no core ring reaches either.
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
@@ -87,6 +98,8 @@ needs it yet, and no core ring may reach it.
   tests and `@consola/agent-ui`'s use; the end-to-end test connects with
   `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `bin.test.ts` starts with node),
+  `replayMachine.ts` (the machine host's command over a replay, which
+  `machine/adapters/machineServer.test.ts` starts with node),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;
@@ -94,7 +107,8 @@ needs it yet, and no core ring may reach it.
   watching the session folded). No other
   ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
-  seams, and reach `bin.ts` to run its command.
+  seams, and reach `bin.ts` and `machine/bin.ts` (and the machine's sessions' test
+  seam) to run their commands.
 
   `@consola/agent-ui`'s browser tests use it too, by path, so a change here can
   break them: their global setup (`packages/agent-ui/src/testing/hostSession.ts`)
@@ -226,7 +240,7 @@ What both programs run, and all they share:
 
 It imports `@consola/orchestration`, the harness packages, `harness-core`,
 `conversation` and `runner-protocol`, and nothing of t3's copy. It knows neither
-program; a program builds on it at two seams:
+program; a program builds on it at three seams:
 
 - **What it adds to a session.** `ThreadRuntime.openWith(spec, addition)`
   (`SessionAddition`): the runtime mode the session's thread opens in, the MCP
@@ -237,17 +251,29 @@ program; a program builds on it at two seams:
   may read them, read-only (`readableThread`), and the shell lists them after
   the session's. `open(spec)` adds nothing. The session host's agent run is one
   (`session/runtime/agentRunSession.ts`, "Agent runs").
-- **Who may connect.** `listenHost({ port, host, sessionId, environment,
-  access, runtime })`, where `access` is a `HostAccess`: t3's auth descriptor;
-  a bearer credential's verifier (`Admission`, its expiry, or
-  `CredentialRefused`) and the socket's tickets, for t3's calls before the
-  socket; whether a socket may open and until when (`SocketAdmission`); the URL
+- **Who may connect, and to what.** `listenHost({ address, access, httpSession,
+  incomingFrameMaxBytes? })`, where `address` is a port on a host or a Unix
+  socket's path (`HostAddress`; a socket is made `0600` in a `0700` folder,
+  `adapters/socketPath.ts`, "The machine host") and `access` is a `HostAccess`:
+  t3's auth descriptor; a bearer credential's verifier (`Admission`, its
+  expiry, or `CredentialRefused`) and the socket's tickets, for t3's calls
+  before the socket; whether a socket may open, until when, and which session
+  it is served (`SocketAdmission`: a `ServedSession`, its id, its environment,
+  `hostEnvironment`, naming the machine or not, and its thread); the URL
   parameters a credential may travel in, which the server redacts; and the
-  program's own routes, answered before anything else. `environment` is what
-  the host says it is (`hostEnvironment`, naming the machine or not). The
-  session host's access is a pass, then a one-time ticket
-  (`session/adapters/sessionServer.ts`, "The WebSocket server"); the machine
-  host's will be the owner of a Unix socket.
+  program's own routes, answered before anything else. `httpSession` is the
+  session t3's calls before the socket serve, or `null` for a host that serves
+  none (each a `404`). The session host serves its one session both ways, behind
+  a pass, then a one-time ticket (`session/adapters/sessionServer.ts`, "The
+  WebSocket server"); the machine host serves each socket the open session it
+  names, to the owner of its Unix socket, with no credential.
+- **One composition or many.** `buildComposition(layer, failed)` builds and
+  starts a composition (`runtime/orchestration.ts`: `layerOrchestration`, one
+  session's, or `layerComposition(options)`: its instances and its record, below)
+  in the caller's scope, and `openSessionIn(composition, spec, addition, policy)`
+  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode and
+  where its titles go). `ThreadRuntime.open` does both per session; the machine
+  host builds one composition and opens many sessions on it.
 
 What the core runs is Consola's packages, forked out of t3 (`conversation`,
 `harness-core`, the harnesses, `orchestration`), and the host's own code over
@@ -290,11 +316,19 @@ projection of its own.
   (`layerNoCodexInstallation`, "Stand-ins").
   `startOrchestration` runs t3's startup order (`serverRuntimeStartup.ts`):
   settings, recovery, delegated tasks, then the effect worker; closing the
-  scope shuts the providers down.
+  scope shuts the providers down. `layerComposition(options)` is the same
+  composition with two choices (`CompositionOptions`): its instances, one
+  harness's default instance (`layerOrchestration`'s) or every instance the
+  settings name of a harness the host registers, none by default, followed by
+  t3's settings watcher (`fromSettings`, the machine host's); and its record,
+  in memory or t3's SQLite file in the state folder (`record: 'file'`).
 - `threadRuntime.ts`: `ThreadRuntime.open(spec)` builds that for the session's
-  harness in the caller's scope, points t3's thread titles at the session's
-  provider (below), files the session's folder as its project (t3 takes a
-  turn's cwd from its project) and dispatches `thread.create`.
+  harness in the caller's scope (`buildComposition`) and opens the session on it
+  (`openSessionIn`): points t3's thread titles at the session's provider (below),
+  files the session's folder as its project (t3 takes a turn's cwd from its
+  project, and keeps one project per folder, so a session in a folder the
+  record already has a project for joins it) and dispatches `thread.create`,
+  unless the record already holds the thread, which is then followed as it is.
   `ThreadRuntime.openWith(spec, addition)` does the same with what a program
   adds to the session (`SessionAddition`, "The shared core"): its runtime mode
   for `thread.create`, its MCP layer in place of the stand-in, and what it opens
@@ -904,7 +938,8 @@ version that keeps what is built on it working.
 - `ProviderEventLoggers.NoOpProviderEventLoggers`, t3's no-op value.
 
 Not composed: t3's HTTP server and routes, keybindings, legacy thread import, the settings watcher
-that re-hydrates providers on a settings change, and the rest of
+that re-hydrates providers on a settings change (but in the machine host's composition, "The
+machine host"), and the rest of
 `layerProduction` (scheduled tasks, workflows, guest shares, worktree branch sync,
 usage-limit recovery, agent session import, feedback and secret requests).
 
@@ -1330,6 +1365,127 @@ build it and its id), from a bundle rather than from source.
   with the protocol's `readSessionLine`, and a token the script takes out must
   read as the protocol's `REDACTED`.
 
+## The machine host
+
+The machine host runs the person's conversations on their own Mac, many sessions in one process,
+for the desktop (42.19, CON-187). Desktop main starts it with Electron's Node, from the person's
+login environment, and is its one client (42.37, CON-205); it ends when Consola quits (outliving
+the app is CON-6). It is the core with four settings of its own:
+
+| | session host | machine host |
+| --- | --- | --- |
+| Who may connect | a pass, then a ticket, on a port | desktop main, over a Unix socket only the person's user can open |
+| Sessions per process | one | many, on one composition |
+| Where the record lives | t3's in-memory SQLite | t3's SQLite file in the state folder, kept |
+| What goes out | the lines on stdout the runner reads | nothing: one ready line for main |
+
+```
+consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>]
+```
+
+- **The rings.** `machine/core/` is pure: a harness record and the instance it becomes
+  (`harnessRecord.ts`), and main's requests (`requests.ts`). `machine/runtime/machineSessions.ts`
+  holds the sessions, `machine/adapters/machineServer.ts` the server, `machine/bin.ts` the
+  wiring and the process, and `machine/main.ts` the bin, which listens for SIGTERM and SIGINT
+  before it loads anything, as `main.ts` does.
+- **The socket.** `listenMachineHost` is the core's `listenHost` on `{ socketPath }`
+  (`adapters/socketPath.ts`): the folder made `0700` (a folder of the user's that others may open
+  is made private), the socket `0600` once bound, and nothing at the path that is not the host's
+  own replaced: a symbolic link, a file, a folder, another user's socket, or a socket a host still
+  answers on refuses the start; a socket a host that died left is taken over. A path longer than
+  a Unix socket's address holds (103 bytes) is refused. Closing the scope removes the socket.
+  Every frame a client sends is held to `SOCKET_FRAME_MAX_BYTES` (`incomingFrameMaxBytes`, `ws`'s
+  `maxPayload`, which closes the socket with `1009`), the cap main's relay keeps. Once it listens,
+  stdout gets one line, `{"type":"ready","socket":"<path>"}`, and nothing else; every log goes to
+  stderr, its first line a warning that the folder-trust rule (below) is not enforced yet.
+- **Main's calls** (`MACHINE_SESSIONS_PATH`, the access's own routes, no credential: only the
+  person's user reaches the socket): `GET /machine/sessions` lists the open sessions
+  (`{ sessions: [{ sessionId, harnessId, cwd }] }`); `POST /machine/sessions` with
+  `{ sessionId, cwd, harness, model? }` opens one (`201` and the session, `400` with the reader's
+  reason, `409` for a harness it does not run or a session open on another harness or folder,
+  `413` past `MACHINE_REQUEST_MAX_BYTES`); `DELETE /machine/sessions/<id>` closes one (`204`, or
+  `404` when none is open). Opening an open session again on the same harness and folder answers
+  it as it is.
+- **A socket per session.** `GET /ws?session=<id>`, with t3's protocol parameter (and
+  `frameParts=1`, as main opens it), is served that open session's thread as the session host
+  serves its one (`SocketAdmission.session`), with no end (`until: null`); a socket naming no open
+  session is refused with `4401`. None of t3's calls before the socket is served
+  (`httpSession: null`): each is the `404` of an unknown path. Its environment names the machine
+  (`hostEnvironment`, `namesMachine: true`), its id the session's.
+- **Harness records become instances.** A record is the desktop's `Harness` launch fields
+  (`HarnessRecord`: `id`, `driverId`, `binaryPath?`, `configDir?`, `extraArgs`; root `AGENTS.md`,
+  "Harnesses Are Launch Descriptions"), handed in with each open. `harnessInstanceOf` makes it
+  t3's provider instance `harness-<id>` (never a default instance's id, which is a driver kind)
+  on its CLI's driver (`claude` → `claudeAgent`, `codex` → `codex`; Antigravity's, whose harness
+  the host does not register, is refused in words), with `binaryPath`, `homePath` (the config
+  folder: `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and `launchArgs` (the extra arguments as t3's
+  launch-argument text, each kept whole, `launchArgsOf`). A record that pins nothing leaves them
+  empty, which t3 resolves as the ambient environment does (the CLI on the `PATH`, the inherited
+  config folder). The open writes the instance into t3's settings (`providerInstances`) when it is
+  not there as it is, and waits for t3's provider list to name it: the composition hydrates every
+  instance the settings name of a harness the host registers, and none by default
+  (`CompositionInstances` `fromSettings`), and composes t3's settings watcher, held to the same
+  `includes`, so an instance written later is hydrated then. A session's model is the one asked
+  for on its instance, else its driver's default (`modelSelectionOn`).
+- **Many sessions, one composition.** `makeMachineSessions` builds and starts the composition
+  (`layerComposition(machineComposition(stateDir))`, the core's `buildComposition`) in the
+  process's scope, and opens each session on it (`openSessionIn`) in a scope of the session's own,
+  in `HOST_RUNTIME_MODE`. A new thread goes in its folder's project: t3 keeps one project per
+  folder, so a second session in a folder joins the project the first filed. Titles go to the
+  folder's project (`OpenPolicy.titles` `project`, t3's `projectSettingsOverrides`), on the first
+  session's instance there: **a known gap**, two sessions on two harnesses in one folder title
+  both on the first one's account; a per-thread title port in the orchestration closes it. A
+  session whose thread's event stream ends is closed. Closing a session lets its provider
+  sessions go (t3's `detach`, which ends a CLI no other thread uses) and stops following it; its
+  thread stays in the record. Stopping the process closes every session, then the composition.
+- **The record on disk.** t3's SQLite file, `<state-dir>/userdata/statev2.sqlite` (the
+  orchestration's `SqlitePersistence.layerConfig`, migrated as t3's server opens it), beside t3's
+  settings, `<state-dir>/userdata/settings.json`, which keeps the instances. After a restart
+  nothing is open until main opens it again; opening a session whose thread the record holds
+  follows that thread as it is, its conversation there; a message sent then goes on in the same thread, which t3 resumes from the record as its server does after a restart.
+- **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
+  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
+  Building the composition composes Codex's installation service, which runs `codex --version`
+  from the `PATH` once as the machine host starts, whether or not a Codex harness is configured
+  (a lazy one is a follow-up). Everything in "What `open` does" and "What a turn does on the
+  person's machine" holds for each session.
+- **Folder trust (42.35, CON-203) is not enforced yet.** Decided: a conversation loads the
+  folder's `.claude` settings, hooks and project MCP servers only where the harness's CLI already
+  trusts the folder, otherwise Consola asks the person first, keeps the answer itself, and the
+  conversation waits for it; one rule for every harness; a session with a tool policy loads
+  nothing from the folder. Today a Claude turn loads them with no question ("What a turn does").
+  The rule belongs here: the open request carries main's answer for the folder (main keeps it and
+  asks), `machineSessions.ts` refuses to open a session whose folder has none, and on "no" opens
+  it on an instance that loads nothing from the folder, which needs each harness to say whether its
+  CLI trusts a folder and to take its setting sources from the host (Claude's adapter hard-codes
+  `settingSources` today, `ClaudeAdapterV2.ts`).
+- **Settings of harnesses it does not register.** The settings file is the machine host's own, in
+  its state folder, and only it writes instances there, from records of the drivers it runs: no
+  instance of a harness it does not register is ever in it, so `HOST_SETTINGS_FORMS` (all five
+  registered harnesses) names every secret field it can hold. An unregistered harness's key in
+  that file would be neither moved to the secret store nor redacted (`packages/orchestration/AGENTS.md`).
+- **The bundle.** `pnpm --filter @consola/host bundle:machine` (`scripts/bundle-machine.ts`)
+  writes `dist/machine/consola-machine-host.mjs` from `src/machine/main.ts`, Claude's
+  `claude-history-worker.mjs` beside it, and its metafile. It holds neither the session program
+  (`src/session/`, `src/bin.ts`) nor the runner or the sandboxes, refuses Cursor's harness, and
+  keeps the Claude Agent SDK external: the desktop installer hands it to people, so it carries the
+  SDK's JavaScript beside the bundle as an ordinary production dependency (42.34, CON-202), never
+  inside it, and never the SDK's own Claude Code executables (the workspace's overrides never
+  install them). `@ff-labs/fff-node` and `ffi-rs` are external too, as in the session host's
+  bundle, and so must sit beside it.
+- **Tests.** `adapters/socketPath.test.ts` (the socket's modes, a socket admitted with no end, the
+  paths it refuses, a dead host's socket taken over), `core/socketPath.test.ts`,
+  `machine/core/harnessRecord.test.ts`, and `machine/adapters/machineServer.test.ts`, the machine
+  host end to end: started with node over a replay of t3's `simple` fixture
+  (`testing/replayMachine.ts`, each instance replaying its own copy,
+  `replayClaudeDriverPerInstance`), two sessions on two harness instances with binaries and
+  config folders of their own, a message to each over its socket (`testing/t3Client.ts`
+  `connectMachineSession`, `ws`'s `ws+unix:` URL), a restart on the production composition
+  (`replayMachine.ts none`), both conversations read back, a close, and each record's binary
+  seen running with its own config folder alone. `machine/machineBundle.test.ts` builds the
+  bundle, reads its metafile, runs it from a folder laid out as the installer will and sees it
+  refuse to start without the SDK beside it.
+
 ## Running it
 
 ```bash
@@ -1337,6 +1493,8 @@ pnpm --filter @consola/host test        # vp test run (Vite+), config in vite.co
 pnpm --filter @consola/host typecheck   # effect-tsgo, hoisted by publicHoistPattern
 node packages/host/src/main.ts session --dev --harness claude --cwd <folder>   # from the repo root
 pnpm --filter @consola/host bundle      # dist/consola-host.mjs ("The bundle and the session template")
+node packages/host/src/machine/main.ts --state-dir <dir>   # the machine host, on <dir>/socket/host.sock
+pnpm --filter @consola/host bundle:machine   # dist/machine/consola-machine-host.mjs ("The machine host")
 ```
 
 The host loads its Consola dependency, `@consola/runner-protocol`, from its built `dist/`, and
@@ -1436,6 +1594,9 @@ t3 that it builds on keep t3's MIT licence (each with t3's `LICENSE`).
   (`readClaudeSettingsEnv`, above). It passes `pathToClaudeCodeExecutable` for Claude,
   never the SDK's bundled copy.
 - The Cursor SDK (`@cursor/sdk`) is never bundled into anything the host builds.
+- The machine host's bundle holds no closed-source SDK: the desktop installer
+  carries the Claude Agent SDK's JavaScript beside it, as an ordinary
+  dependency (42.34, CON-202), never its native executables.
 - `@anthropic-ai/claude-agent-sdk` is a closed-source SDK Consola uses as an
   ordinary dependency and never hands out (root `AGENTS.md`, "Licensing").
   The host's bundle holds it ("The bundle and the session template"),

@@ -57,7 +57,7 @@ describe('a harness record', () => {
   });
 
   it('keeps each extra argument whole through t3’s launch-argument text', () => {
-    const args = ['--add-dir', 'a b', 'say "hi"', 'back\\slash', "it's", '--flag'];
+    const args = ['--add-dir', 'a b', 'say "hi"', String.raw`back\slash`, "it's", '--flag'];
     expect(tokenizeCliArgs(launchArgsOf(args))).toEqual(args);
   });
 

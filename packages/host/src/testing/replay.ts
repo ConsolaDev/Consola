@@ -104,7 +104,7 @@ export const replayClaudeDriverPerInstance = (
     if (!order.includes(instanceId)) order.push(instanceId);
     const place = order.indexOf(instanceId);
     if (place === 0) return transcript;
-    const text = JSON.stringify(transcript).replace(
+    const text = JSON.stringify(transcript).replaceAll(
       /\b([0-9a-f]{8})(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/g,
       (_uuid, head: string, rest: string) =>
         `${((Number.parseInt(head, 16) + place) % 2 ** 32).toString(16).padStart(8, '0')}${rest}`,

@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - It starts the machine host with node and talks to it over its Unix socket.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
