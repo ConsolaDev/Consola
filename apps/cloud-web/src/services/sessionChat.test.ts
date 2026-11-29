@@ -525,7 +525,12 @@ describe('a session that ends while its chat is open', () => {
   it('lets its host go, asks no pass again, and shows the conversation from its sealed record', async () => {
     const { api, passes, reads } = sessionApi(() => json(200, sealedAnswer()));
     const chat = openSessionChat(ACME, SESSION_ID, {
-      first: { pass: 'pass-first', hostUrl: 'http://127.0.0.1:9', expiresAt: 1_795_000_300 },
+      first: {
+        pass: 'pass-first',
+        hostUrl: 'http://127.0.0.1:9',
+        via: 'host',
+        expiresAt: 1_795_000_300,
+      },
       mayRenew: () => true,
       onNoPass: () => {},
       api,
@@ -576,7 +581,12 @@ describe('a session that ends while its chat is open', () => {
     const { port } = host.address() as AddressInfo;
     const { api, passes } = sessionApi(() => json(200, { state: 'copying' }));
     const chat = openSessionChat(ACME, SESSION_ID, {
-      first: { pass: 'pass-first', hostUrl: `http://127.0.0.1:${port}`, expiresAt: 1_795_000_300 },
+      first: {
+        pass: 'pass-first',
+        hostUrl: `http://127.0.0.1:${port}`,
+        via: 'host',
+        expiresAt: 1_795_000_300,
+      },
       mayRenew: () => true,
       onNoPass: () => {},
       api,
