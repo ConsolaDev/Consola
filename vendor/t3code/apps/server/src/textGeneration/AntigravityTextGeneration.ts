@@ -20,8 +20,8 @@ import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   isAntigravitySignInRequiredError,
 } from "../provider/antigravityAuthSupport.ts";
-import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import { collectSessionConfigOptionValues } from "@t3tools/provider-acp/server/runtimeModel";
+import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
+import { collectSessionConfigOptionValues } from "@consola/harness-acp/server/runtimeModel";
 import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
 
 const ANTIGRAVITY_TIMEOUT_MS = 180_000;

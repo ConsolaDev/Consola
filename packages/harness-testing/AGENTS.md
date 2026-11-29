@@ -74,9 +74,11 @@ Who uses it: the provider packages' tests and the lifted server's test kits and
 tests under `vendor/t3code` (which move with each harness as it forks), the
 tests of `harness-muse` and `harness-cursor` (42.10, on `TestProviderHost`,
 Muse's on `fakeCli` too), and `@consola/host`'s `src/testing/replay.ts`
-(`checkpointWorkspace`). Later harnesses' tests run on it: `harness-acp` (42.7)
-and the ACP harnesses (42.8) on `TestProviderHost` and `fakeCli`,
-`harness-opencode`, `harness-pi` (42.9) on `TestProviderHost`, and
+(`checkpointWorkspace`). Later harnesses' tests run on it: the ACP harnesses
+(42.8) on `TestProviderHost` and `fakeCli` (`harness-acp`, 42.7, their shared
+adapter, reads only `gitRepositoryEnv`, in its test setup: its tests build what
+else they need, as `provider-acp`'s did), `harness-opencode`, `harness-pi`
+(42.9) on `TestProviderHost`, and
 `harness-claude` and `harness-codex` (42.11, 42.12) on the replay files, through
 their replay fixtures and test kits.
 

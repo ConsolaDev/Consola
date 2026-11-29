@@ -158,8 +158,8 @@ t3's `LICENSE`. Every importer here imports it as
 (`"@consola/harness-testing": "workspace:*"`, in place of
 `"@t3tools/provider-testing"`): the tests of `provider-acp-registry`,
 `provider-cursor`, `provider-fx`, `provider-grok`, `provider-kiro`,
-`provider-muse`, `provider-opencode` and `provider-pi`, and the lifted
-server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
+`provider-muse`, `provider-opencode` and `provider-pi` (the last two forked
+out in turn since, below), and the lifted server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
 `CodexAdapterV2.testkit.ts`, `orchestration-v2/testkit/`,
 `textGeneration/CodexTextGeneration.test.ts`). That rename, in those import
 lines and that dependency, is the one edit this fork made to what stays here.
@@ -181,7 +181,82 @@ lines and that dependency, is the one edit this fork made to what stays here.
   matches nothing now; the package's own copy of `tsconfig.effect.json` names
   its files (`src/**/*`) in that place.
 
-### The first two harnesses: `@consola/harness-muse` and `@consola/harness-cursor` (42.10, CON-178)
+### The shared ACP adapter: `@consola/harness-acp` (42.7, CON-175)
+
+`provider-acp` left this folder whole, its 21 files, for `packages/harness-acp`
+(`@consola/harness-acp`, `packages/harness-acp/AGENTS.md`), MIT with t3's
+`LICENSE`: `package.json` and the 19 under `src/server/` (ten source files and
+nine tests) by `git mv`, so their history follows, and `tsconfig.json`
+replaced by the package's own (it extends the `tsconfig.base.json` here and a
+copy of `tsconfig.effect.json`). `shared`'s `mcpResponsePayloads.ts`, which
+only its MCP-over-ACP bridge read, went with it (`git mv`, with its test).
+Every importer here imports it as `@consola/harness-acp/server/<file>` and
+depends on it (`"@consola/harness-acp": "workspace:*"`, in place of
+`"@t3tools/provider-acp"`): `provider-acp-registry`, `provider-fx`,
+`provider-grok` and `provider-kiro`, and the lifted server's Antigravity files
+(`orchestration-v2/Adapters/AntigravityAdapterV2.ts`,
+`provider/Drivers/AntigravityDriver.ts`, `provider/AntigravityAuth.ts`,
+`provider/AntigravityProvider.ts`, `provider/antigravityAuthSupport.ts`,
+`provider/acp/AntigravityAcpSupport.ts`, `AntigravityChildWork.ts` and
+`AntigravityProtocol.ts`, `textGeneration/AntigravityTextGeneration.ts`), with
+`mcp/delegatedTaskModes.ts`. The fork made three edits to what stays here:
+that rename, in those import lines and that dependency; `shared`'s `exports`
+no longer lists `./mcpResponsePayloads`; and `process/providerProcesses.ts`,
+which read the session runtime's POSIX process tree reader
+(`makePosixProcessTreeController`, `posixProcessIsZombie`), imports it from
+`@consola/harness-core/server/posixProcessTree` instead, where it now lives
+(below), and no longer imports the package.
+
+- It imports `@consola/harness-core`, `@consola/conversation` and
+  `@consola/acp-protocol` alone among workspace packages: no `contracts`, no
+  `shared`.
+- Its one Effect key, the session runtime's, is
+  `@consola/harness-acp/server/AcpSessionRuntime` (t3's
+  `@t3tools/provider-acp/server/AcpSessionRuntime`); every file here that
+  reads the service imports it from there.
+- The POSIX process tree reader went from its `server/AcpSessionRuntime.ts`
+  to `@consola/harness-core/server/posixProcessTree` (`PosixProcessIdentity`,
+  `PosixProcessTreeController`, `posixProcessIsZombie`,
+  `makePosixProcessTreeController`): `providerProcesses.ts`, which Claude's
+  adapter and the adapters' shared infrastructure read, uses it too, and a
+  harness that is not ACP never imports `harness-acp`.
+- Its tests ran under the root `vite.config.ts` here
+  (`--config ../../vite.config.ts`); they now run under the package's own,
+  which keeps that file's test settings.
+
+### Two harnesses: `@consola/harness-opencode` and `@consola/harness-pi` (42.9, CON-177)
+
+`provider-opencode` (44 files) and `provider-pi` (24 files) left this folder
+whole (`git mv`) for `packages/harness-opencode` (`@consola/harness-opencode`)
+and `packages/harness-pi` (`@consola/harness-pi`), each MIT with t3's
+`LICENSE` (`packages/harness-opencode/AGENTS.md`,
+`packages/harness-pi/AGENTS.md`). Every importer here imports them by their
+new names, with a `workspace:*` dependency in place of
+`"@t3tools/provider-opencode"` and `"@t3tools/provider-pi"`: the lifted server
+(`apps/server`: `provider/builtInDrivers.ts`, `policy/managedProviders.ts`,
+`settingsSecrets.ts`, `project/AgentSessionScanner.ts`) and `client-runtime`
+(`src/providerClients.ts`), and through `client-runtime` `agent-ui`'s copy of
+t3's chat, which names neither itself. That rename, in those import lines and
+those dependencies, is the one edit this fork made to what stays here.
+
+- Neither imports a `@t3tools` package. Their sources named none already; the
+  three tests that took `contracts`' `DEFAULT_SERVER_SETTINGS` (OpenCode's
+  `driver.test.ts` and `usage.test.ts`, Pi's `driver.test.ts`) take
+  harness-core's `DEFAULT_PROVIDER_HOST_SETTINGS`, and Pi's `adapter.test.ts`,
+  which read `client-runtime`'s `work-log/itemDetail.ts` by a relative path
+  into this folder (`turnItemOutputText`), reads a copy of that function's
+  `dynamic_tool` case beside it (`turnItemOutputText.testkit.ts`), which
+  `client-runtime` keeps.
+- OpenCode's Effect keys start with `@consola/harness-opencode/` (t3's with
+  `@t3tools/provider-opencode/`); Pi declares none.
+- OpenCode's driver is t3's byte for byte, so its OpenCode Go read stays
+  behind usage access ("Local changes", below).
+- The `@opencode/client`, `@opencode/protocol` and `@opencode/schema`
+  `>effect` overrides in `pnpm-workspace.yaml` ("Consola's side", below) are
+  for OpenCode 2's SDKs, which `@consola/harness-opencode` installs now; they
+  name the SDKs, not the package, so they apply unchanged.
+
+### Two more harnesses: `@consola/harness-muse` and `@consola/harness-cursor` (42.10, CON-178)
 
 Two provider packages left this folder whole (`git mv`), each MIT with t3's
 `LICENSE`, under its own `AGENTS.md`:
@@ -244,10 +319,10 @@ Asked for:
 | `@t3tools/client-runtime` | `packages/client-runtime` |
 | `effect-acp` | `packages/effect-acp` (forked out, above) |
 | `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
-| `@t3tools/provider-acp` | `packages/provider-acp` |
+| `@t3tools/provider-acp` | `packages/provider-acp` (forked out, above) |
 | `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` |
-| `@t3tools/provider-opencode` | `packages/provider-opencode` |
-| `@t3tools/provider-pi` | `packages/provider-pi` |
+| `@t3tools/provider-opencode` | `packages/provider-opencode` (forked out, above) |
+| `@t3tools/provider-pi` | `packages/provider-pi` (forked out, above) |
 | `@t3tools/provider-cursor` | `packages/provider-cursor` (forked out, above) |
 | `@t3tools/provider-grok` | `packages/provider-grok` |
 | `@t3tools/provider-kiro` | `packages/provider-kiro` |
@@ -277,8 +352,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
-`provider-testing`, `provider-muse` and `provider-cursor`), 25 of them are still here, holding
-1,255 files now that the wire's and the harnesses' have left `contracts` and `shared` too.
+`provider-testing`, `provider-acp`, `provider-opencode`, `provider-pi`, `provider-muse` and
+`provider-cursor`), 22 of them are still here, holding 1,164 files now that the wire's and the
+harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -290,7 +366,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 28 of them still here.
+are already here. 34 copied packages in all, 25 of them still here.
 
 ## Copied root files
 
@@ -319,7 +395,8 @@ app; nothing here loads them.
 
 t3 has not moved its Claude and Codex adapters out of its server yet ("Drivers
 not moved yet still live in provider/Drivers"). Consola lifts the server files
-they need, and gives them entry packages shaped like `provider-pi`. The rules:
+they need, and gives them entry packages shaped like `provider-pi` (t3's, as it
+was here before it was forked out, above). The rules:
 
 - **Each lifted server file lives once, at its upstream path:**
   `vendor/t3code/apps/server/` mirrors t3's `apps/server/` (`src/…`,
@@ -414,8 +491,9 @@ the name `t3` those files pass the Effect checks unchanged here too.
 What each entry reaches matters to anything that bundles it. `./server` reaches
 67 lifted files and, among native or vendor code, the Claude Agent SDK,
 `ffi-rs` (through `src/policy/ManagedPolicy.ts`), the `client` subpaths of the
-other providers, `provider-acp`'s `server/AcpSessionRuntime` and the
-source-control packages' `server/driver` subpaths, so not the Cursor SDK. `./testing` reaches
+other providers, `provider-acp`'s `server/AcpSessionRuntime` (since 42.7,
+`@consola/harness-core`'s `server/posixProcessTree` in its place, so no
+`harness-acp`) and the source-control packages' `server/driver` subpaths, so not the Cursor SDK. `./testing` reaches
 the whole Claude closure below, `@t3tools/provider-cursor/server` (and with it
 `@cursor/sdk`) included, and is for tests only. The table under `server-orchestration`, "What each entry
 reaches", lists every entry of the three entry packages.
@@ -525,7 +603,7 @@ walked again for the last copy (the same walker gives `d51d8c47`'s counts,
 
 | Package | Entry | Reaches `@cursor/sdk`? | Through |
 |---|---|---|---|
-| `provider-claude` | `./server` (427 files) | no | the Claude Agent SDK, `ffi-rs`, the other providers' `client` subpaths, `provider-acp`'s `server/AcpSessionRuntime` and the source-control `server/driver` subpaths |
+| `provider-claude` | `./server` (427 files) | no | the Claude Agent SDK, `ffi-rs`, the other providers' `client` subpaths, `provider-acp`'s `server/AcpSessionRuntime` (since 42.7, `@consola/harness-core`'s `server/posixProcessTree` in its place) and the source-control `server/driver` subpaths |
 | `provider-claude` | `./settings` (84) | no | |
 | `provider-claude` | `./testing` (1,029) | yes | `ClaudeAdapterV2.testkit.ts` → `testkit/ProviderReplayHarness.ts` → `workspace/restoreMissingWorktree.ts` → `terminal/Manager.ts` → `provider/ProviderInstanceRegistryHydration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts` → `@t3tools/provider-cursor/server/CursorAgentSdk` (and `CursorAgentSdkProcessRunner`, `CursorSdk`); also `provider/builtInDrivers.ts` → `provider-cursor/server` |
 | `provider-codex` | `./server` (618) | no | `ffi-rs`, the `client` and `server/driver` subpaths of other providers |
@@ -3096,7 +3174,9 @@ only when the instance has usage access (`withUsageAccess(usageAccess, …)`, fr
 `provider-core`'s `usageLimits.ts`, now `@consola/harness-core`'s), which the driver's `create` takes as an input. The
 host's credentials guard answers it no for every driver (`@consola/host`'s
 `AGENTS.md`, "The host never reads a CLI's login"), so the file is t3's again, byte
-for byte, with its test script, and the driver's tests all run.
+for byte, with its test script, and the driver's tests all run. It left this folder
+since with its package (`packages/harness-opencode/src/server/driver.ts`, still t3's
+byte for byte; "Forked out of this folder", above).
 
 ## Consola's side
 
@@ -3253,7 +3333,8 @@ In the repository root:
 pnpm resolves the copied packages' ranges itself here. Direct dependencies
 that landed on another version than t3's lockfile has, at the last copy:
 
-- `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode`, range `^1.3.15`
+- `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode` (now
+  `@consola/harness-opencode`, forked out), range `^1.3.15`
 - `unbash` 5.1.0 (t3: 5.0.0), `client-runtime`, range `^5.0.0`
 - `hast-util-to-html` 9.0.7 (t3: 9.0.5), `shared`, range `^9.0.5`
 - `yaml` 2.9.1 (t3: 2.9.0), catalog range `^2.9.0` (`provider-cursor`, `shared`,

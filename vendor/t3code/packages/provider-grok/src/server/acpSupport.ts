@@ -15,7 +15,7 @@ import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { normalizeModelSlug } from "@consola/harness-core/shared/model";
 
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import { makeXAiPromptCompletionRuntime } from "./xaiAcpExtension.ts";
 
 const GROK_API_KEY_ENV = "XAI_API_KEY";

@@ -8,8 +8,8 @@ import type {
   OrchestrationV2NativeChildStep,
   OrchestrationV2NativeChildWork,
 } from "@consola/conversation";
-import type { AcpSubagentTranscriptEntry } from "@t3tools/provider-acp/server/adapter";
-import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
+import type { AcpSubagentTranscriptEntry } from "@consola/harness-acp/server/adapter";
+import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
