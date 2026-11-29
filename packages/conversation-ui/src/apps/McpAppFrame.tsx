@@ -13,8 +13,10 @@
  *   it has none. No HTML is ever set from a string (`srcdoc`).
  * - **Messages.** Only from the frame's own window, and only over the private port its first
  *   document handed over (`attachMcpAppDocumentLink`); every answer goes over that port alone, and
- *   a message over the bridge's size cap is refused (`mcpApps/host.ts`). A second document in the
- *   frame (the app navigated) stops the app.
+ *   a message over the bridge's size cap is refused (`mcpApps/host.ts`). The app is stopped once
+ *   its first document leaves: when that document says so over its port, when a second document
+ *   loads, and when, after any load, the first does not answer within `DOCUMENT_CHECK_MS` (it can
+ *   hold its own load open and navigate, so that the only load is another document's).
  * - **Calls.** The view names each request as data and the embedding app runs it
  *   (`ConversationAppHost.run`); the host serves only an app of its session's thread, on that
  *   app's own server, and refuses tools hidden from it. A tool its server does not mark read-only
@@ -46,7 +48,10 @@ import type {
   McpAppHostContext,
 } from '@consola/conversation-client/mcp-apps';
 import { attachMcpAppDocumentLink } from '@consola/conversation-client/mcp-apps/document-link';
-import type { McpAppDocumentPort } from '@consola/conversation-client/mcp-apps/document-link';
+import type {
+  McpAppDocumentLink,
+  McpAppDocumentPort,
+} from '@consola/conversation-client/mcp-apps/document-link';
 import type { McpAppCommand } from '@consola/conversation-client/state/mcp-apps';
 import { Button, useThemeContext } from '@radix-ui/themes';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -68,6 +73,11 @@ const MAX_ASK_DETAIL_CHARS = 4000;
 export const ASK_ARMING_MS = 700;
 /** How soon after a question is answered an app may put another. */
 export const ASK_COOLDOWN_MS = 1000;
+/**
+ * How long, once a document has loaded in the frame, the first document has to say it is still
+ * there before the app is stopped as having left its page.
+ */
+export const DOCUMENT_CHECK_MS = 2000;
 
 /** A question the frame puts to the person before it acts for the app. */
 interface Ask {
@@ -266,8 +276,13 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
   const [height, setHeight] = useState(MCP_APP_DEFAULT_HEIGHT);
   const [ask, setAsk] = useState<Ask | null>(null);
   const hostRef = useRef<McpAppHost | null>(null);
+  const linkRef = useRef<McpAppDocumentLink | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const loads = useRef(0);
+  // The check of the first document after a load, until it is answered or runs out.
+  const documentCheck = useRef<(() => void) | null>(null);
+  // A height the app asked for while a question was open, applied once it is answered.
+  const heldHeight = useRef<number | null>(null);
   const asking = useRef<Ask | null>(null);
   const lastAnswerAt = useRef(Number.NEGATIVE_INFINITY);
   // What the bridge reads when the app asks, without rebuilding it (which would lose the app).
@@ -325,6 +340,10 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
             asking.current = null;
             lastAnswerAt.current = performance.now();
             setAsk(null);
+            if (heldHeight.current !== null) {
+              setHeight(heldHeight.current);
+              heldHeight.current = null;
+            }
             resolve(yes);
           },
         };
@@ -350,7 +369,13 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
       latest.current.appHost.pageOrigin,
       (data) => host.receive(data),
       () => latest.current.onStopped('no-bridge'),
+      // The first document left its page: whatever the frame shows now is not the app.
+      () => {
+        host.dispose();
+        latest.current.onStopped('navigated');
+      },
     );
+    linkRef.current = link;
     const host = makeMcpAppHost({
       app: withoutPermissions(app),
       hostVersion: latest.current.appHost.hostVersion ?? '0.0.0',
@@ -420,7 +445,13 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
         void host.teardown().then(() => latest.current.onStopped('closed'));
       },
       onSizeChanged: (size) => {
-        if (size.height !== undefined) setHeight(clampMcpAppHeight(size.height));
+        if (size.height === undefined) return;
+        const next = clampMcpAppHeight(size.height);
+        // While a question is open the frame keeps its size: the timeline keeps to its end, so a
+        // frame that grew or shrank would move the question, its armed yes included, under the
+        // person's pointer. The last height asked for is applied once it is answered.
+        if (asking.current === null) setHeight(next);
+        else heldHeight.current = next;
       },
     });
     hostRef.current = host;
@@ -446,6 +477,9 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
       view?.removeEventListener('message', onMessage);
       void host.teardown();
       hostRef.current = null;
+      linkRef.current = null;
+      documentCheck.current?.();
+      documentCheck.current = null;
       asking.current?.answer(false);
     };
     // oxlint-disable-next-line react/exhaustive-deps -- the bridge belongs to this frame element; it reads what changes through `latest`.
@@ -496,13 +530,39 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
     hostRef.current?.setToolCall({ arguments: item.input, result });
   }, [item.input, result]);
 
-  // A frame's window outlives its document: a second load is the app leaving its page.
+  // A frame's window outlives its document, so every load is checked: a second load is the app
+  // leaving its page, and so is a load after which the first document does not answer. That one
+  // can hold its own load open (a resource that never answers) and navigate, so that the only
+  // load is another document's, which cannot answer for it.
   const onLoad = () => {
-    loads.current += 1;
-    if (loads.current > 1) {
+    const left = () => {
+      documentCheck.current?.();
+      documentCheck.current = null;
       hostRef.current?.dispose();
       onStopped('navigated');
+    };
+    loads.current += 1;
+    if (loads.current > 1) {
+      left();
+      return;
     }
+    const link = linkRef.current;
+    if (link === null) return;
+    documentCheck.current?.();
+    // A frame whose document never handed its port over (no bootstrap: not a saved document) is an
+    // app that could not start, not one that left.
+    const timer = setTimeout(
+      () => (link.status() === 'waiting' ? onStopped('no-bridge') : left()),
+      DOCUMENT_CHECK_MS,
+    );
+    const cancel = link.confirmDocument(() => {
+      clearTimeout(timer);
+      documentCheck.current = null;
+    });
+    documentCheck.current = () => {
+      clearTimeout(timer);
+      cancel();
+    };
   };
 
   return (

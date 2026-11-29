@@ -295,10 +295,15 @@ export const MCP_APP_DOCUMENT_MESSAGE = "t3-mcp-app-document";
 /**
  * Binds the host bridge to this document rather than to the frame's window, which outlives it.
  * The document's first script hands the host a private port: the host answers only over it, and
- * acts on a message only once this document confirms it is alive.
+ * acts on a message only once this document confirms it is alive. As the document leaves (its
+ * `pagehide`, unless the browser keeps it to come back to), it says so over the port
+ * (`{ left: true }`), so the host stops the app before another document can pass for it. The
+ * script runs before any of the app's code: its `pagehide` listener is the first, on the capture
+ * phase, so no listener of the app's runs before it or stops it, and it posts through the port's
+ * own `postMessage` as it was then, so a later change to `MessagePort.prototype` cannot silence it.
  */
 export function injectMcpAppDocumentBootstrap(html: string): string {
-  const bootstrap = `<script>(function(){var host=window.parent,port=new MessageChannel(),own=port.port1;own.onmessage=function(event){var data=event.data;if(!data)return;if("alive" in data)own.postMessage({alive:data.alive});else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));};host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)}},"*",[port.port2]);})();</script>`;
+  const bootstrap = `<script>(function(){var host=window.parent,port=new MessageChannel(),own=port.port1,post=own.postMessage.bind(own);own.onmessage=function(event){var data=event.data;if(!data)return;if("alive" in data)post({alive:data.alive});else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));};window.addEventListener("pagehide",function(event){if(!event.persisted)post({left:true});},true);host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)}},"*",[port.port2]);})();</script>`;
   // Preserve captured CSP ahead of executable code, including this bootstrap.
   const prefix =
     /^(?:\uFEFF?\s*<!doctype[^>]*>\s*)?(?:<meta http-equiv="Content-Security-Policy" content="[^"]*">)?/i.exec(

@@ -21,7 +21,7 @@ import type { ProvidedAppHost } from '../testing/hostSessionKey.ts';
 import { ITEM_FIXTURES, MCP_APP_TOOL } from '../testing/items.ts';
 import { render } from '../testing/render.tsx';
 import type { ConversationAppHost, McpAppCommandRunner } from './appHost.ts';
-import { ASK_ARMING_MS, ASK_COOLDOWN_MS } from './McpAppFrame.tsx';
+import { ASK_ARMING_MS, ASK_COOLDOWN_MS, DOCUMENT_CHECK_MS } from './McpAppFrame.tsx';
 
 const provided = inject as unknown as <A>(key: string) => A;
 const { appDocumentsOrigin } = provided<ProvidedAppHost>(APP_HOST_KEY);
@@ -32,9 +32,25 @@ const base64Url = (text: string) =>
     .replaceAll('/', '_')
     .replaceAll('=', '');
 
-/** Where the tests' server serves `scenario`'s app. */
-const served = (scenario: string) =>
-  `${appDocumentsOrigin}/inline/${base64Url(appDocument(scenario))}`;
+/**
+ * Where the tests' server serves `scenario`'s app: with `markup` at the top of its body, under
+ * `csp`, and without its bootstrap's notice that it left its page when `leaveNotice` is off.
+ */
+const served = (
+  scenario: string,
+  options: {
+    readonly markup?: string;
+    readonly csp?: object;
+    readonly leaveNotice?: 'off';
+  } = {},
+) => {
+  const url = new URL(
+    `${appDocumentsOrigin}/inline/${base64Url(appDocument(scenario, options.markup))}`,
+  );
+  if (options.csp !== undefined) url.searchParams.set('csp', base64Url(JSON.stringify(options.csp)));
+  if (options.leaveNotice !== undefined) url.searchParams.set('leaveNotice', options.leaveNotice);
+  return url.href;
+};
 
 type ToolInfo = { readonly callable: boolean; readonly readOnly: boolean };
 
@@ -100,8 +116,8 @@ const appFrame = () => page.getByTitle('The sprocket app');
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Draws the sprocket app with `scenario`, and waits for its host to have initialised it. */
-async function drawApp(scenario: string) {
-  const fake = fakeHost(served(scenario));
+async function drawApp(scenario: string, options?: Parameters<typeof served>[1]) {
+  const fake = fakeHost(served(scenario, options));
   const rendered = await render(withApps(fake.host, <TurnItemView item={MCP_APP_TOOL} />), {
     height: 900,
   });
@@ -341,6 +357,83 @@ describe('an MCP app in its frame', () => {
     await expect.element(page.getByText('Its app left its page and was stopped.')).toBeVisible();
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.textContent).toContain('sprocket.show_dashboard');
+  });
+
+  // The first document holds its own load open (an image its server never answers), so the frame's
+  // only load is the next document's, which cannot answer for the first.
+  const holdsItsLoad = {
+    markup: `<img alt="" src="${appDocumentsOrigin}/held">`,
+    csp: { resourceDomains: [appDocumentsOrigin] },
+  };
+  // It says it is leaving, once its host has heard that, and leaves.
+  const leaves = (elsewhere: string) => `
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await window.__app.send('ui/update-model-context', {
+        content: [{ type: 'text', text: 'leaving: now' }],
+      });
+      location.href = ${JSON.stringify(elsewhere)};
+    `;
+
+  it('stops an app that holds its load open and then leaves its page, as it leaves', async () => {
+    // The next document holds its load open too, so no load is ever seen: only the first
+    // document's notice, as it leaves, can stop the app.
+    const elsewhere = served(`window.__app.report('second', 'document');`, holdsItsLoad);
+    const { container, reports, said } = await drawApp(leaves(elsewhere), holdsItsLoad);
+    await said('leaving: now');
+    await expect.element(page.getByText('Its app left its page and was stopped.')).toBeVisible();
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(reports()).not.toContain('second: document');
+  });
+
+  it('stops an app that leaves its page with no notice, once the next document has loaded', async () => {
+    const elsewhere = served(`window.__app.report('second', 'document');`);
+    const { container, reports, said } = await drawApp(leaves(elsewhere), {
+      ...holdsItsLoad,
+      leaveNotice: 'off',
+    });
+    await said('leaving: now');
+    await expect
+      .element(page.getByText('Its app left its page and was stopped.'), {
+        timeout: DOCUMENT_CHECK_MS + 10_000,
+      })
+      .toBeVisible();
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(reports()).not.toContain('second: document');
+  });
+
+  it('keeps an app that stays on its page past the check after its load', async () => {
+    const { container, said } = await drawApp(`window.__app.report('staying', 'yes');`);
+    await said('staying: yes');
+    await wait(DOCUMENT_CHECK_MS + 500);
+    expect(container.querySelector('iframe')).not.toBeNull();
+    expect(container.textContent).not.toContain('Its app left its page');
+  });
+
+  it('keeps its size while a question is open, and takes the size it asked for once answered', async () => {
+    const { container, said } = await drawApp(`
+      const { send, notify, report } = window.__app;
+      send('tools/call', { name: 'delete_report', arguments: { id: 'r-3' } })
+        .then(() => report('write', 'ran'), (error) => report('write', error.message));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      notify('ui/notifications/size-changed', { height: 640 });
+      report('resized', 'asked');
+    `);
+    const question = page.getByRole('alertdialog', {
+      name: 'Allow the sprocket app to run delete_report?',
+    });
+    await expect.element(question).toBeVisible();
+    const box = container.querySelector<HTMLElement>('.cui-app-box');
+    const yes = container.querySelector<HTMLElement>('[data-app-ask] button');
+    expect(box?.style.height).toBe('320px');
+    const yesBefore = yes?.getBoundingClientRect().toJSON();
+    await said('resized: asked');
+    await wait(300);
+    // Neither the frame nor the question moved under the person's pointer.
+    expect(box?.style.height).toBe('320px');
+    expect(yes?.getBoundingClientRect().toJSON()).toEqual(yesBefore);
+    await userEvent.click(page.getByRole('button', { name: "Don't allow" }));
+    await said('write: The person did not allow it.');
+    await expect.poll(() => box?.style.height).toBe('640px');
   });
 
   it.each([

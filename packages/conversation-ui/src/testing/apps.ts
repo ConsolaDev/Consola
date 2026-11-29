@@ -10,10 +10,11 @@
  * The app's runtime, then `scenario` (a script's body, run once the host has initialised it):
  * `send(method, params)` asks the host and resolves with its result (or rejects with its error),
  * `notify(method, params)` tells it, `report(key, value)` writes a line, and `onToolResult(f)`
- * runs `f` with the tool call's result once the host sends it.
+ * runs `f` with the tool call's result once the host sends it. `markup` goes at the top of its
+ * body, before its script.
  */
-export function appDocument(scenario: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">
+export function appDocument(scenario: string, markup = ''): string {
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">${markup}
 <button id="press" style="display:block;width:100%;height:240px">Press me</button>
 <script>
 (() => {

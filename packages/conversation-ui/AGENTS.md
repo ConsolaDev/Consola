@@ -338,8 +338,12 @@ Consola's window, and it can show text someone else wrote.
   (`mcp-apps/document-link`, `mcp-apps`): a message counts only when its
   `source` is the frame's own window, and only over the private port the
   frame's first document handed over, which every answer goes over too; a
-  message over the bridge's 256 KiB is refused; a second document in the frame
-  (the app left its page) stops the app.
+  message over the bridge's 256 KiB is refused. The app is stopped once that
+  first document leaves its page: when it says so over its port as it goes
+  (its bootstrap's `pagehide`), when a second document loads, and when, after
+  any load, it does not answer within `DOCUMENT_CHECK_MS` (2 s), since it can
+  hold its own load open and leave before it, so that the only load is the
+  next document's.
 - **Requests are data.** The frame names each as `conversation-client`'s
   `McpAppCommand` (`tool-info`, `call-tool`, `read-resource`,
   `update-model-context`, `send-message`, and `drawn-call`: the row that drew
@@ -362,8 +366,10 @@ Consola's window, and it can show text someone else wrote.
   every provider gets it after a line naming the app, quoted
   (`mcpAppModelContextText`), inside the tag it wraps an app's context in.
 - **A question cannot be answered by a press the app timed** (clickjacking):
-  it is drawn over the frame, covering it whole, so the frame never moves or
-  resizes, and the frame is `inert` while it is open; its yes stays disabled
+  it is drawn over the frame, covering it whole, and the frame neither moves nor
+  resizes while it is open (a height the app asks for meanwhile is applied
+  once it is answered), so the timeline, which keeps to its end, never moves the
+  question under the pointer; the frame is `inert` while it is open; its yes stays disabled
   for `ASK_ARMING_MS` (700 ms) once drawn and then takes only a press that
   began on it, or the keyboard; one question at a time, another while one
   waits refused, and none sooner than `ASK_COOLDOWN_MS` (a second) after the
@@ -503,9 +509,15 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   unasked; a write asks with its arguments, runs only on yes, and a second
   question while one waits is refused; a press it timed to its request, begun
   before the question was armed, never answers it, and the frame does not move
-  when the question opens; a message is sent as the app's and drawn as the
-  app's; a question sooner than the cool-down is refused; a message over the
-  bridge's cap is refused; an app that leaves its page is stopped; and no
+  when the question opens, nor resize while it is open (the height the app
+  asked for comes once it is answered); a message is sent as the app's and
+  drawn as the app's; a question sooner than the cool-down is refused; a
+  message over the bridge's cap is refused; an app that leaves its page is
+  stopped, after a second load, as it leaves (its document and the next both
+  holding their loads open, so only its notice can stop it), and with no
+  notice (the server leaves it out, `leaveNotice=off`) once the next document
+  has loaded and the first does not answer, while an app that stays is kept
+  past that check; and no
   address, the page's own origin or a `data:` document is a plain row. A
   replayed app (`apps/McpAppReplay.browser.test.tsx`): Claude's tool with a
   `ui://` document is captured, saved, served from where it was saved, drawn,

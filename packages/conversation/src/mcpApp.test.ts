@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   escapeMcpAppTags,
   injectMcpAppCsp,
+  injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
   injectMcpAppCookieBootstrap,
   MCP_APP_COLOR_SCHEME_PARAM,
@@ -316,5 +317,63 @@ describe("mcpAppModelContextText", () => {
     expect(text).not.toContain("<");
     // A provider that escapes it again where it builds its tag, as Claude's does, changes nothing.
     expect(escapeMcpAppTags(text)).toBe(text);
+  });
+});
+
+describe("MCP App document bootstrap", () => {
+  /** Runs the bootstrap in a stand-in window: its parent, its listeners and one channel's ports. */
+  const run = () => {
+    const posted: unknown[] = [];
+    class FakePort {
+      onmessage: ((event: { readonly data: unknown }) => void) | null = null;
+      postMessage(message: unknown) {
+        posted.push(message);
+      }
+    }
+    const handed: Array<{ message: unknown; transfer: unknown[] }> = [];
+    const listeners: Array<{ type: string; capture: unknown; listener: (event: object) => void }> =
+      [];
+    const window = {
+      parent: {
+        postMessage: (message: unknown, _target: string, transfer: unknown[]) =>
+          handed.push({ message, transfer }),
+      },
+      addEventListener: (type: string, listener: (event: object) => void, capture: unknown) =>
+        listeners.push({ type, capture, listener }),
+      dispatchEvent: () => true,
+    };
+    const ports = { port1: new FakePort(), port2: new FakePort() };
+    const html = injectMcpAppDocumentBootstrap("<!doctype html><p>app</p>");
+    for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      NodeVM.runInNewContext(script[1]!, {
+        window,
+        MessageChannel: function MessageChannel() {
+          return ports;
+        },
+        MessageEvent: class {},
+      });
+    }
+    return { posted, handed, listeners, ports, FakePort };
+  };
+
+  it("hands its port over, answers probes over it, and says over it when its document leaves", () => {
+    const { posted, handed, listeners, ports, FakePort } = run();
+    expect(handed).toEqual([
+      { message: { t3: MCP_APP_DOCUMENT_MESSAGE }, transfer: [ports.port2] },
+    ]);
+    ports.port1.onmessage?.({ data: { alive: 3 } });
+    expect(posted).toEqual([{ alive: 3 }]);
+
+    // Its leaving is heard first, on the capture phase, before any of the app's own listeners.
+    expect(listeners.map(({ type, capture }) => ({ type, capture }))).toEqual([
+      { type: "pagehide", capture: true },
+    ]);
+    // An app that silences ports afterwards does not silence the notice.
+    FakePort.prototype.postMessage = () => undefined;
+    const pagehide = listeners[0]!.listener;
+    pagehide({ persisted: true });
+    expect(posted).toEqual([{ alive: 3 }]);
+    pagehide({ persisted: false });
+    expect(posted).toEqual([{ alive: 3 }, { left: true }]);
   });
 });

@@ -98,9 +98,12 @@ There is no root export; import the narrowest subpath, as in t3.
   person first otherwise), `./mcp-apps/document-link` (`mcpApps/documentLink.ts`,
   t3's link between the bridge and the frame: a message counts only when its
   `source` is the frame's own window, the frame's first message must hand over
-  its document's private port, every answer goes over that port alone, and a
+  its document's private port, every answer goes over that port alone, a
   later message is delivered only once the document that holds the port
-  confirms it) and `./state/mcp-apps` (the app's tool calls, resource reads and
+  confirms it, the link ends when that document says over its port that it
+  left its page, and `confirmDocument` asks it whether it is still there, for
+  the frame to stop an app whose document does not answer after a load; the
+  module keeps no timer) and `./state/mcp-apps` (the app's tool calls, resource reads and
   model context, as effects over the session; `drawnCall`, the row that drew
   the app read whole, since the thread's projection leaves the tool's result
   out; `sendAppMessage`, an app's
