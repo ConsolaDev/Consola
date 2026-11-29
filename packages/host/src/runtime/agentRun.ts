@@ -41,10 +41,10 @@ import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import type * as CommandOutputHub from 't3/orchestration-v2/CommandOutputHub.ts';
-import { isActiveRun } from 't3/orchestration-v2/CommandPolicy.ts';
-import type * as Orchestrator from 't3/orchestration-v2/Orchestrator.ts';
-import type * as ProviderRegistry from 't3/provider/ProviderRegistry.ts';
+import type * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
+import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPolicy.ts';
+import type * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
+import type * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import {
   agentBrief,
   agentRunView,

@@ -485,7 +485,7 @@ describe("the package is the ACP registry's harness, over the shared ACP adapter
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/serverSettings', false],
     ['server/driver.ts', '@t3tools/provider-acp/server/adapter', false],
-    ['server/driver.ts', 't3/provider/builtInDrivers.ts', false],
+    ['server/driver.ts', '@consola/orchestration/provider/builtInDrivers.ts', false],
     ['server/driver.ts', '@consola/harness-grok/server', false],
     ['server/driver.ts', '@consola/harness-kiro/server', false],
     ['server/driver.ts', '@consola/harness-fx/server', false],

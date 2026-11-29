@@ -331,7 +331,7 @@ describe('Claude is a harness: harness-core, the wire and its SDK, never the ser
     ['server/ClaudeAdapterV2.ts', '../claudeCompaction.ts', true],
     // Never t3's server or its copied packages, another harness, the orchestration or a path
     // inside an allowed package.
-    ['server/ClaudeAdapterV2.ts', 't3/config.ts', false],
+    ['server/ClaudeAdapterV2.ts', '@consola/orchestration/config.ts', false],
     ['server/ClaudeAdapterV2.ts', '../../../vendor/t3code/apps/server/src/config.ts', false],
     ['server/ClaudeAdapterV2.ts', '@t3tools/contracts', false],
     ['server/ClaudeAdapterV2.ts', '@t3tools/shared/claudeCompaction', false],
@@ -372,7 +372,7 @@ describe('Claude is a harness: harness-core, the wire and its SDK, never the ser
     ['server/ClaudeAdapterV2.test.ts', '@effect/vitest', true],
     ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
     ['server/ClaudeAdapterV2.test.ts', '@consola/harness-testing/src/fakeCli.ts', false],
-    ['server/ClaudeAdapterV2.test.ts', 't3/orchestration-v2/testkit/OrchestratorScenario.ts', false],
+    ['server/ClaudeAdapterV2.test.ts', '@consola/orchestration/orchestration-v2/testkit/OrchestratorScenario.ts', false],
     ['server/ClaudeAdapterV2.test.ts', '../../../../vendor/t3code/apps/server/src/config.ts', false],
     ['server/ClaudeAdapterV2.test.ts', '@t3tools/contracts', false],
     ['server/ClaudeAdapterV2.test.ts', 'jose', false],

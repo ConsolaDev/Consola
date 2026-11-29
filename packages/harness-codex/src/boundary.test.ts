@@ -462,7 +462,7 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
     // Never another workspace package, t3's server, a path inside an allowed one, or an SDK.
     ['server/CodexDriver.ts', '@t3tools/contracts', false],
     ['server/CodexDriver.ts', '@t3tools/shared/generatedImageMarkdown', false],
-    ['server/CodexDriver.ts', 't3/config.ts', false],
+    ['server/CodexDriver.ts', '@consola/orchestration/config.ts', false],
     ['server/CodexDriver.ts', '@consola/harness-claude/server', false],
     ['server/CodexDriver.ts', '@consola/orchestration', false],
     ['server/CodexDriver.ts', '@consola/harness-testing/TestProviderHost', false],
@@ -507,7 +507,7 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
     ['server/CodexAdapterV2.test.ts', '@effect/platform-node/NodeServices', true],
     ['server/CodexAdapterV2.test.ts', 'jose', false],
     ['server/CodexAdapterV2.test.ts', '@t3tools/shared/testing/symlinks', false],
-    ['server/CodexAdapterV2.test.ts', 't3/orchestration-v2/Orchestrator.ts', false],
+    ['server/CodexAdapterV2.test.ts', '@consola/orchestration/orchestration-v2/Orchestrator.ts', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],

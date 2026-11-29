@@ -269,18 +269,21 @@ describe('the host bundle', () => {
         expect(allowed, `${output}: ${kind} ${path}`).toBe(true);
       }
     }
-    // No module of Cursor's harness that loads its SDK, and no SDK; Claude's SDK is in it.
+    // No harness the host does not register (Cursor's, and with it its SDK, Antigravity's, Grok's,
+    // Kiro's, FX's, Muse's): the orchestration names none, and the host's driver list holds the
+    // others. Claude's SDK is in it.
     const inputs = Object.keys(meta.inputs);
     expect(
-      inputs.filter((input) => /@cursor\/sdk|harness-cursor\/src\/server/.test(input)),
+      inputs.filter((input) =>
+        /@cursor\/sdk|harness-(cursor|antigravity|grok|kiro|fx|muse)\//.test(input),
+      ),
     ).toEqual([]);
     expect(inputs.some((input) => input.includes('@anthropic-ai/claude-agent-sdk/'))).toBe(true);
     // Its JavaScript, never its native Claude Code executables (`claude-agent-sdk-<platform>…`,
     // whatever platforms the SDK names next): the template runs its own `claude`.
     expect(inputs.filter((input) => input.includes('@anthropic-ai/claude-agent-sdk-'))).toEqual([]);
-    // No keyring: Antigravity's usage reader (`@consola/harness-antigravity`, which t3's list of
-    // drivers names though the host registers no Antigravity) reads Antigravity's own SQLite
-    // files, and t3 dropped the reader that needed `@napi-rs/keyring` before the last copy.
+    // No keyring: t3 dropped the Antigravity usage reader that needed `@napi-rs/keyring` before
+    // the last copy, and no Antigravity code is bundled (above).
     expect(inputs.filter((input) => input.includes('@napi-rs/keyring'))).toEqual([]);
     // None of the runner's code: the runner is a package of its own (`@consola/runner`), and
     // neither its sandboxes' interface nor E2B's SDK, which only it uses, is in the sandbox.

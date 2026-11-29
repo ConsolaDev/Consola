@@ -15,7 +15,7 @@ import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 
 import { useConversationView } from '../context.ts';
-import { imageHost, imageSourceAllowed, srcsetAllowed, webAddress } from './imagePolicy.ts';
+import { allowedSrcset, imageHost, imageSourceAllowed, webAddress } from './imagePolicy.ts';
 import { linkHostHint } from './linkHost.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
 import { CONVERSATION_SANITIZE_SCHEMA } from './sanitizeSchema.ts';
@@ -147,13 +147,11 @@ function MarkdownImage({
   height,
 }: ComponentProps<'img'> & ExtraProps) {
   const { imagePolicy } = useConversationView();
-  if (
-    typeof src !== 'string' ||
-    !imageSourceAllowed(imagePolicy, src) ||
-    (srcSet !== undefined && !srcsetAllowed(imagePolicy, srcSet))
-  ) {
+  if (typeof src !== 'string' || !imageSourceAllowed(imagePolicy, src)) {
     return <BlockedImage alt={alt} src={src} />;
   }
+  // A srcset that is not a simple list of allowed images goes; the image keeps its own src.
+  const drawnSrcSet = srcSet === undefined ? null : allowedSrcset(imagePolicy, srcSet);
   return (
     <img
       alt={alt ?? ''}
@@ -162,7 +160,7 @@ function MarkdownImage({
       loading="lazy"
       referrerPolicy="no-referrer"
       src={src}
-      srcSet={srcSet}
+      srcSet={drawnSrcSet ?? undefined}
       width={width}
     />
   );
@@ -175,8 +173,9 @@ function MarkdownSource({
   type,
 }: ComponentProps<'source'> & ExtraProps) {
   const { imagePolicy } = useConversationView();
-  if (srcSet === undefined || !srcsetAllowed(imagePolicy, srcSet)) return null;
-  return <source media={media} srcSet={srcSet} type={type} />;
+  const drawnSrcSet = srcSet === undefined ? null : allowedSrcset(imagePolicy, srcSet);
+  if (drawnSrcSet === null) return null;
+  return <source media={media} srcSet={drawnSrcSet} type={type} />;
 }
 
 function MarkdownTable({ node: _node, children }: ComponentProps<'table'> & ExtraProps) {

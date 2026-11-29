@@ -61,6 +61,18 @@ const AGENT_UI_READS = new Set([
 ]);
 const LOCKFILE = 'pnpm-lock.yaml';
 
+/**
+ * The copied `ssh` package's launcher test
+ * (vendor/t3code/packages/ssh/src/launcherTestHarness.ts) runs the
+ * orchestration's `src/cli/sshHelper.ts` by path, and through it
+ * `cloud/serviceProtocol.ts`, `desktopUpdate/DesktopUpdateMarker.ts` and its
+ * package.json. The graph cannot see that: the orchestration depends on `ssh`,
+ * never the other way. So a change to the orchestration runs the vendor job,
+ * until 42.54 (CON-222) takes `ssh` and the helper out together.
+ */
+const ORCHESTRATION = '@consola/orchestration';
+const SSH = '@t3tools/ssh';
+
 const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;
 
@@ -94,6 +106,7 @@ export function scope({ event, changedFiles, affected, all, vendored = [] }) {
     packages.add(SESSION_GATEWAY);
     packages.add(RELAY);
   }
+  if (packages.has(ORCHESTRATION) && all.includes(SSH)) packages.add(SSH);
   if (changedFiles.some((file) => WEBSITE_DEPLOY.has(file))) packages.add(WEBSITE);
   // The chat view's page tests read the desktop's and cloud-web's CSS as
   // files, and cloud-web's Radix Themes from its node_modules: a change to

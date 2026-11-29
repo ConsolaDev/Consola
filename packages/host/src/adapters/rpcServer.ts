@@ -59,24 +59,26 @@ import * as Socket from 'effect/socket/Socket';
 import {
   coalesceLiveUpdatedEvents,
   coalesceThreadLiveStream,
-} from 't3/orchestration-v2/ThreadLiveEventCoalescer.ts';
-import { withCreationProvenance } from 't3/orchestration-v2/ThreadManagementService.ts';
-import { userFacingDispatchErrorMessage } from 't3/orchestration-v2/UserFacingErrors.ts';
+} from '@consola/orchestration/orchestration-v2/ThreadLiveEventCoalescer.ts';
+import { withCreationProvenance } from '@consola/orchestration/orchestration-v2/ThreadManagementService.ts';
+import { userFacingDispatchErrorMessage } from '@consola/orchestration/orchestration-v2/UserFacingErrors.ts';
 import {
   decideThreadResume,
   THREAD_RESUME_MAX_REPLAY_EVENTS,
   threadReplayEncodedBytes,
-} from 't3/orchestration-v2/ThreadStream.ts';
+} from '@consola/orchestration/orchestration-v2/ThreadStream.ts';
 import {
   makeLiveBodyDeduper,
   projectThreadProjectionForWire,
   threadStreamEventItem,
-} from 't3/orchestration-v2/WireProjection.ts';
-import { rpcInitialItems } from 't3/rpcInitialItems.ts';
-import { redactServerSettingsForClient } from 't3/serverSettings.ts';
-import type { SettingsClient } from 't3/serverSettings.ts';
-import { withSocketHeartbeat } from 't3/socketHeartbeat.ts';
-import { withOutputWindow } from 't3/terminal/OutputProtocol.ts';
+} from '@consola/orchestration/orchestration-v2/WireProjection.ts';
+import { rpcInitialItems } from '@consola/orchestration/rpcInitialItems.ts';
+import { redactServerSettingsForClient } from '@consola/orchestration/serverSettings.ts';
+import { providerSecretFieldsOf } from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
+import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
+import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
+import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
 import { isLoopback } from '../core/bind.ts';
 import type { PassLifetime } from '../core/pass.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
@@ -208,10 +210,13 @@ const TICKET_REFUSED_REASON = 'A valid socket ticket is required.';
 const PASS_EXPIRED_REASON = 'The session pass has expired.';
 
 /**
- * The version of the t3 server whose code this host runs: `vendor/t3code/apps/server/package.json`
- * `version` (`rpcServer.test.ts` checks they agree).
+ * The version of the t3 server whose code this host runs, which `@consola/orchestration` keeps as
+ * its own: `packages/orchestration/package.json` `version` (`rpcServer.test.ts` checks they agree).
  */
 export const T3_SERVER_VERSION = '0.1.13';
+
+/** The registered harnesses' secret settings fields, which a client is shown redacted. */
+const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
 /**
  * The host is no t3 auth server: a connection is let in by its pass, and that is the only session
@@ -358,7 +363,11 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
         workspaceSnapshotsOnDemand: boolean,
       ) {
         const providers = yield* server.providers.getProviders;
-        const settings = redactServerSettingsForClient(yield* server.settings, settingsClient);
+        const settings = redactServerSettingsForClient(
+          yield* server.settings,
+          settingsClient,
+          HOST_SECRET_FIELDS,
+        );
         const config: ServerConfig = {
           environment,
           auth: HOST_AUTH,
@@ -591,7 +600,13 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
                   (settings): ServerConfigStreamEvent => ({
                     version: 1,
                     type: 'settingsUpdated',
-                    payload: { settings: redactServerSettingsForClient(settings, settingsClient) },
+                    payload: {
+                      settings: redactServerSettingsForClient(
+                        settings,
+                        settingsClient,
+                        HOST_SECRET_FIELDS,
+                      ),
+                    },
                   }),
                 ),
               );

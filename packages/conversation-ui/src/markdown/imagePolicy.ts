@@ -3,7 +3,8 @@
  * URL can carry data out (`![](https://example.test/?q=<the secret>)`), from Markdown as much as
  * from raw `<img>`, `<picture>` or a `srcset`. So an image loads only from an origin the
  * embedding app names, or from a `data:` or `blob:` URL the app made for an attachment; any other
- * is never fetched, and is drawn as a link that names its host. There is no proxy.
+ * is never fetched, and is drawn as a link that names its host. A `srcset` is kept only when it
+ * is a simple list of such images (`allowedSrcset`). There is no proxy.
  */
 
 /** The origins images may load from, normalised (`https://assets.sprocket.test`). */
@@ -57,52 +58,67 @@ export function imageSourceAllowed(policy: ImagePolicy, src: string): boolean {
   return policy.origins.has(url.origin);
 }
 
-/**
- * The image URLs of a `srcset`, read as HTML reads one: candidates separated by commas, each a
- * URL then optional descriptors, where a URL may itself hold commas and ends at whitespace.
- */
-export function srcsetUrls(srcset: string): readonly string[] {
-  const urls: string[] = [];
-  let position = 0;
-  const length = srcset.length;
-  const isSpace = (character: string | undefined) =>
-    character === ' ' ||
-    character === '\t' ||
-    character === '\n' ||
-    character === '\f' ||
-    character === '\r';
-  while (position < length) {
-    while (position < length && (isSpace(srcset[position]) || srcset[position] === ',')) {
-      position += 1;
-    }
-    if (position >= length) break;
-    const start = position;
-    while (position < length && !isSpace(srcset[position])) position += 1;
-    let url = srcset.slice(start, position);
-    let endsCandidate = false;
-    if (url.endsWith(',')) {
-      url = url.replace(/,+$/, '');
-      endsCandidate = true;
-    }
-    if (url !== '') urls.push(url);
-    if (endsCandidate) continue;
-    // Skip the descriptors, to the comma that ends the candidate (a parenthesis holds commas).
-    let depth = 0;
-    while (position < length) {
-      const character = srcset[position];
-      if (character === '(') depth += 1;
-      else if (character === ')') depth = Math.max(0, depth - 1);
-      else if (character === ',' && depth === 0) break;
-      position += 1;
-    }
-  }
-  return urls;
+/** The ASCII whitespace HTML parts a `srcset` candidate's words on; nothing else is a space. */
+const SRCSET_SPACE = /[\t\n\f\r ]+/;
+
+/** What a candidate's URL may hold: no space of any kind, comma, parenthesis or control. */
+const SRCSET_URL = /^[^\s,()\p{Cc}]+$/u;
+
+/** A candidate's one descriptor: a width (`640w`) or a pixel density (`2x`, `1.5x`). */
+const SRCSET_DESCRIPTOR = /^(?:\d+w|\d+(?:\.\d+)?x)$/;
+
+/** One candidate of a simple `srcset`: its URL and, when it has one, its descriptor. */
+export interface SrcsetCandidate {
+  readonly url: string;
+  readonly descriptor?: string;
 }
 
-/** Whether every image of `srcset` may load (and it names at least one). */
-export function srcsetAllowed(policy: ImagePolicy, srcset: string): boolean {
-  const urls = srcsetUrls(srcset);
-  return urls.length > 0 && urls.every((url) => imageSourceAllowed(policy, url));
+/**
+ * The candidates of `srcset` when it is a simple list, or null. Simple means: split on every
+ * comma, each candidate is exactly a URL, or a URL then one width or density descriptor, apart
+ * by ASCII whitespace, and no URL holds whitespace, a comma or a parenthesis. HTML's own reading
+ * of a `srcset` lets a URL hold commas and a descriptor hold parentheses, and a reader that
+ * differs from it in the least (a depth count of parentheses, where HTML lets any `)` close
+ * every `(`) checks URLs the browser never uses and passes one it does. A simple list reads one
+ * way only, so the policy never reads anything else: whatever is not one is refused whole.
+ */
+export function simpleSrcset(srcset: string): readonly SrcsetCandidate[] | null {
+  const candidates: SrcsetCandidate[] = [];
+  for (const part of srcset.split(',')) {
+    // Split, never trimmed by a pattern anchored at the end, which a long run of spaces makes
+    // slow: a space at either end leaves an empty word there instead.
+    const words = part.split(SRCSET_SPACE);
+    if (words[0] === '') words.shift();
+    if (words.at(-1) === '') words.pop();
+    const [url, descriptor, ...rest] = words;
+    if (url === undefined || !SRCSET_URL.test(url) || rest.length > 0) return null;
+    if (descriptor === undefined) {
+      candidates.push({ url });
+    } else if (SRCSET_DESCRIPTOR.test(descriptor)) {
+      candidates.push({ url, descriptor });
+    } else {
+      return null;
+    }
+  }
+  return candidates;
+}
+
+/**
+ * The `srcset` to draw, or null to drop it: `srcset` must be a simple list (`simpleSrcset`)
+ * whose every URL may load (`imageSourceAllowed`). It is drawn written out again from what was
+ * checked, each address as it was parsed then its descriptor, joined by `, `, so the browser
+ * reads the very candidates the policy read however the original was spaced.
+ */
+export function allowedSrcset(policy: ImagePolicy, srcset: string): string | null {
+  const candidates = simpleSrcset(srcset);
+  if (candidates === null) return null;
+  const drawn: string[] = [];
+  for (const { url, descriptor } of candidates) {
+    const address = imageSourceAllowed(policy, url) ? webAddress(url) : null;
+    if (address === null) return null;
+    drawn.push(descriptor === undefined ? address.href : `${address.href} ${descriptor}`);
+  }
+  return drawn.join(', ');
 }
 
 /** The raster formats an attachment's preview may be drawn from. No SVG, no HTML. */
