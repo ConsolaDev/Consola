@@ -1,7 +1,7 @@
 import { assert, it } from '@effect/vitest';
 import { ProviderInstanceId } from '@consola/conversation';
 import { createModelSelection } from '@consola/harness-core/shared/model';
-import * as Cause from 'effect/Cause';
+import type * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';

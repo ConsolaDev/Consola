@@ -21,8 +21,8 @@ import {
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
   providerModelsFromSettings,
-  type ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 import * as CursorSdkCatalog from './CursorSdkCatalog.ts';
 
 const CURSOR_PRESENTATION = {

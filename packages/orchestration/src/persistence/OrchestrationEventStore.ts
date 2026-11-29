@@ -1,8 +1,6 @@
-import {
-  ApplicationEventMetadata,
-  ApplicationProjectEvent,
-  type ApplicationStoredEvent,
-} from '@t3tools/contracts';
+import { ApplicationEventMetadata, ApplicationProjectEvent } from '@t3tools/contracts';
+import type { ApplicationStoredEvent } from '@t3tools/contracts';
+import type { ThreadId, OrchestrationV2DomainEvent } from '@consola/conversation';
 import {
   CommandId,
   EventId,
@@ -13,8 +11,6 @@ import {
   OrchestrationV2StoredEvent,
   ProjectId,
   StoredProjectIcon,
-  ThreadId,
-  type OrchestrationV2DomainEvent,
 } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
@@ -30,11 +26,8 @@ import * as Stream from 'effect/Stream';
 
 import { replayAndBufferProjectedLiveEvents } from '../orchestration-v2/LiveStreamBudget.ts';
 
-import {
-  toPersistenceDecodeError,
-  toPersistenceSqlError,
-  type OrchestrationEventStoreError,
-} from './Errors.ts';
+import { toPersistenceDecodeError, toPersistenceSqlError } from './Errors.ts';
+import type { OrchestrationEventStoreError } from './Errors.ts';
 
 /** Projection metadata rows: events at or below the pruned-through sequence may be gone. */
 export const EVENT_LOG_PRUNED_THROUGH = 'event-log-pruned-through';

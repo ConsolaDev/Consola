@@ -2,7 +2,7 @@ import type { ProviderDriverKind, RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as PlatformError from 'effect/PlatformError';
 import * as Schema from 'effect/Schema';
-import * as Stream from 'effect/Stream';
+import type * as Stream from 'effect/Stream';
 import * as ChildProcess from 'effect/process/ChildProcess';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as HostProcess from './HostProcess.ts';

@@ -3,7 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { describe, expect, it } from '@effect/vitest';
 import { ANTIGRAVITY_DEFAULT_MODEL, ProviderSetupError } from '@consola/harness-core';
 import { AntigravitySettings } from '../settings.ts';
-import { ProviderDriverKind, ProviderInstanceId, type RuntimeMode } from '@consola/conversation';
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import type { RuntimeMode } from '@consola/conversation';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
@@ -24,7 +25,6 @@ import {
 } from './AntigravityProvider.ts';
 
 import {
-  type ProbeError,
   commands,
   decodeSettings,
   driver,
@@ -40,6 +40,7 @@ import {
   sessionSetupResult,
   started,
 } from './AntigravityProvider.testkit.ts';
+import type { ProbeError } from './AntigravityProvider.testkit.ts';
 
 describe('Antigravity model catalog', () => {
   it('uses legacy session models only when model config is absent', () => {

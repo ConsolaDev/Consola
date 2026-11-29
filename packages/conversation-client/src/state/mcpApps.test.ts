@@ -3,10 +3,10 @@ import {
   MCP_APPS_WS_METHODS,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2Command,
   ThreadId,
   TurnItemId,
 } from '@consola/conversation';
+import type { OrchestrationV2Command } from '@consola/conversation';
 import { describe, expect, it } from '@effect/vitest';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';

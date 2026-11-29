@@ -33,13 +33,13 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 
 import * as Connectivity from './connectivity.ts';
 import * as ConnectionDriver from './driver.ts';
-import {
-  type ConnectionAttemptError,
-  type ConnectionTarget,
-  ConnectionTransientError,
-  type NetworkStatus,
-  type PreparedConnection,
-  type SupervisorConnectionState,
+import { ConnectionTransientError } from './model.ts';
+import type {
+  ConnectionAttemptError,
+  ConnectionTarget,
+  NetworkStatus,
+  PreparedConnection,
+  SupervisorConnectionState,
 } from './model.ts';
 import type * as RpcSession from '../rpc/session.ts';
 import { safeErrorLogAttributes } from '../errors/safeLog.ts';

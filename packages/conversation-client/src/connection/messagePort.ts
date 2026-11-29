@@ -30,7 +30,8 @@ import * as Layer from 'effect/Layer';
 import * as Socket from 'effect/socket/Socket';
 import { SOCKET_FRAME_MAX_BYTES, socketFrameFits } from '@consola/conversation/socketFrameParts';
 
-import { ConnectionDriver, type RouteCheck } from './driver.ts';
+import { ConnectionDriver } from './driver.ts';
+import type { RouteCheck } from './driver.ts';
 import type { ConnectionAttemptError, PreparedConnection } from './model.ts';
 import * as RpcSession from '../rpc/session.ts';
 

@@ -1,8 +1,8 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import {
-  type CustomModelSetting,
-  type ServerProvider,
-  type ServerProviderModel,
+import type {
+  CustomModelSetting,
+  ServerProvider,
+  ServerProviderModel,
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import type { PiSettings } from '../settings.ts';
@@ -11,8 +11,8 @@ import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,
-  type ProviderCompatibilityLookup,
 } from '@consola/harness-core/server/compatibility';
+import type { ProviderCompatibilityLookup } from '@consola/harness-core/server/compatibility';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -22,9 +22,9 @@ import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import * as HttpClient from 'effect/http/HttpClient';
+import type * as HttpClient from 'effect/http/HttpClient';
 import * as ChildProcess from 'effect/process/ChildProcess';
-import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from './mcpInjection.ts';
 import {
@@ -34,7 +34,7 @@ import {
   piRecordField as recordField,
   piRecordString as recordString,
 } from './rpc.ts';
-import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import type * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
@@ -43,18 +43,13 @@ import {
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
-  type ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
-import {
-  enrichProviderSnapshotWithVersionAdvisory,
-  type ProviderMaintenanceCapabilities,
-} from '@consola/harness-core/server/maintenanceResolver';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
+import { enrichProviderSnapshotWithVersionAdvisory } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import { EMPTY_PI_MODEL_CAPABILITIES, piModelCapabilities } from './modelCapabilities.ts';
-import {
-  parsePiDiscoveredCommands,
-  withPiBuiltinSlashCommands,
-  type PiDiscoveredCommands,
-} from './commands.ts';
+import { parsePiDiscoveredCommands, withPiBuiltinSlashCommands } from './commands.ts';
+import type { PiDiscoveredCommands } from './commands.ts';
 
 const PI_PRESENTATION = {
   displayName: 'Pi',

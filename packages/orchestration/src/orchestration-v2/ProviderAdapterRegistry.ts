@@ -1,13 +1,12 @@
-import { ProviderSetupError, type ServerProvider } from '@consola/harness-core';
-import {
-  ProviderInstanceId,
-  type OrchestrationV2ProviderCapabilities,
-} from '@consola/conversation';
+import { ProviderSetupError } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
+import { ProviderInstanceId } from '@consola/conversation';
+import type { OrchestrationV2ProviderCapabilities } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 
 import * as ModelManifest from '../provider/ModelManifest.ts';
 import { brokenRuntimeError } from '../provider/providerCompatibility.ts';

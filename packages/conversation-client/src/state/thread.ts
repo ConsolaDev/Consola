@@ -11,11 +11,11 @@
  * visits, pages its older history in and tracks the threads beside it; a conversation's host
  * serves its one thread over the socket alone, so those stay behind.
  */
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadStreamItem,
-  type ThreadId,
+import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadStreamItem,
+  ThreadId,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
@@ -29,11 +29,8 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 
 import * as EnvironmentSupervisor from '../connection/supervisor.ts';
 import { subscribeDynamicWithInput } from '../rpc/client.ts';
-import {
-  applyThreadStreamItem,
-  initialThreadStreamState,
-  type ThreadStreamState,
-} from './threadStream.ts';
+import { applyThreadStreamItem, initialThreadStreamState } from './threadStream.ts';
+import type { ThreadStreamState } from './threadStream.ts';
 
 /**
  * Where the followed thread stands:

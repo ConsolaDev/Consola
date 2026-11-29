@@ -8,7 +8,8 @@
 import * as ProviderSettingsCatalog from '../provider/ProviderSettingsCatalog.ts';
 import * as NodeModule from 'node:module';
 
-import { ManagedPolicyDocument, type ManagedPolicySummary } from '@t3tools/contracts';
+import { ManagedPolicyDocument } from '@t3tools/contracts';
+import type { ManagedPolicySummary } from '@t3tools/contracts';
 import * as Config from 'effect/Config';
 import * as Context from 'effect/Context';
 import * as Digest from 'effect/crypto/Digest';

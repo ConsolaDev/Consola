@@ -10,8 +10,8 @@ import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,
-  type ProviderCompatibilityLookup,
 } from '@consola/harness-core/server/compatibility';
+import type { ProviderCompatibilityLookup } from '@consola/harness-core/server/compatibility';
 import { parseGenericCliVersion } from '@consola/harness-core/server/snapshotProbe';
 import type { PiSettings } from '../settings.ts';
 

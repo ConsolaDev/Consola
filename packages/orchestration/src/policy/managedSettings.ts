@@ -1,13 +1,13 @@
 import type { ProviderSecretFields } from '../provider/ProviderSettingsCatalog.ts';
 import {
   DEFAULT_SERVER_SETTINGS,
-  type ManagedPolicySetting,
   ProjectSettingsOverrides,
   ServerSettings,
   withIdleCompaction,
 } from '@t3tools/contracts';
+import type { ManagedPolicySetting } from '@t3tools/contracts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
-import { type RuntimeMode } from '@consola/conversation';
+import type { RuntimeMode } from '@consola/conversation';
 import * as Exit from 'effect/Exit';
 import * as Schema from 'effect/Schema';
 import * as SchemaAST from 'effect/SchemaAST';

@@ -1,6 +1,6 @@
 import { resolveManagedCodexHomeLayout } from './CodexManagedHome.ts';
 import { CodexSettings, ProviderSetupError } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';

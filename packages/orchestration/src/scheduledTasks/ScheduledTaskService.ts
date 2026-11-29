@@ -2,34 +2,36 @@ import {
   ScheduledTask,
   ScheduledTaskError,
   ScheduledTaskWebhookDeliveryId,
-  type ScheduledTaskDeleteInput,
-  type ScheduledTaskDeleteResult,
-  type ScheduledTaskGetWebhookDeliveryInput,
-  type ScheduledTaskGetWebhookDeliveryResult,
-  type ScheduledTaskListWebhookDeliveriesInput,
-  type ScheduledTaskListWebhookDeliveriesResult,
-  type ScheduledTaskRotateWebhookTokenInput,
-  type ScheduledTaskWebhookDeliveryOutcome,
-  type ScheduledTaskWebhookFilter,
-  type ScheduledTaskListResult,
-  type ScheduledTaskMutationResult,
-  type ScheduledTaskRunNowInput,
-  type ScheduledTaskRunNowResult,
-  type ScheduledTaskSetEnabledInput,
-  type ScheduledTaskThreadMode,
-  type ScheduledTaskUpsertInput,
   managedPolicyDeniedMessage,
   scheduledTaskThreadMode,
   managedRuntimeModeDenial,
+} from '@t3tools/contracts';
+import type {
+  ScheduledTaskDeleteInput,
+  ScheduledTaskDeleteResult,
+  ScheduledTaskGetWebhookDeliveryInput,
+  ScheduledTaskGetWebhookDeliveryResult,
+  ScheduledTaskListWebhookDeliveriesInput,
+  ScheduledTaskListWebhookDeliveriesResult,
+  ScheduledTaskRotateWebhookTokenInput,
+  ScheduledTaskWebhookDeliveryOutcome,
+  ScheduledTaskWebhookFilter,
+  ScheduledTaskListResult,
+  ScheduledTaskMutationResult,
+  ScheduledTaskRunNowInput,
+  ScheduledTaskRunNowResult,
+  ScheduledTaskSetEnabledInput,
+  ScheduledTaskThreadMode,
+  ScheduledTaskUpsertInput,
 } from '@t3tools/contracts';
 import {
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  type ProjectId,
   ScheduledTaskId,
   ThreadId,
 } from '@consola/conversation';
+import type { ProjectId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Digest from 'effect/crypto/Digest';
@@ -64,12 +66,8 @@ import * as DueHint from '../scheduling/DueHint.ts';
 import * as Scheduler from '../scheduling/Scheduler.ts';
 import { latestRootProviderFailure } from '@consola/conversation/orchestrationV2ThreadError';
 import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from './Schedule.ts';
-import {
-  redactHeaders,
-  redactQuery,
-  renderWebhookPrompt,
-  type WebhookRequest,
-} from './webhookTemplate.ts';
+import { redactHeaders, redactQuery, renderWebhookPrompt } from './webhookTemplate.ts';
+import type { WebhookRequest } from './webhookTemplate.ts';
 import {
   acceptWebhookDedupe,
   acceptImmediateWebhookDedupe,

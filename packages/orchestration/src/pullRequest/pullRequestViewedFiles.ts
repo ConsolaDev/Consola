@@ -3,11 +3,11 @@ import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Semaphore from 'effect/Semaphore';
-import {
-  PullRequestOperationError,
-  type PullRequestFilesViewedResult,
-  type PullRequestRef,
-  type PullRequestSetFilesViewedInput,
+import { PullRequestOperationError } from '@t3tools/contracts';
+import type {
+  PullRequestFilesViewedResult,
+  PullRequestRef,
+  PullRequestSetFilesViewedInput,
 } from '@t3tools/contracts';
 
 import type * as PullRequestFilesViewed from '../persistence/PullRequestFilesViewed.ts';

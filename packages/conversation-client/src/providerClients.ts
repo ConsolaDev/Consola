@@ -1,10 +1,11 @@
 import { isProviderDriverKind } from '@consola/harness-core';
-import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderDriverKind } from '@consola/conversation';
 import { antigravityClient } from '@consola/harness-antigravity/client';
 import { codexClient } from '@consola/harness-codex/client';
 import { acpRegistryClient } from '@consola/harness-acp-registry/client';
 import { claudeClient } from '@consola/harness-claude/client';
-import { makeProviderClientRegistry, type ProviderIcon } from '@consola/harness-core/client';
+import { makeProviderClientRegistry } from '@consola/harness-core/client';
+import type { ProviderIcon } from '@consola/harness-core/client';
 import { modelShortName } from '@consola/harness-core/modelShortName';
 import { cursorClient } from '@consola/harness-cursor/client';
 import { fxClient } from '@consola/harness-fx/client';

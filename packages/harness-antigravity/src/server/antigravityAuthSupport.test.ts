@@ -24,8 +24,6 @@ import {
   ANTIGRAVITY_AUTH_BROWSER_MARKER,
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
-  type AntigravityAuthConfig,
-  type AntigravityProfile,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
@@ -35,6 +33,7 @@ import {
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
 } from './antigravityAuthSupport.ts';
+import type { AntigravityAuthConfig, AntigravityProfile } from './antigravityAuthSupport.ts';
 
 const authorizationUrl =
   'https://accounts.google.com/o/oauth2/v2/auth?response_type=code' +

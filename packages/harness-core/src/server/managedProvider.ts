@@ -6,7 +6,7 @@ import * as Fiber from 'effect/Fiber';
 import * as PubSub from 'effect/PubSub';
 import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as Semaphore from 'effect/Semaphore';
 import * as ProviderHost from './ProviderHost.ts';
@@ -16,7 +16,8 @@ import {
   resolveUsageLimitsAfterProbe,
 } from './usageLimits.ts';
 import type { ManagedServerProvider } from './snapshot.ts';
-import { DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL, ServerSettingsError } from '../settings.ts';
+import type { ServerSettingsError } from '../settings.ts';
+import { DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL } from '../settings.ts';
 import type { ServerProvider } from '../serverProvider.ts';
 import { resolveServerBackgroundActivitySettings } from '../shared/backgroundActivitySettings.ts';
 

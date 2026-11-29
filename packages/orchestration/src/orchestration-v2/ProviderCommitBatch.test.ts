@@ -1,7 +1,7 @@
 import { assert, it } from '@effect/vitest';
 import { MessageId, ProviderDriverKind, ProviderTurnId, ThreadId } from '@consola/conversation';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
-import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';

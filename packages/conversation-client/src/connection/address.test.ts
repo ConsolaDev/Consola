@@ -1,7 +1,8 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Result from 'effect/Result';
 
-import { type HostAddressRefusal, isLoopbackHost, readHostAddress } from './address.ts';
+import { isLoopbackHost, readHostAddress } from './address.ts';
+import type { HostAddressRefusal } from './address.ts';
 
 const SESSION = 'session-sprocket';
 const TAG = '0123456789abcdef0123';

@@ -13,36 +13,38 @@ import {
   Session,
   SessionMessage,
   Skill,
-  type OpenCodeEvent,
 } from '@opencode/client/effect';
+import type { OpenCodeEvent } from '@opencode/client/effect';
 import * as Shell from '@opencode/schema/shell';
 import { Mcp } from '@opencode/schema/mcp';
 import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   isOrchestrationV2WorkActive,
   parseGoalCommand,
-  type ChatAttachment,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2PlanStep,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserInputQuestion,
-  type MessageId,
-  type ModelSelection,
-  type PlanId,
-  type ProviderApprovalDecision,
-  type ProviderInstanceId,
-  type RunId,
-  type RuntimeRequestId,
+} from '@consola/conversation';
+import type {
+  ChatAttachment,
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2PlanStep,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+  OrchestrationV2UserInputQuestion,
+  MessageId,
+  ModelSelection,
+  PlanId,
+  ProviderApprovalDecision,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
 } from '@consola/conversation';
 import type * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
@@ -87,10 +89,8 @@ import {
   providerMessageTextWithAttachmentPaths,
 } from '@consola/harness-core/server/attachmentPrompt';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
-import {
-  backgroundWorkNotification,
-  type BackgroundWorkReport,
-} from '@consola/harness-core/server/notification';
+import { backgroundWorkNotification } from '@consola/harness-core/server/notification';
+import type { BackgroundWorkReport } from '@consola/harness-core/server/notification';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
   makeProviderFailure,

@@ -8,7 +8,7 @@ import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
 import * as Scope from 'effect/Scope';
 import * as Schema from 'effect/Schema';
-import * as Stdio from 'effect/Stdio';
+import type * as Stdio from 'effect/Stdio';
 import * as Stream from 'effect/Stream';
 
 import * as CodexRpc from './_generated/meta.gen.ts';

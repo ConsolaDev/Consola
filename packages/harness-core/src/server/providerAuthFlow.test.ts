@@ -11,11 +11,11 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 import * as ProviderAuthFlow from './providerAuthFlow.ts';
-import {
-  type ProviderAuthInteraction,
-  type ProviderAuthResponse,
-  type ProviderAuthState,
-  ProviderSetupError,
+import { ProviderSetupError } from '../providerSetup.ts';
+import type {
+  ProviderAuthInteraction,
+  ProviderAuthResponse,
+  ProviderAuthState,
 } from '../providerSetup.ts';
 
 const instanceId = ProviderInstanceId.make('auth-flow-test');

@@ -1,18 +1,19 @@
 import {
   providerInstanceConfigEnabledFlag,
   secretReferencesInSettings,
-  type SettingsSecretSlot,
   withSettingsSecrets,
 } from '@t3tools/contracts';
-import {
-  type ProviderInstanceConfig,
-  type ProviderInstanceConfigMap,
-  type ProviderInstanceEnvironment,
-  type ResolvedProviderInstanceEnvironment,
-  type SecretReference,
-  type ServerProvider,
+import type { SettingsSecretSlot } from '@t3tools/contracts';
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceConfigMap,
+  ProviderInstanceEnvironment,
+  ResolvedProviderInstanceEnvironment,
+  SecretReference,
+  ServerProvider,
 } from '@consola/harness-core';
-import { ProviderInstanceId, type ProviderDriverKind } from '@consola/conversation';
+import { ProviderInstanceId } from '@consola/conversation';
+import type { ProviderDriverKind } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';

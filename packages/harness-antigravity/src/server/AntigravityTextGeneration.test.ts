@@ -13,7 +13,8 @@ import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
-import { type AcpError, AcpRequestError } from '@consola/acp-protocol/errors';
+import { AcpRequestError } from '@consola/acp-protocol/errors';
+import type { AcpError } from '@consola/acp-protocol/errors';
 import type * as AcpSchema from '@consola/acp-protocol/compat';
 import { expect } from 'vite-plus/test';
 
@@ -21,10 +22,10 @@ import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionR
 import { removeAntigravitySessionFiles } from './AntigravitySessionFiles.ts';
 
 import {
-  type AntigravityTextGenerationOptions,
   isAntigravityTextGenerationAvailable,
   makeAntigravityTextGeneration,
 } from './AntigravityTextGeneration.ts';
+import type { AntigravityTextGenerationOptions } from './AntigravityTextGeneration.ts';
 
 type TextRuntime = Effect.Success<ReturnType<AntigravityTextGenerationOptions['makeRuntime']>>;
 

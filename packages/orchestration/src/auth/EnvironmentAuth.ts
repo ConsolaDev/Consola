@@ -2,30 +2,34 @@ import {
   AuthAccessTokenType,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
-  type AuthAccessTokenResult,
-  type AuthBrowserSessionResult,
-  type AuthClientMetadata,
-  type AuthClientSession,
-  type AuthConnectDevice,
-  type AuthCreatePairingCredentialInput,
-  type AuthPairingLink,
-  type AuthPairingCredentialResult,
-  type AuthSessionState,
   authScopeResponse,
-  type ServerAuthDescriptor,
-  type ServerAuthSessionMethod,
-  type AuthWebSocketTicketResult,
-  type AuthWebSocketTicketUse,
   mcpClientScopes,
+} from '@t3tools/contracts';
+import type {
+  AuthAccessTokenResult,
+  AuthBrowserSessionResult,
+  AuthClientMetadata,
+  AuthClientSession,
+  AuthConnectDevice,
+  AuthCreatePairingCredentialInput,
+  AuthPairingLink,
+  AuthPairingCredentialResult,
+  AuthSessionState,
+  ServerAuthDescriptor,
+  ServerAuthSessionMethod,
+  AuthWebSocketTicketResult,
+  AuthWebSocketTicketUse,
 } from '@t3tools/contracts';
 import {
   AuthAccessWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
-  type AuthEnvironmentScope,
-  type AuthSessionId,
   DpopFailureReason,
-  type DpopFailureReason as DpopFailureReasonType,
+} from '@consola/conversation';
+import type {
+  AuthEnvironmentScope,
+  AuthSessionId,
+  DpopFailureReason as DpopFailureReasonType,
 } from '@consola/conversation';
 import { isLocalLoopbackHost } from '@consola/harness-core/shared/hostClassification';
 import { encodeOAuthScope } from '@t3tools/shared/oauthScope';
@@ -40,7 +44,7 @@ import * as Redacted from 'effect/Redacted';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
-import * as HttpServerRequest from 'effect/http/HttpServerRequest';
+import type * as HttpServerRequest from 'effect/http/HttpServerRequest';
 
 import * as ServerEnvironment from '../environment/ServerEnvironment.ts';
 import * as ServerConfig from '../config.ts';

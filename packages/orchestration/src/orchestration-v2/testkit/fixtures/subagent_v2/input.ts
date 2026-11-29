@@ -1,8 +1,5 @@
-import {
-  SUBAGENT_V2_PROMPT,
-  SUBAGENT_V2_NESTED_PROMPT,
-  type OrchestratorFixtureInput,
-} from '../shared.ts';
+import { SUBAGENT_V2_PROMPT, SUBAGENT_V2_NESTED_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function subagentV2Input(): OrchestratorFixtureInput {
   return {

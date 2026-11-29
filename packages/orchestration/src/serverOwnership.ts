@@ -37,8 +37,8 @@ import {
   isProcessAlive,
   persistServerRuntimeState,
   readPersistedServerRuntimeState,
-  type PersistedServerRuntimeState,
 } from './serverRuntimeState.ts';
+import type { PersistedServerRuntimeState } from './serverRuntimeState.ts';
 
 export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyRunningError>()(
   'ServerAlreadyRunningError',

@@ -10,7 +10,6 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  type OrchestrationV2ProviderTurn,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -18,6 +17,7 @@ import {
   RunId,
   ThreadId,
 } from '@consola/conversation';
+import type { OrchestrationV2ProviderTurn } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';

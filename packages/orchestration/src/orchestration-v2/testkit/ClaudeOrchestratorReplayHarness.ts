@@ -3,10 +3,10 @@
 // that plays it, is `@consola/harness-claude/testing`'s (`ClaudeReplayHarness`); this puts that
 // adapter in a provider registry the orchestrator runs, on a host with this server's attachment
 // store, as t3's `ClaudeAdapterV2.testkit.ts` did before Claude left the server.
-import {
-  ClaudeReplayHarness,
-  type ClaudeAgentSdkReplayTranscript,
-  type ClaudeReplayHarnessError,
+import { ClaudeReplayHarness } from '@consola/harness-claude/testing';
+import type {
+  ClaudeAgentSdkReplayTranscript,
+  ClaudeReplayHarnessError,
 } from '@consola/harness-claude/testing';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';

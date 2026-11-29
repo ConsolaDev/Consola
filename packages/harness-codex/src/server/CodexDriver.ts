@@ -1,8 +1,8 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
 import { CodexSettings } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
-import * as Digest from 'effect/crypto/Digest';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as Digest from 'effect/crypto/Digest';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import type * as Signature from 'effect/crypto/Signature';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -19,8 +19,9 @@ import { makeCodexTextGeneration } from './CodexTextGeneration.ts';
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
-import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
-import { createCodexAdapterV2, type CodexAdapterV2DriverEnv } from './CodexAdapterV2.ts';
+import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import { createCodexAdapterV2 } from './CodexAdapterV2.ts';
+import type { CodexAdapterV2DriverEnv } from './CodexAdapterV2.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import {
@@ -43,13 +44,13 @@ import {
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
-  type ProviderMaintenanceCapabilities,
 } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import {
   codexContinuationIdentity,
   codexHomeLaunchArgs,
@@ -59,9 +60,9 @@ import {
 import { makeManagedCodexProvider } from './CodexManagedProvider.ts';
 import { codexUsageReader } from './codexUsage.ts';
 import * as CodexInstallation from './CodexInstallation.ts';
-import * as CodexManagedTokenBroker from './CodexManagedTokenBroker.ts';
-import * as ServerSecretStore from '@consola/harness-core/server/ServerSecretStore';
-import * as ServerEnvironment from '@consola/harness-core/server/ServerEnvironment';
+import type * as CodexManagedTokenBroker from './CodexManagedTokenBroker.ts';
+import type * as ServerSecretStore from '@consola/harness-core/server/ServerSecretStore';
+import type * as ServerEnvironment from '@consola/harness-core/server/ServerEnvironment';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 

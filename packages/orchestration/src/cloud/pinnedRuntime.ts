@@ -10,7 +10,8 @@ import * as Option from 'effect/Option';
 import * as Schedule from 'effect/Schedule';
 import * as Stream from 'effect/Stream';
 import * as Semaphore from 'effect/Semaphore';
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from 'effect/http';
+import type { HttpClient } from 'effect/http';
+import { HttpClientError, HttpClientRequest, HttpClientResponse } from 'effect/http';
 
 import {
   CLI_RELEASE_CHECKSUMS_FILE,
@@ -18,9 +19,9 @@ import {
   cliArchivePlatformKey,
   cliArchiveTarCommand,
   cliReleaseAssetUrl,
-  type CliArchivePlatformKey,
   parseChecksums,
 } from '@consola/harness-core/shared/cliRelease';
+import type { CliArchivePlatformKey } from '@consola/harness-core/shared/cliRelease';
 
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { planClaudeSkillDispatch, type ClaudeSkillTarget } from './ClaudeSkillDispatch.ts';
+import { planClaudeSkillDispatch } from './ClaudeSkillDispatch.ts';
+import type { ClaudeSkillTarget } from './ClaudeSkillDispatch.ts';
 
 const skillPath = (name: string) => `/home/me/.claude/skills/${name}/SKILL.md`;
 

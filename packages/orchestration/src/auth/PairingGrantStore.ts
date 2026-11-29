@@ -1,17 +1,19 @@
 import {
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
-  type AuthClientMetadata,
-  type AuthConnectDevice,
-  type AuthPairingLink,
   mcpApprovalCode,
   PAIRING_CODE_ALPHABET,
   PAIRING_CODE_LENGTH,
   parseMcpApprovalCode,
-  type ServerAuthBootstrapMethod,
   connectDeviceVerificationCode,
 } from '@t3tools/contracts';
-import { type AuthEnvironmentScope, type AuthMcpClientAccess } from '@consola/conversation';
+import type {
+  AuthClientMetadata,
+  AuthConnectDevice,
+  AuthPairingLink,
+  ServerAuthBootstrapMethod,
+} from '@t3tools/contracts';
+import type { AuthEnvironmentScope, AuthMcpClientAccess } from '@consola/conversation';
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
   isValidDesktopBootstrapToken,

@@ -1,8 +1,8 @@
 import {
   OPENCODE2_COMPACTION_FIRST_PROMPT,
   OPENCODE2_COMPACTION_RECALL_PROMPT,
-  type OrchestratorFixtureInput,
 } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function openCode2CompactionInput(): OrchestratorFixtureInput {
   return {

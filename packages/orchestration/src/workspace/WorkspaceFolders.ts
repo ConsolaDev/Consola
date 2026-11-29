@@ -1,17 +1,14 @@
-import {
-  type TaskFolder,
-  type WorkspaceFolder,
-  WorkspaceFoldersError,
-  type WorkspaceListFoldersInput,
-  type WorkspaceListFoldersResult,
-  type WorkspaceScanFoldersInput,
-  type WorkspaceScanFoldersResult,
+import { WorkspaceFoldersError } from '@t3tools/contracts';
+import type {
+  TaskFolder,
+  WorkspaceFolder,
+  WorkspaceListFoldersInput,
+  WorkspaceListFoldersResult,
+  WorkspaceScanFoldersInput,
+  WorkspaceScanFoldersResult,
 } from '@t3tools/contracts';
-import {
-  PROJECT_TRACKED_FOLDERS_MAX,
-  type ProjectId,
-  type ProjectTrackedFolder,
-} from '@consola/conversation';
+import { PROJECT_TRACKED_FOLDERS_MAX } from '@consola/conversation';
+import type { ProjectId, ProjectTrackedFolder } from '@consola/conversation';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';

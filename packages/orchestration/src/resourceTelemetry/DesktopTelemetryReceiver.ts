@@ -4,15 +4,14 @@ import * as NodeNet from 'node:net';
 import * as NodeTls from 'node:tls';
 
 import * as NodeStream from '@effect/platform-node/NodeStream';
-import {
-  DesktopHostTelemetryMessage,
-  type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
-  type DesktopHostTelemetrySnapshot,
-  type DesktopShellEnvironmentSnapshot,
-  DesktopTelemetryControlMessage,
-  type DesktopUpdateChannel,
-  type DesktopUpdateStatusReport,
-  type ResourceTelemetrySourceStatus,
+import { DesktopHostTelemetryMessage, DesktopTelemetryControlMessage } from '@t3tools/contracts';
+import type {
+  DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
+  DesktopHostTelemetrySnapshot,
+  DesktopShellEnvironmentSnapshot,
+  DesktopUpdateChannel,
+  DesktopUpdateStatusReport,
+  ResourceTelemetrySourceStatus,
 } from '@t3tools/contracts';
 import { resolveServerBackgroundActivitySettings } from '@consola/harness-core/shared/backgroundActivitySettings';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
@@ -29,7 +28,7 @@ import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as Ndjson from 'effect/encoding/Ndjson';
 

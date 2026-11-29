@@ -3,14 +3,14 @@ import {
   GUEST_PENDING_MESSAGE_LIMIT,
   GUEST_RESOLVED_MESSAGE_LIMIT,
 } from '@t3tools/contracts';
-import {
-  type GuestMessageAttribution,
-  type GuestMessageId,
-  type OrchestrationMessageContext,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ServerCommand,
-  type ThreadGuestMessage,
-  type ThreadGuestShare,
+import type {
+  GuestMessageAttribution,
+  GuestMessageId,
+  OrchestrationMessageContext,
+  OrchestrationV2AppThread,
+  OrchestrationV2ServerCommand,
+  ThreadGuestMessage,
+  ThreadGuestShare,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Result from 'effect/Result';

@@ -11,12 +11,13 @@ import {
   formatSearchToolLabel,
 } from '@consola/harness-core/shared/toolActivity';
 import { field, text } from './unknownField.ts';
-import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from './workflowAgentAnswers.ts';
+import { mergeWorkflowAgentMetadata } from './workflowAgentAnswers.ts';
+import type { WorkflowAgentMetadata } from './workflowAgentAnswers.ts';
 import {
   initialWorkflowAgentTranscriptCursor,
   readWorkflowAgentTranscript,
-  type WorkflowAgentTranscriptCursor,
 } from './workflowAgentTranscript.ts';
+import type { WorkflowAgentTranscriptCursor } from './workflowAgentTranscript.ts';
 import {
   CLAUDE_WORKFLOW_TASK_TYPE,
   hasClaudeWorkflowSnapshot,
@@ -32,38 +33,39 @@ import {
   claudeModelLedger,
   claudeReportedContextWindows,
   normalizeClaudeTurnTokenUsage,
-  type ClaudeLedgerUsage,
-  type ClaudeModelLedger,
 } from './ClaudeTurnTokenUsage.ts';
+import type { ClaudeLedgerUsage, ClaudeModelLedger } from './ClaudeTurnTokenUsage.ts';
 import { toMcpElicitationResponse } from '@consola/harness-core/shared/mcpElicitation';
 import {
-  type CanUseTool,
-  type ElicitationRequest,
-  type ElicitationResult,
   forkSession as forkClaudeSession,
-  type EffortLevel,
-  type ForkSessionOptions,
-  type ForkSessionResult,
   getSessionMessages,
   getSubagentMessages,
-  type HookCallback,
-  type McpServerStatus as ClaudeMcpServerStatus,
   query,
   resolveSettings as resolveClaudeSettings,
-  type Options as ClaudeQueryOptions,
-  type PermissionMode,
-  type PermissionResult,
-  type PermissionUpdate,
-  type Query as ClaudeQuery,
-  type Settings as ClaudeSdkSettings,
-  type SpawnOptions as ClaudeSpawnOptions,
-  type SpawnedProcess as ClaudeSpawnedProcess,
-  type SDKAssistantMessage,
-  type SDKAPIRetryMessage,
-  type SDKMessage,
-  type SDKRateLimitInfo,
-  type SDKResultMessage,
-  type SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+import type {
+  CanUseTool,
+  ElicitationRequest,
+  ElicitationResult,
+  EffortLevel,
+  ForkSessionOptions,
+  ForkSessionResult,
+  HookCallback,
+  McpServerStatus as ClaudeMcpServerStatus,
+  Options as ClaudeQueryOptions,
+  PermissionMode,
+  PermissionResult,
+  PermissionUpdate,
+  Query as ClaudeQuery,
+  Settings as ClaudeSdkSettings,
+  SpawnOptions as ClaudeSpawnOptions,
+  SpawnedProcess as ClaudeSpawnedProcess,
+  SDKAssistantMessage,
+  SDKAPIRetryMessage,
+  SDKMessage,
+  SDKRateLimitInfo,
+  SDKResultMessage,
+  SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import type {
   AskUserQuestionInput,
@@ -93,54 +95,58 @@ import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   formatClaudeResumeCompactionQuestion,
 } from '../claudeCompaction.ts';
-import {
-  type AgentFeedbackMode,
+import type {
   ClaudeSettings,
+  AgentFeedbackMode,
+  ProviderRuntimeModeLimitReason,
+} from '@consola/harness-core';
+import {
   defaultInstanceIdForDriver,
   ProviderMcpSignInError,
-  type ProviderRuntimeModeLimitReason,
   resolveIdleCompaction,
 } from '@consola/harness-core';
 import {
-  type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   TrimmedNonEmptyString,
   isCompactionCommandMessage,
   parseGoalCommand,
-  type MessageId,
-  type ModelSelection,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderGoal,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2PlanStep,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2UserInputQuestion,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2SubagentWorkflow,
-  type OrchestrationV2WorkflowRunHandles,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2WebSearchResult,
-  type ProviderApprovalDecision,
-  type ProviderApprovalFullAccessOverride,
-  type ProviderApprovalOption,
-  type ProviderApprovalPushHooks,
   ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderRequestKind,
-  type ProviderUserInputAnswers,
-  type ProviderThreadId,
-  type RunId,
-  type ThreadId,
   isDelegatedAppThread,
+} from '@consola/conversation';
+import type {
+  ChatAttachment,
+  MessageId,
+  ModelSelection,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2PlanStep,
+  OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2UserInputQuestion,
+  OrchestrationV2Subagent,
+  OrchestrationV2AppThread,
+  OrchestrationV2SubagentWorkflow,
+  OrchestrationV2WorkflowRunHandles,
+  OrchestrationV2TurnItem,
+  OrchestrationV2WebSearchResult,
+  ProviderApprovalDecision,
+  ProviderApprovalFullAccessOverride,
+  ProviderApprovalOption,
+  ProviderApprovalPushHooks,
+  ProviderInstanceId,
+  ProviderRequestKind,
+  ProviderUserInputAnswers,
+  ProviderThreadId,
+  RunId,
+  ThreadId,
 } from '@consola/conversation';
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from 'diff';
@@ -156,7 +162,7 @@ import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';
-import * as Exit from 'effect/Exit';
+import type * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Schedule from 'effect/Schedule';
 import * as FileSystem from 'effect/FileSystem';
@@ -180,7 +186,8 @@ import {
   resolveClaudeSdkExecutablePath,
 } from './ClaudeExecutable.ts';
 import * as ProviderInstallationGate from '@consola/harness-core/server/ProviderInstallationGate';
-import { planClaudeSkillDispatch, type ClaudeSkillTarget } from './ClaudeSkillDispatch.ts';
+import { planClaudeSkillDispatch } from './ClaudeSkillDispatch.ts';
+import type { ClaudeSkillTarget } from './ClaudeSkillDispatch.ts';
 import {
   claudeLaunchArgDirectories,
   claudeLaunchArgParseOptions,
@@ -189,10 +196,8 @@ import {
   discoverClaudeSkills,
   readClaudeSettingsEnv,
 } from './ClaudeSkills.ts';
-import {
-  compileClaudeModelSelection,
-  type CompiledClaudeModelSelection,
-} from './claudeModelOptions.ts';
+import { compileClaudeModelSelection } from './claudeModelOptions.ts';
+import type { CompiledClaudeModelSelection } from './claudeModelOptions.ts';
 import * as ProcessRunner from '@consola/harness-core/server/processRunner';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
@@ -210,18 +215,19 @@ import {
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   resolveClaudeCatalogContextWindowTokens,
-  type ClaudeModelCatalog,
   getClaudeCatalogModelCapabilities,
   resolveClaudeModelSlug,
   resolveClaudeReportedModelSlug,
   scopeClaudeModelCatalog,
 } from './ClaudeModelCatalog.ts';
+import type { ClaudeModelCatalog } from './ClaudeModelCatalog.ts';
 import {
   boundProviderEventForLogging,
   shouldPersistProviderEvent,
 } from '@consola/harness-core/server/providerEventLogging';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
-import { claudeRateLimitEventToUpdate, type ClaudeScopedLimitNames } from './claudeUsageLimits.ts';
+import { claudeRateLimitEventToUpdate } from './claudeUsageLimits.ts';
+import type { ClaudeScopedLimitNames } from './claudeUsageLimits.ts';
 import type { ManagedServerProvider } from '@consola/harness-core/server/snapshot';
 import {
   CONSOLA_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
@@ -232,7 +238,7 @@ import {
   mcpToolPresentation,
   normalizeMcpText,
 } from '@consola/harness-core/server/mcpToolPresentation';
-import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import {
@@ -244,14 +250,10 @@ import {
 import { turnScopedSelectionTransition } from '@consola/harness-core/server/selectionTransition';
 import { providerMessageTextWithAttachmentPaths } from '@consola/harness-core/server/attachmentPrompt';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriverCreateInput,
-} from '@consola/harness-core/server/adapterDriver';
-import {
-  type BackgroundWorkReport,
-  backgroundWorkNotification,
-} from '@consola/harness-core/server/notification';
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type { ProviderAdapterDriverCreateInput } from '@consola/harness-core/server/adapterDriver';
+import { backgroundWorkNotification } from '@consola/harness-core/server/notification';
+import type { BackgroundWorkReport } from '@consola/harness-core/server/notification';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
   makeSubagentChildThread,

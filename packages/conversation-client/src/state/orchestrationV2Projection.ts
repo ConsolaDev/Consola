@@ -12,8 +12,8 @@ import type {
 import {
   restoreSubagentBodies,
   restoreTurnItemBodies,
-  type DedupedBodySource,
 } from '@consola/conversation/orchestrationV2DedupedBodies';
+import type { DedupedBodySource } from '@consola/conversation/orchestrationV2DedupedBodies';
 import {
   createOrchestrationV2TurnItemVisibility,
   isOrchestrationV2TurnItemVisible,

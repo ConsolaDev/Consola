@@ -12,11 +12,8 @@
  * file cards alone. A reader that rewrites text by its references, and must leave code alone,
  * needs the fence check back first.
  */
-import {
-  COMPOSER_CONTEXT_LABEL_MAX_CHARS,
-  type ComposerContextId,
-  type ComposerContextKind,
-} from '@consola/conversation';
+import { COMPOSER_CONTEXT_LABEL_MAX_CHARS } from '@consola/conversation';
+import type { ComposerContextId, ComposerContextKind } from '@consola/conversation';
 
 const CONTEXT_PROTOCOL = 't3-context:';
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;

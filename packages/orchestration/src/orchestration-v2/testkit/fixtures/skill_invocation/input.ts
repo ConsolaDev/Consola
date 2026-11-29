@@ -1,4 +1,5 @@
-import { SKILL_INVOCATION_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { SKILL_INVOCATION_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export const SKILL_INVOCATION_FINAL = 'review skill fixture complete';
 

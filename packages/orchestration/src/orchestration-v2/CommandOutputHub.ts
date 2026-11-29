@@ -1,18 +1,20 @@
 import {
   isOrchestrationV2WorkActive,
   OrchestrationV2CommandOutputError,
-  type OrchestrationV2CommandOutputFrame,
-  type OrchestrationV2SubscribeCommandOutputInput,
-  type OrchestrationV2TurnItem,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2CommandOutputFrame,
+  OrchestrationV2SubscribeCommandOutputInput,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,
   normalizeTerminalOutput,
-  type TerminalOutputState,
   TERMINAL_OUTPUT_TAIL_CHARS,
   terminalOutputResumeText,
 } from '@t3tools/shared/terminalOutput';
+import type { TerminalOutputState } from '@t3tools/shared/terminalOutput';
 import { commandItemOutput } from '@t3tools/shared/commandOutput';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';

@@ -1,27 +1,29 @@
-import { MspError, type ProcessExit, type SendUserTurnOptions } from '@muse-code/sdk';
-import { MUSE_DEFAULT_MODEL, type ServerProviderModel } from '@consola/harness-core';
-import {
-  ProviderDriverKind,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItemStatus,
-  type NodeId,
-  type OrchestrationV2TurnItem,
-  type ProviderInstanceId,
-  type PlanId,
-  type OrchestrationV2PlanStep,
-  type ProviderApprovalDecision,
-  type RuntimeRequestId,
-  type ThreadId,
+import { MspError } from '@muse-code/sdk';
+import type { ProcessExit, SendUserTurnOptions } from '@muse-code/sdk';
+import { MUSE_DEFAULT_MODEL } from '@consola/harness-core';
+import type { ServerProviderModel } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItemStatus,
+  NodeId,
+  OrchestrationV2TurnItem,
+  ProviderInstanceId,
+  PlanId,
+  OrchestrationV2PlanStep,
+  ProviderApprovalDecision,
+  RuntimeRequestId,
+  ThreadId,
 } from '@consola/conversation';
 import type { MuseSettings } from '../settings.ts';
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
@@ -60,8 +62,8 @@ import {
   museApprovalChoices,
   museApprovalDecision,
   museApprovalOptions,
-  type MuseItem,
 } from './protocol.ts';
+import type { MuseItem } from './protocol.ts';
 import {
   isMuseUsageLimitFailure,
   museUsageLimitResetAt,
@@ -74,9 +76,8 @@ import {
   museCanonicalPath,
   musePermissionProfile,
   museWorkspaceRoot,
-  type createMuseSdkHost,
-  type MuseSdkHost,
 } from './sdk.ts';
+import type { createMuseSdkHost, MuseSdkHost } from './sdk.ts';
 import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import type { ManagedServerProvider } from '@consola/harness-core/server/snapshot';
 import {
@@ -85,10 +86,8 @@ import {
 } from '@consola/harness-core/server/attachmentPrompt';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
-import {
-  backgroundWorkNotification,
-  type BackgroundWorkReport,
-} from '@consola/harness-core/server/notification';
+import { backgroundWorkNotification } from '@consola/harness-core/server/notification';
+import type { BackgroundWorkReport } from '@consola/harness-core/server/notification';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
   makeProviderFailure,

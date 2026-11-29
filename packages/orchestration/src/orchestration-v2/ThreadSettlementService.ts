@@ -10,9 +10,11 @@ import {
   CommandId,
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
-  type ThreadId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
+} from '@consola/conversation';
+import type {
+  ThreadId,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
 } from '@consola/conversation';
 import { makeDrainableWorker } from '@t3tools/shared/DrainableWorker';
 import * as Cause from 'effect/Cause';

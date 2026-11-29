@@ -2,9 +2,9 @@
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { cliArchiveTarCommand } from '@consola/harness-core/shared/cliRelease';
 import { compareSemverVersions } from '@consola/harness-core/shared/semver';
-import {
-  type ProviderInstallState,
-  type ServerProviderCompatibilityAdvisory,
+import type {
+  ProviderInstallState,
+  ServerProviderCompatibilityAdvisory,
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
@@ -45,8 +45,8 @@ import {
   ANTIGRAVITY_CLI_MANIFEST_BASE,
   antigravityCliTarget,
   parseAntigravityCliRelease,
-  type AntigravityCliReleaseAsset,
 } from './antigravityCliRelease.ts';
+import type { AntigravityCliReleaseAsset } from './antigravityCliRelease.ts';
 import { makeAntigravityAcpRuntime } from './AntigravityAcpSupport.ts';
 import {
   buildAntigravityAcpSpawnInput,

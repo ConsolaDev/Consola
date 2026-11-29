@@ -1,7 +1,7 @@
-import {
-  type ModelCapabilities,
-  type ProviderOptionChoice,
-  type ProviderOptionDescriptor,
+import type {
+  ModelCapabilities,
+  ProviderOptionChoice,
+  ProviderOptionDescriptor,
 } from '@consola/harness-core';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
 import * as Predicate from 'effect/Predicate';

@@ -4,11 +4,8 @@ import type { AgentOptions, RunResult, SDKModel } from '@cursor/sdk';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
-import {
-  type ProviderSetupError,
-  type ServerProviderModel,
-  TextGenerationError,
-} from '@consola/harness-core';
+import { TextGenerationError } from '@consola/harness-core';
+import type { ProviderSetupError, ServerProviderModel } from '@consola/harness-core';
 import type { CursorSettings } from '../settings.ts';
 
 import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';

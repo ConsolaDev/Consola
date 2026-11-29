@@ -2,17 +2,18 @@ import {
   ACP_REGISTRY_MAX_AGENTS,
   AcpRegistryOperationError,
   AcpRegistryOperationErrorReason,
-  type AcpRegistryManagedBinaryUninstallInput,
-  type AcpRegistryManagedBinaryUninstallResult,
-  type AcpRegistryPrepareInput,
-  type AcpRegistryPrepareResult,
-  type AcpRegistrySearchInput,
-  type AcpRegistrySearchResult,
-  type AcpRegistryDistribution as AcpRegistryDistributionKind,
+} from '@consola/harness-core';
+import type {
+  AcpRegistryManagedBinaryUninstallInput,
+  AcpRegistryManagedBinaryUninstallResult,
+  AcpRegistryPrepareInput,
+  AcpRegistryPrepareResult,
+  AcpRegistrySearchInput,
+  AcpRegistrySearchResult,
+  AcpRegistryDistribution as AcpRegistryDistributionKind,
 } from '@consola/harness-core';
 import { TrimmedNonEmptyString } from '@consola/conversation';
-import type { AcpRegistryDistributionPreference } from '../settings.ts';
-import type { AcpRegistrySettings } from '../settings.ts';
+import type { AcpRegistryDistributionPreference, AcpRegistrySettings } from '../settings.ts';
 import { cliArchiveTarCommand } from '@consola/harness-core/shared/cliRelease';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import {
@@ -22,7 +23,7 @@ import {
 } from '@consola/harness-core/server/shell';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
-import * as Duration from 'effect/Duration';
+import type * as Duration from 'effect/Duration';
 import * as Digest from 'effect/crypto/Digest';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
@@ -32,7 +33,7 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as AcpRegistryRuntimeCoordinator from './AcpRegistryRuntimeCoordinator.ts';
-import * as PlatformError from 'effect/PlatformError';
+import type * as PlatformError from 'effect/PlatformError';
 import * as Ref from 'effect/Ref';
 import * as Schedule from 'effect/Schedule';
 import type * as Scope from 'effect/Scope';

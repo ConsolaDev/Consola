@@ -10,17 +10,14 @@ import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
-import {
-  GraphQLClient,
-  GraphQLClientError,
-  GraphQLMiddleware,
-  GraphQLProtocol,
-} from 'effect/graphql';
+import type { GraphQLClientError } from 'effect/graphql';
+import { GraphQLClient, GraphQLMiddleware, GraphQLProtocol } from 'effect/graphql';
 import { HttpClient } from 'effect/http';
 import * as Headers from 'effect/http/Headers';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
-import { ExpoApiGraphQLGroup, type T3EasSimulatorSession } from './ExpoApi.graphql.ts';
+import { ExpoApiGraphQLGroup } from './ExpoApi.graphql.ts';
+import type { T3EasSimulatorSession } from './ExpoApi.graphql.ts';
 import type { DeviceRunSessionStatus } from '../../schema/expo.graphql.ts';
 
 const EXPO_GRAPHQL_URL = 'https://api.expo.dev/graphql';

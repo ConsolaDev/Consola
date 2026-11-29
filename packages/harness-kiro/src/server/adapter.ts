@@ -1,13 +1,8 @@
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import {
-  resolveSelfInvocation,
-  type SelfInvocation,
-} from '@consola/harness-core/server/nodeRuntime';
-import {
-  type ModelSelection,
-  ProviderDriverKind,
-  type OrchestrationV2ProviderCapabilities,
-} from '@consola/conversation';
+import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ModelSelection, OrchestrationV2ProviderCapabilities } from '@consola/conversation';
 import { KiroSettings } from '../settings.ts';
 import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
 import type * as SecureRandom from 'effect/crypto/SecureRandom';
@@ -23,19 +18,18 @@ import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 import * as EffectAcpErrors from '@consola/acp-protocol/errors';
 
 import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
-import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
-  type AcpAdapterV2SubagentUpdate,
+import { AcpProviderCapabilitiesV2, makeAcpAdapterV2 } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2Flavor,
+  AcpAdapterV2RuntimeInput,
+  AcpAdapterV2SubagentUpdate,
 } from '@consola/harness-acp/server/adapter';
 import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 import { makeAcpNativeLoggerFactory } from '@consola/harness-acp/server/nativeLogging';
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type {
+  ProviderAdapterDriver,
+  ProviderAdapterDriverCreateInput,
 } from '@consola/harness-core/server/adapterDriver';
 import { makeProviderFailure } from '@consola/harness-core/server/failure';
 import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';

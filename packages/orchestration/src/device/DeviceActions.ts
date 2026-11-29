@@ -1,14 +1,13 @@
 // serve-sim's preview socket accepts shell commands; use typed actions to avoid arbitrary host execution.
-import {
-  type DeviceActionInput,
-  type DeviceActionType,
-  type DeviceForegroundApp,
-  DeviceOperationError,
-  DeviceActionUnavailableError,
-  type DeviceOrientation,
-  type DevicePlatform,
-  type DeviceSettings,
-  type DeviceTextSize,
+import { DeviceOperationError, DeviceActionUnavailableError } from '@t3tools/contracts';
+import type {
+  DeviceActionInput,
+  DeviceActionType,
+  DeviceForegroundApp,
+  DeviceOrientation,
+  DevicePlatform,
+  DeviceSettings,
+  DeviceTextSize,
 } from '@t3tools/contracts';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';

@@ -38,16 +38,16 @@ import { startThreadTurn, uploadAttachment } from './operations/commands.ts';
 import type { AttachmentToUpload } from './operations/commands.ts';
 import { errorDisplayMessage } from './errors/translatable.ts';
 import { getInitialServerConfig } from './rpc/client.ts';
-import {
-  type Conversation,
-  type ConversationRecordSource,
-  type ConversationState,
-  openLiveConversation,
-  openStoredConversation,
+import { openLiveConversation, openStoredConversation } from './state/conversation.ts';
+import type {
+  Conversation,
+  ConversationRecordSource,
+  ConversationState,
 } from './state/conversation.ts';
 import { followThread } from './state/thread.ts';
 import { imageToUpload, pngBytes } from './testing/attachments.ts';
-import { ASSISTANT_TEXT, type ReplayHost, startReplayHost } from './testing/replayHost.ts';
+import { ASSISTANT_TEXT, startReplayHost } from './testing/replayHost.ts';
+import type { ReplayHost } from './testing/replayHost.ts';
 
 const WAIT = Duration.seconds(60);
 

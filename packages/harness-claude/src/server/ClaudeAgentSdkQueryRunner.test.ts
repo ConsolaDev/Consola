@@ -31,11 +31,11 @@ import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
 import {
   ClaudeAgentSdkQueryRunner,
-  type ClaudeAgentSdkQueryOpenInput,
   layerQueryRunner,
   makeClaudeDescendantPoll,
   spawnClaudeProcessGroup,
 } from './ClaudeAdapterV2.ts';
+import type { ClaudeAgentSdkQueryOpenInput } from './ClaudeAdapterV2.ts';
 
 vi.mock('@anthropic-ai/claude-agent-sdk', { spy: true });
 

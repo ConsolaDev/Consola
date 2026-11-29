@@ -3,8 +3,8 @@ import {
   THREAD_ROLLBACK_FIRST_PROMPT,
   THREAD_ROLLBACK_SECOND_PROMPT,
   TURN_INTERRUPT_MID_TOOL_PROMPT,
-  type OrchestratorFixtureInput,
 } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 /** Stop restarts the runtime; capture native rollback points before process exit. */
 export function threadRollbackAfterStopInput(): OrchestratorFixtureInput {

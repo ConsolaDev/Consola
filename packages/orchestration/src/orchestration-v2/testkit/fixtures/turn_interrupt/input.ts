@@ -1,4 +1,5 @@
-import { TURN_INTERRUPT_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { TURN_INTERRUPT_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function turnInterruptInput(): OrchestratorFixtureInput {
   return {

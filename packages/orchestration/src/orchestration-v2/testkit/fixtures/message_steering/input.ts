@@ -1,8 +1,5 @@
-import {
-  MESSAGE_STEERING_INITIAL_PROMPT,
-  MESSAGE_STEERING_STEER_PROMPT,
-  type OrchestratorFixtureInput,
-} from '../shared.ts';
+import { MESSAGE_STEERING_INITIAL_PROMPT, MESSAGE_STEERING_STEER_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function messageSteeringInput(): OrchestratorFixtureInput {
   return {

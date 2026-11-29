@@ -1,14 +1,12 @@
 import { assert, describe, it } from '@effect/vitest';
-import { type ModelSelection, ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
 
-import {
-  resolveProviderCatalog,
-  type ProviderCatalogsManifest,
-} from '@consola/harness-core/server/modelManifest';
+import { resolveProviderCatalog } from '@consola/harness-core/server/modelManifest';
+import type { ProviderCatalogsManifest } from '@consola/harness-core/server/modelManifest';
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   capClaudeCatalogEffort,
-  type ClaudeModelCatalog,
   claudeReportedModels,
   formatClaudeVersionUpgradeMessage,
   getClaudeCatalogModelCapabilities,
@@ -24,6 +22,7 @@ import {
   scopeClaudeUpgradeMessageToChannel,
   withClaudeCodeModelRoutes,
 } from './ClaudeModelCatalog.ts';
+import type { ClaudeModelCatalog } from './ClaudeModelCatalog.ts';
 
 const manifest = (): ProviderCatalogsManifest => ({
   providers: {

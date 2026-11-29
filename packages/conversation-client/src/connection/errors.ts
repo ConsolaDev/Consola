@@ -4,11 +4,8 @@ import { msg } from '../i18n.ts';
 import type { RemoteEnvironmentAuthError } from '../authorization/remote.ts';
 import type { HostAddressRefusal } from './address.ts';
 import { detailFromError, translatableDetail } from '../errors/translatable.ts';
-import {
-  type ConnectionAttemptError,
-  ConnectionBlockedError,
-  ConnectionTransientError,
-} from './model.ts';
+import { ConnectionBlockedError, ConnectionTransientError } from './model.ts';
+import type { ConnectionAttemptError } from './model.ts';
 
 /** The host itself answered and refused the pass, which a new pass fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {

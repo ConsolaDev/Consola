@@ -1,9 +1,9 @@
-import {
+import type {
   ModelSelection,
   OrchestrationV2ThreadProjection,
   ProviderSessionId,
-  ThreadId,
 } from '@consola/conversation';
+import { ThreadId } from '@consola/conversation';
 import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
@@ -13,10 +13,8 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import * as ProviderAdapterRegistry from './ProviderAdapterRegistry.ts';
-import {
-  decideProviderSessionTransition,
-  type ProviderSessionTransition,
-} from './ProviderSessionTransitionPolicy.ts';
+import { decideProviderSessionTransition } from './ProviderSessionTransitionPolicy.ts';
+import type { ProviderSessionTransition } from './ProviderSessionTransitionPolicy.ts';
 
 export interface ProviderSwitchPlanV2 {
   readonly instanceChanged: boolean;

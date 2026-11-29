@@ -5,7 +5,8 @@
 // checked Claude's read-only allowlist against t3's MCP toolkits, left with the toolkits (42.14):
 // no host serves them.
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
-import { ProviderDriverKind, type ProviderReplayTranscript } from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 import { assert, describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 

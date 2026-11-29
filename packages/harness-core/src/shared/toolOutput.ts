@@ -3,17 +3,14 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from '@consola/conversation';
 import * as Predicate from 'effect/Predicate';
-import {
-  HTML_RENDER_TOOL_NAME,
-  type HtmlRenderReference,
-  readHtmlRenderReference,
-} from './htmlRender.ts';
+import { HTML_RENDER_TOOL_NAME, readHtmlRenderReference } from './htmlRender.ts';
+import type { HtmlRenderReference } from './htmlRender.ts';
 import {
   claudeMcpToolName,
   MCP_APP_OUTPUT_KEY,
-  type McpAppReference,
   readMcpAppReference,
 } from '@consola/conversation/mcpApp';
+import type { McpAppReference } from '@consola/conversation/mcpApp';
 import { resolveConsolaMcpToolId } from './consolaMcpToolPresentation.ts';
 
 export const SEND_TO_USER_TOOL_NAME = 'send_to_user';

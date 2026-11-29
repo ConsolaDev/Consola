@@ -2,7 +2,8 @@
 import * as NodeFS from 'node:fs';
 
 import { PositiveInt } from '@consola/conversation';
-import { FILE_HEADERS_ONLY, formatPatch, structuredPatch, type StructuredPatchHunk } from 'diff';
+import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from 'diff';
+import type { StructuredPatchHunk } from 'diff';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 

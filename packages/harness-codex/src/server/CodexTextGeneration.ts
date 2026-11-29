@@ -3,16 +3,15 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 import {
-  type CodexSettings,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
-  type ServerProviderModel,
   TextGenerationError,
 } from '@consola/harness-core';
+import type { CodexSettings, ServerProviderModel } from '@consola/harness-core';
 import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';

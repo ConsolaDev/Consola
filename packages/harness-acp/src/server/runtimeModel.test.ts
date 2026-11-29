@@ -24,8 +24,8 @@ import {
   withTrackedChangedPaths,
   withTrackedPermissionToolCall,
   withUnknownChangedPaths,
-  type AcpToolCallState,
 } from './runtimeModel.ts';
+import type { AcpToolCallState } from './runtimeModel.ts';
 import { acpChangedPathsOfToolCall } from './clientPolicy.ts';
 
 describe('AcpRuntimeModel', () => {

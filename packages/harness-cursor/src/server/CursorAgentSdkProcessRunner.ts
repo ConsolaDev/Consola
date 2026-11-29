@@ -20,15 +20,17 @@ import * as Stream from 'effect/Stream';
 
 import * as CursorAgentSdk from './CursorAgentSdk.ts';
 import {
-  type CursorWorkerMessage,
-  type CursorWorkerRequest,
-  type CursorWorkerResponsePayload,
-  type SerializedRunResult,
-  type SerializedRunnerFailure,
   decodeWorkerFrame,
   deserializeRunResult,
   deserializeWorkerError,
   encodeWorkerFrame,
+} from './CursorAgentSdkWorkerProtocol.ts';
+import type {
+  CursorWorkerMessage,
+  CursorWorkerRequest,
+  CursorWorkerResponsePayload,
+  SerializedRunResult,
+  SerializedRunnerFailure,
 } from './CursorAgentSdkWorkerProtocol.ts';
 
 const WORKER_CLOSE_TIMEOUT = Duration.seconds(3);

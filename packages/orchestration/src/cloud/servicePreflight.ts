@@ -10,14 +10,11 @@ import type * as ProcessRunner from '@consola/harness-core/server/processRunner'
 import {
   pinnedRuntimeCommand,
   PinnedRuntimeInstallError,
-  type PinnedRuntimePaths,
   PinnedRuntimePreflightBlockedError,
 } from './pinnedRuntime.ts';
-import {
-  isSupportedLauncherProtocol,
-  SERVICE_LAUNCHER_PROTOCOL,
-  type SupportedLauncherProtocol,
-} from './serviceProtocol.ts';
+import type { PinnedRuntimePaths } from './pinnedRuntime.ts';
+import { isSupportedLauncherProtocol, SERVICE_LAUNCHER_PROTOCOL } from './serviceProtocol.ts';
+import type { SupportedLauncherProtocol } from './serviceProtocol.ts';
 
 // A staged runtime's cold start can take over a minute on a loaded, swapping host.
 const PREFLIGHT_TIMEOUT = Duration.minutes(3);

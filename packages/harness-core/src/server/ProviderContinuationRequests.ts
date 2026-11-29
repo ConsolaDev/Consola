@@ -1,15 +1,15 @@
-import {
-  type OrchestrationV2Notification,
+import type {
   MessageId,
   ProviderDriverKind,
   ProviderThreadId,
   RunId,
   ThreadId,
+  OrchestrationV2Notification,
 } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import * as Option from 'effect/Option';
+import type * as Option from 'effect/Option';
 import * as Queue from 'effect/Queue';
 
 export interface ProviderContinuationRequest {

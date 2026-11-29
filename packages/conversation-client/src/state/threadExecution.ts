@@ -15,29 +15,31 @@ import {
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
 } from '@consola/conversation/orchestrationV2ThreadError';
-import {
-  PROVIDER_DISPLAY_NAMES,
-  type ProviderOptionDescriptor,
-  type ServerProvider,
-  type ServerProviderModel,
+import { PROVIDER_DISPLAY_NAMES } from '@consola/harness-core';
+import type {
+  ProviderOptionDescriptor,
+  ServerProvider,
+  ServerProviderModel,
 } from '@consola/harness-core';
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type OrchestrationV2NotificationSource,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2ProviderGoal,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2LimitRecovery,
-  type OrchestrationV2ThreadProjection,
   orchestrationV2RunWorkStartedAt,
-  type RunId,
-  type ThreadId,
+} from '@consola/conversation';
+import type {
+  ModelSelection,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  OrchestrationV2NotificationSource,
+  OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2ProviderGoal,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2LimitRecovery,
+  OrchestrationV2ThreadProjection,
+  RunId,
+  ThreadId,
 } from '@consola/conversation';
 import { derivePendingBackgroundWork } from '../shared/orchestrationV2PendingBackgroundWork.ts';
 import { backgroundWorkHoldsCompletion } from '@consola/harness-core/shared/orchestrationV2PendingBackgroundWork';
@@ -54,13 +56,13 @@ import { formatDuration } from '../shared/orchestrationTimingCopy.ts';
 import * as DateTime from 'effect/DateTime';
 import * as Option from 'effect/Option';
 
-import {
-  threadRuntimeIsActive,
-  type ThreadRunSummary,
-  type ThreadRuntimeSummary,
-  type ThreadStructure,
-  type ThreadStructureRuntime,
-  type ThreadStructureTurnItem,
+import { threadRuntimeIsActive } from './models.ts';
+import type {
+  ThreadRunSummary,
+  ThreadRuntimeSummary,
+  ThreadStructure,
+  ThreadStructureRuntime,
+  ThreadStructureTurnItem,
 } from './models.ts';
 import { commandDisplayText } from '../work-log/commandLabel.ts';
 import { formatSubagentDisplayTitle } from './subagentDisplay.ts';

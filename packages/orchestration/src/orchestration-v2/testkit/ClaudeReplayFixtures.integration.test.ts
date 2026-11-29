@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, describe, it } from '@effect/vitest';
-import { type ServerProvider } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import {
   CommandId,
   isProviderNativeSubagentThread,
   MessageId,
   ProviderDriverKind,
-  type ProviderReplayEntry,
 } from '@consola/conversation';
+import type { ProviderReplayEntry } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 
 import { ClaudeOrchestratorReplayHarness } from './ClaudeOrchestratorReplayHarness.ts';
@@ -30,8 +30,8 @@ import {
   findReplayFixture,
   itRunsReplayFixtures,
   runReplayFixture,
-  type ReplayFixtureCase,
 } from './ProviderReplayFixtures.ts';
+import type { ReplayFixtureCase } from './ProviderReplayFixtures.ts';
 import { readProviderReplayTranscript } from '@consola/harness-testing/replayTranscript';
 
 const readTranscript = Effect.fn('readClaudeReplayFixture')(function* (file: URL) {

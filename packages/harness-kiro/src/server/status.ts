@@ -1,9 +1,9 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import {
-  type ModelCapabilities,
-  type ProviderOptionDescriptor,
-  type ServerProviderAuth,
-  type ServerProviderModel,
+import type {
+  ModelCapabilities,
+  ProviderOptionDescriptor,
+  ServerProviderAuth,
+  ServerProviderModel,
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import type { KiroSettings } from '../settings.ts';
@@ -16,7 +16,8 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
+import { ChildProcess } from 'effect/process';
+import type { ChildProcessSpawner } from 'effect/process';
 
 import {
   KIRO_AGENT_CONFIG_ID,
@@ -30,11 +31,13 @@ import {
   isCommandMissingCause,
   parseCliVersionResult,
   buildSelectOptionDescriptor,
-  type ProviderProbeResult,
   providerModelsFromSettings,
-  type ServerProviderDraft,
   providerProbeEnvironment,
   spawnAndCollect,
+} from '@consola/harness-core/server/snapshotProbe';
+import type {
+  ProviderProbeResult,
+  ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
 
 const KIRO_DRIVER_KIND = ProviderDriverKind.make('kiro');

@@ -14,13 +14,13 @@ import { ORCHESTRATOR_REPLAY_FIXTURES } from './fixtures/index.ts';
 import {
   assertProviderNativeSubagentRootTurns,
   materializeFixtureInput,
-  type OrchestratorFixtureInput,
-  type ProviderOrchestratorReplayVariant,
 } from './fixtures/shared.ts';
-import {
-  runOrchestratorV2ProviderReplayScenario,
-  type OrchestratorV2ProviderReplayHarness,
-} from './ProviderReplayHarness.ts';
+import type {
+  OrchestratorFixtureInput,
+  ProviderOrchestratorReplayVariant,
+} from './fixtures/shared.ts';
+import { runOrchestratorV2ProviderReplayScenario } from './ProviderReplayHarness.ts';
+import type { OrchestratorV2ProviderReplayHarness } from './ProviderReplayHarness.ts';
 import { materializeReplayTranscriptRuntimeInstructions } from './ReplayRuntimeInstructions.ts';
 
 // Each driver's fixtures run from its own <Provider>ReplayFixtures.integration.test.ts,

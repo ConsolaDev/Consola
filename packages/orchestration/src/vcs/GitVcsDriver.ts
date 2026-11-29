@@ -11,34 +11,36 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
-import { ChildProcessSpawner } from 'effect/process';
+import type { ChildProcessSpawner } from 'effect/process';
 
-import {
+import type {
   GitCommandError,
+  VcsSwitchRefInput,
+  VcsSwitchRefResult,
+  VcsCreateRefInput,
+  VcsCreateRefResult,
+  VcsError,
+  VcsCreateWorktreeInput,
+  VcsCreateWorktreeResult,
+  ReviewBranchCommitsInput,
+  ReviewBranchCommitsResult,
+  ReviewDiffPreviewInput,
+  ReviewDiffPreviewResult,
+  ReviewDiffFileContentsInput,
+  ReviewDiffFileContentsResult,
+  VcsInitInput,
+  VcsListRefsInput,
+  VcsListRefsResult,
+  VcsPullResult,
+  VcsRemoveWorktreeInput,
+  VcsStatusInput,
+  VcsStatusResult,
+  WorktreeSubmodules,
+} from '@t3tools/contracts';
+import {
   VcsCheckpointStorageError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
-  type VcsSwitchRefInput,
-  type VcsSwitchRefResult,
-  type VcsCreateRefInput,
-  type VcsCreateRefResult,
-  type VcsError,
-  type VcsCreateWorktreeInput,
-  type VcsCreateWorktreeResult,
-  type ReviewBranchCommitsInput,
-  type ReviewBranchCommitsResult,
-  type ReviewDiffPreviewInput,
-  type ReviewDiffPreviewResult,
-  type ReviewDiffFileContentsInput,
-  type ReviewDiffFileContentsResult,
-  type VcsInitInput,
-  type VcsListRefsInput,
-  type VcsListRefsResult,
-  type VcsPullResult,
-  type VcsRemoveWorktreeInput,
-  type VcsStatusInput,
-  type VcsStatusResult,
-  type WorktreeSubmodules,
 } from '@t3tools/contracts';
 import { isMissingExecutable } from '@t3tools/source-control-core/server/discovery';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';

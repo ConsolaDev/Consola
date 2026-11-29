@@ -22,22 +22,16 @@ import type { HostConfig } from '../rpc/hostWire.ts';
 import type { WsRpcProtocolClient } from '../rpc/protocol.ts';
 import type { RpcSession } from '../rpc/session.ts';
 import * as Connectivity from './connectivity.ts';
-import {
-  ConnectionDriver,
-  type ConnectionDriverProgress,
-  type EnvironmentConnectionLease,
-  type RouteCheck,
-} from './driver.ts';
-import {
-  type ConnectionAttemptError,
-  ConnectionBlockedError,
-  type ConnectionTarget,
-  ConnectionTransientError,
-  HostConnectionTarget,
-  type NetworkStatus,
-  type PreparedConnection,
-  type SupervisorConnectionPhase,
-  type SupervisorConnectionState,
+import { ConnectionDriver } from './driver.ts';
+import type { ConnectionDriverProgress, EnvironmentConnectionLease, RouteCheck } from './driver.ts';
+import { ConnectionBlockedError, ConnectionTransientError, HostConnectionTarget } from './model.ts';
+import type {
+  ConnectionAttemptError,
+  ConnectionTarget,
+  NetworkStatus,
+  PreparedConnection,
+  SupervisorConnectionPhase,
+  SupervisorConnectionState,
 } from './model.ts';
 import * as EnvironmentSupervisor from './supervisor.ts';
 import * as Wakeups from './wakeups.ts';

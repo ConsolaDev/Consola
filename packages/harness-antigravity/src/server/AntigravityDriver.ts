@@ -1,4 +1,4 @@
-import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import type * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import { ProviderSetupError, settingsSecretLiteral } from '@consola/harness-core';
 import { ProviderDriverKind, RuntimeMode } from '@consola/conversation';
 import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
@@ -30,7 +30,8 @@ import {
   isAntigravityTextGenerationAvailable,
   makeAntigravityTextGeneration,
 } from './AntigravityTextGeneration.ts';
-import { makeAntigravityAuth, type AntigravityAuth } from './AntigravityAuth.ts';
+import { makeAntigravityAuth } from './AntigravityAuth.ts';
+import type { AntigravityAuth } from './AntigravityAuth.ts';
 import * as AntigravityInstallation from './AntigravityInstallation.ts';
 import { brokenRuntimeError } from '@consola/harness-core/server/compatibility';
 import * as AntigravityUsage from './AntigravityUsage.ts';
@@ -42,8 +43,8 @@ import {
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
-  type AntigravityAuthConfig,
 } from './antigravityAuthSupport.ts';
+import type { AntigravityAuthConfig } from './antigravityAuthSupport.ts';
 import {
   antigravityModelOptions,
   antigravityServesConsola,
@@ -51,30 +52,25 @@ import {
   antigravityThinkingConfig,
   makeAntigravityAcpRuntime,
   OPEN_MODEL_ACCESS_RELEASE,
-  type AntigravityAcpRuntimeInput,
 } from './AntigravityAcpSupport.ts';
+import type { AntigravityAcpRuntimeInput } from './AntigravityAcpSupport.ts';
 import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 import {
   removeAntigravitySessionFiles,
   retireAntigravityRuntimeTempDirs,
 } from './AntigravitySessionFiles.ts';
-import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
-import {
-  makeAntigravityAdapterV2,
-  type AntigravityAdapterV2RuntimeInput,
-} from './AntigravityAdapterV2.ts';
+import { makeAntigravityAdapterV2 } from './AntigravityAdapterV2.ts';
+import type { AntigravityAdapterV2RuntimeInput } from './AntigravityAdapterV2.ts';
 import { makeAcpNativeLoggerFactory } from '@consola/harness-acp/server/nativeLogging';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import { AntigravityProbeIncompatibility, makeAntigravityProvider } from './AntigravityProvider.ts';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 import { discoverAntigravitySkills, resolveAntigravityUserHome } from './AntigravitySkills.ts';

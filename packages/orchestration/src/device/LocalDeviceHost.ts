@@ -1,19 +1,16 @@
 import { pruneLocalDeviceTools } from './deviceToolMaintenance.ts';
 import { deviceToolInstallMessage } from '@t3tools/contracts';
 // The hub runs at origin root; T3 strips its prefix and the Device panel derives stream URLs from it.
-import {
-  type DeviceHostSummary,
-  type DevicePlatform,
-  type DevicePlatformAvailability,
-  LOCAL_DEVICE_HOST_ID,
-  LOCAL_DEVICE_HOST_LABEL,
+import { LOCAL_DEVICE_HOST_ID, LOCAL_DEVICE_HOST_LABEL } from '@t3tools/contracts';
+import type {
+  DeviceHostSummary,
+  DevicePlatform,
+  DevicePlatformAvailability,
 } from '@t3tools/contracts';
 import { waitForHttpReady } from '@t3tools/shared/httpReadiness';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import {
-  resolveNodeExecutable,
-  type NodeRuntimeUnavailableError,
-} from '@consola/harness-core/server/nodeRuntime';
+import { resolveNodeExecutable } from '@consola/harness-core/server/nodeRuntime';
+import type { NodeRuntimeUnavailableError } from '@consola/harness-core/server/nodeRuntime';
 import * as NetService from '@consola/harness-core/server/Net';
 import { isCommandAvailable } from '@consola/harness-core/server/shell';
 import * as Clock from 'effect/Clock';
@@ -43,7 +40,6 @@ import { makeDeviceHubOperations } from './DeviceHubOperations.ts';
 import { deviceHubNodeArgs } from './deviceHubNodeArgs.ts';
 import {
   agentDeviceStateDir,
-  type DeviceToolPaths,
   ensureAgentDevice,
   ensureDeviceHub,
   isAgentDeviceInstalled,
@@ -53,6 +49,7 @@ import {
   DEVICE_HUB_VERSION,
   installedAgentDeviceEntry,
 } from './DeviceToolchain.ts';
+import type { DeviceToolPaths } from './DeviceToolchain.ts';
 
 const HUB_READY_TIMEOUT_MS = 30_000;
 const HUB_TOKEN_PATTERN = /\btoken=([\w.~-]+)/;

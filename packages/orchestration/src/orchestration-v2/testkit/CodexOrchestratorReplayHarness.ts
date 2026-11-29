@@ -6,12 +6,12 @@
 import type * as CodexReplay from '@consola/codex-protocol/replay';
 import {
   CODEX_DRIVER_KIND,
-  type CodexOrchestratorReplayHarnessError,
   decodeCodexReplayTranscript,
   makeReplayDriver,
   makeReplayProviderHost,
   replayAdapter,
 } from '@consola/harness-codex/testing';
+import type { CodexOrchestratorReplayHarnessError } from '@consola/harness-codex/testing';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
 import * as Effect from 'effect/Effect';

@@ -1,8 +1,8 @@
-import {
-  type ModelInfo as ClaudeModelInfo,
-  resolveSettings as resolveClaudeSettings,
-  type SettingSource,
-  type Settings as ClaudeSdkSettings,
+import { resolveSettings as resolveClaudeSettings } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  ModelInfo as ClaudeModelInfo,
+  SettingSource,
+  Settings as ClaudeSdkSettings,
 } from '@anthropic-ai/claude-agent-sdk';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -10,7 +10,8 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 
 import { claudeLocalSettingsDirectory } from './ClaudeHome.ts';
-import { type ClaudeModelCatalog, withClaudeCodeModelRoutes } from './ClaudeModelCatalog.ts';
+import { withClaudeCodeModelRoutes } from './ClaudeModelCatalog.ts';
+import type { ClaudeModelCatalog } from './ClaudeModelCatalog.ts';
 
 // Env names that pick the backend, its region, or the model a family alias resolves to.
 const MODEL_SETTINGS_ENV_PREFIXES = [

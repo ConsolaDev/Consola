@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Synchronous hashing keeps env values out of cache keys.
 import * as NodeCrypto from 'node:crypto';
-import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderDriverKind } from '@consola/conversation';
 import * as HostProcess from './HostProcess.ts';
 import * as Cache from 'effect/Cache';
 import * as Config from 'effect/Config';

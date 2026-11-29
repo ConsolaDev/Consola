@@ -10,11 +10,8 @@ import * as Stream from 'effect/Stream';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
-import {
-  makeAcpClientTerminals,
-  resolveEmbeddedTerminalContent,
-  type AcpClientTerminals,
-} from './clientTerminals.ts';
+import { makeAcpClientTerminals, resolveEmbeddedTerminalContent } from './clientTerminals.ts';
+import type { AcpClientTerminals } from './clientTerminals.ts';
 
 const withTerminals = <A, E>(use: (terminals: AcpClientTerminals) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {

@@ -1,5 +1,5 @@
 import * as Schema from 'effect/Schema';
-import { ProviderInteractionMode, RuntimeMode } from '@consola/conversation';
+import type { ProviderInteractionMode, RuntimeMode } from '@consola/conversation';
 
 export const ProviderApprovalPolicy = Schema.Literals([
   'untrusted',

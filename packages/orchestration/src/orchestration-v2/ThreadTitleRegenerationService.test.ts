@@ -7,9 +7,11 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
+} from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
 } from '@consola/conversation';
 import { it } from '@effect/vitest';
 import * as DateTime from 'effect/DateTime';

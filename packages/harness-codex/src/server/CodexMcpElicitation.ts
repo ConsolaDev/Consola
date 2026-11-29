@@ -6,8 +6,8 @@ import {
   mcpElicitationPersistenceDecision,
   NullableMcpElicitationString,
   toMcpElicitationResponse,
-  type McpElicitationPersistenceDecision,
 } from '@consola/harness-core/shared/mcpElicitation';
+import type { McpElicitationPersistenceDecision } from '@consola/harness-core/shared/mcpElicitation';
 import * as Schema from 'effect/Schema';
 import type * as EffectCodexSchema from '@consola/codex-protocol/schema';
 

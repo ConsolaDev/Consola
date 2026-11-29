@@ -42,8 +42,10 @@ import {
   makePosixProcessTreeController,
   posixProcessIsZombie,
   PosixProcessTreeUnsupportedError,
-  type PosixProcessIdentity,
-  type PosixProcessTreeController,
+} from '@consola/harness-core/server/posixProcessTree';
+import type {
+  PosixProcessIdentity,
+  PosixProcessTreeController,
 } from '@consola/harness-core/server/posixProcessTree';
 import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from './stderr.ts';
 import {
@@ -59,10 +61,12 @@ import {
   sessionUpdateCountsAsLoadReplayActivity,
   sessionUpdateIsReplay,
   waitForSessionLoadReplayIdle,
-  type SessionLoadGate,
-  type AcpParsedSessionEvent,
-  type AcpSessionModeState,
-  type AcpToolCallState,
+} from './runtimeModel.ts';
+import type {
+  SessionLoadGate,
+  AcpParsedSessionEvent,
+  AcpSessionModeState,
+  AcpToolCallState,
 } from './runtimeModel.ts';
 
 const MAX_SHOWN_TOOL_CALL_IDS = 256;

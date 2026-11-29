@@ -6,14 +6,16 @@
  */
 import {
   DeviceBootError,
-  type DeviceHostSummary,
   DeviceHostUnavailableError,
   DeviceOperationError,
-  type DevicePlatform,
-  type DevicePlatformAvailability,
-  type SimlockDeviceHostConfig,
 } from '@t3tools/contracts';
-import { type SettingsSecretValue } from '@consola/harness-core';
+import type {
+  DeviceHostSummary,
+  DevicePlatform,
+  DevicePlatformAvailability,
+  SimlockDeviceHostConfig,
+} from '@t3tools/contracts';
+import type { SettingsSecretValue } from '@consola/harness-core';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';

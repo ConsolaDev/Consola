@@ -17,22 +17,24 @@
  * Whether a tool that writes may run is the person's, asked by the frame first.
  */
 import {
-  type CommandId,
   MCP_APPS_WS_METHODS,
   ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2GetTurnItemInput,
-  type OrchestrationV2GetTurnItemResult,
   messageStartsWithCommand,
-  type MessageId,
-  type McpAppCallToolInput,
-  type McpAppCallToolResult,
-  type McpAppReadResourceInput,
-  type McpAppReadResourceResult,
-  type McpAppToolInfo,
-  type McpAppToolInfoInput,
-  type McpAppUpdateModelContextInput,
-  type ThreadId,
-  type TurnItemId,
+} from '@consola/conversation';
+import type {
+  CommandId,
+  OrchestrationV2GetTurnItemInput,
+  OrchestrationV2GetTurnItemResult,
+  MessageId,
+  McpAppCallToolInput,
+  McpAppCallToolResult,
+  McpAppReadResourceInput,
+  McpAppReadResourceResult,
+  McpAppToolInfo,
+  McpAppToolInfoInput,
+  McpAppUpdateModelContextInput,
+  ThreadId,
+  TurnItemId,
 } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';

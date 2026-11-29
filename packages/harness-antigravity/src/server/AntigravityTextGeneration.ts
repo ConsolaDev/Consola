@@ -9,7 +9,8 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
-import { type AcpError, AcpRequestError } from '@consola/acp-protocol/errors';
+import { AcpRequestError } from '@consola/acp-protocol/errors';
+import type { AcpError } from '@consola/acp-protocol/errors';
 
 import {
   antigravityThinkingConfig,

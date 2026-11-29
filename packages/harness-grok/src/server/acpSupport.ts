@@ -1,16 +1,13 @@
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
-import {
-  type ProviderApprovalOption,
-  ProviderDriverKind,
-  type RuntimeMode,
-} from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderApprovalOption, RuntimeMode } from '@consola/conversation';
 import type { GrokSettings } from '../settings.ts';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import * as Scope from 'effect/Scope';
-import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
-import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as Scope from 'effect/Scope';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import type * as EffectAcpErrors from '@consola/acp-protocol/errors';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { normalizeModelSlug } from '@consola/harness-core/shared/model';
 

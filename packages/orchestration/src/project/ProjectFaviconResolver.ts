@@ -12,7 +12,7 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
-import * as PlatformError from 'effect/PlatformError';
+import type * as PlatformError from 'effect/PlatformError';
 import * as Schema from 'effect/Schema';
 
 import * as WorkspacePaths from '../workspace/WorkspacePaths.ts';

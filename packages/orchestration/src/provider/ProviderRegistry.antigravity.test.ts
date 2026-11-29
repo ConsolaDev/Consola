@@ -5,7 +5,8 @@
 // provider runs here on its own test kit (`@consola/harness-antigravity/testing`), so the
 // orchestration still names no harness in its source.
 import { describe, expect, it } from '@effect/vitest';
-import { ANTIGRAVITY_DEFAULT_MODEL, type ServerProvider } from '@consola/harness-core';
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import * as Effect from 'effect/Effect';
 import {
   buildAntigravityModelsFromSession,
@@ -14,9 +15,9 @@ import {
   layerTest,
   makeHarness,
   modelConfig,
-  type SessionConfigOption,
   started,
 } from '@consola/harness-antigravity/testing';
+import type { SessionConfigOption } from '@consola/harness-antigravity/testing';
 
 import { mergeProviderSnapshot } from './ProviderRegistry.ts';
 

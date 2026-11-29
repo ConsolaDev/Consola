@@ -1,14 +1,14 @@
-import { type ApplicationProjectEvent } from '@t3tools/contracts';
+import type { ApplicationProjectEvent } from '@t3tools/contracts';
 import {
   IsoDateTime,
   ModelSelection,
-  type OrchestrationProjectShell,
   StoredProjectIcon,
   ProjectId,
   ProjectScript,
   ProjectTrackedFolders,
   ThreadEnvMode,
 } from '@consola/conversation';
+import type { OrchestrationProjectShell } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
 import * as Effect from 'effect/Effect';

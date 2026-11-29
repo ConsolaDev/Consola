@@ -9,7 +9,8 @@
  * seconds each time it is asked, as cloud-web's asks cloud-api. Both the gateway and the host
  * check every pass. The client renews them, and one conversation stays open across the renewals.
  */
-import { createHmac, generateKeyPairSync, hkdfSync, type KeyObject } from 'node:crypto';
+import { createHmac, generateKeyPairSync, hkdfSync } from 'node:crypto';
+import type { KeyObject } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,11 +37,13 @@ import * as Socket from 'effect/socket/Socket';
 
 import * as Connectivity from './connection/connectivity.ts';
 import * as HostConnection from './connection/host.ts';
-import { HostConnectionTarget, type SupervisorConnectionState } from './connection/model.ts';
+import { HostConnectionTarget } from './connection/model.ts';
+import type { SupervisorConnectionState } from './connection/model.ts';
 import * as EnvironmentSupervisor from './connection/supervisor.ts';
 import * as Wakeups from './connection/wakeups.ts';
 import { startThreadTurn, uploadAttachment } from './operations/commands.ts';
-import { followThread, type ConversationThreadState } from './state/thread.ts';
+import { followThread } from './state/thread.ts';
+import type { ConversationThreadState } from './state/thread.ts';
 import { imageToUpload, pngBytes } from './testing/attachments.ts';
 import { ASSISTANT_TEXT, startReplayHost } from './testing/replayHost.ts';
 

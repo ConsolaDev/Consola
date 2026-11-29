@@ -2,8 +2,8 @@ import {
   THREAD_ROLLBACK_AFTER_PROMPT,
   THREAD_ROLLBACK_FIRST_PROMPT,
   THREAD_ROLLBACK_SECOND_PROMPT,
-  type OrchestratorFixtureInput,
 } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function threadRollbackInput(): OrchestratorFixtureInput {
   return {

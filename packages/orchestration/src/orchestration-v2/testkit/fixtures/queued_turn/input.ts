@@ -1,8 +1,5 @@
-import {
-  MULTI_TURN_FIRST_PROMPT,
-  MULTI_TURN_SECOND_PROMPT,
-  type OrchestratorFixtureInput,
-} from '../shared.ts';
+import { MULTI_TURN_FIRST_PROMPT, MULTI_TURN_SECOND_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function queuedTurnInput(): OrchestratorFixtureInput {
   return {

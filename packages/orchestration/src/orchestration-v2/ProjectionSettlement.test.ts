@@ -3,9 +3,6 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RuntimeRequest,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -14,6 +11,11 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';

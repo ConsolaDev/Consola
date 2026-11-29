@@ -1,10 +1,10 @@
 import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   MUSE_DEFAULT_MODEL,
-  type ServerProviderModel,
   TextGenerationError,
 } from '@consola/harness-core';
-import { type ModelSelection } from '@consola/conversation';
+import type { ServerProviderModel } from '@consola/harness-core';
+import type { ModelSelection } from '@consola/conversation';
 import type { MuseSettings } from '../settings.ts';
 import {
   sanitizeBranchFragment,
@@ -17,12 +17,8 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import {
-  createMuseSdkHost,
-  createMuseSdkHostEffect,
-  MuseSdkError,
-  type MuseSdkHost,
-} from './sdk.ts';
+import type { createMuseSdkHost, MuseSdkHost } from './sdk.ts';
+import { createMuseSdkHostEffect, MuseSdkError } from './sdk.ts';
 import { museModelCapabilities, resolveMuseReasoningEffort } from './modelCatalog.ts';
 import { isMuseUsageLimitFailure } from './usageLimits.ts';
 import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';

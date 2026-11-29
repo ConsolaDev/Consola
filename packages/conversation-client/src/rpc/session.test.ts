@@ -27,9 +27,10 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   HostConnectionTarget,
-  type PreparedConnection,
 } from '../connection/model.ts';
-import { HOST_WS_METHODS, HostConfig, type HostConfigStreamEvent } from './hostWire.ts';
+import type { PreparedConnection } from '../connection/model.ts';
+import { HOST_WS_METHODS, HostConfig } from './hostWire.ts';
+import type { HostConfigStreamEvent } from './hostWire.ts';
 import * as RpcSession from './session.ts';
 
 type SocketEventType = 'open' | 'message' | 'close' | 'error';

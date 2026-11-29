@@ -1,5 +1,6 @@
-import { ProviderSetupError, type ProviderAuthState } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import { ProviderSetupError } from '@consola/harness-core';
+import type { ProviderAuthState } from '@consola/harness-core';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
@@ -20,8 +21,8 @@ import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionR
 import {
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
-  type AntigravityAuthorizationUrl,
 } from './antigravityAuthSupport.ts';
+import type { AntigravityAuthorizationUrl } from './antigravityAuthSupport.ts';
 import {
   forwardAntigravityCallback,
   validateAntigravityCallbackUrl,

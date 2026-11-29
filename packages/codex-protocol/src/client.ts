@@ -3,9 +3,9 @@ import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
-import * as Stdio from 'effect/Stdio';
-import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import type * as Scope from 'effect/Scope';
+import type * as Stdio from 'effect/Stdio';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import * as CodexRpc from './_generated/meta.gen.ts';
 import * as CodexSchema from './_generated/schema.gen.ts';

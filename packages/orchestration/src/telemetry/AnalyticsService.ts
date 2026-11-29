@@ -23,7 +23,8 @@ import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import packageJson from '../../package.json' with { type: 'json' };
 import * as ServerConfig from '../config.ts';
 import * as ManagedPolicy from '../policy/ManagedPolicy.ts';
-import { getTelemetryIdentity, type TelemetryOwner } from './Identify.ts';
+import { getTelemetryIdentity } from './Identify.ts';
+import type { TelemetryOwner } from './Identify.ts';
 
 interface BufferedAnalyticsEvent {
   readonly uuid: string;

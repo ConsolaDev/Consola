@@ -5,29 +5,29 @@ import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared
 import { readToolOutputImage } from '@consola/harness-core/shared/toolOutput';
 import { isWorkspaceImagePreviewPath } from '@consola/harness-core/shared/mediaPreview';
 import * as Predicate from 'effect/Predicate';
-import {
-  ProviderDriverKind,
-  type ChatAttachment,
-  type ModelSelection,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderRef,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserInputQuestion,
-  type ProviderApprovalDecision,
-  type ProviderInstanceId,
-  type MessageId,
-  type OrchestrationV2ProviderTurnTokenUsage,
+import { ProviderDriverKind } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ModelSelection,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderRef,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+  OrchestrationV2UserInputQuestion,
+  ProviderApprovalDecision,
+  ProviderInstanceId,
+  MessageId,
+  OrchestrationV2ProviderTurnTokenUsage,
 } from '@consola/conversation';
 import { PiSettings } from '../settings.ts';
-import * as Cause from 'effect/Cause';
+import type * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
 import * as Option from 'effect/Option';
@@ -48,15 +48,16 @@ import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { providerMessageTextWithAttachmentPaths } from '@consola/harness-core/server/attachmentPrompt';
 import { mcpToolPresentation } from '@consola/harness-core/server/mcpToolPresentation';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
-import { parsePiCompactCommand, type PiCompactCommand } from './commands.ts';
+import { parsePiCompactCommand } from './commands.ts';
+import type { PiCompactCommand } from './commands.ts';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type {
+  ProviderAdapterDriver,
+  ProviderAdapterDriverCreateInput,
 } from '@consola/harness-core/server/adapterDriver';
 import {
   makeProviderFailure,
@@ -70,10 +71,8 @@ import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,
   piRecordString as recordString,
-  type PiRpcConnection,
-  type PiRpcError,
-  type PiRpcRecord,
 } from './rpc.ts';
+import type { PiRpcConnection, PiRpcError, PiRpcRecord } from './rpc.ts';
 import {
   buildPiRpcLaunch,
   materializePiConsolaMcpExtension,

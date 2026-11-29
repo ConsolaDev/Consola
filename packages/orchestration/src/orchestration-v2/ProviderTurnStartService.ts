@@ -1,27 +1,29 @@
 import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
 import { projectComposerContextForProvider } from '@t3tools/shared/composerContextReferences';
 import { expandAssistantCitationsForProvider } from '@t3tools/shared/assistantCitations';
+import type {
+  ThreadId,
+  CheckpointId,
+  MessageId,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ContextHandoff,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from '@consola/conversation';
 import {
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   latestProviderTurnForAttempt,
   withMessageSenderNote,
-  type CheckpointId,
-  type MessageId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
   isDeliveredProviderTurn,
   parseGoalCommand,
   RunId,
   RunAttemptId,
   NodeId,
-  ThreadId,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
@@ -35,14 +37,14 @@ import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 
-import * as ServerConfig from '../config.ts';
+import type * as ServerConfig from '../config.ts';
 import * as ProviderTurnFailures from './ProviderTurnFailures.ts';
 import { withTurnStartReservation, withWorkspaceLease } from '../workspace/workspaceLease.ts';
-import * as GitWorkflowService from '../git/GitWorkflowService.ts';
+import type * as GitWorkflowService from '../git/GitWorkflowService.ts';
 import * as ProjectService from '../project/ProjectService.ts';
 import * as ProjectSetupScriptRunner from '../project/ProjectSetupScriptRunner.ts';
 import * as ProviderAuthService from '../provider/ProviderAuthService.ts';
-import * as ServerSettings from '../serverSettings.ts';
+import type * as ServerSettings from '../serverSettings.ts';
 import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,

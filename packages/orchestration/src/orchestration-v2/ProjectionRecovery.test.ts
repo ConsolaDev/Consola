@@ -5,8 +5,6 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -19,6 +17,7 @@ import {
   ThreadId,
   TurnItemId,
 } from '@consola/conversation';
+import type { OrchestrationV2AppThread, OrchestrationV2Run } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';

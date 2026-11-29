@@ -1,4 +1,4 @@
-import { type VcsError } from '@t3tools/contracts';
+import type { VcsError } from '@t3tools/contracts';
 import { NonNegativeInt, ThreadId } from '@consola/conversation';
 import * as Schema from 'effect/Schema';
 

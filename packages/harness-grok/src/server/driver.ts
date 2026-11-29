@@ -10,9 +10,10 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
-import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import { makeGrokTextGeneration } from './textGeneration.ts';
-import { GrokAdapterV2Driver, type GrokAdapterV2DriverEnv } from './adapter.ts';
+import { GrokAdapterV2Driver } from './adapter.ts';
+import type { GrokAdapterV2DriverEnv } from './adapter.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import {
   buildInitialGrokProviderSnapshot,
@@ -23,11 +24,8 @@ import { grokUsageReader } from './usage.ts';
 import { needsUsageAccessLimits } from '@consola/harness-core/server/usageLimits';
 import { readGrokAccount } from './usageLimits.ts';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import { discoverGrokSkills } from './skills.ts';
@@ -37,16 +35,16 @@ import {
   makeCachedProviderMaintenanceResolution,
   makeManualOnlyProviderMaintenanceCapabilities,
   makeProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilitiesResolver,
   resolveHomebrewProviderMaintenance,
   resolveMiseProviderMaintenance,
   resolveProviderMaintenanceCapabilitiesEffect,
 } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilitiesResolver } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make('grok');

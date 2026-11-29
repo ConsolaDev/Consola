@@ -7,8 +7,8 @@ import {
   ProviderSessionId,
   ProviderTurnId,
   ThreadId,
-  type OrchestrationV2ProviderTurn,
 } from '@consola/conversation';
+import type { OrchestrationV2ProviderTurn } from '@consola/conversation';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';

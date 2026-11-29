@@ -1,4 +1,5 @@
-import { rankModelPickerSearch, type ModelPickerSearchableModel } from './modelSearch.ts';
+import { rankModelPickerSearch } from './modelSearch.ts';
+import type { ModelPickerSearchableModel } from './modelSearch.ts';
 
 const COMPOSER_MODEL_MENTION_LIMIT = 8;
 

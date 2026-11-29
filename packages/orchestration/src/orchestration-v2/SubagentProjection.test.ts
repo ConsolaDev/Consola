@@ -2,20 +2,22 @@ import { assert, it } from '@effect/vitest';
 import {
   CommandId,
   EnvironmentId,
-  type ModelSelection,
   NodeId,
   RunId,
   RunAttemptId,
   MessageId,
   EventId,
   TurnItemId,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2AppThread,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
+} from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+  OrchestrationV2AppThread,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';

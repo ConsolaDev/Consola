@@ -7,26 +7,27 @@ import {
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
   ServerSettings,
-  type ServerSettingsPatch,
-  type ManagedPolicySummary,
   isSecretReference,
   withIdleCompaction,
 } from '@t3tools/contracts';
+import type { ServerSettingsPatch, ManagedPolicySummary } from '@t3tools/contracts';
 import {
-  type ProviderInstanceConfig,
-  type ProviderInstanceMutation,
   defaultInstanceIdForDriver,
   isProviderDriverKind,
   ServerSettingsError,
-  type SecretReference,
   globalIdleCompaction,
 } from '@consola/harness-core';
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceMutation,
+  SecretReference,
+} from '@consola/harness-core';
+import type { ProviderInstanceId } from '@consola/conversation';
 import {
   ModelSelection,
   ProjectId,
   ProjectScript,
   ProviderDriverKind,
-  ProviderInstanceId,
 } from '@consola/conversation';
 import * as Cache from 'effect/Cache';
 import * as Cause from 'effect/Cause';
@@ -52,7 +53,8 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
 import { resolveSymlinkTarget } from '@consola/harness-core/server/symlink';
 import * as ServerConfig from './config.ts';
-import { type DeepPartial, deepMerge } from '@consola/harness-core/shared/Struct';
+import { deepMerge } from '@consola/harness-core/shared/Struct';
+import type { DeepPartial } from '@consola/harness-core/shared/Struct';
 import { fromJsonStringPretty, fromLenientJson } from '@consola/harness-core/shared/schemaJson';
 import {
   applyServerSettingsPatch,
@@ -75,8 +77,8 @@ import {
   withoutRemovedSecretProviderReferences,
   withoutRedirectedSecrets,
   SECRET_REDACTED,
-  type SettingsSecret,
 } from './settingsSecrets.ts';
+import type { SettingsSecret } from './settingsSecrets.ts';
 
 export {
   resolveReviewGuideModelSelection,

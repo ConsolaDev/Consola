@@ -7,14 +7,15 @@ import {
 } from './CodexThreadRevert.ts';
 import { historyResponseItems } from '@consola/harness-core/server/handoffBudget';
 import { makeProviderTextDeltaCoalescer } from '@consola/harness-core/server/ProviderTextDeltaCoalescer';
-import { mcpToolPresentation, type McpToolPresentation } from './CodexToolPresentation.ts';
+import { mcpToolPresentation } from './CodexToolPresentation.ts';
+import type { McpToolPresentation } from './CodexToolPresentation.ts';
 import {
   makeCodexTurnTokenUsageState,
   getCodexTurnAccumulator,
   accumulateCodexTurnTokenUsage,
   completeCodexTurnTokenUsage,
-  type CodexTurnTokenUsageState,
 } from './CodexTurnTokenUsage.ts';
+import type { CodexTurnTokenUsageState } from './CodexTurnTokenUsage.ts';
 import type { ManagedServerProvider } from '@consola/harness-core/server/snapshot';
 import type { CodexEffectiveRuntime } from './CodexManagedRuntime.ts';
 import { classifyCodexManagedError } from './CodexManagedErrors.ts';
@@ -30,44 +31,27 @@ import {
   codexMessageResetAt,
   codexTimeZone,
   codexUsageLimitResetAt,
-  type CodexRateLimitSnapshot,
 } from './codexUsageLimits.ts';
-import {
-  type AgentFeedbackMode,
+import type { CodexRateLimitSnapshot } from './codexUsageLimits.ts';
+import type {
   CodexSettings,
-  defaultInstanceIdForDriver,
-  ProviderMcpSignInError,
   ProviderSetupError,
-  type ServerProviderCompatibilityAdvisory,
-  type ServerProviderModel,
+  AgentFeedbackMode,
+  ServerProviderCompatibilityAdvisory,
+  ServerProviderModel,
 } from '@consola/harness-core';
+import { defaultInstanceIdForDriver, ProviderMcpSignInError } from '@consola/harness-core';
 import {
   isOrchestrationV2WorkActive,
-  type OrchestrationV2GoalCommand,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
   ProviderDriverKind,
   isDelegatedAppThread,
   ThreadId,
-  type TurnItemId,
 } from '@consola/conversation';
-import { SKILL_MENTION_PATTERN } from '@consola/harness-core/shared/composerInlineTokens';
-import { AgentScope } from '@consola/harness-core/server/AgentScope';
-import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import {
-  COMPUTER_USE_TOOL_SOURCE,
-  dynamicToolSurface,
-  dynamicToolTitle,
-} from '@consola/harness-core/shared/toolActivity';
-import {
-  getModelSelectionStringOptionValue,
-  modelSelectionsEqual,
-} from '@consola/harness-core/shared/model';
-import { parseSemver } from '@consola/harness-core/shared/semver';
-import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
-import { mcpToolResultOutput } from '@consola/harness-core/shared/toolOutput';
-import { oauthCallbackUrl } from '@consola/harness-core/shared/oauthCallback';
 import type {
+  OrchestrationV2GoalCommand,
+  TurnItemId,
   ChatAttachment,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
@@ -94,6 +78,22 @@ import type {
   ProviderInstanceId,
   RuntimeMode,
 } from '@consola/conversation';
+import { SKILL_MENTION_PATTERN } from '@consola/harness-core/shared/composerInlineTokens';
+import { AgentScope } from '@consola/harness-core/server/AgentScope';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import {
+  COMPUTER_USE_TOOL_SOURCE,
+  dynamicToolSurface,
+  dynamicToolTitle,
+} from '@consola/harness-core/shared/toolActivity';
+import {
+  getModelSelectionStringOptionValue,
+  modelSelectionsEqual,
+} from '@consola/harness-core/shared/model';
+import { parseSemver } from '@consola/harness-core/shared/semver';
+import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
+import { mcpToolResultOutput } from '@consola/harness-core/shared/toolOutput';
+import { oauthCallbackUrl } from '@consola/harness-core/shared/oauthCallback';
 import * as CodexClient from '@consola/codex-protocol/client';
 import * as CodexErrors from '@consola/codex-protocol/errors';
 import * as CodexSchema from '@consola/codex-protocol/schema';
@@ -119,11 +119,8 @@ import * as Stream from 'effect/Stream';
 import { FetchHttpClient, HttpClient } from 'effect/http';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
-import {
-  AGENT_THREAD_ENV,
-  type AgentCommandStopWatcher,
-  ProviderHost,
-} from '@consola/harness-core/server/ProviderHost';
+import { AGENT_THREAD_ENV, ProviderHost } from '@consola/harness-core/server/ProviderHost';
+import type { AgentCommandStopWatcher } from '@consola/harness-core/server/ProviderHost';
 import { getCodexServiceTierOptionValue } from './codexModelOptions.ts';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { buildCodexAdditionalContext } from './CodexDeveloperInstructions.ts';
@@ -140,7 +137,7 @@ import {
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import { resolveCodexLaunchArgs } from './codexLaunchArgs.ts';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
-import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import {
   MCP_APP_EXTENSION_ID,
@@ -148,10 +145,8 @@ import {
   MCP_APP_OUTPUT_KEY,
   MCP_APP_RESOURCE_SCHEME,
 } from '@consola/conversation/mcpApp';
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriverCreateInput,
-} from '@consola/harness-core/server/adapterDriver';
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type { ProviderAdapterDriverCreateInput } from '@consola/harness-core/server/adapterDriver';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import { backgroundWorkNotification } from '@consola/harness-core/server/notification';
 import {

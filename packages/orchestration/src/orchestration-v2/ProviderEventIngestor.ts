@@ -1,23 +1,21 @@
-import {
+import type {
   NodeId,
   CommandId,
-  OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type ModelSelection,
   ProviderInstanceId,
-  ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RawEventId,
   RunAttemptId,
   RunId,
-  type RuntimeRequestId,
-  ThreadId,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+  ModelSelection,
+  RuntimeRequestId,
 } from '@consola/conversation';
+import { OrchestrationV2DomainEvent, ProviderSessionId, ThreadId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -27,17 +25,15 @@ import * as SqlError from 'effect/sql/SqlError';
 
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
 import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
-import {
-  ProviderTurnAnalytics,
-  type ProviderTurnAnalyticsContext,
-} from '../telemetry/ProviderUsageAnalytics.ts';
+import { ProviderTurnAnalytics } from '../telemetry/ProviderUsageAnalytics.ts';
+import type { ProviderTurnAnalyticsContext } from '../telemetry/ProviderUsageAnalytics.ts';
 import * as GitVcsDriver from '../vcs/GitVcsDriver.ts';
 import * as ProviderInstanceRegistry from '../provider/ProviderInstanceRegistry.ts';
 import { UsageLimitResetFallback } from '../usage/UsageLimitResetFallback.ts';
 import * as EventSink from './EventSink.ts';
 import * as ProjectionStore from './ProjectionStore.ts';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
-import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import { makeProviderFailureTurnItem } from '@consola/harness-core/server/failure';
 import * as ThreadCommandExecutor from './ThreadCommandExecutor.ts';
 import { stripUnservedToolOutputImageBytes } from './toolOutputImageBytes.ts';

@@ -14,28 +14,25 @@ import {
   formatSearchToolLabel,
 } from '@consola/harness-core/shared/toolActivity';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import {
-  defaultInstanceIdForDriver,
-  type ServerProviderModel,
-  type ServerProviderSkill,
-} from '@consola/harness-core';
-import {
-  isOrchestrationV2WorkActive,
-  type ChatAttachment,
-  type ModelSelection,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2PlanStep,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type ProviderInstanceId,
-  type ThreadId,
+import { defaultInstanceIdForDriver } from '@consola/harness-core';
+import type { ServerProviderModel, ServerProviderSkill } from '@consola/harness-core';
+import { isOrchestrationV2WorkActive } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ModelSelection,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2PlanStep,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+  ProviderInstanceId,
+  ThreadId,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
@@ -54,7 +51,7 @@ import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { backgroundWorkNotification } from '@consola/harness-core/server/notification';
 import { mcpToolPresentation } from '@consola/harness-core/server/mcpToolPresentation';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
-import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
 import { CursorTransportFailure } from './transportFailure.ts';
 import { cursorContextWindowTokens, cursorSdkModelSelection } from './sdkModel.ts';
 import {

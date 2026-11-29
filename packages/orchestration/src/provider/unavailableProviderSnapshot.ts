@@ -1,5 +1,6 @@
-import { type ServerProvider } from '@consola/harness-core';
-import { ProviderDriverKind, type ProviderInstanceId } from '@consola/conversation';
+import type { ServerProvider } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 

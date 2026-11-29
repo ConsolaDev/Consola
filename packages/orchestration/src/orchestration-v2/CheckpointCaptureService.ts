@@ -1,14 +1,11 @@
-import {
-  CheckpointScopeId,
-  CommandId,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
+import { CheckpointScopeId, CommandId, RunId, ThreadId } from '@consola/conversation';
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';

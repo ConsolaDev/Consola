@@ -1,17 +1,13 @@
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
-import {
-  type CustomModelSetting,
-  MODEL_SLUG_ALIASES_BY_PROVIDER,
-  ModelCapabilities,
-  type ProviderOptionDescriptor,
-} from '../model.ts';
-import {
-  type ModelSelection,
-  ProviderDriverKind,
+import { MODEL_SLUG_ALIASES_BY_PROVIDER, ModelCapabilities } from '../model.ts';
+import type { CustomModelSetting, ProviderOptionDescriptor } from '../model.ts';
+import type {
   ProviderInstanceId,
-  type ProviderOptionSelection,
+  ModelSelection,
+  ProviderOptionSelection,
 } from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
 import { copySorted } from './Array.ts';
 
 export function createModelCapabilities(input: {

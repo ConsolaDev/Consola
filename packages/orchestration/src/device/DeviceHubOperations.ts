@@ -1,9 +1,5 @@
-import {
-  DeviceBootError,
-  type DeviceHostId,
-  DeviceOperationError,
-  type DevicePlatform,
-} from '@t3tools/contracts';
+import { DeviceBootError, DeviceOperationError } from '@t3tools/contracts';
+import type { DeviceHostId, DevicePlatform } from '@t3tools/contracts';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';

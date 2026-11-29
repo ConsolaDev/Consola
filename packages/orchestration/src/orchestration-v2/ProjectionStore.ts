@@ -4,7 +4,7 @@ import { applyOrchestrationV2ThreadVisit } from '@consola/conversation';
 import { applyThreadPullRequestLinkUpdate } from '../sourceControl/threadPullRequests.ts';
 import { projectTurnItemForWire } from './WireProjection.ts';
 import * as Digest from 'effect/crypto/Digest';
-import * as Stream from 'effect/Stream';
+import type * as Stream from 'effect/Stream';
 import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
 import { makeThreadFind } from './ThreadFind.ts';
 import { unsentManualContinuationSource } from '@consola/conversation/orchestrationV2ManualContinuation';
@@ -13,21 +13,8 @@ import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
   OrchestrationV2ThreadHistoryPage,
-} from '@consola/conversation';
-import {
-  latestRootProviderFailure,
-  latestUnheldRun,
-  runRanAfter,
-  threadErrorSummary,
-  usageLimitRunPresentedAsLatest,
-} from '@consola/conversation/orchestrationV2ThreadError';
-import { threadPullRequestsOf } from '../sourceControl/threadPullRequests.ts';
-import {
-  anchorsModelSwitch,
-  isModelSwitchCandidate,
-  isShownUserMessageItem,
-} from './modelSwitch.ts';
-import type {
+  CheckpointScopeId,
+  CheckpointId,
   OrchestrationV2AppThread,
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointScope,
@@ -57,6 +44,19 @@ import type {
   RunAttemptId,
 } from '@consola/conversation';
 import {
+  latestRootProviderFailure,
+  latestUnheldRun,
+  runRanAfter,
+  threadErrorSummary,
+  usageLimitRunPresentedAsLatest,
+} from '@consola/conversation/orchestrationV2ThreadError';
+import { threadPullRequestsOf } from '../sourceControl/threadPullRequests.ts';
+import {
+  anchorsModelSwitch,
+  isModelSwitchCandidate,
+  isShownUserMessageItem,
+} from './modelSwitch.ts';
+import {
   IDLE_COMPACTION_TEXT,
   idleCompactionOf,
   isQueuedProviderThreadPlaceholder,
@@ -80,8 +80,6 @@ import {
   RunId,
   MessageId,
   RuntimeRequestId,
-  CheckpointScopeId,
-  CheckpointId,
   EnvironmentId,
   ThreadId,
   TurnItemId,
@@ -130,9 +128,8 @@ import {
   THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT,
   THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
-  type SelectTimelinePageResult,
-  type ThreadHistoryPrefix,
 } from './threadHistoryPaging.ts';
+import type { SelectTimelinePageResult, ThreadHistoryPrefix } from './threadHistoryPaging.ts';
 import { routineSpan } from '@consola/harness-core/shared/observability';
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(

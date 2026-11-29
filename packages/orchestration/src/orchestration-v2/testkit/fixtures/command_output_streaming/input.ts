@@ -1,4 +1,5 @@
-import { COMMAND_OUTPUT_STREAMING_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { COMMAND_OUTPUT_STREAMING_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function commandOutputStreamingInput(): OrchestratorFixtureInput {
   return {

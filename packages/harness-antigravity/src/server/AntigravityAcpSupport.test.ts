@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { describe, expect, it } from '@effect/vitest';
 import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, type ChatAttachment } from '@consola/conversation';
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from '@consola/conversation';
+import type { ChatAttachment } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import * as Stream from 'effect/Stream';
-import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as EffectAcpErrors from '@consola/acp-protocol/errors';
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
 import {

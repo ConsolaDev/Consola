@@ -1,17 +1,20 @@
-import { isToolLifecycleItemType, type RuntimeItemStatus } from '@consola/harness-core';
-import {
-  isOrchestrationV2WorkActive,
-  type ToolActivitySource,
-  type ToolActivitySurface,
-  type ToolActivityIcon,
-  type OrchestrationV2TurnItem,
-  type ThreadId,
+import { isToolLifecycleItemType } from '@consola/harness-core';
+import type { RuntimeItemStatus } from '@consola/harness-core';
+import { isOrchestrationV2WorkActive } from '@consola/conversation';
+import type {
+  ToolActivitySource,
+  ToolActivitySurface,
+  ToolActivityIcon,
+  OrchestrationV2TurnItem,
+  ThreadId,
 } from '@consola/conversation';
 import {
   resolveConsolaMcpSummaryAction,
   resolveConsolaMcpToolDefinition,
-  type ConsolaMcpToolDefinition,
-  type ConsolaMcpToolSummaryAction,
+} from '@consola/harness-core/shared/consolaMcpToolPresentation';
+import type {
+  ConsolaMcpToolDefinition,
+  ConsolaMcpToolSummaryAction,
 } from '@consola/harness-core/shared/consolaMcpToolPresentation';
 import { isWorkspaceImagePreviewPath } from '@consola/harness-core/shared/mediaPreview';
 import { formatTokens } from '../shared/usageFormat.ts';
@@ -25,8 +28,8 @@ import {
   summarizeConsolaToolCalls,
   consolaToolOutcomeLabel,
   consolaToolResultIndicatesFailure,
-  type ConsolaToolSummaryCall,
 } from '../consolaToolSummary.ts';
+import type { ConsolaToolSummaryCall } from '../consolaToolSummary.ts';
 import { mFallback, msg } from '../i18n.ts';
 import { consolaToolSentence } from './consolaToolSentences.ts';
 import { changeRequestUrlTarget, DEFAULT_CHANGE_REQUEST_LABEL } from './changeRequestLabel.ts';

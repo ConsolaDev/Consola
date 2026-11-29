@@ -4,8 +4,8 @@ import {
   ForwardCompatibleUnion,
   isUnknownUnionMember,
   TrimmedNonEmptyString,
-  type UnknownUnionMember,
 } from './baseSchemas.ts';
+import type { UnknownUnionMember } from './baseSchemas.ts';
 
 export const ProjectScriptIcon = Schema.Literals([
   'play',

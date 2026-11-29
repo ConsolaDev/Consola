@@ -1,46 +1,47 @@
 // @effect-diagnostics nodeBuiltinImport:off
 
 import { isRuntimeModeAbove } from '@consola/harness-core';
-import {
-  type ChatAttachment,
-  type ModelSelection,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2PlanStep,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderThreadNativeMetadata,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserInputQuestion,
-  type OrchestrationV2WebSearchResult,
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type ProviderDriverKind,
-  type ProviderRequestKind,
-  type ProviderThreadId,
-  type ProviderUserInputAnswers,
-  type RuntimeMode,
-  type RuntimeRequestId,
-  type ThreadTokenUsageSnapshot,
-  type ThreadId,
-  parseGoalCommand,
-  type TurnTokenUsage,
+import { parseGoalCommand } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ModelSelection,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2PlanStep,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderThreadNativeMetadata,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+  OrchestrationV2UserInputQuestion,
+  OrchestrationV2WebSearchResult,
+  ProviderApprovalDecision,
+  ProviderApprovalOption,
+  ProviderInstanceId,
+  ProviderInteractionMode,
+  ProviderDriverKind,
+  ProviderRequestKind,
+  ProviderThreadId,
+  ProviderUserInputAnswers,
+  RuntimeMode,
+  RuntimeRequestId,
+  ThreadTokenUsageSnapshot,
+  ThreadId,
+  TurnTokenUsage,
 } from '@consola/conversation';
 import { AgentScope, AgentScopeThreadId } from '@consola/harness-core/server/AgentScope';
 import { parseGrepOutput } from '@consola/harness-core/shared/grepOutput';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { HTML_RENDER_TOOL_NAME } from '@consola/harness-core/shared/htmlRender';
 import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
-import { type SelfInvocation, selfInvocationArgs } from '@consola/harness-core/server/nodeRuntime';
+import { selfInvocationArgs } from '@consola/harness-core/server/nodeRuntime';
+import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
 import { resolveConsolaMcpToolId } from '@consola/harness-core/shared/consolaMcpToolPresentation';
 import {
   compactDynamicToolOutput,
@@ -83,7 +84,8 @@ import {
 } from '@consola/harness-core/shared/toolActivity';
 import { isWorkspaceImagePreviewPath } from '@consola/harness-core/shared/mediaPreview';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
-import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from './mcpOverAcpBridge.ts';
+import { makeAcpMcpOverAcpBridge } from './mcpOverAcpBridge.ts';
+import type { AcpMcpOverAcpBridge } from './mcpOverAcpBridge.ts';
 import { mcpToolPresentation } from '@consola/harness-core/server/mcpToolPresentation';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
@@ -104,10 +106,12 @@ import {
   withTrackedChangedPaths,
   withUnknownChangedPaths,
   withTrackedPermissionToolCall,
-  type AcpPlanUpdate,
-  type AcpAgentTerminalState,
-  type AcpSessionModeState,
-  type AcpToolCallState,
+} from './runtimeModel.ts';
+import type {
+  AcpPlanUpdate,
+  AcpAgentTerminalState,
+  AcpSessionModeState,
+  AcpToolCallState,
 } from './runtimeModel.ts';
 import {
   acpClientExecuteDisposition,
@@ -115,37 +119,29 @@ import {
   acpChangedPathsOfToolCall,
   acpPermissionDisposition,
   mergeAcpChangedPaths,
-  type AcpPermissionDisposition,
   makeAcpClientPolicyGrants,
   unknownRecord,
 } from './clientPolicy.ts';
-import {
-  parseElicitationForm,
-  withOptionalChoices,
-  type ElicitationQuestionForm,
-} from './elicitationForm.ts';
-import {
-  makeAcpClientTerminals,
-  resolveEmbeddedTerminalContent,
-  type AcpClientTerminals,
-} from './clientTerminals.ts';
+import type { AcpPermissionDisposition } from './clientPolicy.ts';
+import { parseElicitationForm, withOptionalChoices } from './elicitationForm.ts';
+import type { ElicitationQuestionForm } from './elicitationForm.ts';
+import { makeAcpClientTerminals, resolveEmbeddedTerminalContent } from './clientTerminals.ts';
+import type { AcpClientTerminals } from './clientTerminals.ts';
 import {
   ACP_EMPTY_OPTION_VALUE,
   ACP_SESSION_MODE_OPTION_ID,
   flattenSelectChoices,
 } from './sessionConfig.ts';
-import * as AcpSessionRuntime from './AcpSessionRuntime.ts';
-import {
-  consolaAcpPromptWithInstructions,
-  type ConsolaAcpInstructionState,
-} from '@consola/harness-core/server/orchestrationInstructions';
+import type * as AcpSessionRuntime from './AcpSessionRuntime.ts';
+import { consolaAcpPromptWithInstructions } from '@consola/harness-core/server/orchestrationInstructions';
+import type { ConsolaAcpInstructionState } from '@consola/harness-core/server/orchestrationInstructions';
 import { buildRuntimeInstructions } from '@consola/harness-core/server/runtimeInstructions';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
-import {
-  type BackgroundWork,
-  type BackgroundWorkReport,
-  backgroundWorkNotification,
+import { backgroundWorkNotification } from '@consola/harness-core/server/notification';
+import type {
+  BackgroundWork,
+  BackgroundWorkReport,
 } from '@consola/harness-core/server/notification';
 import {
   makeProviderFailure,

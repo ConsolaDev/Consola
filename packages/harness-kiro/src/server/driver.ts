@@ -8,11 +8,8 @@ import * as Schema from 'effect/Schema';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import type * as ProviderHost from '@consola/harness-core/server/ProviderHost';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
@@ -22,10 +19,11 @@ import { makeManagedServerProvider } from '@consola/harness-core/server/managedP
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';
-import { type KiroAdapterV2DriverEnv, makeKiroAdapterV2Driver } from './adapter.ts';
+import { makeKiroAdapterV2Driver } from './adapter.ts';
+import type { KiroAdapterV2DriverEnv } from './adapter.ts';
 import {
   buildInitialKiroProviderSnapshot,
   checkKiroProviderStatus,

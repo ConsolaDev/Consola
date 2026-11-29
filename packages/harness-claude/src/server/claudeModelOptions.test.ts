@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 
-import { ProviderInstanceId, type ModelSelection } from '@consola/conversation';
+import { ProviderInstanceId } from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
 
 import { compileClaudeModelSelection } from './claudeModelOptions.ts';
 import { BUNDLED_CLAUDE_MODEL_CATALOG, scopeClaudeModelCatalog } from './ClaudeModelCatalog.ts';

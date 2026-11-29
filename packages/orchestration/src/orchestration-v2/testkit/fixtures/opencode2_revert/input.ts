@@ -1,8 +1,5 @@
-import {
-  OPENCODE2_REVERT_FIRST_PROMPT,
-  OPENCODE2_REVERT_SECOND_PROMPT,
-  type OrchestratorFixtureInput,
-} from '../shared.ts';
+import { OPENCODE2_REVERT_FIRST_PROMPT, OPENCODE2_REVERT_SECOND_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function openCode2RevertInput(): OrchestratorFixtureInput {
   return {

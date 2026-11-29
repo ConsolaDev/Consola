@@ -2,13 +2,13 @@
 import * as NodeChildProcess from 'node:child_process';
 
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import {
-  type ClaudeSettings,
-  type ModelCapabilities,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
-  type ServerProviderResetCredits,
+import type {
+  ClaudeSettings,
+  ModelCapabilities,
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
+  ServerProviderResetCredits,
 } from '@consola/harness-core';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
@@ -16,24 +16,25 @@ import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
-import * as Ref from 'effect/Ref';
+import type * as Ref from 'effect/Ref';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { ChildProcess, ChildProcessSpawner } from 'effect/process';
+import type { ChildProcessSpawner } from 'effect/process';
+import { ChildProcess } from 'effect/process';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
 import { envTrampoline, supportsEnvChdir } from '@consola/harness-core/server/envTrampoline';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as SpawnWorker from './SpawnWorker.ts';
 import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
-import {
-  query as claudeQuery,
-  type ModelInfo as ClaudeModelInfo,
-  type Options as ClaudeQueryOptions,
-  type SlashCommand as ClaudeSlashCommand,
-  type SDKControlGetUsageResponse,
-  type SDKUserMessage,
-  type SettingSource,
-  type SpawnOptions as ClaudeSpawnOptions,
+import { query as claudeQuery } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  ModelInfo as ClaudeModelInfo,
+  Options as ClaudeQueryOptions,
+  SlashCommand as ClaudeSlashCommand,
+  SDKControlGetUsageResponse,
+  SDKUserMessage,
+  SettingSource,
+  SpawnOptions as ClaudeSpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
 
 import {
@@ -45,8 +46,8 @@ import {
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
-  type ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 import { resolveClaudeSdkExecutablePath } from './ClaudeExecutable.ts';
 import {
   claudeSettingSources,
@@ -61,23 +62,22 @@ import {
 } from './ClaudeSkills.ts';
 import type { ProviderWorkspaceSnapshot } from '@consola/harness-core/server/driver';
 import { makeUnavailableUsageLimits } from '@consola/harness-core/server/usageLimits';
-import {
-  type ClaudeScopedLimitNames,
-  claudeUsageResponseToLimits,
-  recordClaudeUsageResponse,
-} from './claudeUsageLimits.ts';
+import { claudeUsageResponseToLimits, recordClaudeUsageResponse } from './claudeUsageLimits.ts';
+import type { ClaudeScopedLimitNames } from './claudeUsageLimits.ts';
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   CLAUDE_EFFORT_LEVELS,
   capClaudeCatalogEffort,
-  type ClaudeEffortCapSource,
-  type ClaudeEffortLevel,
-  type ClaudeModelCatalog,
   claudeReportedModels,
   formatClaudeVersionUpgradeMessage,
   resolveClaudeModelsForVersion,
   resolveClaudeUpdateRequiredModels,
   withUltracodeToggle,
+} from './ClaudeModelCatalog.ts';
+import type {
+  ClaudeEffortCapSource,
+  ClaudeEffortLevel,
+  ClaudeModelCatalog,
 } from './ClaudeModelCatalog.ts';
 
 const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({

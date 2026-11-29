@@ -12,15 +12,17 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  type ChatAttachment,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ProviderThread,
   OrchestrationV2UserInputQuestion,
-  type OrchestrationV2ProviderTurn,
+} from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
-import * as PlatformError from 'effect/PlatformError';
+import type * as PlatformError from 'effect/PlatformError';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
@@ -52,13 +54,10 @@ import {
   toolOutputImages,
   compactDynamicToolOutput,
 } from '@consola/harness-core/shared/toolOutput';
-import {
-  makePiAdapterV2,
-  PiAdapterV2Driver,
-  PI_PROVIDER,
-  type PiAdapterV2Options,
-} from './adapter.ts';
-import { makePiRpcConnection, type PiRpcRecord } from './rpc.ts';
+import { makePiAdapterV2, PiAdapterV2Driver, PI_PROVIDER } from './adapter.ts';
+import type { PiAdapterV2Options } from './adapter.ts';
+import { makePiRpcConnection } from './rpc.ts';
+import type { PiRpcRecord } from './rpc.ts';
 import { loadMcpBridge } from './mcpBridge.testkit.ts';
 import { PI_CONSOLA_SERVICE_TIER_COMMAND } from './mcpExtensionSource.ts';
 import { dynamicToolItemOutputText as turnItemOutputText } from '@consola/harness-core/shared/toolOutputText';

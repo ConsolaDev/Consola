@@ -1,4 +1,5 @@
-import { CLAUDE_LOCAL_BASH_TASK_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { CLAUDE_LOCAL_BASH_TASK_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function claudeLocalBashTaskInput(): OrchestratorFixtureInput {
   return {

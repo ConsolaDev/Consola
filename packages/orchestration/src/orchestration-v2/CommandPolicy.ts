@@ -1,15 +1,13 @@
-import {
-  type ChatAttachment,
-  CommandId,
-  type OrchestrationV2Command,
+import type {
   OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2GoalCommand,
-  type OrchestrationV2ProviderGoalStatus,
-  type OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
-  ProviderInstanceId,
-  ThreadId,
+  ChatAttachment,
+  OrchestrationV2Command,
+  OrchestrationV2GoalCommand,
+  OrchestrationV2ProviderGoalStatus,
+  OrchestrationV2Run,
 } from '@consola/conversation';
+import { CommandId, ProviderInstanceId, ThreadId } from '@consola/conversation';
 import { isSlashCommand } from '@t3tools/shared/composerTrigger';
 import { latestExecutedRun } from '@consola/conversation/orchestrationV2ThreadError';
 import * as Context from 'effect/Context';

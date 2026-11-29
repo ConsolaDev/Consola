@@ -1,4 +1,5 @@
-import { OPENCODE_SUBAGENT_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { OPENCODE_SUBAGENT_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export const OPENCODE_RUNNING_CHILD_APPROVAL_PENDING_SHELL_KEY =
   'opencode-running-child-approval-pending';

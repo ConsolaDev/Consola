@@ -13,7 +13,7 @@ import {
 } from '@consola/harness-core/server/shell';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as FileSystem from 'effect/FileSystem';
+import type * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Stream from 'effect/Stream';

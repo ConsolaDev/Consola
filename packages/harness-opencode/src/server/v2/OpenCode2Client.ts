@@ -1,6 +1,7 @@
 import * as Path from 'effect/Path';
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from '@consola/conversation';
-import { OpenCode, type OpenCodeClient } from '@opencode/client/effect';
+import { OpenCode } from '@opencode/client/effect';
+import type { OpenCodeClient } from '@opencode/client/effect';
 import { OpenCodeEvent } from '@opencode/protocol/groups/event';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
@@ -13,7 +14,7 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as Sse from 'effect/encoding/Sse';
 import * as HttpClient from 'effect/http/HttpClient';
-import * as HttpClientError from 'effect/http/HttpClientError';
+import type * as HttpClientError from 'effect/http/HttpClientError';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 

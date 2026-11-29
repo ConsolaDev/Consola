@@ -7,14 +7,16 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2Command,
-  type OrchestrationV2ThreadProjection,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 import { describe, expect, it } from '@effect/vitest';
 import * as Cause from 'effect/Cause';
@@ -38,7 +40,6 @@ import type { RpcSession } from '../rpc/session.ts';
 import { v2Now, v2Projection, v2ThreadId } from '../state/orchestrationV2TestFixtures.ts';
 import {
   cancelQueuedRun,
-  type ComposerCommand,
   composerCommand,
   dismissThreadUserInput,
   editQueuedRun,
@@ -54,6 +55,7 @@ import {
   startThreadTurn,
   stopThreadSession,
 } from './commands.ts';
+import type { ComposerCommand } from './commands.ts';
 
 const threadId = ThreadId.make('session-sprocket');
 const connected: SupervisorConnectionState = {

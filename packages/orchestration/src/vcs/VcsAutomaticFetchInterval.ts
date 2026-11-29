@@ -1,5 +1,5 @@
 import * as Context from 'effect/Context';
-import * as Duration from 'effect/Duration';
+import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from '@consola/harness-core';

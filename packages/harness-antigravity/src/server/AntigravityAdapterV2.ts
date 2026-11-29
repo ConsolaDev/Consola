@@ -1,9 +1,10 @@
-import { ANTIGRAVITY_DEFAULT_MODEL, type ProviderSetupError } from '@consola/harness-core';
-import {
-  ProviderDriverKind,
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
+import type { ProviderSetupError } from '@consola/harness-core';
+import type {
   ProviderInstanceId,
-  type OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderCapabilities,
 } from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
 import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
@@ -26,8 +27,8 @@ import {
   antigravitySteersWithPrompt,
   applyAntigravityAcpModelSelection,
   buildAntigravityPrompt,
-  type AntigravityAcpRuntimeInput,
 } from './AntigravityAcpSupport.ts';
+import type { AntigravityAcpRuntimeInput } from './AntigravityAcpSupport.ts';
 import {
   ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
   antigravitySubagentLaunches,
@@ -55,11 +56,10 @@ import {
   normalizeAntigravityToolCall,
 } from './AntigravityProtocol.ts';
 import { isAntigravitySignInRequiredError } from './antigravityAuthSupport.ts';
-import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
+import { AcpProviderCapabilitiesV2, makeAcpAdapterV2 } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2Flavor,
+  AcpAdapterV2RuntimeInput,
 } from '@consola/harness-acp/server/adapter';
 
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make('antigravity');

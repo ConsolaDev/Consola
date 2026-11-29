@@ -1,10 +1,11 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import { settingsSecretLiteral, type ServerProviderModel } from '@consola/harness-core';
+import { settingsSecretLiteral } from '@consola/harness-core';
+import type { ServerProviderModel } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import { OpenCodeSettings } from '../settings.ts';
-import * as Cause from 'effect/Cause';
+import type * as Cause from 'effect/Cause';
 import * as Digest from 'effect/crypto/Digest';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as DateTime from 'effect/DateTime';
@@ -34,7 +35,8 @@ import * as OpenCode2AdapterV2 from './v2/adapter.ts';
 import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
-import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from './usage.ts';
+import { openCodeUsageReader } from './usage.ts';
+import type { OpenCodeUsageReaderEnv } from './usage.ts';
 import { withUsageAccess } from '@consola/harness-core/server/usageLimits';
 import { readOpenCodeGoUsageLimits } from './usageLimits.ts';
 import { loadOpenCode2Catalog, loadOpenCode2DirectoryCatalog } from './openCode2Catalog.ts';
@@ -53,25 +55,22 @@ import {
   openCodeProviderModels,
   readSettledOpenCode2Catalog,
   withOpenCode2Catalog,
-  type OpenCode2Model,
 } from './status.ts';
+import type { OpenCode2Model } from './status.ts';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
 import {
   makeOpenCodeRuntimeProbe,
   probeOpenCodeRuntime,
   probeOpenCodeBinary,
-  type ProbedOpenCode,
 } from './versionProbe.ts';
+import type { ProbedOpenCode } from './versionProbe.ts';
 import * as OpenCodeServerOwner from './OpenCodeServerOwner.ts';
 import * as OpenCode2Client from './v2/OpenCode2Client.ts';
 import * as OpenCode2Server from './v2/OpenCode2Server.ts';
 import { replaceOutdatedService } from './v2/OpenCode2Service.ts';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import { providerProbeEnvironment } from '@consola/harness-core/server/snapshotProbe';
@@ -86,8 +85,8 @@ import {
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 const decodeOpenCodeSettings = Schema.decodeSync(OpenCodeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make('opencode');

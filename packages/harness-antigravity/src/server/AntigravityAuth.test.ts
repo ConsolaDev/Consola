@@ -3,7 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import * as Layer from 'effect/Layer';
 import { assert, it } from '@effect/vitest';
 import { ProviderInstanceId } from '@consola/conversation';
-import { ProviderSetupError, type ProviderAuthState } from '@consola/harness-core';
+import { ProviderSetupError } from '@consola/harness-core';
+import type { ProviderAuthState } from '@consola/harness-core';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -15,11 +16,8 @@ import * as TestClock from 'effect/testing/TestClock';
 import * as AcpErrors from '@consola/acp-protocol/errors';
 import type * as AcpSchema from '@consola/acp-protocol/compat';
 
-import {
-  makeAntigravityAuth,
-  type AntigravityAuth,
-  type AntigravityAuthRuntime,
-} from './AntigravityAuth.ts';
+import { makeAntigravityAuth } from './AntigravityAuth.ts';
+import type { AntigravityAuth, AntigravityAuthRuntime } from './AntigravityAuth.ts';
 import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 
 const instanceId = ProviderInstanceId.make('antigravity-auth-test');

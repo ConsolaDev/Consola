@@ -13,33 +13,33 @@ import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
 import { causeErrorTag } from '@consola/harness-core/shared/observability';
 import {
-  type AgentFeedbackMode,
   defaultInstanceIdForDriver,
   ProviderSetupError,
   settingsSecretLiteral,
 } from '@consola/harness-core';
-import {
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2PlanStep,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderRef,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type PlanId,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderRequestKind,
-  type ProviderSessionId,
-  type RuntimeRequestId,
-  type ThreadId,
+import type { AgentFeedbackMode } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2PlanStep,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderRef,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+  PlanId,
+  ProviderInstanceId,
+  ProviderRequestKind,
+  ProviderSessionId,
+  RuntimeRequestId,
+  ThreadId,
 } from '@consola/conversation';
 import { OpenCodeSettings } from '../settings.ts';
 import * as Cause from 'effect/Cause';
@@ -78,10 +78,10 @@ import { makeProviderFailure } from '@consola/harness-core/server/failure';
 import { turnScopedSelectionTransition } from '@consola/harness-core/server/selectionTransition';
 import { providerMessageTextWithAttachmentPaths } from '@consola/harness-core/server/attachmentPrompt';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type {
+  ProviderAdapterDriver,
+  ProviderAdapterDriverCreateInput,
 } from '@consola/harness-core/server/adapterDriver';
 import {
   makeSubagentChildThread,

@@ -3,9 +3,8 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
 } from '@consola/conversation';
+import type { OrchestrationV2Run, OrchestrationV2TurnItem } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import { describe, expect, it } from 'vite-plus/test';
 

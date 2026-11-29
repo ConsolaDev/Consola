@@ -2,7 +2,8 @@ import * as DateTime from 'effect/DateTime';
 import { clampPercent } from '@consola/harness-core/server/usageLimits';
 import type { ProviderUsageLimitsReport } from '@consola/harness-core/server/snapshot';
 
-import { LATEST_DATE_MS, type MuseSubscriptionUsage } from './protocol.ts';
+import { LATEST_DATE_MS } from './protocol.ts';
+import type { MuseSubscriptionUsage } from './protocol.ts';
 
 const isoMillis = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 

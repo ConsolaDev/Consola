@@ -55,10 +55,12 @@ import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import { makeTurnInput } from './AcpAdapterV2.testkit.ts';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
-  type AntigravityAdapterV2Options,
-  type AntigravityAdapterV2RuntimeInput,
   makeAntigravityAcpAdapterFlavor,
   makeAntigravityAdapterV2,
+} from './AntigravityAdapterV2.ts';
+import type {
+  AntigravityAdapterV2Options,
+  AntigravityAdapterV2RuntimeInput,
 } from './AntigravityAdapterV2.ts';
 
 const flavor = makeAntigravityAcpAdapterFlavor({

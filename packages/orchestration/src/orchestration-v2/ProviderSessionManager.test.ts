@@ -3,26 +3,28 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, it } from '@effect/vitest';
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
-import { type Project } from '@t3tools/contracts';
+import type { Project } from '@t3tools/contracts';
 import {
   EnvironmentId,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2PromptSuggestion,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2RestartCancelledBackgroundWork,
-  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ProviderSessionId,
   RunId,
   ThreadId,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2PromptSuggestion,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2RestartCancelledBackgroundWork,
+  OrchestrationV2TurnItem,
+  ProviderSessionId,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
@@ -42,7 +44,7 @@ import { HttpServer } from 'effect/http';
 import { ProviderWorkspaceMissingError } from '../provider/Errors.ts';
 import * as ServerEnvironment from '../environment/ServerEnvironment.ts';
 import * as ProjectService from '../project/ProjectService.ts';
-import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as McpSessionRegistry from '../mcp/McpSessionRegistry.ts';
 import * as SqlitePersistence from '../persistence/Sqlite.ts';

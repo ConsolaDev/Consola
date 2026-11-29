@@ -1,4 +1,5 @@
-import { WORKSPACE_NEVER_POLICY, type OrchestratorFixtureInput } from '../shared.ts';
+import { WORKSPACE_NEVER_POLICY } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export const DENIED_WRITE_POLICY = {
   ...WORKSPACE_NEVER_POLICY,

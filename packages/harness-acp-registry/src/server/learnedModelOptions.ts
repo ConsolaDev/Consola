@@ -1,10 +1,10 @@
-import {
-  ProviderOptionDescriptor,
-  type ProviderHostSettings,
-  type ServerProvider,
-  type ServerProviderModel,
+import { ProviderOptionDescriptor } from '@consola/harness-core';
+import type {
+  ProviderHostSettings,
+  ServerProvider,
+  ServerProviderModel,
 } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
 import * as Digest from 'effect/crypto/Digest';
 import * as Effect from 'effect/Effect';

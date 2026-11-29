@@ -264,9 +264,9 @@ import {
   READ_ONLY_NEVER_POLICY,
   READ_ONLY_ON_REQUEST_POLICY,
   RESTRICTED_GRANULAR_POLICY,
-  type OrchestratorReplayFixture,
   WORKSPACE_NEVER_POLICY,
 } from './shared.ts';
+import type { OrchestratorReplayFixture } from './shared.ts';
 
 export const ORCHESTRATOR_REPLAY_FIXTURES: ReadonlyArray<OrchestratorReplayFixture> = [
   {

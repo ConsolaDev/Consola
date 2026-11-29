@@ -1,4 +1,5 @@
-import { OPENCODE2_BACKGROUND_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { OPENCODE2_BACKGROUND_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function openCode2BackgroundInput(): OrchestratorFixtureInput {
   return {

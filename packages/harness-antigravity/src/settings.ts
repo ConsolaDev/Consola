@@ -4,8 +4,10 @@ import {
   makeProviderSettingsSchema,
   secretSetting,
   SettingsSecretValue,
-  type ProviderSettingsFormAnnotation,
-  type ProviderSettingsFormOption,
+} from '@consola/harness-core';
+import type {
+  ProviderSettingsFormAnnotation,
+  ProviderSettingsFormOption,
 } from '@consola/harness-core';
 import { TrimmedString } from '@consola/conversation';
 import * as Effect from 'effect/Effect';

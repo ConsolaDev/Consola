@@ -7,7 +7,8 @@ import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
 import * as ChildProcess from 'effect/process/ChildProcess';
 import { spawnAndCollect } from '@consola/harness-core/server/snapshotProbe';
-import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
+import { parse as parseJsonc } from 'jsonc-parser';
+import type { ParseError } from 'jsonc-parser';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
 // The SDK's own placeholder grammar: `${env:NAME}`, `${NAME}` and `${NAME:-default}`.

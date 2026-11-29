@@ -1,4 +1,5 @@
-import { TURN_INTERRUPT_MID_TOOL_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { TURN_INTERRUPT_MID_TOOL_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function turnInterruptMidToolInput(): OrchestratorFixtureInput {
   return {

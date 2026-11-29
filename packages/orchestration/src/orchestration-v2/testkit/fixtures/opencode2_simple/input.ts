@@ -1,4 +1,5 @@
-import { OPENCODE2_SIMPLE_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { OPENCODE2_SIMPLE_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function openCode2SimpleInput(): OrchestratorFixtureInput {
   return { steps: [{ type: 'message', text: OPENCODE2_SIMPLE_PROMPT }] };

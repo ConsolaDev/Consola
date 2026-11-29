@@ -1,10 +1,5 @@
-import {
-  ProviderApprovalDecision,
-  ProviderSessionId,
-  ProviderUserInputAnswers,
-  RuntimeRequestId,
-  ThreadId,
-} from '@consola/conversation';
+import type { ProviderApprovalDecision, ProviderUserInputAnswers } from '@consola/conversation';
+import { ProviderSessionId, RuntimeRequestId, ThreadId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

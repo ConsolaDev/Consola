@@ -1,13 +1,12 @@
-import { type PullRequestSummary } from '@t3tools/contracts';
-import {
-  CommandId,
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2TurnItem,
-  type ThreadId,
-  type ThreadPullRequestKey,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
-  type ThreadPullRequestStack,
+import type { PullRequestSummary } from '@t3tools/contracts';
+import { CommandId, isOrchestrationV2WorkActive } from '@consola/conversation';
+import type {
+  OrchestrationV2TurnItem,
+  ThreadId,
+  ThreadPullRequestKey,
+  ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
+  ThreadPullRequestStack,
 } from '@consola/conversation';
 import { makeDrainableWorker } from '@t3tools/shared/DrainableWorker';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';

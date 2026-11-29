@@ -8,10 +8,10 @@ import type * as Scope from 'effect/Scope';
 import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import type * as EffectAcpErrors from '@consola/acp-protocol/errors';
 
-import {
-  acpPermissionDisposition,
-  type AcpPermissionDisposition,
-  type AcpRuntimePolicy,
+import { acpPermissionDisposition } from '@consola/harness-acp/server/clientPolicy';
+import type {
+  AcpPermissionDisposition,
+  AcpRuntimePolicy,
 } from '@consola/harness-acp/server/clientPolicy';
 import * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 

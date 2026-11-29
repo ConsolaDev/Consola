@@ -1,4 +1,5 @@
-import { FX_SUBAGENT_STOP_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { FX_SUBAGENT_STOP_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 /**
  * Supervised: fx never forwards a sub-agent's permission request over ACP,

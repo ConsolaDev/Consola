@@ -2,14 +2,16 @@ import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
 import {
   CommandId,
   isProviderNativeSubagentThread,
-  type OrchestrationV2DomainEvent,
-  type ProviderThreadId,
-  type RunAttemptId,
-  type OrchestrationV2RestartCancelledBackgroundWork,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
   isOrchestrationV2WorkActive,
   ThreadId,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2DomainEvent,
+  ProviderThreadId,
+  RunAttemptId,
+  OrchestrationV2RestartCancelledBackgroundWork,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';

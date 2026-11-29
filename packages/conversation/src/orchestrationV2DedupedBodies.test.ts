@@ -6,10 +6,10 @@ import {
   ThreadId,
   TurnItemId,
 } from './baseSchemas.ts';
-import {
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
 } from './orchestrationV2.ts';
 import { describe, expect, it } from 'vite-plus/test';
 

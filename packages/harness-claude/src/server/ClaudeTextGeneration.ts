@@ -4,11 +4,12 @@ import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
-import { type ClaudeSettings, TextGenerationError } from '@consola/harness-core';
+import { TextGenerationError } from '@consola/harness-core';
+import type { ClaudeSettings } from '@consola/harness-core';
 import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 import { deepMerge } from '@consola/harness-core/shared/Struct';
 
@@ -24,7 +25,6 @@ import {
 } from '@consola/harness-core/shared/model';
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
-  type ClaudeModelCatalog,
   getClaudeCatalogModelCapabilities,
   normalizeClaudeCatalogEffort,
   resolveClaudeCatalogApiModelId,
@@ -32,6 +32,7 @@ import {
   resolveClaudeModelSlug,
   scopeClaudeModelCatalog,
 } from './ClaudeModelCatalog.ts';
+import type { ClaudeModelCatalog } from './ClaudeModelCatalog.ts';
 import { hasClaudeManagedMcpConfig, makeClaudeEnvironment } from './ClaudeHome.ts';
 import { readClaudeUserSettings } from './ClaudeSkills.ts';
 import { readClaudeLaunchArgSettings } from './ClaudeAdapterV2.ts';

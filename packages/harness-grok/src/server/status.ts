@@ -1,29 +1,29 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import {
-  type CustomModelSetting,
-  type ModelCapabilities,
-  type ServerProvider,
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
+import type {
+  CustomModelSetting,
+  ModelCapabilities,
+  ServerProvider,
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
 } from '@consola/harness-core';
 import type { GrokSettings } from '../settings.ts';
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 import { causeErrorTag } from '@consola/harness-core/shared/observability';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import * as HttpClient from 'effect/http/HttpClient';
+import type * as HttpClient from 'effect/http/HttpClient';
 import * as ChildProcess from 'effect/process/ChildProcess';
-import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
 import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 
-import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import type * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
@@ -32,12 +32,10 @@ import {
   parseCliVersionResult,
   providerModelsFromSettings,
   spawnAndCollect,
-  type ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
-import {
-  enrichProviderSnapshotWithVersionAdvisory,
-  type ProviderMaintenanceCapabilities,
-} from '@consola/harness-core/server/maintenanceResolver';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
+import { enrichProviderSnapshotWithVersionAdvisory } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import {
   GROK_DEFAULT_MODEL_SLUG,
   GROK_SUPPORTED_RUNTIME_MODES,

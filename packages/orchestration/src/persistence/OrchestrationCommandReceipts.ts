@@ -5,13 +5,11 @@ import * as SqlSchema from 'effect/sql/SqlSchema';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import * as Option from 'effect/Option';
+import type * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import {
-  toPersistenceSqlError,
-  type OrchestrationCommandReceiptRepositoryError,
-} from './Errors.ts';
+import { toPersistenceSqlError } from './Errors.ts';
+import type { OrchestrationCommandReceiptRepositoryError } from './Errors.ts';
 
 export const OrchestrationCommandReceipt = Schema.Struct({
   commandId: CommandId,

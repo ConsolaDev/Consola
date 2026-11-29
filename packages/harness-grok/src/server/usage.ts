@@ -3,12 +3,11 @@ import * as Effect from 'effect/Effect';
 import * as Path from 'effect/Path';
 
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
-import {
-  tokenCount,
-  totalTokens,
-  type ProviderUsageReader,
-  type TranscriptUsageFormat,
-  type UsageRecord,
+import { tokenCount, totalTokens } from '@consola/harness-core/server/usage';
+import type {
+  ProviderUsageReader,
+  TranscriptUsageFormat,
+  UsageRecord,
 } from '@consola/harness-core/server/usage';
 
 import type { GrokSettings } from '../settings.ts';

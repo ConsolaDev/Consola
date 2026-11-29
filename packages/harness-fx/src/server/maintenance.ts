@@ -11,8 +11,8 @@ import {
   resolveHomebrewProviderMaintenance,
   resolveMacPortsOwner,
   resolveMiseProviderMaintenance,
-  type ProviderMaintenanceCapabilitiesResolver,
 } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilitiesResolver } from '@consola/harness-core/server/maintenanceResolver';
 import { FX_DRIVER_KIND } from './acpSupport.ts';
 
 /** The stable release `fx upgrade` and fx's setup script install. */

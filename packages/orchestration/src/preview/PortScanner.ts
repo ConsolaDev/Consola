@@ -2,16 +2,13 @@ import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
   PreviewStopLocalServerError,
-  type DiscoveredLocalServer,
-  type PreviewStopLocalServerInput,
 } from '@t3tools/contracts';
+import type { DiscoveredLocalServer, PreviewStopLocalServerInput } from '@t3tools/contracts';
 import { ThreadId } from '@consola/conversation';
 import { signalProcessGroup } from '@consola/harness-core/server/processGroup';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import {
-  AGENT_THREAD_ENV,
-  type AgentCommandStopWatcher,
-} from '@consola/harness-core/server/ProviderHost';
+import { AGENT_THREAD_ENV } from '@consola/harness-core/server/ProviderHost';
+import type { AgentCommandStopWatcher } from '@consola/harness-core/server/ProviderHost';
 import { windowsSystem32Path } from '@consola/harness-core/shared/windowsSystem';
 import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from '@t3tools/shared/preview';
 import * as Cause from 'effect/Cause';
@@ -25,7 +22,7 @@ import * as Option from 'effect/Option';
 import * as PlatformError from 'effect/PlatformError';
 import * as Ref from 'effect/Ref';
 import * as Schedule from 'effect/Schedule';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import { FetchHttpClient, HttpClient } from 'effect/http';
 

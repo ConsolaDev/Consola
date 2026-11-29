@@ -22,9 +22,11 @@ import {
   decodeServiceLauncherContext,
   decodeServiceLauncherParentMessage,
   SERVICE_LAUNCHER_CONTEXT_ENV,
-  type ServiceLauncherChildMessage,
-  type ServiceLauncherParentMessage,
-  type SupportedLauncherProtocol,
+} from './serviceProtocol.ts';
+import type {
+  ServiceLauncherChildMessage,
+  ServiceLauncherParentMessage,
+  SupportedLauncherProtocol,
 } from './serviceProtocol.ts';
 import { RESTORE_OOMD_WATCH_SCRIPT } from './userManagerOom.ts';
 

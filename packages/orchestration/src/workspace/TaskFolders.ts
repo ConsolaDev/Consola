@@ -3,24 +3,26 @@ import {
   managedPolicyDeniedMessage,
   managedRuntimeModeDenial,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
-  type TaskFolder,
   TaskFolderError,
-  type TaskFolderRepository,
-  type VcsCreateWorktreeInput,
-  type VcsCreateWorktreeResult,
-  type WorkspaceLayoutCommandsResult,
-  type WorktreeLayoutCommandKind,
   T3_PROJECT_FILE_NAME,
 } from '@t3tools/contracts';
+import type {
+  TaskFolder,
+  TaskFolderRepository,
+  VcsCreateWorktreeInput,
+  VcsCreateWorktreeResult,
+  WorkspaceLayoutCommandsResult,
+  WorktreeLayoutCommandKind,
+} from '@t3tools/contracts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
-import {
-  linkOriginIsFenced,
-  type OrchestrationV2LinkOrigin,
-  type ProjectId,
-  type ProjectTrackedFolder,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type ThreadId,
+import { linkOriginIsFenced } from '@consola/conversation';
+import type {
+  OrchestrationV2LinkOrigin,
+  ProjectId,
+  ProjectTrackedFolder,
+  ProviderInteractionMode,
+  RuntimeMode,
+  ThreadId,
 } from '@consola/conversation';
 import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from '@t3tools/shared/git';
@@ -49,10 +51,8 @@ import * as ManagedPolicy from '../policy/ManagedPolicy.ts';
 import * as ServerSettings from '../serverSettings.ts';
 import * as GitVcsDriver from '../vcs/GitVcsDriver.ts';
 import * as VcsProcess from '../vcs/VcsProcess.ts';
-import {
-  removeEmptyDirectory,
-  type RemoveEmptyDirectoryError,
-} from '../vcs/removeEmptyDirectory.ts';
+import { removeEmptyDirectory } from '../vcs/removeEmptyDirectory.ts';
+import type { RemoveEmptyDirectoryError } from '../vcs/removeEmptyDirectory.ts';
 import { resolveWorktreesDirectory } from '../worktreesDirectory.ts';
 import { isWithinRoot } from './KnownWorkspaces.ts';
 import * as LayoutCommandApprovals from './LayoutCommandApprovals.ts';

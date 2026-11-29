@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Path from 'effect/Path';
-import * as PlatformError from 'effect/PlatformError';
+import type * as PlatformError from 'effect/PlatformError';
 import type * as Scope from 'effect/Scope';
 import type * as SqlClient from 'effect/sql/SqlClient';
 import type { MigrationError } from 'effect/sql/Migrator';
@@ -42,7 +42,7 @@ import * as Orchestrator from '../Orchestrator.ts';
 import * as ProjectionMaintenance from '../ProjectionMaintenance.ts';
 import * as ProjectionStore from '../ProjectionStore.ts';
 import * as ProjectStore from '../ProjectStore.ts';
-import * as ProviderAdapterRegistry from '../ProviderAdapterRegistry.ts';
+import type * as ProviderAdapterRegistry from '../ProviderAdapterRegistry.ts';
 import * as ProviderAuthService from '../../provider/ProviderAuthService.ts';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import * as ProviderContinuationService from '../ProviderContinuationService.ts';
@@ -69,16 +69,14 @@ import * as RuntimeRequestService from '../RuntimeRequestService.ts';
 import * as ThreadCommandExecutor from '../ThreadCommandExecutor.ts';
 import * as ThreadForkService from '../ThreadForkService.ts';
 import { ThreadWorktreeRestore } from '../../workspace/restoreMissingWorktree.ts';
-import {
-  runOrchestratorV2Scenario,
-  type OrchestratorV2ScenarioStepError,
-  type OrchestratorV2Scenario,
-  type OrchestratorV2ScenarioResult,
+import { runOrchestratorV2Scenario } from './OrchestratorScenario.ts';
+import type {
+  OrchestratorV2ScenarioStepError,
+  OrchestratorV2Scenario,
+  OrchestratorV2ScenarioResult,
 } from './OrchestratorScenario.ts';
-import {
-  makeProviderReplayGate,
-  type ProviderReplayGate,
-} from '@consola/harness-testing/replayGate';
+import { makeProviderReplayGate } from '@consola/harness-testing/replayGate';
+import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
 
 export function makeReplayServerConfig(
   scenario: string,

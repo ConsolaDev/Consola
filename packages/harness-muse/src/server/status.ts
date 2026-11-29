@@ -1,6 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import { ServerProviderModel } from '@consola/harness-core';
-import { MuseSettings } from '../settings.ts';
+import type { ServerProviderModel } from '@consola/harness-core';
+import type { MuseSettings } from '../settings.ts';
 import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -24,8 +24,8 @@ import {
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
-  type ProviderProbeResult,
 } from '@consola/harness-core/server/snapshotProbe';
+import type { ProviderProbeResult } from '@consola/harness-core/server/snapshotProbe';
 
 const MUSE_PRESENTATION = {
   displayName: 'Muse Code',

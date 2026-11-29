@@ -1,4 +1,4 @@
-import * as Effect from 'effect/Effect';
+import type * as Effect from 'effect/Effect';
 import * as RpcClient from 'effect/rpc/RpcClient';
 
 import { ConversationRpcGroup } from './hostWire.ts';

@@ -1,26 +1,28 @@
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
 import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
+import type {
+  ModelSelection,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2RuntimeRequest,
+  ThreadId,
+  OrchestrationV2AppThread,
+  OrchestrationV2PromptSuggestion,
+  OrchestrationV2RestartCancelledBackgroundWork as Work,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  RunId,
+  OrchestrationV2TurnItem,
+  ProviderThreadId,
+  ProviderTurnId,
+} from '@consola/conversation';
 import {
   CommandId,
   isOrchestrationV2WorkActive,
-  ModelSelection,
-  type OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderSession,
-  type OrchestrationV2PromptSuggestion,
-  type OrchestrationV2RestartCancelledBackgroundWork as Work,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
   ProviderInstanceId,
   ProviderSessionId,
-  type RunId,
-  ThreadId,
-  type OrchestrationV2TurnItem,
-  type ProviderThreadId,
-  type ProviderTurnId,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -57,7 +59,7 @@ import * as ProjectService from '../project/ProjectService.ts';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as ServerSettings from '../serverSettings.ts';
 import * as McpSessionRegistry from '../mcp/McpSessionRegistry.ts';
-import * as EffectOutbox from './EffectOutbox.ts';
+import type * as EffectOutbox from './EffectOutbox.ts';
 import * as EventSink from './EventSink.ts';
 import {
   awaitingProviderThreadId,

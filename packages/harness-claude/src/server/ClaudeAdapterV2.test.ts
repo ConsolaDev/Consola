@@ -28,31 +28,34 @@ import type {
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { toolOutputImages } from '@consola/harness-core/shared/toolOutput';
-import { ClaudeSettings, type ResolvedProviderInstanceEnvironment } from '@consola/harness-core';
+import { ClaudeSettings } from '@consola/harness-core';
+import type { ResolvedProviderInstanceEnvironment } from '@consola/harness-core';
 import {
   ChatAttachmentId,
-  type ChatAttachment,
   ChatFileAttachment,
   ChatImageAttachment,
   CheckpointId,
   EnvironmentId,
   MessageId,
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurnTokenUsage,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
-  type ProviderReplayTranscript,
-  type ProviderApprovalDecision,
   ProviderSessionId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
+} from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2PendingBackgroundTask,
+  ProviderReplayTranscript,
+  ProviderApprovalDecision,
 } from '@consola/conversation';
 import { mcpAppModelContextText } from '@consola/conversation/mcpApp';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
@@ -84,17 +87,17 @@ import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared
 import { SpawnExecutableResolution } from '@consola/harness-core/server/shell';
 
 import { WorkflowAgentTranscriptReadObserver } from './workflowAgentTranscript.ts';
-import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
 import { CONSOLA_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from '@consola/harness-core/server/orchestrationInstructions';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import { ClaudeExecutableFileCheck } from './ClaudeExecutable.ts';
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
-  type ClaudeModelCatalog,
   resolveClaudeModelCatalog,
   scopeClaudeModelCatalog,
   withClaudeCodeModelRoutes,
 } from './ClaudeModelCatalog.ts';
+import type { ClaudeModelCatalog } from './ClaudeModelCatalog.ts';
 import {
   makeClaudeCodeModelRoutes,
   resolveClaudeModelSettingsKey,

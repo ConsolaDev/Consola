@@ -24,9 +24,8 @@ import {
   encodeCursorAccountCaches,
   isCursorCacheFresh,
   mergeCursorFetch,
-  type CursorAccountCache,
-  type CursorCredentialSource,
 } from './accountCache.ts';
+import type { CursorAccountCache, CursorCredentialSource } from './accountCache.ts';
 import * as CursorAccountReader from './CursorAccountReader.ts';
 import { readStoredCursorApiKey } from './credentialStore.ts';
 

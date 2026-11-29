@@ -6,7 +6,8 @@ import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
 
-import { VcsDriverKind, type VcsDriverKind as VcsDriverKindType } from '@t3tools/contracts';
+import { VcsDriverKind } from '@t3tools/contracts';
+import type { VcsDriverKind as VcsDriverKindType } from '@t3tools/contracts';
 import { fromLenientJson } from '@consola/harness-core/shared/schemaJson';
 
 const ProjectVcsConfig = Schema.Struct({

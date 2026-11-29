@@ -6,8 +6,8 @@ import {
   MCP_APP_RESOURCE_SCHEME,
   readMcpAppCsp,
   readMcpAppPermissions,
-  type McpAppReference,
 } from '@consola/conversation/mcpApp';
+import type { McpAppReference } from '@consola/conversation/mcpApp';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Predicate from 'effect/Predicate';

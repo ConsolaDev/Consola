@@ -1,16 +1,14 @@
-import {
-  type Project,
-  type ProjectCreatePayload,
-  type ProjectUpdatePayload,
-  type ProjectSnapshot,
+import type {
+  Project,
+  ProjectCreatePayload,
+  ProjectUpdatePayload,
+  ProjectSnapshot,
 } from '@t3tools/contracts';
-import {
-  CommandId,
-  type OrchestrationProjectShell,
-  PROJECT_TRACKED_FOLDERS_MAX,
-  ProjectId,
-  type ProjectTrackedFolder,
-  type ThreadId,
+import { CommandId, PROJECT_TRACKED_FOLDERS_MAX, ProjectId } from '@consola/conversation';
+import type {
+  OrchestrationProjectShell,
+  ProjectTrackedFolder,
+  ThreadId,
 } from '@consola/conversation';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
@@ -36,8 +34,8 @@ import {
   decodeProjectCommandRejection,
   encodeProjectCommandRejection,
   planProjectCommand,
-  type ProjectCommand,
 } from '../orchestration-v2/ProjectCommands.ts';
+import type { ProjectCommand } from '../orchestration-v2/ProjectCommands.ts';
 import * as ProjectStore from '../orchestration-v2/ProjectStore.ts';
 import * as ThreadCommandExecutor from '../orchestration-v2/ThreadCommandExecutor.ts';
 import { planThreadDeletion } from '../orchestration-v2/ThreadDeletion.ts';

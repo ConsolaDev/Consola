@@ -1,8 +1,5 @@
-import {
-  TURN_INTERRUPT_MID_TOOL_PROMPT,
-  TURN_INTERRUPT_RECOVERY_PROMPT,
-  type OrchestratorFixtureInput,
-} from '../shared.ts';
+import { TURN_INTERRUPT_MID_TOOL_PROMPT, TURN_INTERRUPT_RECOVERY_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function turnInterruptRestartInput(): OrchestratorFixtureInput {
   return {

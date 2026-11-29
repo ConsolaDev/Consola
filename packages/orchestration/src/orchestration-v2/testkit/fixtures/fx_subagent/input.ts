@@ -1,4 +1,5 @@
-import { SUBAGENT_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { SUBAGENT_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 /**
  * fx's Auto mode. In Supervised, fx 0.0.14 parks a sub-agent that needs

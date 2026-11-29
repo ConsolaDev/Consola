@@ -1,13 +1,12 @@
-import {
-  type ListTextGeneratorModelsInput,
-  type ListTextGeneratorModelsResult,
-  type TextGeneratorConfig,
-  TextGeneratorError,
-  type TextGeneratorModel,
-  textGeneratorForSelection,
+import { TextGeneratorError, textGeneratorForSelection } from '@t3tools/contracts';
+import type {
+  ListTextGeneratorModelsInput,
+  ListTextGeneratorModelsResult,
+  TextGeneratorConfig,
+  TextGeneratorModel,
 } from '@t3tools/contracts';
 import { TextGenerationError } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
 import * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
 import * as Context from 'effect/Context';
@@ -21,11 +20,8 @@ import * as SecretResolverLayer from '../secrets/SecretResolver.ts';
 import { requireSettingsSecret } from '../secrets/settingsSecretValue.ts';
 import * as ServerSettings from '../serverSettings.ts';
 import { SECRET_REDACTED } from '../settingsSecrets.ts';
-import {
-  TEXT_GENERATOR_DRIVERS,
-  type TextGeneratorConnection,
-  TextGeneratorRequestError,
-} from './textGeneratorDrivers.ts';
+import { TEXT_GENERATOR_DRIVERS, TextGeneratorRequestError } from './textGeneratorDrivers.ts';
+import type { TextGeneratorConnection } from './textGeneratorDrivers.ts';
 
 /** Text generators configured in settings: model APIs that generate text but cannot run agents. */
 export class TextGenerators extends Context.Service<

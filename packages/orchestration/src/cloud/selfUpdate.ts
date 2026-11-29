@@ -1,11 +1,10 @@
-import {
-  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
-  ServerSelfUpdateError,
-  type ServerSelfUpdateCapability,
-  type ServerSelfUpdateInput,
-  type ServerSelfUpdateProgressEvent,
-  type ServerSelfUpdateProgressStage,
-  type ServerSelfUpdateResult,
+import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE, ServerSelfUpdateError } from '@t3tools/contracts';
+import type {
+  ServerSelfUpdateCapability,
+  ServerSelfUpdateInput,
+  ServerSelfUpdateProgressEvent,
+  ServerSelfUpdateProgressStage,
+  ServerSelfUpdateResult,
 } from '@t3tools/contracts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Config from 'effect/Config';

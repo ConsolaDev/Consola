@@ -1,9 +1,7 @@
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import {
-  resolveSelfInvocation,
-  type SelfInvocation,
-} from '@consola/harness-core/server/nodeRuntime';
-import { type OrchestrationV2ProviderCapabilities } from '@consola/conversation';
+import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import type { OrchestrationV2ProviderCapabilities } from '@consola/conversation';
 import { FxSettings } from '../settings.ts';
 import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
@@ -24,28 +22,27 @@ import {
   FX_DRIVER_KIND,
   FX_SESSION_META,
   fxPermissionDisposition,
-  type FxModelChoice,
   FX_MODE_CONFIG_ID,
   fxToolCallWasCancelled,
   fxSessionModeForPolicy,
   makeFxAcpRuntime,
   withFxSessionMode,
 } from './acpSupport.ts';
+import type { FxModelChoice } from './acpSupport.ts';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type {
+  ProviderAdapterDriver,
+  ProviderAdapterDriverCreateInput,
 } from '@consola/harness-core/server/adapterDriver';
-import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
-  type AcpAdapterV2SubagentUpdate,
+import { AcpProviderCapabilitiesV2, makeAcpAdapterV2 } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2Flavor,
+  AcpAdapterV2RuntimeInput,
+  AcpAdapterV2SubagentUpdate,
 } from '@consola/harness-acp/server/adapter';
 import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 

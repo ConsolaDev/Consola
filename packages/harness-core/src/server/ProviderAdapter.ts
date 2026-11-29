@@ -1,17 +1,22 @@
-import type { OrchestrationV2HistoricalMessage } from '@consola/conversation';
+import type {
+  OrchestrationV2HistoricalMessage,
+  ModelSelection,
+  NodeId,
+  OrchestrationV2ProviderCapabilities,
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+  RunAttemptId,
+} from '@consola/conversation';
 import {
   ChatAttachment,
   CheckpointId,
   MessageId,
-  ModelSelection,
-  NodeId,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderSession,
   OrchestrationV2PlanArtifact,
-  OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRetry,
   OrchestrationV2ProviderThread,
@@ -19,18 +24,15 @@ import {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
-  ProviderApprovalDecision,
   ProviderInteractionMode,
   ProviderDriverKind,
   ProviderInstanceId,
   PositiveInt,
-  ProviderUserInputAnswers,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RuntimeMode,
   RuntimeRequestId,
-  RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -45,7 +47,7 @@ import type {
   ProviderSelectionTransitionPlan,
 } from './selectionTransition.ts';
 import type { AgentFeedbackMode } from '../settings.ts';
-import { ProviderMcpSignInError } from '../provider.ts';
+import type { ProviderMcpSignInError } from '../provider.ts';
 
 /** The folders of a multi-folder thread besides `cwd`. Single-folder threads omit it. */
 export const ProviderAdapterV2RuntimeWorkspace = Schema.Struct({

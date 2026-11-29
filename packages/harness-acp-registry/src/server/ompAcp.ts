@@ -1,7 +1,5 @@
-import {
-  type OrchestrationV2UserInputQuestion,
-  TrimmedNonEmptyString,
-} from '@consola/conversation';
+import { TrimmedNonEmptyString } from '@consola/conversation';
+import type { OrchestrationV2UserInputQuestion } from '@consola/conversation';
 import type { AcpAdapterV2Flavor } from '@consola/harness-acp/server/adapter';
 import * as Schema from 'effect/Schema';
 

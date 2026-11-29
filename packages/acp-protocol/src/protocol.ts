@@ -10,12 +10,12 @@ import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
 import type * as PlatformError from 'effect/PlatformError';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
-import * as Stdio from 'effect/Stdio';
+import type * as Stdio from 'effect/Stdio';
 import * as RpcClient from 'effect/rpc/RpcClient';
 import * as RpcClientError from 'effect/rpc/RpcClientError';
-import * as RpcMessage from 'effect/rpc/RpcMessage';
+import type * as RpcMessage from 'effect/rpc/RpcMessage';
 import * as RpcSerialization from 'effect/rpc/RpcSerialization';
 import * as RpcServer from 'effect/rpc/RpcServer';
 

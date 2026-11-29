@@ -1,4 +1,4 @@
-import {
+import type {
   ContextTransferId,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
@@ -9,10 +9,10 @@ import {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
-  ThreadId,
 } from '@consola/conversation';
+import { ThreadId } from '@consola/conversation';
 import * as Context from 'effect/Context';
-import * as DateTime from 'effect/DateTime';
+import type * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';

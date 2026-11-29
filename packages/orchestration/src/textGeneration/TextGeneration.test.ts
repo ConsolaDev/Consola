@@ -1,16 +1,10 @@
 // t3's text generation service: which instance a request goes to, and its fallbacks. These cases
 // sat in Codex's text generation tests (`CodexTextGeneration.test.ts`), which left this tree with
 // Codex's harness (`@consola/harness-codex`); they test the server's routing, not Codex's CLI.
-import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  type ServerProvider,
-} from '@consola/harness-core';
-import {
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelSelection,
-} from '@consola/conversation';
+import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
+import { ProjectId, ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
 import type { ProviderInstance } from '@consola/harness-core/server/driver';
 import { it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';

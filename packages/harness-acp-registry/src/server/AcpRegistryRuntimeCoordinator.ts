@@ -1,8 +1,8 @@
-import {
-  type AcpRegistryAcceptUrlAuthInput,
-  type AcpRegistryUrlAuthAction,
+import type {
+  AcpRegistryAcceptUrlAuthInput,
+  AcpRegistryUrlAuthAction,
 } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as DateTime from 'effect/DateTime';

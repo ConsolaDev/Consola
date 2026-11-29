@@ -23,10 +23,10 @@ import * as Headers from 'effect/http/Headers';
 import { MarkedText, markedTextEnglish } from '../errors/translatable.ts';
 import {
   AuthWebSocketTicketResult,
-  type AuthWebSocketTicketUse,
   EnvironmentAuthInvalidBody,
   HostEnvironmentDescriptor,
 } from '../rpc/hostWire.ts';
+import type { AuthWebSocketTicketUse } from '../rpc/hostWire.ts';
 
 const DEFAULT_REMOTE_REQUEST_TIMEOUT_MS = 10_000;
 

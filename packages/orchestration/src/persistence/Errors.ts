@@ -1,6 +1,6 @@
 import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as SchemaIssue from 'effect/SchemaIssue';
+import type * as SchemaIssue from 'effect/SchemaIssue';
 
 function summarizeSchemaIssue(issue: SchemaIssue.Issue): string {
   switch (issue._tag) {

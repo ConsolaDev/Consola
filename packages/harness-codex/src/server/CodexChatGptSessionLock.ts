@@ -2,7 +2,7 @@
 import * as NodePath from 'node:path';
 import { lock } from 'proper-lockfile';
 import { ProviderSetupError } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 

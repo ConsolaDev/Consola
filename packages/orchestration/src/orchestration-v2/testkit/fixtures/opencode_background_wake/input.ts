@@ -1,4 +1,5 @@
-import { OPENCODE_BACKGROUND_WAKE_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { OPENCODE_BACKGROUND_WAKE_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function openCodeBackgroundWakeInput(): OrchestratorFixtureInput {
   return {

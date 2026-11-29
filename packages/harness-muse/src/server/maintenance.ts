@@ -1,4 +1,4 @@
-import { type ServerProvider } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import { compareSemverVersions } from '@consola/harness-core/shared/semver';
 import * as Effect from 'effect/Effect';
@@ -11,9 +11,11 @@ import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeManualOnlyProviderMaintenanceCapabilities,
   makeProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilitiesResolver,
   resolveMiseProviderMaintenance,
+} from '@consola/harness-core/server/maintenanceResolver';
+import type {
+  ProviderMaintenanceCapabilities,
+  ProviderMaintenanceCapabilitiesResolver,
 } from '@consola/harness-core/server/maintenanceResolver';
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import { parseGenericCliVersion } from '@consola/harness-core/server/snapshotProbe';

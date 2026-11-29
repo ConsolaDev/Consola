@@ -6,33 +6,30 @@ import {
 } from './xaiAcpExtension.ts';
 import { discoverGrokSkills, leadingGrokSkillMention } from './skills.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import {
-  resolveSelfInvocation,
-  type SelfInvocation,
-} from '@consola/harness-core/server/nodeRuntime';
+import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
 import { defaultInstanceIdForDriver } from '@consola/harness-core';
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-  type OrchestrationV2ProviderCapabilities,
-  type RuntimeMode,
-  type ThreadTokenUsageSnapshot,
+import { NonNegativeInt, ProviderDriverKind } from '@consola/conversation';
+import type {
+  OrchestrationV2ProviderCapabilities,
+  RuntimeMode,
+  ThreadTokenUsageSnapshot,
 } from '@consola/conversation';
 import { GrokSettings } from '../settings.ts';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
-import * as FileSystem from 'effect/FileSystem';
+import type * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
-import * as Path from 'effect/Path';
+import type * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
-import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as EffectAcpErrors from '@consola/acp-protocol/errors';
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
 
-import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
-import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import type * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import type * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { makeAcpNativeLoggerFactory } from '@consola/harness-acp/server/nativeLogging';
 import {
   applyGrokAcpModelSelection,
@@ -71,22 +68,21 @@ import {
   findModelConfigOption,
   sessionModelStateFromInitialize,
 } from '@consola/harness-acp/server/runtimeModel';
-import * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
-import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
-import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type {
+  ProviderAdapterDriver,
+  ProviderAdapterDriverCreateInput,
 } from '@consola/harness-core/server/adapterDriver';
-import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2ExtensionContext,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
+import { AcpProviderCapabilitiesV2, makeAcpAdapterV2 } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2ExtensionContext,
+  AcpAdapterV2Flavor,
+  AcpAdapterV2RuntimeInput,
 } from '@consola/harness-acp/server/adapter';
 
 const isXAiPromptFailureText = Schema.is(XAiPromptFailureText);

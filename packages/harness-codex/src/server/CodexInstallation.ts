@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest.
-import {
-  type ProviderInstallState,
-  type ServerProviderCompatibilityAdvisory,
+import type {
+  ProviderInstallState,
+  ServerProviderCompatibilityAdvisory,
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import { cliArchiveTarCommand, parseChecksums } from '@consola/harness-core/shared/cliRelease';
@@ -21,7 +21,7 @@ import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';

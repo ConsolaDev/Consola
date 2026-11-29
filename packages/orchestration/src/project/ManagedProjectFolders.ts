@@ -1,9 +1,7 @@
-import {
-  GitCommandError,
-  type GitManagerServiceError,
-  VcsProcessSpawnError,
-} from '@t3tools/contracts';
-import { CommandId, ProjectId, type ProjectScript, type ThreadId } from '@consola/conversation';
+import { GitCommandError, VcsProcessSpawnError } from '@t3tools/contracts';
+import type { GitManagerServiceError } from '@t3tools/contracts';
+import { CommandId, ProjectId } from '@consola/conversation';
+import type { ProjectScript, ThreadId } from '@consola/conversation';
 import { newProjectFolderName } from '@t3tools/shared/path';
 import { foldLatinDiacritics } from '@consola/harness-core/shared/path';
 import * as Cause from 'effect/Cause';

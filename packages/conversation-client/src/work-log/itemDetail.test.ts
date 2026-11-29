@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from '@consola/conversation';
+import { ThreadId, TurnItemId } from '@consola/conversation';
+import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 
 import { isJsonToolText, turnItemOutputImages, turnItemOutputText } from './itemDetail.ts';

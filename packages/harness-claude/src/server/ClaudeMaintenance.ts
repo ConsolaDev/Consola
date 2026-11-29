@@ -4,8 +4,10 @@ import {
   makePackageManagedProviderMaintenanceResolver,
   normalizeCommandPath,
   resolveProviderMaintenanceCapabilitiesEffect,
-  type ProviderMaintenanceCapabilities,
-  type ProviderMaintenanceResolverServices,
+} from '@consola/harness-core/server/maintenanceResolver';
+import type {
+  ProviderMaintenanceCapabilities,
+  ProviderMaintenanceResolverServices,
 } from '@consola/harness-core/server/maintenanceResolver';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { fromLenientJson } from '@consola/harness-core/shared/schemaJson';

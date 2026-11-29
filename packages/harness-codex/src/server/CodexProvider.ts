@@ -14,11 +14,11 @@ import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as Schedule from 'effect/Schedule';
 import * as Scope from 'effect/Scope';
-import * as Types from 'effect/Types';
+import type * as Types from 'effect/Types';
 import * as ChildProcess from 'effect/process/ChildProcess';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as CodexClient from '@consola/codex-protocol/client';
-import * as CodexSchema from '@consola/codex-protocol/schema';
+import type * as CodexSchema from '@consola/codex-protocol/schema';
 import * as CodexErrors from '@consola/codex-protocol/errors';
 
 import type {
@@ -30,8 +30,9 @@ import type {
   ProviderOptionDescriptor,
   ServerProviderModel,
   ServerProviderSkill,
+  ServerSettingsError,
 } from '@consola/harness-core';
-import { PREFERRED_DEFAULT_CODEX_MODELS, ServerSettingsError } from '@consola/harness-core';
+import { PREFERRED_DEFAULT_CODEX_MODELS } from '@consola/harness-core';
 
 import { codexModelFamily, formatCodexModelName } from '@consola/harness-core/shared/model';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
@@ -48,16 +49,12 @@ import {
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
-  type ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { makeUnavailableUsageLimits } from '@consola/harness-core/server/usageLimits';
-import {
-  codexRateLimitsFailureMessage,
-  codexRateLimitsToLimits,
-  type CodexRateLimitSnapshot,
-  type CodexResetCreditsSummary,
-} from './codexUsageLimits.ts';
+import { codexRateLimitsFailureMessage, codexRateLimitsToLimits } from './codexUsageLimits.ts';
+import type { CodexRateLimitSnapshot, CodexResetCreditsSummary } from './codexUsageLimits.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 const isCodexAppServerSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
 

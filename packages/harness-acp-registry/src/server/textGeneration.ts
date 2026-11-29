@@ -13,10 +13,8 @@ import { findModelConfigOption } from '@consola/harness-acp/server/runtimeModel'
 import { flattenSelectChoices } from '@consola/harness-acp/server/sessionConfig';
 
 import * as AcpRegistrySupport from './AcpRegistrySupport.ts';
-import {
-  makeAcpRegistryManagementRuntime,
-  type AcpRegistryConfigurationProbeInput,
-} from './probe.ts';
+import { makeAcpRegistryManagementRuntime } from './probe.ts';
+import type { AcpRegistryConfigurationProbeInput } from './probe.ts';
 
 const TIMEOUT = '3 minutes';
 const isTextGenerationError = Schema.is(TextGenerationError);

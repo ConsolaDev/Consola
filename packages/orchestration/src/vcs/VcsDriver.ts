@@ -8,8 +8,8 @@ import type {
   VcsListWorkspaceFilesResult,
   VcsRepositoryIdentity,
 } from '@t3tools/contracts';
-import { CheckpointRef } from '@consola/conversation';
-import * as VcsProcess from './VcsProcess.ts';
+import type { CheckpointRef } from '@consola/conversation';
+import type * as VcsProcess from './VcsProcess.ts';
 
 export interface VcsCaptureCheckpointInput {
   readonly cwd: string;

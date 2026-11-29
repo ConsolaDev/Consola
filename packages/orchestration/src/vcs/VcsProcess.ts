@@ -5,19 +5,21 @@ import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Schedule from 'effect/Schedule';
 import * as Semaphore from 'effect/Semaphore';
-import { ChildProcessSpawner } from 'effect/process';
+import type { ChildProcessSpawner } from 'effect/process';
 
 import {
-  type VcsError,
-  type VcsProcessErrorContext,
   VcsProcessExitError,
-  type VcsProcessExitFailureKind,
   VcsProcessMissingExitCodeError,
   VcsProcessOutputLimitError,
   VcsProcessOutputReadError,
   VcsProcessSpawnError,
   VcsProcessStdinWriteError,
   VcsProcessTimeoutError,
+} from '@t3tools/contracts';
+import type {
+  VcsError,
+  VcsProcessErrorContext,
+  VcsProcessExitFailureKind,
 } from '@t3tools/contracts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import type { SourceControlProcessInput } from '@t3tools/source-control-core/server/SourceControlHost';

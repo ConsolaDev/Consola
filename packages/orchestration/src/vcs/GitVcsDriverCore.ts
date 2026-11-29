@@ -20,22 +20,21 @@ import * as Ref from 'effect/Ref';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as Schedule from 'effect/Schedule';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
-import {
-  GitCommandError,
-  type GitCommandFailureReason,
-  T3_PROJECT_FILE_NAME,
-  type ReviewBranchCommitsInput,
-  type ReviewDiffChangeType,
-  type ReviewDiffFileContentsInput,
-  type ReviewDiffPreviewInput,
-  type ReviewDiffFileStat,
-  type ReviewDiffPreviewSource,
-  type VcsRef,
+import { GitCommandError, T3_PROJECT_FILE_NAME } from '@t3tools/contracts';
+import type {
+  GitCommandFailureReason,
+  ReviewBranchCommitsInput,
+  ReviewDiffChangeType,
+  ReviewDiffFileContentsInput,
+  ReviewDiffPreviewInput,
+  ReviewDiffFileStat,
+  ReviewDiffPreviewSource,
+  VcsRef,
 } from '@t3tools/contracts';
 import { trimAsciiWhitespace } from '@consola/conversation';
 import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
@@ -48,7 +47,8 @@ import { parseT3ProjectFile } from '@t3tools/shared/t3ProjectFile';
 import { resolveProjectFileBackedSetting } from '@t3tools/shared/projectSettings';
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from '../observability/Metrics.ts';
 import * as GitVcsDriver from './GitVcsDriver.ts';
-import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from './removeEmptyDirectory.ts';
+import { removeEmptyDirectory } from './removeEmptyDirectory.ts';
+import type { RemoveEmptyDirectoryError } from './removeEmptyDirectory.ts';
 import { VcsAutomaticFetchInterval } from './VcsAutomaticFetchInterval.ts';
 import { gitConfigEnv, serverGitConfigEnv, unsetInheritedRepositoryEnv } from './VcsProcess.ts';
 import { makeWorktreeCheckoutCache } from './worktreeCheckoutCache.ts';

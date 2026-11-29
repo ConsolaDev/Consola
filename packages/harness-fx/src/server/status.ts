@@ -1,7 +1,7 @@
-import {
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSubProvider,
+import type {
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSubProvider,
 } from '@consola/harness-core';
 import type { FxSettings } from '../settings.ts';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
@@ -22,21 +22,23 @@ import {
   FX_EFFORT_OPTION_DESCRIPTOR,
   FX_FULL_ACCESS_MODE_ID,
   FX_SUPPORTED_RUNTIME_MODES,
-  type FxModelChoice,
   fxModelSlug,
 } from './acpSupport.ts';
+import type { FxModelChoice } from './acpSupport.ts';
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
   isCommandMissingCause,
   nonEmptyTrimmed,
   parseCliVersionResult,
-  type ProviderProbeResult,
   providerModelsFromSettings,
-  type ServerProviderDraft,
   providerProbeEnvironment,
   resolveProviderProbeTimeoutMs,
   spawnAndCollect,
+} from '@consola/harness-core/server/snapshotProbe';
+import type {
+  ProviderProbeResult,
+  ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
 
 const fxPresentation = (fullAccess: boolean) => ({

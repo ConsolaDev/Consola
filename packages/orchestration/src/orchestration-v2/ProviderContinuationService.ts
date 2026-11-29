@@ -1,9 +1,5 @@
-import {
-  CommandId,
-  type MessageId,
-  type OrchestrationV2ThreadProjection,
-  type ThreadId,
-} from '@consola/conversation';
+import { CommandId } from '@consola/conversation';
+import type { MessageId, OrchestrationV2ThreadProjection, ThreadId } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';

@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
-  type ThreadPullRequestLink,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -15,6 +9,14 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  ThreadPullRequestLink,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 

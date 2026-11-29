@@ -1,13 +1,7 @@
 import { managedRuntimeModeCeilingMessage } from '@t3tools/contracts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
-import {
-  ModelSelection,
-  OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeMode,
-  ThreadId,
-} from '@consola/conversation';
+import type { ModelSelection, OrchestrationV2AppThread } from '@consola/conversation';
+import { ProjectId, ProviderInstanceId, RuntimeMode, ThreadId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

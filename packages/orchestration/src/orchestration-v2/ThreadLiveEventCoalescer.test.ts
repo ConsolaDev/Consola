@@ -3,12 +3,14 @@ import {
   MessageId,
   ProjectId,
   ProviderInstanceId,
-  type OrchestrationV2ThreadProjection,
   ThreadId,
   RunId,
   TurnItemId,
-  type OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2TurnItem,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadStreamItem,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import { it } from '@effect/vitest';
 import * as DateTime from 'effect/DateTime';

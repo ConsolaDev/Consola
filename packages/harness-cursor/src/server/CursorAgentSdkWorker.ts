@@ -15,13 +15,15 @@ import * as Stream from 'effect/Stream';
 
 import * as CursorAgentSdk from './CursorAgentSdk.ts';
 import {
-  type CursorWorkerMessage,
-  type CursorWorkerRequest,
-  type SerializedRunnerFailure,
   decodeWorkerFrame,
   encodeWorkerFrame,
   serializeRunResult,
   serializeWorkerError,
+} from './CursorAgentSdkWorkerProtocol.ts';
+import type {
+  CursorWorkerMessage,
+  CursorWorkerRequest,
+  SerializedRunnerFailure,
 } from './CursorAgentSdkWorkerProtocol.ts';
 import * as CursorSdk from './CursorSdk.ts';
 import { runCursorTextGenerationInProcess } from './textGeneration.ts';

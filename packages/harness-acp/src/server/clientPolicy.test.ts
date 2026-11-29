@@ -14,8 +14,8 @@ import {
   acpPermissionDisposition,
   makeAcpClientPolicyGrants,
   mergeAcpChangedPaths,
-  type AcpRuntimePolicy,
 } from './clientPolicy.ts';
+import type { AcpRuntimePolicy } from './clientPolicy.ts';
 
 function permissionRequest(
   kind: NonNullable<EffectAcpSchema.RequestPermissionRequest['toolCall']['kind']>,

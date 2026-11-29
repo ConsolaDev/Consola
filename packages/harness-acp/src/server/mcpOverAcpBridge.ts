@@ -5,10 +5,8 @@ import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import type * as AcpSchema from '@consola/acp-protocol/compat';
-import {
-  MCP_TOOL_EXPOSURE_HEADER,
-  type McpToolExposureMode,
-} from '@consola/harness-core/server/mcpSession';
+import { MCP_TOOL_EXPOSURE_HEADER } from '@consola/harness-core/server/mcpSession';
+import type { McpToolExposureMode } from '@consola/harness-core/server/mcpSession';
 
 import { responsePayloads } from './mcpResponsePayloads.ts';
 

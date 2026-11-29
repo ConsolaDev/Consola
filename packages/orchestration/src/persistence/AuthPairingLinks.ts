@@ -9,12 +9,8 @@ import * as SqlSchema from 'effect/sql/SqlSchema';
 
 import { AuthClientMetadata, AuthEnvironmentScopes } from '@t3tools/contracts';
 
-import {
-  type AuthPairingLinkRepositoryError,
-  PersistenceDecodeError,
-  type PersistenceErrorCorrelation,
-  PersistenceSqlError,
-} from './Errors.ts';
+import { PersistenceDecodeError, PersistenceSqlError } from './Errors.ts';
+import type { AuthPairingLinkRepositoryError, PersistenceErrorCorrelation } from './Errors.ts';
 
 /**
  * These subjects are reserved for one kind and level of MCP authorization.

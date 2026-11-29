@@ -1,4 +1,5 @@
-import { CommandId, type RunId } from '@consola/conversation';
+import { CommandId } from '@consola/conversation';
+import type { RunId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';

@@ -1,4 +1,4 @@
-import { type ServerProvider } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import { MuseSettings } from '../settings.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
@@ -13,12 +13,12 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
-import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import type * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { makeMuseTextGeneration } from './textGeneration.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import { makeMuseAdapterV2 } from './adapter.ts';
-import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import { checkMuseProviderStatus, makePendingMuseProvider } from './status.ts';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
@@ -29,11 +29,8 @@ import { enrichMuseSnapshot, latestMuseVersion, museMaintenance } from './mainte
 import { makeMuseEnvironment } from './sdk.ts';
 import { museUsageReader } from './usage.ts';
 import type * as MuseUsageHome from './MuseUsageHome.ts';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import {
   makeCachedProviderMaintenanceResolution,
@@ -42,8 +39,8 @@ import {
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 
 const DRIVER_KIND = ProviderDriverKind.make('muse');

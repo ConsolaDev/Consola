@@ -1,12 +1,12 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import {
-  type ModelCapabilities,
-  type ProviderOptionDescriptor,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
-  settingsSecretLiteral,
+import { settingsSecretLiteral } from '@consola/harness-core';
+import type {
+  ModelCapabilities,
+  ProviderOptionDescriptor,
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import type { OpenCodeSettings } from '../settings.ts';
@@ -26,15 +26,15 @@ import { createModelCapabilities } from '@consola/harness-core/shared/model';
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,
-  type ProviderCompatibilityLookup,
 } from '@consola/harness-core/server/compatibility';
+import type { ProviderCompatibilityLookup } from '@consola/harness-core/server/compatibility';
 import {
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
   nonEmptyTrimmed,
   providerModelsFromSettings,
-  type ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
 import type { ProbedOpenCode } from './versionProbe.ts';
 import type { Agent, ProviderListResponse } from '@opencode-ai/sdk/v2';

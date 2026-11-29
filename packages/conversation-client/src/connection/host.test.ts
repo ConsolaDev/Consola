@@ -33,12 +33,8 @@ import { fakePass, fakePassProvider } from '../testing/fakePass.ts';
 import * as Connectivity from './connectivity.ts';
 import { ConnectionDriver } from './driver.ts';
 import * as HostConnection from './host.ts';
-import {
-  type ConnectionAttemptError,
-  ConnectionTransientError,
-  HostConnectionTarget,
-  type SupervisorConnectionState,
-} from './model.ts';
+import { ConnectionTransientError, HostConnectionTarget } from './model.ts';
+import type { ConnectionAttemptError, SupervisorConnectionState } from './model.ts';
 import * as EnvironmentSupervisor from './supervisor.ts';
 import * as Wakeups from './wakeups.ts';
 

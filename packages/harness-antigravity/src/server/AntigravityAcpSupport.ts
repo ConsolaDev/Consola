@@ -2,17 +2,16 @@ import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  type ChatAttachment,
-  type RuntimeMode,
 } from '@consola/conversation';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type { ChatAttachment, RuntimeMode } from '@consola/conversation';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as Predicate from 'effect/Predicate';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as EffectAcpErrors from '@consola/acp-protocol/errors';
@@ -23,11 +22,8 @@ import {
   makeAntigravityStdoutTransform,
 } from './antigravityAuthSupport.ts';
 import * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
-import {
-  acpPermissionDisposition,
-  unknownRecord,
-  type AcpRuntimePolicy,
-} from '@consola/harness-acp/server/clientPolicy';
+import { acpPermissionDisposition, unknownRecord } from '@consola/harness-acp/server/clientPolicy';
+import type { AcpRuntimePolicy } from '@consola/harness-acp/server/clientPolicy';
 import type { AcpSessionModeState } from '@consola/harness-acp/server/runtimeModel';
 import { CONSOLA_MCP_TOOL_NAMES } from '@consola/harness-core/shared/consolaMcpToolPresentation';
 import { TOOL_CALL, TOOL_SEARCH } from '@consola/harness-core/server/mcpSession';

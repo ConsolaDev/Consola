@@ -11,8 +11,8 @@ import {
   terminalOutputResumeText,
   terminalOutputSpans,
   terminalOutputTail,
-  type TerminalOutputState,
 } from './terminalOutput.ts';
+import type { TerminalOutputState } from './terminalOutput.ts';
 
 function feed(chunks: ReadonlyArray<string>, maxChars?: number): TerminalOutputState {
   return chunks.reduce(

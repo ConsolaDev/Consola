@@ -30,9 +30,8 @@ import {
   loadOpenCode2Workspace,
   makeOpenCode2CatalogWatch,
   makeOpenCode2ModelLoader,
-  type OpenCode2Model,
-  type OpenCode2Workspace,
 } from './status.ts';
+import type { OpenCode2Model, OpenCode2Workspace } from './status.ts';
 import { readOpenCodeGoUsageLimits } from './usageLimits.ts';
 import { probeOpenCodeRuntime } from './versionProbe.ts';
 import {

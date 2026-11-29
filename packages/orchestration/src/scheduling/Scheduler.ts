@@ -3,7 +3,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Ref from 'effect/Ref';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 
 import { forkParked, withoutParentSpan } from '../serverActivation.ts';

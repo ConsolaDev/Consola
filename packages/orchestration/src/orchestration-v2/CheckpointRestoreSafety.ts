@@ -1,11 +1,10 @@
-import { type TaskFolder } from '@t3tools/contracts';
-import {
-  isLiveSubagentShell,
-  isProviderNativeSubagentThread,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadShell,
+import type { TaskFolder } from '@t3tools/contracts';
+import { isLiveSubagentShell, isProviderNativeSubagentThread } from '@consola/conversation';
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ThreadShell,
 } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import type * as FileSystem from 'effect/FileSystem';

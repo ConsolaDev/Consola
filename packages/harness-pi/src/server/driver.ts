@@ -1,5 +1,5 @@
 // User-wide ~/.pi/agent state makes continuation identity use default instance grouping.
-import { type ServerProvider } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import { PiSettings } from '../settings.ts';
 import * as Effect from 'effect/Effect';
@@ -13,7 +13,8 @@ import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLa
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { piUsageReader } from './usage.ts';
 import { makePiTextGeneration } from './textGeneration.ts';
-import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from './adapter.ts';
+import { PiAdapterV2Driver } from './adapter.ts';
+import type { PiAdapterV2DriverEnv } from './adapter.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import {
   buildInitialPiProviderSnapshot,
@@ -22,11 +23,8 @@ import {
   enrichPiSnapshot,
 } from './status.ts';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import {
@@ -37,8 +35,8 @@ import {
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 
 const decodePiSettings = Schema.decodeSync(PiSettings);
 

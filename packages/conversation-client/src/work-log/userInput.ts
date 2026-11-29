@@ -1,4 +1,4 @@
-import { type UserInputAttachmentAnswerPayload } from '@consola/conversation';
+import type { UserInputAttachmentAnswerPayload } from '@consola/conversation';
 import { composerContextProviderTextForDisplay } from '../shared/composerContextDisplay.ts';
 
 function record(value: unknown): Record<string, unknown> | undefined {

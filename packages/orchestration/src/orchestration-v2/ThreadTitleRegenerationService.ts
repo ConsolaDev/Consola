@@ -1,15 +1,15 @@
 import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
 import { isAttachmentOnlyBootstrapPrompt } from '@consola/harness-core/shared/composerContextReferences';
-import { type ServerSettingsError, TextGenerationError } from '@consola/harness-core';
-import {
-  CommandId,
-  ProviderDriverKind,
-  type ChatAttachment,
-  type MessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type RunId,
-  type ThreadId,
+import { TextGenerationError } from '@consola/harness-core';
+import type { ServerSettingsError } from '@consola/harness-core';
+import { CommandId, ProviderDriverKind } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  MessageId,
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  RunId,
+  ThreadId,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';

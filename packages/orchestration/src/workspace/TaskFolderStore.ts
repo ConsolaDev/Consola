@@ -1,4 +1,5 @@
-import { TaskFolder, TaskFolderError, TaskFolderRepository } from '@t3tools/contracts';
+import type { TaskFolder } from '@t3tools/contracts';
+import { TaskFolderError, TaskFolderRepository } from '@t3tools/contracts';
 import { ProjectId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';

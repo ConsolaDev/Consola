@@ -1,7 +1,7 @@
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Ref from 'effect/Ref';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 
 export interface ProviderTextDeltaUpdate {

@@ -3,7 +3,8 @@ import * as NodeFSP from 'node:fs/promises';
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The Muse SDK spawns with Node's child_process, so the launch test quotes arguments the same way.
 import * as NodeChildProcess from 'node:child_process';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { spawnMspConnection, type MspHandshake, type SpawnedMspConnection } from '@muse-code/sdk';
+import { spawnMspConnection } from '@muse-code/sdk';
+import type { MspHandshake, SpawnedMspConnection } from '@muse-code/sdk';
 import { it } from '@effect/vitest';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { SpawnExecutableResolution } from '@consola/harness-core/server/shell';
@@ -20,8 +21,8 @@ import {
   museLaunch,
   museVerbatimPath,
   museWorkspaceRoot,
-  type MuseSdkHost,
 } from './sdk.ts';
+import type { MuseSdkHost } from './sdk.ts';
 
 vi.mock('node:fs/promises', { spy: true });
 

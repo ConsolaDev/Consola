@@ -1,10 +1,7 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import {
-  AcpRegistryOperationError,
-  DEFAULT_PROVIDER_HOST_SETTINGS,
-  type ServerProvider,
-} from '@consola/harness-core';
+import { AcpRegistryOperationError, DEFAULT_PROVIDER_HOST_SETTINGS } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import { ProviderInstanceId } from '@consola/conversation';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';

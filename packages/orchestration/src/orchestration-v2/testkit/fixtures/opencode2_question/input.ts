@@ -1,4 +1,5 @@
-import { OPENCODE2_QUESTION_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { OPENCODE2_QUESTION_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function openCode2QuestionInput(): OrchestratorFixtureInput {
   return {

@@ -1,8 +1,8 @@
 import {
   PROVIDER_THREAD_RESUME_FIRST_PROMPT,
   PROVIDER_THREAD_RESUME_SECOND_PROMPT,
-  type OrchestratorFixtureInput,
 } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 /** Exceed the 30-minute idle timeout to force a fresh process; the second prompt requires resumed history. */
 export function providerThreadResumeInput(): OrchestratorFixtureInput {

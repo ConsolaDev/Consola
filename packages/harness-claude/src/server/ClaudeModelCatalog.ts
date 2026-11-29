@@ -1,10 +1,11 @@
-import {
-  type CustomModelSetting,
-  type ModelCapabilities,
-  type ServerProviderModel,
-  type ServerProviderUpdateRequiredModel,
+import type {
+  CustomModelSetting,
+  ModelCapabilities,
+  ServerProviderModel,
+  ServerProviderUpdateRequiredModel,
 } from '@consola/harness-core';
-import { type ModelSelection, ProviderDriverKind } from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
 import type { ModelInfo as ClaudeModelInfo } from '@anthropic-ai/claude-agent-sdk';
 import * as Option from 'effect/Option';
 import {
@@ -15,12 +16,8 @@ import {
 import { readCustomModelEntries } from '@consola/harness-core/shared/model';
 import { compareSemverVersions } from '@consola/harness-core/shared/semver';
 
-import {
-  type ClaudeCodeCompatibility,
-  type ClaudeCodeProfile,
-  decodeClaudeModelAdapter,
-  decodeClaudeProfileAdapter,
-} from './ClaudeModelManifest.ts';
+import { decodeClaudeModelAdapter, decodeClaudeProfileAdapter } from './ClaudeModelManifest.ts';
+import type { ClaudeCodeCompatibility, ClaudeCodeProfile } from './ClaudeModelManifest.ts';
 import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
 import { bundledProviderCatalog } from '@consola/harness-core/server/modelManifest';
 

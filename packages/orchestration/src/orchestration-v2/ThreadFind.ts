@@ -1,11 +1,13 @@
 import {
   OrchestrationV2TurnItemJson,
-  type OrchestrationV2ProjectedTurnItem,
   OrchestrationV2SearchThreadInput,
-  type OrchestrationV2SearchThreadResult,
-  type OrchestrationV2TurnItem,
   ThreadId,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2SearchThreadResult,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import { searchableMessageSegments, searchablePlanSegments } from '@t3tools/shared/threadFindText';
 import { countThreadSearchOccurrences } from '@t3tools/shared/threadSearch';
@@ -21,11 +23,8 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
 import * as SqlClient from 'effect/sql/SqlClient';
-import {
-  ProjectionStoreReadError,
-  ProjectionStoreThreadNotFoundError,
-  type ProjectionStoreV2Error,
-} from './ProjectionStore.ts';
+import { ProjectionStoreReadError, ProjectionStoreThreadNotFoundError } from './ProjectionStore.ts';
+import type { ProjectionStoreV2Error } from './ProjectionStore.ts';
 
 interface FindRow {
   readonly position: number;

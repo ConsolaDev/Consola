@@ -1,8 +1,5 @@
-import {
-  managedNightlyDeniedMessage,
-  managedUpdatesMessage,
-  type ManagedPolicyDocument,
-} from '@t3tools/contracts';
+import { managedNightlyDeniedMessage, managedUpdatesMessage } from '@t3tools/contracts';
+import type { ManagedPolicyDocument } from '@t3tools/contracts';
 import type { CliReleaseChannel } from '@consola/harness-core/shared/cliRelease';
 
 /**

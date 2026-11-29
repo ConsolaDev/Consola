@@ -1,7 +1,8 @@
 import { MCP_APP_DOCUMENT_MESSAGE } from '@consola/conversation/mcpApp';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { attachMcpAppDocumentLink, type McpAppDocumentPort } from './documentLink.ts';
+import { attachMcpAppDocumentLink } from './documentLink.ts';
+import type { McpAppDocumentPort } from './documentLink.ts';
 import { decideMcpAppToolCall } from './host.ts';
 
 /** A document's port: what the link sends it, and a way to answer as the document. */

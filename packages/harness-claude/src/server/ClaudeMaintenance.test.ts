@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { expect, it } from '@effect/vitest';
 import { DEFAULT_PROVIDER_HOST_SETTINGS } from '@consola/harness-core';
-import { type ServerProvider } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import {

@@ -1,18 +1,20 @@
 import {
   officialAcpRegistryIconUrlForAgentId,
   resolveOfficialAcpRegistryIconUrl,
-  type AcpRegistryOperationError,
-  type AcpRegistryProbeModel,
-  type CustomModelSetting,
-  type ServerProvider,
-  type ServerProviderModel,
+} from '@consola/harness-core';
+import type {
+  AcpRegistryOperationError,
+  AcpRegistryProbeModel,
+  CustomModelSetting,
+  ServerProvider,
+  ServerProviderModel,
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import { AcpRegistrySettings } from '../settings.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
 import * as Clock from 'effect/Clock';
-import * as Digest from 'effect/crypto/Digest';
+import type * as Digest from 'effect/crypto/Digest';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -27,16 +29,14 @@ import * as Semaphore from 'effect/Semaphore';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
-import { AcpRegistryAdapterV2Driver, type AcpRegistryAdapterV2DriverEnv } from './adapter.ts';
+import { AcpRegistryAdapterV2Driver } from './adapter.ts';
+import type { AcpRegistryAdapterV2DriverEnv } from './adapter.ts';
 import { makeAcpRegistryTextGeneration } from './textGeneration.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import {
   providerModelsFromSettings,
   providerProbeEnvironment,
@@ -45,14 +45,9 @@ import { makeManualOnlyProviderMaintenanceCapabilities } from '@consola/harness-
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import {
-  type AcpRegistryAvailableCommands,
-  type AcpRegistryConfigurationProbe,
-  type AcpRegistryConfigurationProbeResult,
-  type AcpRegistryLiveConfiguration,
-  type AcpRegistryModelDiscovery,
   deleteAcpRegistrySession,
   disableAcpRegistryProvider,
   listAcpRegistrySessions,
@@ -60,6 +55,13 @@ import {
   logoutAcpRegistry,
   probeAcpRegistryConfiguration,
   setAcpRegistryProvider,
+} from './probe.ts';
+import type {
+  AcpRegistryAvailableCommands,
+  AcpRegistryConfigurationProbe,
+  AcpRegistryConfigurationProbeResult,
+  AcpRegistryLiveConfiguration,
+  AcpRegistryModelDiscovery,
 } from './probe.ts';
 import * as AcpRegistrySupport from './AcpRegistrySupport.ts';
 import * as AcpRegistryRuntimeCoordinator from './AcpRegistryRuntimeCoordinator.ts';

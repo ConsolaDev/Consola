@@ -1,16 +1,16 @@
-import {
-  GoogleAccountVerificationUrl,
-  type NodeId,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderFailureClass,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2TurnItem,
-  type ProviderDriverKind,
-  type ProviderThreadId,
-  type ProviderTurnId,
-  type RunId,
-  type ThreadId,
-  type TurnItemId,
+import { GoogleAccountVerificationUrl } from '@consola/conversation';
+import type {
+  NodeId,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderFailureClass,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2TurnItem,
+  ProviderDriverKind,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunId,
+  ThreadId,
+  TurnItemId,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Cause from 'effect/Cause';

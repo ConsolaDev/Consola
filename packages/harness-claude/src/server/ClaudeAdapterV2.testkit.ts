@@ -1,23 +1,22 @@
 import { ClaudeSettings } from '@consola/harness-core';
-import {
-  forkSession,
-  query,
-  type CanUseTool,
-  type PermissionResult,
-  type SDKAssistantMessage,
-  type SDKMessage,
-  type SDKUserMessage,
+import { forkSession, query } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  CanUseTool,
+  PermissionResult,
+  SDKAssistantMessage,
+  SDKMessage,
+  SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { SpawnExecutableResolution } from '@consola/harness-core/server/shell';
-import {
-  type ChatAttachment,
-  ProviderReplayEntry,
-  type ModelSelection,
-  type ProviderApprovalDecision,
-  type ProviderReplayTranscript,
+import { ProviderReplayEntry } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ModelSelection,
+  ProviderApprovalDecision,
+  ProviderReplayTranscript,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as SecureRandom from 'effect/crypto/SecureRandom';

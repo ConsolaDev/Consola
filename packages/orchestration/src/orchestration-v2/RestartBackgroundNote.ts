@@ -1,15 +1,15 @@
-import {
-  isDeliveredProviderTurn,
-  type NodeId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RestartCancelledBackgroundWork,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
+import { isDeliveredProviderTurn } from '@consola/conversation';
+import type {
+  NodeId,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RestartCancelledBackgroundWork,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import { subagentHoldsCompletion } from '@consola/harness-core/server/subagentProjection';
 import { backgroundWorkHoldsCompletion } from '@consola/harness-core/shared/orchestrationV2PendingBackgroundWork';

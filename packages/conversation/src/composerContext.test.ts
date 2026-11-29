@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import {
-  COMPOSER_CONTEXT_KINDS,
-  ComposerContextRecord,
-  OrchestrationMessageContext,
-} from './composerContext.ts';
+import type { COMPOSER_CONTEXT_KINDS } from './composerContext.ts';
+import { ComposerContextRecord, OrchestrationMessageContext } from './composerContext.ts';
 
 const decodeRecord = Schema.decodeUnknownOption(ComposerContextRecord);
 const decodeContext = Schema.decodeUnknownSync(OrchestrationMessageContext);

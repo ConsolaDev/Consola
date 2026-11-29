@@ -1,8 +1,8 @@
-import {
-  latestProviderTurnForAttempt,
-  type MessageId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ThreadProjection,
+import { latestProviderTurnForAttempt } from '@consola/conversation';
+import type {
+  MessageId,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 
 export function isBufferedProviderNotification(

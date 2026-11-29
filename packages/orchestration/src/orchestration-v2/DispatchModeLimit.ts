@@ -1,9 +1,9 @@
 import { isRuntimeModeAbove } from '@consola/harness-core';
-import {
-  type OrchestrationV2DomainEvent,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type ThreadId,
+import type {
+  OrchestrationV2DomainEvent,
+  ProviderInteractionMode,
+  RuntimeMode,
+  ThreadId,
 } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import type * as Ref from 'effect/Ref';

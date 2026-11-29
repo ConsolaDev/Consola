@@ -1,4 +1,5 @@
-import { SUBAGENT_V2_NESTED_APPROVAL_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { SUBAGENT_V2_NESTED_APPROVAL_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export const NESTED_SUBAGENT_APPROVAL_PENDING_SHELL_KEY = 'nested-subagent-approval-pending';
 

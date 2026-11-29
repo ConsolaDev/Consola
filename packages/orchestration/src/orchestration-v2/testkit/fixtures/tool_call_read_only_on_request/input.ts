@@ -1,4 +1,5 @@
-import { TOOL_CALL_WRITE_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { TOOL_CALL_WRITE_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function toolCallReadOnlyOnRequestInput(): OrchestratorFixtureInput {
   return {

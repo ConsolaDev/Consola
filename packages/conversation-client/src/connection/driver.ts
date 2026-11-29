@@ -2,8 +2,8 @@ import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 
-import type { ConnectionTarget } from './model.ts';
 import type {
+  ConnectionTarget,
   ConnectionAttemptError,
   ConnectionAttemptStage,
   PreparedConnection,

@@ -1,4 +1,5 @@
-import { CheckpointScopeId, ProjectId, RunId, ThreadId } from '@consola/conversation';
+import type { ProjectId } from '@consola/conversation';
+import { CheckpointScopeId, RunId, ThreadId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FiberMap from 'effect/FiberMap';

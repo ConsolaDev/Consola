@@ -1,5 +1,6 @@
-import { type ServerProvider, ServerProvider as ServerProviderSchema } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import { ServerProvider as ServerProviderSchema } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
+import type { ProviderInstanceId } from '@consola/conversation';
 import { causeErrorTag } from '@consola/harness-core/shared/observability';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

@@ -8,11 +8,8 @@ import * as SqlSchema from 'effect/sql/SqlSchema';
 
 import { SourceControlProviderKind } from '@consola/conversation';
 
-import {
-  PersistenceDecodeError,
-  PersistenceSqlError,
-  type PullRequestFilesViewedRepositoryError,
-} from './Errors.ts';
+import { PersistenceDecodeError, PersistenceSqlError } from './Errors.ts';
+import type { PullRequestFilesViewedRepositoryError } from './Errors.ts';
 
 export const PullRequestFilesViewedScope = Schema.Struct({
   provider: SourceControlProviderKind,

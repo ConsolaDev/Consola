@@ -2,10 +2,10 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type * as AcpSchema from '@consola/acp-protocol/compat';
 import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
-import {
-  acpUnfinishedStopMessage,
-  type AcpAdapterV2SubagentUpdate,
-  type AcpSubagentSessionEvent,
+import { acpUnfinishedStopMessage } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2SubagentUpdate,
+  AcpSubagentSessionEvent,
 } from '@consola/harness-acp/server/adapter';
 
 const decodeAgentInput = Schema.decodeUnknownOption(

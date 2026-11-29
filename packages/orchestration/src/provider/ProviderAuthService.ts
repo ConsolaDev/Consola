@@ -1,12 +1,12 @@
-import {
-  ProviderSetupError,
-  type ChatGptReconnectProfile,
-  type ChatGptTransferredProfile,
-  type ProviderAuthRespondInput,
-  type ProviderAuthStartInput,
-  type ProviderAuthState,
+import { ProviderSetupError } from '@consola/harness-core';
+import type {
+  ChatGptReconnectProfile,
+  ChatGptTransferredProfile,
+  ProviderAuthRespondInput,
+  ProviderAuthStartInput,
+  ProviderAuthState,
 } from '@consola/harness-core';
-import { type ProviderInstanceId, type ProviderSessionId } from '@consola/conversation';
+import type { ProviderInstanceId, ProviderSessionId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Function from 'effect/Function';

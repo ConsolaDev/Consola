@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { makeMcpAppHost, McpAppHostRefusal, type McpAppHostContext } from './host.ts';
+import { makeMcpAppHost, McpAppHostRefusal } from './host.ts';
+import type { McpAppHostContext } from './host.ts';
 
 const app = {
   attachmentId: 'thread-1-app',

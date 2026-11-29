@@ -24,10 +24,12 @@ import type { OrchestrationV2ThreadProjection, ThreadId } from '@consola/convers
 import {
   conversationRecordStream,
   readConversationRecord,
-  type ConversationRecord,
-  type ConversationRecordAppDocument,
-  type ConversationRecordCutOff,
-  type DroppedAppDocument,
+} from '@consola/conversation/conversationRecord';
+import type {
+  ConversationRecord,
+  ConversationRecordAppDocument,
+  ConversationRecordCutOff,
+  DroppedAppDocument,
 } from '@consola/conversation/conversationRecord';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -45,12 +47,10 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as EnvironmentSupervisor from '../connection/supervisor.ts';
 import { errorDisplayMessage, MarkedText, translatableMessage } from '../errors/translatable.ts';
 import { msg } from '../i18n.ts';
-import { type ConversationThread, type ConversationThreadStatus, followThread } from './thread.ts';
-import {
-  applyThreadStreamItem,
-  initialThreadStreamState,
-  type ThreadStreamState,
-} from './threadStream.ts';
+import { followThread } from './thread.ts';
+import type { ConversationThread, ConversationThreadStatus } from './thread.ts';
+import { applyThreadStreamItem, initialThreadStreamState } from './threadStream.ts';
+import type { ThreadStreamState } from './threadStream.ts';
 
 /**
  * The record route's answer (cloud-api's `CloudSessionRecord`), as the app's typed client reads

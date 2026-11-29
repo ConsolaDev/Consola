@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from '@consola/conversation';
+import { ThreadId, TurnItemId } from '@consola/conversation';
+import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import { compactConsolaMcpToolOutput } from '@consola/harness-core/shared/toolOutput';
 
@@ -9,13 +10,13 @@ import {
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
   toolItemForDisplay,
-  type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
   workEntriesViewedImagePaths,
   workEntriesViewedImages,
   workEntryViewedImagePath,
 } from './presentation.js';
+import type { WorkLogPresentationEntry } from './presentation.js';
 
 function commandItem(
   fields: Partial<Extract<OrchestrationV2TurnItem, { type: 'command_execution' }>> = {},

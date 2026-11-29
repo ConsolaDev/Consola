@@ -1,4 +1,5 @@
-import { linkOriginIsFenced, ProjectId, type ProjectScript, ThreadId } from '@consola/conversation';
+import { linkOriginIsFenced, ProjectId, ThreadId } from '@consola/conversation';
+import type { ProjectScript } from '@consola/conversation';
 import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
 import {
   projectScriptRuntimeEnv,

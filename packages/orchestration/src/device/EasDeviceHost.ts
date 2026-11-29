@@ -6,13 +6,11 @@
  */
 import {
   DeviceBootError,
-  type DeviceHostSummary,
   DeviceHostUnavailableError,
   DeviceOperationError,
-  type DevicePlatform,
-  type EasDeviceHostConfig,
 } from '@t3tools/contracts';
-import { type SettingsSecretValue } from '@consola/harness-core';
+import type { DeviceHostSummary, DevicePlatform, EasDeviceHostConfig } from '@t3tools/contracts';
+import type { SettingsSecretValue } from '@consola/harness-core';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -38,7 +36,8 @@ import { requireSettingsSecret } from '../secrets/settingsSecretValue.ts';
 import { releaseAgentDeviceSession } from './AgentDeviceTarget.ts';
 import * as DeviceHost from './DeviceHost.ts';
 import { findEasProjectId } from './easProjectId.ts';
-import { type ExpoApi, makeExpoApi, resolveExpoCredential } from './ExpoApi.ts';
+import { makeExpoApi, resolveExpoCredential } from './ExpoApi.ts';
+import type { ExpoApi } from './ExpoApi.ts';
 
 const POLL_INTERVAL = Duration.seconds(5);
 // How stale a running session's status may get before listing rechecks it.

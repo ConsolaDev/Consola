@@ -1,10 +1,10 @@
-import { type ApplicationProjectEvent, type ApplicationStoredEvent } from '@t3tools/contracts';
-import {
+import type { ApplicationProjectEvent, ApplicationStoredEvent } from '@t3tools/contracts';
+import type {
   CommandId,
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
-  ThreadId,
 } from '@consola/conversation';
+import { ThreadId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

@@ -1,7 +1,7 @@
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import { RpcClientError } from 'effect/rpc';
+import type { RpcClientError } from 'effect/rpc';
 
 import * as AcpSchema from '../_generated/schema.gen.ts';
 import * as AcpError from '../errors.ts';

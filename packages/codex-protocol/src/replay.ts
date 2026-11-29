@@ -1,5 +1,5 @@
 import { pipe } from 'effect/Function';
-import * as Cause from 'effect/Cause';
+import type * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

@@ -9,7 +9,8 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import { field, text } from './unknownField.ts';
-import { readContainedWorkflowFile, type WorkflowFileIdentity } from './workflowFileRead.ts';
+import { readContainedWorkflowFile } from './workflowFileRead.ts';
+import type { WorkflowFileIdentity } from './workflowFileRead.ts';
 
 const TRANSCRIPT_READ_BYTE_CAP = 512 * 1024;
 

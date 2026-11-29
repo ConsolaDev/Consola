@@ -3,30 +3,29 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as FileSystem from 'effect/FileSystem';
 
-import {
-  GitManagerError,
-  GitCommandError,
-  type VcsSwitchRefInput,
-  type VcsSwitchRefResult,
-  type VcsCreateRefInput,
-  type VcsCreateRefResult,
-  type VcsCreateWorktreeInput,
-  type VcsCreateWorktreeResult,
-  type VcsListRefsInput,
-  type VcsListRefsResult,
-  type GitManagerServiceError,
-  type GitPreparePullRequestThreadInput,
-  type GitPreparePullRequestThreadResult,
-  type GitPullRequestRefInput,
-  type VcsPullResult,
-  type VcsRemoveWorktreeInput,
-  type GitResolvePullRequestResult,
-  type GitRunStackedActionInput,
-  type GitRunStackedActionResult,
-  type VcsStatusInput,
-  type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
-  type VcsStatusResult,
+import { GitManagerError, GitCommandError } from '@t3tools/contracts';
+import type {
+  VcsSwitchRefInput,
+  VcsSwitchRefResult,
+  VcsCreateRefInput,
+  VcsCreateRefResult,
+  VcsCreateWorktreeInput,
+  VcsCreateWorktreeResult,
+  VcsListRefsInput,
+  VcsListRefsResult,
+  GitManagerServiceError,
+  GitPreparePullRequestThreadInput,
+  GitPreparePullRequestThreadResult,
+  GitPullRequestRefInput,
+  VcsPullResult,
+  VcsRemoveWorktreeInput,
+  GitResolvePullRequestResult,
+  GitRunStackedActionInput,
+  GitRunStackedActionResult,
+  VcsStatusInput,
+  VcsStatusLocalResult,
+  VcsStatusRemoteResult,
+  VcsStatusResult,
 } from '@t3tools/contracts';
 
 import { trimAsciiWhitespace } from '@consola/conversation';

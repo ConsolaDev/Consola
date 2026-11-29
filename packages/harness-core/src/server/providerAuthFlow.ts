@@ -1,4 +1,4 @@
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -14,12 +14,12 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import type * as ProviderAuth from './auth.ts';
-import {
-  type ProviderAuthInteraction,
-  type ProviderAuthMethod,
-  type ProviderAuthResponse,
-  type ProviderAuthState,
-  ProviderSetupError,
+import { ProviderSetupError } from '../providerSetup.ts';
+import type {
+  ProviderAuthInteraction,
+  ProviderAuthMethod,
+  ProviderAuthResponse,
+  ProviderAuthState,
 } from '../providerSetup.ts';
 
 export interface ProviderAuthFlowContext {

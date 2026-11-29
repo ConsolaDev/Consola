@@ -2,14 +2,15 @@ import {
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
 } from '@t3tools/contracts';
-import {
-  defaultInstanceIdForDriver,
-  type ProviderRuntimeModeLimit,
-  type SecretReference,
-  type ServerProvider,
-  type ServerProviderUpdateState,
+import { defaultInstanceIdForDriver } from '@consola/harness-core';
+import type {
+  ProviderRuntimeModeLimit,
+  SecretReference,
+  ServerProvider,
+  ServerProviderUpdateState,
 } from '@consola/harness-core';
-import { ProviderDriverKind, type ProviderInstanceId } from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
@@ -53,9 +54,9 @@ import type {
 } from '@consola/harness-core/server/driver';
 import {
   makeManualOnlyProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilities,
   latestProviderVersionCacheKeys,
 } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import type { ProviderSnapshotSource } from './builtInProviderCatalog.ts';
 
 export type ProviderMaintenanceActionKind = 'update';

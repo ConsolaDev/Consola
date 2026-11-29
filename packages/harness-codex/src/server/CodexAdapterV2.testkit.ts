@@ -5,15 +5,15 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { CodexSettings } from '@consola/harness-core';
-import { type ProviderReplayTranscript } from '@consola/conversation';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 import {
   injectMcpAppCsp,
   MCP_APP_MIME_TYPE,
   MCP_APP_RESOURCE_SCHEME,
-  type McpAppReference,
   readMcpAppCsp,
   readMcpAppPermissions,
 } from '@consola/conversation/mcpApp';
+import type { McpAppReference } from '@consola/conversation/mcpApp';
 import * as CodexClient from '@consola/codex-protocol/client';
 import type * as CodexError from '@consola/codex-protocol/errors';
 import * as CodexReplay from '@consola/codex-protocol/replay';

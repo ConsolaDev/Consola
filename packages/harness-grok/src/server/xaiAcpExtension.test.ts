@@ -27,13 +27,13 @@ import {
   xAiSubagentFinishedNotice,
   XAiAskUserQuestionRequest,
 } from './xaiAcpExtension.ts';
-import * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import {
-  type AcpToolCallState,
   extractMcpToolCallIdentity,
   mergeToolCallState,
   parseSessionUpdateEvent,
 } from '@consola/harness-acp/server/runtimeModel';
+import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,

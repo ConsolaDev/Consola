@@ -19,9 +19,11 @@ import {
   RunId,
   MessageId,
   ThreadId,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type ProviderOptionSelection,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  ProviderOptionSelection,
 } from '@consola/conversation';
 import { OpenCodeSettings } from '../settings.ts';
 import * as Effect from 'effect/Effect';

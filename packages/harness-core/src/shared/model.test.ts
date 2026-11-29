@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { type ModelCapabilities } from '../index.ts';
+import type { ModelCapabilities } from '../index.ts';
 import { ProviderInstanceId } from '@consola/conversation';
 
 import {

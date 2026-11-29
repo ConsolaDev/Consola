@@ -1,8 +1,7 @@
-import { DEFAULT_PROVIDER_HOST_SETTINGS, type ProviderHostSettings } from '@consola/harness-core';
-import {
-  noCompatibilityPolicy,
-  type ProviderCompatibilityLookup,
-} from '@consola/harness-core/server/compatibility';
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from '@consola/harness-core';
+import type { ProviderHostSettings } from '@consola/harness-core';
+import { noCompatibilityPolicy } from '@consola/harness-core/server/compatibility';
+import type { ProviderCompatibilityLookup } from '@consola/harness-core/server/compatibility';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';

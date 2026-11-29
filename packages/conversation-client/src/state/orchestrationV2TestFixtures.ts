@@ -4,11 +4,13 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
+} from '@consola/conversation';
+import type {
+  OrchestrationProjectShell,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 

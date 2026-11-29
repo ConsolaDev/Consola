@@ -30,7 +30,7 @@ import * as Ref from 'effect/Ref';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as Ndjson from 'effect/encoding/Ndjson';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';

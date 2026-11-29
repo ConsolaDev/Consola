@@ -1,11 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - OAuth loopback listener uses Node APIs.
 import * as NodeHttp from 'node:http';
-import {
-  ProviderSetupError,
-  type ChatGptReconnectProfile,
-  type ChatGptTransferredProfile,
-} from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import { ProviderSetupError } from '@consola/harness-core';
+import type { ChatGptReconnectProfile, ChatGptTransferredProfile } from '@consola/harness-core';
+import type { ProviderInstanceId } from '@consola/conversation';
 import { codexCallbackUrl } from './codexAuthHandoff.ts';
 import * as Clock from 'effect/Clock';
 import * as Cause from 'effect/Cause';

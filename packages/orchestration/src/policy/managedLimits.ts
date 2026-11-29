@@ -15,9 +15,8 @@ import {
   readTailscaleServeRoutesTo,
   tailscaleServeOffArgs,
   readTailscaleStatus,
-  type TailscaleServeRoute,
-  type TailscaleStderrDiagnostic,
 } from '@t3tools/tailscale';
+import type { TailscaleServeRoute, TailscaleStderrDiagnostic } from '@t3tools/tailscale';
 import * as Effect from 'effect/Effect';
 import * as PlatformError from 'effect/PlatformError';
 import * as Schema from 'effect/Schema';

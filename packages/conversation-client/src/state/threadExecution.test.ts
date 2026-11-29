@@ -11,9 +11,11 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2RunStatus,
-  type OrchestrationV2RuntimeRequest,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2RunStatus,
+  OrchestrationV2RuntimeRequest,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import { createModelSelection } from '@consola/harness-core/shared/model';

@@ -21,13 +21,10 @@ import * as RpcSerialization from 'effect/rpc/RpcSerialization';
 import * as Socket from 'effect/socket/Socket';
 import { joinSocketFrameParts } from '@consola/conversation/socketFrameParts';
 
-import { makeWsRpcProtocolClient, PING_TIMEOUT, type WsRpcProtocolClient } from './protocol.ts';
-import {
-  type HostConfig,
-  type HostConfigStreamEvent,
-  HOST_WS_METHODS,
-  type WsSubscribeServerConfigRpc,
-} from './hostWire.ts';
+import { makeWsRpcProtocolClient, PING_TIMEOUT } from './protocol.ts';
+import type { WsRpcProtocolClient } from './protocol.ts';
+import { HOST_WS_METHODS } from './hostWire.ts';
+import type { HostConfig, HostConfigStreamEvent, WsSubscribeServerConfigRpc } from './hostWire.ts';
 import { UNRESPONSIVE_HOST_HINT } from '../errors/network.ts';
 import type {
   ConnectionAttemptError,

@@ -9,17 +9,19 @@ import {
   EventId,
   MessageId,
   ModelSelection,
-  type OrchestrationV2AppThread,
   OrchestrationV2AppThreadJson,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
 import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';

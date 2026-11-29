@@ -2,31 +2,26 @@ import * as WorktreeSetupTracker from '../project/WorktreeSetupTracker.ts';
 import * as ProjectCloneTracker from '../project/ProjectCloneTracker.ts';
 import * as TerminalManager from '../terminal/Manager.ts';
 import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
-import {
-  type GitCommandError,
-  type GitManagerServiceError,
-  TaskFolderError,
-} from '@t3tools/contracts';
+import { TaskFolderError } from '@t3tools/contracts';
+import type { GitCommandError, GitManagerServiceError } from '@t3tools/contracts';
 import { TextGenerationError } from '@consola/harness-core';
-import {
-  CommandId,
-  type ChatAttachment,
-  type MessageId,
-  type ModelSelection,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2DelegatedFrom,
-  type OrchestrationV2WorkflowOrigin,
-  type OrchestrationV2LinkOrigin,
-  type OrchestrationV2ProviderThreadNativeMetadata,
-  type OrchestrationV2ThreadProjection,
-  type ProviderDriverKind,
-  type ProviderInteractionMode,
-  ProjectId,
-  type RunId,
-  type RuntimeMode,
-  type ScheduledTaskId,
-  ThreadId,
+import { CommandId, ProjectId, ThreadId } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  MessageId,
+  ModelSelection,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2DelegatedFrom,
+  OrchestrationV2WorkflowOrigin,
+  OrchestrationV2LinkOrigin,
+  OrchestrationV2ProviderThreadNativeMetadata,
+  OrchestrationV2ThreadProjection,
+  ProviderDriverKind,
+  ProviderInteractionMode,
+  RunId,
+  RuntimeMode,
+  ScheduledTaskId,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';

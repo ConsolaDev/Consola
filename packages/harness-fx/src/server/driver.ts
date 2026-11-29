@@ -11,7 +11,8 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
-import { type FxAdapterV2DriverEnv, makeFxAdapterV2Driver } from './adapter.ts';
+import { makeFxAdapterV2Driver } from './adapter.ts';
+import type { FxAdapterV2DriverEnv } from './adapter.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import {
   buildInitialFxProviderSnapshot,
@@ -19,11 +20,8 @@ import {
   readFxDefaultChoice,
 } from './status.ts';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
@@ -37,8 +35,8 @@ import { fetchLatestFxVersion, makeFxMaintenance } from './maintenance.ts';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';
 import { FX_DRIVER_KIND } from './acpSupport.ts';
 

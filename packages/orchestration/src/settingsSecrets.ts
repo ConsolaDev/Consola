@@ -1,19 +1,19 @@
 import {
   CloudSpeechCredentials,
   EasDeviceHostConfig,
-  type ServerSettings,
   SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
   isSecretReference,
 } from '@t3tools/contracts';
-import {
-  type ProviderInstanceConfig,
-  type SettingsSecretValue,
-  type UsageLimitSourceId,
-  secretSettingsFields,
+import type { ServerSettings } from '@t3tools/contracts';
+import { secretSettingsFields } from '@consola/harness-core';
+import type {
+  ProviderInstanceConfig,
+  SettingsSecretValue,
+  UsageLimitSourceId,
 } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Predicate from 'effect/Predicate';
 import type {
   ProviderSecretDestinations,

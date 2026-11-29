@@ -1,4 +1,5 @@
-import { PLAN_QUESTIONS_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { PLAN_QUESTIONS_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function planQuestionsInput(): OrchestratorFixtureInput {
   return {

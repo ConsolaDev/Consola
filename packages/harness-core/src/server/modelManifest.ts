@@ -1,4 +1,5 @@
-import { TrimmedNonEmptyString, type ProviderDriverKind } from '@consola/conversation';
+import { TrimmedNonEmptyString } from '@consola/conversation';
+import type { ProviderDriverKind } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Schema from 'effect/Schema';
 

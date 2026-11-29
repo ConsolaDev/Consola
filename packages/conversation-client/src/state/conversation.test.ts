@@ -22,19 +22,13 @@ import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as TestClock from 'effect/testing/TestClock';
 
-import {
-  AVAILABLE_CONNECTION_STATE,
-  HostConnectionTarget,
-  type PreparedConnection,
-} from '../connection/model.ts';
+import { AVAILABLE_CONNECTION_STATE, HostConnectionTarget } from '../connection/model.ts';
+import type { PreparedConnection } from '../connection/model.ts';
 import * as EnvironmentSupervisor from '../connection/supervisor.ts';
 import { errorDisplayMessage } from '../errors/translatable.ts';
 import type { RpcSession } from '../rpc/session.ts';
 import {
-  type Conversation,
-  type ConversationRecordAnswer,
   ConversationRecordReadError,
-  type ConversationState,
   foldConversationRecord,
   openLiveConversation,
   openStoredConversation,
@@ -43,6 +37,7 @@ import {
   RECORD_READ_TIMEOUT,
   withSealedRecord,
 } from './conversation.ts';
+import type { Conversation, ConversationRecordAnswer, ConversationState } from './conversation.ts';
 import { initialThreadStreamState } from './threadStream.ts';
 
 const THREAD = 'thread-sprocket-catalog-portal';

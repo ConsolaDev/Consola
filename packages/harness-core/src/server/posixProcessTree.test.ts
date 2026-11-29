@@ -5,8 +5,8 @@ import {
   makePosixProcessTreeController,
   posixProcessIsZombie,
   PosixProcessTreeUnsupportedError,
-  type PosixProcessIdentity,
 } from './posixProcessTree.ts';
+import type { PosixProcessIdentity } from './posixProcessTree.ts';
 
 const identity = (state: string | undefined): PosixProcessIdentity => ({
   executable: undefined,

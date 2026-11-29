@@ -11,8 +11,8 @@ import {
   readToolOutputImage,
   SEND_TO_USER_TOOL_NAME,
   sentMessageFromToolItem,
-  type ToolOutputImage,
 } from '@consola/harness-core/shared/toolOutput';
+import type { ToolOutputImage } from '@consola/harness-core/shared/toolOutput';
 
 export function openCodeToolOutput(
   output: string | undefined,

@@ -1,17 +1,19 @@
 import {
-  type PreviewCloseInput,
-  type PreviewEvent,
-  type PreviewError,
   PreviewInvalidUrlError,
-  type PreviewListInput,
-  type PreviewListResult,
-  type PreviewOpenInput,
-  type PreviewReportStatusInput,
-  type PreviewResizeInput,
-  type PreviewAdjustInput,
   FILL_PREVIEW_VIEWPORT,
   PreviewSessionLookupError,
-  type PreviewSessionSnapshot,
+} from '@t3tools/contracts';
+import type {
+  PreviewCloseInput,
+  PreviewEvent,
+  PreviewError,
+  PreviewListInput,
+  PreviewListResult,
+  PreviewOpenInput,
+  PreviewReportStatusInput,
+  PreviewResizeInput,
+  PreviewAdjustInput,
+  PreviewSessionSnapshot,
 } from '@t3tools/contracts';
 import {
   isPreviewUrlNormalizationError,
@@ -24,7 +26,7 @@ import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as PubSub from 'effect/PubSub';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as SynchronizedRef from 'effect/SynchronizedRef';
 import { PreviewControlRequiredError } from '@t3tools/contracts';

@@ -7,15 +7,7 @@ import {
   CheckpointRef,
   CheckpointScopeId,
   MessageId,
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -24,6 +16,16 @@ import {
   RunId,
   RuntimeRequestId,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
@@ -58,10 +60,10 @@ import type { ServerProvider } from '@consola/harness-core';
 import { makeProviderFailure } from '@consola/harness-core/server/failure';
 import {
   makeProviderEventRoutingState,
-  type ProviderEventRouteIdentity,
   routeProviderEvent,
   selectInheritedBackgroundTurnItems,
 } from './RunExecutionService.ts';
+import type { ProviderEventRouteIdentity } from './RunExecutionService.ts';
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
 const layerTestStores = Layer.merge(

@@ -35,7 +35,8 @@ import {
   appendOrchestrationProtocol,
   orchestrationProtocolCompatibilityError,
 } from './compatibility.ts';
-import { ConnectionDriver, type RouteCheck } from './driver.ts';
+import { ConnectionDriver } from './driver.ts';
+import type { RouteCheck } from './driver.ts';
 import {
   environmentMismatchError,
   hostAddressRefusedError,
@@ -43,7 +44,8 @@ import {
   mapRemoteEnvironmentError,
 } from './errors.ts';
 import type { PreparedConnection } from './model.ts';
-import { makePassKeeper, type PassProvider } from './pass.ts';
+import { makePassKeeper } from './pass.ts';
+import type { PassProvider } from './pass.ts';
 import * as RpcSession from '../rpc/session.ts';
 
 /** How long t3's driver lets a host take to open its socket. */

@@ -1,8 +1,8 @@
-import {
-  isCompactionCommandMessage,
-  type ModelSelection,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+import { isCompactionCommandMessage } from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
 import { runRanAfter } from '@consola/conversation/orchestrationV2ThreadError';

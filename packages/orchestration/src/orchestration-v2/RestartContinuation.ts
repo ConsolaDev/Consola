@@ -5,10 +5,8 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   MessageId,
-  type OrchestrationV2Run,
-  type RunId,
-  type ThreadId,
 } from '@consola/conversation';
+import type { OrchestrationV2Run, RunId, ThreadId } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import type {
@@ -22,7 +20,6 @@ import * as ServerSettings from '../serverSettings.ts';
 import { isNativeMaintenanceCommand } from './CommandPolicy.ts';
 import * as ThreadManagementService from './ThreadManagementService.ts';
 import {
-  type BackgroundWorkLossCause,
   awaitingProviderThreadId,
   cancelledRosterTaskWork,
   cancelledTurnItemWork,
@@ -35,6 +32,7 @@ import {
   restartCancelledBackgroundWorkNote,
   restartContinuationNote,
 } from './RestartBackgroundNote.ts';
+import type { BackgroundWorkLossCause } from './RestartBackgroundNote.ts';
 
 const CONTINUE_PROMPT =
   'Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.';

@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import { type ChatAttachment, type ModelSelection } from '@consola/conversation';
+import type { ChatAttachment, ModelSelection } from '@consola/conversation';
 import type { ProviderTextGeneration } from './textGeneration.ts';
 import {
   buildBranchNamePrompt,

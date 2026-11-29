@@ -1,3 +1,4 @@
+import type { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -9,8 +10,6 @@ import {
   NodeId,
   PlanId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,

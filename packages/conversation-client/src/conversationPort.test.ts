@@ -29,7 +29,8 @@ import { startThreadTurn, uploadAttachment } from './operations/commands.ts';
 import { getInitialServerConfig } from './rpc/client.ts';
 import { followThread } from './state/thread.ts';
 import { imageToUpload, pngBytes } from './testing/attachments.ts';
-import { makePortRelay, type PortRelay } from './testing/portRelay.ts';
+import { makePortRelay } from './testing/portRelay.ts';
+import type { PortRelay } from './testing/portRelay.ts';
 import { ASSISTANT_TEXT, startReplayHost } from './testing/replayHost.ts';
 
 const WAIT = Duration.seconds(60);

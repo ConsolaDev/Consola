@@ -21,7 +21,6 @@ import {
   CommandResolutionCache,
   makePathDirectoryListings,
   PathDirectoryListings,
-  type CommandAvailabilityChecker,
   gitForWindowsBash,
   isCommandAvailable,
   listLoginShellCandidates,
@@ -38,9 +37,9 @@ import {
   windowsEnvironmentValueCommand,
   SpawnExecutableResolution,
   WindowsShellEnvironment,
-  type WindowsShellEnvironmentReader,
   XcodeGitLocation,
 } from './shell.ts';
+import type { CommandAvailabilityChecker, WindowsShellEnvironmentReader } from './shell.ts';
 
 const nativeProbe = vi.hoisted(() => ({
   execFile: vi.fn<typeof import('node:child_process').execFile>(),

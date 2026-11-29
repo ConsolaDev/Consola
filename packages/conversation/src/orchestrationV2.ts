@@ -1,4 +1,5 @@
-import { OrchestrationMessageContext, type McpAppMessageAttribution } from './composerContext.ts';
+import { OrchestrationMessageContext } from './composerContext.ts';
+import type { McpAppMessageAttribution } from './composerContext.ts';
 import { MCP_APP_MESSAGE_TAG, mcpAppNoteName, quoteMcpAppText } from './mcpApp.ts';
 import { withRecordIdTable } from './orchestrationV2IdTable.ts';
 import * as DateTime from 'effect/DateTime';

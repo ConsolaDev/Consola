@@ -38,7 +38,8 @@ import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from '@t3tools/share
 import { scoreSubsequenceMatch } from '@t3tools/shared/searchRanking';
 
 import * as VcsProcess from '../vcs/VcsProcess.ts';
-import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from './IgnorePatterns.ts';
+import { parseIgnoreFile } from './IgnorePatterns.ts';
+import type { IgnoreDecision, IgnoreFile } from './IgnorePatterns.ts';
 
 // fff-node's native library stays external; single-executables require disk packages instead of importing them.
 const requireForFff = NodeModule.createRequire(import.meta.url);

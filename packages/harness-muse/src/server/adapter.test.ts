@@ -18,8 +18,10 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ProviderThread,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ProviderThread,
 } from '@consola/conversation';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
@@ -44,7 +46,8 @@ import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import type { ProviderUsageLimitsReport } from '@consola/harness-core/server/snapshot';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
-import { makeMuseAdapterV2, type MuseAdapterV2Options } from './adapter.ts';
+import { makeMuseAdapterV2 } from './adapter.ts';
+import type { MuseAdapterV2Options } from './adapter.ts';
 
 const testLayer = Layer.mergeAll(
   NodeServices.layer,

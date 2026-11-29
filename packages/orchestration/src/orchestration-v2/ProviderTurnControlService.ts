@@ -1,15 +1,13 @@
 import { projectComposerContextForProvider } from '@t3tools/shared/composerContextReferences';
-import {
+import type {
   MessageId,
-  type ModelSelection,
-  type NodeId,
   ProviderSessionId,
   ProviderThreadId,
-  ProviderTurnId,
   RunAttemptId,
-  ThreadId,
-  withMessageSenderNote,
+  ModelSelection,
+  NodeId,
 } from '@consola/conversation';
+import { ProviderTurnId, ThreadId, withMessageSenderNote } from '@consola/conversation';
 import type * as DateTime from 'effect/DateTime';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
@@ -18,7 +16,7 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
-import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import * as McpAppModelContext from '../mcpApps/McpAppModelContext.ts';
 import * as EventSink from './EventSink.ts';
 import * as ProjectionStore from './ProjectionStore.ts';

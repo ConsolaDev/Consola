@@ -3,18 +3,15 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
-import * as PlatformError from 'effect/PlatformError';
+import type * as PlatformError from 'effect/PlatformError';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as ChildProcess from 'effect/process/ChildProcess';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import { resolveSpawnCommand } from './shell.ts';
-import {
-  collectUint8StreamText,
-  decodeUtf8,
-  type CollectedUint8StreamText,
-} from './collectStreamText.ts';
+import { collectUint8StreamText, decodeUtf8 } from './collectStreamText.ts';
+import type { CollectedUint8StreamText } from './collectStreamText.ts';
 
 export interface ProcessRunInput {
   readonly command: string;

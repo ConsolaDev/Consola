@@ -1,13 +1,13 @@
 import { MAX_SCRIPT_ID_LENGTH, SCRIPT_RUN_COMMAND_PATTERN } from '@t3tools/contracts';
-import {
-  type CommandId,
-  type EventId,
-  type ModelSelection,
-  type ProjectIconOverride,
-  ProjectId,
-  type ProjectScript,
-  type ProjectTrackedFolder,
-  type ThreadEnvMode,
+import { ProjectId } from '@consola/conversation';
+import type {
+  CommandId,
+  EventId,
+  ModelSelection,
+  ProjectIconOverride,
+  ProjectScript,
+  ProjectTrackedFolder,
+  ThreadEnvMode,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import * as Result from 'effect/Result';

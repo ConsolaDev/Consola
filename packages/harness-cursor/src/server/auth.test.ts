@@ -3,7 +3,8 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import * as Layer from 'effect/Layer';
 import { expect, it } from '@effect/vitest';
-import { ProviderSetupError, type ProviderAuthState } from '@consola/harness-core';
+import { ProviderSetupError } from '@consola/harness-core';
+import type { ProviderAuthState } from '@consola/harness-core';
 import { ProviderInstanceId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -15,7 +16,8 @@ import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 
-import { makeCursorAuth, type CursorAuthOptions } from './auth.ts';
+import { makeCursorAuth } from './auth.ts';
+import type { CursorAuthOptions } from './auth.ts';
 import { loadCursorSdk } from './sdk.ts';
 
 const { AuthenticationError, InMemoryCredentialStore } = loadCursorSdk();

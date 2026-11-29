@@ -1,4 +1,5 @@
-import { TODO_LIST_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { TODO_LIST_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function todoListInput(): OrchestratorFixtureInput {
   return {

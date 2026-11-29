@@ -5,7 +5,6 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, describe, it } from '@effect/vitest';
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
   ProjectId,
   ProviderInstanceId,
@@ -14,6 +13,7 @@ import {
   RunId,
   ThreadId,
 } from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
 import * as SecureRandom from 'effect/crypto/SecureRandom';

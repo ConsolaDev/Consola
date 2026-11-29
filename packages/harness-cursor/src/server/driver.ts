@@ -1,9 +1,10 @@
-import { ProviderSetupError, type ServerProviderModel } from '@consola/harness-core';
+import { ProviderSetupError } from '@consola/harness-core';
+import type { ServerProviderModel } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import { CursorSettings } from '../settings.ts';
 import type { SDKModel } from '@cursor/sdk';
 import * as Effect from 'effect/Effect';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
@@ -13,29 +14,27 @@ import { readCursorUsageLimits } from './usageLimits.ts';
 
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { makeCursorTextGeneration } from './textGeneration.ts';
-import { makeCursorAdapterV2, type CursorAdapterV2DriverEnv } from './adapter.ts';
+import { makeCursorAdapterV2 } from './adapter.ts';
+import type { CursorAdapterV2DriverEnv } from './adapter.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import { buildInitialCursorProviderSnapshot, checkCursorProviderStatus } from './status.ts';
 import * as CursorSdkCatalog from './CursorSdkCatalog.ts';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import { makeManualOnlyProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import { probeCursorSkills } from './skills.ts';
 import { makeCursorAuth } from './auth.ts';
 import * as CursorCredentialStore from './credentialStore.ts';
 import * as CursorAgentSdk from './CursorAgentSdk.ts';
-import * as CursorSdk from './CursorSdk.ts';
+import type * as CursorSdk from './CursorSdk.ts';
 import * as CursorUsageAccounts from './CursorUsageAccounts.ts';
 
 const decodeCursorSettings = Schema.decodeSync(CursorSettings);

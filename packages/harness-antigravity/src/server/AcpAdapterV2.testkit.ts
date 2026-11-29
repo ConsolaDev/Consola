@@ -1,16 +1,12 @@
 // From t3's server at c1bc3845 (`orchestration-v2/Adapters/AcpAdapterV2.testkit.ts`): its
 // `makeTurnInput` alone, which Antigravity's adapter tests use. Its replay parts were never
 // lifted, and are the ACP harnesses' to take when their adapters' tests need them.
-import {
-  MessageId,
-  type ModelSelection,
-  NodeId,
-  ProjectId,
-  type ProviderInstanceId,
-  RunAttemptId,
-  RunId,
-  type OrchestrationV2ProviderThread,
-  type ThreadId,
+import { MessageId, NodeId, ProjectId, RunAttemptId, RunId } from '@consola/conversation';
+import type {
+  ModelSelection,
+  ProviderInstanceId,
+  OrchestrationV2ProviderThread,
+  ThreadId,
 } from '@consola/conversation';
 import type * as DateTime from 'effect/DateTime';
 import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';

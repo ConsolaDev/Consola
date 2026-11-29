@@ -36,8 +36,8 @@ import {
   resolveLatestProviderVersion,
   resolvePackageManagedProviderMaintenance,
   resolveProviderMaintenanceCapabilitiesEffect,
-  type PackageManagedProviderMaintenanceDefinition,
 } from './maintenanceResolver.ts';
+import type { PackageManagedProviderMaintenanceDefinition } from './maintenanceResolver.ts';
 import type { ServerProvider } from '../serverProvider.ts';
 import type { ProviderMaintenanceCapabilities } from './maintenance.ts';
 import { symlinksSupported } from '../testing/symlinks.ts';

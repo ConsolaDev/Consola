@@ -17,13 +17,18 @@ import * as Path from 'effect/Path';
 import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
+import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
-import {
+import { GitCommandError, SourceControlProviderError } from '@t3tools/contracts';
+import type {
+  VcsStatusLocalResult,
+  VcsStatusRemoteResult,
+  SourceControlWritingStyleSettings,
+  VcsCreateWorktreeInput,
+  VcsCreateWorktreeResult,
   GitActionProgressEvent,
   GitActionProgressPhase,
-  GitCommandError,
   GitPreparePullRequestThreadInput,
   GitPreparePullRequestThreadResult,
   GitPullRequestRefInput,
@@ -32,23 +37,19 @@ import {
   GitRunStackedActionResult,
   GitStackedAction,
   VcsStatusInput,
-  type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
   VcsStatusResult,
-  SourceControlProviderError,
-  type SourceControlWritingStyleSettings,
-  type VcsCreateWorktreeInput,
-  type VcsCreateWorktreeResult,
+  GitManagerServiceError,
+  ChangeRequest,
 } from '@t3tools/contracts';
 import { PROVIDER_DISPLAY_NAMES } from '@consola/harness-core';
-import {
+import type {
   ModelSelection,
-  type OrchestrationV2TurnItem,
-  type ProjectId,
-  ProviderDriverKind,
-  type ThreadId,
-  type ThreadPullRequestKey,
+  OrchestrationV2TurnItem,
+  ProjectId,
+  ThreadId,
+  ThreadPullRequestKey,
 } from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
@@ -59,10 +60,8 @@ import {
   sanitizeFeatureBranchName,
 } from '@consola/harness-core/shared/git';
 import { isSshRemoteUrl } from '@t3tools/shared/sourceControl';
-import {
-  type ChangeRequestTerminology,
-  UNKNOWN_SOURCE_CONTROL_CLIENT,
-} from '@t3tools/source-control-core/shared/definition';
+import { UNKNOWN_SOURCE_CONTROL_CLIENT } from '@t3tools/source-control-core/shared/definition';
+import type { ChangeRequestTerminology } from '@t3tools/source-control-core/shared/definition';
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -91,13 +90,11 @@ import * as ProviderRegistry from '../provider/ProviderRegistry.ts';
 import { extractBranchNameFromRemoteRef } from './remoteRefs.ts';
 import { detachStackFrame } from './detachStackFrame.ts';
 import * as ServerSettings from '../serverSettings.ts';
-import type { GitManagerServiceError } from '@t3tools/contracts';
 import * as GitVcsDriver from '../vcs/GitVcsDriver.ts';
 import { isNonRepositoryGitStderr } from '../vcs/GitVcsDriverCore.ts';
 import * as SourceControlProvider from '@t3tools/source-control-core/server/SourceControlProvider';
 import * as SourceControlRateLimit from '@t3tools/source-control-core/server/SourceControlRateLimit';
 import * as SourceControlProviderRegistry from '../sourceControl/SourceControlProviderRegistry.ts';
-import type { ChangeRequest } from '@t3tools/contracts';
 
 export interface GitActionProgressReporter {
   readonly publish: (event: GitActionProgressEvent) => Effect.Effect<void, never>;

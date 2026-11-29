@@ -1,13 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
-import {
-  MessageId,
-  NodeId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from '@consola/conversation';
+import { MessageId, NodeId, RunId, ThreadId, TurnItemId } from '@consola/conversation';
+import type { OrchestrationV2Subagent, OrchestrationV2TurnItem } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 
 import { backgroundWorkNotification, notificationTurnItem } from './notification.ts';

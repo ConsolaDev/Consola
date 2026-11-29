@@ -1,4 +1,5 @@
-import { SIMPLE_PROMPT, TURN_INTERRUPT_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { SIMPLE_PROMPT, TURN_INTERRUPT_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 /**
  * Stop right after the prompt, then a follow-up. fx 0.0.13 answers the

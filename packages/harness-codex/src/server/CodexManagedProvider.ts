@@ -1,4 +1,5 @@
-import { ProviderSetupError, TextGenerationError, type CodexSettings } from '@consola/harness-core';
+import { ProviderSetupError, TextGenerationError } from '@consola/harness-core';
+import type { CodexSettings } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
@@ -19,9 +20,9 @@ import {
 } from './CodexProvider.ts';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
-import {
-  type ProviderDriverCreateInput,
-  type ProviderInstance,
+import type {
+  ProviderDriverCreateInput,
+  ProviderInstance,
 } from '@consola/harness-core/server/driver';
 import { codexContinuationIdentity } from './CodexHomeLayout.ts';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';

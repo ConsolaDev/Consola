@@ -6,10 +6,8 @@ import type {
 import { omitLocalVisibleTurnItems } from '@consola/conversation/orchestrationV2BoundedSnapshot';
 import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
 
-import {
-  buildBoundedThreadProjection,
-  type BoundedProjectionResult,
-} from './threadHistoryPaging.ts';
+import { buildBoundedThreadProjection } from './threadHistoryPaging.ts';
+import type { BoundedProjectionResult } from './threadHistoryPaging.ts';
 import {
   capProjectionCheckpointFilesForWire,
   projectThreadProjectionForWire,

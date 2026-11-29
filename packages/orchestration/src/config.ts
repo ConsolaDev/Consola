@@ -3,7 +3,7 @@ import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
-import * as LogLevel from 'effect/LogLevel';
+import type * as LogLevel from 'effect/LogLevel';
 import * as Path from 'effect/Path';
 import type * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
@@ -15,10 +15,11 @@ import {
   DEFAULT_SIGNAL_EXPORT,
   nodeProcessRuntimeAttributes,
   processServiceInstanceId,
-  type SignalExport,
 } from '@t3tools/shared/observability';
+import type { SignalExport } from '@t3tools/shared/observability';
 import * as OtelEnvironment from '@t3tools/shared/otelEnvironment';
-import { type ReleaseChannel, releaseResourceAttributes } from '@t3tools/shared/releaseResource';
+import { releaseResourceAttributes } from '@t3tools/shared/releaseResource';
+import type { ReleaseChannel } from '@t3tools/shared/releaseResource';
 import packageJson from '../package.json' with { type: 'json' };
 
 // Official release workflows set this telemetry channel; other builds report dev.

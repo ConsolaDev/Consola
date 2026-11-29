@@ -1,7 +1,8 @@
 import { compactConsolaMcpToolOutput } from '@consola/harness-core/shared/toolOutput';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { summarizeConsolaToolCalls, type ConsolaToolSummaryCall } from './consolaToolSummary.ts';
+import { summarizeConsolaToolCalls } from './consolaToolSummary.ts';
+import type { ConsolaToolSummaryCall } from './consolaToolSummary.ts';
 
 function completed(input: unknown, output?: unknown): ConsolaToolSummaryCall {
   return { input, output, outcome: 'completed' };

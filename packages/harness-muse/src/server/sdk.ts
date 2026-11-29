@@ -3,12 +3,8 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.realPath is Node's JS realpath; museCanonicalPath needs the native one.
 import * as NodeFSP from 'node:fs/promises';
 
-import {
-  spawnMspConnection,
-  type Connection,
-  type ProcessExit,
-  type SpawnedMspConnection,
-} from '@muse-code/sdk';
+import { spawnMspConnection } from '@muse-code/sdk';
+import type { Connection, ProcessExit, SpawnedMspConnection } from '@muse-code/sdk';
 import type { RuntimeMode } from '@consola/conversation';
 import { envTrampoline, supportsEnvChdir } from '@consola/harness-core/server/envTrampoline';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';

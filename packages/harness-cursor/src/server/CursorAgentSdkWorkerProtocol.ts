@@ -15,7 +15,8 @@ import type {
   CursorAgentSdkTextGenerateInput,
   CursorContextUsage,
 } from './CursorAgentSdk.ts';
-import { type CursorSdkErrorKind, getCursorSdkErrorKind, tagCursorSdkError } from './sdk.ts';
+import { getCursorSdkErrorKind, tagCursorSdkError } from './sdk.ts';
+import type { CursorSdkErrorKind } from './sdk.ts';
 
 export type SerializedBackgroundShellEvent =
   | {

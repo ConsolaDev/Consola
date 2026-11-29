@@ -50,8 +50,8 @@ import {
   serviceStateActiveVersion,
   serviceStateHasPendingUpdate,
   systemdUnitDirectoryOf,
-  type ServiceState,
 } from './serviceProtocol.ts';
+import type { ServiceState } from './serviceProtocol.ts';
 
 export {
   serviceUnitBaseDirOf as bootServiceBaseDirOf,

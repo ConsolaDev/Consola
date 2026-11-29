@@ -1,4 +1,5 @@
-import { MESSAGE_STEERING_STEER_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { MESSAGE_STEERING_STEER_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export const KIRO_MESSAGE_STEERING_PROMPT =
   'Run the shell command `sleep 5` once, then respond with exactly: steering fixture initial response';

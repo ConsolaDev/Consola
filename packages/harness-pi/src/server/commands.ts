@@ -1,4 +1,4 @@
-import { type ServerProviderSkill, type ServerProviderSlashCommand } from '@consola/harness-core';
+import type { ServerProviderSkill, ServerProviderSlashCommand } from '@consola/harness-core';
 import * as Predicate from 'effect/Predicate';
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so Consola can map it to RPC compact.

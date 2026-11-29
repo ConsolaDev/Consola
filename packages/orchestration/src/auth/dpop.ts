@@ -1,21 +1,19 @@
-import {
-  type DpopVerificationFailureCode as DpopVerificationFailureCodeType,
-  verifyDpopProof,
-} from '@t3tools/shared/dpop';
+import { verifyDpopProof } from '@t3tools/shared/dpop';
+import type { DpopVerificationFailureCode as DpopVerificationFailureCodeType } from '@t3tools/shared/dpop';
 import type { DpopFailureReason } from '@consola/conversation';
 import * as Digest from 'effect/crypto/Digest';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Base64Url from 'effect/encoding/Base64Url';
 import * as Option from 'effect/Option';
-import * as HttpServerRequest from 'effect/http/HttpServerRequest';
+import type * as HttpServerRequest from 'effect/http/HttpServerRequest';
 
 import {
   ServerAuthDpopReplayKeyCalculationError,
   ServerAuthDpopReplayStateRecordError,
   ServerAuthInvalidCredentialError,
-  type ServerAuthInternalError,
 } from './EnvironmentAuth.ts';
+import type { ServerAuthInternalError } from './EnvironmentAuth.ts';
 import * as ServerSecretStore from './ServerSecretStore.ts';
 import { requestUrl } from '../requestUrl.ts';
 

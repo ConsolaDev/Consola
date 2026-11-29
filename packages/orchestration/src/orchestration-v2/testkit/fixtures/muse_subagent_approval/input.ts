@@ -1,4 +1,5 @@
-import { SUBAGENT_V2_APPROVAL_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
+import { SUBAGENT_V2_APPROVAL_PROMPT } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function museSubagentApprovalInput(): OrchestratorFixtureInput {
   return {

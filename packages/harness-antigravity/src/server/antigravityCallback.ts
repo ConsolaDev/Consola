@@ -2,7 +2,7 @@
 import * as NodeHttp from 'node:http';
 
 import { ProviderSetupError } from '@consola/harness-core';
-import { type ProviderInstanceId } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 
 export interface AntigravityPendingCallback {

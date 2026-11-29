@@ -1,14 +1,14 @@
-import {
-  type ChatAttachment,
-  type ChatFileAttachment,
-  type GuestMessageAttribution,
-  type McpAppMessageAttribution,
-  type OrchestrationMessageContext,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2IdleCompaction,
-  type OrchestrationV2UserMessageInputIntent,
-  ScheduledTaskId,
+import { ScheduledTaskId } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ChatFileAttachment,
+  GuestMessageAttribution,
+  McpAppMessageAttribution,
+  OrchestrationMessageContext,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2IdleCompaction,
+  OrchestrationV2UserMessageInputIntent,
 } from '@consola/conversation';
 import { replaceComposerContextReferences } from './shared/composerContextReferences.ts';
 import { isAttachmentOnlyBootstrapPrompt } from '@consola/harness-core/shared/composerContextReferences';

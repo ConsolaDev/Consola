@@ -1,10 +1,12 @@
 import { VcsProcessExitError } from '@t3tools/contracts';
+import type {
+  CheckpointScopeId,
+  CommandId,
+  OrchestrationV2DomainEvent,
+} from '@consola/conversation';
 import {
   CheckpointId,
-  CheckpointScopeId,
-  type CommandId,
   latestProviderTurnForAttempt,
-  type OrchestrationV2DomainEvent,
   ProviderThreadId,
   repositoryRewindCheckpoint,
   ThreadId,

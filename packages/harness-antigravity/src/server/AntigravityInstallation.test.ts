@@ -29,7 +29,7 @@ import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
 import * as Context from 'effect/Context';
 import { bundledAntigravityAdvisory } from '../testing/bundledManifest.ts';
-import { type AntigravityCliReleaseAsset } from './antigravityCliRelease.ts';
+import type { AntigravityCliReleaseAsset } from './antigravityCliRelease.ts';
 
 const serverContents = 'antigravity runtime\n';
 const previousReleaseId = '1'.repeat(64);

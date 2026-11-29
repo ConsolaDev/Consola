@@ -6,15 +6,15 @@ import type {
   ModelSelection,
   ProviderApprovalDecision,
 } from '@consola/conversation';
-import {
-  createOpencodeClient,
-  type Agent,
-  type Command,
-  type FilePartInput,
-  type OpencodeClient,
-  type ProviderListResponse,
-  type QuestionAnswer,
-  type QuestionRequest,
+import { createOpencodeClient } from '@opencode-ai/sdk/v2';
+import type {
+  Agent,
+  Command,
+  FilePartInput,
+  OpencodeClient,
+  ProviderListResponse,
+  QuestionAnswer,
+  QuestionRequest,
 } from '@opencode-ai/sdk/v2';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';

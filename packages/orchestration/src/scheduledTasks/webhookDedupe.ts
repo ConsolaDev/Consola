@@ -4,7 +4,8 @@ import { ScheduledTask, ScheduledTaskError } from '@t3tools/contracts';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as SqlClient from 'effect/sql/SqlClient';
-import { renderWebhookPrompt, type WebhookRequest } from './webhookTemplate.ts';
+import { renderWebhookPrompt } from './webhookTemplate.ts';
+import type { WebhookRequest } from './webhookTemplate.ts';
 
 function key(template: string | undefined, request: WebhookRequest): string {
   if (template === undefined) return '';

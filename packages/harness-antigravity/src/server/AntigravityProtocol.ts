@@ -18,10 +18,8 @@ import {
 } from '@consola/harness-acp/server/clientPolicy';
 import type { AcpAdapterV2Flavor } from '@consola/harness-acp/server/adapter';
 import { parseElicitationForm } from '@consola/harness-acp/server/elicitationForm';
-import {
-  extractMcpToolCallIdentity,
-  type AcpToolCallState,
-} from '@consola/harness-acp/server/runtimeModel';
+import { extractMcpToolCallIdentity } from '@consola/harness-acp/server/runtimeModel';
+import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 
 import {
   ANTIGRAVITY_EDIT_DIFF_OMITTED,

@@ -3,8 +3,8 @@ import {
   OPENCODE2_QUEUED_PROMPT,
   OPENCODE2_STEER_PROMPT,
   OPENCODE2_STEER_TEXT,
-  type OrchestratorFixtureInput,
 } from '../shared.ts';
+import type { OrchestratorFixtureInput } from '../shared.ts';
 
 export function openCode2InboxInput(): OrchestratorFixtureInput {
   return {

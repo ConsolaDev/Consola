@@ -10,9 +10,11 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2Command,
-  type OrchestrationV2ThreadStreamItem,
   ThreadId,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadStreamItem,
 } from '@consola/conversation';
 import { describe, expect, it } from '@effect/vitest';
 import * as Cause from 'effect/Cause';
@@ -29,12 +31,8 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as TestClock from 'effect/testing/TestClock';
 import * as RpcClientError from 'effect/rpc/RpcClientError';
 
-import {
-  AVAILABLE_CONNECTION_STATE,
-  HostConnectionTarget,
-  type PreparedConnection,
-  type SupervisorConnectionState,
-} from '../connection/model.ts';
+import { AVAILABLE_CONNECTION_STATE, HostConnectionTarget } from '../connection/model.ts';
+import type { PreparedConnection, SupervisorConnectionState } from '../connection/model.ts';
 import * as EnvironmentSupervisor from '../connection/supervisor.ts';
 import {
   EnvironmentRpcUnavailableError,

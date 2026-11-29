@@ -1,11 +1,13 @@
 import * as Duration from 'effect/Duration';
 import {
-  type BackgroundActivityProfile,
-  type BackgroundActivitySettings,
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
   DEFAULT_BACKGROUND_ACTIVITY_PROFILE,
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
-  type ProviderHostSettings,
+} from '../settings.ts';
+import type {
+  BackgroundActivityProfile,
+  BackgroundActivitySettings,
+  ProviderHostSettings,
 } from '../settings.ts';
 
 export interface ResolvedBackgroundActivitySettings {

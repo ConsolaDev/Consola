@@ -5,6 +5,43 @@ import type {
   OrchestrationV2SearchThreadResult,
   OrchestrationV2ThreadHistoryPage,
   ProjectId,
+  OrchestrationV2Command,
+  RunId,
+  ChatAttachment,
+  GuestMessageId,
+  NodeId,
+  ModelSelection,
+  OrchestrationV2InternalCommand,
+  OrchestrationV2LimitRecoveryUpdate,
+  OrchestrationV2Notification,
+  OrchestrationV2ServerCommand,
+  ThreadPullRequestLink,
+  ThreadPullRequestWatch,
+  PullRequestWatchUntil,
+  OrchestrationV2AppThread,
+  OrchestrationV2ContextHandoff,
+  OrchestrationV2ContextSourcePoint,
+  OrchestrationV2ContextTransfer,
+  OrchestrationV2ContextTransferResolution,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DelegatedCompletionCohort,
+  OrchestrationV2DelegatedCompletionDelivery,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RemoteTaskChild,
+  OrchestrationV2ModelSwitch,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadShellSnapshot,
+  OrchestrationV2StoredEvent,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+  ProviderSessionId,
 } from '@consola/conversation';
 import {
   latestExecutedRun,
@@ -30,47 +67,12 @@ import {
 import { isRuntimeModeAbove } from '@consola/harness-core';
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  type ChatAttachment,
   CommandId,
-  type GuestMessageId,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
-  type NodeId,
-  type ModelSelection,
-  OrchestrationV2Command,
-  type OrchestrationV2InternalCommand,
-  type OrchestrationV2LimitRecoveryUpdate,
-  type OrchestrationV2Notification,
-  type OrchestrationV2ServerCommand,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestWatch,
-  type PullRequestWatchUntil,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ContextSourcePoint,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2ContextTransferResolution,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DelegatedCompletionCohort,
-  type OrchestrationV2DelegatedCompletionDelivery,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RemoteTaskChild,
-  type OrchestrationV2ModelSwitch,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadShellSnapshot,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   parseGoalCommand,
@@ -78,8 +80,6 @@ import {
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderInteractionMode,
-  type ProviderSessionId,
-  RunId,
   RuntimeMode,
   ThreadLinkedPullRequest,
   ThreadId,
@@ -96,7 +96,8 @@ import {
   turnItemsSinceContextBoundary,
 } from './contextBoundary.ts';
 import { isPlaceholderThreadTitle } from './placeholderThreadTitle.ts';
-import { combinePullRequestWatchWakes, type PullRequestWatchWake } from './pullRequestWatch.ts';
+import { combinePullRequestWatchWakes } from './pullRequestWatch.ts';
+import type { PullRequestWatchWake } from './pullRequestWatch.ts';
 import { outputRequestProblem } from './runOutput.ts';
 import * as WorktreeSetupTracker from '../project/WorktreeSetupTracker.ts';
 import { recordThreadOpen } from '@t3tools/shared/paletteSearch';
@@ -141,7 +142,8 @@ import {
   resolveMessageDispatch,
   resolveMessageDispatchIntent,
 } from './CommandPolicy.ts';
-import { CommandReceiptStoreV2, type CommandReceiptV2 } from './CommandReceiptStore.ts';
+import { CommandReceiptStoreV2 } from './CommandReceiptStore.ts';
+import type { CommandReceiptV2 } from './CommandReceiptStore.ts';
 import {
   ContextHandoffServiceV2,
   readForkHistoryItems,
@@ -171,8 +173,8 @@ import {
   releasedGuestAttachmentIds,
   withoutGuestAttribution,
   decideGuestShareCommand,
-  type GuestShareCommand,
 } from './GuestShareDecider.ts';
+import type { GuestShareCommand } from './GuestShareDecider.ts';
 import * as EffectOutbox from './EffectOutbox.ts';
 import { withCommandMetrics } from '../observability/Metrics.ts';
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from './EffectOutbox.ts';
@@ -182,26 +184,28 @@ import {
   DispatchModeLimit,
   exceededDispatchModeLimit,
   narrowToCeiling,
-  type RuntimeModeCeiling,
   runtimeModeCeilingRefusal,
   threadsStartingWork,
 } from './DispatchModeLimit.ts';
+import type { RuntimeModeCeiling } from './DispatchModeLimit.ts';
 import {
   applyToProjection,
   emptyProjection,
   threadShellFromProjection,
   ProjectionStoreV2,
-  type ProjectionRecordField,
-  type ProjectionTimelinePage,
-  type ProjectionTimelinePageOptions,
-  type ProjectionRecordFilter,
-  type ProjectionRecords,
-  type ProjectionCheckpointContext,
-  type OlderSettledThreadsListing,
-  type ActiveShellIndexEntry,
-  type ActiveThreadListEntry,
-  type OlderSettledThreadsQuery,
-  type ShellSnapshotOptions,
+} from './ProjectionStore.ts';
+import type {
+  ProjectionRecordField,
+  ProjectionTimelinePage,
+  ProjectionTimelinePageOptions,
+  ProjectionRecordFilter,
+  ProjectionRecords,
+  ProjectionCheckpointContext,
+  OlderSettledThreadsListing,
+  ActiveShellIndexEntry,
+  ActiveThreadListEntry,
+  OlderSettledThreadsQuery,
+  ShellSnapshotOptions,
 } from './ProjectionStore.ts';
 import { ProviderAdapterRegistryV2 } from './ProviderAdapterRegistry.ts';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';

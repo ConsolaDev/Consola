@@ -14,12 +14,8 @@ import {
 } from '@t3tools/contracts';
 import { AuthSessionId } from '@consola/conversation';
 
-import {
-  type AuthSessionRepositoryError,
-  PersistenceDecodeError,
-  type PersistenceErrorCorrelation,
-  PersistenceSqlError,
-} from './Errors.ts';
+import { PersistenceDecodeError, PersistenceSqlError } from './Errors.ts';
+import type { AuthSessionRepositoryError, PersistenceErrorCorrelation } from './Errors.ts';
 
 export const AuthSessionClientMetadataRecord = Schema.Struct({
   label: Schema.NullOr(Schema.String),

@@ -1,7 +1,8 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { expect, it } from '@effect/vitest';
-import { ANTIGRAVITY_DEFAULT_MODEL, type ServerProvider } from '@consola/harness-core';
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import {
   EnvironmentId,
   MessageId,
@@ -14,7 +15,7 @@ import {
   RunId,
   ThreadId,
 } from '@consola/conversation';
-import { type AntigravitySettings } from '../settings.ts';
+import type { AntigravitySettings } from '../settings.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';

@@ -1,10 +1,11 @@
-import { ClaudeSettings, type ServerProvider } from '@consola/harness-core';
+import { ClaudeSettings } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import * as Cache from 'effect/Cache';
 import type * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
-import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as FileSystem from 'effect/FileSystem';
@@ -21,12 +22,9 @@ import { makeClaudeTextGeneration } from './ClaudeTextGeneration.ts';
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
-import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
-import {
-  createClaudeAdapterV2,
-  resolveClaudeModeAvailability,
-  type ClaudeAdapterV2DriverEnv,
-} from './ClaudeAdapterV2.ts';
+import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import { createClaudeAdapterV2, resolveClaudeModeAvailability } from './ClaudeAdapterV2.ts';
+import type { ClaudeAdapterV2DriverEnv } from './ClaudeAdapterV2.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import { claudeUsageReader } from './claudeUsage.ts';
 import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from './claudeUsageLimits.ts';
@@ -37,8 +35,8 @@ import {
   makePendingClaudeProvider,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
-  type ClaudeCapabilitiesProbe,
 } from './ClaudeProvider.ts';
+import type { ClaudeCapabilitiesProbe } from './ClaudeProvider.ts';
 import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
 import {
@@ -49,18 +47,15 @@ import {
   makeClaudeCodeModelRoutes,
   resolveClaudeModelSettingsKey,
 } from './ClaudeCodeModelRoutes.ts';
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from '@consola/harness-core/server/driver';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 import { enrichProviderSnapshotWithVersionAdvisory } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
 } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import {
   claudeResolvedSettingSources,
   makeClaudeCapabilitiesCacheKey,

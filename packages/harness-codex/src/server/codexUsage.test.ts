@@ -2,11 +2,11 @@ import { describe, expect, it } from '@effect/vitest';
 import { totalTokens } from '@consola/harness-core/server/usage';
 
 import {
-  type CodexScanState,
   codexUsageFormat,
   initialCodexScanState,
   parseCodexLine as parseCodexRecords,
 } from './codexUsage.ts';
+import type { CodexScanState } from './codexUsage.ts';
 
 function parseCodexLine(line: string, state: CodexScanState) {
   const records = parseCodexRecords(line, state);

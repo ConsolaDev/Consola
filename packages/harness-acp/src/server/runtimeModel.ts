@@ -11,11 +11,8 @@ import {
   mergeToolActivityData,
 } from '@consola/harness-core/shared/toolActivity';
 import { CONSOLA_MCP_TOOL_NAMES } from '@consola/harness-core/shared/consolaMcpToolPresentation';
-import {
-  acpChangedPathsOfToolCall,
-  mergeAcpChangedPaths,
-  type AcpChangedPaths,
-} from './clientPolicy.ts';
+import { acpChangedPathsOfToolCall, mergeAcpChangedPaths } from './clientPolicy.ts';
+import type { AcpChangedPaths } from './clientPolicy.ts';
 import type { ToolLifecycleItemType } from '@consola/harness-core';
 import type {
   OrchestrationV2ProviderThreadNativeMetadata,

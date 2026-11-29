@@ -1,10 +1,9 @@
 import {
-  type DeviceHostSummary,
   DevicePlatformAvailability,
   DeviceToolVersions,
   deviceToolInstallMessage,
-  type SshDeviceHostConfig,
 } from '@t3tools/contracts';
+import type { DeviceHostSummary, SshDeviceHostConfig } from '@t3tools/contracts';
 import { runSshCommand, baseSshArgs, resolveSshCommand } from '@t3tools/ssh/command';
 import { SshCommandError } from '@t3tools/ssh/errors';
 import * as NetService from '@consola/harness-core/server/Net';

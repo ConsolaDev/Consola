@@ -1,9 +1,5 @@
-import {
-  ProviderReplayEntry,
-  ProviderReplayNdjsonRecord,
-  ProviderReplayTranscript,
-  type ProviderReplayTranscriptHeader,
-} from '@consola/conversation';
+import type { ProviderReplayEntry, ProviderReplayTranscriptHeader } from '@consola/conversation';
+import { ProviderReplayNdjsonRecord, ProviderReplayTranscript } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';

@@ -1,17 +1,18 @@
-import {
-  McpAppRequestError,
-  type McpAppCallToolInput,
-  type McpAppCallToolResult,
-  type McpAppReadResourceInput,
-  type McpAppReadResourceResult,
-  type McpAppToolInfo,
-  type McpAppToolInfoInput,
-  type McpAppUpdateModelContextInput,
-  type OrchestrationV2AppThread,
-  type ThreadId,
-  type TurnItemId,
+import { McpAppRequestError } from '@consola/conversation';
+import type {
+  McpAppCallToolInput,
+  McpAppCallToolResult,
+  McpAppReadResourceInput,
+  McpAppReadResourceResult,
+  McpAppToolInfo,
+  McpAppToolInfoInput,
+  McpAppUpdateModelContextInput,
+  OrchestrationV2AppThread,
+  ThreadId,
+  TurnItemId,
 } from '@consola/conversation';
-import { mcpAppToolCallableByApp, type McpAppReference } from '@consola/conversation/mcpApp';
+import { mcpAppToolCallableByApp } from '@consola/conversation/mcpApp';
+import type { McpAppReference } from '@consola/conversation/mcpApp';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';

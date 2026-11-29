@@ -1,4 +1,4 @@
-import * as Arr from 'effect/Array';
+import type * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Socket from 'effect/socket/Socket';
 import { describe, expect, it } from 'vite-plus/test';

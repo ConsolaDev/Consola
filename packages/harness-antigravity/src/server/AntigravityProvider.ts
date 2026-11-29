@@ -1,12 +1,13 @@
 import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type ProviderSetupError,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
+import type {
+  ProviderSetupError,
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
 } from '@consola/harness-core';
-import { ProviderDriverKind, type RuntimeMode } from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { RuntimeMode } from '@consola/conversation';
 import { createModelCapabilities } from '@consola/harness-core/shared/model';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -27,15 +28,13 @@ import {
   DeferringFailedCheck,
   makeManagedServerProvider,
 } from '@consola/harness-core/server/managedProvider';
-import {
-  makeManualOnlyProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilities,
-} from '@consola/harness-core/server/maintenanceResolver';
+import { makeManualOnlyProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import {
   buildServerProvider,
   isCommandMissingCause,
-  type ServerProviderDraft,
 } from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 
 import { antigravityThinkingConfig } from './AntigravityAcpSupport.ts';
 import type { AntigravitySettings } from '../settings.ts';

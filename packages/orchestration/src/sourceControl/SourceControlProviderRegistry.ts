@@ -9,10 +9,8 @@ import * as Hash from 'effect/Hash';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
-import {
-  SourceControlProviderError,
-  type SourceControlProviderDiscoveryItem,
-} from '@t3tools/contracts';
+import { SourceControlProviderError } from '@t3tools/contracts';
+import type { SourceControlProviderDiscoveryItem } from '@t3tools/contracts';
 
 import * as BuiltInDrivers from './builtInDrivers.ts';
 import { sourceControlDefinitions } from './sourceControlDefinitions.ts';
@@ -20,8 +18,10 @@ import * as SourceControlProvider from '@t3tools/source-control-core/server/Sour
 import {
   probeSourceControlProvider,
   refineUnknownRemoteProvider,
-  type SourceControlProviderDiscoverySpec,
-  type UnknownRemoteVerdict,
+} from '@t3tools/source-control-core/server/discovery';
+import type {
+  SourceControlProviderDiscoverySpec,
+  UnknownRemoteVerdict,
 } from '@t3tools/source-control-core/server/discovery';
 import * as SourceControlHost from '@t3tools/source-control-core/server/SourceControlHost';
 
