@@ -295,11 +295,33 @@ export function listPollIntervalMs(
 }
 
 /**
- * Whether the page mounts the chat: only while the session runs. Once it has stopped or failed,
- * the chat unmounts, which closes its connection to the host and forgets its pass.
+ * How the page holds a session's chat: none, `live` (connected to its host with a pass, and once
+ * the session has ended told so, then read from its record), or `stored` (read from its record
+ * alone, with no host and no pass).
  */
-export function chatMounted(status: CloudSessionStatus): boolean {
-  return status === 'running';
+export type ChatHeld = 'none' | 'live' | 'stored';
+
+/**
+ * What a read of the session does to its chat, given how the page holds it (`refused`: the API
+ * refused its pass). A session starting has no chat. A running one needs a live chat, so with
+ * none the page asks for a pass (`ask-pass`). An ended one keeps the chat the page holds, which
+ * it tells the session ended so it reads the record and switches to it, and the conversation on
+ * screen stays; with none, the page opens one from the record alone (`stored`). So the end never
+ * unmounts a chat: only a read the page can no longer vouch for does (`keepsShownOn`).
+ */
+export function chatOnRead(
+  status: CloudSessionStatus,
+  held: ChatHeld | 'refused',
+): 'none' | 'keep' | 'ask-pass' | 'stored' {
+  switch (status) {
+    case 'starting':
+      return 'none';
+    case 'running':
+      return held === 'live' ? 'keep' : 'ask-pass';
+    case 'stopped':
+    case 'failed':
+      return held === 'live' || held === 'stored' ? 'keep' : 'stored';
+  }
 }
 
 /**

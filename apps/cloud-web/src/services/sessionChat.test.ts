@@ -10,6 +10,7 @@ import {
   connectionOf,
   modelsOf,
   openSessionChat,
+  openStoredSessionChat,
   passProviderOf,
   recordSourceOf,
 } from './sessionChat';
@@ -337,5 +338,332 @@ describe('a chat opened for real', () => {
     await expect(
       chat.runCommand({ type: 'interrupt' } as unknown as Parameters<SessionChat['runCommand']>[0]),
     ).rejects.toBeDefined();
+  });
+});
+
+/*
+ * A session's record as cloud-api hands it over once sealed: the envelope's frame around a short
+ * thread's stored events, as the wire's JSON writes them (`@consola/conversation`'s
+ * `encodeConversationRecordEvent`, the runner's stand-in record's events). This app's tests import
+ * no workspace package, so the record is spelled out here.
+ */
+const at = (minute: number) => `2026-11-29T09:0${minute}:00.000Z`;
+const RECORD_TITLE = 'Sprocket catalog routes';
+const RECORD_NOTICE = 'There are three routes: /, /items and /cart.';
+
+const threadShell = (title: string, minute: number) => ({
+  createdBy: 'user',
+  creationSource: 'web',
+  id: SESSION_ID,
+  projectId: 'project-catalog-portal',
+  title,
+  providerInstanceId: 'claude',
+  modelSelection: { instanceId: 'claude', model: 'claude-sonnet-4-5' },
+  runtimeMode: 'full-access',
+  interactionMode: 'default',
+  branch: null,
+  worktreePath: null,
+  activeProviderThreadId: null,
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: SESSION_ID },
+  forkedFrom: null,
+  createdAt: at(0),
+  updatedAt: at(minute),
+  archivedAt: null,
+  settledOverride: null,
+  settledAt: null,
+  lastVisitedAt: null,
+  deletedAt: null,
+});
+
+const RECORD_EVENTS = [
+  {
+    sequence: 2,
+    commandId: 'command:thread-create',
+    event: {
+      id: 'event-2',
+      type: 'thread.created',
+      threadId: SESSION_ID,
+      occurredAt: at(0),
+      payload: threadShell('Sprocket catalog', 0),
+    },
+  },
+  {
+    sequence: 5,
+    commandId: null,
+    event: {
+      id: 'event-5',
+      type: 'turn-item.updated',
+      threadId: SESSION_ID,
+      occurredAt: at(2),
+      payload: {
+        id: 'item-notice',
+        type: 'system_notice',
+        threadId: SESSION_ID,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: 'completed',
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: at(2),
+        message: RECORD_NOTICE,
+      },
+    },
+  },
+  {
+    sequence: 6,
+    commandId: 'command:thread-rename',
+    event: {
+      id: 'event-6',
+      type: 'thread.metadata-updated',
+      threadId: SESSION_ID,
+      occurredAt: at(3),
+      payload: threadShell(RECORD_TITLE, 3),
+    },
+  },
+];
+
+/** The route's answer for a sealed record of the thread above, whole unless `cutOff` says. */
+const sealedAnswer = (cutOff: string | null = null) => ({
+  state: 'sealed',
+  sealedBy: 'runner',
+  refusal: null,
+  record: {
+    format: 'consola.conversation-record',
+    version: 1,
+    threadId: SESSION_ID,
+    startedAt: at(0),
+    events: RECORD_EVENTS,
+    appDocuments: [],
+    endedAt: at(4),
+    cutOff,
+  },
+  droppedAppDocuments: [],
+});
+
+/** The API as a session's page reaches it: the record route answers `record`, a pass none. */
+function sessionApi(record: () => Response) {
+  const asked: string[] = [];
+  const api = {
+    baseUrl: 'http://web.test',
+    fetch: async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      asked.push(path);
+      return path.endsWith('/record') ? record() : json(404, { error: 'not_found' });
+    },
+  };
+  const passes = () => asked.filter((path) => path.endsWith('/pass')).length;
+  const reads = () => asked.filter((path) => path.endsWith('/record')).length;
+  return { api, passes, reads };
+}
+
+const stored = (view: SessionChatView) => view.conversation?.phase === 'stored';
+const recordKind = (kind: string) => (view: SessionChatView) =>
+  view.conversation?.record.kind === kind;
+
+/** The title of the thread a view shows, and whether it shows the record's notice. */
+const shownThread = (view: SessionChatView) => {
+  const projection = view.conversation?.stream.projection ?? null;
+  return {
+    title: projection?.thread.title ?? null,
+    notice: JSON.stringify(projection).includes(RECORD_NOTICE),
+  };
+};
+
+/** A stop, the one command the tests send: the conversation refuses it once ended. */
+const STOP = { type: 'interrupt' } as unknown as Parameters<SessionChat['runCommand']>[0];
+
+/** A minute and a half ago, in the API's epoch seconds. */
+const endedJustNow = () => Math.floor(Date.now() / 1000) - 90;
+/** A day ago, in the API's epoch seconds: the client's grace has long passed. */
+const endedLongAgo = () => Math.floor(Date.now() / 1000) - 86_400;
+
+describe('a session that ends while its chat is open', () => {
+  it('lets its host go, asks no pass again, and shows the conversation from its sealed record', async () => {
+    const { api, passes, reads } = sessionApi(() => json(200, sealedAnswer()));
+    const chat = openSessionChat(ACME, SESSION_ID, {
+      first: { pass: 'pass-first', hostUrl: 'http://127.0.0.1:9', expiresAt: 1_795_000_300 },
+      mayRenew: () => true,
+      onNoPass: () => {},
+      api,
+    });
+    try {
+      // While it runs, the host is the source and the record is never read.
+      await viewWhere(chat, (next) => next.connection.kind === 'retrying');
+      expect(chat.view().conversation).toMatchObject({
+        phase: 'live',
+        record: { kind: 'not-read' },
+      });
+      expect(chat.view().record).toBeNull();
+      expect(reads()).toBe(0);
+
+      chat.ended();
+      chat.ended();
+      expect(chat.view().connection).toEqual({ kind: 'none' });
+      const passesAtTheEnd = passes();
+      const view = await viewWhere(chat, stored);
+      expect(view.conversation).toMatchObject({
+        phase: 'stored',
+        thread: null,
+        projectionFrom: 'record',
+        record: { kind: 'sealed', sealedBy: 'runner', cutOff: null },
+      });
+      expect(shownThread(view)).toEqual({ title: RECORD_TITLE, notice: true });
+      expect(view.record).toBeNull();
+      expect(view.connection).toEqual({ kind: 'none' });
+      expect(reads()).toBe(1);
+
+      // Nothing tries the host again: no pass asked, and Try again on the connection does nothing.
+      chat.retry();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(passes()).toBe(passesAtTheEnd);
+      expect(chat.view().connection).toEqual({ kind: 'none' });
+
+      // And it takes no message, in the conversation's own words.
+      await expect(chat.runCommand(STOP)).rejects.toMatchObject({ _tag: 'ConversationEndedError' });
+    } finally {
+      chat.close();
+    }
+  });
+});
+
+describe("an ended session's chat, from its record alone", () => {
+  it('draws the conversation from the record, with no host and no pass', async () => {
+    const { api, passes, reads } = sessionApi(() => json(200, sealedAnswer()));
+    const chat = openStoredSessionChat(ACME, SESSION_ID, { endedAt: endedJustNow(), api });
+    try {
+      expect(chat.view().connection).toEqual({ kind: 'none' });
+      const view = await viewWhere(chat, stored);
+      expect(view.conversation).toMatchObject({
+        phase: 'stored',
+        thread: null,
+        projectionFrom: 'record',
+        record: { kind: 'sealed', cutOff: null, startedAt: at(0), endedAt: at(4) },
+      });
+      expect(shownThread(view)).toEqual({ title: RECORD_TITLE, notice: true });
+      expect(view.record).toBeNull();
+      expect(view.models).toEqual([]);
+      expect({ passes: passes(), reads: reads() }).toEqual({ passes: 0, reads: 1 });
+      expect(chat.modelSelection('claude-sonnet-4-5')).toBeUndefined();
+      await expect(chat.runCommand(STOP)).rejects.toMatchObject({ _tag: 'ConversationEndedError' });
+    } finally {
+      chat.close();
+    }
+  });
+
+  it('says a record cut off may end early, and still draws what it holds', async () => {
+    const { api } = sessionApi(() => json(200, sealedAnswer('unfinished')));
+    const chat = openStoredSessionChat(ACME, SESSION_ID, { endedAt: endedJustNow(), api });
+    try {
+      const view = await viewWhere(chat, stored);
+      expect(shownThread(view)).toEqual({ title: RECORD_TITLE, notice: true });
+      expect(view.record).toEqual({
+        tone: 'note',
+        words: 'This conversation may end early: the session stopped before it was saved in full.',
+        retry: false,
+        detail: null,
+      });
+    } finally {
+      chat.close();
+    }
+  });
+
+  it('says it saves the conversation while the record is not sealed yet', async () => {
+    const { api, reads } = sessionApi(() => json(200, { state: 'copying' }));
+    const chat = openStoredSessionChat(ACME, SESSION_ID, { endedAt: endedJustNow(), api });
+    try {
+      const view = await viewWhere(
+        chat,
+        (next) => next.conversation?.record.kind === 'waiting' && reads() > 0,
+      );
+      await viewWhere(chat, (next) => next.record?.words === 'Saving this session’s conversation…');
+      expect(view.conversation).toMatchObject({ phase: 'ended', projectionFrom: null });
+    } finally {
+      chat.close();
+    }
+  });
+
+  it('says a session with no record has none, and reads again on Try again', async () => {
+    const { api, reads } = sessionApi(() => json(200, { state: 'none' }));
+    const chat = openStoredSessionChat(ACME, SESSION_ID, { endedAt: endedLongAgo(), api });
+    try {
+      const view = await viewWhere(chat, recordKind('never-kept'));
+      expect(view.record).toEqual({
+        tone: 'problem',
+        words: 'This session’s conversation was not kept.',
+        retry: true,
+        detail: null,
+      });
+      expect(view.conversation?.stream.projection).toBeNull();
+      expect(reads()).toBe(1);
+
+      // Past the grace the reads stop; Try again reads once more.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(reads()).toBe(1);
+      chat.readRecordNow();
+      await new Promise<void>((resolve, reject) => {
+        const started = Date.now();
+        const check = () =>
+          reads() === 2
+            ? resolve()
+            : Date.now() - started > 5000
+              ? reject(new Error('Try again read nothing.'))
+              : setTimeout(check, 20);
+        check();
+      });
+    } finally {
+      chat.close();
+    }
+  });
+
+  it('says a record Consola could not put together cannot be read, naming the field', async () => {
+    const { api } = sessionApi(() =>
+      json(200, { state: 'unreadable', reason: 'batch 3 is missing' }),
+    );
+    const chat = openStoredSessionChat(ACME, SESSION_ID, { endedAt: endedJustNow(), api });
+    try {
+      const view = await viewWhere(chat, recordKind('unreadable'));
+      expect(view.record).toEqual({
+        tone: 'problem',
+        words: 'This session’s conversation was kept, but can’t be read.',
+        retry: false,
+        detail: 'batch 3 is missing',
+      });
+    } finally {
+      chat.close();
+    }
+  });
+
+  it('says a read that gets no answer past the grace in the page’s words, with Try again', async () => {
+    const { api } = sessionApi(() => json(401, { error: 'signed_out' }));
+    const chat = openStoredSessionChat(ACME, SESSION_ID, { endedAt: endedLongAgo(), api });
+    try {
+      const view = await viewWhere(chat, recordKind('unavailable'));
+      expect(view.record).toEqual({
+        tone: 'problem',
+        words: messageForRefusal({ kind: 'signed-out' }),
+        retry: true,
+        detail: null,
+      });
+    } finally {
+      chat.close();
+    }
+  });
+
+  it('is quiet once closed', async () => {
+    const { api, reads } = sessionApi(() => json(200, { state: 'copying' }));
+    const chat = openStoredSessionChat(ACME, SESSION_ID, { endedAt: endedJustNow(), api });
+    await viewWhere(chat, () => reads() > 0);
+    let changes = 0;
+    chat.subscribe(() => (changes += 1));
+    chat.close();
+    chat.readRecordNow();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(changes).toBe(0);
   });
 });

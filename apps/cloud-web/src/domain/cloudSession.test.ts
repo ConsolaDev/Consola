@@ -4,7 +4,7 @@ import {
   agentRunPhase,
   agentRunPhaseWords,
   agentRunSummary,
-  chatMounted,
+  chatOnRead,
   conversationSlackSource,
   dispatchedAgents,
   isAgentRun,
@@ -209,25 +209,41 @@ describe('keepsShownOn', () => {
 });
 
 describe('the chat and its pass', () => {
-  it('mounts the chat and renews its pass only while the session runs', () => {
-    expect(chatMounted('running')).toBe(true);
+  it('renews its pass only while the session runs', () => {
     expect(shouldRenewPass('running')).toBe(true);
     for (const status of ['starting', 'stopped', 'failed'] as const) {
-      expect(chatMounted(status)).toBe(false);
       expect(shouldRenewPass(status)).toBe(false);
     }
   });
 
-  it('unmounts the chat and asks no new pass once a running session stops', () => {
+  it('has no chat while the session starts, and asks a pass for one once it runs', () => {
+    for (const held of ['none', 'live', 'stored', 'refused'] as const) {
+      expect(chatOnRead('starting', held)).toBe('none');
+    }
+    expect(chatOnRead('running', 'none')).toBe('ask-pass');
+    expect(chatOnRead('running', 'refused')).toBe('ask-pass');
+    expect(chatOnRead('running', 'live')).toBe('keep');
+  });
+
+  it('keeps the chat it holds once the session ends, and asks no new pass for it', () => {
     const seen = (['running', 'stopped'] as const).map((status) => ({
-      mounted: chatMounted(status),
+      chat: chatOnRead(status, 'live'),
       renew: shouldRenewPass(status),
       poll: pollIntervalMs(status),
     }));
     expect(seen).toEqual([
-      { mounted: true, renew: true, poll: 10_000 },
-      { mounted: false, renew: false, poll: null },
+      { chat: 'keep', renew: true, poll: 10_000 },
+      { chat: 'keep', renew: false, poll: null },
     ]);
+    expect(chatOnRead('failed', 'live')).toBe('keep');
+    expect(chatOnRead('stopped', 'stored')).toBe('keep');
+  });
+
+  it('reads an ended session it holds no chat of from its record alone, with no pass', () => {
+    for (const status of ['stopped', 'failed'] as const) {
+      expect(chatOnRead(status, 'none')).toBe('stored');
+      expect(chatOnRead(status, 'refused')).toBe('stored');
+    }
   });
 });
 
