@@ -121,10 +121,13 @@ Tests, their kits (`*.testkit.ts`, `*.fixture.ts`) and `src/testing/` may also
 import `@consola/harness-testing`, the package's `devDependencies` and its
 SDKs. `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
-bundle never takes the server side: `@consola/agent-ui`'s build lets in only a
-harness's `client` and `settings` entries, and refuses every other entry and any
-path to one of its other files (`serverSdkGuard`). A new client entry joins its
-`HARNESS_CLIENT_ENTRIES`, and this package's `CLIENT_FILES`.
+bundle never takes the server side: every browser build Consola makes lets in
+only a harness's `client` and `settings` entries, and refuses every other entry
+and any file under its `src/server…` or `src/testing…` however it was reached
+(`browserBundleGuard`, `tools/closed-source-sdks.mjs`). It does not refuse a
+path to another file, so the Node side stays under those two folders. A new
+client entry joins `HARNESS_CLIENT_ENTRIES` there, and this package's
+`CLIENT_FILES`.
 
 ## Toolchain and checks
 
