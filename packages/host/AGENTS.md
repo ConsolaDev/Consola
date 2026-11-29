@@ -325,7 +325,8 @@ projection of its own.
   `ProviderRegistry` (its provider list) over it.
   Codex's installation service (`@consola/harness-codex`'s
   `CodexInstallation`) is composed only for a Codex session
-  (`layerNoCodexInstallation`, "Stand-ins").
+  (`layerNoCodexInstallation`, "Stand-ins"), and built there on its first
+  use (`layerLazy`).
   `startOrchestration` runs t3's startup order (`serverRuntimeStartup.ts`):
   settings, recovery, delegated tasks, then the effect worker; closing the
   scope shuts the providers down. `layerComposition(options)` is the same
@@ -820,7 +821,8 @@ exists in the session's composition, so:
 
 - only the session's CLI is probed (no `codex` runs in a Claude session: t3's
   Codex installation service, which runs `codex --version` as it is built, is
-  composed only for a Codex session, "Stand-ins");
+  composed only for a Codex session, and built there only on its first use,
+  "Stand-ins");
 - t3's provider list (`ProviderRegistry`, which `subscribeServerConfig` and
   `server.refreshProviders` serve, and the composer's model picker reads) names
   only the session's provider, so the picker offers no other provider to switch
@@ -935,7 +937,11 @@ version that keeps what is built on it working.
   is built (`codex --version`, `codex app-server --help`; `reuseLocal`,
   `CodexInstallation.ts`). Only
   Codex's driver (and t3's managed Codex, never hydrated) reads it; this one
-  runs nothing, finds no Codex and installs none.
+  runs nothing, finds no Codex and installs none. A Codex session, and the
+  machine host, get Codex's own built on its first use
+  (`CodexInstallation.layerLazy`): its folder and its compatibility policy
+  answer without building it, and only a managed Codex asks for the rest, so
+  the host's Codex never runs that probe.
 - `layerMcp` for `McpSessionRegistry` and `McpProviderSessions`: t3 gives each
   provider session an MCP server of its own tools, served by its HTTP server
   (`McpSessionRegistry.layer` needs `HttpServer`). The host serves none, so it
@@ -1514,10 +1520,12 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   rather than open the same record.
 - **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
   folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
-  Building the composition composes Codex's installation service, which runs `codex --version`
-  from the `PATH` once as the machine host starts, whether or not a Codex harness is configured
-  (a lazy one is CON-236). Everything in "What `open` does" and "What a turn does on the
-  person's machine" holds for each session.
+  The composition composes Codex's installation service built on its first use
+  (`CodexInstallation.layerLazy`, CON-236): t3's runs `codex --version` from the `PATH` as it is
+  built, and the host's Codex, never a managed one, asks only for its compatibility policy, which
+  runs nothing. So the machine host runs no `codex` until a Codex harness is opened, and then only
+  that record's binary, with its config folder. Everything in "What `open` does" and "What a turn
+  does on the person's machine" holds for each session.
 - **Folder trust (42.35, CON-203) is not enforced yet** (CON-234, before CON-205). Decided: a conversation loads the
   folder's `.claude` settings, hooks and project MCP servers only where the harness's CLI already
   trusts the folder, otherwise Consola asks the person first, keeps the answer itself, and the
@@ -1551,8 +1559,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   config folders of their own, a message to each over its socket (`testing/t3Client.ts`
   `connectMachineSession`, `ws`'s `ws+unix:` URL), the second session's title its seed, a restart
   on the production composition (`replayMachine.ts none`), both conversations read back, a close,
-  and each record's binary seen running with its own config folder alone; a session resumed after
-  a restart (t3's `multi_turn_restart`, one part of the recording per host process,
+  and each record's binary seen running with its own config folder alone, and nothing from the
+  `PATH`; a Codex harness on the production composition, no `codex` run before it is opened and
+  only the record's own after, its version probe and the `app-server` its turn starts; a session
+  resumed after a restart (t3's `multi_turn_restart`, one part of the recording per host process,
   `replayMachine.ts multi_turn_restart:1` then `:2`, the second `query.open` resuming the CLI's
   conversation) whose second turn runs, a reopen on another harness or folder refused, and a
   socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings
