@@ -246,6 +246,14 @@ a ticket, a grant, a grant's person or a byte of an app document, is ever
 logged: a line names a session's id and what became of it (`Log`), and an
 error's name, never its message.
 
+A grant travels in an app document's address (`?grant=`), since a frame
+loads by address alone. The gateway never logs a URL, but whatever stands in
+front of it may: the edge, a load balancer or a proxy that writes access logs
+must strip the query string (or at least `grant`) of every request to an app
+origin. A logged grant gives no one more than the document it names, for at
+most a minute and only while its person still sees the session, but it is
+still a credential.
+
 ## The rings
 
 Imports point inward only, and `src/boundary.test.ts` fails on any that does
@@ -332,6 +340,8 @@ the key:
   document (`frame-ancestors`). In production the app origins belong on a
   registrable domain of their own, as user content is served, so no cookie of
   the web app's domain is ever sent to them; the gateway reads none anyway.
+  They need a wildcard DNS name and certificate (`*.apps.<domain>`), and any
+  access log in front of them must drop `?grant=` (above).
 - `PORT` (3200) and `HOST` (`127.0.0.1`): where it listens, for sessions and
   app documents alike.
 
