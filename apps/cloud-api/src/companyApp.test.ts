@@ -371,6 +371,8 @@ describe('the caller check', () => {
  */
 const OPEN_ROUTES: Record<string, number> = {
   'GET /api/health': 200,
+  // The sign-in page asks which ways to offer before anyone is signed in.
+  'GET /api/sign-in/methods': 200,
   // An invite's holder sees what it is before signing in; the token is the secret.
   'GET /api/invitations/:token': 404,
   [`POST ${GITHUB_WEBHOOK_PATH}`]: 503,

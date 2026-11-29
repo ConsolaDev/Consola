@@ -3,7 +3,7 @@ import { isAgentRun, sessionScreen } from '../domain/cloudSession';
 import type { CloudSession } from '../domain/cloudSession';
 import { CHAT_NOT_LOADED_WORDS, CONNECTING_WORDS } from '../domain/cloudSessionMessages';
 import { AgentRunReport } from './AgentRunReport';
-import type { ChatAccess } from './useCloudSession';
+import type { ChatAccess, ChatConnect } from './useCloudSession';
 // A run's page shows a session too, so the session's styles come with this, not with Sessions.
 import './Sessions.css';
 
@@ -16,17 +16,21 @@ function ChatNotLoaded() {
   );
 }
 
-// The chat is most of the app's weight, so it loads only when a session runs.
+// The chat (the view and the client) is most of the app's weight, so it loads only when a
+// session runs. A load that fails is logged before the page says so, so it can be diagnosed.
 const SessionChat = lazy(() =>
   import('./SessionChat').then(
     (module) => ({ default: module.SessionChat }),
-    () => ({ default: ChatNotLoaded }),
+    (error: unknown) => {
+      console.error("A session's chat could not be loaded.", error);
+      return { default: ChatNotLoaded };
+    },
   ),
 );
 
 /**
  * What a session's status shows (`sessionScreen`), below whatever names it. While it runs, the
- * chat, connected straight to the session's host with the pass `access` holds, under the warning
+ * chat, connected to the session's host with the pass `access` holds, under the warning
  * that unpushed changes are lost when it stops; otherwise its words. An agent run adds the runner's
  * last report of it (`AgentRunReport`: the foreman's result and the agents it dispatched), above
  * the chat while it runs and alone, after its words, once it has ended.
@@ -37,12 +41,12 @@ const SessionChat = lazy(() =>
 export function SessionConversation({
   session,
   access,
-  renewPass,
+  connect,
   onRetry,
 }: {
   session: CloudSession;
   access: ChatAccess;
-  renewPass: () => Promise<string>;
+  connect: ChatConnect;
   /** Reads the session again, for a pass the API refused. */
   onRetry: () => void;
 }) {
@@ -86,12 +90,7 @@ export function SessionConversation({
                 </p>
               }
             >
-              <SessionChat
-                hostUrl={access.hostUrl}
-                pass={access.pass}
-                sessionId={session.id}
-                onPassExpired={renewPass}
-              />
+              <SessionChat sessionId={session.id} pass={access.pass} connect={connect} />
             </Suspense>
           </div>
         ) : access.kind === 'refused' ? (

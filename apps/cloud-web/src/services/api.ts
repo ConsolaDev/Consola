@@ -11,6 +11,8 @@ import type {
   GitHubCandidate,
 } from '../domain/connections';
 import type { MeState } from '../domain/me';
+import { FALLBACK_METHODS, offeredMethods } from '../domain/signIn';
+import type { SignInMethod } from '../domain/signIn';
 import type { SetIconAnswer, WorkspaceIcon } from '../domain/workspaceIcons';
 import { isWorkspaceProblem } from '../domain/workspace';
 import type {
@@ -80,6 +82,20 @@ export function createApi(options: ApiOptions & { workspaceId?: string } = {}): 
 const api = createApi();
 
 const UNAVAILABLE = { kind: 'unavailable' } as const;
+
+/**
+ * The ways to sign in here, in the order to offer them. When the API cannot say, Google alone,
+ * which every deployment has: the person can still sign in.
+ */
+export async function loadSignInMethods(client: Api = api): Promise<SignInMethod[]> {
+  try {
+    const { data, response } = await client.GET('/api/sign-in/methods');
+    if (response.status !== 200 || !Array.isArray(data?.methods)) return [...FALLBACK_METHODS];
+    return offeredMethods(data.methods);
+  } catch {
+    return [...FALLBACK_METHODS];
+  }
+}
 
 /** Who is signed in, and the workspace their session has active. */
 export async function loadMe(client: Api = api): Promise<MeState> {

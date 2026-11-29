@@ -8,7 +8,6 @@ const WITH_ARTICLE = {
   owner: 'an owner',
 } satisfies Record<InvitationPreview['role'], string>;
 
-export const SIGN_IN_WITH_GOOGLE = 'Sign in with Google';
 export const DECLINE = 'Decline';
 export const SIGN_IN_WITH_ANOTHER_ACCOUNT = 'Sign in with another account';
 export const NOT_FOUND_WORDS = 'This invite link doesn’t work any more. Ask for a new one.';

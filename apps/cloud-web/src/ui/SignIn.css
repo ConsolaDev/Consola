@@ -1,0 +1,347 @@
+/* The sign-in screen (`SignInScreen`) and the ways to sign in (`SignInMethods`), which an
+   invite's card holds too. Left-aligned in the narrow column, with no card around it: the screen
+   is the page. Its one flourish is the console's block cursor, the C's own: it blinks hello once
+   as the screen opens, and waits in the box the code's next digit goes in. */
+
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.sign-in-mark .brand-mark {
+  width: 32px;
+  height: 32px;
+}
+
+/* Hello: three blinks of the C's cursor, once, a moment after the screen opens. */
+.sign-in-greet .brand-cursor {
+  animation: brand-blink 0.84s steps(1, end) 0.4s 3;
+}
+
+.sign-in-head {
+  display: grid;
+  gap: 6px;
+}
+
+.sign-in-title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+}
+
+.sign-in-hint {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.sign-in-error {
+  margin: 0;
+}
+
+.sign-in-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* While the API says which ways there are, the space they take is held, so nothing jumps. */
+.sign-in-methods[aria-busy="true"] {
+  min-height: 136px;
+}
+
+.sign-in-methods .input {
+  height: 40px;
+}
+
+.sign-in-provider,
+.sign-in-submit {
+  position: relative;
+  width: 100%;
+  min-height: 40px;
+}
+
+.sign-in-provider svg {
+  flex-shrink: 0;
+}
+
+/* The form's own button is filled with the text's colour, not the accent: on this page the accent
+   marks what was chosen (the way last used, the box the cursor waits in), and nothing else.
+   `.button.sign-in-submit` outranks `.button.primary`, whose stylesheet loads after this one. */
+:is(.sign-in, .invite-sign-in) .button.sign-in-submit {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+:is(.sign-in, .invite-sign-in) .button.sign-in-submit:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text) 82%, var(--bg));
+  background: color-mix(in srgb, var(--text) 82%, var(--bg));
+}
+
+/* The way this browser last signed in: its button ringed in the accent, and a tag on its edge. */
+.button.sign-in-provider[data-last-used],
+:is(.sign-in, .invite-sign-in) .button.sign-in-submit[data-last-used] {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 1px var(--cyan);
+}
+
+.last-used {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  padding: 0 7px;
+  border: 1px solid var(--cyan);
+  /* A literal radius: Radix's --radius-full is square inside .radix-themes. */
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cyan) 14%, var(--bg));
+  color: var(--cyan-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-55%);
+  animation: last-used-in 260ms var(--ease-out-quart) 0.3s both;
+}
+
+@keyframes last-used-in {
+  from {
+    opacity: 0;
+    transform: translateY(-55%) scale(0.8);
+  }
+}
+
+.sign-in-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+.sign-in-or::before,
+.sign-in-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.sign-in-email {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sign-in-switch {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.sign-in-link {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.sign-in-link:hover:not(:disabled) {
+  text-decoration-color: currentColor;
+}
+
+/* ---- The code ---- */
+
+.sign-in-code {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sign-in-sent {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.sign-in-address {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.code-field {
+  position: relative;
+}
+
+/* The real field, unseen over the boxes: it takes every click, key, paste and suggestion. */
+.code-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  /* 16px keeps a phone from zooming in on it. */
+  font-size: 16px;
+  opacity: 0;
+  cursor: text;
+}
+
+.code-input:disabled {
+  cursor: default;
+}
+
+.code-cells {
+  display: grid;
+  /* Two groups of three, as a code is read aloud: an empty column between them. */
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 4px repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.code-cell:nth-child(4) {
+  grid-column-start: 5;
+}
+
+.code-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    background 200ms ease,
+    color 200ms ease;
+}
+
+.code-cell[data-active] {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px var(--cyan-muted);
+}
+
+/* The console's cursor, the C's own, where the next digit goes. */
+.code-caret {
+  width: 10px;
+  height: 24px;
+  border-radius: 1px;
+  background: var(--cyan);
+  animation: code-caret 1.06s steps(1, end) infinite;
+}
+
+@keyframes code-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+.code-field[data-state="wrong"] .code-cell[data-filled] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.code-cells[data-shaking] {
+  animation: code-shake 320ms var(--ease-out-quart);
+}
+
+@keyframes code-shake {
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+/* Taken: the boxes turn green one after the other, left to right. */
+.code-field[data-state="accepted"] .code-cell {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 14%, var(--bg));
+  color: var(--success);
+}
+
+.sign-in-in {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0;
+  color: var(--success);
+  font-weight: var(--font-weight-medium);
+}
+
+.sign-in-notice {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.sign-in-again {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.sign-in-again p {
+  margin: 0;
+}
+
+.sign-in-again .link-button {
+  font-size: inherit;
+}
+
+.sign-in-wait {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Inside an invite's card ---- */
+
+.invite-sign-in {
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sign-in-greet .brand-cursor,
+  .last-used,
+  .code-cells[data-shaking] {
+    animation: none;
+  }
+
+  .code-caret {
+    animation: none;
+  }
+
+  .code-cell,
+  .code-field[data-state="accepted"] .code-cell {
+    transition: none;
+  }
+}

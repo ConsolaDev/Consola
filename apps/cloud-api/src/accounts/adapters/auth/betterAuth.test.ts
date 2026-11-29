@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { whoIsAskingOf } from './betterAuth.js';
+import { signInMethodOf, whoIsAskingOf } from './betterAuth.js';
 import type { CloudAuth } from './betterAuth.js';
 
 /** Better Auth as far as reading a session goes: what `getSession` answers for any request. */
@@ -42,5 +42,23 @@ describe('whoIsAskingOf', () => {
 
   it('is null with no session', async () => {
     expect(await whoIsAskingOf(authAnswering(null))(new Headers())).toBeNull();
+  });
+});
+
+describe('signInMethodOf', () => {
+  it('is the provider of a callback, by its parameter or its path', () => {
+    expect(signInMethodOf({ path: '/callback/:id', params: { id: 'google' } })).toBe('google');
+    expect(signInMethodOf({ path: '/callback/:id', params: { id: 'github' } })).toBe('github');
+    expect(signInMethodOf({ path: '/callback/github', params: {} })).toBe('github');
+  });
+
+  it('is email for a sign-in with an emailed code', () => {
+    expect(signInMethodOf({ path: '/sign-in/email-otp', params: {} })).toBe('email');
+  });
+
+  it('is null for any other request, or a provider the page does not offer', () => {
+    for (const path of ['/sign-in/social', '/get-session', '/sign-in/email', '/callback/apple']) {
+      expect([path, signInMethodOf({ path, params: {} })]).toEqual([path, null]);
+    }
   });
 });
