@@ -1269,7 +1269,7 @@ describe("AntigravityAdapterV2 html_render pages", () => {
             typeof entry === "object" &&
             entry !== null &&
             "name" in entry &&
-            entry.name === "t3-tool-exposure" &&
+            entry.name === "consola-tool-exposure" &&
             "value" in entry &&
             entry.value === "deferred-proxy",
         ),

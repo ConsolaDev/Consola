@@ -50,7 +50,7 @@ const acquireListener = Effect.gen(function* () {
   const owned = yield* Effect.acquireRelease(
     io(async () => {
       if (platform === "win32")
-        return { endpoint: `\\\\.\\pipe\\t3-token-${NodeCrypto.randomUUID()}` };
+        return { endpoint: `\\\\.\\pipe\\consola-token-${NodeCrypto.randomUUID()}` };
       if (uid === undefined) throw new Error("Missing IPC owner");
       const acquireDirectory = async (candidate: string) => {
         const parent = await NodeFSP.realpath(candidate);

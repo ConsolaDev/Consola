@@ -291,7 +291,7 @@ export function wrapCommandForLinuxCgroup(
         '[ -f "$1" ] && [ -x "$1" ] || { printf "%s: %s: not an executable file\\n" "$0" "$1" >&2; exit 125; }',
         'exec "$@"',
       ].join("\n"),
-      "t3-acp-cgroup-wrapper",
+      "consola-acp-cgroup-wrapper",
       lease.path,
       lease.relativePath,
       command,

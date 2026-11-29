@@ -171,7 +171,7 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge Consola reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
-  /** Set from `t3-tool-exposure` when an ACP client defers optional Consola MCP tools. */
+  /** Set from `consola-tool-exposure` when an ACP client defers optional Consola MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 

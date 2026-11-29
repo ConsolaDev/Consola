@@ -69,7 +69,7 @@ export async function loadMcpBridge(
   const tools: RegisteredTool[] = [];
   const requests: Array<{ readonly method: string; readonly params?: unknown }> = [];
   let activeTools = ["read"];
-  let bridgeSourcePath = "/fixture/pi-t3-extension.ts";
+  let bridgeSourcePath = "/fixture/pi-consola-extension.ts";
   const transports: Array<{
     readonly url: string;
     readonly authorization: string;
@@ -105,7 +105,7 @@ export async function loadMcpBridge(
       env: {
         CONSOLA_MCP_URL: "http://fixture.invalid/mcp",
         CONSOLA_MCP_BEARER_TOKEN: "fixture-token",
-        CONSOLA_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
+        CONSOLA_PI_MCP_EXTENSION_PATH: "/fixture/pi-consola-extension.ts",
         CONSOLA_PI_RUNTIME_MODE: options.runtimeMode,
       },
     },
