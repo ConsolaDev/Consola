@@ -50,6 +50,7 @@ import {
   standInRecordEvents,
 } from '@consola/runner/src/testing/standInRecord.ts';
 import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import {
   Connectivity,
@@ -667,6 +668,13 @@ const stateWhere = (
     }),
   );
 
+/**
+ * A projection less what a host's stop changes in it once the turn has settled: its provider
+ * sessions (stopped) and when it last changed.
+ */
+const lessTheStop = (projection: OrchestrationV2ThreadProjection | null) =>
+  projection === null ? null : { ...projection, providerSessions: [], updatedAt: null };
+
 /** Returns once the conversation's stream has stayed at one sequence for a second. */
 const settled = Effect.fn('settled')(
   function* (conversation: Conversation) {
@@ -937,9 +945,14 @@ describe('a cloud session', () => {
             record: { kind: 'sealed', sealedBy: 'runner', refusal: null, cutOff: null },
           });
           expect(answerIn(ended)).toContain(ASSISTANT_TEXT);
-          // The conversation on the page does not change as it switches to the record.
-          expect(ended.stream.sequence).toBe(seenLive.sequence);
-          expect(ended.stream.projection).toEqual(seenLive.projection);
+          // The conversation on the page does not change as it switches to the record, which
+          // holds the thread to its end: past what the page followed live, only what the host
+          // stored as it stopped, after the page let it go (its provider session, stopped).
+          expect(ended.stream.sequence).toBeGreaterThanOrEqual(seenLive.sequence);
+          expect(lessTheStop(ended.stream.projection)).toEqual(lessTheStop(seenLive.projection));
+          expect(ended.stream.projection?.providerSessions.map((each) => each.status)).toEqual([
+            'stopped',
+          ]);
         }).pipe(
           Effect.provide(clientLayer(id, hostUrl, throughGateway(issued.body), client)),
           Effect.scoped,

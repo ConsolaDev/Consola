@@ -72,8 +72,8 @@ const STOPPED_COMMAND_WAIT = Duration.seconds(10);
 /**
  * How long the runner waits, once it has asked a ready session's host to finish
  * (`SESSION_FINISH_ARGV`), for the host's `record-done` or its command's end before it stops the
- * sandbox: over the host's own catch-up (5 s, `@consola/host`'s `RECORD_CATCH_UP`), under its
- * shutdown grace (15 s). A provider's stop may end the host at once (E2B destroys the sandbox),
+ * sandbox: over the host's own end of its record (8 s, `@consola/host`'s `RECORD_CATCH_UP`: its
+ * thread's stop and the catch-up), under its shutdown grace (15 s). A provider's stop may end the host at once (E2B destroys the sandbox),
  * and a host that never printed `record-done` leaves its record sealed `unfinished`.
  */
 export const HOST_FINISH_GRACE = Duration.seconds(10);
@@ -88,8 +88,8 @@ export const SANDBOX_CALL_TIMEOUT = Duration.seconds(60);
 /**
  * How long a sandbox's `stop` may take before the runner goes on without it, so that a provider
  * that hangs never keeps a session's end from being said. The runner's stop for the lifetime cap
- * begins this long before it, so it comes before the provider's own and is over by the cap
- * (`lifetimeStopAfterMs`).
+ * begins this long, and `HOST_FINISH_GRACE` more, before it (40 s), so the host's finish and the
+ * stop come before the provider's own and are over by the cap (`lifetimeStopAfterMs`).
  */
 export const SANDBOX_STOP_TIMEOUT = Duration.seconds(30);
 
@@ -119,12 +119,15 @@ export type SandboxSessionsOptions = {
   readonly idleMinutes: number;
   /**
    * The longest a session's sandbox runs. Its provider stops it then; the runner stops it first,
-   * whatever it is doing, a stop's length before (`lifetimeStopAfterMs`).
+   * whatever it is doing, a stop's length and a finish's grace before (`lifetimeStopAfterMs`).
    */
   readonly maxLifetime: Duration.Input;
   /** `EXIT_LINE_GRACE` unless a test shortens it. */
   readonly exitLineGrace?: Duration.Input;
-  /** `SANDBOX_STOP_TIMEOUT` unless a test shortens it; the lead of the lifetime stop too. */
+  /**
+   * `SANDBOX_STOP_TIMEOUT` unless a test shortens it; with the finish's grace, the lead of the
+   * lifetime stop too.
+   */
   readonly stopTimeout?: Duration.Input;
   /**
    * `HOST_FINISH_GRACE` unless a test shortens it; part of the lifetime stop's lead too. Once the
@@ -717,8 +720,11 @@ export const makeSandboxSessions = (
             );
           }
           // A ready host is asked to finish first, so its record is done before the provider's
-          // stop, which may end it at once. Only for a stop of the runner's or the cell's: a
-          // failed session's sandbox is stopped now, and a host past its `exit` line is ending.
+          // stop, which may end it at once: for the cell's stop, the lifetime cap and the
+          // runner's shutdown. A failed session's sandbox is stopped now, and so is one the
+          // backstop after an `exit` line stops (`exit-line`), whose host is ending by itself.
+          // A host that said `exit` and is stopped another way is asked all the same; its
+          // `record-done` came before its `exit` line, so the wait for it ends at once.
           const stop = outcome.stop.kind;
           if (session.ready && (stop === 'cell' || stop === 'lifetime' || stop === 'shutdown')) {
             yield* finishHost(

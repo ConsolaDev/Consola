@@ -739,7 +739,8 @@ export function sandboxLifetimeSeconds(remainingMs: number, leaseSeconds: number
 /**
  * When the runner itself stops a session's sandbox for its lifetime cap, in milliseconds from the
  * session's start (`maxLifetimeMs` being the cap): `stopTimeoutMs`, the longest its stop may take
- * (`SANDBOX_STOP_TIMEOUT`), before the cap, or halfway to a cap under twice that. Its provider
+ * with the host's finish before it (`SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE`), before the
+ * cap, or halfway to a cap under twice that. Its provider
  * stops the sandbox at the cap too (`sandboxLifetimeSeconds`), or up to the second a lifetime is
  * counted in before it. Were the provider first, the session's command would end before the
  * runner's stop, and the session read as a sandbox that ended by itself, `failed`; the runner

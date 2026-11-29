@@ -75,7 +75,10 @@ There is no root export; import the narrowest subpath, as in t3.
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
   `resendAfterSocketLoss`; and a composer's commands as data
   (`ComposerCommand`: a message, a stop, an approval's answer, a question's
-  answers), which `@consola/conversation-ui`'s composer names by type alone
+  answers, letting the queue a stop held go, `resume-queue` (`queue.resume`,
+  or `queued-run.start` with a `runId`), and removing a queued message,
+  `remove-queued-message` (`queued-run.cancel`)), which
+  `@consola/conversation-ui`'s composer names by type alone
   (this module reaches the socket client) and the app runs with
   `composerCommand`, through `Conversation.command`. The composer names every
   `commandId` itself, so its retry sends the same command again.
@@ -499,8 +502,10 @@ sees the supervisor let the host go and ask for no pass in the seconds after,
 sees a message refused, and reads the
 record through a played route (`copying` until the host has kept it, then
 `sealed`): once the conversation has switched, its projection is the one seen
-live, in the wire's JSON and at the same sequence, and so is a conversation
-opened from the record alone. With no runner here to copy what the session
+live, in the wire's JSON, with the thread's end past it that the host stored
+as it stopped (its provider session, stopped: the host stops its thread before
+it keeps the record), and a conversation opened from the record alone is the
+same. With no runner here to copy what the session
 host prints (42.23, CON-191), that record is the host's stored events sealed by
 the test, as the host's own record tests make it; `@consola/cloud-session-e2e`
 reads the one the host printed, through a runner and the app. `gateway.test.ts` is a

@@ -6,8 +6,10 @@ Consola's own E2B account, and runs its start script there.
 People never see E2B.
 
 The template and the host's bundle in it are Consola's alone. The bundle holds
-the Claude Agent SDK, a closed-source SDK Consola uses but never hands out, so
-neither is ever published, shared or released (root `AGENTS.md`, "Licensing").
+the Claude Agent SDK, a closed-source SDK, inline, which only Consola's own
+deployments may do (the desktop installer carries the SDK beside the machine
+host's bundle, as a dependency, instead), so neither is ever published, shared
+or released (root `AGENTS.md`, "Licensing").
 
 ## What it holds
 
@@ -131,8 +133,8 @@ destroys the sandbox at once, so a host stopped that way never prints its
 record's `record-done`, and its record seals `unfinished`. The script sends the
 pid in `/workspace/.consola/host.pid` SIGTERM, on which the host prints
 `record-done` and stops, and exits 0. With no pid file (the host is not running
-yet, or the clone failed), or a pid that is no number or no process, it signals
-nothing and exits 1, and the runner stops the sandbox at once. A template built
+yet, or the clone failed), or a pid that is no positive whole number (`0` would
+signal its own process group) or no process, it signals nothing and exits 1, and the runner stops the sandbox at once. A template built
 before it has no such script (the runner's command exits 127), and every stop
 there seals `unfinished`, as before: rebuild the template. Its tests are in
 `src/session/bundle.test.ts` too.

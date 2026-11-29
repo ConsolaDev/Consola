@@ -1,4 +1,4 @@
-import { CommandId, ThreadId } from '@consola/conversation';
+import { CommandId, RuntimeRequestId, ThreadId } from '@consola/conversation';
 import type {
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadStreamItem,
@@ -194,7 +194,7 @@ const storedThrough = (handle: ThreadRuntime.ThreadHandle, through: number) =>
 
 describe('printRecord', () => {
   it(
-    'prints the head, each event as the thread stores it and record-done whole; sealed, it folds to what a client watching saw',
+    'prints the head, each event as the thread stores it and record-done whole to the thread’s end; sealed, it folds to what a client watching saw',
     () =>
       withReplay(({ spec, handle, runTurn }) =>
         Effect.gen(function* () {
@@ -212,7 +212,22 @@ describe('printRecord', () => {
             write: out.write,
           });
 
-          const through = yield* runTurn;
+          yield* runTurn;
+          yield* record.done;
+          // The copy's end stopped the thread first: no command reaches it any more, and what t3
+          // stored as it stopped is in the record, up to the thread's last event.
+          const refused = yield* handle
+            .dispatch({
+              type: 'runtime-request.respond',
+              commandId: CommandId.make(`command:${spec.sessionId}:after-the-stop`),
+              threadId: ThreadId.make(spec.sessionId),
+              requestId: RuntimeRequestId.make('request:after-the-stop'),
+              decision: 'decline',
+            })
+            .pipe(Effect.flip);
+          expect(refused._tag).toBe('SessionClosed');
+          const through = yield* handle.stop;
+          expect(through).toBeGreaterThanOrEqual(handle.snapshotSequence());
           const after = yield* handle.events(joinedAt).pipe(
             Stream.takeUntil((stored) => stored.sequence >= through),
             Stream.runCollect,
@@ -228,7 +243,6 @@ describe('printRecord', () => {
               }),
             ),
           ]);
-          yield* record.done;
 
           const copied = copiedFrom(out.texts);
           const stored = yield* storedThrough(handle, through);
@@ -258,7 +272,7 @@ describe('printRecord', () => {
     () =>
       withReplay(({ spec, handle, runTurn }) =>
         Effect.gen(function* () {
-          const through = yield* runTurn;
+          yield* runTurn;
           const out = collector();
           yield* printRecord({ handle, sessionId: spec.sessionId, write: out.write }).pipe(
             Effect.andThen(
@@ -271,7 +285,7 @@ describe('printRecord', () => {
             Effect.scoped,
           );
           const copied = copiedFrom(out.texts);
-          const stored = yield* storedThrough(handle, through);
+          const stored = yield* storedThrough(handle, yield* handle.stop);
           expect(copied.done).toEqual({ copy: 'whole', events: stored.length, appDocuments: 0 });
           expect(sealedProjection(copied).projection?.runs.map((run) => run.status)).toEqual([
             'completed',
@@ -344,7 +358,7 @@ describe('printRecord', () => {
           const failing = collector();
           const failed = yield* printRecord({
             handle: {
-              snapshotSequence: handle.snapshotSequence,
+              stop: handle.stop,
               appDocument: handle.appDocument,
               events: () =>
                 handle.events().pipe(
@@ -372,7 +386,7 @@ describe('printRecord', () => {
           const slow = collector();
           const behind = yield* printRecord({
             handle: {
-              snapshotSequence: handle.snapshotSequence,
+              stop: handle.stop,
               appDocument: handle.appDocument,
               events: () => handle.events().pipe(Stream.take(2), Stream.concat(Stream.never)),
             },
@@ -390,7 +404,7 @@ describe('printRecord', () => {
           // No event at all: no head, so no record and no record-done.
           const none = collector();
           const nothing = yield* printRecord({
-            handle: { ...handle, events: () => Stream.never },
+            handle: { stop: handle.stop, appDocument: handle.appDocument, events: () => Stream.never },
             sessionId: spec.sessionId,
             write: none.write,
             catchUp: Duration.millis(50),

@@ -561,7 +561,8 @@ browser-safe `client` entry (Claude's label and settings form) and a replay kit 
 imports no workspace package but `harness-core` and `conversation`, and no file of the
 orchestration (its `boundary.test.ts`); the orchestrator's replay scenarios stay with the
 orchestration, over its `testing` kit. The SDK is an ordinary dependency of it: the session host's
-bundle holds its JavaScript, never its native executables, and no browser bundle holds it. And
+bundle holds its JavaScript and the desktop installer carries it beside the machine host's (42.34),
+never its native executables, and no browser bundle holds it. And
 `packages/orchestration` (`@consola/orchestration`, MIT, t3's `LICENSE`), t3's orchestration (42.14): what was left of t3's lifted server
 (`vendor/t3code/apps/server`, gone with `server-orchestration`) cut down to `orchestration-v2`,
 its persistence, the git it runs and its MCP apps, which turns harness events into the thread's
@@ -1908,22 +1909,41 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
 - **Dependencies must be AGPL-compatible**: MIT, ISC, BSD, Apache-2.0,
   MPL-2.0, LGPL and GPL-3.0 are; GPL-2.0-only is not. CI checks every
   installed dependency's declared licence against the list in
-  `.github/scripts/check-licenses.mjs`. Its `NOT_SHIPPED` names the
-  closed-source agent SDKs below, each with what keeps it out of everything
-  Consola hands out.
+  `.github/scripts/check-licenses.mjs`. Its `CLOSED_SOURCE_SDKS` names the
+  closed-source agent SDKs below and their platform packages, each with what
+  installs it and where it goes.
 - **Closed-source agent SDKs are ordinary dependencies**: the Claude Agent
   SDK and the Cursor SDK (`@consola/harness-cursor`'s), which the harnesses
-  drive. Their licence never
-  blocks a release, a harness or a feature. The one rule:
-  Consola never puts a copy of one inside something it hands to other
-  people (the desktop installer, a published package, a browser bundle).
-  Where one of those needs an SDK, it installs it from npm on the machine
-  that runs it. Consola's own deployments (the runner, the
-  `consola-session` template on Consola's E2B account) may bundle them.
-  `LICENSE-EXCEPTION`, an additional permission under AGPL section 7, lets
-  anyone combine Consola with them and pass the result on without their
-  source. A new closed-source SDK joins `NOT_SHIPPED` and
-  `LICENSE-EXCEPTION`'s list in the same commit.
+  drive, each a dependency of its harness package. Their licence never
+  blocks a release, a harness or a feature, and they ship as t3code's and
+  Orca's desktop apps ship them (decided 2026-11-28, 42.34, CON-202): the
+  desktop installer carries the JavaScript of each SDK the machine host
+  loads, as an ordinary production dependency beside its bundle
+  (`Contents/Resources/machine-host/node_modules`, "Build Outputs"), so
+  nothing downloads on the person's Mac. Today that is the Claude Agent SDK
+  alone: no host registers Cursor's harness, so nothing loads its SDK and no
+  build carries it. It joins when a host registers that harness, which takes
+  more than a line: the host must depend on `@consola/harness-cursor`, its
+  bundles must stop refusing it (`refuseCursor`, and the check after the
+  build that fails on `@cursor/sdk`), and the SDK must join
+  `MACHINE_RUN_TIME_PACKAGES` (`packages/host/scripts/stage-machine.ts`).
+  Three things never ship:
+  - the Claude Agent SDK's own Claude Code executables
+    (`@anthropic-ai/claude-agent-sdk-<platform>`): `pnpm-workspace.yaml`'s
+    overrides never install them, Claude's harness always hands the SDK the
+    person's own `claude` (`pathToClaudeCodeExecutable`), and the desktop
+    build fails if one is anywhere in the app;
+  - an SDK in a browser bundle: a browser reads only a harness's `client`
+    and `settings` (`@consola/agent-ui`'s bundle guard);
+  - a copy inside a published package, which declares the SDK as a
+    dependency instead.
+
+  Consola's own deployments (the runner, the `consola-session` template on
+  Consola's E2B account) may bundle them inline. `LICENSE-EXCEPTION`, an
+  additional permission under AGPL section 7, lets anyone combine Consola
+  with them and pass the result on without their source. A new
+  closed-source SDK joins `CLOSED_SOURCE_SDKS` and `LICENSE-EXCEPTION`'s
+  list in the same commit.
 
 Outside contributions need a signed CLA (`CLA.md`, checked by
 `.github/workflows/cla.yml`). It is what keeps relicensing — a commercial
@@ -1946,6 +1966,24 @@ license, an MIT carve-out — possible, so never bypass it.
 - Main: `dist/main/main/index.js`
 - Preload: `dist/preload/preload/preload.js`
 - Renderer: `dist/renderer/`
+- Machine host (the packaged app only, 42.34): `Contents/Resources/machine-host/`, outside the
+  asar archive, holding `@consola/host`'s machine host bundle (`consola-machine-host.mjs`,
+  `claude-history-worker.mjs`) and, as real files in `node_modules/`, the packages it loads from
+  beside it (the Claude Agent SDK's JavaScript, `@ff-labs/fff-node`, `ffi-rs` and their native
+  builds for the app's architecture). `pnpm run package` builds the bundle
+  (`build:machine-host`), and electron-builder's `beforePack` stages it once per architecture into
+  `prod-resources/machine-host/<arch>/` (`scripts/machine-host-pack.mjs`, over
+  `packages/host/scripts/stage-machine.ts`, which takes each package from the workspace's own
+  install and downloads nothing), which `extraResources` copies in. A stage for an architecture
+  whose native builds the install lacks stops, naming the install that adds them: the release
+  workflow installs both Macs' (`pnpm install --frozen-lockfile --cpu=arm64,x64`). It fails
+  closed: an optional package neither installed nor in the lockfile stops it too, unless the
+  lockfile's overrides drop it with `'-'`. `afterPack` fails the build on Claude Code anywhere in
+  the app, the asar archive included (any `@anthropic-ai/claude-agent-sdk-<platform>` or
+  `@anthropic-ai/claude-code`, by folder or by a `package.json`'s `name`, and a `cli.js` in the
+  SDK's folder); on a machine host that is not there whole, which means every package the stage
+  plans for the architecture (`planMachineStage`), the native builds among them; and on a native
+  build in it for another architecture (each Mach-O's header, and any ELF).
 
 ## Documents Live in Linear
 

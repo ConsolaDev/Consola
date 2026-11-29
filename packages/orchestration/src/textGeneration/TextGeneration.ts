@@ -11,7 +11,11 @@ import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@consola/harness-core/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
-import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
+import type {
+  ProviderTextGeneration,
+  ThreadTitleGenerationInput,
+  ThreadTitleGenerationResult,
+} from "@consola/harness-core/server/textGeneration";
 import { TextGenerationError } from "@consola/harness-core";
 
 import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
@@ -37,7 +41,23 @@ export type {
   TranscriptionPostProcessingResult,
 } from "@consola/harness-core/server/textGeneration";
 
-export class TextGeneration extends Context.Service<TextGeneration, ProviderTextGeneration>()(
+/**
+ * A thread title asked of the router. `instanceOnly` keeps it on its selection's instance: where
+ * that instance cannot title, a fallback may try the instance's other models, never another
+ * instance (a thread's own title model, `ThreadTitleModel`). The harness never sees it.
+ */
+export interface ThreadTitleRequest extends ThreadTitleGenerationInput {
+  readonly instanceOnly?: boolean | undefined;
+}
+
+/** The harnesses' text generation, each request routed to the instance its selection names. */
+export interface TextGenerationShape extends Omit<ProviderTextGeneration, "generateThreadTitle"> {
+  readonly generateThreadTitle: (
+    input: ThreadTitleRequest,
+  ) => Effect.Effect<ThreadTitleGenerationResult, TextGenerationError>;
+}
+
+export class TextGeneration extends Context.Service<TextGeneration, TextGenerationShape>()(
   "@consola/orchestration/textGeneration/TextGeneration",
 ) {}
 
@@ -85,6 +105,7 @@ export const make = Effect.gen(function* () {
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
+    instanceOnly = false,
   ) {
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
@@ -133,7 +154,9 @@ export const make = Effect.gen(function* () {
           (instanceId, driver, model) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
-              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
+              (sameInstance
+                ? instanceId === rejected.instanceId && model !== rejected.model
+                : instanceId !== rejected.instanceId) &&
               provider?.enabled === true &&
               resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
               provider.installed &&
@@ -149,8 +172,9 @@ export const make = Effect.gen(function* () {
           },
           { defaultModelSelection: settings.defaultModelSelection },
         );
-      // Another instance first; the rejected instance's other models only when none qualifies.
-      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+      // Another instance first; the rejected instance's other models only when none qualifies,
+      // or when the request keeps to its instance.
+      selection = (instanceOnly ? null : fallbackWhere(false)) ?? fallbackWhere(true) ?? selection;
     }
     if (textGeneratorCannotRun && selection.instanceId === textGeneratorId) {
       return yield* new TextGenerationError({
@@ -217,7 +241,10 @@ export const make = Effect.gen(function* () {
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
       );
     }),
-    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
+    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function ({
+      instanceOnly,
+      ...input
+    }) {
       return generate(
         "generateThreadTitle",
         input.modelSelection,
@@ -238,6 +265,7 @@ export const make = Effect.gen(function* () {
               modelSelection,
             });
           }),
+        instanceOnly === true,
       );
     }),
   });

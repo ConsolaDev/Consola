@@ -11,6 +11,7 @@ import {
   RuntimeRequestId,
 } from '@consola/conversation';
 import type {
+  OrchestrationV2ConversationMessage,
   OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
@@ -18,15 +19,7 @@ import type {
 } from '@consola/conversation';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 
-import type { ItemOf } from '../items/messages.tsx';
-import {
-  FIXTURE_AT,
-  FIXTURE_THREAD,
-  ITEM_FIXTURES,
-  itemBase,
-  projectionOf,
-  userMessage,
-} from './items.ts';
+import { FIXTURE_AT, FIXTURE_THREAD, ITEM_FIXTURES, projectionOf } from './items.ts';
 
 export const RUN_ID = RunId.make('run-sprocket-1');
 
@@ -69,33 +62,72 @@ export const runtimeRequestOf = (
   resolvedAt: null,
 });
 
-/** A message of `text` waiting for the running turn to end. */
+/** A message the person queued, as the host holds one: a queued run and its message. */
+export interface QueuedFixture {
+  readonly run: OrchestrationV2Run;
+  readonly message: OrchestrationV2ConversationMessage;
+}
+
+/**
+ * A message of `text` waiting for the running turn to end: the queued run `id` (the `ordinal`th of
+ * the thread, held by a stop when `held`) and its message. Like the host's, it has no turn item
+ * until its turn starts.
+ */
 export const queuedMessage = (
   id: string,
   ordinal: number,
   text: string,
-): ItemOf<'user_message'> => ({
-  ...userMessage(id, ordinal, text),
-  ...itemBase(id, ordinal, 'pending'),
-  type: 'user_message',
-  inputIntent: 'queued_turn',
-});
+  held = false,
+): QueuedFixture => {
+  const runId = RunId.make(id);
+  const messageId = MessageId.make(`message-${id}`);
+  return {
+    run: {
+      ...runOf('queued', runId),
+      ordinal,
+      userMessageId: messageId,
+      startedAt: null,
+      ...(held ? { queueHeld: true } : {}),
+    },
+    message: {
+      id: messageId,
+      threadId: FIXTURE_THREAD,
+      runId,
+      nodeId: null,
+      role: 'user',
+      text,
+      attachments: [],
+      streaming: false,
+      createdAt: FIXTURE_AT,
+      updatedAt: FIXTURE_AT,
+      createdBy: 'user',
+      creationSource: 'web',
+    },
+  };
+};
 
 export const APPROVAL = ITEM_FIXTURES.approval_request;
 export const QUESTIONS = ITEM_FIXTURES.user_input_request;
 
-/** The thread holding `items`, with `runs` and the provider's `requests`. */
+/** The thread holding `items`, with `runs`, the provider's `requests` and the `queued` messages. */
 export function threadWith(
   items: readonly OrchestrationV2TurnItem[],
   {
     runs = [],
     requests = [],
+    queued = [],
   }: {
     readonly runs?: readonly OrchestrationV2Run[];
     readonly requests?: readonly OrchestrationV2RuntimeRequest[];
+    readonly queued?: readonly QueuedFixture[];
   } = {},
 ): OrchestrationV2ThreadProjection {
-  return { ...projectionOf(items), runs: [...runs], runtimeRequests: [...requests] };
+  return {
+    ...projectionOf(items),
+    runs: [...runs, ...queued.map((message) => message.run)],
+    runtimeRequests: [...requests],
+    messages: queued.map((message) => message.message),
+  };
 }
 
 /** A runner that records every command, and answers each as `answer` says (by default, taken). */

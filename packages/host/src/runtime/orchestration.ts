@@ -43,6 +43,7 @@ import * as ProviderInstallationGate from '@consola/harness-core/server/Provider
 import * as ProviderInstanceRegistryHydration from '@consola/orchestration/provider/ProviderInstanceRegistryHydration.ts';
 import * as ProviderSettingsCatalog from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
 import * as ProviderTurnFailures from '@consola/orchestration/orchestration-v2/ProviderTurnFailures.ts';
+import * as ThreadTitleModel from '@consola/orchestration/orchestration-v2/ThreadTitleModel.ts';
 import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import * as PullRequestFilesViewed from '@consola/orchestration/persistence/PullRequestFilesViewed.ts';
 import * as ProcessRunner from '@consola/harness-core/server/processRunner';
@@ -182,12 +183,16 @@ const layerProviderInstances = <R>(
 /**
  * What the orchestration asks of the harnesses the host registers (`drivers.ts`), since it names
  * none: their settings forms, what they know of their own failures, and their rules for a fetched
- * model manifest.
+ * model manifest; and where a thread's title goes, its own provider instance
+ * (`ThreadTitleModel.ON_THREAD_INSTANCE`), so no thread's first message is titled on another
+ * session's instance (another account's, maybe another vendor's: the machine host's sessions in
+ * one folder share t3's project, and with it t3's title model).
  */
 const layerHarnessKnowledge = Layer.mergeAll(
   Layer.succeed(ProviderSettingsCatalog.ProviderSettingsCatalog, HOST_SETTINGS_FORMS),
   Layer.succeed(ProviderTurnFailures.ProviderTurnFailures, HOST_TURN_FAILURES),
   Layer.succeed(ModelManifest.ModelManifestChecks, HOST_MANIFEST_CHECKS),
+  Layer.succeed(ThreadTitleModel.ThreadTitleModel, ThreadTitleModel.ON_THREAD_INSTANCE),
 );
 
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));
@@ -274,11 +279,14 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
       ),
     ),
     Layer.provideMerge(CodexManagedTokenBroker.layer),
-    // t3's probes the machine's `codex` as it is built; only a composition that may run Codex
-    // (a Codex session, or one hydrated from the settings) composes it.
+    // t3's probes the `codex` on the PATH as it is built, so only a composition that may run
+    // Codex (a Codex session, or one hydrated from the settings) composes it, and builds it on
+    // its first use (`layerLazy`): the host's Codex, never managed, asks only its compatibility,
+    // which runs nothing, so a machine host with no Codex harness, or with one, runs no `codex`
+    // but a record's own.
     Layer.provideMerge(
       !('harness' in options.instances) || options.instances.harness === 'codex'
-        ? CodexInstallation.CodexInstallation.layer
+        ? CodexInstallation.CodexInstallation.layerLazy
         : HostStandIns.layerNoCodexInstallation,
     ),
     // t3's own provider host, over the same config, settings and (refusing) secret store.
@@ -387,26 +395,36 @@ export const layerCompositionForTests = <R>(
 ) => makeOrchestration(options, drivers);
 
 /**
+ * t3's shutdown of the orchestration, as closing `startOrchestration`'s scope runs it: prepare
+ * providers for shutdown, stop their sessions (each released `server_shutdown`), then reconcile
+ * (runs cut off, requests left open). What t3 stores as it does is stored by the time it returns.
+ * A session host's stop runs it early (`ThreadHandle.stop`, `OpenPolicy.stop` `composition`), so
+ * its record holds what it stores; run again as the scope closes, it finds nothing left to stop.
+ */
+export const shutdownOrchestration = Effect.gen(function* () {
+  const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+  const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  yield* recovery.prepareForShutdown.pipe(
+    Effect.ensuring(providerSessions.shutdown),
+    Effect.andThen(recovery.reconcile('shutdown')),
+    Effect.catchCause((cause) =>
+      Effect.logWarning('Orchestration shutdown reconciliation failed', cause),
+    ),
+  );
+});
+
+/**
  * t3's startup and shutdown of the orchestration, in the order `serverRuntimeStartup.ts` runs
  * them (less keybindings, legacy imports and the HTTP server): start the settings runtime,
  * recover provider runtimes, recover delegated tasks, then fork the effect worker that starts
- * turns. Closing the scope prepares providers for shutdown, stops their sessions and reconciles.
+ * turns. Closing the scope runs `shutdownOrchestration`.
  */
 export const startOrchestration = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
 
-  yield* Effect.addFinalizer(() =>
-    recovery.prepareForShutdown.pipe(
-      Effect.ensuring(providerSessions.shutdown),
-      Effect.andThen(recovery.reconcile('shutdown')),
-      Effect.catchCause((cause) =>
-        Effect.logWarning('Orchestration shutdown reconciliation failed', cause),
-      ),
-    ),
-  );
+  yield* Effect.addFinalizer(() => shutdownOrchestration);
   yield* settings.start;
   yield* recovery.recover;
   yield* orchestrator.recoverDelegatedTasks;

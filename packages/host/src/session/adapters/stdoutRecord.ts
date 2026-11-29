@@ -13,6 +13,11 @@
  * the one before it is written, so a pipe the runner reads slowly slows the copy, never the
  * thread. A copy whose subscription fails stops there and says `fell-behind`.
  *
+ * Whole means up to the thread's end, not up to a moment. As the session stops, the thread is
+ * stopped first (`ThreadHandle.stop`): no command a client sends reaches it from then on, and t3's
+ * shutdown stores what it stores as it stops a run (the run cut off, a request left open); then
+ * the copy prints through the last event the thread stored, read fresh, before `record-done`.
+ *
  * An MCP app's document goes into the record after the first event that names it (a tool item
  * whose output names the app, `mcpAppFromToolItem`), read from where the orchestration saved it
  * (`ThreadHandle.appDocument`): a `record-app-document` line with its entry (its attachment id, the
@@ -51,10 +56,12 @@ import type { RecordCopy, RecordLimits } from '../core/recordCopy.ts';
 import { encodeHostLine } from './stdoutEvents.ts';
 
 /**
- * How long the copy may take, once the session stops, to print what the thread stored before it
- * stopped. Past it, `record-done` says `fell-behind`.
+ * How long the copy's end may take: the thread's stop and printing what it stored, together, under
+ * the runner's wait for `record-done` (10 s, `@consola/runner`'s `HOST_FINISH_GRACE`). Past it,
+ * `record-done` says `fell-behind`; a stop under way is let finish first, since t3's shutdown is
+ * not cut short.
  */
-export const RECORD_CATCH_UP = Duration.seconds(5);
+export const RECORD_CATCH_UP = Duration.seconds(8);
 
 /** How often the stopping copy looks whether it has caught up. */
 const CATCH_UP_POLL = Duration.millis(20);
@@ -118,11 +125,13 @@ const appNamedBy = (stored: OrchestrationV2StoredEvent) => {
 /** The record being printed. */
 export type RecordPrinter = {
   /**
-   * The copy's end: what the thread stored before it was asked is printed (within
-   * `RECORD_CATCH_UP`), the copy stops, and `record-done` says whether it is whole and how many
-   * lines it printed. Once; again, it does nothing. The printer's scope does it as it closes, so a
-   * session that stops however it stops (a signal, a failure) prints it. Nothing of the record is
-   * printed after it. A copy that printed no head prints no `record-done`: there is no record.
+   * The copy's end: the thread is stopped (`ThreadHandle.stop`: no command reaches it from then
+   * on, and what t3's shutdown stores is stored), everything it stored is printed (the stop and
+   * this within `RECORD_CATCH_UP`), the copy stops, and `record-done` says whether it is whole and
+   * how many lines it printed. Once; again, it does nothing. The printer's scope does it as it
+   * closes, so a session that stops however it stops (a signal, a failure) prints it. Nothing of
+   * the record is printed after it. A copy that printed no head prints no `record-done`: there is
+   * no record.
    */
   readonly done: Effect.Effect<void>;
 };
@@ -134,7 +143,7 @@ export type RecordPrinter = {
  * `writeHostText` does.
  */
 export const printRecord = (options: {
-  readonly handle: Pick<ThreadHandle, 'events' | 'snapshotSequence' | 'appDocument'>;
+  readonly handle: Pick<ThreadHandle, 'events' | 'stop' | 'appDocument'>;
   readonly sessionId: string;
   readonly write: (text: string) => Effect.Effect<void>;
   /** The protocol's (`RECORD_LIMITS`) unless a test makes them smaller. */
@@ -264,16 +273,25 @@ export const printRecord = (options: {
     );
 
     let doneAsked = false;
+    // The thread's last stored sequence once it is stopped, or null until its stop answers.
+    let storedThrough: number | null = null;
+    const caughtUp = () =>
+      followed ||
+      (copy !== null &&
+        (copy.stopped !== null || (storedThrough !== null && copy.lastSequence >= storedThrough)));
     const done = Effect.gen(function* () {
       if (doneAsked) return;
       doneAsked = true;
-      const storedThrough = handle.snapshotSequence();
-      const caughtUp = () =>
-        followed ||
-        (copy !== null && (copy.stopped !== null || copy.lastSequence >= storedThrough));
       yield* Effect.gen(function* () {
+        storedThrough = yield* handle.stop;
         while (!caughtUp()) yield* Effect.sleep(CATCH_UP_POLL);
       }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            `Session ${sessionId}'s thread could not be read as it stopped, so its record cannot be whole.`,
+            error,
+          ),
+        ),
         Effect.timeoutOrElse({
           duration: options.catchUp ?? RECORD_CATCH_UP,
           orElse: () => Effect.void,

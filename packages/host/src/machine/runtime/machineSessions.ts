@@ -247,7 +247,10 @@ const makeSessions = (
           const scope = yield* Scope.fork(machineScope);
           const { handle } = yield* openSessionIn(context, spec, NOTHING_ADDED, {
             runtimeMode,
-            titles: 'project',
+            // Many sessions on many instances: each thread titles on its own
+            // (`ThreadTitleModel`), and no session's open moves the composition's text model.
+            textModel: 'none',
+            stop: 'commands',
           }).pipe(
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),

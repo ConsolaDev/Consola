@@ -1166,10 +1166,11 @@ describe('consola-session-finish', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it('signals nothing and exits 1 when no host runs: no pid file, no number, no such process', () => {
+  it('signals nothing and exits 1 when no host runs: no pid file, no positive whole number, no such process', () => {
     const workspace = folder('consola-session-finish-');
     expect(runFinish(workspace).status).toBe(1);
-    for (const pid of ['', 'not-a-pid', '12 34', '-1']) {
+    // 0 would signal the script's own process group (this test's), and -1 every process it may.
+    for (const pid of ['', 'not-a-pid', '12 34', '-1', '0', '00', '007', '+5']) {
       writePid(workspace, pid);
       expect(runFinish(workspace).status, pid).toBe(1);
     }

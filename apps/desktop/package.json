@@ -11,7 +11,8 @@
     "build:main": "pnpm --filter @consola/factory-spec build && pnpm --filter @consola/automation-engine build && tsc -p tsconfig.main.json && node scripts/copy-conductor-templates.cjs",
     "build:preload": "tsc -p tsconfig.preload.json",
     "build:renderer": "vite build --config vite.config.ts",
-    "package": "pnpm run build && electron-builder --config electron-builder.local.yml --mac --publish never",
+    "build:machine-host": "pnpm --filter @consola/host bundle:machine",
+    "package": "pnpm run build && pnpm run build:machine-host && electron-builder --config electron-builder.local.yml --mac --publish never",
     "release": "pnpm run package && bash scripts/install-app.sh",
     "dev": "pnpm run build:main && pnpm run build:preload && concurrently -k -n vite,spec,engine,main,preload,electron \"pnpm run dev:vite\" \"pnpm run dev:spec\" \"pnpm run dev:engine\" \"pnpm run dev:main\" \"pnpm run dev:preload\" \"pnpm run dev:electron\"",
     "dev:vite": "vite --config vite.config.ts",
@@ -25,7 +26,7 @@
     "test:watch": "vitest",
     "typecheck": "pnpm --filter @consola/factory-spec build && pnpm --filter @consola/automation-engine build && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "postinstall": "install-electron && electron-builder install-app-deps",
-    "package:distribution": "pnpm run build && electron-builder --config electron-builder.release.yml --mac --publish never"
+    "package:distribution": "pnpm run build && pnpm run build:machine-host && electron-builder --config electron-builder.release.yml --mac --publish never"
   },
   "keywords": [
     "claude-code",
@@ -82,6 +83,7 @@
     "zustand": "^5.0.11"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "@electron/rebuild": "^4.2.0",
     "@playwright/test": "^1.62.1",
     "@types/lodash-es": "^4.17.12",

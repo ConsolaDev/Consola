@@ -237,13 +237,16 @@ root), and which the host lists in `devDependencies` alone. A test file takes
 the list of the module it sits beside (`adapters/x.test.ts` `adapters`'s,
 `session/adapters/x.test.ts` `session/adapters`'s, `session/bin.test.ts`
 `session/bin`'s), or of the one it tests (`session/bundle.test.ts` `session/bin`'s,
+`machine/machineBundle.test.ts` and `machine/machineStage.test.ts` `machine/bin`'s,
 `TESTED_MODULE`), and the test kits. Each is its layer's `consola` list in
 `LAYERS`, with a case in the table for every ring. No file names the runner
 (`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
-is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
-scripts ("The bundle and the session template"); `scripts/build-template.ts`
+is the runner's. `scripts/`, outside `src/` and the rings, holds the build
+scripts ("The bundle and the session template", "The machine host"); `scripts/build-template.ts`
 imports `@consola/sandbox/e2b` to build the session template, so
-`@consola/sandbox` is a devDependency of the host.
+`@consola/sandbox` is a devDependency of the host. No ring imports a script; a
+test may (`machine/machineStage.test.ts` runs `scripts/stage-machine.ts`'s
+functions), the one path out of `src/` the boundary test lets a file take.
 
 No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
 as `t3`), tests included, and `package.json`'s `dependencies` name none of it
@@ -307,9 +310,11 @@ program; a program builds on it at three seams:
   starts a composition (`runtime/orchestration.ts`: `layerOrchestration`, one
   session's, or `layerComposition(options)`: its instances and its record, below)
   in the caller's scope, and `openSessionIn(composition, spec, addition, policy)`
-  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode and
-  where its titles go). `ThreadRuntime.open` does both per session; the machine
-  host builds one composition and opens many sessions on it.
+  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode,
+  whether it points the composition's text model at the session's instance,
+  "Titles" below, and what its handle's `stop` ends). `ThreadRuntime.open` does
+  both per session; the machine host builds one composition and opens many
+  sessions on it.
 
 What the core runs is Consola's packages, forked out of t3 (`conversation`,
 `harness-core`, the harnesses, `orchestration`), and the host's own code over
@@ -349,7 +354,8 @@ projection of its own.
   `ProviderRegistry` (its provider list) over it.
   Codex's installation service (`@consola/harness-codex`'s
   `CodexInstallation`) is composed only for a Codex session
-  (`layerNoCodexInstallation`, "Stand-ins").
+  (`layerNoCodexInstallation`, "Stand-ins"), and built there on its first
+  use (`layerLazy`).
   `startOrchestration` runs t3's startup order (`serverRuntimeStartup.ts`):
   settings, recovery, delegated tasks, then the effect worker; closing the
   scope shuts the providers down. `layerComposition(options)` is the same
@@ -360,7 +366,7 @@ projection of its own.
   in memory or t3's SQLite file in the state folder (`record: 'file'`).
 - `threadRuntime.ts`: `ThreadRuntime.open(spec)` builds that for the session's
   harness in the caller's scope (`buildComposition`) and opens the session on it
-  (`openSessionIn`): points t3's thread titles at the session's provider (below),
+  (`openSessionIn`): points t3's text model at the session's provider (below),
   files the session's folder as its project (t3 takes a turn's cwd from its
   project, and keeps one project per folder, so a session in a folder the
   record already has a project for joins it) and dispatches `thread.create`,
@@ -373,16 +379,19 @@ projection of its own.
 - `drivers.ts`: `HOST_DRIVERS`, t3's drivers for the five harnesses (never
   Cursor; Antigravity's harness is not registered), each wrapped by
   `withoutCliCredentialsDriver`; `hostDriverFor`, the one of them a harness
-  runs; each harness's default model; `titleModelSelection`, where its titles
-  go; and what the orchestration, which names no harness, asks of the
-  harnesses the host registers (`packages/orchestration/AGENTS.md`, "It names
-  no harness"): their settings forms (`HOST_SETTINGS_FORMS`, one per driver,
-  for `ProviderSettingsCatalog`), what they know of their own failures
-  (`HOST_TURN_FAILURES`, for `ProviderTurnFailures`: Claude's refusals before a
-  prompt, Codex's unanswered requests and failure codes, an ACP agent's failed
-  session reload, each a predicate its harness exports) and their manifest
-  rules (`HOST_MANIFEST_CHECKS`: Claude's adapter metadata). `orchestration.ts`
-  provides the three (`layerHarnessKnowledge`). The unguarded list is not
+  runs; each harness's default model; `titleModelSelection`, the text model a
+  session host's open writes ("Titles" below); and what the orchestration,
+  which names no harness, asks of the harnesses the host registers
+  (`packages/orchestration/AGENTS.md`, "It names no harness"): their settings
+  forms (`HOST_SETTINGS_FORMS`, one per driver, for `ProviderSettingsCatalog`),
+  what they know of their own failures (`HOST_TURN_FAILURES`, for
+  `ProviderTurnFailures`: Claude's refusals before a prompt, Codex's unanswered
+  requests and failure codes, an ACP agent's failed session reload, each a
+  predicate its harness exports) and their manifest rules
+  (`HOST_MANIFEST_CHECKS`: Claude's adapter metadata). `orchestration.ts`
+  provides the three (`layerHarnessKnowledge`), with where a thread's title
+  goes (the orchestration's `ThreadTitleModel`, `ON_THREAD_INSTANCE`: "Titles"
+  below). The unguarded list is not
   exported, and `layerOrchestration` takes no drivers: it hydrates
   `hostDriverFor(harness)` alone, through the orchestration's
   `ProviderInstanceRegistryHydration.layer`, handing it the drivers' harness
@@ -411,6 +420,7 @@ type ThreadHandle = {
   lastActivityMs(): number;
   ended: Effect<never, ThreadStreamEnded>; // fails once snapshot() would stop following the thread
   closed: Effect<void>; // completes once the session's scope closes; dispatch is refused from then on
+  stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
 };
 
@@ -442,16 +452,38 @@ type ThreadServerView = {
   snapshot, read `snapshotSequence()` and `snapshot()` together and pass that
   sequence: no event is missed or repeated (Review Focus 2).
 - `dispatch` asks `decideCommand` first and refuses anything not offered with
-  `NotOfferedError`, before t3 sees it, and a command that takes an id the host
-  keeps for its own (`claimsHostId`, "Agent runs") with `HostIdRefused`, and
-  every command once the session is closed with `SessionClosed`. It answers t3's dispatch result, the
+  `NotOfferedError`, before t3 sees it. What is offered (`OFFERED_COMMANDS`) is
+  a message, a stop, an answer, the thread's model, and the queue behind a
+  turn: `queue.resume` and `queued-run.start` (letting the queue a stop held
+  go, or one run of it) and `queued-run.cancel` (removing a queued message),
+  which `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's
+  stop held. Editing a queued message and steering with one are not. A command
+  that takes an id the host keeps for its own (`claimsHostId`, "Agent runs") is
+  refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
+  whose run carries a message that is not a person's (`decideQueuedRun`: the
+  host's own, a subagent's report, a provider's notification; read from a
+  fresh snapshot) with `QueuedRunRefused`; and every command once the session
+  is closed with `SessionClosed`. It answers t3's dispatch result, the
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
 - `closed` completes once the scope the session was opened in closes, before
-  anything the session opened stops (its finalizer runs first): from then on
-  `dispatch` refuses every command, and a dispatch already under way is waited
-  for (up to 5 seconds). The machine host closes a session's sockets on it
-  ("The machine host").
+  anything the session opened stops (its finalizer runs first), or once `stop`
+  runs: from then on `dispatch` refuses every command, and a dispatch already
+  under way is waited for (up to 5 seconds). The machine host closes a
+  session's sockets on it ("The machine host").
+- `stop` stops the session ahead of its scope's close and answers the last
+  sequence its thread stored once stopped, read from the record
+  (`snapshotSequence()` follows it a moment late): it closes the session
+  (`closed`), then, where the composition is the session's alone
+  (`OpenPolicy.stop` `composition`, the session host's), shuts the
+  orchestration down as the composition's close would (`orchestration.ts`'
+  `shutdownOrchestration`: its provider sessions released `server_shutdown`,
+  then reconciled), so what t3 stores as it ends a run (the run cancelled, a
+  request left open) is stored while the thread is still followed; the close
+  runs it again and finds nothing left. The machine host's sessions take
+  `commands` (closing alone), since it lets a session's provider sessions go
+  itself. Uninterruptible, and run once. The session host's record prints
+  through its answer ("The record").
 - `commandOutput(itemId)` is t3's `CommandOutputHub.subscribe` for one of the
   thread's command rows: the hub its provider sessions write to.
 - `mcpApps` is the orchestration's `McpAppRequests` (`mcpApps/McpAppRequests.ts`):
@@ -611,7 +643,10 @@ port does not close an idle chat.
   and folder are served (and, read-only, an agent run's dispatched agents'
   threads, "Agent runs"): another thread id is t3's typed not-found error. A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
-  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`.
+  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
+  except where t3's words for the queue's commands name what Consola does not
+  offer (t3's Continue, for a thread a usage limit stopped) or a run's id
+  (`hostRefusalWords`, `core/commandPolicy.ts`).
 - **Every other method** answers `NotOfferedByHost` (`{ method }`, message
   `This host does not offer <method>.`). Each method declares t3's own
   failures, and t3's unchanged client decodes only those, so the refusal
@@ -876,7 +911,8 @@ exists in the session's composition, so:
 
 - only the session's CLI is probed (no `codex` runs in a Claude session: t3's
   Codex installation service, which runs `codex --version` as it is built, is
-  composed only for a Codex session, "Stand-ins");
+  composed only for a Codex session, and built there only on its first use,
+  "Stand-ins");
 - t3's provider list (`ProviderRegistry`, which `subscribeServerConfig` and
   `server.refreshProviders` serve, and the composer's model picker reads) names
   only the session's provider, so the picker offers no other provider to switch
@@ -918,16 +954,23 @@ configured `binaryPath`), its driver:
 
 It also reads Claude's account metadata (above).
 
-**Titles.** A thread's first message asks t3's title model
-(`textGenerationModelSelection`) for a title. t3 defaults it to Codex whatever
-the thread runs on, so `open` sets it, through t3's own settings service
-(`updateSettings`, which writes `<stateDir>/userdata/settings.json`), to the
-session's own instance (its `modelSelection.instanceId`, or the harness's
-default one) on the model t3 picks for that driver's text generation
-(`titleModelSelection`: t3's per-driver text model, else the driver's default
-model; for Claude `claude-haiku-5-5`). A selection the state folder already
-puts on that instance is kept. The session's driver then generates the title
-as t3 has it do. Claude: `claude -p --output-format json --json-schema …
+**Titles.** A thread's first message asks for a title. t3 asks its title model
+(`textGenerationModelSelection`, its project's, else the server's), Codex by
+default whatever the thread runs on; every composition here hands the
+orchestration a title model per thread instead (`ThreadTitleModel`,
+`ON_THREAD_INSTANCE`, `packages/orchestration/AGENTS.md`), which comes first:
+the thread's own instance, on the configured model when that is on the
+instance, else on the model t3 picks for the driver's text generation (t3's
+per-driver text model, else the driver's default model; for Claude
+`claude-haiku-5-5`). Where that instance cannot title, t3's fallback may try
+the instance's other models, never another instance. The session host's `open`
+also sets t3's own text model, through t3's settings service (`updateSettings`,
+which writes `<stateDir>/userdata/settings.json`), to the session's instance
+(its `modelSelection.instanceId`, or the harness's default one) on that same
+model (`titleModelSelection`; `OpenPolicy.textModel` `settings`), as t3's
+other text generation reads it; a selection the state folder already puts on
+that instance is kept. The machine host's opens leave it alone (`none`). The
+session's driver then generates the title as t3 has it do. Claude: `claude -p --output-format json --json-schema …
 --model <title model> --settings {…,"disableAllHooks":true} --tools ""
 --disable-slash-commands --strict-mcp-config --permission-mode dontAsk` (the
 settings are the instance's launch-argument settings with hooks off, and
@@ -939,8 +982,7 @@ probe), the message on stdin, in the session's folder
 read-only …` (`CodexTextGeneration.ts`). Where t3 has no title
 generation for a harness (the ACP registry's is `makeUnsupportedTextGeneration`),
 or the session's instance cannot run it, t3's title generation fails, logs a
-warning, and the thread keeps the title seeded from the first message. t3's
-fallback to another provider's title model finds no other instance to use.
+warning, and the thread keeps the title seeded from the first message.
 
 ### What a turn does on the person's machine
 
@@ -991,7 +1033,11 @@ version that keeps what is built on it working.
   is built (`codex --version`, `codex app-server --help`; `reuseLocal`,
   `CodexInstallation.ts`). Only
   Codex's driver (and t3's managed Codex, never hydrated) reads it; this one
-  runs nothing, finds no Codex and installs none.
+  runs nothing, finds no Codex and installs none. A Codex session, and the
+  machine host, get Codex's own built on its first use
+  (`CodexInstallation.layerLazy`): its folder and its compatibility policy
+  answer without building it, and only a managed Codex asks for the rest, so
+  the host's Codex never runs that probe.
 - `layerMcp` for `McpSessionRegistry` and `McpProviderSessions`: t3 gives each
   provider session an MCP server of its own tools, served by its HTTP server
   (`McpSessionRegistry.layer` needs `HttpServer`). The host serves none, so it
@@ -1151,11 +1197,17 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   line up to its cap only when it starts `{"type":"record-`. As the session
   stops, however it stops (`record.done` before the `exit` line of an idle
   exit, the printer's scope finalizer for a signal or a failure, which runs
-  before the thread closes), it prints what the thread stored up to
-  `snapshotSequence()` then, within `RECORD_CATCH_UP` (5 s), then `record-done`
-  with the copy and how many event and document lines it printed, and nothing
-  of the record after it. A head is printed with the first event, so a host
-  that stops before one prints no record at all.
+  before the thread closes), it stops the thread first (`ThreadHandle.stop`:
+  no command a client sends reaches it from then on, and t3's shutdown stores
+  what it stores as it ends a run), prints what the thread stored to its end,
+  the last sequence the stop read, and then `record-done` with the copy and how
+  many event and document lines it printed, the stop
+  and the printing within `RECORD_CATCH_UP` (8 s, under the runner's 10 s wait
+  for it), and nothing of the record after it. So whole means to the thread's
+  end, not to a moment: a message or an approval's answer a client sent as the
+  host stopped is in the record, or was refused (`SessionClosed`). A head is
+  printed with the first event, so a host that stops before one prints no
+  record at all.
   - **Its MCP app documents** (42.46, CON-214). After the first event whose
     tool item names an app (`turn-item.updated` of a `dynamic_tool` whose
     output names one, `mcpAppFromToolItem`), the printer reads the document
@@ -1182,7 +1234,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     stdout once the one before it is written, so a pipe the runner reads slowly
     slows the copy alone. A subscription that fails stops the copy there, and
     `record-done` says `fell-behind`; so does one that has not printed what was
-    stored when the catch-up runs out.
+    stored when `RECORD_CATCH_UP` runs out, or whose stop did not answer by
+    then (a stop under way is let finish, since t3's shutdown is not cut
+    short).
   - **The caps.** An event whose line would pass
     `CONVERSATION_RECORD_LINE_MAX_BYTES` (bytes of UTF-8, without the newline),
     or that would take the record's lines past `CONVERSATION_RECORD_MAX_BYTES`,
@@ -1276,12 +1330,17 @@ with no process left (a fake `claude` that stays running, as the capabilities
 probe's would), the cell's key, the idle exit, and the start failures. Each
 asserts that every stdout line is a `HostLine`; the record's lines are read
 apart (`printedRecord`), and the replay's record, done on SIGTERM or before an
-idle exit's `exit` line, seals whole to the turn the session showed.
+idle exit's `exit` line, seals whole to the turn the session showed. Stopped
+mid-turn (each recorded frame paced, `CONSOLA_TEST_REPLAY_PACE_MS`, the replay
+`CONSOLA_TEST_REPLAY_CUT_SHORT`, so its close does not fail on the frames left
+unplayed), the record still seals whole, to the run as t3's shutdown ended it
+(`cancelled`), never as it was running when the host was asked to stop.
 `session/adapters/stdoutRecord.test.ts` holds the record's own cases over the
 `tool_call_denied_write` replay: sealed, it folds to what a client watching from
-the start folded; what is stored when it starts; `too-large` at either cap;
-`fell-behind` for a subscription that fails and for a catch-up that runs out;
-and no record for a thread with no event. Over the MCP app replay
+the start folded, through the thread's end, with a command after the stop
+refused (`SessionClosed`); what is stored when it starts; `too-large` at either
+cap; `fell-behind` for a subscription that fails and for a catch-up that runs
+out; and no record for a thread with no event. Over the MCP app replay
 (`withAppReplay`), a document past a chunk's 512 KiB, with characters of
 every UTF-8 length at the cuts, is printed after the event that names it and
 kept by the seal as the cell keeps it (`sealedPrintedRecord` gathers and
@@ -1382,6 +1441,15 @@ and nobody approves.
   command whose command id or message id starts with it is refused, whatever its type
   (`claimsHostId`, in `ThreadHandle.dispatch`), with t3's dispatch error; which types are offered
   is unchanged. t3's client makes its ids from UUIDs.
+- **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
+  queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
+  as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
+  `QueuedRunRefused`, when its run carries a message under the prefix, a subagent's report or a
+  provider's notification (`decideQueuedRun`, checked in `ThreadHandle.dispatch` against a fresh
+  snapshot): removed, the orchestrator would never read it; started, it would run out of its
+  order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
+  hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
+  no Remove on such a message (its `composerFacts`' `own`).
 - **What a browser reads**: the dispatched agents' threads, read-only
   (`subscribeThread`, `subscribeCommandOutput`, the bounded snapshot; `readableThread`), and
   their rows after the session's in the shell. Commands still reach only the session's thread.
@@ -1390,7 +1458,8 @@ Tests: `session/core/agentRun.test.ts`, `session/core/followUp.test.ts`,
 `session/runtime/agentRun.test.ts` (a fake orchestrator: exactly-once delivery, the cap,
 refusals, a follow-up once and after the prompt, and never swallowed under a used key),
 `core/commandPolicy.test.ts` and `rpcServer.test.ts` (a client's command under the host's prefix
-refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
+refused), `core/commandPolicy.test.ts` and `runtime/threadRuntime.test.ts` (a client's removal or
+start of a queued report the host dispatched refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
 alone, and through `listenSessionHost` with a pass signed as the cell signs one), and
 `session/adapters/stdoutEvents.test.ts` (the `simple` replay as an agent run, without the MCP
 server its recording lacks: `openSessionForTests(spec, { agentRunMcp: false })`).
@@ -1522,8 +1591,8 @@ own the same way.
   script), which the runner runs before it stops a ready session's sandbox
   (`SESSION_FINISH_ARGV`): it sends that pid SIGTERM, so the host prints its
   record's `record-done` as it stops ("The record"), and exits 0; with no pid
-  file, or a pid that is no number or no process, it signals nothing and exits
-  1. A template built before it has no such script, and its stops seal
+  file, or a pid that is no positive whole number (`0` would signal its own
+  process group) or no process, it signals nothing and exits 1. A template built before it has no such script, and its stops seal
   `unfinished`. `scripts/build-template.ts` stages it with the start script.
 - **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
@@ -1627,15 +1696,13 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`layerComposition(machineComposition(stateDir))`, the core's `buildComposition`) in the
   process's scope, and opens each session on it (`openSessionIn`) in a scope of the session's own,
   in `HOST_RUNTIME_MODE`. A new thread goes in its folder's project: t3 keeps one project per
-  folder, so a second session in a folder joins the project the first filed. Titles go to the
-  folder's project (`OpenPolicy.titles` `project`, t3's `projectSettingsOverrides`), on the first
-  session's instance there. **Until the orchestration takes a title model per thread**
-  (CON-235), a session in a folder whose project titles on another instance (another account,
-  maybe another vendor) asks no one for a title: the handle sends its first message without its
-  seed and sets the seed as the thread's title itself (`thread.metadata.update` under the host's
-  own id), so t3 starts no title generation and the thread keeps the title its first message
-  seeds, as where a harness has no title generation. A session whose thread's event stream ends
-  is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
+  folder, so a second session in a folder joins the project the first filed. t3 would title every
+  thread of a project on one model, so the second session's first message would go to the first
+  one's instance (another account, maybe another vendor); each thread titles on its own instance
+  instead (the orchestration's `ThreadTitleModel`, "Titles" above), and one its instance cannot
+  title is asked of no other instance. An open writes no title model into t3's settings
+  (`OpenPolicy.textModel` `none`): the composition's is no one session's. A session whose
+  thread's event stream ends is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
   under way is waited for, its sockets close), then lets its provider sessions go (t3's `detach`,
   which ends a CLI no other thread uses), read from the record; its thread stays in the record.
   Stopping the process closes every session, then the composition.
@@ -1658,11 +1725,18 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   on any socket, refuses to start (`Another machine host has the state folder <dir> open.`)
   rather than open the same record.
 - **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
-  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
-  Building the composition composes Codex's installation service, which runs `codex --version`
-  from the `PATH` once as the machine host starts, whether or not a Codex harness is configured
-  (a lazy one is CON-236). Everything in "What `open` does" and "What a turn does on the
-  person's machine" holds for each session.
+  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`,
+  always set (Claude's `makeClaudeQueryOptions`: the record's binary, else the person's own
+  `claude` on the `PATH`), so the SDK never looks for a Claude Code of its own. A Mac with no
+  `claude` there says so in the turn's error, in words (Claude's `ClaudeCodeNotFoundError`): Claude
+  Code is not installed on the `PATH`, or at the record's binary path, and to install it or set the
+  harness's binary path, rather than that a CLI exited.
+  The composition composes Codex's installation service built on its first use
+  (`CodexInstallation.layerLazy`, CON-236): t3's runs `codex --version` from the `PATH` as it is
+  built, and the host's Codex, never a managed one, asks only for its compatibility policy, which
+  runs nothing. So the machine host runs no `codex` until a Codex harness is opened, and then only
+  that record's binary, with its config folder. Everything in "What `open` does" and "What a turn
+  does on the person's machine" holds for each session.
 - **Folder trust (42.35, CON-203) is not enforced yet** (CON-234, before CON-205). Decided: a conversation loads the
   folder's `.claude` settings, hooks and project MCP servers only where the harness's CLI already
   trusts the folder, otherwise Consola asks the person first, keeps the answer itself, and the
@@ -1686,7 +1760,29 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   SDK's JavaScript beside the bundle as an ordinary production dependency (42.34, CON-202), never
   inside it, and never the SDK's own Claude Code executables (the workspace's overrides never
   install them). `@ff-labs/fff-node` and `ffi-rs` are external too, as in the session host's
-  bundle, and so must sit beside it.
+  bundle, and so must sit beside it. What is external is `MACHINE_RUN_TIME_PACKAGES`
+  (`scripts/stage-machine.ts`).
+- **The stage**, as the installer carries it: `node scripts/stage-machine.ts --out <dir>
+  [--platform darwin] [--arch arm64|x64]` (this machine's by default) writes the bundle's two files
+  (no metafile), and in `node_modules/`, as real files in a flat layout, each run-time package with
+  what it loads, at the version the workspace package that depends on it resolves (the lockfile's,
+  with pnpm's patches applied, fff-node's included): its `dependencies`, and the
+  `optionalDependencies` whose `os`, `cpu` and `libc` fit the target (each native build). It takes
+  them from the workspace's own install and downloads nothing: an optional package the target needs
+  that the install lacks (another architecture's native build, which the lockfile names with its
+  platform) stops it, naming the install that adds it (`pnpm install --frozen-lockfile
+  --cpu=arm64,x64`). It fails closed: an optional package neither installed nor in the lockfile
+  stops it as well, unless the lockfile's `overrides:` drop it with `'-'` (`droppedByOverride`, as
+  the workspace drops the SDK's own executables; a selector with a version range counts as no
+  drop). `planMachineStage` says what a stage carries without writing it, which the desktop's
+  `afterPack` requires in the packed app. A package's peers are not carried: none of them loads one (the SDK's `sdk.mjs`
+  holds its own), and `machineBundle.test.ts` runs a Claude turn from a stage. It refuses any
+  `@anthropic-ai/claude-agent-sdk-<platform>`, and a folder that holds anything but an earlier
+  stage. `package.json` names the run-time packages as its dependencies. The desktop's packaging
+  runs it once per architecture it packs (`apps/desktop/scripts/machine-host-pack.mjs`, root
+  `AGENTS.md`, "Build Outputs"), and the app carries the stage in
+  `Contents/Resources/machine-host/`, where Electron's own Node (`ELECTRON_RUN_AS_NODE`, Node 24
+  in Electron 43) starts it.
 - **Tests.** `adapters/socketPath.test.ts` (the socket's modes, a socket admitted with no end, the
   paths it refuses, a dead host's socket taken over), `core/socketPath.test.ts`,
   `machine/core/harnessRecord.test.ts`, and `machine/adapters/machineServer.test.ts`, the machine
@@ -1694,17 +1790,29 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`testing/replayMachine.ts`, each instance replaying its own copy,
   `replayClaudeDriverPerInstance`), two sessions on two harness instances with binaries and
   config folders of their own, a message to each over its socket (`testing/t3Client.ts`
-  `connectMachineSession`, `ws`'s `ws+unix:` URL), the second session's title its seed, a restart
+  `connectMachineSession`, `ws`'s `ws+unix:` URL), each session titled on its own instance, which
+  was asked once (each instance names itself and counts its asks in its titles, `replayTitleOn`),
+  a restart
   on the production composition (`replayMachine.ts none`), both conversations read back, a close,
-  and each record's binary seen running with its own config folder alone; a session resumed after
-  a restart (t3's `multi_turn_restart`, one part of the recording per host process,
+  and each record's binary seen running with its own config folder alone, and nothing from the
+  `PATH`; a Codex harness on the production composition, no `codex` run before it is opened and
+  only the record's own after, its version probe and the `app-server` its turn starts; a session
+  resumed after a restart (t3's `multi_turn_restart`, one part of the recording per host process,
   `replayMachine.ts multi_turn_restart:1` then `:2`, the second `query.open` resuming the CLI's
   conversation) whose second turn runs, a reopen on another harness or folder refused, and a
   socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings
   and its lock; and the refusals (a harness it does not run, a bad body, a chunked one past the
   cap). `machine/machineBundle.test.ts` builds the
-  bundle, reads its metafile, runs it from a folder laid out as the installer will and sees it
-  refuse to start without the SDK beside it.
+  bundle, reads its metafile, stages it for this machine (real files, no metafile, the run-time
+  packages, none of the SDK's own executables) and runs it from there: it starts and stops, it
+  refuses to start without the SDK beside it, and a Claude session on a record that pins nothing
+  runs a turn through the SDK the stage carries, on the fake `claude` on the `PATH`, or, with none
+  there, ends its turn saying Claude Code is not installed. `machine/machineStage.test.ts` stages
+  from a workspace of its own: a native build for the target and not another's, a target the
+  install lacks refused with the install that adds it, an optional package in no install and not
+  in the lockfile refused unless an override drops it (the workspace's own lockfile read too), the
+  plan equal to the stage, the SDK's own executables never carried, an earlier stage replaced and
+  nothing else cleared.
 
 ## Running it
 
@@ -1715,6 +1823,7 @@ node packages/host/src/session/main.ts session --dev --harness claude --cwd <fol
 pnpm --filter @consola/host bundle      # dist/session/consola-host.mjs ("The bundle and the session template")
 node packages/host/src/machine/main.ts --state-dir <dir>   # the machine host, on <dir>/socket/host.sock
 pnpm --filter @consola/host bundle:machine   # dist/machine/consola-machine-host.mjs ("The machine host")
+node packages/host/scripts/stage-machine.ts --out <dir>   # that bundle as the installer carries it
 ```
 
 The host loads its Consola dependency, `@consola/runner-protocol`, from its built `dist/`, and
@@ -1812,15 +1921,17 @@ t3 that it builds on keep t3's MIT licence (each with t3's `LICENSE`).
   in the provider snapshot. It reads Claude's `settings.json` files, whose
   `env` may hold an API key, and keeps only their non-secret `env` keys
   (`readClaudeSettingsEnv`, above). It passes `pathToClaudeCodeExecutable` for Claude,
-  never the SDK's bundled copy.
+  always, never leaving the SDK to find a Claude Code of its own.
 - The Cursor SDK (`@cursor/sdk`) is never bundled into anything the host builds.
-- The machine host's bundle holds no closed-source SDK: the desktop installer
-  carries the Claude Agent SDK's JavaScript beside it, as an ordinary
-  dependency (42.34, CON-202), never its native executables.
 - `@anthropic-ai/claude-agent-sdk` is a closed-source SDK Consola uses as an
-  ordinary dependency and never hands out (root `AGENTS.md`, "Licensing").
-  The host's bundle holds it ("The bundle and the session template"),
-  which is allowed because the bundle and the `consola-session` template
-  live only in Consola's own E2B account. Local builds are fine.
+  ordinary dependency of `@consola/harness-claude` (root `AGENTS.md`,
+  "Licensing"). The machine host's bundle holds none of it: the desktop
+  installer carries its JavaScript beside the bundle, as an ordinary
+  production dependency (the stage, "The machine host"; 42.34, CON-202). The
+  session host's bundle holds it inline ("The bundle and the session
+  template"), which only Consola's own deployments may do: that bundle and the
+  `consola-session` template live only in Consola's own E2B account and are
+  never published. Neither ever carries the SDK's own Claude Code
+  executables. Local builds are fine.
 - Fixtures and examples use Acme, Sprocket and the `sprocket` org, never real
   names.
