@@ -16,6 +16,40 @@ const PART_PREFIX = "\u001e";
 // ignores pongs, so each held-back part reads to it as one.
 const PART_RECEIVED_FRAME = '{"_tag":"Pong"}';
 
+/**
+ * The largest frame either end of a host's RPC socket sends or takes, in bytes on the wire
+ * (Consola's, not t3's): the session gateway's `SOCKET_FRAME_MAX_BYTES`, the cap every cloud
+ * conversation's frames already live under (the gateway imports no workspace package, so it keeps
+ * its own copy, and `conversation-client`'s tests hold the two equal). A transport that has no cap
+ * of its own (a `MessagePort` the desktop's main relays) refuses a frame over it in both
+ * directions. A host's long frame comes as parts, each far under it.
+ */
+export const SOCKET_FRAME_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Whether `frame` is at most `maxBytes` on the wire: a byte frame's length, or a string's UTF-8
+ * size, counted as `splitSocketFrame` counts it rather than encoded (a frame near the cap is
+ * megabytes).
+ */
+export function socketFrameFits(
+  frame: string | Uint8Array,
+  maxBytes: number = SOCKET_FRAME_MAX_BYTES,
+): boolean {
+  if (typeof frame !== "string") return frame.byteLength <= maxBytes;
+  // UTF-8 spends at least 1 and at most 3 bytes on a UTF-16 code unit.
+  if (frame.length * 3 <= maxBytes) return true;
+  if (frame.length > maxBytes) return false;
+  let bytes = 0;
+  for (let index = 0; index < frame.length;) {
+    const code = frame.charCodeAt(index);
+    const pair = code >= 0xd800 && code <= 0xdbff && index + 1 < frame.length;
+    bytes += pair ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+    if (bytes > maxBytes) return false;
+    index += pair ? 2 : 1;
+  }
+  return true;
+}
+
 /** Splits on the UTF-8 size the frame has on the wire, never inside a surrogate pair. */
 export function splitSocketFrame(
   frame: string,

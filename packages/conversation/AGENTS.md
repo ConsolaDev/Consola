@@ -67,7 +67,13 @@ t3's names stay until 42.51 (CON-219).
   `toolOutput.ts` (`mcpAppFromToolItem`) stayed in `shared`, as
   `toolOutput.mcpApp.test.ts`.
 - **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
-  has no counterpart of.
+  has no counterpart of, and the frame cap in `socketFrameParts.ts` (42.26,
+  CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
+  gateway's cap, which every cloud conversation's frames live under) and
+  `socketFrameFits`, a frame's UTF-8 size counted as `splitSocketFrame` counts
+  it. A transport with no cap of its own (the desktop's `MessagePort`,
+  `conversation-client`'s `connection/messagePort.ts`) refuses a frame over it
+  both ways, and main's relay to the machine host reads the same number.
 - **Changed:** `RpcScopeAuthorization`'s key is
   `@consola/conversation/rpc/RpcScopeAuthorization` (t3's was
   `t3/contracts/RpcScopeAuthorization`). A middleware's key names it in the
