@@ -82,6 +82,7 @@ type Setup = {
   ready?: () => Promise<string>;
   realpath?: (folder: string) => Promise<string>;
   prepareFolder?: ConversationServiceDeps['prepareFolder'];
+  terminalRunning?: ConversationServiceDeps['terminalRunning'];
 };
 
 function setUp(setup: Setup = {}) {
@@ -130,6 +131,7 @@ function setUp(setup: Setup = {}) {
     },
     realpath: setup.realpath ?? (async () => REAL),
     prepareFolder: setup.prepareFolder ?? (async () => undefined),
+    ...(setup.terminalRunning ? { terminalRunning: setup.terminalRunning } : {}),
     channel: () => ({ local: {} as never, remote: { far: relays.length } }),
     relay: vi.fn(async () => {
       const relay = fakeRelay();
@@ -231,6 +233,30 @@ describe('ConversationService', () => {
       status: 'refused',
     });
     expect(deps.calls.open).not.toHaveBeenCalled();
+  });
+
+  it('leaves a terminal session a terminal (CON-204): one that has run in one, or has one running now', async () => {
+    const terminal = 'This session runs in a terminal, and stays one until it is closed.';
+    expect(conversationRefusal(session({ hasStarted: true }), harness())).toBe(terminal);
+    expect(conversationRefusal(session(), harness(), true)).toBe(terminal);
+    expect(conversationRefusal(session(), harness(), false)).toBeNull();
+
+    const started = setUp({ workspaces: [workspace([session({ hasStarted: true })])] });
+    await expect(started.service.openPort(started.window(), 'session-1', 'ask')).resolves.toEqual({
+      status: 'refused',
+      reason: terminal,
+    });
+    expect(started.deps.calls.open).not.toHaveBeenCalled();
+
+    const running = setUp({
+      terminalRunning: (instanceId) => instanceId === 'workspace-ws-sprocket-session-1',
+    });
+    await expect(running.service.openPort(running.window(), 'session-1', 'ask')).resolves.toEqual({
+      status: 'refused',
+      reason: terminal,
+    });
+    expect(running.deps.calls.open).not.toHaveBeenCalled();
+    expect(running.delivered).toEqual([]);
   });
 
   it("puts the host's question to the person, keeps the answer by the folder's real path, and sends it with every open there", async () => {

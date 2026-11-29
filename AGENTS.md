@@ -247,6 +247,7 @@ packages' tests use. Before changing it, or adding a provider, read
 - `sessionTitles/` - Names sessions automatically: `SessionNamer`, title text and prompts
 - `worktreeCleanup/` - Removes Consola's worktrees when their work is done, and rebuilds them: `policy.judge`, `WorktreeExecutor`, `WorktreeRebuilder`, the sweep
 - `browser/` - The in-app browser's tabs and pages, and the agent's tools on them: `BrowserService`, `guestPolicy`, `PageDriver` over `CdpRelay`, `browserTools`
+- `machineHost/` - Starts the machine host and relays each window's port to one session's socket: `MachineHostProcess`, `ConversationService`, `relay`, `FolderAnswerStore`
 
 ### Renderer Organization
 - `components/` - React components with co-located `styles.css`
@@ -577,7 +578,7 @@ the MCP app host; since 42.27, an ended session read from its stored record, thr
 app hands in), with the pass the app's provider hands in held in memory, renewed before it
 runs out and sent only to an https origin, http on loopback, or the session gateway's address
 for the session (42.25), or, with no pass, over a `MessagePort` the app relays to its host, as
-the desktop's main will to the machine host (42.26), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
+the desktop's main does to the machine host (42.26, 42.37), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
 which goes with it (42.55). It loads in a browser, importing no workspace package but
 `conversation`, `harness-core`'s contract side and each harness's `client` and `settings`,
 and reaching the machine only through the socket, HTTP client or port the app hands in (its
@@ -601,7 +602,7 @@ CON-185): the session host (`src/session/`, with an entry and a bundle of its ow
 CON-186), which runs one session and serves t3's RPC behind a session pass, and the machine
 host (`src/machine/`, `consola-machine-host`, 42.19, CON-187), many sessions on a Mac over one
 composition, its record t3's SQLite file in Consola's state folder, served on a Unix socket only
-the person's user can open (`0600`), which desktop main will start and relay (CON-205). The
+the person's user can open (`0600`), which desktop main starts and relays (CON-205, "Conversations Run on the Machine Host"). The
 Consola packages it imports are
 `@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core`,
 `@consola/orchestration` and the harnesses it registers that have left the copy
@@ -672,6 +673,7 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, and the person's folder answers
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
@@ -749,6 +751,72 @@ textures and contexts) and three scroll fixes in xterm. The runtime reads the
 minified `lib/` files; each hunk is repeated in `src/` so the patch can be
 read. Bumping either package means carrying the patch over or dropping what
 upstream fixed.
+
+### Conversations Run on the Machine Host
+
+A session's conversation can run on the machine host (`@consola/host`'s
+`consola-machine-host`, many sessions in one process) rather than in a
+terminal; the session pane draws one from 42.39 (CON-207) on. Main starts
+the host as Consola starts and stops it at quit (`main/machineHost/`);
+the renderer reaches a session's conversation only through a `MessagePort`
+main relays to the host's Unix socket. Reaching that socket is running any
+binary as the person, so:
+
+- **The renderer names a session, nothing else.** `conversation:open-port`
+  takes a session id and a request id. Main finds the session in its own
+  records, checks the asking window holds its workspace, and builds the open
+  itself (`ConversationService`): the harness record whole
+  (`machineHarnessRecord`), the folder it launches in (`sessionFolder`, never
+  `agentCwd`), its model, and the person's folder answer. No binary, folder,
+  harness record or instance from the renderer reaches the host. A session
+  with a tool policy, a conductor and a harness the host does not run are
+  refused in words.
+- **A port reaches one session.** Each port is one end of a
+  `MessageChannelMain` whose other end main joins to the host's socket for
+  that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
+  unchanged. Main's cap is the memory guard: a frame over
+  `SOCKET_FRAME_MAX_BYTES` either way closes the relay (the renderer copies a
+  message before it can measure it). Either end closing closes the other; the
+  session runs on until its record goes (`prune`, which also closes a
+  conversation a harness switch or a fresh start replaced) or Consola quits.
+  A window that closes or changes workspace loses its ports.
+- **The port comes from main and nowhere else.** Electron's bridge cannot
+  pass a port, so main posts it to the asking main frame
+  (`senderFrame.postMessage`), and the preload hands it on with
+  `window.postMessage`. `conversationBridge` takes only a message whose
+  `source` is the window itself, of the preload's type and its own ask's id:
+  an MCP app's frame posts to the same window. A port that comes after its
+  ask was given up is closed.
+- **Folder trust (CON-203, CON-234).** An open in a folder its CLI does not
+  trust, with no answer, comes back as the host's question, which the window
+  puts to the person (`conversation:answer-folder`). Main keeps the answer
+  in `folder-answers.json` by the folder's real path, never in a CLI's file,
+  and sends it with every open there. A no closes every session main has open
+  in that folder that loads its settings (`harness-<id>`), since the host
+  judges an answer only as a session opens. A refusal without a question is
+  final.
+- **Terminal sessions stay terminals (CON-204).** A session that has run in a
+  terminal (`hasStarted`), or has one running now, is never opened on the
+  host: its conversation is the CLI's transcript.
+- **The host's process.** `process.execPath` with `ELECTRON_RUN_AS_NODE=1`,
+  over the login environment, from the packaged app's
+  `Resources/machine-host/` or, in development, `dev-resources/machine-host/`
+  (`pnpm run dev` stages it with `stage:machine-host`; rerun that after
+  changing the host). Its state folder is `<userData>/machine-host`, one host
+  per profile, which it locks and makes private itself; its socket is in a
+  short folder of its own under the user's temporary folder
+  (`machineHostFolders`), since a Unix socket's path holds 103 bytes. It gets
+  `--end-with-stdin` and a pipe main never writes, so a Consola that crashed
+  leaves no host holding the lock. One that ends unasked is started again
+  after a growing pause, and each window's client asks for a new port and
+  follows its thread on from its last sequence. A test run starts only the
+  program `CONSOLA_TEST_MACHINE_HOST` names.
+- **Tests.** The machine host's tests in main read the host's and the
+  conversation packages' TypeScript source (the host's open-request reader,
+  the frame cap, a conversation run through `conversation-client` in a test
+  window, `machineConversation.test.ts`), which main's CommonJS resolution
+  cannot, so `tsconfig.main.json` leaves them out and
+  `tsconfig.machine-tests.json` checks them.
 
 ### Pages Live in One Place
 
@@ -1884,6 +1952,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, and the person's answer to a folder question
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 
@@ -1981,7 +2050,9 @@ license, an MIT carve-out — possible, so never bypass it.
   `@anthropic-ai/claude-code`, by folder or by a `package.json`'s `name`, and a `cli.js` in the
   SDK's folder); on a machine host that is not there whole, which means every package the stage
   plans for the architecture (`planMachineStage`), the native builds among them; and on a native
-  build in it for another architecture (each Mach-O's header, and any ELF).
+  build in it for another architecture (each Mach-O's header, and any ELF). In development,
+  `pnpm run dev` lays out the same stage in `dev-resources/machine-host/` (`stage:machine-host`,
+  gitignored), which main starts from ("Conversations Run on the Machine Host").
 
 ## Documents Live in Linear
 

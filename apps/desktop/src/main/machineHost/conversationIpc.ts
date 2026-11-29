@@ -42,6 +42,8 @@ export interface ConversationRecordsAccess {
   harnesses: { getAll(): Harness[] };
   /** Rebuilds a removed worktree before anything starts in it (`WorktreeRebuilder`). */
   prepareFolder(workspace: Workspace, session: Session): Promise<void>;
+  /** Whether a session's terminal is running now: a terminal session never opens on the host. */
+  terminalRunning(instanceId: string): boolean;
 }
 
 export interface Conversations {
@@ -132,6 +134,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     answers,
     realpath: (folder) => fs.promises.realpath(folder),
     prepareFolder: records.prepareFolder,
+    terminalRunning: records.terminalRunning,
     channel: () => {
       const { port1, port2 } = new MessageChannelMain();
       return { local: relayPortOf(port1), remote: port2 };

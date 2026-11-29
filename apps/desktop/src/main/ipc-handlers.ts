@@ -1120,6 +1120,7 @@ export function setupIpcHandlers(): boolean {
     prepareFolder: async (workspace, session) => {
       await rebuilder.ensureCheckout(workspace, session);
     },
+    terminalRunning: (instanceId) => terminalManager?.has(instanceId) ?? false,
   });
 
   const inbox = new InboxService({

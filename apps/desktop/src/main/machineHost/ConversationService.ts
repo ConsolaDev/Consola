@@ -69,12 +69,25 @@ export function sessionFolder(workspace: Workspace, session: Session): string | 
   return workspace.scopes.find((scope) => scope.id === session.scopeId)?.path;
 }
 
-/** Why a session cannot be a conversation on the machine host, in words; null when it can. */
-export function conversationRefusal(session: Session, harness: Harness | undefined): string | null {
+/**
+ * Why a session cannot be a conversation on the machine host, in words; null when it can.
+ *
+ * A session that has run in a terminal (`hasStarted`), or has one running now, is a terminal
+ * session, and stays one until it is closed (CON-204): its conversation is the CLI's transcript,
+ * which the host never reads, and a thread opened beside it would be a second agent in its folder.
+ */
+export function conversationRefusal(
+  session: Session,
+  harness: Harness | undefined,
+  terminalRunning = false,
+): string | null {
   if (session.toolPolicy || session.automation) {
     return "A session with a tool policy runs in a terminal, under its policy, never on the Mac's machine host.";
   }
   if (session.kind === 'conductor') return 'A conductor runs in a terminal.';
+  if (session.hasStarted || terminalRunning) {
+    return 'This session runs in a terminal, and stays one until it is closed.';
+  }
   if (!harness) return "This session's harness is gone.";
   if (!MACHINE_DRIVERS.includes(harness.driverId)) {
     return `Conversations do not run on ${harness.driverId} yet.`;
@@ -104,6 +117,8 @@ export interface ConversationServiceDeps {
     set(realPath: string, answer: ConversationFolderAnswer): void;
   };
   realpath(folder: string): Promise<string>;
+  /** Whether the session's terminal (by its `instanceId`) is running now (`TerminalManager`). */
+  terminalRunning?(instanceId: string): boolean;
   /** Makes the session's folder exist: a worktree a cleanup rule removed is rebuilt. Throws in words. */
   prepareFolder(workspace: Workspace, session: Session): Promise<void>;
   /** A new channel: the end main keeps, and the far end a window is handed. */
@@ -149,7 +164,11 @@ export class ConversationService {
     if ('reason' in held) return refused(held.reason);
     let { workspace, session } = held;
     const harness = this.deps.harness(session.harnessId);
-    const refusal = conversationRefusal(session, harness);
+    const refusal = conversationRefusal(
+      session,
+      harness,
+      this.deps.terminalRunning?.(session.instanceId) ?? false,
+    );
     if (refusal !== null || !harness) return refused(refusal ?? "This session's harness is gone.");
 
     if (session.removedWorktree) {
