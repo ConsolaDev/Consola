@@ -111,24 +111,26 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
   };
 
   const flush = (): Promise<void> => {
-    sending ??= (async () => {
-      try {
-        sayDropped();
-        sayLeftOut();
-        while (held.length > 0 && (await sendOne())) {
-          // Each full batch follows the last at once.
-        }
-      } finally {
-        sending = undefined;
-        turn();
+    if (sending !== undefined) return sending;
+    // Held before the body runs, and let go in a callback, which always runs after it: a body
+    // with nothing to send never awaits, so a `finally` inside it would run before the promise
+    // is held, and leave a settled one held for good, sending nothing again.
+    sending = (async () => {
+      sayDropped();
+      sayLeftOut();
+      while (held.length > 0 && (await sendOne())) {
+        // Each full batch follows the last at once.
       }
-    })();
+    })().finally(() => {
+      sending = undefined;
+      turn();
+    });
     return sending;
   };
 
-  /** Sets the next turn, when calls are held and none is set. */
+  /** Sets the next turn, when calls are held or refusals left out to say, and none is set. */
   function turn(): void {
-    if (closed || stopTimer !== undefined || held.length === 0) return;
+    if (closed || stopTimer !== undefined || (held.length === 0 && leftOut === 0)) return;
     stopTimer = clock.after(LIMITS.reportEveryMs, () => {
       stopTimer = undefined;
       void flush();
@@ -140,6 +142,7 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
       if (closed) return;
       if (pastCap(call)) {
         leftOut += 1;
+        turn();
         return;
       }
       held.push(call);

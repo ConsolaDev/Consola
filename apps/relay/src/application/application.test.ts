@@ -455,6 +455,68 @@ describe('the reporter', () => {
     expect(api.reported.flat()).toEqual([refused('session-1', 6000)]);
   });
 
+  it('sends a call held after a flush that found nothing', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    await reporter.flush();
+    reporter.add(call(0));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toEqual([[call(0)]]);
+    // And a flush asked for by hand sends too.
+    reporter.add(call(1));
+    await reporter.flush();
+    expect(api.reported).toEqual([[call(0)], [call(1)]]);
+  });
+
+  it('a full batch sent before its turn leaves the next calls reported at theirs', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, LIMITS.reportBatch)) reporter.add(each);
+    await clock.advance(0);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch));
+    // The turn the first call set finds nothing held; the calls after it still go at theirs.
+    await clock.advance(LIMITS.reportEveryMs);
+    reporter.add(call(LIMITS.reportBatch));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch + 1));
+    for (const each of calls(LIMITS.reportBatch + 1, 150)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch + 151));
+  });
+
+  it('says the refusals it left out at the next turn, with nothing else to send', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const refused = (index: number): CallReport => ({
+      ...call(index),
+      outcome: 'refused',
+      refusal: 'not_granted',
+      responseBytes: 0,
+    });
+    // A call sets the turn; the run's refusals begin a window a second later.
+    reporter.add(call(0));
+    await clock.advance(1000);
+    for (let index = 1; index <= LIMITS.refusedReportsPerRun; index += 1) {
+      reporter.add(refused(index));
+    }
+    await clock.advance(LIMITS.reportEveryMs - 1000);
+    expect(api.reported.flat()).toHaveLength(1 + LIMITS.refusedReportsPerRun);
+    expect(clock.pending()).toBe(0);
+    // One more in the same window, with nothing held and no turn set: it is still said.
+    await clock.advance(500);
+    reporter.add(refused(99));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toHaveLength(1 + LIMITS.refusedReportsPerRun);
+    expect(lines).toEqual([
+      `left out 1 refused calls, past the ${LIMITS.refusedReportsPerRun} a run may report in ${LIMITS.reportEveryMs / 1000} seconds`,
+    ]);
+    expect(clock.pending()).toBe(0);
+  });
+
   it('sends what it holds as it closes, and nothing after', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
