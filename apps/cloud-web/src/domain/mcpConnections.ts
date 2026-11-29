@@ -372,3 +372,26 @@ export function mcpDialogKey(
   if (mode.kind === 'edit') return `edit:${mode.connection.connectionId}`;
   return mode.owner?.kind === 'factory' ? `add:${mode.owner.factoryId}` : 'add';
 }
+
+/** What the MCP dialog needs of its native `<dialog>`. */
+export type ModalDialog = { readonly open: boolean; showModal(): void; close(): void };
+
+/**
+ * Opens the dialog, modal, as it mounts, and answers what closes it as it unmounts: the setup and
+ * the cleanup of the dialog's effect.
+ */
+export function openMcpDialog(dialog: ModalDialog): () => void {
+  if (!dialog.open) dialog.showModal();
+  return () => dialog.close();
+}
+
+/**
+ * Whether the dialog's `close` event closes the page's state: only while the dialog is still
+ * closed as the event arrives. `close()` queues the event, so the one its own cleanup sends, when
+ * React runs the effect, cleans it up and runs it again (StrictMode, in development, and a hot
+ * reload), arrives once `openMcpDialog` has opened it again, and must not unmount it. One the
+ * browser sends (a second Escape mid-save) arrives with the dialog closed.
+ */
+export function mcpDialogClosed(dialog: { readonly open: boolean }): boolean {
+  return !dialog.open;
+}

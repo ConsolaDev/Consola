@@ -71,7 +71,9 @@ The app is built in layers, and imports point inward only.
   sentences (`slackMessages.ts`; see "Slack"); MCP connections
   (`mcpConnections.ts`: the contract's types, `checkMcpDraft`, `changesOf`
   and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
-  `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`) and their
+  `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
+  dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
+  `mcpDialogClosed`) and their
   sentences (`mcpConnectionMessages.ts`; see "MCP connections"); where the
   running source is (`source.ts`); and how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
@@ -1105,6 +1107,10 @@ answer holds a key, and the page never keeps one.
   so the API reads the server again only when its address, header or key
   changed. Once saved it shows the tools the relay read, which are read-only,
   or the health that says why not. Escape closes it alone, never Settings.
+  The page's state follows the dialog's `close` event only while the dialog
+  is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
+  event, so the one its own effect's cleanup sends under StrictMode arrives
+  after the effect opened it again, and must not unmount it.
 - **A factory's section** (`ui/FactoryMcpSection.tsx`, under its Slack): the
   connections it may use, with the access its grant gives, a workspace one its
   own of the same name overrides listed as not used (`shadowed`); then each

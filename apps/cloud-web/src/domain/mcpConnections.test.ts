@@ -12,8 +12,10 @@ import {
   mcpFormProblems,
   mcpReadAnswered,
   mcpReadAsked,
+  mcpDialogClosed,
   mcpDialogKey,
   newMcpDraft,
+  openMcpDialog,
   suggestMcpName,
   withAccess,
   withHeaderChoice,
@@ -437,5 +439,63 @@ describe('mcpDialogKey', () => {
     expect(mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-2' } })).not.toBe(
       mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-1' } }),
     );
+  });
+});
+
+/**
+ * A native `<dialog>` as the HTML standard has it: `close()` of an open dialog queues its `close`
+ * event as a task, so the event arrives after the script that closed it, and whatever that script
+ * did next, has run.
+ */
+function fakeDialog() {
+  const tasks: Array<() => void> = [];
+  const dialog = {
+    open: false,
+    onclose: (): void => undefined,
+    showModal() {
+      dialog.open = true;
+    },
+    close() {
+      if (!dialog.open) return;
+      dialog.open = false;
+      tasks.push(() => dialog.onclose());
+    },
+    /** Runs the queued tasks, as the browser does once the script ends. */
+    settle() {
+      for (let task = tasks.shift(); task; task = tasks.shift()) task();
+    },
+  };
+  return dialog;
+}
+
+describe('the MCP dialog opening and closing', () => {
+  // The page's state, as Connections and a factory's section keep it, with the dialog's `close`
+  // event wired as `McpConnectionDialog` wires it.
+  function mounted() {
+    const page = { open: true };
+    const dialog = fakeDialog();
+    dialog.onclose = () => {
+      if (mcpDialogClosed(dialog)) page.open = false;
+    };
+    return { page, dialog };
+  }
+
+  it('stays open when its effect runs, is cleaned up and runs again, as StrictMode does', () => {
+    const { page, dialog } = mounted();
+    const cleanup = openMcpDialog(dialog);
+    cleanup();
+    openMcpDialog(dialog);
+    dialog.settle();
+    expect(dialog.open).toBe(true);
+    expect(page.open).toBe(true);
+  });
+
+  it('closes the page state when the browser closes it, as a second Escape mid-save does', () => {
+    const { page, dialog } = mounted();
+    openMcpDialog(dialog);
+    dialog.settle();
+    dialog.close();
+    dialog.settle();
+    expect(page.open).toBe(false);
   });
 });
