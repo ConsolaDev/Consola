@@ -1,0 +1,28 @@
+{
+  "name": "@consola/relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Consola Cloud's relay: a cloud run's agents reach the MCP servers their factory connects only through it, so no credential enters a sandbox.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "api:generate": "vitest run src/adapters/api/apiContract.test.ts --update"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "openapi-fetch": "0.17.0",
+    "undici": "8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.19",
+    "openapi-typescript": "^7.13.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

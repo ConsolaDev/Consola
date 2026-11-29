@@ -1,0 +1,406 @@
+import { timingSafeEqual } from 'node:crypto';
+import { connect } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { UpstreamTarget } from '../../application/ports.js';
+import type { ProbeAnswer } from '../../application/probe.js';
+import { bearerCheck, runTokenCheck, sha256 } from './hasher.js';
+import { createInternalDoor } from './internalDoor.js';
+import { readCapped, serveRelay } from './server.js';
+import type { Handler } from './server.js';
+
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  return { ...actual, timingSafeEqual: vi.fn(actual.timingSafeEqual) };
+});
+
+/**
+ * The listeners, the internal door and the hash, on loopback: no test reaches the network.
+ */
+
+const SECRET = 'sprocket-relay-secret-0123456789abcdefghij';
+const KEY = 'Bearer sk-sprocket-0123456789';
+const TOOLS: ProbeAnswer = {
+  kind: 'tools',
+  tools: [{ name: 'list_issues', inputSchema: { type: 'object' }, readOnly: true }],
+  toolsHash: 'a'.repeat(64),
+};
+
+const closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  await Promise.all(closers.splice(0).map((close) => close()));
+  vi.mocked(timingSafeEqual).mockClear();
+});
+
+describe('the hasher', () => {
+  it('hashes a text as SHA-256, in hex', () => {
+    expect(sha256('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    expect(sha256('✓')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('compares the secret as two SHA-256 digests, in constant time', () => {
+    const check = bearerCheck(SECRET);
+    expect(check(`Bearer ${SECRET}`)).toBe(true);
+    for (const wrong of [null, '', SECRET, `Bearer ${SECRET}x`, `Bearer ${SECRET.slice(1)}`, 'x']) {
+      expect(check(wrong)).toBe(false);
+    }
+    const compared = vi.mocked(timingSafeEqual).mock.calls;
+    expect(compared).toHaveLength(7);
+    for (const [given, expected] of compared) {
+      expect([given.byteLength, expected.byteLength]).toEqual([32, 32]);
+    }
+  });
+});
+
+/**
+ * The test vector the API's own test holds too (`apps/cloud-api/src/company/adapters/relay/
+ * relayTokens.test.ts`): with this secret and these 32 bytes, the API's token is this, so the
+ * relay takes what the API makes.
+ */
+const VECTOR = {
+  secret: SECRET,
+  random: Uint8Array.from({ length: 32 }, (_, index) => index),
+  token: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh_eGcYa4bQmzdsRs1gfGNLb',
+};
+
+describe('the run token check', () => {
+  it('takes a token the API made with the relay’s secret, and no other', () => {
+    const check = runTokenCheck(VECTOR.secret);
+    expect(Buffer.from(VECTOR.token, 'base64url').subarray(0, 32)).toEqual(
+      Buffer.from(VECTOR.random),
+    );
+    expect(check(VECTOR.token)).toBe(true);
+    expect(runTokenCheck(`${VECTOR.secret}x`)(VECTOR.token)).toBe(false);
+    const flipped = `${VECTOR.token.slice(0, 63)}${VECTOR.token.endsWith('A') ? 'B' : 'A'}`;
+    expect(check(flipped)).toBe(false);
+    for (const wrong of [
+      '',
+      VECTOR.token.slice(1),
+      `${VECTOR.token}A`,
+      `${VECTOR.token.slice(1)}=`,
+    ]) {
+      expect(check(wrong)).toBe(false);
+    }
+    // The tags are compared in constant time, two 16-byte values.
+    vi.mocked(timingSafeEqual).mockClear();
+    check(flipped);
+    const compared = vi.mocked(timingSafeEqual).mock.calls;
+    expect(compared.map(([given, expected]) => [given.byteLength, expected.byteLength])).toEqual([
+      [16, 16],
+    ]);
+  });
+});
+
+/** The internal door over a fake probe that records what it was asked. */
+function internalDoor(
+  answer: (target: UpstreamTarget, signal: AbortSignal) => Promise<ProbeAnswer>,
+) {
+  const asked: Array<{ target: UpstreamTarget; signal: AbortSignal }> = [];
+  const lines: string[] = [];
+  const handle = createInternalDoor({
+    secret: SECRET,
+    probe: (target, signal) => {
+      asked.push({ target, signal });
+      return answer(target, signal);
+    },
+    log: (line) => lines.push(line),
+    deadlineMs: 200,
+  });
+  return { handle, asked, lines };
+}
+
+const probeRequest = (
+  init: { path?: string; method?: string; headers?: Record<string, string>; body?: string } = {},
+) =>
+  new Request(`http://relay.internal${init.path ?? '/internal/probe'}`, {
+    method: init.method ?? 'POST',
+    headers: {
+      authorization: `Bearer ${SECRET}`,
+      'content-type': 'application/json',
+      ...init.headers,
+    },
+    body:
+      (init.method ?? 'POST') === 'GET'
+        ? undefined
+        : (init.body ??
+          JSON.stringify({
+            url: 'https://mcp.sprocket.example/mcp',
+            headers: { authorization: KEY },
+          })),
+  });
+
+describe('the internal door', () => {
+  it('probes with the relay’s secret, and refuses without it', async () => {
+    const door = internalDoor(async () => TOOLS);
+    for (const authorization of ['', 'Bearer wrong', SECRET, `Bearer Bearer ${SECRET}`]) {
+      const refused = await door.handle(probeRequest({ headers: { authorization } }));
+      expect(refused.status).toBe(401);
+      expect(refused.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(door.asked).toEqual([]);
+
+    const answer = await door.handle(probeRequest());
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('content-type')).toBe('application/json');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(await answer.json()).toEqual(TOOLS);
+    expect(door.asked.map((each) => each.target)).toEqual([
+      { url: 'https://mcp.sprocket.example/mcp', headers: { authorization: KEY } },
+    ]);
+  });
+
+  it('bounds the whole probe, so it answers while the API still listens', async () => {
+    const door = internalDoor(
+      (_target, signal) =>
+        new Promise((done) =>
+          signal.addEventListener('abort', () =>
+            done({ kind: 'unreachable', message: 'The server did not answer in time.' }),
+          ),
+        ),
+    );
+    const started = Date.now();
+    const answer = await door.handle(probeRequest());
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(await answer.json()).toEqual({
+      kind: 'unreachable',
+      message: 'The server did not answer in time.',
+    });
+    expect(door.asked[0]?.signal.aborted).toBe(true);
+  });
+
+  it('takes exactly { url, headers }, of a credential’s headers', async () => {
+    const door = internalDoor(async () => TOOLS);
+    for (const body of [
+      'not json',
+      '[]',
+      JSON.stringify({ url: 'https://x.example/mcp' }),
+      JSON.stringify({ url: 'https://x.example/mcp', headers: {}, more: true }),
+      JSON.stringify({ url: 7, headers: {} }),
+      JSON.stringify({ url: `https://x.example/${'p'.repeat(2048)}`, headers: {} }),
+      JSON.stringify({ url: 'https://x.example/mcp', headers: { authorization: 7 } }),
+      JSON.stringify({ url: 'https://x.example/mcp', headers: { host: 'elsewhere.example' } }),
+      JSON.stringify({ url: 'https://x.example/mcp', headers: { authorization: 'a\r\nb' } }),
+    ]) {
+      const answer = await door.handle(probeRequest({ body }));
+      expect([body.slice(0, 40), answer.status]).toEqual([body.slice(0, 40), 400]);
+      expect(await answer.json()).toEqual({ error: 'invalid_request' });
+    }
+    expect(door.asked).toEqual([]);
+  });
+
+  it('answers only POST /internal/probe, with JSON', async () => {
+    const door = internalDoor(async () => TOOLS);
+    expect((await door.handle(probeRequest({ path: '/mcp/linear' }))).status).toBe(404);
+    expect((await door.handle(probeRequest({ path: '/internal/probe/x' }))).status).toBe(404);
+    expect((await door.handle(probeRequest({ method: 'GET' }))).status).toBe(405);
+    const text = await door.handle(probeRequest({ headers: { 'content-type': 'text/plain' } }));
+    expect(text.status).toBe(415);
+    expect(door.asked).toEqual([]);
+  });
+
+  it('answers 500 for a probe that failed in the relay, quoting nothing', async () => {
+    const door = internalDoor(async () => {
+      throw new TypeError(`Cannot read ${KEY}`);
+    });
+    const answer = await door.handle(probeRequest());
+    expect(answer.status).toBe(500);
+    const text = await answer.text();
+    expect(text).not.toContain('sk-sprocket');
+    expect(door.lines.join('\n')).not.toContain('sk-sprocket');
+    expect(door.lines).toEqual(['the internal door’s probe failed in the relay: TypeError']);
+  });
+});
+
+/** Both listeners on loopback, port 0, with the handlers given. */
+async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
+  const lines: string[] = [];
+  const served = await serveRelay({
+    host: '127.0.0.1',
+    run: { port: 0, handle: run, maxBytes },
+    internal: { port: 0, handle: internal, maxBytes },
+    log: (line) => lines.push(line),
+  });
+  closers.push(() => served.close());
+  return { ...served, lines };
+}
+
+/**
+ * Sends `head` and `body` on a raw connection to `port`, and answers what came back, and whether
+ * the relay ended the connection within `waitMs` of its answer.
+ */
+function rawExchange(
+  port: number,
+  head: string,
+  body: string,
+  waitMs = 1000,
+): Promise<{ answer: string; ended: boolean }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    let answer = '';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (ended: boolean) => {
+      if (timer !== undefined) clearTimeout(timer);
+      socket.destroy();
+      resolve({ answer, ended });
+    };
+    socket.on('error', reject);
+    socket.on('data', (chunk) => {
+      answer += chunk.toString('latin1');
+      // Once the answer's head is in, wait to see whether the relay ends the connection.
+      if (timer === undefined && answer.includes('\r\n\r\n')) {
+        timer = setTimeout(() => settle(false), waitMs);
+      }
+    });
+    socket.on('end', () => settle(true));
+    socket.write(`${head}\r\n\r\n${body}`);
+  });
+}
+
+describe('the listeners', () => {
+  it('end a connection whose body was not read before the answer, so a sender cannot hold it', async () => {
+    const served = await listening(
+      async () => new Response(null, { status: 401 }),
+      async () => new Response(null),
+    );
+    // A chunked body still arriving when the door refuses it, unread.
+    const refused = await rawExchange(
+      served.runPort,
+      'POST /mcp/linear HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked',
+      '5\r\nhello\r\n',
+    );
+    expect(refused.answer).toMatch(/^HTTP\/1\.1 401 /);
+    expect(refused.answer.toLowerCase()).toContain('connection: close');
+    expect(refused.ended).toBe(true);
+  });
+
+  it('keep a connection whose body the door read whole', async () => {
+    const served = await listening(
+      async (request) => new Response(await request.text()),
+      async () => new Response(null),
+    );
+    const read = await rawExchange(
+      served.runPort,
+      'POST /mcp/linear HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5',
+      'hello',
+      300,
+    );
+    expect(read.answer).toMatch(/^HTTP\/1\.1 200 /);
+    expect(read.answer.toLowerCase()).not.toContain('connection: close');
+    expect(read.ended).toBe(false);
+  });
+
+  it('serve the run door and the internal door on two ports, each its own', async () => {
+    const served = await listening(
+      async (request) => new Response(`run ${new URL(request.url).pathname}`),
+      async (request) => new Response(`internal ${new URL(request.url).pathname}`),
+    );
+    expect(served.runPort).not.toBe(served.internalPort);
+    expect(await (await fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`)).text()).toBe(
+      'run /mcp/linear',
+    );
+    expect(
+      await (await fetch(`http://127.0.0.1:${served.internalPort}/internal/probe`)).text(),
+    ).toBe('internal /internal/probe');
+  });
+
+  it('carry a request’s method, headers and body, and refuse one past the cap', async () => {
+    const seen: Array<{ method: string; type: string | null; body: string }> = [];
+    const served = await listening(
+      async (request) => {
+        seen.push({
+          method: request.method,
+          type: request.headers.get('content-type'),
+          body: await request.text(),
+        });
+        return new Response(null, { status: 202 });
+      },
+      async () => new Response(null),
+    );
+    const url = `http://127.0.0.1:${served.runPort}/mcp/linear`;
+    const sent = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"jsonrpc":"2.0"}',
+    });
+    expect(sent.status).toBe(202);
+    expect(seen).toEqual([{ method: 'POST', type: 'application/json', body: '{"jsonrpc":"2.0"}' }]);
+    const large = await fetch(url, { method: 'POST', body: 'x'.repeat(2048) });
+    expect(large.status).toBe(413);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('stop reading a body sent in chunks the moment it passes the cap', async () => {
+    const read: string[] = [];
+    const served = await listening(
+      async (request) => {
+        const body = await readCapped(request, 1024);
+        read.push(body.kind);
+        return new Response(null, { status: body.kind === 'too_large' ? 413 : 200 });
+      },
+      async () => new Response(null),
+    );
+    // A body with no length, sent as it is made: never more than the cap is held.
+    let sent = 0;
+    const chunks = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 512;
+        if (sent > 64 * 1024) controller.close();
+        else controller.enqueue(new Uint8Array(512).fill(120));
+      },
+    });
+    const answer = await fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`, {
+      method: 'POST',
+      body: chunks,
+      duplex: 'half',
+    } as RequestInit).catch(() => null);
+    // The relay answers 413, or ends the connection as it stops reading: never reads it all.
+    expect(answer === null || answer.status === 413).toBe(true);
+    expect(read).toEqual(['too_large']);
+  });
+
+  it('stream an answer as it comes, and let it go when the caller hangs up', async () => {
+    let cancelled = false;
+    let aborted = false;
+    const served = await listening(
+      async (request) => {
+        request.signal.addEventListener('abort', () => {
+          aborted = true;
+        });
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('event: message\ndata: {}\n\n'));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+      async () => new Response(null),
+    );
+    const stop = new AbortController();
+    const answer = await fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`, {
+      signal: stop.signal,
+    });
+    expect(answer.headers.get('content-type')).toBe('text/event-stream');
+    const reader = answer.body?.getReader();
+    const first = await reader?.read();
+    expect(new TextDecoder().decode(first?.value)).toBe('event: message\ndata: {}\n\n');
+    stop.abort();
+    for (let tries = 0; tries < 100 && !(cancelled && aborted); tries += 1) {
+      await new Promise((settled) => setTimeout(settled, 10));
+    }
+    expect([cancelled, aborted]).toEqual([true, true]);
+  });
+
+  it('answer 500 for a handler that failed, and say so by name alone', async () => {
+    const served = await listening(
+      async () => {
+        throw new TypeError(`Cannot read ${KEY}`);
+      },
+      async () => new Response(null),
+    );
+    const answer = await fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`);
+    expect(answer.status).toBe(500);
+    expect(served.lines).toEqual(['a request to the run door failed in the relay: TypeError']);
+  });
+});

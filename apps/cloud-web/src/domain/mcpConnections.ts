@@ -58,15 +58,21 @@ const MAX_DISPLAY_NAME_CHARS = 100;
 const HEADER_PATTERN = /^[a-z0-9-]{1,64}$/;
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
+/** The headers the relay sets itself (`apps/relay`'s `isCredentialHeaders`), as the API's rules. */
 const OWN_HEADERS = new Set([
   'host',
   'content-length',
+  'content-type',
+  'accept',
   'cookie',
   'connection',
   'transfer-encoding',
   'mcp-session-id',
   'mcp-protocol-version',
+  'last-event-id',
 ]);
+/** What a key may hold, as the relay sends it: visible ASCII, space and tab. */
+const KEY_CHARACTERS = /^[\t\x20-\x7e]*$/;
 
 function urlProblem(url: string): string | null {
   if (url.length > MAX_URL_CHARS) return `Use an address of at most ${MAX_URL_CHARS} characters.`;
@@ -129,6 +135,9 @@ export function checkMcpDraft(draft: McpDraft, editing: boolean): McpProblems {
     if (!editing) problems.apiKey = 'Enter the API key.';
   } else if (/[\r\n]/.test(draft.apiKey)) {
     problems.apiKey = 'A key is one line: remove the line break.';
+  } else if (!KEY_CHARACTERS.test(draft.apiKey)) {
+    problems.apiKey =
+      'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.';
   } else if (draft.apiKey.length > MAX_KEY_CHARS) {
     problems.apiKey = `Use a key of at most ${MAX_KEY_CHARS} characters.`;
   }
