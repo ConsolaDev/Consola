@@ -1,11 +1,11 @@
-import type { ServerProviderUpdateRequiredModel } from "@consola/harness-core";
-import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
-import type { ServerProviderDraft } from "@consola/harness-core/server/snapshotProbe";
-import { codexModelFamily } from "@consola/harness-core/shared/model";
-import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "@consola/conversation";
+import type { ServerProviderUpdateRequiredModel } from '@consola/harness-core';
+import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
+import { codexModelFamily } from '@consola/harness-core/shared/model';
+import { compareSemverVersions, parseSemver } from '@consola/harness-core/shared/semver';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import { TrimmedNonEmptyString } from '@consola/conversation';
 
 const CODEX_MATCHING: ModelCatalog.CatalogMatching = { family: codexModelFamily };
 
@@ -19,11 +19,11 @@ function codexUpdateRequiredModels(
   catalog: ModelCatalog.ProviderCatalog | undefined,
   draft: ServerProviderDraft,
 ): ReadonlyArray<ServerProviderUpdateRequiredModel> {
-  const version = draft.version?.replace(/^v/, "");
+  const version = draft.version?.replace(/^v/, '');
   if (!catalog || !version || parseSemver(version) === null) return [];
   const discovered = new Set(draft.models.map((model) => codexModelFamily(model.slug)));
   return catalog.models.flatMap((entry) => {
-    if (entry.status !== "current" || discovered.has(codexModelFamily(entry.slug))) return [];
+    if (entry.status !== 'current' || discovered.has(codexModelFamily(entry.slug))) return [];
     const minVersion = Option.getOrUndefined(decodeCodexModelAdapter(entry.adapter ?? {}))?.codex
       ?.minVersion;
     if (!minVersion || parseSemver(minVersion) === null) return [];

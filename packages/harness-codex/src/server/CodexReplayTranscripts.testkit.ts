@@ -2,31 +2,31 @@
 // preamble, its turns, the config reads Codex asks before each turn, and the background command
 // fixtures. The orchestration's Codex replays (in t3's server tree) build on the same ones
 // through the package's `./testing` entry.
-import type { ModelSelection } from "@consola/conversation";
-import type * as CodexClient from "@consola/codex-protocol/client";
-import type * as CodexReplay from "@consola/codex-protocol/replay";
-import * as Predicate from "effect/Predicate";
+import type { ModelSelection } from '@consola/conversation';
+import type * as CodexClient from '@consola/codex-protocol/client';
+import type * as CodexReplay from '@consola/codex-protocol/replay';
+import * as Predicate from 'effect/Predicate';
 
-import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
-import { CODEX_CLIENT_VERSION } from "./CodexProvider.ts";
+import * as CodexAdapterV2 from './CodexAdapterV2.ts';
+import { CODEX_CLIENT_VERSION } from './CodexProvider.ts';
 
 export const CODEX_TEST_MODEL_SELECTION = {
   instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
-  model: "gpt-5.4",
+  model: 'gpt-5.4',
 } satisfies ModelSelection;
 
-export const CODEX_TEST_THREAD_TITLE = "Codex continuation test";
+export const CODEX_TEST_THREAD_TITLE = 'Codex continuation test';
 
 export function makeCodexReplayTurn(input: {
   readonly id: string;
-  readonly status: "inProgress" | "completed" | "interrupted" | "failed";
+  readonly status: 'inProgress' | 'completed' | 'interrupted' | 'failed';
 }): Record<string, unknown> {
   const terminal =
-    input.status === "completed" || input.status === "interrupted" || input.status === "failed";
+    input.status === 'completed' || input.status === 'interrupted' || input.status === 'failed';
   return {
     id: input.id,
     items: [],
-    itemsView: "notLoaded",
+    itemsView: 'notLoaded',
     status: input.status,
     error: null,
     startedAt: 1782622440,
@@ -41,57 +41,57 @@ export function codexReplayPreamble(input: {
   readonly prompt: string;
   readonly sentPrompt?: string;
   readonly effort?: string;
-  readonly interactionMode?: "plan" | "default";
+  readonly interactionMode?: 'plan' | 'default';
   readonly turnPolicy?: Pick<
     typeof CodexClient.V2TurnStartParams.Type,
-    "approvalPolicy" | "sandboxPolicy"
+    'approvalPolicy' | 'sandboxPolicy'
   >;
 }): Array<CodexReplay.CodexAppServerReplayEntry> {
   return [
     {
-      type: "expect_outbound",
-      label: "initialize",
+      type: 'expect_outbound',
+      label: 'initialize',
       frame: {
         id: 1,
-        method: "initialize",
+        method: 'initialize',
         params: {
-          clientInfo: { name: "Consola", title: "Consola", version: CODEX_CLIENT_VERSION },
+          clientInfo: { name: 'Consola', title: 'Consola', version: CODEX_CLIENT_VERSION },
           capabilities: {
             experimentalApi: true,
-            optOutNotificationMethods: ["turn/diff/updated"],
+            optOutNotificationMethods: ['turn/diff/updated'],
             extensions: {
-              "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
+              'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] },
             },
           },
         },
       },
     },
     {
-      type: "emit_inbound",
-      label: "initialize",
+      type: 'emit_inbound',
+      label: 'initialize',
       frame: {
         id: 1,
         result: {
-          userAgent: "Consola/0.156.1",
-          codexHome: "/tmp/codex-home",
-          platformFamily: "unix",
-          platformOs: "macos",
+          userAgent: 'Consola/0.156.1',
+          codexHome: '/tmp/codex-home',
+          platformFamily: 'unix',
+          platformOs: 'macos',
         },
       },
     },
-    { type: "expect_outbound", label: "initialized", frame: { method: "initialized" } },
+    { type: 'expect_outbound', label: 'initialized', frame: { method: 'initialized' } },
     {
-      type: "expect_outbound",
-      label: "thread/start",
+      type: 'expect_outbound',
+      label: 'thread/start',
       frame: {
         id: 2,
-        method: "thread/start",
+        method: 'thread/start',
         params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
       },
     },
     {
-      type: "emit_inbound",
-      label: "thread/start",
+      type: 'emit_inbound',
+      label: 'thread/start',
       frame: {
         id: 2,
         result: {
@@ -100,16 +100,16 @@ export function codexReplayPreamble(input: {
             sessionId: input.nativeThreadId,
             projectId: null,
             forkedFromId: null,
-            preview: "",
+            preview: '',
             ephemeral: false,
-            modelProvider: "openai",
+            modelProvider: 'openai',
             createdAt: 1782622440,
             updatedAt: 1782622440,
-            status: { type: "idle" },
+            status: { type: 'idle' },
             path: `/tmp/${input.nativeThreadId}.jsonl`,
-            cwd: "/workspace",
-            cliVersion: "0.144.0",
-            source: "vscode",
+            cwd: '/workspace',
+            cliVersion: '0.144.0',
+            source: 'vscode',
             threadSource: null,
             agentNickname: null,
             agentRole: null,
@@ -117,39 +117,39 @@ export function codexReplayPreamble(input: {
             name: null,
             turns: [],
           },
-          model: "gpt-5.4",
-          modelProvider: "openai",
+          model: 'gpt-5.4',
+          modelProvider: 'openai',
           serviceTier: null,
-          cwd: "/workspace",
+          cwd: '/workspace',
           instructionSources: [],
-          approvalPolicy: "on-request",
-          approvalsReviewer: "user",
-          sandbox: { type: "workspaceWrite", writableRoots: [], networkAccess: false },
-          reasoningEffort: "medium",
+          approvalPolicy: 'on-request',
+          approvalsReviewer: 'user',
+          sandbox: { type: 'workspaceWrite', writableRoots: [], networkAccess: false },
+          reasoningEffort: 'medium',
         },
       },
     },
     {
-      type: "expect_outbound",
-      label: "turn/start",
+      type: 'expect_outbound',
+      label: 'turn/start',
       frame: {
         id: 3,
-        method: "turn/start",
+        method: 'turn/start',
         params: {
           threadId: input.nativeThreadId,
-          input: [{ type: "text", text: input.sentPrompt ?? input.prompt }],
-          cwd: "/workspace",
-          model: "gpt-5.4",
-          approvalPolicy: "never",
-          approvalsReviewer: "user",
-          sandboxPolicy: { type: "dangerFullAccess" },
+          input: [{ type: 'text', text: input.sentPrompt ?? input.prompt }],
+          cwd: '/workspace',
+          model: 'gpt-5.4',
+          approvalPolicy: 'never',
+          approvalsReviewer: 'user',
+          sandboxPolicy: { type: 'dangerFullAccess' },
           ...input.turnPolicy,
-          summary: "auto",
+          summary: 'auto',
           ...(input.effort === undefined ? {} : { effort: input.effort }),
           collaborationMode: {
-            mode: input.interactionMode ?? "default",
+            mode: input.interactionMode ?? 'default',
             settings: {
-              model: "gpt-5.4",
+              model: 'gpt-5.4',
               ...(input.effort === undefined ? {} : { reasoning_effort: input.effort }),
             },
           },
@@ -157,21 +157,21 @@ export function codexReplayPreamble(input: {
       },
     },
     {
-      type: "emit_inbound",
-      label: "turn/start",
+      type: 'emit_inbound',
+      label: 'turn/start',
       frame: {
         id: 3,
-        result: { turn: makeCodexReplayTurn({ id: input.nativeTurnId, status: "inProgress" }) },
+        result: { turn: makeCodexReplayTurn({ id: input.nativeTurnId, status: 'inProgress' }) },
       },
     },
     {
-      type: "emit_inbound",
-      label: "turn/started",
+      type: 'emit_inbound',
+      label: 'turn/started',
       frame: {
-        method: "turn/started",
+        method: 'turn/started',
         params: {
           threadId: input.nativeThreadId,
-          turn: makeCodexReplayTurn({ id: input.nativeTurnId, status: "inProgress" }),
+          turn: makeCodexReplayTurn({ id: input.nativeTurnId, status: 'inProgress' }),
         },
       },
     },
@@ -196,44 +196,44 @@ export function withConfigReadBeforeTurnStart(
   let previousOutbound: { readonly method: string; readonly id: number } | undefined;
   let failedMethod: string | undefined;
   for (const entry of entries) {
-    const frame = entry.type === "runtime_exit" ? undefined : entry.frame;
-    if (!Predicate.isObject(frame) || typeof frame.id !== "number") {
+    const frame = entry.type === 'runtime_exit' ? undefined : entry.frame;
+    if (!Predicate.isObject(frame) || typeof frame.id !== 'number') {
       result.push(entry);
       continue;
     }
-    if (entry.type === "expect_outbound" && typeof frame.method === "string") {
+    if (entry.type === 'expect_outbound' && typeof frame.method === 'string') {
       const params = Predicate.isObject(frame.params) ? frame.params : {};
-      if (frame.method === "initialize") {
+      if (frame.method === 'initialize') {
         offset = 0;
         clientIds = new Map();
         namedThreads = new Set();
       }
-      if (frame.method === "thread/name/set") namedThreads.add(params.threadId);
+      if (frame.method === 'thread/name/set') namedThreads.add(params.threadId);
       const exchanges: Array<readonly [string, unknown, unknown]> = [];
       const isThreadRequest =
-        frame.method === "thread/start" ||
-        frame.method === "thread/resume" ||
-        frame.method === "thread/fork";
-      if (frame.method === "config/read") transcriptReads += 1;
+        frame.method === 'thread/start' ||
+        frame.method === 'thread/resume' ||
+        frame.method === 'thread/fork';
+      if (frame.method === 'config/read') transcriptReads += 1;
       else if (isThreadRequest && transcriptReads > 0) transcriptReads -= 1;
       else if (
         isThreadRequest &&
         failedMethod !== frame.method &&
-        previousOutbound?.method !== "thread/unarchive"
+        previousOutbound?.method !== 'thread/unarchive'
       ) {
         exchanges.push([
-          "config/read",
+          'config/read',
           { ...(params.cwd === undefined ? {} : { cwd: params.cwd }), includeLayers: false },
           { config: {}, origins: {} },
         ]);
       }
-      if (frame.method === "turn/start") {
+      if (frame.method === 'turn/start') {
         if (!namedThreads.has(params.threadId)) {
           namedThreads.add(params.threadId);
-          exchanges.push(["thread/name/set", { threadId: params.threadId, name: threadName }, {}]);
+          exchanges.push(['thread/name/set', { threadId: params.threadId, name: threadName }, {}]);
         }
         exchanges.push([
-          "config/read",
+          'config/read',
           { cwd: params.cwd, includeLayers: false },
           { config: {}, origins: {} },
         ]);
@@ -242,11 +242,11 @@ export function withConfigReadBeforeTurnStart(
         const id = frame.id + offset;
         result.push(
           {
-            type: "expect_outbound",
+            type: 'expect_outbound',
             label: method,
             frame: { id, method, params: requestParams },
           },
-          { type: "emit_inbound", label: method, frame: { id, result: response } },
+          { type: 'emit_inbound', label: method, frame: { id, result: response } },
         );
         offset += 1;
       }
@@ -256,12 +256,12 @@ export function withConfigReadBeforeTurnStart(
       result.push(withReplayRequestId(entry, frame.id + offset));
       continue;
     }
-    if (entry.type === "emit_inbound" && frame.id === previousOutbound?.id && "error" in frame) {
+    if (entry.type === 'emit_inbound' && frame.id === previousOutbound?.id && 'error' in frame) {
       failedMethod = previousOutbound.method;
     }
     const mapped = clientIds.get(frame.id);
     result.push(
-      entry.type === "emit_inbound" && frame.method === undefined && mapped !== undefined
+      entry.type === 'emit_inbound' && frame.method === undefined && mapped !== undefined
         ? withReplayRequestId(entry, mapped)
         : entry,
     );
@@ -281,9 +281,9 @@ export function makeCodexReplayTranscript(input: {
   readonly entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>;
 }): CodexReplay.CodexAppServerReplayTranscript {
   return {
-    provider: "codex",
-    protocol: "codex.app-server",
-    version: "0.144.0",
+    provider: 'codex',
+    protocol: 'codex.app-server',
+    version: '0.144.0',
     scenario: input.scenario,
     entries: input.entries,
   };
@@ -293,30 +293,32 @@ export function withReplayRequestId(
   entry: CodexReplay.CodexAppServerReplayEntry,
   id: number,
 ): CodexReplay.CodexAppServerReplayEntry {
-  return entry.type !== "runtime_exit" && Predicate.isObject(entry.frame)
+  return entry.type !== 'runtime_exit' && Predicate.isObject(entry.frame)
     ? { ...entry, frame: { ...entry.frame, id } }
     : entry;
 }
 
-export const BG_SCENARIO = "codex-bg-exec-wake";
-export const BG_NATIVE_THREAD = "native-codex-bg-thread";
-export const BG_NATIVE_TURN = "native-codex-bg-turn";
-export const BG_COMMAND_ITEM = "call-codex-bg-command";
-export const BG_COMMAND = "sleep 20 && echo CODEX_BG_WAKE_DONE";
-export const BG_PROMPT = "Start the sleep in the background and reply STARTED.";
+export const BG_SCENARIO = 'codex-bg-exec-wake';
+export const BG_NATIVE_THREAD = 'native-codex-bg-thread';
+export const BG_NATIVE_TURN = 'native-codex-bg-turn';
+export const BG_COMMAND_ITEM = 'call-codex-bg-command';
+export const BG_COMMAND = 'sleep 20 && echo CODEX_BG_WAKE_DONE';
+export const BG_PROMPT = 'Start the sleep in the background and reply STARTED.';
 
-export const backgroundCommandItem = (status: "inProgress" | "completed"): Record<string, unknown> => ({
-  type: "commandExecution",
+export const backgroundCommandItem = (
+  status: 'inProgress' | 'completed',
+): Record<string, unknown> => ({
+  type: 'commandExecution',
   id: BG_COMMAND_ITEM,
   command: BG_COMMAND,
-  cwd: "/workspace",
-  processId: "4242",
-  source: "unifiedExecStartup",
+  cwd: '/workspace',
+  processId: '4242',
+  source: 'unifiedExecStartup',
   status,
-  commandActions: [{ type: "unknown", command: BG_COMMAND }],
-  aggregatedOutput: status === "completed" ? "CODEX_BG_WAKE_DONE\n" : null,
-  exitCode: status === "completed" ? 0 : null,
-  durationMs: status === "completed" ? 25_000 : null,
+  commandActions: [{ type: 'unknown', command: BG_COMMAND }],
+  aggregatedOutput: status === 'completed' ? 'CODEX_BG_WAKE_DONE\n' : null,
+  exitCode: status === 'completed' ? 0 : null,
+  durationMs: status === 'completed' ? 25_000 : null,
 });
 
 export const backgroundExecTranscript = makeCodexReplayTranscript({
@@ -328,12 +330,12 @@ export const backgroundExecTranscript = makeCodexReplayTranscript({
       prompt: BG_PROMPT,
     }),
     {
-      type: "emit_inbound",
-      label: "item/started/command",
+      type: 'emit_inbound',
+      label: 'item/started/command',
       frame: {
-        method: "item/started",
+        method: 'item/started',
         params: {
-          item: backgroundCommandItem("inProgress"),
+          item: backgroundCommandItem('inProgress'),
           threadId: BG_NATIVE_THREAD,
           turnId: BG_NATIVE_TURN,
           startedAtMs: 1782622440500,
@@ -341,16 +343,16 @@ export const backgroundExecTranscript = makeCodexReplayTranscript({
       },
     },
     {
-      type: "emit_inbound",
-      label: "item/completed/root-answer",
+      type: 'emit_inbound',
+      label: 'item/completed/root-answer',
       frame: {
-        method: "item/completed",
+        method: 'item/completed',
         params: {
           item: {
-            type: "agentMessage",
-            id: "root-answer-bg",
-            text: "STARTED",
-            phase: "final_answer",
+            type: 'agentMessage',
+            id: 'root-answer-bg',
+            text: 'STARTED',
+            phase: 'final_answer',
             memoryCitation: null,
           },
           threadId: BG_NATIVE_THREAD,
@@ -360,24 +362,24 @@ export const backgroundExecTranscript = makeCodexReplayTranscript({
       },
     },
     {
-      type: "emit_inbound",
-      label: "turn/completed",
+      type: 'emit_inbound',
+      label: 'turn/completed',
       frame: {
-        method: "turn/completed",
+        method: 'turn/completed',
         params: {
           threadId: BG_NATIVE_THREAD,
-          turn: makeCodexReplayTurn({ id: BG_NATIVE_TURN, status: "completed" }),
+          turn: makeCodexReplayTurn({ id: BG_NATIVE_TURN, status: 'completed' }),
         },
       },
     },
     {
-      type: "emit_inbound",
-      label: "item/completed/command-late",
+      type: 'emit_inbound',
+      label: 'item/completed/command-late',
       afterMs: 30_000,
       frame: {
-        method: "item/completed",
+        method: 'item/completed',
         params: {
-          item: backgroundCommandItem("completed"),
+          item: backgroundCommandItem('completed'),
           threadId: BG_NATIVE_THREAD,
           turnId: BG_NATIVE_TURN,
           completedAtMs: 1782622465500,
@@ -390,43 +392,43 @@ export const backgroundExecTranscript = makeCodexReplayTranscript({
 // A completed turn asks Codex which retained commands still have a live terminal.
 export const backgroundTerminalLive = (id: number) => [
   {
-    type: "expect_outbound" as const,
-    label: "list-live-background-terminals",
+    type: 'expect_outbound' as const,
+    label: 'list-live-background-terminals',
     frame: {
       id,
-      method: "thread/backgroundTerminals/list",
+      method: 'thread/backgroundTerminals/list',
       params: { threadId: BG_NATIVE_THREAD },
     },
   },
   {
-    type: "emit_inbound" as const,
-    label: "list-live-background-terminals",
-    frame: { id, result: { data: [{ processId: "4242" }], nextCursor: null } },
+    type: 'emit_inbound' as const,
+    label: 'list-live-background-terminals',
+    frame: { id, result: { data: [{ processId: '4242' }], nextCursor: null } },
   },
 ];
 
-export const backgroundStopCases = [true, false, "still_running", "thread_unloaded"] as const;
+export const backgroundStopCases = [true, false, 'still_running', 'thread_unloaded'] as const;
 export const makeBackgroundStopTranscript = (terminated: (typeof backgroundStopCases)[number]) => {
-  const stillRunning = terminated === "still_running";
+  const stillRunning = terminated === 'still_running';
   return makeCodexReplayTranscript({
     scenario: `codex-bg-stop-${terminated}`,
     entries: [
       ...backgroundExecTranscript.entries.slice(0, -1),
       ...backgroundTerminalLive(4),
       {
-        type: "expect_outbound",
-        label: "terminate-background-command",
+        type: 'expect_outbound',
+        label: 'terminate-background-command',
         frame: {
           id: 5,
-          method: "thread/backgroundTerminals/terminate",
-          params: { threadId: BG_NATIVE_THREAD, processId: "4242" },
+          method: 'thread/backgroundTerminals/terminate',
+          params: { threadId: BG_NATIVE_THREAD, processId: '4242' },
         },
       },
       {
-        type: "emit_inbound",
-        label: "terminate-background-command",
+        type: 'emit_inbound',
+        label: 'terminate-background-command',
         frame:
-          terminated === "thread_unloaded"
+          terminated === 'thread_unloaded'
             ? {
                 id: 5,
                 error: { code: -32600, message: `thread not found: ${BG_NATIVE_THREAD}` },
@@ -436,18 +438,18 @@ export const makeBackgroundStopTranscript = (terminated: (typeof backgroundStopC
       ...(terminated === false || stillRunning
         ? [
             {
-              type: "expect_outbound" as const,
+              type: 'expect_outbound' as const,
               frame: {
                 id: 6,
-                method: "thread/backgroundTerminals/list",
+                method: 'thread/backgroundTerminals/list',
                 params: { threadId: BG_NATIVE_THREAD },
               },
             },
             {
-              type: "emit_inbound" as const,
+              type: 'emit_inbound' as const,
               frame: {
                 id: 6,
-                result: { data: stillRunning ? [{ processId: "4242" }] : [], nextCursor: null },
+                result: { data: stillRunning ? [{ processId: '4242' }] : [], nextCursor: null },
               },
             },
           ]
@@ -455,39 +457,39 @@ export const makeBackgroundStopTranscript = (terminated: (typeof backgroundStopC
       ...(stillRunning
         ? [
             {
-              type: "expect_outbound" as const,
+              type: 'expect_outbound' as const,
               frame: {
                 id: 7,
-                method: "thread/backgroundTerminals/terminate",
-                params: { threadId: BG_NATIVE_THREAD, processId: "4242" },
+                method: 'thread/backgroundTerminals/terminate',
+                params: { threadId: BG_NATIVE_THREAD, processId: '4242' },
               },
             },
             {
-              type: "emit_inbound" as const,
+              type: 'emit_inbound' as const,
               frame: { id: 7, result: { terminated: false } },
             },
             {
-              type: "expect_outbound" as const,
+              type: 'expect_outbound' as const,
               frame: {
                 id: 8,
-                method: "thread/backgroundTerminals/list",
+                method: 'thread/backgroundTerminals/list',
                 params: { threadId: BG_NATIVE_THREAD },
               },
             },
             {
-              type: "emit_inbound" as const,
-              frame: { id: 8, result: { data: [{ processId: "4242" }], nextCursor: null } },
+              type: 'emit_inbound' as const,
+              frame: { id: 8, result: { data: [{ processId: '4242' }], nextCursor: null } },
             },
             {
-              type: "expect_outbound" as const,
+              type: 'expect_outbound' as const,
               frame: {
                 id: 9,
-                method: "thread/backgroundTerminals/terminate",
-                params: { threadId: BG_NATIVE_THREAD, processId: "4242" },
+                method: 'thread/backgroundTerminals/terminate',
+                params: { threadId: BG_NATIVE_THREAD, processId: '4242' },
               },
             },
             {
-              type: "emit_inbound" as const,
+              type: 'emit_inbound' as const,
               frame: { id: 9, result: { terminated: true } },
             },
           ]

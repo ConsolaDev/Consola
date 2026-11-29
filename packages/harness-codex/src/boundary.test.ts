@@ -89,13 +89,8 @@ const MACHINE_GLOBALS = [
   'self',
 ];
 
-
 /** The workspace packages any file may import, by their names or their entry points. */
-const WORKSPACE_ALLOWED = [
-  HARNESS_CORE,
-  CONVERSATION,
-  '@consola/codex-protocol',
-];
+const WORKSPACE_ALLOWED = [HARNESS_CORE, CONVERSATION, '@consola/codex-protocol'];
 /** The workspace packages only test code may import (its `devDependencies`). */
 const WORKSPACE_TEST_ONLY = ['@consola/harness-testing'];
 /** The other packages a source file may import, by their names or any module of theirs. */
@@ -230,7 +225,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -364,9 +360,7 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
         'server/CodexInstallation.ts',
       ]),
     );
-    const keys = files.flatMap((file) =>
-      effectKeysOf(readFileSync(join(SRC, file), 'utf8'), file),
-    );
+    const keys = files.flatMap((file) => effectKeysOf(readFileSync(join(SRC, file), 'utf8'), file));
     expect(keys.sort()).toEqual([
       `${PACKAGE}/server/CodexAdapterV2/CodexAppServerClientFactory`,
       `${PACKAGE}/server/CodexInstallation`,
@@ -378,7 +372,10 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
   it('the client entry points load only the client side, the wire and harness-core’s contract side', () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -507,7 +504,11 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
     ['server/CodexAdapterV2.test.ts', '@effect/platform-node/NodeServices', true],
     ['server/CodexAdapterV2.test.ts', 'jose', false],
     ['server/CodexAdapterV2.test.ts', '@t3tools/shared/testing/symlinks', false],
-    ['server/CodexAdapterV2.test.ts', '@consola/orchestration/orchestration-v2/Orchestrator.ts', false],
+    [
+      'server/CodexAdapterV2.test.ts',
+      '@consola/orchestration/orchestration-v2/Orchestrator.ts',
+      false,
+    ],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],
@@ -519,7 +520,9 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
       'client.ts uses globalThis',
       'client.ts uses fetch',
     ]);
-    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual(['settings.ts uses Date']);
+    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual([
+      'settings.ts uses Date',
+    ]);
     expect(violationsOf('server/CodexDriver.ts', 'const at = Date.now();')).toEqual([]);
   });
 

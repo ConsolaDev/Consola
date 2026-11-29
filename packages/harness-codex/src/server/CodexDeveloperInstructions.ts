@@ -1,12 +1,12 @@
-import type { AgentFeedbackMode } from "@consola/harness-core";
-import type { V2TurnStartParams__AdditionalContextEntry } from "@consola/codex-protocol/schema";
-import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
+import type { AgentFeedbackMode } from '@consola/harness-core';
+import type { V2TurnStartParams__AdditionalContextEntry } from '@consola/codex-protocol/schema';
+import { buildRuntimeInstructions } from '@consola/harness-core/server/runtimeInstructions';
 
 import {
   CONSOLA_BROWSER_TOOL_INSTRUCTIONS,
   CONSOLA_DEVICE_TOOL_INSTRUCTIONS,
   consolaOrchestrationSections,
-} from "@consola/harness-core/server/orchestrationInstructions";
+} from '@consola/harness-core/server/orchestrationInstructions';
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
@@ -20,16 +20,16 @@ export interface ConsolaToolAvailability {
 const normalizeAvailability = (
   availability: boolean | ConsolaToolAvailability,
 ): ConsolaToolAvailability =>
-  typeof availability === "boolean" ? { browser: availability, device: false } : availability;
+  typeof availability === 'boolean' ? { browser: availability, device: false } : availability;
 
 /** Instructions for unavailable tools would steer the model away from its remaining automation. */
 const toolInstructions = (tools: ConsolaToolAvailability): string =>
   [
-    tools.browser ? CONSOLA_BROWSER_TOOL_INSTRUCTIONS : "",
-    tools.device ? CONSOLA_DEVICE_TOOL_INSTRUCTIONS : "",
+    tools.browser ? CONSOLA_BROWSER_TOOL_INSTRUCTIONS : '',
+    tools.device ? CONSOLA_DEVICE_TOOL_INSTRUCTIONS : '',
   ]
     .filter(Boolean)
-    .join("\n\n");
+    .join('\n\n');
 
 export interface CodexRuntimeInfo {
   readonly agentFeedback?: AgentFeedbackMode;
@@ -49,14 +49,14 @@ export function buildCodexAdditionalContext(
   return {
     ...Object.fromEntries(
       consolaOrchestrationSections(availability.nativeSubagents).map((section, index) => [
-        `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
-        { kind: "application" as const, value: section },
+        `t3_code_orchestration_${String(index + 1).padStart(2, '0')}`,
+        { kind: 'application' as const, value: section },
       ]),
     ),
     t3_code_runtime: {
-      kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
+      kind: 'application',
+      value: buildRuntimeInstructions({ harness: 'Codex', ...runtime }),
     },
-    ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
+    ...(tools ? { t3_code_tools: { kind: 'application', value: tools } } : {}),
   };
 }

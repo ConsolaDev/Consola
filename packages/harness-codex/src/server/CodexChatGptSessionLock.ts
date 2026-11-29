@@ -1,10 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - Credential leases coordinate Node server processes.
-import * as NodePath from "node:path";
-import { lock } from "proper-lockfile";
-import { ProviderSetupError } from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
+import * as NodePath from 'node:path';
+import { lock } from 'proper-lockfile';
+import { ProviderSetupError } from '@consola/harness-core';
+import { type ProviderInstanceId } from '@consola/conversation';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
 
 /** Keep rotating tokens and their active profile atomic across servers sharing a secret store. */
 export const withChatGptSessionLock = <A, E, R>(
@@ -17,8 +17,8 @@ export const withChatGptSessionLock = <A, E, R>(
   const failure = () =>
     new ProviderSetupError({
       instanceId,
-      operation: "credential-lock",
-      detail: "Could not lock the ChatGPT connection for an update. Try again.",
+      operation: 'credential-lock',
+      detail: 'Could not lock the ChatGPT connection for an update. Try again.',
     });
   return Effect.scoped(
     Effect.gen(function* () {

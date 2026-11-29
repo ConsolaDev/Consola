@@ -1,31 +1,28 @@
-import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
-import { CodexSettings } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import * as Digest from "effect/crypto/Digest";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import type * as Signature from "effect/crypto/Signature";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
+import { CodexSettings } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import * as Digest from 'effect/crypto/Digest';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type * as Signature from 'effect/crypto/Signature';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import { HttpClient, HttpClientResponse } from 'effect/http';
+import { ChildProcessSpawner } from 'effect/process';
 
-import type * as CodexUsageHistory from "./CodexUsageHistory.ts";
-import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import {
-  createCodexAdapterV2,
-  type CodexAdapterV2DriverEnv,
-} from "./CodexAdapterV2.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
-import * as ResetCreditCoordinator from "@consola/harness-core/server/resetCreditCoordinator";
+import type * as CodexUsageHistory from './CodexUsageHistory.ts';
+import { makeCodexTextGeneration } from './CodexTextGeneration.ts';
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import { createCodexAdapterV2, type CodexAdapterV2DriverEnv } from './CodexAdapterV2.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
+import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import {
   checkCodexProviderStatus,
   makeCodexAppServerHelper,
@@ -33,53 +30,53 @@ import {
   makeCodexSkillsProbe,
   probeCodexUsageLimits,
   withCodexAppServerClient,
-} from "./CodexProvider.ts";
-import { resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
-import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
-import { applyCodexModelCatalog } from "./codexModelCatalog.ts";
-import type { ProviderDriver, ProviderInstance } from "@consola/harness-core/server/driver";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
+} from './CodexProvider.ts';
+import { resolveCodexLaunchArgs } from './codexLaunchArgs.ts';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
+import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
+import { applyCodexModelCatalog } from './codexModelCatalog.ts';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
   type ProviderMaintenanceCapabilities,
-} from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
+} from '@consola/harness-core/server/snapshotSettings';
 import {
   codexContinuationIdentity,
   codexHomeLaunchArgs,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
-} from "./CodexHomeLayout.ts";
-import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
-import { codexUsageReader } from "./codexUsage.ts";
-import * as CodexInstallation from "./CodexInstallation.ts";
-import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
-import * as ServerSecretStore from "@consola/harness-core/server/ServerSecretStore";
-import * as ServerEnvironment from "@consola/harness-core/server/ServerEnvironment";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+} from './CodexHomeLayout.ts';
+import { makeManagedCodexProvider } from './CodexManagedProvider.ts';
+import { codexUsageReader } from './codexUsage.ts';
+import * as CodexInstallation from './CodexInstallation.ts';
+import * as CodexManagedTokenBroker from './CodexManagedTokenBroker.ts';
+import * as ServerSecretStore from '@consola/harness-core/server/ServerSecretStore';
+import * as ServerEnvironment from '@consola/harness-core/server/ServerEnvironment';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
-const DRIVER_KIND = ProviderDriverKind.make("codex");
+const DRIVER_KIND = ProviderDriverKind.make('codex');
 const CODEX_STANDALONE_HOME_PATTERN = /^(.*)\/packages\/standalone\//is;
 
 function codexStandaloneHome(commandPath: string): string | null {
   // Slash replacement preserves indices; Unicode lowercasing can change the path length.
-  const match = CODEX_STANDALONE_HOME_PATTERN.exec(commandPath.replaceAll("\\", "/"));
+  const match = CODEX_STANDALONE_HOME_PATTERN.exec(commandPath.replaceAll('\\', '/'));
   if (!match) {
     return null;
   }
   const home = match[1]!;
   // Keep root separators: `C:` is drive-relative, and an empty home is not `/`.
-  const isRoot = home === "" || /^[a-z]:$/i.test(home);
+  const isRoot = home === '' || /^[a-z]:$/i.test(home);
   return commandPath.slice(0, home.length + (isRoot ? 1 : 0));
 }
 
@@ -88,10 +85,10 @@ function codexStandaloneHome(commandPath: string): string | null {
 function makeCodexMaintenanceResolver(sharedHomePath: string) {
   return makePackageManagedProviderMaintenanceResolver({
     provider: DRIVER_KIND,
-    npmPackageName: "@openai/codex",
-    mise: { tool: "codex" },
+    npmPackageName: '@openai/codex',
+    mise: { tool: 'codex' },
     nativeUpdate: {
-      args: ["update"],
+      args: ['update'],
       isCommandPath: (commandPath) => codexStandaloneHome(commandPath) !== null,
       requiresCommandPath: true,
       env: (context) => ({
@@ -105,7 +102,7 @@ function makeCodexMaintenanceResolver(sharedHomePath: string) {
 }
 
 // `codex update` installs this channel's release, which can lag npm's latest tag.
-const CODEX_NATIVE_CHANNEL = "https://releases.openai.com/codex/channels/latest";
+const CODEX_NATIVE_CHANNEL = 'https://releases.openai.com/codex/channels/latest';
 const CodexNativeRelease = Schema.Struct({ tag_name: Schema.String });
 
 function withCodexNativeLatestVersion(
@@ -122,7 +119,7 @@ function withCodexNativeLatestVersion(
       Effect.flatMap((response) => response.json),
       Effect.flatMap(Schema.decodeUnknownEffect(CodexNativeRelease)),
       Effect.map((release) => /^rust-v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1] ?? null),
-      Effect.timeoutOption("4 seconds"),
+      Effect.timeoutOption('4 seconds'),
       Effect.map(Option.getOrNull),
       Effect.orElseSucceed(() => null),
     ),
@@ -155,13 +152,13 @@ export const CodexDriver: ProviderDriver<
 > = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Codex",
+    displayName: 'Codex',
     supportsMultipleInstances: true,
   },
   configSchema: CodexSettings,
   defaultConfig: (): CodexSettings => decodeCodexSettings({}),
   usage: codexUsageReader,
-  create: Effect.fn("CodexDriver.create")(function* ({
+  create: Effect.fn('CodexDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -169,7 +166,7 @@ export const CodexDriver: ProviderDriver<
     enabled,
     config,
   }) {
-    if (config.setupMode === "managed")
+    if (config.setupMode === 'managed')
       return yield* makeManagedCodexProvider({
         instanceId,
         displayName,
@@ -221,7 +218,7 @@ export const CodexDriver: ProviderDriver<
       ...config,
       enabled,
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
-      homePath: homeLayout.effectiveHomePath ?? "",
+      homePath: homeLayout.effectiveHomePath ?? '',
       launchArgs: codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs),
     } satisfies CodexSettings;
     const resolveInstallation = yield* makeCachedProviderMaintenanceResolution(
@@ -230,7 +227,7 @@ export const CodexDriver: ProviderDriver<
         {
           binaryPath: effectiveConfig.binaryPath,
           env: processEnv,
-          npmCacheDir: pathService.join(host.paths.providerStatusCacheDir, "npm"),
+          npmCacheDir: pathService.join(host.paths.providerStatusCacheDir, 'npm'),
         },
       ).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -265,7 +262,7 @@ export const CodexDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Codex orchestration adapter.",
+            detail: 'Failed to build Codex orchestration adapter.',
             cause,
           }),
       ),
@@ -349,7 +346,7 @@ export const CodexDriver: ProviderDriver<
               launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
               cwd,
               environment: processEnv,
-            }).pipe(Effect.timeout(resolveProviderProbeTimeoutMs("codex", 20_000, processEnv))),
+            }).pipe(Effect.timeout(resolveProviderProbeTimeoutMs('codex', 20_000, processEnv))),
           ]).pipe(
             Effect.map(([machineSnapshot, skills]) => ({ ...machineSnapshot, skills })),
             Effect.mapError(
@@ -367,7 +364,7 @@ export const CodexDriver: ProviderDriver<
     // until the outcome, and bound the wait so a hung app-server cannot hold the account lock.
     // Auth overlays use effectiveHomePath; the continuation key would conflate them with shared homes.
     const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
-    const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = () =>
+    const consumeResetCredit: NonNullable<ProviderInstance['consumeResetCredit']> = () =>
       resetCreditCoordinator
         .redeem(accountKey, (idempotencyKey) =>
           Effect.gen(function* () {
@@ -378,11 +375,11 @@ export const CodexDriver: ProviderDriver<
               cwd: process.cwd(),
               environment: processEnv,
             });
-            const response = yield* client.request("account/rateLimitResetCredit/consume", {
+            const response = yield* client.request('account/rateLimitResetCredit/consume', {
               idempotencyKey,
             });
             return response.outcome;
-          }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+          }).pipe(Effect.scoped, Effect.timeout('20 seconds')),
         )
         .pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -391,7 +388,7 @@ export const CodexDriver: ProviderDriver<
               new ProviderDriverError({
                 driver: DRIVER_KIND,
                 instanceId,
-                detail: "Codex could not redeem the reset credit.",
+                detail: 'Codex could not redeem the reset credit.',
                 cause,
               }),
           ),
@@ -408,7 +405,7 @@ export const CodexDriver: ProviderDriver<
                     driver: DRIVER_KIND,
                     instanceId,
                     detail:
-                      "The reset was applied, but Codex could not confirm the new limits. Refresh to check.",
+                      'The reset was applied, but Codex could not confirm the new limits. Refresh to check.',
                   }),
               ),
             ),
@@ -418,7 +415,7 @@ export const CodexDriver: ProviderDriver<
     // `codex login` and `codex logout` rewrite auth.json outside T3.
     if (effectiveConfig.enabled) {
       yield* fileSystem.watch(accountKey).pipe(
-        Stream.filter((event) => pathService.basename(event.path) === "auth.json"),
+        Stream.filter((event) => pathService.basename(event.path) === 'auth.json'),
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() =>
           codexHelper.invalidateAll.pipe(
@@ -426,7 +423,7 @@ export const CodexDriver: ProviderDriver<
             Effect.ignoreCause({ log: true }),
           ),
         ),
-        Effect.catchReason("PlatformError", "NotFound", () => Effect.void),
+        Effect.catchReason('PlatformError', 'NotFound', () => Effect.void),
         Effect.ignoreCause({ log: true }),
         Effect.forkScoped,
       );

@@ -5,19 +5,18 @@
  * MCP servers, hooks and exec policies) itself (CON-234). A host that cannot count on that gate
  * (an older Codex) reads the record here. This reads the record, never writes it.
  */
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
 
 /** What Codex's record says of a folder. */
-export type CodexFolderTrust = "trusted" | "untrusted";
+export type CodexFolderTrust = 'trusted' | 'untrusted';
 
 /** A `[projects."<folder>"]` (or `[projects.'<folder>']`) table header, comments allowed. */
-const PROJECT_HEADER =
-  /^\s*\[\s*projects\s*\.\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*\]\s*(?:#.*)?$/u;
+const PROJECT_HEADER = /^\s*\[\s*projects\s*\.\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*\]\s*(?:#.*)?$/u;
 const ANY_HEADER = /^\s*\[/u;
 const TRUSTED_LINE = /^\s*trust_level\s*=\s*(?:"trusted"|'trusted')\s*(?:#.*)?$/u;
 
@@ -26,7 +25,7 @@ const tomlKey = (quoted: string): string | undefined => {
   try {
     // A TOML basic string's escapes are JSON's, but for `\e` and `\x`, which no path needs.
     const key: unknown = JSON.parse(quoted);
-    return typeof key === "string" ? key : undefined;
+    return typeof key === 'string' ? key : undefined;
   } catch {
     return undefined;
   }
@@ -43,7 +42,7 @@ export function codexTrustedFolders(config: string): ReadonlySet<string> {
   for (const line of config.split(/\r?\n/u)) {
     const header = PROJECT_HEADER.exec(line);
     if (header !== null) {
-      project = tomlKey(header[1] ?? "");
+      project = tomlKey(header[1] ?? '');
       continue;
     }
     if (ANY_HEADER.test(line)) {
@@ -62,7 +61,7 @@ export function codexTrustedFolders(config: string): ReadonlySet<string> {
  * Codex resolves a project. Anything it cannot read is "untrusted", and so is a folder trusted
  * only by a parent that is no repository's own: that errs toward a folder kept out.
  */
-export const readCodexFolderTrust = Effect.fn("readCodexFolderTrust")(function* (input: {
+export const readCodexFolderTrust = Effect.fn('readCodexFolderTrust')(function* (input: {
   readonly homePath: string;
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
@@ -70,26 +69,26 @@ export const readCodexFolderTrust = Effect.fn("readCodexFolderTrust")(function* 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const configured = input.homePath.trim() || input.environment.CODEX_HOME?.trim() || "";
+  const configured = input.homePath.trim() || input.environment.CODEX_HOME?.trim() || '';
   const codexHome =
     configured.length > 0
       ? path.resolve(expandHomePath(configured, home))
-      : path.join(home, ".codex");
+      : path.join(home, '.codex');
   const config = yield* fileSystem
-    .readFileString(path.join(codexHome, "config.toml"))
+    .readFileString(path.join(codexHome, 'config.toml'))
     .pipe(Effect.option);
-  if (Option.isNone(config)) return "untrusted";
+  if (Option.isNone(config)) return 'untrusted';
   const trusted = codexTrustedFolders(config.value);
   const real = yield* fileSystem.realPath(input.cwd).pipe(Effect.option);
-  if (Option.isNone(real)) return "untrusted";
-  if (trusted.has(real.value)) return "trusted";
+  if (Option.isNone(real)) return 'untrusted';
+  if (trusted.has(real.value)) return 'trusted';
   let folder = real.value;
   while (true) {
     const names = yield* fileSystem.readDirectory(folder).pipe(Effect.option);
-    if (Option.isNone(names)) return "untrusted";
-    if (names.value.includes(".git")) return trusted.has(folder) ? "trusted" : "untrusted";
+    if (Option.isNone(names)) return 'untrusted';
+    if (names.value.includes('.git')) return trusted.has(folder) ? 'trusted' : 'untrusted';
     const parent = path.dirname(folder);
-    if (parent === folder) return "untrusted";
+    if (parent === folder) return 'untrusted';
     folder = parent;
   }
 });
