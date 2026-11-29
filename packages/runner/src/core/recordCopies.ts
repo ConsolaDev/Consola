@@ -199,14 +199,12 @@ type Copy = {
     chunksBytes: number;
   };
   /**
-   * The end of the last chunk taken of each document's bytes, by hash, as long as a secret could
-   * run past it (`tail`, a copy of its own, so it never keeps the chunk's text alive), and how
-   * many bytes of the document were taken: a chunk is checked joined to it, so a secret cut across
-   * two chunks is seen. Dropped after the document's last chunk; counted in `bytes` while held.
+   * The document whose chunks may come next: the entry just taken, while nothing but its own
+   * chunks has followed it (`Chunking`). A host prints a document's chunks right after its entry,
+   * so a chunk of any other hash is left out, and any other line, or its last chunk, ends it: a
+   * copy holds one document's tail at most, never one per hash a host names.
    */
-  chunkTails: Map<string, ChunkTail>;
-  /** The last document entry taken, whose chunks come next: how a copy knows a document's last. */
-  lastEntry: { readonly sha256: string; readonly bytes: number } | null;
+  chunking: Chunking | null;
   /** When the first of `pending` came (the head, for batch 0), or null when it holds nothing. */
   pendingSince: number | null;
   /** How many messages it built: the next one's number. */
@@ -255,12 +253,24 @@ const emptyPending = (): Copy['pending'] => ({
 /** What a batch's chunks add to its part beside their items: their key, only when it has some. */
 const CHUNKS_KEY_BYTES = utf8Length(',"appDocumentChunks":[]');
 
-/** The end of a document's chunks taken so far, and how many of its bytes they hold. */
-type ChunkTail = { readonly tail: string; readonly taken: number };
+/**
+ * A document whose chunks come next: its hash and length (its entry's), how many of its bytes its
+ * chunks took so far, and the end of the last of them as long as a secret could run past it
+ * (`tail`, a copy of its own, so it never keeps the chunk's text alive; empty for none): a chunk
+ * is checked joined to it, so a secret cut across two chunks is seen.
+ */
+type Chunking = {
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly taken: number;
+  readonly tail: string;
+};
 
-/** What a kept tail holds, as `bytes` counts it: its text and its hash's. */
-const tailBytes = (sha256: string, tail: ChunkTail): number =>
-  utf8Length(sha256) + utf8Length(tail.tail);
+/** What a kept tail holds, as `bytes` counts it: its text and its hash's, or nothing for none. */
+const tailBytes = (chunking: Chunking | null): number =>
+  chunking === null || chunking.tail === ''
+    ? 0
+    : utf8Length(chunking.sha256) + utf8Length(chunking.tail);
 
 /**
  * `text` as a string of its own. A slice of a long string can keep all of it alive (V8's sliced
@@ -381,6 +391,8 @@ export class RecordCopies {
       this.copies.set(sessionId, copy);
     }
     if (copy.dropped || copy.ended || copy.cut || copy.done !== null) return steps.result();
+    // Only a document's own chunks follow its entry: any other line ends them, and its tail.
+    if (line.type !== 'record-app-document-chunk') this.chunkNext(copy, null);
     switch (line.type) {
       case 'record-head': {
         if (copy.head !== null) {
@@ -404,7 +416,8 @@ export class RecordCopies {
       case 'record-app-document':
         if (copy.head !== null) {
           this.takeItem(copy, 'appDocuments', line.document, nowMs, steps);
-          copy.lastEntry = { sha256: line.document.sha256, bytes: line.document.bytes };
+          const { sha256, bytes } = line.document;
+          if (!copy.dropped) this.chunkNext(copy, { sha256, bytes, taken: 0, tail: '' });
         }
         break;
       case 'record-app-document-chunk':
@@ -416,8 +429,8 @@ export class RecordCopies {
         break;
       }
     }
-    // A copy that takes no more chunks needs no tails.
-    if (copy.done !== null || copy.cut) this.dropTails(copy);
+    // A copy that takes no more chunks needs no tail.
+    if (copy.done !== null || copy.cut) this.chunkNext(copy, null);
     this.keepWithinHolds(steps);
     this.pump(nowMs, steps);
     return steps.result();
@@ -555,8 +568,7 @@ export class RecordCopies {
       sessionId,
       head: null,
       pending: emptyPending(),
-      chunkTails: new Map(),
-      lastEntry: null,
+      chunking: null,
       pendingSince: null,
       built: 0,
       recordBytes: 0,
@@ -698,8 +710,10 @@ export class RecordCopies {
   /**
    * Takes a chunk of a document's bytes into the next batch, never changed: one that holds a
    * secret, joined to the end of the chunk before it of the same bytes (so a secret cut across two
-   * is seen), or that fits in no batch, is left out and logged, and the copy goes on. The cell then
-   * has no whole bytes for that document and leaves it out, naming it. Chunks are not counted in
+   * is seen), or that fits in no batch, is left out and logged, and the copy goes on; so is one
+   * that does not follow its document's entry and its chunks before it (`chunking`), which no
+   * honest host prints, and every chunk of a document after one left out. The cell then has no
+   * whole bytes for that document and leaves it out, naming it. Chunks are not counted in
    * `taken`: the bytes are checked against their hash, not by a count.
    */
   private takeChunk(
@@ -708,10 +722,16 @@ export class RecordCopies {
     nowMs: number,
     steps: Steps,
   ): void {
-    const held = copy.chunkTails.get(chunk.sha256);
-    const joined = (held?.tail ?? '') + chunk.text;
+    const held = copy.chunking;
+    if (held === null || held.sha256 !== chunk.sha256) {
+      steps.log.push(
+        `session ${copy.sessionId}: a chunk of an app document's bytes follows no entry of them, or one of its chunks left out; it is left out`,
+      );
+      return;
+    }
+    const joined = held.tail + chunk.text;
     if (this.scrubber.mayHold(joined)) {
-      this.keepTail(copy, chunk.sha256, null);
+      this.chunkNext(copy, null);
       steps.log.push(
         `session ${copy.sessionId}: a chunk of an app document's bytes holds a secret; it is left out, and so is the document`,
       );
@@ -729,6 +749,7 @@ export class RecordCopies {
         prepared === null ||
         !this.fits(copy, this.bytesWith(copy, 'appDocumentChunks', itemBytes))
       ) {
+        this.chunkNext(copy, null);
         steps.log.push(
           `session ${copy.sessionId}: a chunk of an app document's bytes fits in no batch, or takes the record past its cap; it is left out, and so is the document`,
         );
@@ -739,34 +760,22 @@ export class RecordCopies {
     copy.pending.chunksBytes += prepared.bytes;
     this.grow(copy, prepared.bytes);
     copy.pendingSince ??= nowMs;
-    // The tail is kept until the document's last chunk, which its entry's length says, and only
-    // while a secret could run past it.
+    // The document's chunks end with its last, which its entry's length says. Until then the tail
+    // is kept only while a secret could run past it.
     const { reach } = this.scrubber;
-    const taken = (held?.taken ?? 0) + utf8Length(chunk.text);
-    const last = copy.lastEntry?.sha256 === chunk.sha256 && taken >= copy.lastEntry.bytes;
-    this.keepTail(
+    const taken = held.taken + utf8Length(chunk.text);
+    this.chunkNext(
       copy,
-      chunk.sha256,
-      reach === 0 || last ? null : { tail: ownCopy(joined.slice(-reach)), taken },
+      taken >= held.bytes
+        ? null
+        : { ...held, taken, tail: reach === 0 ? '' : ownCopy(joined.slice(-reach)) },
     );
   }
 
-  /** Drops every chunk tail `copy` keeps, and what they count in `bytes`. */
-  private dropTails(copy: Copy): void {
-    for (const sha256 of [...copy.chunkTails.keys()]) this.keepTail(copy, sha256, null);
-    copy.lastEntry = null;
-  }
-
-  /** Keeps `tail` as the end of `sha256`'s chunks taken (or drops it, for null), counted in `bytes`. */
-  private keepTail(copy: Copy, sha256: string, tail: ChunkTail | null): void {
-    const before = copy.chunkTails.get(sha256);
-    if (before !== undefined) this.grow(copy, -tailBytes(sha256, before));
-    if (tail === null) {
-      copy.chunkTails.delete(sha256);
-    } else {
-      copy.chunkTails.set(sha256, tail);
-      this.grow(copy, tailBytes(sha256, tail));
-    }
+  /** Sets the document whose chunks come next (null for none), its tail counted in `bytes`. */
+  private chunkNext(copy: Copy, next: Chunking | null): void {
+    this.grow(copy, tailBytes(next) - tailBytes(copy.chunking));
+    copy.chunking = next;
   }
 
   /** Builds what is pending into the next batch and holds it. */
@@ -1017,8 +1026,7 @@ export class RecordCopies {
     copy.dropped = true;
     copy.held = [];
     copy.pending = emptyPending();
-    copy.chunkTails = new Map();
-    copy.lastEntry = null;
+    copy.chunking = null;
     copy.pendingSince = null;
     if (copy.ended) this.copies.delete(copy.sessionId);
     steps.log.push(`session ${copy.sessionId}: its record's copy is dropped: ${why}`);
