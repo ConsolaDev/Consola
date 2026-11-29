@@ -1,0 +1,673 @@
+import { TriangleAlert, X } from 'lucide-react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import type { FormEvent, RefObject } from 'react';
+import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
+import {
+  DISPLAY_NAME_HINT,
+  FACTORIES_UNREAD,
+  GRANTS_HINT,
+  grantsNotSaved,
+  HEADER_BEARER_LABEL,
+  HEADER_OTHER_LABEL,
+  headerNameHint,
+  healthWords,
+  KEY_ADD_HINT,
+  KEY_EDIT_HINT,
+  MCP_PURPOSE,
+  messagesForMcpAnswer,
+  NAME_HINT,
+  NO_FACTORIES_TO_GRANT,
+  NO_RELAY_FOR_CHECK,
+  NOT_GRANTED_HINT,
+  OWN_ACCESS_HINT,
+  OWNER_HINT,
+  toolsReadWords,
+  URL_HINT,
+} from '../domain/mcpConnectionMessages';
+import {
+  accessOf,
+  changesOf,
+  draftOf,
+  editChanges,
+  grantsChanged,
+  headerChoiceOf,
+  mcpDialogClosed,
+  mcpFormProblems,
+  newMcpDraft,
+  openMcpDialog,
+  suggestMcpName,
+  withAccess,
+  withHeaderChoice,
+  withOwner,
+} from '../domain/mcpConnections';
+import type {
+  FactoryName,
+  McpAccess,
+  McpConnection,
+  McpDraft,
+  McpProblems,
+  Owner,
+} from '../domain/mcpConnections';
+import { mcpConnectionsService } from '../services/mcpConnections';
+import { ToolList, Words } from './McpConnections';
+import './NewFactoryDialog.css';
+import './McpConnections.css';
+
+/**
+ * What the dialog is for: a server to add, its owner chosen in the dialog or, from a factory's
+ * page, fixed to that factory; or a connection to edit, whose name and owner stay.
+ */
+export type McpDialogMode =
+  | { kind: 'add'; owner?: Owner }
+  | { kind: 'edit'; connection: McpConnection };
+
+/** The fields, in the order the dialog shows them, for the keyboard to go to the first refused. */
+const FIELD_ORDER = ['displayName', 'name', 'url', 'apiKey', 'header'] as const;
+type Field = (typeof FIELD_ORDER)[number];
+
+/** The choices of a grant, none first: a workspace connection is granted to no factory unasked. */
+const GRANT_CHOICES: ReadonlyArray<{ access: McpAccess | null; label: string }> = [
+  { access: null, label: 'None' },
+  { access: 'read', label: 'Read' },
+  { access: 'write', label: 'Read and write' },
+];
+
+/**
+ * Add or edit an MCP connection (CON-228), a native modal dialog drawn as New factory is: the name
+ * pages show and the name files use (suggested from the first until the person types one), the
+ * address, the API key and the header it goes in, the owner (the workspace, or a factory the
+ * person sees), and who may use it: for a workspace connection each factory None, Read or Read and
+ * write, none by default; for a factory's own, Read or Read and write, Read by default.
+ *
+ * The key is write-only: it is never shown, an edit's empty field keeps it, and the form forgets
+ * it once sent. An edit sends only what changed (`changesOf`), so the API probes the server again
+ * only when its address, header or key did, then sets the grants when they changed. Once saved,
+ * the dialog shows the tools the relay read, which are read-only and which change things, or the
+ * health that says why it could not read them. `onSaved` reads the page's list again.
+ */
+export function McpConnectionDialog({
+  workspace,
+  mode,
+  factories,
+  relayConfigured,
+  place,
+  onSaved,
+  onClose,
+}: {
+  workspace: { id: string };
+  mode: McpDialogMode;
+  /** The factories the person sees, to own and be granted it; null when they could not be read. */
+  factories: readonly FactoryName[] | null;
+  /** Whether the server has a relay to read tools with; unknown on a factory's page. */
+  relayConfigured?: boolean;
+  /** Where the dialog is, which decides the fix its health sentence offers. */
+  place: McpHealthPlace;
+  onSaved: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const editing = mode.kind === 'edit';
+  const ownerFixed = mode.kind === 'edit' || mode.owner !== undefined;
+  // The connection as the API last answered it, which an edit compares the form with.
+  const [current, setCurrent] = useState<McpConnection | null>(
+    mode.kind === 'edit' ? mode.connection : null,
+  );
+  const [draft, setDraft] = useState<McpDraft>(() =>
+    mode.kind === 'edit'
+      ? draftOf(mode.connection)
+      : newMcpDraft(mode.owner ?? { kind: 'workspace' }),
+  );
+  const [nameTyped, setNameTyped] = useState(editing);
+  const [tried, setTried] = useState(false);
+  const [messages, setMessages] = useState<McpProblems>({});
+  const [pending, setPending] = useState(false);
+  const [saved, setSaved] = useState<McpConnection | null>(null);
+  // The field the keyboard goes to once the form is enabled again after a refusal.
+  const [focusRequest, setFocusRequest] = useState<{ field: Field } | null>(null);
+  const displayNameInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const urlInput = useRef<HTMLInputElement>(null);
+  const keyInput = useRef<HTMLInputElement>(null);
+  const headerInput = useRef<HTMLInputElement>(null);
+  const inputs: Record<Field, RefObject<HTMLInputElement | null>> = {
+    displayName: displayNameInput,
+    name: nameInput,
+    url: urlInput,
+    apiKey: keyInput,
+    header: headerInput,
+  };
+
+  // A modal dialog, so the page behind it is inert; it opens on the person's own click, so the
+  // keyboard starts in it.
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    return openMcpDialog(element);
+  }, []);
+
+  const focusField = useEffectEvent((field: Field) => inputs[field].current?.focus());
+  useEffect(() => {
+    if (focusRequest !== null) focusField(focusRequest.field);
+  }, [focusRequest]);
+
+  function change(next: McpDraft) {
+    setDraft(next);
+    if (tried) setMessages(mcpFormProblems(next, editing));
+  }
+
+  /** Shows what is wrong, and takes the keyboard to the first field it is about. */
+  function refuse(next: McpProblems) {
+    setMessages(next);
+    const field = FIELD_ORDER.find((name) => next[name] !== undefined);
+    if (field) setFocusRequest({ field });
+  }
+
+  /** The key is sent: nothing on the page keeps it. */
+  const forgetKey = () => setDraft((last) => ({ ...last, apiKey: '' }));
+
+  async function add() {
+    const answer = await mcpConnectionsService.add(workspace, draft);
+    setPending(false);
+    if (answer.kind === 'added') {
+      forgetKey();
+      setSaved(answer.connection);
+      void onSaved();
+      return;
+    }
+    refuse(
+      answer.kind === 'invalid'
+        ? answer.messages
+        : answer.kind === 'name-taken'
+          ? { name: messagesForMcpAnswer(answer) }
+          : { form: messagesForMcpAnswer(answer) },
+    );
+  }
+
+  async function edit(connection: McpConnection) {
+    let latest = connection;
+    const changes = changesOf(latest, draft);
+    if (Object.keys(changes).length > 0) {
+      const answer = await mcpConnectionsService.edit(workspace, latest.connectionId, changes);
+      if (answer.kind !== 'edited') {
+        setPending(false);
+        refuse(
+          answer.kind === 'invalid' ? answer.messages : { form: messagesForMcpAnswer(answer) },
+        );
+        return;
+      }
+      latest = answer.connection;
+      forgetKey();
+      setCurrent(latest);
+      void onSaved();
+    }
+    if (grantsChanged(latest.grants, draft.grants)) {
+      const answer = await mcpConnectionsService.setGrants(
+        workspace,
+        latest.connectionId,
+        draft.grants,
+      );
+      if (answer.kind !== 'granted') {
+        setPending(false);
+        const message = messagesForMcpAnswer(answer);
+        refuse({ form: latest === connection ? message : grantsNotSaved(message) });
+        return;
+      }
+      latest = answer.connection;
+      setCurrent(latest);
+      void onSaved();
+    }
+    setPending(false);
+    setSaved(latest);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    setTried(true);
+    const problems = mcpFormProblems(draft, editing);
+    if (Object.keys(problems).length > 0) {
+      refuse(problems);
+      return;
+    }
+    setMessages({});
+    setPending(true);
+    if (current === null) await add();
+    else await edit(current);
+  }
+
+  const described = (...ids: Array<string | false>) => ids.filter(Boolean).join(' ') || undefined;
+  const fieldProps = (field: Field) => ({
+    id: `${id}-${field}`,
+    'aria-invalid': messages[field] ? true : undefined,
+    'aria-describedby': described(
+      `${id}-${field}-hint`,
+      !!messages[field] && `${id}-${field}-error`,
+    ),
+  });
+  const fieldError = (field: Field) =>
+    messages[field] && (
+      <p id={`${id}-${field}-error`} className="error">
+        <Words text={messages[field]} />
+      </p>
+    );
+
+  const title = saved
+    ? `${editing ? 'Saved' : 'Added'} ${saved.displayName}`
+    : mode.kind === 'edit'
+      ? `Edit ${mode.connection.displayName}`
+      : 'Connect an MCP server';
+  const choice = headerChoiceOf(draft);
+  const ownerName = (owner: Owner) =>
+    owner.kind === 'workspace'
+      ? 'The workspace'
+      : (factories?.find((factory) => factory.id === owner.factoryId)?.name ?? 'A factory');
+
+  return (
+    <dialog
+      ref={dialog}
+      className="factory-dialog mcp-dialog"
+      aria-labelledby={`${id}-title`}
+      onCancel={(event) => {
+        // Escape closes this dialog alone, never Settings under it, and never mid-save.
+        event.preventDefault();
+        event.stopPropagation();
+        if (!pending) onClose();
+      }}
+      // Chrome honours a prevented `cancel` once per user action, so a second Escape mid-save
+      // closes the element anyway: the page's state follows the dialog. A save still running
+      // finishes and its `onSaved` still reads the list; nothing opens again. The close the
+      // effect's own cleanup queued arrives with the dialog open again, and is not one.
+      onClose={(event) => {
+        if (mcpDialogClosed(event.currentTarget)) onClose();
+      }}
+    >
+      <div className="factory-dialog-head">
+        <h2 id={`${id}-title`} className="factory-dialog-title">
+          {title}
+        </h2>
+        <button
+          type="button"
+          className="factory-dialog-close"
+          aria-label="Close"
+          disabled={pending}
+          onClick={onClose}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+
+      {saved ? (
+        <Saved
+          connection={saved}
+          relayConfigured={relayConfigured}
+          place={place}
+          onDone={onClose}
+        />
+      ) : (
+        <>
+          {!editing && <p className="factory-dialog-intro">{MCP_PURPOSE}</p>}
+          <form className="form" noValidate onSubmit={(event) => void submit(event)}>
+            <div className="field">
+              <label className="label" htmlFor={`${id}-displayName`}>
+                Name
+              </label>
+              <input
+                ref={displayNameInput}
+                {...fieldProps('displayName')}
+                name="mcp-connection-label"
+                className="input"
+                value={draft.displayName}
+                placeholder="Linear"
+                autoComplete="off"
+                disabled={pending}
+                onChange={(event) => {
+                  const displayName = event.target.value;
+                  change({
+                    ...draft,
+                    displayName,
+                    name: nameTyped ? draft.name : suggestMcpName(displayName),
+                  });
+                }}
+                // The dialog opens on the person's own click, so the field takes the keyboard.
+                autoFocus
+              />
+              <p id={`${id}-displayName-hint`} className="hint">
+                {DISPLAY_NAME_HINT}
+              </p>
+              {fieldError('displayName')}
+            </div>
+
+            <div className="field">
+              <label className="label" htmlFor={`${id}-name`}>
+                Name in files
+              </label>
+              <input
+                ref={nameInput}
+                {...fieldProps('name')}
+                className="input mcp-mono"
+                value={draft.name}
+                placeholder="linear"
+                autoComplete="off"
+                spellCheck={false}
+                readOnly={editing}
+                disabled={pending}
+                onChange={(event) => {
+                  setNameTyped(event.target.value !== '');
+                  change({ ...draft, name: event.target.value });
+                }}
+              />
+              <p id={`${id}-name-hint`} className="hint">
+                <Words text={NAME_HINT} />
+              </p>
+              {fieldError('name')}
+            </div>
+
+            <div className="field">
+              <label className="label" htmlFor={`${id}-url`}>
+                Address
+              </label>
+              <input
+                ref={urlInput}
+                {...fieldProps('url')}
+                className="input mcp-mono"
+                type="url"
+                value={draft.url}
+                placeholder="https://mcp.example.com/mcp"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={pending}
+                onChange={(event) => change({ ...draft, url: event.target.value })}
+              />
+              <p id={`${id}-url-hint`} className="hint">
+                <Words text={URL_HINT} />
+              </p>
+              {fieldError('url')}
+            </div>
+
+            <div className="field">
+              <label className="label" htmlFor={`${id}-apiKey`}>
+                API key
+              </label>
+              <input
+                ref={keyInput}
+                {...fieldProps('apiKey')}
+                name="mcp-secret"
+                className="input mcp-mono"
+                type="password"
+                value={draft.apiKey}
+                // `off` is ignored on a password field: this is a new secret, never a login.
+                autoComplete="new-password"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
+                spellCheck={false}
+                disabled={pending}
+                onChange={(event) => change({ ...draft, apiKey: event.target.value })}
+              />
+              <p id={`${id}-apiKey-hint`} className="hint">
+                {editing ? KEY_EDIT_HINT : KEY_ADD_HINT}
+              </p>
+              {fieldError('apiKey')}
+            </div>
+
+            <fieldset className="field" disabled={pending}>
+              <legend className="label">How the key is sent</legend>
+              <div className="mcp-choice">
+                <label>
+                  <input
+                    type="radio"
+                    name={`${id}-header-choice`}
+                    checked={choice === 'bearer'}
+                    onChange={() => change(withHeaderChoice(draft, 'bearer'))}
+                  />
+                  <code className="mcp-code">{HEADER_BEARER_LABEL}</code>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name={`${id}-header-choice`}
+                    checked={choice === 'other'}
+                    onChange={() => change(withHeaderChoice(draft, 'other'))}
+                  />
+                  {HEADER_OTHER_LABEL}
+                </label>
+              </div>
+              {choice === 'other' && (
+                <div className="field mcp-subfield">
+                  <label className="label" htmlFor={`${id}-header`}>
+                    Header name
+                  </label>
+                  <input
+                    ref={headerInput}
+                    {...fieldProps('header')}
+                    className="input mcp-mono"
+                    value={draft.header}
+                    placeholder="x-api-key"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => change({ ...draft, header: event.target.value })}
+                  />
+                  <p id={`${id}-header-hint`} className="hint">
+                    <Words text={headerNameHint(draft.scheme)} />
+                  </p>
+                </div>
+              )}
+              {fieldError('header')}
+            </fieldset>
+
+            {ownerFixed ? (
+              <div className="field">
+                <span className="label">Owner</span>
+                <p className="mcp-owner">{ownerName(draft.owner)}</p>
+              </div>
+            ) : (
+              <div className="field">
+                <label className="label" htmlFor={`${id}-owner`}>
+                  Owner
+                </label>
+                <select
+                  id={`${id}-owner`}
+                  className="input select"
+                  value={draft.owner.kind === 'workspace' ? '' : draft.owner.factoryId}
+                  aria-describedby={`${id}-owner-hint`}
+                  disabled={pending}
+                  onChange={(event) =>
+                    change(
+                      withOwner(
+                        draft,
+                        event.target.value === ''
+                          ? { kind: 'workspace' }
+                          : { kind: 'factory', factoryId: event.target.value },
+                      ),
+                    )
+                  }
+                >
+                  <option value="">The workspace</option>
+                  {(factories ?? []).map((factory) => (
+                    <option key={factory.id} value={factory.id}>
+                      {factory.name}
+                    </option>
+                  ))}
+                </select>
+                <p id={`${id}-owner-hint`} className="hint">
+                  {factories === null ? FACTORIES_UNREAD : OWNER_HINT}
+                </p>
+              </div>
+            )}
+
+            {draft.owner.kind === 'factory' ? (
+              <OwnAccess
+                factoryId={draft.owner.factoryId}
+                draft={draft}
+                disabled={pending}
+                onChange={change}
+              />
+            ) : (
+              <Grants factories={factories} draft={draft} disabled={pending} onChange={change} />
+            )}
+
+            {messages.form && (
+              <p className="error" role="alert">
+                <Words text={messages.form} />
+              </p>
+            )}
+
+            <div className="actions">
+              <button type="button" className="button" disabled={pending} onClick={onClose}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="button primary"
+                disabled={pending || (current !== null && !editChanges(current, draft))}
+              >
+                {pending ? (editing ? 'Saving…' : 'Connecting…') : editing ? 'Save' : 'Connect'}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+    </dialog>
+  );
+}
+
+/** A factory's own connection: Read, or Read and write, for that factory. */
+function OwnAccess({
+  factoryId,
+  draft,
+  disabled,
+  onChange,
+}: {
+  factoryId: string;
+  draft: McpDraft;
+  disabled: boolean;
+  onChange: (next: McpDraft) => void;
+}) {
+  const id = useId();
+  const access = accessOf(draft.grants, factoryId) ?? 'read';
+  return (
+    <fieldset className="field" disabled={disabled} aria-describedby={`${id}-hint`}>
+      <legend className="label">Access</legend>
+      <div className="mcp-choice">
+        {(['read', 'write'] as const).map((choice) => (
+          <label key={choice}>
+            <input
+              type="radio"
+              name={`${id}-access`}
+              checked={access === choice}
+              onChange={() => onChange(withAccess(draft, factoryId, choice))}
+            />
+            {choice === 'read' ? 'Read' : 'Read and write'}
+          </label>
+        ))}
+      </div>
+      <p id={`${id}-hint`} className="hint">
+        {OWN_ACCESS_HINT}
+      </p>
+    </fieldset>
+  );
+}
+
+/** A workspace connection's grants: each factory the person sees, None, Read or Read and write. */
+function Grants({
+  factories,
+  draft,
+  disabled,
+  onChange,
+}: {
+  factories: readonly FactoryName[] | null;
+  draft: McpDraft;
+  disabled: boolean;
+  onChange: (next: McpDraft) => void;
+}) {
+  const id = useId();
+  return (
+    <fieldset className="field" disabled={disabled} aria-describedby={`${id}-hint`}>
+      <legend className="label">Factories that may use it</legend>
+      <p id={`${id}-hint`} className="hint">
+        {factories === null
+          ? FACTORIES_UNREAD
+          : factories.length === 0
+            ? NO_FACTORIES_TO_GRANT
+            : GRANTS_HINT}
+      </p>
+      {factories !== null && factories.length > 0 && (
+        <ul className="mcp-grants">
+          {factories.map((factory) => {
+            const access = accessOf(draft.grants, factory.id);
+            return (
+              <li key={factory.id}>
+                <fieldset className="mcp-grant">
+                  <legend className="mcp-grant-name">{factory.name}</legend>
+                  <div className="mcp-segments">
+                    {GRANT_CHOICES.map((choice) => (
+                      <label
+                        key={choice.label}
+                        data-checked={access === choice.access || undefined}
+                      >
+                        <input
+                          type="radio"
+                          name={`${id}-grant-${factory.id}`}
+                          checked={access === choice.access}
+                          onChange={() => onChange(withAccess(draft, factory.id, choice.access))}
+                        />
+                        {choice.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * What the dialog shows once saved: the tools the relay read, which are read-only and which
+ * change things; or the health that says why it could not read them, with why Check is off on a
+ * server with no relay.
+ */
+function Saved({
+  connection,
+  relayConfigured,
+  place,
+  onDone,
+}: {
+  connection: McpConnection;
+  relayConfigured?: boolean;
+  place: McpHealthPlace;
+  onDone: () => void;
+}) {
+  const { health, tools } = connection;
+  const listed = health === 'ok' && tools !== null;
+  return (
+    <div className="mcp-saved">
+      {listed ? (
+        <>
+          <p role="status">{toolsReadWords(tools.names)}</p>
+          {tools.names.length > 0 && <ToolList names={tools.names} />}
+        </>
+      ) : (
+        <p className="mcp-health" data-health={health} role="status">
+          {health !== 'unchecked' && <TriangleAlert size={14} aria-hidden="true" />}
+          {healthWords(health, place)}
+        </p>
+      )}
+      {!listed && health === 'unchecked' && relayConfigured === false && (
+        <p className="hint">{NO_RELAY_FOR_CHECK}</p>
+      )}
+      {connection.owner.kind === 'workspace' && connection.grants.length === 0 && (
+        <p className="hint">{NOT_GRANTED_HINT}</p>
+      )}
+      <div className="actions">
+        <button type="button" className="button primary" onClick={onDone} autoFocus>
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
