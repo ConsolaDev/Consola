@@ -19,7 +19,7 @@ import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@consola/harness-core/server/runtimeInstructions";
-import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
+import type { AntigravityAuth } from "./AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import {
   antigravityAppendsSystemPrompt,
@@ -30,7 +30,7 @@ import {
   applyAntigravityAcpModelSelection,
   buildAntigravityPrompt,
   type AntigravityAcpRuntimeInput,
-} from "../../provider/acp/AntigravityAcpSupport.ts";
+} from "./AntigravityAcpSupport.ts";
 import {
   ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
   antigravitySubagentLaunches,
@@ -39,9 +39,9 @@ import {
   readAntigravityExecutedModel,
   readAntigravityPendingReply,
   readAntigravitySubagentTranscript,
-} from "../../provider/acp/AntigravityChildWork.ts";
-import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
-import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
+} from "./AntigravityChildWork.ts";
+import { readAntigravityClientTextFile } from "./AntigravityClientFiles.ts";
+import { watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
 import {
   antigravityApprovalOptions,
   antigravitySwarmAddChildSessionId,
@@ -56,8 +56,8 @@ import {
   makeAntigravityUpdateStepsPlans,
   makeAntigravityUserInputResponse,
   normalizeAntigravityToolCall,
-} from "../../provider/acp/AntigravityProtocol.ts";
-import { isAntigravitySignInRequiredError } from "../../provider/antigravityAuthSupport.ts";
+} from "./AntigravityProtocol.ts";
+import { isAntigravitySignInRequiredError } from "./antigravityAuthSupport.ts";
 import {
   AcpProviderCapabilitiesV2,
   makeAcpAdapterV2,

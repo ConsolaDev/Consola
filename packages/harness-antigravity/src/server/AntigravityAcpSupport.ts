@@ -1,11 +1,8 @@
-import { type ProviderSendTurnInput } from "@t3tools/contracts";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type AntigravityAuthMethod,
-} from "@consola/harness-core";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@consola/harness-core";
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  type ChatAttachment,
   type RuntimeMode,
 } from "@consola/conversation";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -24,7 +21,7 @@ import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import {
   makeAntigravityStderrHandler,
   makeAntigravityStdoutTransform,
-} from "../antigravityAuthSupport.ts";
+} from "./antigravityAuthSupport.ts";
 import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import {
   acpPermissionDisposition,
@@ -33,9 +30,16 @@ import {
 } from "@consola/harness-acp/server/clientPolicy";
 import type { AcpSessionModeState } from "@consola/harness-acp/server/runtimeModel";
 import { T3_MCP_TOOL_NAMES } from "@consola/harness-core/shared/t3McpToolPresentation";
-import packageJson from "../../../package.json" with { type: "json" };
-import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import { TOOL_CALL, TOOL_SEARCH } from "@consola/harness-core/server/mcpSession";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
+import type { AntigravityAuthMethod } from "../settings.ts";
+
+/**
+ * The version the runtime is told its client runs: t3's server version at the last copy
+ * (`c1bc3845`), which t3 read from its server's `package.json`. The client keeps t3's name and
+ * title (`t3-code`, "T3 Code") with it, until 42.51 renames what t3 named.
+ */
+const T3_CODE_CLIENT_VERSION = "0.1.13";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
   AcpSessionRuntime.AcpSessionRuntimeOptions,
@@ -125,7 +129,7 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
       authenticateEagerly: true,
       resumeMethod: "resume",
       cancelBehavior: "wait-for-prompt",
-      clientInfo: { name: "t3-code", title: "T3 Code", version: packageJson.version },
+      clientInfo: { name: "t3-code", title: "T3 Code", version: T3_CODE_CLIENT_VERSION },
       sessionMeta: (initializeResult) =>
         antigravitySessionMeta(initializeResult, input.sessionSystemPromptAppend),
       clientCapabilities: {
@@ -425,11 +429,9 @@ const ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
 export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(function* (input: {
-  readonly input: ProviderSendTurnInput["input"];
-  readonly attachments: ProviderSendTurnInput["attachments"];
-  readonly resolveAttachmentPath: (
-    attachment: NonNullable<ProviderSendTurnInput["attachments"]>[number],
-  ) => string | null;
+  readonly input: string | undefined;
+  readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
+  readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
   readonly promptCapabilities: EffectAcpSchema.AgentCapabilities["promptCapabilities"];
 }): Effect.fn.Return<
   ReadonlyArray<EffectAcpSchema.ContentBlock>,

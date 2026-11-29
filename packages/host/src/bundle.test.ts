@@ -253,7 +253,7 @@ describe('the host bundle', () => {
     expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
   }, BUILD_TIMEOUT_MS);
 
-  it("is the host and t3's history worker, each one ESM file that imports nothing but Node, with no Cursor SDK and none of the runner's code", () => {
+  it("is the host and t3's history worker, each one ESM file that imports nothing but Node, with no Cursor SDK, no keyring and none of the runner's code", () => {
     const meta = JSON.parse(readFileSync(METAFILE, 'utf8')) as Metafile;
     expect(Object.keys(meta.outputs).sort()).toEqual([
       'dist/claude-history-worker.mjs',
@@ -275,6 +275,10 @@ describe('the host bundle', () => {
       inputs.filter((input) => /@cursor\/sdk|provider-cursor\/src\/server/.test(input)),
     ).toEqual([]);
     expect(inputs.some((input) => input.includes('@anthropic-ai/claude-agent-sdk/'))).toBe(true);
+    // No keyring: Antigravity's usage reader (`@consola/harness-antigravity`, which t3's list of
+    // drivers names though the host registers no Antigravity) reads Antigravity's own SQLite
+    // files, and t3 dropped the reader that needed `@napi-rs/keyring` before the last copy.
+    expect(inputs.filter((input) => input.includes('@napi-rs/keyring'))).toEqual([]);
     // None of the runner's code: the runner is a package of its own (`@consola/runner`), and
     // neither its sandboxes' interface nor E2B's SDK, which only it uses, is in the sandbox.
     expect(

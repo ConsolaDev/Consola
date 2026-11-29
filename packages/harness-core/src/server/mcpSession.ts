@@ -11,6 +11,11 @@ export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
 
 export type McpToolExposureMode = "deferred" | "deferred-proxy";
 
+/** The tool a deferring client searches T3's tools with, in either mode. */
+export const TOOL_SEARCH = "tool_search";
+/** The tool a `"deferred-proxy"` client calls one of T3's tools through, by its name. */
+export const TOOL_CALL = "tool_call";
+
 export function parseMcpToolExposureMode(
   value: string | undefined,
 ): McpToolExposureMode | undefined {

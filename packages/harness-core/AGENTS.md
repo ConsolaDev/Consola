@@ -34,9 +34,10 @@ contract other people build against (root `AGENTS.md`, "Licensing").
     and its limits (`usage.ts`, `providerUsageLimits.ts`,
     `usageLimitSourceId.ts`), the ACP registry's shapes (`acpRegistry.ts`), and
     the settings: the forms (`makeProviderSettingsSchema`, `secretSetting`,
-    `makeBinaryPathSetting`, the `providerSettingsForm` annotations), each
-    built-in harness's settings (`ClaudeSettings`, `CodexSettings`,
-    `AntigravitySettings`) and `ProviderHostSettings` (below).
+    `makeBinaryPathSetting`, the `providerSettingsForm` annotations), Claude's
+    and Codex's settings (`ClaudeSettings`, `CodexSettings`; Antigravity's left
+    for `harness-antigravity`'s `settings` in 42.13) and `ProviderHostSettings`
+    (below).
   - `@consola/harness-core/client` (`src/client.ts`): a harness's labels, icon
     and settings form (`defineProviderClient`, `makeProviderClientRegistry`),
     which each harness's own `client` subpath builds on.
@@ -102,7 +103,7 @@ stay until 42.51 (CON-219).
   in 42.2; these files hold the rest and import those from there.
 - **From `contracts`, the part a harness names** (the rest stays in
   `contracts`, which imports what moved from here): `settings.ts` (the forms,
-  the three harnesses' settings, background activity, model favorites and
+  the built-in harnesses' settings, background activity, model favorites and
   preferences, branch naming, agent feedback, `ProviderHostSettings`,
   `ServerSettingsError`), `server.ts`, as `serverProvider.ts` beside
   `src/server/` (`ServerProvider` and its parts, a provider's runtime mode
@@ -177,6 +178,15 @@ stay until 42.51 (CON-219).
   `contracts`' `server.ts` became `serverProvider.ts`, so it does not sit
   beside `src/server/`. `usageLimits.ts`' `exhaustedUsageWindow` names its
   parameter `usageWindow` (t3's `window`, which reads as the global).
+- **From the lifted server, for 42.13** (CON-181, `harness-antigravity`), what
+  Antigravity shares with the server's other files: `brokenRuntimeError` (its
+  `provider/providerCompatibility.ts`, which re-exports it for Codex's adapter
+  and the adapter registry) in `server/compatibility.ts`, beside
+  `brokenVersionDetail`; and `TOOL_SEARCH` and `TOOL_CALL`, the names of the
+  tools a deferring MCP client finds and calls t3's tools by (its
+  `mcp/McpToolExposure.ts`), in `server/mcpSession.ts`, beside
+  `McpToolExposureMode`. `AntigravitySettings`, with its auth methods, left
+  `settings.ts` for `harness-antigravity`'s `settings`.
 
 What is left of `contracts` and `shared` after the port is 42.54's (CON-222);
 `shared`'s other Node helpers go to `orchestration` (42.14, CON-182).
