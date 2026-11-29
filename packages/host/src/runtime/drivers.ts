@@ -65,9 +65,8 @@ const UNGUARDED_HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> =
  * `resolveClaudeSdkExecutablePath` and passes it as `pathToClaudeCodeExecutable`, never the
  * SDK's bundled copy.
  */
-export const HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = UNGUARDED_HOST_DRIVERS.map(
-  withoutCliCredentialsDriver,
-);
+export const HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> =
+  UNGUARDED_HOST_DRIVERS.map(withoutCliCredentialsDriver);
 
 /** Which t3 driver runs each harness a `SessionSpec` names. */
 export const DRIVER_KIND_BY_HARNESS: Readonly<Record<SessionSpec['harness'], ProviderDriverKind>> =

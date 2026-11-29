@@ -300,12 +300,12 @@ describe('a request', () => {
 
   it('for a session the API does not know is 404, asked once while it is kept unknown', async () => {
     const unknown = addressOf(OTHER);
-    expect((await ask('GET', '/.well-known/consola/environment', { address: unknown })).status).toBe(
-      404,
-    );
-    expect((await ask('GET', '/.well-known/consola/environment', { address: unknown })).status).toBe(
-      404,
-    );
+    expect(
+      (await ask('GET', '/.well-known/consola/environment', { address: unknown })).status,
+    ).toBe(404);
+    expect(
+      (await ask('GET', '/.well-known/consola/environment', { address: unknown })).status,
+    ).toBe(404);
     expect(api.asked.routes).toEqual([OTHER]);
   });
 

@@ -290,7 +290,10 @@ export const serveHostHttp = (http: HostHttp, url: URL) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const path = url.pathname;
-      if ((path === DESCRIPTOR_PATH || path === T3_CLIENT_DESCRIPTOR_PATH) && request.method === 'GET') {
+      if (
+        (path === DESCRIPTOR_PATH || path === T3_CLIENT_DESCRIPTOR_PATH) &&
+        request.method === 'GET'
+      ) {
         return yield* descriptor(http);
       }
       if (path === SESSION_PATH && request.method === 'GET') {
