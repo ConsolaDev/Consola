@@ -14,7 +14,8 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * session while the turn runs (the replay paced, `CONSOLA_TEST_REPLAY_PACE_MS`) and back neither
  * ends the conversation nor starts a terminal: the turn ran on, the window's client stayed
  * connected (main handed out one port), and the other session's draft is where it was left,
- * after a switch to another workspace and back too.
+ * after a switch to another workspace and back too. Its row's menu offers no harness switch and
+ * no regenerated title, which need a terminal and the CLI's transcript (42.40).
  * Settled by hand, the conversation
  * is shelved, never deleted as empty: it is still called New Session, since nothing names a
  * conversation yet, and the CLI wrote no transcript under its id.
@@ -183,6 +184,15 @@ test('a new session is a conversation on the machine host, which runs on while i
     for (const session of records) {
       expect(session).toMatchObject({ onMachineHost: true, hasStarted: false });
     }
+
+    // Its menu offers what applies to a conversation, and nothing that needs a terminal or the
+    // CLI's transcript (42.40): no harness switch, no title regenerated from a transcript.
+    await sessionRow(page, 'New Session').click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Switch harness…' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: /Regenerate title/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toHaveCount(0);
 
     // Settled by hand, on screen, the conversation is shelved, not deleted as empty.
     const settle = await page.evaluate(
