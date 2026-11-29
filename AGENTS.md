@@ -1828,8 +1828,10 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
   a fork of t3's code that keeps t3's notice), integration manifest
   formats: anything a third party compiles against gets its own MIT `LICENSE`
   and `"license": "MIT"`, so plugin and integration authors choose their own
-  license. Such a package must not import from `apps/*` — that would pull
-  AGPL code into it.
+  license. Such a package's source must not import from `apps/*` — that
+  would pull AGPL code into it. Its tests may, through a devDependency
+  (`@consola/conversation-client`'s `gateway.test.ts` runs
+  `apps/session-gateway`): tests are not part of what the package hands out.
 - **A server people use over the network offers its source** (AGPL §13). The
   cloud web app links to the source of the commit it is running.
 - **Dependencies must be AGPL-compatible**: MIT, ISC, BSD, Apache-2.0,

@@ -85,8 +85,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   its `src/testing/replayHost.ts` imports `machine.ts` (`writeFakeClis`,
   `readCalls`, `cliVariablesIn`, `homeVariables`, `pathWith`) and spawns
   `replaySession.ts` with node (`simple full-access session --dev --session-id
-  … --harness claude --port 0`, signing in with the `dev-pass` it prints), and
-  its `src/conversation.test.ts` imports `replay.ts` (`loadReplay`). Its
+  … --harness claude --port 0`, signing in with the `dev-pass` it prints, or
+  `--pass-public-key …` in `--dev`'s place, and `CONSOLA_TEST_REPLAY_PACE_MS`
+  for a turn that streams for a while), its `src/conversation.test.ts` and
+  `src/gateway.test.ts` import `replay.ts` (`loadReplay`), and its
+  `gateway.test.ts` signs passes with `cellPass.ts` (`signCellPass`). Its
   typecheck reads these modules too. Run
   `pnpm --filter @consola/conversation-client test` after changing any of
   these, or the session command.
