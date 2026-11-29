@@ -1,25 +1,34 @@
+/**
+ * The commands a conversation sends its thread: t3's (`client-runtime`'s
+ * `operations/commands.ts`), for the thread a session's host serves. Each is one
+ * `orchestration.dispatchCommand` with a `commandId` the client allocates (or the caller names),
+ * and a message is resent by that id after a lost socket (`resendAfterSocketLoss`): the host
+ * replays a command it already accepted from its receipt, so a resend never runs a turn twice.
+ *
+ * A session's host serves the thread's live methods and no reads besides (no
+ * `getThreadProjection`), so a command that has to look at the thread first (an interrupt with no
+ * run named, a checkpoint by its ordinal, stopping the provider sessions) takes the projection the
+ * client follows (`state/thread.ts`) rather than asking for one. Left behind with t3's sidebar and
+ * projects: creating, launching, archiving, settling, pinning, snoozing and visiting threads,
+ * their metadata, side chats, forks and merges, guest shares, and uploading attachments (the host
+ * stores no asset), with what they reached of `contracts` and `shared`.
+ */
 import { msg } from "../i18n.ts";
 import { translatableMessage } from "../errors/translatable.ts";
-import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
-import { WS_METHODS } from "@t3tools/contracts";
 import {
-  type ThreadLinkedPullRequest,
-  CommandId,
   CheckpointId,
   CheckpointScopeId,
+  CommandId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
   type ChatAttachment,
-  MessageId,
+  type MessageId,
   type ModelSelection,
   type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
+  type OrchestrationV2ThreadProjection,
   type PlanId,
-  type ProjectId,
-  type ProjectIconOverride,
-  type ProjectScript,
-  type ProjectTrackedFolder,
   type ProviderApprovalDecision,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
@@ -27,12 +36,8 @@ import {
   type RuntimeMode,
   type RuntimeRequestId,
   type ThreadId,
-  type ThreadEnvMode,
-  type UploadChatAttachment,
-  type GuestMessageId,
 } from "@consola/conversation";
-import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { derivePendingBackgroundWork } from "../shared/orchestrationV2PendingBackgroundWork.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -42,13 +47,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import {
-  EnvironmentRpcUnavailableError,
-  getInitialServerConfig,
-  isRpcClientError,
-  request,
-} from "../rpc/client.ts";
-import { repositoryCheckpointScopeIds } from "../state/threadRepositories.ts";
+import { EnvironmentRpcUnavailableError, isRpcClientError, request } from "../rpc/client.ts";
 
 interface CommandMetadata {
   readonly commandId?: CommandId;
@@ -56,107 +55,13 @@ interface CommandMetadata {
   readonly creationSource?: OrchestrationV2CreationSource;
 }
 
-export interface CreateProjectInput extends CommandMetadata {
-  readonly projectId: ProjectId;
-  readonly title: string;
-  readonly workspaceRoot: string;
-  readonly createWorkspaceRootIfMissing?: boolean;
-  readonly defaultModelSelection?: ModelSelection | null;
-  readonly scripts?: ReadonlyArray<ProjectScript>;
-  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
-}
-
-export interface UpdateProjectInput extends CommandMetadata {
-  readonly projectId: ProjectId;
-  readonly title?: string;
-  readonly workspaceRoot?: string;
-  readonly defaultModelSelection?: ModelSelection | null;
-  readonly autoPull?: boolean;
-  readonly projectIcon?: ProjectIconOverride | null;
-  readonly faviconPath?: string | null;
-  readonly defaultThreadEnvMode?: ThreadEnvMode | null;
-  readonly scripts?: ReadonlyArray<ProjectScript>;
-  /** Replaces the whole list. Paths only mean something on the project's own environment. */
-  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
-  /** Added to, and removed by path from, the list as the server has it. */
-  readonly trackFolders?: ReadonlyArray<ProjectTrackedFolder>;
-  readonly untrackFolders?: ReadonlyArray<string>;
-  readonly pinned?: boolean;
-  readonly archived?: boolean;
-}
-
-export interface DeleteProjectInput extends CommandMetadata {
-  readonly projectId: ProjectId;
-  readonly force?: boolean;
-}
-
-export interface CreateThreadInput extends CommandMetadata {
-  readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
-  readonly title: string;
-  readonly modelSelection: ModelSelection;
-  readonly runtimeMode: RuntimeMode;
-  readonly interactionMode: ProviderInteractionMode;
-  readonly branch: string | null;
-  readonly worktreePath: string | null;
-}
-
 export interface ThreadCommandInput extends CommandMetadata {
   readonly threadId: ThreadId;
 }
 
-export interface DeleteThreadInput extends ThreadCommandInput {
-  /** The server deletes only a thread with no runs and no messages. */
-  readonly onlyIfUnused?: boolean;
-}
-export type ArchiveThreadInput = ThreadCommandInput;
-export type UnarchiveThreadInput = ThreadCommandInput;
-export type SettleThreadInput = ThreadCommandInput;
-
-export interface UnsettleThreadInput extends ThreadCommandInput {
-  readonly reason: "user";
-  readonly restoreUnsettledAt?: string | null;
-}
-
-export interface PinThreadInput extends ThreadCommandInput {
-  readonly orderKey?: string;
-}
-export type UnpinThreadInput = ThreadCommandInput;
-
-export interface ReorderPinnedThreadInput extends ThreadCommandInput {
-  readonly orderKey: string;
-}
-
-export interface ReorderActiveThreadInput extends ThreadCommandInput {
-  readonly orderKey: string;
-}
-
-export interface SnoozeThreadInput extends ThreadCommandInput {
-  readonly snoozedUntil: string;
-}
-
-export interface UnsnoozeThreadInput extends ThreadCommandInput {
-  readonly reason: "user";
-}
-
-export interface VisitThreadInput extends ThreadCommandInput {
-  readonly visitedAt: string;
-  /** Counts toward search frecency; `searchQuery` is the palette query that picked it. */
-  readonly opened?: boolean;
-  readonly searchQuery?: string;
-}
-
-export type MarkThreadUnreadInput = ThreadCommandInput;
-
-export interface UpdateThreadMetadataInput extends ThreadCommandInput {
-  readonly limitRecovery?: import("@consola/conversation").OrchestrationV2LimitRecoveryUpdate | null;
-  readonly title?: string;
-  readonly modelSelection?: ModelSelection;
-  readonly branch?: string | null;
-  readonly worktreePath?: string | null;
-  readonly regenerateTitle?: boolean;
-  readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
-  readonly expectedEmpty?: boolean;
+/** A command that reads the thread first: the projection the client follows. */
+interface WithProjection {
+  readonly projection: OrchestrationV2ThreadProjection;
 }
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
@@ -167,44 +72,19 @@ export interface SetThreadInteractionModeInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
 }
 
-interface StartThreadBootstrap {
-  readonly createThread?: {
-    readonly projectId: ProjectId;
-    readonly title: string;
-    readonly modelSelection: ModelSelection;
-    readonly runtimeMode: RuntimeMode;
-    readonly interactionMode: ProviderInteractionMode;
-    readonly branch: string | null;
-    readonly worktreePath: string | null;
-    readonly createdAt: string;
-  };
-  readonly prepareWorktree?: {
-    readonly requireWorktree?: boolean;
-    readonly projectCwd: string;
-    readonly baseBranch: string;
-    readonly branch?: string;
-    readonly startFromOrigin?: boolean;
-    /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
-    readonly repositories?: ReadonlyArray<{ readonly path: string }>;
-  };
-  readonly runSetupScript?: boolean;
-}
-
 export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly manualContinuationOfRunId?: RunId;
   readonly message: {
     readonly messageId: MessageId;
     readonly role: "user";
     readonly text: string;
-    readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
+    /** Attachments the host already stores; this client uploads none. */
+    readonly attachments: ReadonlyArray<ChatAttachment>;
     readonly context?: import("@consola/conversation").OrchestrationMessageContext;
     readonly idleCompaction?: import("@consola/conversation").OrchestrationV2IdleCompaction;
   };
   readonly modelSelection?: ModelSelection;
   readonly titleSeed?: string;
-  readonly runtimeMode: RuntimeMode;
-  readonly interactionMode: ProviderInteractionMode;
-  readonly bootstrap?: StartThreadBootstrap;
   readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
   /** Start a new provider session; needs the server's `freshContext` capability. */
@@ -213,7 +93,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly resendAfterSocketLoss?: boolean;
 }
 
-export interface InterruptThreadTurnInput extends ThreadCommandInput {
+export interface InterruptThreadTurnInput extends ThreadCommandInput, WithProjection {
   readonly runId?: RunId;
   readonly subagentId?: NodeId;
   readonly turnId?: string;
@@ -235,33 +115,13 @@ export interface DismissThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
 }
 
-export interface RevertThreadCheckpointInput extends ThreadCommandInput {
+export interface RevertThreadCheckpointInput extends ThreadCommandInput, WithProjection {
   readonly restoreFiles?: boolean;
-  readonly checkpointId?: string;
-  readonly scopeId?: string;
-  readonly turnCount?: number;
+  readonly checkpointId: string;
+  readonly scopeId: string;
 }
 
-export type StopThreadSessionInput = ThreadCommandInput;
-
-export interface ForkThreadFromRunInput extends CommandMetadata {
-  readonly sourceThreadId: ThreadId;
-  readonly targetThreadId: ThreadId;
-  readonly runId: RunId;
-  readonly title?: string;
-}
-
-export interface ForkSideChatInput extends CommandMetadata {
-  readonly sourceThreadId: ThreadId;
-  readonly targetThreadId: ThreadId;
-  readonly title?: string;
-}
-
-export interface MergeThreadBackInput extends CommandMetadata {
-  readonly sourceThreadId: ThreadId;
-  readonly targetThreadId: ThreadId;
-  readonly runId: RunId;
-}
+export type StopThreadSessionInput = ThreadCommandInput & WithProjection;
 
 export interface ResumeThreadQueueInput extends ThreadCommandInput {
   readonly runId?: RunId;
@@ -284,15 +144,6 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
   readonly runId: RunId;
   readonly text: string;
-  /**
-   * Full replacement attachment list for the queued message. Omitted =
-   * text-only edit that leaves attachments untouched.
-   */
-  readonly edit?: {
-    readonly messageId: MessageId;
-    readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-    readonly context?: import("@consola/conversation").OrchestrationMessageContext;
-  };
 }
 
 const allocateCommandId = Effect.fn("EnvironmentCommands.allocateCommandId")(function* (
@@ -316,39 +167,44 @@ const MAX_LOST_TRANSPORT_RESENDS = 2;
 // alone would leave the send pending forever.
 const MESSAGE_DISPATCH_TIMEOUT = "60 seconds";
 
-const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLoss")(function* <
-  A,
-  E,
-  R,
->(attempt: Effect.Effect<A, E, R>) {
-  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  for (let resends = 0; ; resends += 1) {
-    const attemptSession = yield* SubscriptionRef.get(supervisor.session);
-    const exit = yield* Effect.exit(attempt);
-    if (Exit.isSuccess(exit)) return exit.value;
-    // Closing the session interrupts the request, which can beat the protocol error.
-    const lostTransport =
-      Cause.hasInterruptsOnly(exit.cause) ||
-      exit.cause.reasons.some((reason) => reason._tag === "Fail" && isRpcClientError(reason.error));
-    if (!lostTransport || resends >= MAX_LOST_TRANSPORT_RESENDS) return yield* exit;
-    const replacement = yield* Effect.raceFirst(
-      SubscriptionRef.changes(supervisor.session).pipe(
-        Stream.filter(
-          (session) =>
-            Option.isSome(session) &&
-            !(Option.isSome(attemptSession) && session.value === attemptSession.value),
+/**
+ * Runs `attempt`, and runs it again, as it was, on the next session when the socket it went out
+ * on was lost before the host answered: the same command, so the same `commandId`. It stops once
+ * the supervisor stops trying (available or blocked) or after `MAX_LOST_TRANSPORT_RESENDS`.
+ */
+export const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLoss")(
+  function* <A, E, R>(attempt: Effect.Effect<A, E, R>) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    for (let resends = 0; ; resends += 1) {
+      const attemptSession = yield* SubscriptionRef.get(supervisor.session);
+      const exit = yield* Effect.exit(attempt);
+      if (Exit.isSuccess(exit)) return exit.value;
+      // Closing the session interrupts the request, which can beat the protocol error.
+      const lostTransport =
+        Cause.hasInterruptsOnly(exit.cause) ||
+        exit.cause.reasons.some(
+          (reason) => reason._tag === "Fail" && isRpcClientError(reason.error),
+        );
+      if (!lostTransport || resends >= MAX_LOST_TRANSPORT_RESENDS) return yield* exit;
+      const replacement = yield* Effect.raceFirst(
+        SubscriptionRef.changes(supervisor.session).pipe(
+          Stream.filter(
+            (session) =>
+              Option.isSome(session) &&
+              !(Option.isSome(attemptSession) && session.value === attemptSession.value),
+          ),
+          Stream.runHead,
         ),
-        Stream.runHead,
-      ),
-      SubscriptionRef.changes(supervisor.state).pipe(
-        Stream.filter((state) => state.phase === "available" || state.phase === "blocked"),
-        Stream.runHead,
-        Effect.as(Option.none()),
-      ),
-    );
-    if (Option.isNone(replacement)) return yield* exit;
-  }
-});
+        SubscriptionRef.changes(supervisor.state).pipe(
+          Stream.filter((state) => state.phase === "available" || state.phase === "blocked"),
+          Stream.runHead,
+          Effect.as(Option.none()),
+        ),
+      );
+      if (Option.isNone(replacement)) return yield* exit;
+    }
+  },
+);
 
 const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(function* (
   command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
@@ -374,385 +230,6 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
   return yield* resend ? resendAfterSocketLoss(attempt) : attempt;
 });
 
-const getProjection = (threadId: ThreadId) =>
-  request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, { threadId });
-
-const persistAttachments = Effect.fn("EnvironmentCommands.persistAttachments")(function* (
-  threadId: ThreadId,
-  messageId: MessageId,
-  attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>,
-) {
-  const stored = attachments.filter(
-    (attachment): attachment is ChatAttachment => !("dataUrl" in attachment),
-  );
-  const uploads = attachments.filter(
-    (attachment): attachment is UploadChatAttachment => "dataUrl" in attachment,
-  );
-  if (uploads.length === 0) return stored;
-  const result = yield* request(WS_METHODS.assetsPersistChatAttachments, {
-    threadId,
-    messageId,
-    attachments: uploads,
-  });
-  if (stored.length === 0) return result.attachments;
-  const byUpload = new Map(
-    uploads.map((attachment, index) => [attachment, result.attachments[index]]),
-  );
-  return attachments.flatMap((attachment) => {
-    if (!("dataUrl" in attachment)) return [attachment];
-    const persisted = byUpload.get(attachment);
-    return persisted === undefined ? [] : [persisted];
-  });
-});
-
-const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
-  mutation:
-    | {
-        readonly type: "project.create";
-        readonly commandId: CommandId;
-        readonly projectId: ProjectId;
-        readonly title: string;
-        readonly workspaceRoot: string;
-        readonly createWorkspaceRootIfMissing?: boolean;
-        readonly defaultModelSelection?: ModelSelection | null;
-        readonly scripts?: ReadonlyArray<ProjectScript>;
-        readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
-      }
-    | {
-        readonly type: "project.update";
-        readonly commandId: CommandId;
-        readonly projectId: ProjectId;
-        readonly title?: string;
-        readonly workspaceRoot?: string;
-        readonly defaultModelSelection?: ModelSelection | null;
-        readonly scripts?: ReadonlyArray<ProjectScript>;
-        readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
-        readonly trackFolders?: ReadonlyArray<ProjectTrackedFolder>;
-        readonly untrackFolders?: ReadonlyArray<string>;
-      }
-    | {
-        readonly type: "project.delete";
-        readonly commandId: CommandId;
-        readonly projectId: ProjectId;
-        readonly force?: boolean;
-      },
-) {
-  return yield* request(WS_METHODS.projectsMutate, mutation);
-});
-
-export const createProject = Effect.fn("EnvironmentCommands.createProject")(function* (
-  input: CreateProjectInput,
-) {
-  return yield* mutateProject({
-    type: "project.create",
-    commandId: yield* allocateCommandId(input),
-    projectId: input.projectId,
-    title: input.title,
-    workspaceRoot: input.workspaceRoot,
-    ...(input.createWorkspaceRootIfMissing === undefined
-      ? {}
-      : { createWorkspaceRootIfMissing: input.createWorkspaceRootIfMissing }),
-    ...(input.defaultModelSelection === undefined
-      ? {}
-      : { defaultModelSelection: input.defaultModelSelection }),
-    ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
-    ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
-  });
-});
-
-export const updateProject = Effect.fn("EnvironmentCommands.updateProject")(function* (
-  input: UpdateProjectInput,
-) {
-  return yield* mutateProject({
-    type: "project.update",
-    commandId: yield* allocateCommandId(input),
-    projectId: input.projectId,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
-    ...(input.defaultModelSelection === undefined
-      ? {}
-      : { defaultModelSelection: input.defaultModelSelection }),
-    ...(input.autoPull === undefined ? {} : { autoPull: input.autoPull }),
-    ...(input.projectIcon === undefined ? {} : { projectIcon: input.projectIcon }),
-    ...(input.faviconPath === undefined ? {} : { faviconPath: input.faviconPath }),
-    ...(input.defaultThreadEnvMode === undefined
-      ? {}
-      : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
-    ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
-    ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
-    ...(input.trackFolders === undefined ? {} : { trackFolders: input.trackFolders }),
-    ...(input.untrackFolders === undefined ? {} : { untrackFolders: input.untrackFolders }),
-    ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
-    ...(input.archived === undefined ? {} : { archived: input.archived }),
-  });
-});
-
-export const deleteProject = Effect.fn("EnvironmentCommands.deleteProject")(function* (
-  input: DeleteProjectInput,
-) {
-  return yield* mutateProject({
-    type: "project.delete",
-    commandId: yield* allocateCommandId(input),
-    projectId: input.projectId,
-    ...(input.force === undefined ? {} : { force: input.force }),
-  });
-});
-
-export const createThread = Effect.fn("EnvironmentCommands.createThread")(function* (
-  input: CreateThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.create",
-    commandId: yield* allocateCommandId(input),
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-    threadId: input.threadId,
-    projectId: input.projectId,
-    title: input.title,
-    modelSelection: input.modelSelection,
-    runtimeMode: input.runtimeMode,
-    interactionMode: input.interactionMode,
-    branch: input.branch,
-    worktreePath: input.worktreePath,
-  });
-});
-
-function simpleThreadCommand(
-  type:
-    | "thread.archive"
-    | "thread.unarchive"
-    | "thread.settle"
-    | "thread.pin"
-    | "thread.unpin"
-    | "thread.guest-share.close",
-  input: ThreadCommandInput,
-) {
-  return allocateCommandId(input).pipe(
-    Effect.flatMap((commandId) => dispatch({ type, commandId, threadId: input.threadId })),
-  );
-}
-
-export const deleteThread = Effect.fn("EnvironmentCommands.deleteThread")(function* (
-  input: DeleteThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.delete",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    ...(input.onlyIfUnused === undefined ? {} : { onlyIfUnused: input.onlyIfUnused }),
-  });
-});
-
-export type CloseGuestShareInput = ThreadCommandInput;
-export const closeGuestShare = Effect.fn("EnvironmentCommands.closeGuestShare")(function* (
-  input: CloseGuestShareInput,
-) {
-  return yield* simpleThreadCommand("thread.guest-share.close", input);
-});
-
-export interface ResolveGuestMessageInput extends ThreadCommandInput {
-  readonly guestMessageId: GuestMessageId;
-  readonly decision: "send" | "dismiss";
-  readonly creationSource?: "web" | "mobile";
-}
-/** Send runs the guest's text as a normal turn; the server supplies the text, not the client. */
-export const resolveGuestMessage = Effect.fn("EnvironmentCommands.resolveGuestMessage")(function* (
-  input: ResolveGuestMessageInput,
-) {
-  const commandId = yield* allocateCommandId(input);
-  if (input.decision === "dismiss") {
-    return yield* dispatch({
-      type: "thread.guest-message.dismiss",
-      commandId,
-      threadId: input.threadId,
-      guestMessageId: input.guestMessageId,
-    });
-  }
-  return yield* dispatch({
-    type: "message.dispatch",
-    commandId,
-    threadId: input.threadId,
-    messageId: MessageId.make(commandId),
-    guestMessageId: input.guestMessageId,
-    text: "",
-    attachments: [],
-    dispatchMode: { type: "queue_after_active" },
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-  });
-});
-
-export const archiveThread = Effect.fn("EnvironmentCommands.archiveThread")(function* (
-  input: ArchiveThreadInput,
-) {
-  return yield* simpleThreadCommand("thread.archive", input);
-});
-
-export const unarchiveThread = Effect.fn("EnvironmentCommands.unarchiveThread")(function* (
-  input: UnarchiveThreadInput,
-) {
-  return yield* simpleThreadCommand("thread.unarchive", input);
-});
-
-export const settleThread = Effect.fn("EnvironmentCommands.settleThread")(function* (
-  input: SettleThreadInput,
-) {
-  return yield* simpleThreadCommand("thread.settle", input);
-});
-
-export const pinThread = Effect.fn("EnvironmentCommands.pinThread")(function* (
-  input: PinThreadInput,
-) {
-  const commandId = yield* allocateCommandId(input);
-  return yield* dispatch({
-    type: "thread.pin",
-    commandId,
-    threadId: input.threadId,
-    ...(input.orderKey === undefined ? {} : { orderKey: input.orderKey }),
-  });
-});
-
-export interface SetThreadAutoSettleInput extends ThreadCommandInput {
-  readonly enabled: boolean;
-}
-export const setThreadAutoSettle = Effect.fn("EnvironmentCommands.setThreadAutoSettle")(function* (
-  input: SetThreadAutoSettleInput,
-) {
-  return yield* dispatch({
-    type: "thread.auto-settle.set",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    enabled: input.enabled,
-  });
-});
-
-export const reorderPinnedThread = Effect.fn("EnvironmentCommands.reorderPinnedThread")(function* (
-  input: ReorderPinnedThreadInput,
-) {
-  const commandId = yield* allocateCommandId(input);
-  return yield* dispatch({
-    type: "thread.pin.reorder",
-    commandId,
-    threadId: input.threadId,
-    orderKey: input.orderKey,
-  });
-});
-
-export const reorderActiveThread = Effect.fn("EnvironmentCommands.reorderActiveThread")(function* (
-  input: ReorderActiveThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.active.reorder",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    orderKey: input.orderKey,
-  });
-});
-
-export const unpinThread = Effect.fn("EnvironmentCommands.unpinThread")(function* (
-  input: UnpinThreadInput,
-) {
-  return yield* simpleThreadCommand("thread.unpin", input);
-});
-
-export const unsettleThread = Effect.fn("EnvironmentCommands.unsettleThread")(function* (
-  input: UnsettleThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.unsettle",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    reason: input.reason,
-    ...(input.restoreUnsettledAt === undefined
-      ? {}
-      : { restoreUnsettledAt: input.restoreUnsettledAt }),
-  });
-});
-
-export const snoozeThread = Effect.fn("EnvironmentCommands.snoozeThread")(function* (
-  input: SnoozeThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.snooze",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    snoozedUntil: input.snoozedUntil,
-  });
-});
-
-export const unsnoozeThread = Effect.fn("EnvironmentCommands.unsnoozeThread")(function* (
-  input: UnsnoozeThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.unsnooze",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    reason: input.reason,
-  });
-});
-
-export const visitThread = Effect.fn("EnvironmentCommands.visitThread")(function* (
-  input: VisitThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.visit",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    visitedAt: input.visitedAt,
-    ...(input.opened ? { opened: true } : {}),
-    ...(input.searchQuery ? { searchQuery: input.searchQuery } : {}),
-  });
-});
-
-export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread")(function* (
-  input: MarkThreadUnreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.mark-unread",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-  });
-});
-
-export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadMetadata")(
-  function* (input: UpdateThreadMetadataInput) {
-    const commandId = yield* allocateCommandId(input);
-    let result = null;
-    if (
-      input.title !== undefined ||
-      input.branch !== undefined ||
-      input.worktreePath !== undefined ||
-      input.regenerateTitle !== undefined ||
-      input.linkedPullRequest !== undefined ||
-      input.limitRecovery !== undefined
-    ) {
-      result = yield* dispatch({
-        type: "thread.metadata.update",
-        ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
-        commandId,
-        threadId: input.threadId,
-        ...(input.title === undefined ? {} : { title: input.title }),
-        ...(input.branch === undefined ? {} : { branch: input.branch }),
-        ...(input.worktreePath === undefined ? {} : { worktreePath: input.worktreePath }),
-        ...(input.expectedEmpty === true ? { expectedEmpty: true } : {}),
-        ...(input.regenerateTitle === undefined ? {} : { regenerateTitle: input.regenerateTitle }),
-        ...(input.linkedPullRequest === undefined
-          ? {}
-          : { linkedPullRequest: input.linkedPullRequest }),
-      });
-    }
-    if (input.modelSelection !== undefined) {
-      result = yield* dispatch({
-        type: "thread.model-selection.set",
-        commandId: result === null ? commandId : CommandId.make(`${commandId}:model-selection`),
-        threadId: input.threadId,
-        modelSelection: input.modelSelection,
-      });
-    }
-    return result ?? { sequence: 0 };
-  },
-);
-
 export const setThreadRuntimeMode = Effect.fn("EnvironmentCommands.setThreadRuntimeMode")(
   function* (input: SetThreadRuntimeModeInput) {
     return yield* dispatch({
@@ -775,77 +252,16 @@ export const setThreadInteractionMode = Effect.fn("EnvironmentCommands.setThread
   },
 );
 
-// Servers without native resume dispatch command.text verbatim; newer ones clear
-// it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
+/** Sends the person's message to the thread, resent by its `commandId` after a lost socket. */
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {
   const commandId = yield* allocateCommandId(input);
-  const attachments = yield* persistAttachments(
-    input.threadId,
-    input.message.messageId,
-    input.message.attachments,
-  );
-  const context = remapComposerContextAttachments(
-    input.message.context,
-    input.message.attachments,
-    attachments,
-  );
+  const attachments = input.message.attachments;
+  const context = input.message.context;
   const resend = input.resendAfterSocketLoss ?? true;
-  const bootstrap = input.bootstrap?.createThread;
-  const prepareWorktree = input.bootstrap?.prepareWorktree;
-  if (bootstrap !== undefined || prepareWorktree !== undefined) {
-    const existingProjection =
-      bootstrap === undefined ? yield* getProjection(input.threadId) : null;
-    const thread = bootstrap ?? existingProjection!.thread;
-    const workspaceStrategy =
-      prepareWorktree !== undefined
-        ? {
-            type: "worktree" as const,
-            baseRef: prepareWorktree.baseBranch,
-            ...(prepareWorktree.branch === undefined ? {} : { branch: prepareWorktree.branch }),
-            ...(prepareWorktree.startFromOrigin === undefined
-              ? {}
-              : { startFromOrigin: prepareWorktree.startFromOrigin }),
-            ...(prepareWorktree.repositories === undefined
-              ? {}
-              : { repositories: prepareWorktree.repositories }),
-          }
-        : bootstrap?.worktreePath
-          ? {
-              type: "existing_worktree" as const,
-              worktreePath: bootstrap.worktreePath,
-              ...(bootstrap.branch === null ? {} : { branch: bootstrap.branch }),
-            }
-          : {
-              type: "root" as const,
-              ...(bootstrap?.branch === null || bootstrap?.branch === undefined
-                ? {}
-                : { branch: bootstrap.branch }),
-            };
-    const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
-      commandId,
-      creationSource: input.creationSource ?? "web",
-      threadId: input.threadId,
-      ...(bootstrap === undefined ? { reuseExistingThread: true } : {}),
-      projectId: thread.projectId,
-      title: input.titleSeed ?? thread.title,
-      generateTitle: input.titleSeed !== undefined,
-      modelSelection: input.modelSelection ?? thread.modelSelection,
-      runtimeMode: input.runtimeMode,
-      interactionMode: input.interactionMode,
-      workspaceStrategy,
-      initialMessage: {
-        messageId: input.message.messageId,
-        text: input.message.text,
-        ...(context ? { context } : {}),
-        attachments,
-      },
-    });
-    return yield* resend ? resendAfterSocketLoss(launch) : launch;
-  }
 
   const requestedMode = input.dispatchMode ?? "auto";
   if (requestedMode === "start") {
@@ -914,53 +330,27 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   );
 });
 
+/**
+ * Stops the thread's work: the run named, else the one in flight in `projection`, else the run
+ * whose background work is still pending; a subagent's task through its parent's run.
+ */
 export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThreadTurn")(function* (
   input: InterruptThreadTurnInput,
 ) {
-  let threadId = input.threadId;
+  const projection = input.projection;
   if (input.subagentId !== undefined) {
-    const projection = yield* getProjection(input.threadId);
     const subagent = projection.subagents.find((agent) => agent.id === input.subagentId);
-    if (subagent?.origin === "app_owned" && subagent.childThreadId !== null) {
-      // The parent ends the task even when its child lost track of it. Older
-      // servers reject this for app-owned tasks, so the child stop below still runs.
-      if (subagent.runId !== null) {
-        yield* dispatch({
-          type: "subagent.stop",
-          commandId: yield* allocateCommandId({}),
-          threadId: input.threadId,
-          runId: subagent.runId,
-          subagentId: subagent.id,
-        }).pipe(Effect.ignore);
-      }
-      threadId = subagent.childThreadId;
-    } else {
-      if (subagent?.runId == null) return { sequence: 0 };
-      return yield* dispatch({
-        type: "subagent.stop",
-        commandId: yield* allocateCommandId(input),
-        threadId: input.threadId,
-        runId: subagent.runId,
-        subagentId: subagent.id,
-      });
-    }
+    if (subagent?.runId == null) return { sequence: 0 };
+    return yield* dispatch({
+      type: "subagent.stop",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      runId: subagent.runId,
+      subagentId: subagent.id,
+    });
   }
-  // A run named by the caller belongs to the parent, not the rerouted child.
-  let runId =
-    threadId === input.threadId ? (input.runId ?? (input.turnId as RunId | undefined)) : undefined;
+  let runId = input.runId ?? (input.turnId as RunId | undefined);
   if (runId === undefined) {
-    const config = yield* getInitialServerConfig();
-    if (config.environment.capabilities.threadStop === true) {
-      // A paginated projection can omit commands still running from earlier turns.
-      return yield* dispatch({
-        type: "thread.stop",
-        commandId: yield* allocateCommandId(input),
-        threadId,
-      });
-    }
-  }
-  if (runId === undefined) {
-    const projection = yield* getProjection(threadId);
     runId = projection.runs.findLast(
       (run) =>
         run.status === "preparing" ||
@@ -968,42 +358,26 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
         run.status === "running" ||
         run.status === "waiting",
     )?.id;
-    if (runId === undefined) {
-      const latestRun = projection.runs.at(-1);
-      if (
-        derivePendingBackgroundWork({
-          latestRun,
-          providerThreads: projection.providerThreads,
-          turnItems: projection.turnItems,
-          activeProviderThreadId: projection.thread.activeProviderThreadId,
-          runs: projection.runs,
-        }).length > 0
-      ) {
-        runId = latestRun?.id;
-      }
-    }
-    if (runId === undefined) {
-      let result = { sequence: 0 };
-      for (const link of visibleThreadPullRequests(projection.thread.pullRequests ?? [])) {
-        if (link.watch === undefined) continue;
-        result = yield* dispatch({
-          type: "thread.pull-request.watch",
-          commandId: yield* allocateCommandId(result.sequence === 0 ? input : {}),
-          threadId,
-          host: link.host,
-          repository: link.repository,
-          number: link.number,
-          watching: false,
-        });
-      }
-      return result;
+  }
+  if (runId === undefined) {
+    const latestRun = projection.runs.at(-1);
+    if (
+      derivePendingBackgroundWork({
+        latestRun,
+        providerThreads: projection.providerThreads,
+        turnItems: projection.turnItems,
+        activeProviderThreadId: projection.thread.activeProviderThreadId,
+        runs: projection.runs,
+      }).length > 0
+    ) {
+      runId = latestRun?.id;
     }
   }
   if (runId === undefined) return { sequence: 0 };
   return yield* dispatch({
     type: "run.interrupt",
     commandId: yield* allocateCommandId(input),
-    threadId,
+    threadId: input.threadId,
     runId,
     holdQueue: true,
   });
@@ -1048,45 +422,21 @@ export const dismissThreadUserInput = Effect.fn("EnvironmentCommands.dismissThre
   },
 );
 
+/** Rolls the thread back to a checkpoint of `projection`, refused when it cannot be restored. */
 export const revertThreadCheckpoint = Effect.fn("EnvironmentCommands.revertThreadCheckpoint")(
   function* (input: RevertThreadCheckpointInput) {
-    if (input.checkpointId !== undefined && input.scopeId !== undefined) {
-      return yield* dispatch({
-        type: "checkpoint.rollback",
-        ...(input.restoreFiles === undefined ? {} : { restoreFiles: input.restoreFiles }),
-        commandId: yield* allocateCommandId(input),
-        threadId: input.threadId,
-        scopeId: CheckpointScopeId.make(input.scopeId),
-        checkpointId: CheckpointId.make(input.checkpointId),
-      });
-    }
-    const projection = yield* getProjection(input.threadId);
-    // A tracked repository's baseline also sits at ordinal zero; it follows the thread's rewind.
-    const repositoryScopeIds = repositoryCheckpointScopeIds(projection.checkpointScopes);
-    const checkpoint =
-      projection.checkpoints.find(
-        (candidate) => candidate.id === input.checkpointId && candidate.scopeId === input.scopeId,
-      ) ??
-      projection.checkpoints.findLast(
-        (candidate) =>
-          !repositoryScopeIds.has(candidate.scopeId) &&
-          (input.turnCount === 0
-            ? candidate.ordinalWithinScope === 0 && candidate.appRunOrdinal === null
-            : candidate.appRunOrdinal === input.turnCount),
-      );
+    const checkpoint = input.projection.checkpoints.find(
+      (candidate) => candidate.id === input.checkpointId && candidate.scopeId === input.scopeId,
+    );
     if (
       checkpoint === undefined ||
       // Missing or failed snapshots support conversation rewind only.
       (checkpoint.status !== "ready" &&
         !(input.restoreFiles === false && checkpoint.status !== "stale"))
     ) {
-      const target =
-        input.checkpointId === undefined
-          ? `run ordinal ${input.turnCount ?? "unknown"}`
-          : `checkpoint ${input.checkpointId}`;
       return yield* new OrchestrationV2CheckpointUnavailableError({
         threadId: input.threadId,
-        target,
+        target: `checkpoint ${input.checkpointId}`,
       });
     }
     return yield* dispatch({
@@ -1094,19 +444,19 @@ export const revertThreadCheckpoint = Effect.fn("EnvironmentCommands.revertThrea
       ...(input.restoreFiles === undefined ? {} : { restoreFiles: input.restoreFiles }),
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
-      scopeId: checkpoint.scopeId,
-      checkpointId: checkpoint.id,
+      scopeId: CheckpointScopeId.make(input.scopeId),
+      checkpointId: CheckpointId.make(input.checkpointId),
     });
   },
 );
 
+/** Detaches every provider session of `projection`. */
 export const stopThreadSession = Effect.fn("EnvironmentCommands.stopThreadSession")(function* (
   input: StopThreadSessionInput,
 ) {
-  const projection = yield* getProjection(input.threadId);
   const commandId = yield* allocateCommandId(input);
   let result = { sequence: 0 };
-  for (const session of projection.providerSessions) {
+  for (const session of input.projection.providerSessions) {
     result = yield* dispatch({
       type: "provider-session.detach",
       commandId: CommandId.make(`${commandId}:detach:${session.id}`),
@@ -1116,52 +466,6 @@ export const stopThreadSession = Effect.fn("EnvironmentCommands.stopThreadSessio
     });
   }
   return result;
-});
-
-export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRun")(function* (
-  input: ForkThreadFromRunInput,
-) {
-  return yield* dispatch({
-    type: "thread.fork",
-    commandId: yield* allocateCommandId(input),
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-    sourceThreadId: input.sourceThreadId,
-    targetThreadId: input.targetThreadId,
-    sourcePoint: { type: "run", runId: input.runId },
-    ...(input.title === undefined ? {} : { title: input.title }),
-  });
-});
-
-/** Forks the thread's latest stable point into a hidden side chat; works while it runs. */
-export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(function* (
-  input: ForkSideChatInput,
-) {
-  return yield* dispatch({
-    type: "thread.fork",
-    commandId: yield* allocateCommandId(input),
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-    sourceThreadId: input.sourceThreadId,
-    targetThreadId: input.targetThreadId,
-    sourcePoint: { type: "latest_stable" },
-    sideChat: true,
-    ...(input.title === undefined ? {} : { title: input.title }),
-  });
-});
-
-export const mergeThreadBack = Effect.fn("EnvironmentCommands.mergeThreadBack")(function* (
-  input: MergeThreadBackInput,
-) {
-  return yield* dispatch({
-    type: "thread.merge_back",
-    commandId: yield* allocateCommandId(input),
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-    sourceThreadId: input.sourceThreadId,
-    targetThreadId: input.targetThreadId,
-    sourcePoint: { type: "run", runId: input.runId },
-  });
 });
 
 export const resumeThreadQueue = Effect.fn("EnvironmentCommands.resumeThreadQueue")(function* (
@@ -1217,10 +521,6 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,
 ) {
-  const attachments =
-    input.edit === undefined
-      ? undefined
-      : yield* persistAttachments(input.threadId, input.edit.messageId, input.edit.attachments);
   return yield* dispatch({
     type: "queued-run.edit",
     commandId: yield* allocateCommandId(input),
@@ -1228,86 +528,5 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     runId: input.runId,
     text: input.text,
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
-    ...(attachments === undefined ? {} : { attachments }),
-    ...(input.edit?.context && attachments
-      ? {
-          context: remapComposerContextAttachments(
-            input.edit.context,
-            input.edit.attachments,
-            attachments,
-          ),
-        }
-      : {}),
   });
 });
-
-export type LinkThreadPullRequestInput = Omit<
-  Extract<OrchestrationV2Command, { type: "thread.pull-request.link" }>,
-  "type" | "commandId"
-> &
-  CommandMetadata;
-export type UnlinkThreadPullRequestInput = Omit<
-  Extract<OrchestrationV2Command, { type: "thread.pull-request.unlink" }>,
-  "type" | "commandId"
-> &
-  CommandMetadata;
-export const linkThreadPullRequest = Effect.fn("EnvironmentCommands.linkThreadPullRequest")(
-  function* (input: LinkThreadPullRequestInput) {
-    return yield* dispatch({
-      ...input,
-      type: "thread.pull-request.link",
-      commandId: yield* allocateCommandId(input),
-    });
-  },
-);
-export type LinkThreadIssueInput = Omit<
-  Extract<OrchestrationV2Command, { type: "thread.issue.link" }>,
-  "type" | "commandId"
-> &
-  CommandMetadata;
-export type UnlinkThreadIssueInput = Omit<
-  Extract<OrchestrationV2Command, { type: "thread.issue.unlink" }>,
-  "type" | "commandId"
-> &
-  CommandMetadata;
-export const linkThreadIssue = Effect.fn("EnvironmentCommands.linkThreadIssue")(function* (
-  input: LinkThreadIssueInput,
-) {
-  return yield* dispatch({
-    ...input,
-    type: "thread.issue.link",
-    commandId: yield* allocateCommandId(input),
-  });
-});
-export const unlinkThreadIssue = Effect.fn("EnvironmentCommands.unlinkThreadIssue")(function* (
-  input: UnlinkThreadIssueInput,
-) {
-  return yield* dispatch({
-    ...input,
-    type: "thread.issue.unlink",
-    commandId: yield* allocateCommandId(input),
-  });
-});
-export type WatchThreadPullRequestInput = Omit<
-  Extract<OrchestrationV2Command, { type: "thread.pull-request.watch" }>,
-  "type" | "commandId"
-> &
-  CommandMetadata;
-export const watchThreadPullRequest = Effect.fn("EnvironmentCommands.watchThreadPullRequest")(
-  function* (input: WatchThreadPullRequestInput) {
-    return yield* dispatch({
-      ...input,
-      type: "thread.pull-request.watch",
-      commandId: yield* allocateCommandId(input),
-    });
-  },
-);
-export const unlinkThreadPullRequest = Effect.fn("EnvironmentCommands.unlinkThreadPullRequest")(
-  function* (input: UnlinkThreadPullRequestInput) {
-    return yield* dispatch({
-      ...input,
-      type: "thread.pull-request.unlink",
-      commandId: yield* allocateCommandId(input),
-    });
-  },
-);

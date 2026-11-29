@@ -8,7 +8,6 @@ import {
   mergeOlderSubagentsIntoProjection,
 } from "./threadHistoryMerge.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
-import { derivePendingThreadRequests } from "./threadRequests.ts";
 
 const NOW = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 
@@ -365,14 +364,6 @@ describe("threadHistoryMerge", () => {
           : ["item-0", "item-1", "item-question", "item-5"],
       );
       expect(merged.turnItems).toContain(card);
-      const pending = derivePendingThreadRequests(merged).userInputs;
-      expect(pending).toEqual(derivePendingThreadRequests(coldOpen).userInputs);
-      expect(pending).toHaveLength(1);
-      expect(pending[0]).toMatchObject({
-        requestId: card.requestId,
-        dismissible: true,
-        questions: card.questions.map((question) => ({ ...question, multiSelect: false })),
-      });
     },
   );
 

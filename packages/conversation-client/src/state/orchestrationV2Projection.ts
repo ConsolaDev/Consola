@@ -1,4 +1,4 @@
-import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
+import { applyThreadPullRequestLinkUpdate } from "./threadPullRequestLink.ts";
 import {
   applyOrchestrationV2ThreadVisit,
   isQueuedProviderThreadPlaceholder,
