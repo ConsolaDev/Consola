@@ -97,8 +97,9 @@ test("the SDKs' three lists name the same SDKs: SDK_HARNESSES, CLOSED_SOURCE_SDK
   for (const name of Object.keys(CLOSED_SOURCE_SDKS)) {
     assert.ok(sdkOfPackage(name) !== null, `${name} is in CLOSED_SOURCE_SDKS but no SDK's`);
   }
-  for (const sdk of sdks)
+  for (const sdk of sdks) {
     assert.ok(sdk in CLOSED_SOURCE_SDKS, `${sdk} is not in CLOSED_SOURCE_SDKS`);
+  }
   const exception = readFileSync(new URL('../../LICENSE-EXCEPTION', import.meta.url), 'utf8');
   assert.deepEqual(namesInLicenseException(exception), sdks);
 });

@@ -59,7 +59,7 @@ export const SDK_HARNESSES = Object.freeze({
 });
 
 const SDK_NAMES = Object.keys(SDK_HARNESSES);
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+const escaped = (text) => text.replaceAll(/[.*+?^${}()|[\]\\/]/g, String.raw`\$&`);
 const SDK_ALTERNATIVES = SDK_NAMES.map(escaped).join('|');
 
 /** An SDK's package, or one of its platform packages (`@cursor/sdk-darwin-arm64`). */
@@ -138,8 +138,10 @@ export function browserImportRefusal(source) {
 }
 
 /** A file of an SDK's folder, or a platform package's, in any `node_modules`, on any platform. */
+const SEPARATOR = String.raw`[\\/]`;
+const NAME_PART = String.raw`[^\\/]+`;
 const SDK_FOLDER = new RegExp(
-  `[\\\\/]node_modules[\\\\/](?:${SDK_NAMES.map((name) => name.split('/').map(escaped).join('[\\\\/]')).join('|')})(?:-[^\\\\/]+)?[\\\\/]`,
+  `${SEPARATOR}node_modules${SEPARATOR}(?:${SDK_NAMES.map((name) => name.split('/').map(escaped).join(SEPARATOR)).join('|')})(?:-${NAME_PART})?${SEPARATOR}`,
 );
 
 /** The files a browser bundle may not hold, however a build reached them, and why. */
@@ -197,8 +199,9 @@ export function browserBundleGuard() {
     enforce: 'pre',
     resolveId(source, importer) {
       const why = browserImportRefusal(source);
-      if (why !== null)
+      if (why !== null) {
         this.error(`${importer ?? 'An entry'} imports ${source}, ${why}, ${LICENSING}.`);
+      }
       return null;
     },
     load(id) {

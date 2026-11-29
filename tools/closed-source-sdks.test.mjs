@@ -111,7 +111,7 @@ describe('what a browser bundle may import', () => {
   test('nor a file of one, however it was reached', () => {
     for (const [id, why] of [
       [`/r/node_modules/.pnpm/x/node_modules/${CLAUDE_SDK}/sdk.mjs`, 'a closed-source agent SDK'],
-      ['C:\\r\\node_modules\\@cursor\\sdk-win32-x64\\index.js', 'a closed-source agent SDK'],
+      [String.raw`C:\r\node_modules\@cursor\sdk-win32-x64\index.js`, 'a closed-source agent SDK'],
       ['/r/packages/harness-claude/src/server/ClaudeAdapterV2.ts', "a harness's Node side"],
       ['/r/packages/harness-claude/src/server.ts?import', "a harness's Node side"],
       ['/r/packages/harness-codex/src/testing.ts', "a harness's Node side"],
@@ -256,5 +256,5 @@ for (const target of BROWSER_BUILDS) {
 }
 
 function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
