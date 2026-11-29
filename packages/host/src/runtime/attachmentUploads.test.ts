@@ -164,6 +164,47 @@ describe('AttachmentUploads', () => {
       }),
     ));
 
+  it('refuses an attachment named twice, in a message or across an answer’s questions', () =>
+    run(
+      Effect.gen(function* () {
+        const uploads = yield* makeAttachmentUploads(attachmentsDir());
+        const stored = yield* uploads.receive(chunkOf(png(100), 0, 100));
+        const other = yield* uploads.receive(chunkOf(png(120), 0, 120, { uploadId: OTHER_UPLOAD }));
+        if (stored.status !== 'stored' || other.status !== 'stored') throw new Error('not stored');
+
+        expect(
+          yield* withStoredAttachments(uploads, message([stored.attachment, stored.attachment])),
+        ).toMatchObject({ ok: false, message: expect.stringMatching(/twice/) });
+
+        const answer = (attachmentsByQuestionId: Record<string, unknown[]>) =>
+          ({
+            type: 'runtime-request.respond',
+            commandId: CommandId.make('command-2'),
+            threadId: THREAD,
+            requestId: 'request-1',
+            answers: {},
+            attachmentsByQuestionId,
+          }) as unknown as OrchestrationV2Command;
+        expect(
+          yield* withStoredAttachments(
+            uploads,
+            answer({ first: [stored.attachment], second: [stored.attachment] }),
+          ),
+        ).toMatchObject({ ok: false, message: expect.stringMatching(/twice/) });
+        const both = yield* withStoredAttachments(
+          uploads,
+          answer({ first: [stored.attachment], second: [other.attachment] }),
+        );
+        expect(both).toMatchObject({
+          ok: true,
+          named: [stored.attachment, other.attachment],
+        });
+        expect(both.ok && both.command).toMatchObject({
+          attachmentsByQuestionId: { first: [stored.attachment], second: [other.attachment] },
+        });
+      }),
+    ));
+
   it('drops an upload gone quiet, and an attachment no message named within the hour', () =>
     run(
       Effect.gen(function* () {

@@ -9,6 +9,8 @@
  * the type it was sent as (no SVG, no HTML under an image's name); and a message names only an
  * attachment this host stored for its thread, as the host stored it.
  */
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from '@consola/conversation';
+import { messageAttachmentLimitRefusal } from '@consola/conversation/attachmentUpload';
 import type {
   AttachmentUploadChunk,
   AttachmentUploadProgress,
@@ -174,8 +176,13 @@ type Named = {
 /**
  * The attachments a message may carry in place of the ones it names, as the host stored them, or
  * why it may not: each must be one this host stored for the message's thread, named with what it
- * stored (its type, name, type of content and size). The host's own objects go to the
- * orchestration, so nothing a client added to one (a snapshot's source, say) goes with it.
+ * stored (its type, name, type of content and size), and named once; and together they must be
+ * what one message may carry (`messageAttachmentLimitRefusal`: 100 at most, 80 MiB of images),
+ * judged on what the host stored, never on what the message says. A harness reads every image of
+ * a message into memory at once, so a client that skipped its own check, or named one stored
+ * image a thousand times, or attachments other messages already sent, is refused here. The host's
+ * own objects go to the orchestration, so nothing a client added to one (a snapshot's source,
+ * say) goes with it.
  */
 export function decideNamedAttachments(
   named: readonly Named[],
@@ -183,8 +190,23 @@ export function decideNamedAttachments(
 ):
   | { readonly ok: true; readonly attachments: StoredChatAttachment[] }
   | { readonly ok: false; readonly message: string } {
+  // Counted before anything is looked up, so a message naming a great many costs nothing.
+  if (named.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+    return {
+      ok: false,
+      message: `A message carries at most ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} attachments.`,
+    };
+  }
   const attachments: StoredChatAttachment[] = [];
+  const seen = new Set<string>();
   for (const attachment of named) {
+    if (seen.has(attachment.id)) {
+      return {
+        ok: false,
+        message: 'This message names the same attachment twice. Attach each file once.',
+      };
+    }
+    seen.add(attachment.id);
     const stored = storedFor(attachment.id);
     if (
       stored === undefined ||
@@ -201,5 +223,7 @@ export function decideNamedAttachments(
     }
     attachments.push(stored);
   }
+  const together = messageAttachmentLimitRefusal(attachments);
+  if (together !== undefined) return { ok: false, message: together };
   return { ok: true, attachments };
 }

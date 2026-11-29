@@ -317,18 +317,24 @@ export const withStoredAttachments = Effect.fn('AttachmentUploads.withStoredAtta
       } satisfies Checked;
     }
     if (command.type === 'runtime-request.respond' && command.attachmentsByQuestionId) {
+      // One answer's attachments go to the harness together, whichever question each answers, so
+      // they are judged together: what one message may carry, each named once.
+      const questions = Object.entries(command.attachmentsByQuestionId);
+      const resolved = yield* uploads.resolve(
+        command.threadId,
+        questions.flatMap(([, attachments]) => attachments),
+      );
+      if (!resolved.ok) return resolved satisfies Checked;
       const byQuestion: Record<string, StoredChatAttachment[]> = {};
-      const named: StoredChatAttachment[] = [];
-      for (const [questionId, attachments] of Object.entries(command.attachmentsByQuestionId)) {
-        const resolved = yield* uploads.resolve(command.threadId, attachments);
-        if (!resolved.ok) return resolved satisfies Checked;
-        byQuestion[questionId] = resolved.attachments;
-        named.push(...resolved.attachments);
+      let next = 0;
+      for (const [questionId, attachments] of questions) {
+        byQuestion[questionId] = resolved.attachments.slice(next, next + attachments.length);
+        next += attachments.length;
       }
       return {
         ok: true,
         command: { ...command, attachmentsByQuestionId: byQuestion },
-        named,
+        named: resolved.attachments,
       } satisfies Checked;
     }
     return { ok: true, command, named: [] } satisfies Checked;

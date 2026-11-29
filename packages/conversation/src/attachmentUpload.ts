@@ -200,19 +200,35 @@ export function attachmentRefusal(attachment: AttachmentFacts): string | undefin
   return undefined;
 }
 
+/** What a message's attachments are said to be, for the rules on them together. */
+export type MessageAttachmentFacts = Pick<AttachmentFacts, "type" | "mimeType" | "sizeBytes">;
+
+/**
+ * Why `attachments` cannot go together with one message (or one answer to a question), or
+ * undefined: more than 100 of them, or images over 80 MiB together
+ * (`getProviderAttachmentLimitError`, the wire's own rule for a message). The client asks it
+ * before it reads a byte (`attachmentsRefusal`), and the host asks it again of what a message
+ * names, as it stored them: a harness reads every image of a message into memory at once.
+ */
+export function messageAttachmentLimitRefusal(
+  attachments: ReadonlyArray<MessageAttachmentFacts>,
+): string | undefined {
+  if (attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+    return getProviderAttachmentLimitError(attachments);
+  }
+  const total = getProviderAttachmentLimitError(attachments);
+  return total === undefined ? undefined : `These attachments are too large to send together. ${total}`;
+}
+
 /**
  * Why `attachments` cannot go with one message, or undefined: the first attachment that cannot
- * be attached (`attachmentRefusal`), more than 100 of them, or images over 80 MiB together
- * (`getProviderAttachmentLimitError`, the wire's own rule for a message).
+ * be attached (`attachmentRefusal`), then what may not go together
+ * (`messageAttachmentLimitRefusal`).
  */
 export function attachmentsRefusal(attachments: ReadonlyArray<AttachmentFacts>): string | undefined {
   for (const attachment of attachments) {
     const refusal = attachmentRefusal(attachment);
     if (refusal !== undefined) return refusal;
   }
-  if (attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-    return getProviderAttachmentLimitError(attachments);
-  }
-  const total = getProviderAttachmentLimitError(attachments);
-  return total === undefined ? undefined : `These attachments are too large to send together. ${total}`;
+  return messageAttachmentLimitRefusal(attachments);
 }

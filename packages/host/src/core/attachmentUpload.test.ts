@@ -1,5 +1,8 @@
 import { ThreadId } from '@consola/conversation';
-import type { AttachmentUploadChunk } from '@consola/conversation/attachmentUpload';
+import type {
+  AttachmentUploadChunk,
+  StoredChatAttachment,
+} from '@consola/conversation/attachmentUpload';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   decideChunk,
@@ -155,6 +158,51 @@ describe('decideNamedAttachments', () => {
       ok: false,
     });
     expect(decideNamedAttachments([{ ...stored, sizeBytes: 1 }], storedFor)).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it('refuses one stored attachment named twice, or a thousand times', () => {
+    expect(decideNamedAttachments([stored, stored], storedFor)).toEqual({
+      ok: false,
+      message: 'This message names the same attachment twice. Attach each file once.',
+    });
+    expect(
+      decideNamedAttachments(
+        Array.from({ length: 1000 }, () => stored),
+        storedFor,
+      ),
+    ).toMatchObject({ ok: false, message: 'A message carries at most 100 attachments.' });
+  });
+
+  it('judges what a message carries together by what the host stored', () => {
+    // Nine 10 MiB images, each stored, are over the 80 MiB a message's images may be together.
+    const images = Array.from({ length: 9 }, (_, index) => ({
+      ...stored,
+      id: `thread-1-image-${index}`,
+      sizeBytes: 10 * 1024 * 1024,
+    }));
+    const byId = new Map(images.map((image) => [image.id, image]));
+    expect(decideNamedAttachments(images.slice(0, 8), (id) => byId.get(id))).toMatchObject({
+      ok: true,
+    });
+    expect(decideNamedAttachments(images, (id) => byId.get(id))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/80 MiB/),
+    });
+    // 101 distinct stored files are more than a message carries.
+    const files: StoredChatAttachment[] = Array.from({ length: 101 }, (_, index) => ({
+      type: 'file' as const,
+      id: `thread-1-file-${index}`,
+      name: `notes-${index}.txt`,
+      mimeType: 'text/plain',
+      sizeBytes: 10,
+    }));
+    const fileById = new Map(files.map((file) => [file.id, file]));
+    expect(
+      decideNamedAttachments(files.slice(0, 100), (id) => fileById.get(id)),
+    ).toMatchObject({ ok: true });
+    expect(decideNamedAttachments(files, (id) => fileById.get(id))).toMatchObject({
       ok: false,
     });
   });
