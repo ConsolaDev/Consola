@@ -1,0 +1,703 @@
+import { hasAgentTeam, parseAgentTeam } from '@consola/factory-spec';
+import type { AgentTeam, TeamAgent } from '@consola/factory-spec';
+import type { Caller } from '../domain/caller.js';
+import { mayManageConnections } from '../domain/connections.js';
+import { factoriesSeenBy } from '../domain/factory.js';
+import type { Factory } from '../domain/factory.js';
+import {
+  agentServerProblems,
+  availableToFactory,
+  credentialHeaders,
+  mcpDraftProblems,
+  resolveAgentServers,
+  sealBinding,
+  settingsOf,
+} from '../domain/mcpConnections.js';
+import type {
+  AvailableConnection,
+  ConnectionAccess,
+  ConnectionHealth,
+  DraftProblem,
+  Grant,
+  McpDraft,
+  McpSettings,
+  ResolvedServer,
+  ServerProblem,
+  StoredConnection,
+  ToolList,
+} from '../domain/mcpConnections.js';
+import type {
+  BoundSealer,
+  ConnectionStore,
+  ProbeAnswer,
+  RelayProbe,
+  StoredSecret,
+} from './connectionPorts.js';
+import { seenFactory } from './factories.js';
+import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
+
+/*
+ * A workspace's MCP connections (CON-226): remote MCP servers an owner or admin connects by
+ * address and API key, for the whole workspace or for one factory, and grants to factories. Every
+ * member sees what is connected, as `factoriesSeenBy` lets them: the workspace's connections, the
+ * grants to factories they see and the connections of those factories, never another team's.
+ * Only owners and admins change them (`mayManageConnections`). A use case answers in the order it
+ * checks: the caller's role (a member is refused before anything is read), what this deployment
+ * can do (the key, the relay), the connection, what was sent, the factories it names, then what
+ * the store finds.
+ *
+ * The API key is sealed for its row (`sealBinding`) and opened only to hand it to the relay's
+ * probe, in `add`, `edit` and `check`. No answer, report or error holds it: a view has no field
+ * for it, and a report line names ids alone. cloud-api never connects to the server: the relay
+ * does (`RelayProbe`).
+ */
+
+/** What MCP connections need. */
+export type McpConnectionPorts = {
+  store: ConnectionStore;
+  /** Null without `CONNECTION_SECRETS_KEY`: no key can be sealed or opened, so none is added or changed. */
+  sealer: BoundSealer | null;
+  /** The relay's internal door, or null when no relay is configured: then nothing is checked. */
+  probe: RelayProbe | null;
+  teams: TeamStore;
+  /** The factories, and their versions' files, whose agent teams name servers. */
+  factories: FactoryStore;
+  clock: Clock;
+  ids: Ids;
+  /** Whether an address may be `http` to loopback (`RELAY_ALLOW_LOOPBACK`, in development). */
+  loopback: boolean;
+  /** Hears what went wrong on the relay's side or with a key, by ids alone, one line each. */
+  report: (line: string) => void;
+};
+
+/** Who a connection belongs to: the whole workspace, or one factory. */
+export type Owner = { kind: 'workspace' } | { kind: 'factory'; factoryId: string };
+
+/** A factory's use of a connection, as a page sends and shows it. */
+export type GrantChoice = { factoryId: string; access: ConnectionAccess };
+
+/** A tool a connection's server listed, as a page shows it. */
+export type ToolName = { name: string; readOnly: boolean };
+
+/** A connection as Settings › Connections shows it. Never its key. */
+export type McpConnectionView = {
+  connectionId: string;
+  name: string;
+  displayName: string;
+  url: string;
+  header: string;
+  scheme: 'bearer' | 'raw';
+  owner: Owner;
+  health: ConnectionHealth;
+  /**
+   * The tools its server listed when it was last checked, or null before any check read them.
+   * `changed`: the relay has since seen the server list other tools.
+   */
+  tools: {
+    names: ToolName[];
+    checkedAt: string;
+    changed: boolean;
+  } | null;
+  /** The factories it is granted to that the caller sees. */
+  grants: GrantChoice[];
+};
+
+/** One server an agent's file names, and what it resolves to for the factory. */
+export type AgentServerView = {
+  name: string;
+  /** The connection it resolves to, or null when it does not resolve (its problems say why). */
+  connectionId: string | null;
+  /** The tools the agent may call on it, empty when it does not resolve. */
+  tools: string[];
+};
+
+/** A connection a factory may use, with the access its grant gives. */
+export type FactoryConnectionView = McpConnectionView & { access: ConnectionAccess };
+
+/** An agent of a factory's latest files, with the servers it names and what keeps them from it. */
+export type AgentServersView = {
+  agent: string;
+  servers: AgentServerView[];
+  problems: ServerProblem[];
+};
+
+/** The Connections section of a factory's page. */
+export type FactoryMcpView = {
+  canManage: boolean;
+  /** Its own connections and the workspace's granted to it. */
+  connections: FactoryConnectionView[];
+  /** Each agent of its latest files. */
+  agents: AgentServersView[];
+};
+
+export type McpConnectionsList = {
+  canManage: boolean;
+  /** Whether a relay is configured, so a connection can be checked. */
+  relayConfigured: boolean;
+  connections: McpConnectionView[];
+};
+
+/** What a new connection is: the draft, who owns it, and the factories granted it. */
+export type McpConnectionInput = McpDraft & { owner: Owner; grants: GrantChoice[] };
+
+const NOT_ALLOWED = { kind: 'not-allowed' } as const;
+const NOT_FOUND = { kind: 'not-found' } as const;
+const NOT_CONFIGURED = { kind: 'not-configured' } as const;
+const FACTORY_NOT_FOUND = { kind: 'factory-not-found' } as const;
+
+export type McpAdding =
+  | { kind: 'added'; connection: McpConnectionView }
+  | { kind: 'invalid'; problems: DraftProblem[] }
+  | typeof NOT_ALLOWED
+  /** A factory it is owned by or granted to is not one the workspace has. */
+  | typeof FACTORY_NOT_FOUND
+  /** A connection of the workspace, or of the owning factory, has the name already. */
+  | { kind: 'name-taken' }
+  /** No `CONNECTION_SECRETS_KEY`: the key cannot be sealed. */
+  | typeof NOT_CONFIGURED;
+
+export type McpEditing =
+  | { kind: 'edited'; connection: McpConnectionView }
+  | { kind: 'invalid'; problems: DraftProblem[] }
+  | typeof NOT_ALLOWED
+  | typeof NOT_FOUND
+  | typeof NOT_CONFIGURED;
+
+export type McpGranting =
+  | { kind: 'granted'; connection: McpConnectionView }
+  | typeof NOT_ALLOWED
+  | typeof NOT_FOUND
+  | typeof FACTORY_NOT_FOUND;
+
+export type McpChecking =
+  | { kind: 'checked'; connection: McpConnectionView }
+  | typeof NOT_ALLOWED
+  | typeof NOT_FOUND
+  | { kind: 'relay-not-configured' }
+  /** The relay did not answer: nothing was learnt of the server, and nothing changed. */
+  | { kind: 'relay-unavailable' }
+  /** No `CONNECTION_SECRETS_KEY`: the key cannot be opened. */
+  | typeof NOT_CONFIGURED;
+
+export type McpRemoving = { kind: 'removed' } | typeof NOT_ALLOWED | typeof NOT_FOUND;
+
+export type FactoryMcpRead = { kind: 'found'; view: FactoryMcpView } | typeof NOT_FOUND;
+
+/**
+ * Each agent's servers for a run. `resolved` holds every agent that names a server, with those
+ * that resolved; `problems` only the agents with a problem. An agent that names none is in
+ * neither, so a run may start only when `problems` is empty.
+ */
+export type RunServers = {
+  resolved: Map<string, ResolvedServer[]>;
+  problems: Map<string, ServerProblem[]>;
+};
+
+/** The health a failed probe leaves: a server that answered as no MCP server, or too much, refused. */
+const HEALTH_OF: Record<
+  Exclude<ProbeAnswer['kind'], 'tools' | 'relay_unavailable'>,
+  ConnectionHealth
+> = {
+  unreachable: 'unreachable',
+  refused: 'refused',
+  not_mcp: 'refused',
+  too_large: 'refused',
+};
+
+/** What a probe came to, once saved. */
+type Probed = 'listed' | 'failed' | 'relay-unavailable';
+
+const ownerOf = (connection: StoredConnection): Owner =>
+  connection.factoryId === null
+    ? { kind: 'workspace' }
+    : { kind: 'factory', factoryId: connection.factoryId };
+
+function viewOf(
+  connection: StoredConnection,
+  grants: readonly Grant[],
+  list: ToolList | undefined,
+  seen: ReadonlySet<string>,
+): McpConnectionView {
+  const { settings } = connection;
+  return {
+    connectionId: connection.connectionId,
+    name: connection.name,
+    displayName: connection.displayName,
+    url: settings.url,
+    header: settings.header,
+    scheme: settings.scheme,
+    owner: ownerOf(connection),
+    health: connection.health,
+    tools:
+      list === undefined
+        ? null
+        : {
+            names: list.tools.map((tool) => ({ name: tool.name, readOnly: tool.readOnly })),
+            checkedAt: list.readAt,
+            changed: list.liveHash !== null && list.liveHash !== list.toolsHash,
+          },
+    grants: grants
+      .filter((g) => g.connectionId === connection.connectionId && seen.has(g.factoryId))
+      .map((g) => ({ factoryId: g.factoryId, access: g.access })),
+  };
+}
+
+/** One choice per factory, in the order first named: `read` unless every mention says `write`. */
+function collapse(grants: readonly GrantChoice[]): GrantChoice[] {
+  const access = new Map<string, ConnectionAccess>();
+  for (const { factoryId, access: wanted } of grants) {
+    const held = access.get(factoryId);
+    access.set(factoryId, held === 'read' || wanted === 'read' ? 'read' : 'write');
+  }
+  return [...access].map(([factoryId, chosen]) => ({ factoryId, access: chosen }));
+}
+
+export function createMcpConnections(ports: McpConnectionPorts) {
+  const { store } = ports;
+  const policy = { loopback: ports.loopback };
+  const now = () => new Date(ports.clock.nowSeconds() * 1000).toISOString();
+  const about = (workspaceId: string, connectionId: string) =>
+    `MCP connection ${connectionId} (workspace ${workspaceId})`;
+
+  /** The ids of the factories the caller sees: all of them for owners and admins. */
+  async function seenIds(caller: Caller): Promise<Set<string>> {
+    const { workspaceId } = caller;
+    const [teams, factories] = await Promise.all([
+      ports.teams.list(workspaceId),
+      ports.factories.list(workspaceId),
+    ]);
+    return new Set(factoriesSeenBy(caller, teams, factories).map((factory) => factory.id));
+  }
+
+  /** The connection as the caller sees it now, or null when it is not there. */
+  async function viewFor(caller: Caller, connectionId: string): Promise<McpConnectionView | null> {
+    const { workspaceId } = caller;
+    const [connection, grants, lists, seen] = await Promise.all([
+      store.findMcp(workspaceId, connectionId),
+      store.grants(workspaceId),
+      store.toolLists(workspaceId),
+      seenIds(caller),
+    ]);
+    if (connection === null) return null;
+    return viewOf(connection, grants, lists.get(connectionId), seen);
+  }
+
+  /**
+   * The grants a connection of `owner` gets for `wanted`: for a factory's own, exactly one, for
+   * that factory, `read` unless the choice for it says `write` (any other is ignored); for the
+   * workspace's, one per factory named. Each factory must be one the caller sees, which an owner
+   * or admin does of every factory there is.
+   */
+  async function grantsFor(
+    caller: Caller,
+    owner: Owner,
+    wanted: readonly GrantChoice[],
+  ): Promise<GrantChoice[] | typeof FACTORY_NOT_FOUND> {
+    const choices = collapse(wanted);
+    if (owner.kind === 'factory') {
+      const factory = await seenFactory(ports.teams, ports.factories, caller, owner.factoryId);
+      if (!factory) return FACTORY_NOT_FOUND;
+      const own = choices.find((choice) => choice.factoryId === factory.id);
+      return [{ factoryId: factory.id, access: own?.access === 'write' ? 'write' : 'read' }];
+    }
+    if (choices.length === 0) return [];
+    const seen = await seenIds(caller);
+    return choices.every((choice) => seen.has(choice.factoryId)) ? choices : FACTORY_NOT_FOUND;
+  }
+
+  const sealedKey = (
+    sealer: BoundSealer,
+    workspaceId: string,
+    connectionId: string,
+    apiKey: string,
+  ): StoredSecret => ({
+    sealed: sealer.seal(apiKey, sealBinding(workspaceId, connectionId, 'api_token')),
+    keyId: sealer.keyId,
+  });
+
+  /** The connection's key, or null when it does not open: another key's, or another row's. */
+  async function storedKey(
+    sealer: BoundSealer,
+    workspaceId: string,
+    connectionId: string,
+  ): Promise<string | null> {
+    const secret = await store.secretOf(workspaceId, connectionId);
+    if (secret === null) return null;
+    return sealer.open(secret.sealed, sealBinding(workspaceId, connectionId, 'api_token'));
+  }
+
+  /**
+   * Asks the relay to read the server's tools with `apiKey`, and saves what it said: the list and
+   * `ok`, or the health a failure leaves (the list as it was). A relay that does not answer, or
+   * a probe that throws, changes nothing and is reported. What the relay says of a failure is
+   * neither kept nor logged: it can quote the server.
+   */
+  async function probeAndSave(
+    probe: RelayProbe,
+    workspaceId: string,
+    connectionId: string,
+    settings: McpSettings,
+    apiKey: string,
+  ): Promise<Probed> {
+    let answer: ProbeAnswer;
+    try {
+      answer = await probe.probe({
+        url: settings.url,
+        headers: credentialHeaders(settings, apiKey),
+      });
+    } catch {
+      answer = { kind: 'relay_unavailable' };
+    }
+    if (answer.kind === 'relay_unavailable') {
+      ports.report(`The relay did not answer for ${about(workspaceId, connectionId)}.`);
+      return 'relay-unavailable';
+    }
+    if (answer.kind === 'tools') {
+      await store.saveTools(workspaceId, connectionId, {
+        tools: answer.tools,
+        toolsHash: answer.toolsHash,
+        readAt: now(),
+      });
+      await store.setHealth(workspaceId, connectionId, 'ok');
+      return 'listed';
+    }
+    await store.setHealth(workspaceId, connectionId, HEALTH_OF[answer.kind]);
+    return 'failed';
+  }
+
+  const needsReconnect = async (workspaceId: string, connectionId: string, why: string) => {
+    await store.setHealth(workspaceId, connectionId, 'needs_reconnect');
+    ports.report(`${about(workspaceId, connectionId)} needs reconnecting: ${why}`);
+  };
+
+  /** Whether the stored address and header are ones a draft could be saved with today. */
+  const reachable = (connection: StoredConnection, apiKey: string) =>
+    !mcpDraftProblems(
+      {
+        name: connection.name,
+        displayName: connection.displayName,
+        ...connection.settings,
+        apiKey,
+      },
+      policy,
+    ).some((problem) => problem.field === 'url' || problem.field === 'header');
+
+  /** The agent team of the factory's latest files, or null with none, or with issues. */
+  async function latestTeam(workspaceId: string, factory: Factory): Promise<AgentTeam | null> {
+    const version = await ports.factories.version(workspaceId, factory.id, factory.latestVersion);
+    if (!version || !hasAgentTeam(version.files)) return null;
+    const { team, issues } = parseAgentTeam(version.files);
+    return issues.length > 0 ? null : team;
+  }
+
+  return {
+    /**
+     * The workspace's connections as the caller sees them: every one for owners and admins; for a
+     * member, the workspace's and those of the factories they see, each with only the grants to
+     * factories they see.
+     */
+    async list(caller: Caller): Promise<McpConnectionsList> {
+      const { workspaceId } = caller;
+      const [all, grants, lists, seen] = await Promise.all([
+        store.listMcp(workspaceId),
+        store.grants(workspaceId),
+        store.toolLists(workspaceId),
+        seenIds(caller),
+      ]);
+      return {
+        canManage: mayManageConnections(caller.role),
+        relayConfigured: ports.probe !== null,
+        connections: all
+          .filter((c) => c.factoryId === null || seen.has(c.factoryId))
+          .map((c) => viewOf(c, grants, lists.get(c.connectionId), seen)),
+      };
+    },
+
+    /**
+     * Connects a server: the connection, its key sealed for its row and its grants, in one
+     * write; then, with a relay configured, the tools the relay reads with the key. A server that
+     * cannot be read is kept, with the health that says why; with no relay, or one that does not
+     * answer, it stays `unchecked`.
+     */
+    async add(caller: Caller, input: McpConnectionInput): Promise<McpAdding> {
+      if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
+      const { sealer, probe } = ports;
+      if (sealer === null) return NOT_CONFIGURED;
+      const draft: McpDraft = {
+        name: input.name,
+        displayName: input.displayName,
+        url: input.url,
+        apiKey: input.apiKey,
+        ...(input.header === undefined ? {} : { header: input.header }),
+        ...(input.scheme === undefined ? {} : { scheme: input.scheme }),
+      };
+      const problems = mcpDraftProblems(draft, policy);
+      if (problems.length > 0) return { kind: 'invalid', problems };
+      const grants = await grantsFor(caller, input.owner, input.grants);
+      if (!Array.isArray(grants)) return grants;
+
+      const { workspaceId, personId } = caller;
+      const connectionId = ports.ids.newId();
+      const at = now();
+      const settings = settingsOf(draft);
+      const inserted = await store.insertMcp({
+        connection: {
+          workspaceId,
+          connectionId,
+          factoryId: input.owner.kind === 'factory' ? input.owner.factoryId : null,
+          name: draft.name,
+          displayName: draft.displayName.trim(),
+          settings,
+          health: 'unchecked',
+          connectedBy: personId,
+          connectedAt: at,
+        },
+        secret: sealedKey(sealer, workspaceId, connectionId, draft.apiKey),
+        grants: grants.map((g) => ({ connectionId, ...g, grantedBy: personId, grantedAt: at })),
+      });
+      if (inserted === 'name_taken') return { kind: 'name-taken' };
+      if (probe !== null) {
+        await probeAndSave(probe, workspaceId, connectionId, settings, draft.apiKey);
+      }
+      const connection = await viewFor(caller, connectionId);
+      if (connection === null) {
+        throw new Error(`${about(workspaceId, connectionId)} was gone as soon as it was added`);
+      }
+      return { kind: 'added', connection };
+    },
+
+    /**
+     * Changes a connection's name shown, address, header, scheme or key; its `name` and owner stay.
+     * No key, or an empty one, keeps the sealed key. An edit that names the address, header,
+     * scheme or a new key is checked again: by the relay with the key it now has, or `unchecked`
+     * with no relay; a key that no longer opens leaves it `needs_reconnect`. The tools read from
+     * an address it no longer has go, unless the relay read the new one's. An edit of the name
+     * shown alone checks nothing.
+     */
+    async edit(
+      caller: Caller,
+      connectionId: string,
+      change: Partial<Omit<McpDraft, 'name'>>,
+    ): Promise<McpEditing> {
+      if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
+      const { sealer, probe } = ports;
+      if (sealer === null) return NOT_CONFIGURED;
+      const { workspaceId } = caller;
+      const stored = await store.findMcp(workspaceId, connectionId);
+      if (stored === null) return NOT_FOUND;
+
+      const newKey = change.apiKey === undefined || change.apiKey === '' ? null : change.apiKey;
+      const draft: McpDraft = {
+        name: stored.name,
+        displayName: change.displayName ?? stored.displayName,
+        url: change.url ?? stored.settings.url,
+        header: change.header ?? stored.settings.header,
+        scheme: change.scheme ?? stored.settings.scheme,
+        apiKey: newKey ?? '',
+      };
+      // The name cannot change here, and a key left out is kept, so neither is the edit's problem.
+      const problems = mcpDraftProblems(draft, policy).filter(
+        (problem) => problem.field !== 'name' && (newKey !== null || problem.field !== 'apiKey'),
+      );
+      if (problems.length > 0) return { kind: 'invalid', problems };
+
+      const reaches =
+        newKey !== null ||
+        change.url !== undefined ||
+        change.header !== undefined ||
+        change.scheme !== undefined;
+      const settings = settingsOf(draft);
+      const updated = await store.updateMcp(workspaceId, connectionId, {
+        ...(change.displayName === undefined ? {} : { displayName: draft.displayName.trim() }),
+        ...(reaches ? { settings } : {}),
+        ...(newKey === null
+          ? {}
+          : { secret: sealedKey(sealer, workspaceId, connectionId, newKey) }),
+      });
+      if (updated === 'not_found') return NOT_FOUND;
+
+      if (reaches) {
+        let probed: Probed | 'unchecked' = 'unchecked';
+        if (probe === null) {
+          await store.setHealth(workspaceId, connectionId, 'unchecked');
+        } else {
+          const apiKey = newKey ?? (await storedKey(sealer, workspaceId, connectionId));
+          if (apiKey === null) {
+            await needsReconnect(workspaceId, connectionId, 'its key does not open.');
+          } else {
+            probed = await probeAndSave(probe, workspaceId, connectionId, settings, apiKey);
+            if (probed === 'relay-unavailable') {
+              await store.setHealth(workspaceId, connectionId, 'unchecked');
+            }
+          }
+        }
+        if (probed !== 'listed' && settings.url !== stored.settings.url) {
+          await store.forgetTools(workspaceId, connectionId);
+        }
+      }
+      const connection = await viewFor(caller, connectionId);
+      return connection === null ? NOT_FOUND : { kind: 'edited', connection };
+    },
+
+    /**
+     * Sets which factories may use a connection, and how, as a whole. A factory's own connection
+     * keeps its one grant, for its factory, `read` unless the choice for it says `write`. A grant
+     * that stays as it was keeps who granted it and when.
+     */
+    async setGrants(
+      caller: Caller,
+      connectionId: string,
+      wanted: readonly GrantChoice[],
+    ): Promise<McpGranting> {
+      if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
+      const { workspaceId, personId } = caller;
+      const stored = await store.findMcp(workspaceId, connectionId);
+      if (stored === null) return NOT_FOUND;
+      const grants = await grantsFor(caller, ownerOf(stored), wanted);
+      if (!Array.isArray(grants)) return grants;
+
+      const held = (await store.grants(workspaceId)).filter((g) => g.connectionId === connectionId);
+      const at = now();
+      const rows = grants.map(
+        (g): Grant =>
+          held.find((h) => h.factoryId === g.factoryId && h.access === g.access) ?? {
+            connectionId,
+            ...g,
+            grantedBy: personId,
+            grantedAt: at,
+          },
+      );
+      if ((await store.replaceGrants(workspaceId, connectionId, rows)) === 'not_found') {
+        return NOT_FOUND;
+      }
+      const connection = await viewFor(caller, connectionId);
+      return connection === null ? NOT_FOUND : { kind: 'granted', connection };
+    },
+
+    /**
+     * Asks the relay to read the server's tools again, with the connection's key, and saves what
+     * it read (`ok`), or the health that says why it could not (the list as it was). A key that
+     * does not open (another key's, or another row's), or an address or header Consola would not
+     * save today, leaves it `needs_reconnect`, and nothing is asked. A relay that does not answer
+     * changes nothing (`relay-unavailable`).
+     */
+    async check(caller: Caller, connectionId: string): Promise<McpChecking> {
+      if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
+      const { sealer, probe } = ports;
+      if (probe === null) return { kind: 'relay-not-configured' };
+      if (sealer === null) return NOT_CONFIGURED;
+      const { workspaceId } = caller;
+      const stored = await store.findMcp(workspaceId, connectionId);
+      if (stored === null) return NOT_FOUND;
+
+      const apiKey = await storedKey(sealer, workspaceId, connectionId);
+      if (apiKey === null) {
+        await needsReconnect(workspaceId, connectionId, 'its key does not open.');
+      } else if (!reachable(stored, apiKey)) {
+        await needsReconnect(workspaceId, connectionId, 'its address or header cannot be read.');
+      } else {
+        const probed = await probeAndSave(
+          probe,
+          workspaceId,
+          connectionId,
+          stored.settings,
+          apiKey,
+        );
+        if (probed === 'relay-unavailable') return { kind: 'relay-unavailable' };
+      }
+      const connection = await viewFor(caller, connectionId);
+      return connection === null ? NOT_FOUND : { kind: 'checked', connection };
+    },
+
+    /** Removes a connection, with its key, grants, tools and calls. */
+    async remove(caller: Caller, connectionId: string): Promise<McpRemoving> {
+      if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
+      const { workspaceId } = caller;
+      if ((await store.findMcp(workspaceId, connectionId)) === null) return NOT_FOUND;
+      const removed = await store.remove(workspaceId, connectionId);
+      return removed === 'removed' ? { kind: 'removed' } : NOT_FOUND;
+    },
+
+    /**
+     * The Connections section of a factory the caller sees: its own connections and the
+     * workspace's granted to it, and each agent of its latest files with the servers it names,
+     * what they resolve to and its problems. A factory with no team, or a team with issues, has
+     * no agents here.
+     */
+    async forFactory(caller: Caller, factoryId: string): Promise<FactoryMcpRead> {
+      const factory = await seenFactory(ports.teams, ports.factories, caller, factoryId);
+      if (!factory) return NOT_FOUND;
+      const { workspaceId } = caller;
+      const [all, grants, lists, seen, team] = await Promise.all([
+        store.listMcp(workspaceId),
+        store.grants(workspaceId),
+        store.toolLists(workspaceId),
+        seenIds(caller),
+        latestTeam(workspaceId, factory),
+      ]);
+      const available = availableToFactory(factory.id, all, grants, lists);
+      const access = new Map(available.map((a) => [a.connectionId, a.access]));
+      const connections = all.flatMap((c) => {
+        const held = access.get(c.connectionId);
+        return held === undefined
+          ? []
+          : [{ ...viewOf(c, grants, lists.get(c.connectionId), seen), access: held }];
+      });
+      return {
+        kind: 'found',
+        view: {
+          canManage: mayManageConnections(caller.role),
+          connections,
+          agents: (team?.agents ?? []).map((agent) => agentView(agent, available)),
+        },
+      };
+    },
+
+    /**
+     * Each agent's servers for a run of the factory, for the system as it starts one (no caller):
+     * see `RunServers`. A team that names no server reads nothing.
+     */
+    async serversForRun(
+      workspaceId: string,
+      factoryId: string,
+      team: AgentTeam,
+    ): Promise<RunServers> {
+      const resolved = new Map<string, ResolvedServer[]>();
+      const problems = new Map<string, ServerProblem[]>();
+      const naming = team.agents.filter((agent) => (agent.mcpServers ?? []).length > 0);
+      if (naming.length === 0) return { resolved, problems };
+      const [all, grants, lists] = await Promise.all([
+        store.listMcp(workspaceId),
+        store.grants(workspaceId),
+        store.toolLists(workspaceId),
+      ]);
+      const available = availableToFactory(factoryId, all, grants, lists);
+      for (const agent of naming) {
+        resolved.set(agent.name, resolveAgentServers(agent.mcpServers ?? [], available).resolved);
+        const found = agentServerProblems(agent, available);
+        if (found.length > 0) problems.set(agent.name, found);
+      }
+      return { resolved, problems };
+    },
+  };
+}
+
+function agentView(agent: TeamAgent, available: readonly AvailableConnection[]): AgentServersView {
+  const servers = agent.mcpServers ?? [];
+  const { resolved } = resolveAgentServers(servers, available);
+  return {
+    agent: agent.name,
+    servers: servers.map((server) => {
+      const found = resolved.find((r) => r.name === server.name);
+      return {
+        name: server.name,
+        connectionId: found?.connectionId ?? null,
+        tools: found?.tools ?? [],
+      };
+    }),
+    problems: agentServerProblems(agent, available),
+  };
+}
+
+/** The use cases of MCP connections, as `createMcpConnections` makes them. */
+export type McpConnections = ReturnType<typeof createMcpConnections>;

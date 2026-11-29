@@ -249,6 +249,22 @@ describe('the connection store', () => {
     expect((await store.findMcp(W, 'c1'))?.health).toBe('unreachable');
   });
 
+  it('forgets one connection’s tool list', async () => {
+    await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
+    await store.insertMcp({ connection: connection('c2', 'linear'), secret: secret(), grants: [] });
+    for (const id of ['c1', 'c2']) {
+      await store.saveTools(W, id, {
+        tools: [tool('a')],
+        toolsHash: 'h',
+        readAt: '2026-11-29T11:00:00.000Z',
+      });
+    }
+    await store.forgetTools(W, 'c1');
+    await store.forgetTools('other', 'c2');
+    expect([...(await store.toolLists(W)).keys()]).toEqual(['c2']);
+    await store.forgetTools(W, 'missing');
+  });
+
   it('leaves out a tool list that does not parse', async () => {
     await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
     for (const bad of ['not json', '{"a":1}', '[{"name":1}]']) {

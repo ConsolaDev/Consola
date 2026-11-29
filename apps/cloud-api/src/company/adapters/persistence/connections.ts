@@ -317,6 +317,17 @@ export function createConnectionStore(db: Database): ConnectionStore {
         );
     },
 
+    async forgetTools(workspaceId, connectionId) {
+      await db
+        .delete(connectionTools)
+        .where(
+          and(
+            eq(connectionTools.workspaceId, workspaceId),
+            eq(connectionTools.connectionId, connectionId),
+          ),
+        );
+    },
+
     async toolLists(workspaceId) {
       const rows = await db
         .select()

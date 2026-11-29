@@ -2,6 +2,7 @@ import type {
   ConnectionHealth,
   Grant,
   McpSettings,
+  McpTool,
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
@@ -61,9 +62,30 @@ export type ConnectionStore = {
     liveHash: string,
     seenAt: string,
   ): Promise<void>;
+  /** Forgets the tool list a connection's server gave, as when the connection moved to another address. */
+  forgetTools(workspaceId: string, connectionId: string): Promise<void>;
   /** The tool lists read so far, by connection id. A row that does not parse is left out. */
   toolLists(workspaceId: string): Promise<Map<string, ToolList>>;
   setHealth(workspaceId: string, connectionId: string, health: ConnectionHealth): Promise<void>;
   /** The connection with its secret, grants, tools and calls. */
   remove(workspaceId: string, connectionId: string): Promise<'removed' | 'not_found'>;
+};
+
+/**
+ * What the relay's internal door said of a server it was asked to read: its tools, with the hash
+ * of their canonical JSON; why it could not (`message` is the relay's words, which may quote the
+ * server, so they are never logged); or that the relay itself did not answer.
+ */
+export type ProbeAnswer =
+  | { kind: 'tools'; tools: McpTool[]; toolsHash: string }
+  | { kind: 'unreachable' | 'refused' | 'not_mcp' | 'too_large'; message: string }
+  | { kind: 'relay_unavailable' };
+
+/**
+ * The relay's internal door, which connects to a server with the credential it is handed and
+ * lists its tools: cloud-api never connects to an address a customer typed. It answers
+ * `relay_unavailable` rather than throwing when the relay does not answer.
+ */
+export type RelayProbe = {
+  probe(input: { url: string; headers: Record<string, string> }): Promise<ProbeAnswer>;
 };
