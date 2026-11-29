@@ -89,14 +89,15 @@ export function ItemHeader({
 export function Disclosure({
   summary,
   children,
-  open = false,
+  unfolded = false,
 }: {
   readonly summary: ReactNode;
   readonly children: ReactNode;
-  readonly open?: boolean;
+  /** Whether it starts open. */
+  readonly unfolded?: boolean;
 }) {
   return (
-    <details className="cui-disclosure" open={open}>
+    <details className="cui-disclosure" open={unfolded}>
       <summary>{summary}</summary>
       <div className="cui-disclosure-body">{children}</div>
     </details>

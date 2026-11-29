@@ -11,7 +11,7 @@ import { ItemHeader, ItemRow, Preformatted, Tag } from './parts.tsx';
 
 type TagColor = 'gray' | 'blue' | 'amber' | 'red' | 'green';
 
-const isOpen = (status: ItemOf<'approval_request'>['status']) =>
+const isWaiting = (status: ItemOf<'approval_request'>['status']) =>
   status === 'pending' || status === 'waiting' || status === 'running';
 
 const REQUEST_KINDS: Record<ItemOf<'approval_request'>['requestKind'], string> = {
@@ -23,12 +23,12 @@ const REQUEST_KINDS: Record<ItemOf<'approval_request'>['requestKind'], string> =
 };
 
 export function ApprovalRequestView({ item }: { readonly item: ItemOf<'approval_request'> }) {
-  const open = isOpen(item.status);
+  const waiting = isWaiting(item.status);
   return (
     <ItemRow kind={item.type} status={item.status} tone="request">
       <div className="cui-card">
         <ItemHeader label={item.title ?? `Approval: ${REQUEST_KINDS[item.requestKind]}`}>
-          {open ? (
+          {waiting ? (
             <Tag color="amber">Waiting for you</Tag>
           ) : (
             <Tag color={item.status === 'completed' ? 'green' : 'gray'}>
@@ -42,7 +42,7 @@ export function ApprovalRequestView({ item }: { readonly item: ItemOf<'approval_
         {item.pushHooks === undefined ? null : (
           <div className="cui-item-detail">Push hooks on {item.pushHooks.branch}</div>
         )}
-        {open && item.options !== undefined && item.options.length > 0 ? (
+        {waiting && item.options !== undefined && item.options.length > 0 ? (
           <ul className="cui-list cui-muted">
             {item.options.map((option) => (
               <li key={option.decision}>
@@ -59,12 +59,12 @@ export function ApprovalRequestView({ item }: { readonly item: ItemOf<'approval_
 
 export function UserInputRequestView({ item }: { readonly item: ItemOf<'user_input_request'> }) {
   const answer = item.questionAnswer === undefined ? null : getQuestionAnswerPreview(item.questionAnswer);
-  const open = answer === null && (item.status === 'pending' || item.status === 'waiting');
+  const waiting = answer === null && (item.status === 'pending' || item.status === 'waiting');
   return (
     <ItemRow kind={item.type} status={item.status} tone="request">
       <div className="cui-card">
         <ItemHeader label={item.title ?? 'A question for you'}>
-          {open ? <Tag color="amber">Waiting for you</Tag> : null}
+          {waiting ? <Tag color="amber">Waiting for you</Tag> : null}
         </ItemHeader>
         {item.questions.map((question) => (
           <div className="cui-question" key={question.id}>
