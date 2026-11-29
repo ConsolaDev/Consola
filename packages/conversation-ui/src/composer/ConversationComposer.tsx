@@ -23,11 +23,14 @@
  *   (`draft.ts`), so both survive the view unmounting.
  * - **Ended.** A conversation whose session has ended, or one read from its stored record, shows
  *   no composer, only a line saying so.
- * - **Not offered here:** attachments (the host stores none, and a message's images inside one
- *   socket frame would pass the frame's limit: they need an upload path of their own), `@`
- *   mentions of models or threads (a session's host serves its one thread, and a model picker is
- *   the app's), steering a running turn, and editing a queued message or making it a steer (the
- *   host offers neither: remove it and write it again).
+ * - **Attachments**, where the app offers them (`allowAttachments`): a file picked, pasted or
+ *   dropped joins the message, checked as it is attached (`attachments.tsx`), and goes up to the
+ *   host before the message that names it (`conversation-client`'s upload), never inside the
+ *   message's frame. An image shows a preview from a `blob:` URL of its own file.
+ * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
+ *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
+ *   running turn, and editing a queued message or making it a steer (the host offers neither:
+ *   remove it and write it again).
  */
 import type {
   ModelSelection,
@@ -40,9 +43,28 @@ import type { ConversationPhase } from '@consola/conversation-client/state/conve
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
 import { Button } from '@radix-ui/themes';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
+import type {
+  ClipboardEvent,
+  DragEvent,
+  FormEvent,
+  KeyboardEvent,
+  ReactNode,
+  RefObject,
+} from 'react';
 
-import { EMPTY_DRAFT, confirmed, refused, sent, tooLong, typed } from './draft.ts';
+import { attachFiles, ComposerAttachments } from './attachments.tsx';
+import {
+  attached,
+  carriesAttachments,
+  confirmed,
+  detached,
+  EMPTY_DRAFT,
+  refused,
+  sent,
+  toUpload,
+  tooLong,
+  typed,
+} from './draft.ts';
 import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
 import { composerFacts } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
@@ -84,6 +106,11 @@ export interface ConversationComposerProps {
   readonly onDraftChange?: ((update: DraftUpdate) => void) | undefined;
   /** Takes the keyboard as it mounts. Only when the person asked for it (a new conversation). */
   readonly autoFocus?: boolean | undefined;
+  /**
+   * Lets the person attach files to a message (pick, paste or drop): only where the host stores
+   * uploads (`@consola/host` does). Off by default.
+   */
+  readonly allowAttachments?: boolean | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -224,6 +251,7 @@ export function ConversationComposer({
   draft: heldDraft,
   onDraftChange,
   autoFocus = false,
+  allowAttachments = false,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -239,6 +267,9 @@ export function ConversationComposer({
   );
   // Said once a send is refused for its length, until the person types again.
   const [lengthRefused, setLengthRefused] = useState(false);
+  // What refused the last files attached, until the person attaches or removes one again.
+  const [attachRefusal, setAttachRefusal] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const message = useCommand(runCommand);
   const stop = useCommand(runCommand);
   const resume = useCommand(runCommand);
@@ -262,9 +293,13 @@ export function ConversationComposer({
   }
 
   const text = draft.text.trim();
+  const { attachments } = draft;
   const ready = projection !== null && status !== 'failed';
-  const canSend = ready && text.length > 0 && !message.busy;
-  const resending = draft.unconfirmed !== null && draft.unconfirmed.text === text;
+  const canSend = ready && (text.length > 0 || attachments.length > 0) && !message.busy;
+  const resending =
+    draft.unconfirmed !== null &&
+    draft.unconfirmed.text === text &&
+    carriesAttachments(draft.unconfirmed, attachments);
   const lengthProblem = lengthRefused ? tooLong(text) : null;
 
   /** The message for `body`, as the host will be sent it: new ids, and how it runs now. */
@@ -272,16 +307,56 @@ export function ConversationComposer({
     let command: StartThreadTurnInput = {
       threadId,
       commandId: newCommandId(),
-      message: { messageId: newMessageId(), role: 'user', text: body, attachments: [] },
+      message: {
+        messageId: newMessageId(),
+        role: 'user',
+        text: body,
+        attachments: attachments.map(toUpload),
+      },
       dispatchMode: resolveComposerDispatchMode({
         running: facts.running,
         alternateModifier: false,
         activeTurnDefault: 'queue',
       }),
     };
-    if (facts.firstMessage) command = { ...command, titleSeed: body };
+    // A message of attachments alone seeds the title with the first one's name: a seed is never
+    // empty.
+    const titleSeed = body === '' ? (attachments[0]?.name ?? '') : body;
+    if (facts.firstMessage && titleSeed !== '') command = { ...command, titleSeed };
     if (modelSelection !== undefined) command = { ...command, modelSelection };
-    return { text: body, command, reason: null };
+    return {
+      text: body,
+      attachmentIds: attachments.map((attachment) => attachment.uploadId),
+      command,
+      reason: null,
+    };
+  };
+
+  const attach = (files: readonly File[]) => {
+    if (!allowAttachments || message.busy || files.length === 0) return;
+    const { added, refusal: problem } = attachFiles(attachments, files);
+    setAttachRefusal(problem);
+    if (added.length > 0) changeDraft(attached(added));
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData.files);
+    if (!allowAttachments || files.length === 0) return;
+    // A pasted file joins the message; text pasted with it goes into the box as usual.
+    if (event.clipboardData.getData('text/plain') === '') event.preventDefault();
+    attach(files);
+  };
+
+  const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
+  const onDragOver = (event: DragEvent<HTMLFormElement>) => {
+    if (!allowAttachments || !carriesFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = message.busy ? 'none' : 'copy';
+  };
+  const onDrop = (event: DragEvent<HTMLFormElement>) => {
+    if (!allowAttachments || !carriesFiles(event)) return;
+    event.preventDefault();
+    attach(Array.from(event.dataTransfer.files));
   };
 
   const submit = async () => {
@@ -290,11 +365,9 @@ export function ConversationComposer({
       setLengthRefused(true);
       return;
     }
-    // The same text again, unconfirmed, is the same message: the very command, its ids included.
-    const sending =
-      draft.unconfirmed !== null && draft.unconfirmed.text === text
-        ? draft.unconfirmed
-        : messageFor(text);
+    // The same text and attachments again, unconfirmed, are the same message: the very command,
+    // its ids included.
+    const sending = resending && draft.unconfirmed !== null ? draft.unconfirmed : messageFor(text);
     // This view's own `changeDraft`: the draft the message was sent from, even once unmounted.
     const settle = changeDraft;
     settle(sent(sending));
@@ -382,7 +455,24 @@ export function ConversationComposer({
           </ol>
         </section>
       )}
-      <form aria-busy={message.busy} className="cui-composer-form" onSubmit={onSubmit}>
+      <form
+        aria-busy={message.busy}
+        className="cui-composer-form"
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onSubmit={onSubmit}
+      >
+        {allowAttachments ? (
+          <ComposerAttachments
+            attachments={attachments}
+            busy={message.busy}
+            onRemove={(attachment) => {
+              changeDraft(detached(attachment.uploadId));
+              setAttachRefusal(null);
+              focusBox();
+            }}
+          />
+        ) : null}
         <textarea
           aria-describedby={hintId}
           aria-label={ariaLabel}
@@ -392,6 +482,7 @@ export function ConversationComposer({
             setLengthRefused(false);
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
           readOnly={message.busy}
           ref={box}
@@ -403,6 +494,11 @@ export function ConversationComposer({
             {lengthProblem ?? refusal}
           </div>
         )}
+        {attachRefusal === null ? null : (
+          <div className="cui-composer-error" role="alert">
+            {attachRefusal}
+          </div>
+        )}
         {stop.error === null ? null : (
           <div className="cui-composer-error" role="alert">
             {stop.error}
@@ -412,6 +508,35 @@ export function ConversationComposer({
           <span className="cui-composer-hint" id={hintId}>
             Enter sends, Shift+Enter starts a new line.
           </span>
+          {allowAttachments ? (
+            <>
+              <input
+                className="cui-composer-picker"
+                hidden
+                multiple
+                onChange={(event) => {
+                  attach(Array.from(event.currentTarget.files ?? []));
+                  // The same file picked again is a change too.
+                  event.currentTarget.value = '';
+                }}
+                ref={picker}
+                tabIndex={-1}
+                type="file"
+              />
+              <Button
+                {...unavailable(message.busy)}
+                color="gray"
+                onClick={() => {
+                  if (!message.busy) picker.current?.click();
+                }}
+                size="2"
+                type="button"
+                variant="soft"
+              >
+                Attach
+              </Button>
+            </>
+          ) : null}
           {facts.running ? (
             <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
               <Button

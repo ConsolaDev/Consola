@@ -585,7 +585,8 @@ and reaching the machine only through the socket, HTTP client or port the app ha
 it, and `agent-ui` does not move onto it. That one is no fork but Consola's own view (42.28),
 which Biome and Oxlint check: the timeline, every item kind drawn from the client's projection,
 each as untrusted Markdown (GitHub's allowlist for raw HTML, images only from origins the app
-names), and the composer (42.29), which sends, queues, stops and answers approvals and
+names), and the composer (42.29), which sends, queues, stops, attaches files (uploaded
+in chunks before the message that names them, CON-232) and answers approvals and
 questions as the client's commands through a runner the app hands in, opening no connection
 itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler builds it);
 `packages/conversation-ui/AGENTS.md` says more. A fork keeps

@@ -137,6 +137,7 @@ function ChatView({
             modelSelection={modelSelection}
             draft={draft}
             onDraftChange={changeDraft}
+            allowAttachments
           />
         </div>
       )}

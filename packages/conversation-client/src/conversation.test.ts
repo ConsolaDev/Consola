@@ -34,7 +34,8 @@ import * as HostConnection from "./connection/host.ts";
 import { HostConnectionTarget } from "./connection/model.ts";
 import * as EnvironmentSupervisor from "./connection/supervisor.ts";
 import * as Wakeups from "./connection/wakeups.ts";
-import { startThreadTurn } from "./operations/commands.ts";
+import { startThreadTurn, uploadAttachment } from "./operations/commands.ts";
+import type { AttachmentToUpload } from "./operations/commands.ts";
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import { getInitialServerConfig } from "./rpc/client.ts";
 import {
@@ -45,6 +46,7 @@ import {
   openStoredConversation,
 } from "./state/conversation.ts";
 import { followThread } from "./state/thread.ts";
+import { imageToUpload, pngBytes } from "./testing/attachments.ts";
 import { ASSISTANT_TEXT, type ReplayHost, startReplayHost } from "./testing/replayHost.ts";
 
 const WAIT = Duration.seconds(60);
@@ -101,6 +103,98 @@ const stateWhere = (conversation: Conversation, holds: (state: ConversationState
 
 
 describe("a conversation with a session's host", () => {
+  it.live(
+    "uploads an image in chunks, answers it again for the same id, and refuses one too large before anything is sent",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-attachments";
+        const host = yield* startReplayHost(sessionId);
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const threadId = ThreadId.make(sessionId);
+          const thread = yield* followThread(threadId);
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "connected"),
+            Stream.runHead,
+          );
+          yield* thread.live;
+
+          // 1.2 MB: three chunks, each far under the frame's cap, read one at a time.
+          const bytes = pngBytes(1_200_000);
+          const reads: Array<readonly [number, number]> = [];
+          const image = imageToUpload(bytes, "6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a", reads);
+          const stored = yield* uploadAttachment(threadId, image);
+          expect(stored).toMatchObject({
+            type: "image",
+            name: "catalog-portal.png",
+            mimeType: "image/png",
+            sizeBytes: 1_200_000,
+          });
+          expect(stored.id.startsWith(`${sessionId}-`)).toBe(true);
+          expect(reads).toEqual([
+            [0, 524_288],
+            [524_288, 524_288],
+            [1_048_576, 151_424],
+          ]);
+
+          // The same upload again, as a message sent again carries it: nothing is read or sent.
+          reads.length = 0;
+          expect(yield* uploadAttachment(threadId, image)).toEqual(stored);
+          expect(reads).toEqual([]);
+
+          // Too large: said before anything is read, and no message reaches the thread.
+          const tooLarge = imageToUpload(
+            pngBytes(11 * 1024 * 1024),
+            "0b0e5c3a-6a1f-4e2d-8c9b-7f6e5d4c3b2a",
+            reads,
+          );
+          const refused = yield* startThreadTurn({
+            threadId,
+            message: {
+              messageId: MessageId.make(`message:${sessionId}:1`),
+              role: "user",
+              text: "Look at this.",
+              attachments: [tooLarge],
+            },
+          }).pipe(Effect.flip);
+          expect(errorDisplayMessage(refused)).toBe(
+            '"catalog-portal.png" is too large to attach: it is 11 MiB, and an image can be at most 10 MiB.',
+          );
+          expect(reads).toEqual([]);
+          // Six 50 MiB files pass every rule for one file, and not together: refused as a whole,
+          // before a byte of any is read.
+          const archives: AttachmentToUpload[] = Array.from({ length: 6 }, (_, index) => ({
+            uploadId: `1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c${index.toString().padStart(2, "0")}`,
+            type: "file",
+            name: `catalog-portal-${index}.zip`,
+            mimeType: "application/zip",
+            sizeBytes: 50 * 1024 * 1024,
+            read: async (offset, length) => {
+              reads.push([offset, length]);
+              return new Uint8Array(length);
+            },
+          }));
+          const together = yield* startThreadTurn({
+            threadId,
+            message: {
+              messageId: MessageId.make(`message:${sessionId}:1`),
+              role: "user",
+              text: "Look at these.",
+              attachments: archives,
+            },
+          }).pipe(Effect.flip);
+          expect(errorDisplayMessage(together)).toBe(
+            "These attachments are too large to send together: they are 300 MiB, and a message can carry at most 128 MiB.",
+          );
+          expect(reads).toEqual([]);
+          const projection = yield* thread.live;
+          expect(projection.turnItems.filter((item) => item.type === "user_message")).toEqual([]);
+        }).pipe(Effect.provide(clientLayer(host)), Effect.scoped, Effect.timeout(WAIT));
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+
   it.live(
     "signs in, sends a message, follows the thread to its end, and resumes it on a new socket",
     () =>

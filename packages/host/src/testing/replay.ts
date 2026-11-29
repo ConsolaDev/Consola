@@ -111,7 +111,7 @@ export const replayClaudeDriver = (
         return REPLAY_TITLE;
       },
       mcp,
-      cutShort,
+      { cutShort },
     ),
 });
 
@@ -125,6 +125,8 @@ export const replayClaudeDriver = (
  */
 export const replayClaudeDriverPerInstance = (
   transcript: ReplayTranscript,
+  /** Sees every frame each instance's adapter sends the SDK (the replay's `onOutbound`). */
+  onOutbound?: (frame: unknown) => void,
 ): AnyProviderDriver<HostDriversEnv> => {
   const asked = new Map<string, number>();
   const order: string[] = [];
@@ -151,6 +153,7 @@ export const replayClaudeDriverPerInstance = (
           return replayTitleOn(input.instanceId, count);
         },
         undefined,
+        onOutbound === undefined ? {} : { onOutbound },
       ),
   };
 };
@@ -160,8 +163,14 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   transcript: ReplayTranscript,
   titled: (request: ThreadTitleGenerationInput) => string,
   mcp: ClaudeReplayMcp | undefined,
-  cutShort = false,
+  options: {
+    /** Plays on a cursor its close does not check (the restart harness's). */
+    readonly cutShort?: boolean;
+    /** Sees every frame the adapter sends the SDK (the replay's `onOutbound`). */
+    readonly onOutbound?: (frame: unknown) => void;
+  } = {},
 ) {
+  const { cutShort = false, onOutbound } = options;
   const instance = yield* created;
   // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
   // the app's calls find it running. One cut short plays on a cursor its close does not check
@@ -169,10 +178,10 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   const adapter = yield* (
     cutShort && mcp === undefined
       ? makeClaudeRestartReplayHarness(transcript).harness.makeAdapter(transcript)
-      : ClaudeReplayHarness.makeAdapter(
-          transcript,
-          mcp === undefined ? undefined : { mcp, holdOpen: true },
-        )
+      : ClaudeReplayHarness.makeAdapter(transcript, {
+          ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
+          ...(onOutbound === undefined ? {} : { onOutbound }),
+        })
   ).pipe(Effect.orDie);
   return {
     ...instance,

@@ -1,5 +1,6 @@
 import type { ChatAttachment } from "@consola/conversation";
 import { assistantCitationsToPlainText } from "../shared/assistantCitations.ts";
+import { quoteAttachmentName } from "./attachmentPrompt.ts";
 import { isAttachmentOnlyBootstrapPrompt } from "../shared/composerContextReferences.ts";
 
 export type ThreadTitleMessage = {
@@ -44,7 +45,10 @@ export function formatThreadTitleContext(messages: ReadonlyArray<ThreadTitleMess
     const cached = formatted.get(section.index);
     if (cached !== undefined) return cached;
     const text = assistantCitationsToPlainText(section.message.text).trim();
-    const names = section.message.attachments?.map((attachment) => attachment.name).join(", ");
+    // Each name quoted, so a name can close neither the list nor its line (`quoteAttachmentName`).
+    const names = section.message.attachments
+      ?.map((attachment) => quoteAttachmentName(attachment.name))
+      .join(", ");
     const contents = [text, ...(names ? [`[Attachments: ${names}]`] : [])]
       .filter(Boolean)
       .join("\n");

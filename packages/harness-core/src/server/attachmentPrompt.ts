@@ -151,6 +151,23 @@ function compactAccessibilityForPrompt(
   };
 }
 
+/**
+ * An attachment's name as a prompt quotes it (Consola, CON-232): in double quotes, with every
+ * quote and backslash escaped, and every control, invisible formatting (`\p{Cf}`: a right-to-left
+ * override, a zero-width space) or line or paragraph separator character written as `\u{…}`. The
+ * name is the person's, or whoever sent it, so it can neither close its quote, nor the
+ * `[Attached … ]` frame around it, nor hide its extension. A session's host refuses such names
+ * at upload (`@consola/conversation/attachmentUpload`); this holds for whatever else names one.
+ */
+export function quoteAttachmentName(name: string): string {
+  const escaped = name.replace(/[\\"\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) =>
+    character === "\\" || character === '"'
+      ? `\\${character}`
+      : `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`,
+  );
+  return `"${escaped}"`;
+}
+
 export function isProviderNativeImageAttachment(attachment: ChatAttachment): boolean {
   return (
     attachment.type === "image" && isProviderSendTurnSupportedImageMimeType(attachment.mimeType)
@@ -177,8 +194,8 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
         : yield* input.resolveExtractedTextPath(path);
     const context =
       path === null
-        ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
-        : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
+        ? `[Attached ${attachment.type} ${quoteAttachmentName(attachment.name)} is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
+        : `[Attached ${attachment.type} ${quoteAttachmentName(attachment.name)} is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
     text = text ? `${text}\n\n${context}` : context;
   }
 

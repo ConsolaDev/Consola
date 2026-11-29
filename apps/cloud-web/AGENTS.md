@@ -765,7 +765,10 @@ id, and every status is the API's.
   `THREAD_REFUSED_WORDS` with Try again (`followAgain`, which subscribes
   again). Once the session has ended there is no connection to speak of
   (`none`), and Try again on it does nothing.
-- **The composer** sends the person's messages and answers; its draft (the
+- **The composer** sends the person's messages and answers, and takes
+  attachments (`allowAttachments`: the session host stores uploads, CON-232),
+  previewing an image from a `blob:` URL of the person's own file, which the
+  page's `img-src` allows beside `data:`; its draft (the
   text, and a message the host has not confirmed, with its ids) is held per
   session in the page's memory (`ui/composerDrafts.ts`), so leaving the page
   and coming back finds it, and a resend keeps its ids. The model picker is

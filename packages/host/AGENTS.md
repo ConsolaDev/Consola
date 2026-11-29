@@ -106,11 +106,14 @@ No ring of either program reaches the other's, and no core ring reaches either.
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
   replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
   connected as `@t3tools/client-runtime` connects it, which the host's own
-  tests and `@consola/agent-ui`'s use; the end-to-end test connects with
-  `@consola/conversation-client` instead), `replaySession.ts`
+  tests and `@consola/agent-ui`'s use, and a raw client of `attachments.upload`
+  on a socket of its own, `connectAttachmentUploads`; the end-to-end test
+  connects with `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `session/bin.test.ts` starts with
   node), `replayMachine.ts` (the machine host's command over a replay, which
-  `machine/adapters/machineServer.test.ts` starts with node),
+  `machine/adapters/machineServer.test.ts` starts with node; with
+  `CONSOLA_TEST_OUTBOUND_FILE=<file>` it appends every frame the replay's
+  adapter sends the SDK to that file, a JSON line each),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;
@@ -627,7 +630,8 @@ port does not close an idle chat.
   reads the result an app's tool returned, which the projection leaves out;
   another thread is t3's typed not-found error). Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
-  what an app may reach. Each follows its
+  what an app may reach. Consola's own, beside t3's group, is
+  `attachments.upload` ("Attachments", below). Each of t3's follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread
@@ -771,6 +775,117 @@ orchestration's `boundary.test.ts` checks along every chain ("No harness the
 host does not register is in its graph", below), and the settings it redacts
 for a client take their secret fields from the forms the host registers
 (`HOST_SETTINGS_FORMS`, through `providerSecretFieldsOf`).
+
+### Attachments
+
+A message names its attachments by the ids the host stored them under, and
+the bytes come first, in chunks over the same socket
+(`@consola/conversation/attachmentUpload`, `attachments.upload`, CON-232),
+never inside the message's frame. The server merges the upload's group into
+t3's (`HostRpcGroup`), serves it for the session's own thread alone, and hands
+each chunk to the session's store (`ThreadHandle.attachments`,
+`runtime/attachmentUploads.ts`) whose decisions are `core/attachmentUpload.ts`'s.
+The bytes are the person's and untrusted:
+
+- **Where they go.** Into the orchestration's attachments folder
+  (`ServerConfig.attachmentsDir`, under the host's state, never the session's
+  folder), where every harness reads an attachment from
+  (`resolveAttachmentPath`). An upload is written to
+  `upload-<uploadId>.part`, opened once with `wx`, so nothing already there,
+  a link included, is written through, in order and never past the size its
+  description gave (a chunk the host has, or one past a gap, writes nothing
+  and is answered with what the host holds). Once whole it is renamed into
+  place under a new id of the thread's (`createAttachmentId`), its path made
+  by the orchestration's own rules, so a name never becomes a path.
+- **What is stored.** An image only when its first bytes are the type it was
+  sent as (`sniffImageType`: PNG, JPEG, GIF or WebP; an SVG, HTML or a script
+  under an image's name is refused, `not-an-image`, and its bytes deleted); a
+  file's bytes as they came, which the agent is told the path of and reads as
+  a file. A file's bytes are never checked, so a file that says it is an image
+  (`image/…` in any case, an SVG's `image/svg+xml` say) is stored as
+  `application/octet-stream` (`storedMimeType`): Pi's harness sends any
+  `image/…` attachment to its model as an image.
+- **A name** is never a path, and the agent reads it in its prompt
+  (`[Attached file "<name>" is saved at: <path>]`), so the wire refuses one
+  with a control character, a line or paragraph separator or an invisible
+  formatting character (a right-to-left override would hide its extension),
+  and harness-core quotes it, in a turn's prompt and in the title prompts
+  with its type (`quoteAttachmentName`: quotes and backslashes escaped,
+  anything invisible written as `\u{…}`), so it closes neither its quote nor
+  its frame.
+- **How much.** At most `MAX_RECEIVING_UPLOADS` (8) under way at once, and
+  `UNSENT_UPLOADS_MAX_BYTES` (256 MiB, twice the 128 MiB one message may
+  carry in all, `ATTACHMENT_MESSAGE_MAX_BYTES`) of uploads no message has
+  named yet; past either a new upload is `busy`. So a whole message uploads
+  while no more than one other message's worth is held unsent (a send that
+  failed part-way); nothing deletes an unsent upload but its hour. An upload
+  with no chunk for `UPLOAD_IDLE_MS` (10 minutes), or not whole within
+  `UPLOAD_MAX_MS` (half an hour, however often its chunks come: a drip of a
+  byte every few minutes would otherwise hold its place for good), and a
+  stored one no message names within
+  `UNSENT_KEEP_MS` (an hour), are dropped and their bytes deleted: by a timer
+  every `SWEEP_EVERY_MS` (a minute), so a quiet session keeps nothing past its
+  time, and before every chunk and every message, so a message never names
+  one past its hour. Partial files a host killed outright left are the
+  orchestration's start-up sweep's (`sweepStalePendingAttachments`: every
+  `.part` an hour old).
+- **What a message may name.** `ThreadHandle.dispatch` checks every
+  attachment a `message.dispatch` names, and every one a
+  `runtime-request.respond` carries (`attachmentsByQuestionId`), against what
+  it stored for the thread, with the same type, name, type of content and
+  size (`decideNamedAttachments`), and hands the orchestration its own copy of
+  each, so nothing a client added to one goes with it. Each is named once,
+  and together they are what one message may carry, judged on what the host
+  stored, never on what the message says (`messageAttachmentLimitRefusal`,
+  the wire's rule, which the client asks too: at most 100, 80 MiB of images,
+  and 128 MiB in all); an answer's attachments are judged together across its questions.
+  A harness reads every image of a message into memory at once (the ACP
+  registry's and Pi's base64 each one), so this is the host's to hold, not the
+  client's alone. Anything else (an id never uploaded here, another thread's,
+  an MCP app's saved page under a file's name, one dropped as unsent, one
+  named twice, too many) is `AttachmentRefused`, answered in the dispatch's
+  refusal, before the orchestrator sees the command. What a command names is
+  held from the moment it is resolved, under the store's lock, so neither the
+  sweep nor the session's close drops a file the thread is about to name
+  (`dispatchWithStoredAttachments`). Once the orchestration takes the command,
+  or nobody can tell whether it did (an interruption, a client's timeout, a
+  defect), the attachments are kept for as long as the host runs, a message
+  queued behind a long turn included; only a refusal lets them go, and a
+  failed read of the thread after the dispatch keeps them.
+- **Per session.** Each session has a store of its own, opened in the
+  session's scope (`openSessionIn`): closing the session drops its partial
+  files and the uploads no message named (nothing could name them now), and
+  it takes no chunk after. On the machine host every session
+  shares the composition's attachments folder, and the limits above hold per
+  session (eight sessions may each have 256 MiB unsent); a session's message
+  names only what its own store holds, and a chunk for another session's
+  thread is `not-this-thread`.
+- **In memory.** The store's state lives in the process: a host that restarts
+  forgets its uploads, and a message naming one is refused, to be attached
+  again.
+
+`core/attachmentUpload.test.ts` holds the decisions (a message's limits on
+what the host stored, an attachment named twice or a thousand times),
+`runtime/attachmentUploads.test.ts` the store on disk (chunks in order, a
+resend answered, an SVG refused as an image with nothing left and stored as
+unchecked bytes as a file, a link at the part's place
+never written through, an answer's attachments judged across its questions,
+what a dispatch names held through the sweep and a close, and kept unless
+refused, an interruption included,
+the sweeps on the test clock, on their timer and before a message, a slow
+drip dropped at its half hour, nothing
+unsent once the session closes and no chunk after),
+`threadRuntime.test.ts` a message naming an uploaded image, which reaches the
+thread as the host stored it and is kept so by the ended session's record,
+and one naming an id the host never stored, refused, and
+`machine/adapters/machineServer.test.ts` the machine host over its socket,
+with a raw client of the upload (`testing/t3Client.ts`'
+`connectMachineUploads`, none of the client's checks): an image in two chunks,
+refused on another session's socket and in another session's message, a
+message naming it twice refused, and one naming it once reaching the thread,
+with Claude's harness reading the stored file into its prompt (an image block
+of its bytes, among the frames `CONSOLA_TEST_OUTBOUND_FILE` records) and no
+failure but the replay's own at that prompt frame.
 
 ### The host never starts a CLI in full access
 
