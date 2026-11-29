@@ -1,0 +1,137 @@
+/**
+ * The timeline in a real page: a long conversation draws only the rows near the view, it opens
+ * at the end and follows the end while the person is there, stays where they scrolled to, and
+ * says where the thread stands.
+ */
+import type { OrchestrationV2TurnItem } from '@consola/conversation';
+import { act } from 'react';
+import { describe, expect, it } from 'vite-plus/test';
+
+import { assistantMessage, projectionOf, userMessage } from '../testing/items.ts';
+import { frames, render } from '../testing/render.tsx';
+import { ConversationTimeline } from './ConversationTimeline.tsx';
+
+const ROWS = 2000;
+
+const conversation = (count: number): OrchestrationV2TurnItem[] =>
+  Array.from({ length: count }, (_, index) =>
+    index % 2 === 0
+      ? userMessage(`user-${index}`, index, `Question ${index}`)
+      : assistantMessage(`assistant-${index}`, index, `Answer ${index}, with a paragraph of text.`),
+  );
+
+const scrollerOf = (container: HTMLElement) =>
+  container.querySelector('.cui-timeline') as HTMLElement;
+
+const distanceFromEnd = (element: HTMLElement) =>
+  element.scrollHeight - element.scrollTop - element.clientHeight;
+
+/** Waits until the view has settled at its end. */
+async function settledAtEnd(element: HTMLElement): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        await frames(2);
+        return distanceFromEnd(element);
+      },
+      { timeout: 10_000 },
+    )
+    .toBeLessThanOrEqual(2);
+}
+
+describe('a long conversation', () => {
+  it('draws only the rows near the view, and opens at the end', async () => {
+    const items = conversation(ROWS);
+    const { container } = await render(<ConversationTimeline projection={projectionOf(items)} />);
+    const scroller = scrollerOf(container);
+    await settledAtEnd(scroller);
+    const drawn = container.querySelectorAll('.cui-timeline-row');
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(drawn.length).toBeLessThan(60);
+    expect(container.textContent).toContain(`Answer ${ROWS - 1}`);
+    expect(container.textContent).not.toContain('Question 0');
+  });
+
+  it('follows the end as items arrive and an answer grows, while the person is there', async () => {
+    const items = conversation(200);
+    const view = await render(<ConversationTimeline projection={projectionOf(items)} />);
+    const scroller = scrollerOf(view.container);
+    await settledAtEnd(scroller);
+
+    const asked = [...items, userMessage('user-next', 200, 'One more question')];
+    await view.rerender(<ConversationTimeline projection={projectionOf(asked)} />);
+    await settledAtEnd(scroller);
+    expect(view.container.textContent).toContain('One more question');
+
+    const longAnswer = Array.from({ length: 40 }, (_, line) => `Line ${line} of the answer.`).join(
+      '\n\n',
+    );
+    for (const text of ['Line 0 of the answer.', longAnswer]) {
+      await view.rerender(
+        <ConversationTimeline
+          projection={projectionOf([...asked, assistantMessage('streaming', 201, text, true)])}
+          status="live"
+        />,
+      );
+      await settledAtEnd(scroller);
+    }
+    expect(view.container.textContent).toContain('Line 39 of the answer.');
+  });
+
+  it('stays where the person scrolled to, and offers a way back to the latest', async () => {
+    const items = conversation(200);
+    const view = await render(<ConversationTimeline projection={projectionOf(items)} />);
+    const scroller = scrollerOf(view.container);
+    await settledAtEnd(scroller);
+
+    await act(async () => {
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    await frames();
+    await view.rerender(
+      <ConversationTimeline
+        projection={projectionOf([...items, userMessage('user-new', 200, 'Something new')])}
+      />,
+    );
+    await frames();
+    expect(scroller.scrollTop).toBeLessThan(200);
+    const back = view.container.querySelector('.cui-to-end') as HTMLButtonElement | null;
+    expect(back?.textContent).toBe('Jump to the latest');
+    // Offered, never focused by itself.
+    expect(document.activeElement).not.toBe(back);
+
+    await act(async () => back?.click());
+    await settledAtEnd(scroller);
+    expect(view.container.textContent).toContain('Something new');
+    await expect.poll(() => view.container.querySelector('.cui-to-end')).toBeNull();
+  });
+});
+
+describe('where the thread stands', () => {
+  it('says it is loading, reconnecting or refused, and when nothing has been said', async () => {
+    const loading = await render(<ConversationTimeline projection={null} status="loading" />);
+    expect(loading.container.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading the conversation…',
+    );
+    const reconnecting = await render(
+      <ConversationTimeline projection={projectionOf(conversation(2))} status="reconnecting" />,
+    );
+    expect(reconnecting.container.querySelector('[role="status"]')?.textContent).toBe(
+      'Reconnecting…',
+    );
+    expect(reconnecting.container.textContent).toContain('Question 0');
+    const failed = await render(
+      <ConversationTimeline
+        error="This session does not serve that thread."
+        projection={null}
+        status="failed"
+      />,
+    );
+    expect(failed.container.querySelector('[role="status"]')?.textContent).toBe(
+      'This session does not serve that thread.',
+    );
+    const empty = await render(<ConversationTimeline projection={projectionOf([])} status="live" />);
+    expect(empty.container.textContent).toContain('Nothing has been said yet.');
+  });
+});

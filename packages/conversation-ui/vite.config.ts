@@ -82,7 +82,22 @@ export default defineConfig({
       {
         extends: true,
         optimizeDeps: {
-          include: ['vite-plus/test/browser', 'react', 'react-dom', 'react-dom/client'],
+          // Every dependency the tests' page loads, optimised in one pass before it starts: one
+          // found later is optimised on its own and gets a React of its own.
+          include: [
+            'vite-plus/test/browser',
+            'react',
+            'react/jsx-runtime',
+            'react/jsx-dev-runtime',
+            'react-dom',
+            'react-dom/client',
+            '@radix-ui/themes',
+            '@tanstack/react-virtual',
+            'react-markdown',
+            'remark-gfm',
+            'rehype-raw',
+            'rehype-sanitize',
+          ],
         },
         test: {
           name: 'browser',

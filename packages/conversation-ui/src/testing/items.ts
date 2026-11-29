@@ -320,14 +320,15 @@ export const MCP_APP_TOOL: ItemOf<'dynamic_tool'> = {
   type: 'dynamic_tool',
   toolName: 'sprocket.show_dashboard',
   input: {},
+  // As the host stores it: the app's reference beside the tool's own result.
   output: {
-    content: [{ type: 'text', text: 'The dashboard' }],
     t3McpApp: {
-      attachmentId: 'app-sprocket-1',
+      attachmentId: 'thread-sprocket-dashboard-html',
       server: 'sprocket',
       tool: 'show_dashboard',
       resourceUri: 'ui://sprocket/dashboard',
     },
+    result: { content: [{ type: 'text', text: 'The dashboard' }] },
   },
 };
 
