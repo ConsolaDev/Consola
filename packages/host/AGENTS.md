@@ -104,8 +104,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
   replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
   connected as `@t3tools/client-runtime` connects it, which the host's own
-  tests and `@consola/agent-ui`'s use; the end-to-end test connects with
-  `@consola/conversation-client` instead), `replaySession.ts`
+  tests and `@consola/agent-ui`'s use, and a raw client of `attachments.upload`
+  on a socket of its own, `connectAttachmentUploads`; the end-to-end test
+  connects with `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `session/bin.test.ts` starts with
   node), `replayMachine.ts` (the machine host's command over a replay, which
   `machine/adapters/machineServer.test.ts` starts with node),
@@ -770,22 +771,43 @@ The bytes are the person's and untrusted:
   `runtime-request.respond` carries (`attachmentsByQuestionId`), against what
   it stored for the thread, with the same type, name, type of content and
   size (`decideNamedAttachments`), and hands the orchestration its own copy of
-  each, so nothing a client added to one goes with it. Anything else (an id
-  never uploaded here, another thread's, an MCP app's saved page under a
-  file's name, one dropped as unsent) is `AttachmentRefused`, answered in the
-  dispatch's refusal, before the orchestrator sees the command. Once a
-  message is taken its attachments are kept for as long as the host runs.
+  each, so nothing a client added to one goes with it. Each is named once,
+  and together they are what one message may carry, judged on what the host
+  stored, never on what the message says (`messageAttachmentLimitRefusal`,
+  the wire's rule, which the client asks too: at most 100, and 80 MiB of
+  images); an answer's attachments are judged together across its questions.
+  A harness reads every image of a message into memory at once (the ACP
+  registry's and Pi's base64 each one), so this is the host's to hold, not the
+  client's alone. Anything else (an id never uploaded here, another thread's,
+  an MCP app's saved page under a file's name, one dropped as unsent, one
+  named twice, too many) is `AttachmentRefused`, answered in the dispatch's
+  refusal, before the orchestrator sees the command. Once a message is taken
+  its attachments are kept for as long as the host runs.
+- **Per session.** Each session has a store of its own, opened in the
+  session's scope (`openSessionIn`): closing the session drops its partial
+  files, and it takes no chunk after. On the machine host every session
+  shares the composition's attachments folder, and the limits above hold per
+  session (eight sessions may each have 256 MiB unsent); a session's message
+  names only what its own store holds, and a chunk for another session's
+  thread is `not-this-thread`.
 - **In memory.** The store's state lives in the process: a host that restarts
   forgets its uploads, and a message naming one is refused, to be attached
-  again. The machine host's (42.19) store is per session the same way.
+  again.
 
-`core/attachmentUpload.test.ts` holds the decisions,
+`core/attachmentUpload.test.ts` holds the decisions (a message's limits on
+what the host stored, an attachment named twice or a thousand times),
 `runtime/attachmentUploads.test.ts` the store on disk (chunks in order, a
 resend answered, an SVG refused with nothing left, a link at the part's place
-never written through, the sweeps on the test clock, no part file once the
-host stops), and `threadRuntime.test.ts` a message naming an uploaded image,
-which reaches the thread as the host stored it and is kept so by the ended
-session's record, and one naming an id the host never stored, refused.
+never written through, an answer's attachments judged across its questions,
+the sweeps on the test clock, no part file once the host stops),
+`threadRuntime.test.ts` a message naming an uploaded image, which reaches the
+thread as the host stored it and is kept so by the ended session's record,
+and one naming an id the host never stored, refused, and
+`machine/adapters/machineServer.test.ts` the machine host over its socket,
+with a raw client of the upload (`testing/t3Client.ts`'
+`connectMachineUploads`, none of the client's checks): an image in two chunks,
+refused on another session's socket and in another session's message, a
+message naming it twice refused, and one naming it once reaching the thread.
 
 ### The host never starts a CLI in full access
 
