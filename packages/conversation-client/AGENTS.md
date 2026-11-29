@@ -18,7 +18,8 @@ that has ended from the record Consola keeps of it (and switches a live one to
 it), and holds the presentation helpers and the MCP app host a view draws
 with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
-`conversation-ui` (42.28).
+`@consola/conversation-ui` (42.28, `packages/conversation-ui`), which is handed the
+projection this package follows (`ConversationThreadState`) and opens no connection itself.
 
 It is a fork of the thread path of t3code's `client-runtime`, out of the last
 copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder"), by
