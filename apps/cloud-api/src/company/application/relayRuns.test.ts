@@ -150,7 +150,10 @@ afterEach(async () => {
 });
 
 /** A workspace connection named `linear`, checked, granted to Support with `write`. */
-async function linear(owner: 'workspace' | 'support' = 'workspace') {
+async function linear(
+  owner: 'workspace' | 'support' = 'workspace',
+  access: 'read' | 'write' = 'write',
+) {
   const answer = await connections().add(eli(), {
     name: 'linear',
     displayName: 'Linear',
@@ -158,20 +161,24 @@ async function linear(owner: 'workspace' | 'support' = 'workspace') {
     apiKey: API_KEY,
     owner:
       owner === 'workspace' ? { kind: 'workspace' } : { kind: 'factory', factoryId: support.id },
-    grants: [{ factoryId: support.id, access: 'write' }],
+    grants: [{ factoryId: support.id, access }],
   });
   if (answer.kind !== 'added') throw new Error(`not added: ${answer.kind}`);
   return answer.connection.connectionId;
 }
 
-/** A run of Support in session `s1`, given `linear` with two tools, and its token. */
-async function runOf(connectionId: string, status: CloudSessionStatus = 'running') {
+/** A run of Support in session `s1`, given `linear` with `tools` (two, by default), and its token. */
+async function runOf(
+  connectionId: string,
+  status: CloudSessionStatus = 'running',
+  tools = ['list_issues', 'save_comment'],
+) {
   await sessions.insert(session('s1', status));
   const { token } = await runsWith().mint({
     workspaceId: W,
     sessionId: 's1',
     factoryId: support.id,
-    servers: [{ name: 'linear', connectionId, tools: ['list_issues', 'save_comment'] }],
+    servers: [{ name: 'linear', connectionId, tools }],
   });
   return token;
 }
@@ -260,6 +267,56 @@ describe('resolve', () => {
       kind: 'resolved',
       answer: { tools: ['list_issues', 'save_comment'] },
     });
+  });
+
+  it('drops the write tool once the grant is lowered to read, and keeps the read-only one', async () => {
+    const connectionId = await linear();
+    const token = await runOf(connectionId);
+    const lowered = await connections().setGrants(eli(), connectionId, [
+      { factoryId: support.id, access: 'read' },
+    ]);
+    expect(lowered.kind).toBe('granted');
+    expect(await resolve(token)).toMatchObject({
+      kind: 'resolved',
+      answer: { tools: ['list_issues'] },
+    });
+  });
+
+  it('answers unknown once the grant is lowered to read and the run named only write tools', async () => {
+    const connectionId = await linear();
+    const token = await runOf(connectionId, 'running', ['save_comment']);
+    await connections().setGrants(eli(), connectionId, [{ factoryId: support.id, access: 'read' }]);
+    expect(await resolve(token)).toEqual({ kind: 'unknown' });
+  });
+
+  it('answers the tools the run started with once a read grant is raised to write', async () => {
+    const connectionId = await linear('workspace', 'read');
+    const token = await runOf(connectionId, 'running', ['list_issues']);
+    await connections().setGrants(eli(), connectionId, [
+      { factoryId: support.id, access: 'write' },
+    ]);
+    expect(await resolve(token)).toMatchObject({
+      kind: 'resolved',
+      answer: { tools: ['list_issues'] },
+    });
+  });
+
+  it('drops, under a read grant, a tool the checked list no longer marks read-only or has', async () => {
+    const connectionId = await linear('workspace', 'read');
+    const token = await runOf(connectionId, 'running', ['list_issues', 'get_issue']);
+    next = {
+      kind: 'tools',
+      tools: [tool('list_issues', false), tool('get_issue', true)],
+      toolsHash: LIVE_HASH,
+    };
+    expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
+    expect(await resolve(token)).toMatchObject({
+      kind: 'resolved',
+      answer: { tools: ['get_issue'] },
+    });
+    next = { kind: 'tools', tools: [tool('search', true)], toolsHash: LIVE_HASH };
+    expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
+    expect(await resolve(token)).toEqual({ kind: 'unknown' });
   });
 
   it("does not ask the connection's health: that is the last check's word", async () => {

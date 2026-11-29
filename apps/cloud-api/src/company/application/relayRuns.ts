@@ -1,7 +1,7 @@
 import { isEnded } from '../domain/cloudSession.js';
 import { availableToFactory, credentialHeaders, sealBinding } from '../domain/mcpConnections.js';
 import type { ResolvedServer } from '../domain/mcpConnections.js';
-import { RELAY_ANSWER_SECONDS } from '../domain/relay.js';
+import { RELAY_ANSWER_SECONDS, toolsUnderGrant } from '../domain/relay.js';
 import type { McpCallRecord, RelayCall, RelayResolve } from '../domain/relay.js';
 import type {
   BoundSealer,
@@ -49,8 +49,9 @@ export type RelayRunStart = {
 
 /**
  * What a token reaches on a server: `resolved`, with the answer; `unknown` for a token or server
- * the run does not have, or a connection gone or no longer granted to the run's factory; `ended`
- * once the run's session ended; `unavailable` when the connection's key does not open.
+ * the run does not have, a connection gone or no longer granted to the run's factory, or none of
+ * the run's tools left under the grant as it is now; `ended` once the run's session ended;
+ * `unavailable` when the connection's key does not open.
  */
 export type RelayResolving =
   | { kind: 'resolved'; answer: RelayResolve }
@@ -93,10 +94,12 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * What the token whose hash is `tokenHash` reaches on `server`, checked in this order: the
      * token is one the app made; its session has not ended (`starting` or `running`); the run was
      * given the server; its connection is still there, and still granted to the run's factory (a
-     * factory's own connection has its grant too); its key opens. The tools are the run's, fixed
-     * when it started, never what the grants or the server say now. The connection's health is not
-     * asked: it is the last check's word, and a server unreachable then may answer now. A key
-     * that does not open leaves the connection `needs_reconnect`.
+     * factory's own connection has its grant too); some of its tools are left under the grant as
+     * it is now (`toolsUnderGrant`); its key opens. The tools are those the run was given as it
+     * started, never more: a `write` grant keeps them all, and a grant lowered to `read` keeps
+     * only those the checked list marks read-only. The connection's health is not asked: it is the
+     * last check's word, and a server unreachable then may answer now. A key that does not open
+     * leaves the connection `needs_reconnect`.
      */
     async resolve(tokenHash: string, server: string): Promise<RelayResolving> {
       const run = await tokens.findByHash(tokenHash);
@@ -109,14 +112,16 @@ export function createRelayRuns(ports: RelayRunPorts) {
       const given = run.servers.find((each) => each.name === server);
       if (given === undefined) return UNKNOWN;
       const { connectionId } = given;
-      const [connection, grants] = await Promise.all([
+      const [connection, grants, lists] = await Promise.all([
         store.findMcp(workspaceId, connectionId),
         store.grants(workspaceId),
+        store.toolLists(workspaceId),
       ]);
       if (connection === null) return UNKNOWN;
-      if (availableToFactory(factoryId, [connection], grants, new Map()).length === 0) {
-        return UNKNOWN;
-      }
+      const [available] = availableToFactory(factoryId, [connection], grants, lists);
+      if (available === undefined) return UNKNOWN;
+      const tools = toolsUnderGrant(given.tools, available);
+      if (tools.length === 0) return UNKNOWN;
       const about = `MCP connection ${connectionId} (workspace ${workspaceId}, session ${sessionId})`;
       const { sealer } = ports;
       if (sealer === null) {
@@ -144,7 +149,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
           connectionId,
           url: connection.settings.url,
           headers: credentialHeaders(connection.settings, apiKey),
-          tools: [...given.tools],
+          tools,
           until: at(ports.clock.nowSeconds() + RELAY_ANSWER_SECONDS),
         },
       };

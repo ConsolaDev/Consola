@@ -1,4 +1,4 @@
-import type { ResolvedServer } from './mcpConnections.js';
+import type { AvailableConnection, ResolvedServer } from './mcpConnections.js';
 
 /*
  * What the relay (`apps/relay`) asks the app about a run, and tells it: which server a run's token
@@ -72,3 +72,19 @@ export type RelayCall = {
 
 /** A call as the app records it (`mcp_call`): its own id, and the run's factory. */
 export type McpCallRecord = Omit<RelayCall, 'liveHash'> & { callId: string; factoryId: string };
+
+/**
+ * The tools a run may call on a connection now: those it was given as it started, narrowed by the
+ * factory's grant as it is now. A `write` grant keeps them all, and raising a grant mid-run
+ * gives nothing new. A `read` grant keeps only those the connection's checked list marks
+ * read-only, so a grant lowered mid-run takes the write tools away at the relay's next ask; a
+ * tool the list no longer has goes too, and with no list read, all of them.
+ */
+export function toolsUnderGrant(
+  given: readonly string[],
+  connection: Pick<AvailableConnection, 'access' | 'tools'>,
+): string[] {
+  if (connection.access === 'write') return [...given];
+  const listed = connection.tools?.tools ?? [];
+  return given.filter((name) => listed.some((tool) => tool.name === name && tool.readOnly));
+}
