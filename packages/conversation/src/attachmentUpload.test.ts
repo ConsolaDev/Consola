@@ -5,7 +5,9 @@ import {
   ATTACHMENT_UPLOAD_CHUNK_MAX_BYTES,
   AttachmentUploadChunk,
   attachmentRefusal,
+  ATTACHMENT_MESSAGE_MAX_BYTES,
   attachmentsRefusal,
+  messageAttachmentLimitRefusal,
   attachmentSizeText,
   attachmentTypeOf,
 } from "./attachmentUpload.ts";
@@ -110,6 +112,23 @@ describe("what may be attached", () => {
     );
     const small = { ...image, sizeBytes: 1 };
     expect(attachmentsRefusal(Array.from({ length: 101 }, () => small))).toMatch(/up to 100 files/);
+  });
+
+  it("says when a message's attachments, images and files, are over 128 MiB together", () => {
+    const file = { type: "file", name: "a.zip", mimeType: "application/zip", sizeBytes: 50 * MIB } as const;
+    expect(ATTACHMENT_MESSAGE_MAX_BYTES).toBe(128 * MIB);
+    // Six files of 50 MiB pass every rule for one attachment, and not together.
+    expect(attachmentsRefusal(Array.from({ length: 6 }, () => file))).toBe(
+      "These attachments are too large to send together: they are 300 MiB, and a message can carry at most 128 MiB.",
+    );
+    // 80 MiB of images and 48 MiB of files are a message's whole, and one byte more is not.
+    const image = { type: "image", name: "a.png", mimeType: "image/png", sizeBytes: 10 * MIB } as const;
+    const whole = [...Array.from({ length: 8 }, () => image), { ...file, sizeBytes: 48 * MIB }];
+    expect(attachmentsRefusal(whole)).toBeUndefined();
+    expect(messageAttachmentLimitRefusal(whole)).toBeUndefined();
+    expect(messageAttachmentLimitRefusal([...whole, { ...file, sizeBytes: 1 }])).toMatch(
+      /at most 128 MiB/,
+    );
   });
 
   it("writes a size as a person reads it", () => {

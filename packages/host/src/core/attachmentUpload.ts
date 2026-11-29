@@ -10,7 +10,10 @@
  * attachment this host stored for its thread, as the host stored it.
  */
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from '@consola/conversation';
-import { messageAttachmentLimitRefusal } from '@consola/conversation/attachmentUpload';
+import {
+  ATTACHMENT_MESSAGE_MAX_BYTES,
+  messageAttachmentLimitRefusal,
+} from '@consola/conversation/attachmentUpload';
 import type {
   AttachmentUploadChunk,
   AttachmentUploadProgress,
@@ -18,14 +21,17 @@ import type {
   StoredChatAttachment,
 } from '@consola/conversation/attachmentUpload';
 
-/** The most uploads under way at once, in one host. */
+/** The most uploads under way at once, in one session's store. */
 export const MAX_RECEIVING_UPLOADS = 8;
 
 /**
- * The most bytes the host holds of uploads no message has named yet, under way or stored: above
- * a message's 80 MiB of images and a 50 MiB file, so a whole message fits, with room to spare.
+ * The most bytes a session's store holds of uploads no message has named yet, under way or
+ * stored: twice what one message may carry together (`ATTACHMENT_MESSAGE_MAX_BYTES`, 128 MiB), so
+ * a whole message fits while no more than one other message's worth is held unsent (a send that
+ * failed part-way, whose attachments the person then changed). Past it a new upload is `busy`
+ * until one is sent or dropped.
  */
-export const UNSENT_UPLOADS_MAX_BYTES = 256 * 1024 * 1024;
+export const UNSENT_UPLOADS_MAX_BYTES = 2 * ATTACHMENT_MESSAGE_MAX_BYTES;
 
 /** An upload that gets no chunk for this long is dropped, and its bytes deleted. */
 export const UPLOAD_IDLE_MS = 10 * 60 * 1000;

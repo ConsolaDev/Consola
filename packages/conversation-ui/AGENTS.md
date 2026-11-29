@@ -296,7 +296,7 @@ still waits and whose runtime request is still pending).
   dropped on the composer is taken too (text pasted with it goes into the box).
   Each file is checked as it is attached with the wire's rules
   (`attachmentRefusal`, `attachmentsRefusal`: too large, images too large
-  together, an empty file), and one refused is said under the box, never
+  together, more than 128 MiB in all, an empty file), and one refused is said under the box, never
   attached. A file is sent as an image when it is PNG, JPEG, GIF or WebP, else
   as a file; a pasted one with no name is `pasted image.png` or `pasted file`.
   The list above the box shows each by its name and size, as text, with

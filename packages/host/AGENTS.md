@@ -764,8 +764,11 @@ The bytes are the person's and untrusted:
   `application/octet-stream` (`storedMimeType`): Pi's harness sends any
   `image/…` attachment to its model as an image.
 - **How much.** At most `MAX_RECEIVING_UPLOADS` (8) under way at once, and
-  `UNSENT_UPLOADS_MAX_BYTES` (256 MiB) of uploads no message has named yet;
-  past either a new upload is `busy`. An upload with no chunk for
+  `UNSENT_UPLOADS_MAX_BYTES` (256 MiB, twice the 128 MiB one message may
+  carry in all, `ATTACHMENT_MESSAGE_MAX_BYTES`) of uploads no message has
+  named yet; past either a new upload is `busy`. So a whole message uploads
+  while no more than one other message's worth is held unsent (a send that
+  failed part-way); nothing deletes an unsent upload but its hour. An upload with no chunk for
   `UPLOAD_IDLE_MS` (10 minutes), and a stored one no message names within
   `UNSENT_KEEP_MS` (an hour), are dropped and their bytes deleted. Partial
   files a stopped host left are the orchestration's start-up sweep's
@@ -778,8 +781,8 @@ The bytes are the person's and untrusted:
   each, so nothing a client added to one goes with it. Each is named once,
   and together they are what one message may carry, judged on what the host
   stored, never on what the message says (`messageAttachmentLimitRefusal`,
-  the wire's rule, which the client asks too: at most 100, and 80 MiB of
-  images); an answer's attachments are judged together across its questions.
+  the wire's rule, which the client asks too: at most 100, 80 MiB of images,
+  and 128 MiB in all); an answer's attachments are judged together across its questions.
   A harness reads every image of a message into memory at once (the ACP
   registry's and Pi's base64 each one), so this is the host's to hold, not the
   client's alone. Anything else (an id never uploaded here, another thread's,

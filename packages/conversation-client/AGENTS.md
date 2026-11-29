@@ -277,7 +277,9 @@ file is read a chunk at a time, never held whole: a page's
 
 - **Refused before anything is sent.** `startThreadTurn` checks every
   attachment first (`attachmentsRefusal`): a file too large, images too large
-  together, an empty one. The refusal is `AttachmentRefusedError` in words
+  together, more than a message carries in all (128 MiB), an empty one. The
+  host judges the same of what a message names, so a client that skips this
+  is refused there instead. The refusal is `AttachmentRefusedError` in words
   ("… is too large to attach: it is 11 MiB, and an image can be at most
   10 MiB."), and nothing is read or sent.
 - **Then each upload, in turn** (`uploadAttachment`): a first request with no
@@ -566,8 +568,8 @@ wire's cap equal to the gateway's. `rpc/session.test.ts` holds the joined
 frame's bound over the WebSocket driver's socket too.
 The upload is tested over each: `conversation.test.ts` uploads an image of
 three chunks to a replay host, finds it answered again for the same id with
-nothing read, and sees one too large refused with nothing read and no message
-in the thread; `gateway.test.ts` uploads five chunks through the session
+nothing read, and sees one too large, and six 50 MiB files together, refused
+with nothing read and no message in the thread; `gateway.test.ts` uploads five chunks through the session
 gateway with a pass, more than an HTTP request through the gateway may carry;
 `conversationPort.test.ts` uploads over a relayed port.
 `connection/host.test.ts` runs the driver under

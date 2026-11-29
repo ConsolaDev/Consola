@@ -234,9 +234,14 @@ port the desktop relays, so Consola's upload is its own
   file of any type up to 50 MiB (one that says it is an image, an SVG say, is
   stored as `application/octet-stream`: the host checks no file's bytes, and
   never lets one pass for an image), a name of at most 255 characters on one line,
-  at most 100 per message and 80 MiB of images together.
+  at most 100 per message, 80 MiB of images together, and
+  `ATTACHMENT_MESSAGE_MAX_BYTES` (128 MiB) of attachments in all, of which a
+  host holds at least twice unsent, so a whole message always uploads.
   `attachmentRefusal` and `attachmentsRefusal` say why in words, before any
-  byte is sent; `attachmentTypeOf` says which a file is sent as.
+  byte is sent; `messageAttachmentLimitRefusal` is the rule on what one
+  message (or one answer) carries together, which the host asks again of
+  what a message names, as it stored them; `attachmentTypeOf` says which a
+  file is sent as.
 - **A refusal** is `AttachmentUploadError` with its `reason` (`too-large`,
   `not-an-image`, `not-this-thread`, `conflict`, `busy`, `failed`). What the
   host checks besides is the host's (`packages/host/AGENTS.md`,

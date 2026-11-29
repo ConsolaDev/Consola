@@ -1,4 +1,5 @@
 import { ThreadId } from '@consola/conversation';
+import { ATTACHMENT_MESSAGE_MAX_BYTES } from '@consola/conversation/attachmentUpload';
 import type {
   AttachmentUploadChunk,
   StoredChatAttachment,
@@ -188,6 +189,25 @@ describe('decideNamedAttachments', () => {
         storedFor,
       ),
     ).toMatchObject({ ok: false, message: 'A message carries at most 100 attachments.' });
+  });
+
+  it('refuses six stored 50 MiB files together, over what a message carries, which a session holds twice', () => {
+    expect(UNSENT_UPLOADS_MAX_BYTES).toBe(2 * ATTACHMENT_MESSAGE_MAX_BYTES);
+    const files: StoredChatAttachment[] = Array.from({ length: 6 }, (_, index) => ({
+      type: 'file' as const,
+      id: `thread-1-archive-${index}`,
+      name: `catalog-${index}.zip`,
+      mimeType: 'application/zip',
+      sizeBytes: 50 * 1024 * 1024,
+    }));
+    const byId = new Map(files.map((file) => [file.id, file]));
+    expect(decideNamedAttachments(files.slice(0, 2), (id) => byId.get(id))).toMatchObject({
+      ok: true,
+    });
+    expect(decideNamedAttachments(files, (id) => byId.get(id))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/at most 128 MiB/),
+    });
   });
 
   it('judges what a message carries together by what the host stored', () => {

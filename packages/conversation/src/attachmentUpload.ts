@@ -200,13 +200,23 @@ export function attachmentRefusal(attachment: AttachmentFacts): string | undefin
   return undefined;
 }
 
+/**
+ * The most a message's attachments (or one answer's) carry together, images and files: 128 MiB.
+ * Over the 80 MiB of images and the 50 MiB of one file, so neither alone is cut, and a host holds
+ * at least twice this of uploads no message has named yet, so a whole message fits beside the
+ * uploads of one more left unsent (a send that failed part-way). Without it six 50 MiB files would
+ * pass every other rule, and a host would refuse the sixth only once five were held.
+ */
+export const ATTACHMENT_MESSAGE_MAX_BYTES = 128 * 1024 * 1024;
+
 /** What a message's attachments are said to be, for the rules on them together. */
 export type MessageAttachmentFacts = Pick<AttachmentFacts, "type" | "mimeType" | "sizeBytes">;
 
 /**
  * Why `attachments` cannot go together with one message (or one answer to a question), or
- * undefined: more than 100 of them, or images over 80 MiB together
- * (`getProviderAttachmentLimitError`, the wire's own rule for a message). The client asks it
+ * undefined: more than 100 of them, images over 80 MiB together
+ * (`getProviderAttachmentLimitError`, the wire's own rule for a message), or all of them over
+ * `ATTACHMENT_MESSAGE_MAX_BYTES`. The client asks it
  * before it reads a byte (`attachmentsRefusal`), and the host asks it again of what a message
  * names, as it stored them: a harness reads every image of a message into memory at once.
  */
@@ -216,8 +226,13 @@ export function messageAttachmentLimitRefusal(
   if (attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
     return getProviderAttachmentLimitError(attachments);
   }
-  const total = getProviderAttachmentLimitError(attachments);
-  return total === undefined ? undefined : `These attachments are too large to send together. ${total}`;
+  const images = getProviderAttachmentLimitError(attachments);
+  if (images !== undefined) return `These attachments are too large to send together. ${images}`;
+  const total = attachments.reduce((sum, attachment) => sum + attachment.sizeBytes, 0);
+  if (total > ATTACHMENT_MESSAGE_MAX_BYTES) {
+    return `These attachments are too large to send together: they are ${attachmentSizeText(total)}, and a message can carry at most ${attachmentSizeText(ATTACHMENT_MESSAGE_MAX_BYTES)}.`;
+  }
+  return undefined;
 }
 
 /**
