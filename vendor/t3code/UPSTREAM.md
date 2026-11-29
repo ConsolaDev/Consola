@@ -3466,8 +3466,8 @@ The packages the lifted server files brought in fail on macOS in the same way:
 ### The lifted server's tests
 
 They live in `apps/server/`, and `pnpm --filter t3 test` runs
-them all (51 files, 1,673 tests at `c1bc3845`); `pnpm --filter @t3tools/provider-claude test`
-ran the Claude ones (16 files, 725 tests) until 42.11 (CON-179): 15 of them run in
+them all (51 files, 1,673 tests at `c1bc3845`); the Claude ones (16 files, 725 tests) were the
+`provider-claude` entry package's own run until 42.11 (CON-179) removed that package: 15 of them run in
 `@consola/harness-claude` now (`pnpm --filter @consola/harness-claude test`, "Forked out of this
 folder", above), and the replay fixtures' one here, in `t3`'s run;
 `pnpm --filter @t3tools/provider-codex test` runs the Codex ones (20 files, 550

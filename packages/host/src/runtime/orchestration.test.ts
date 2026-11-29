@@ -1,7 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - The test gives the composition its own folders.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ThreadId } from '@consola/conversation';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
@@ -75,6 +76,49 @@ describe('layerOrchestration', () => {
         expect(Option.isNone(yield* credentials.get)).toBe(true);
         const saved = yield* settings.updateSettings({ threadTitleInstructions: 'Name it, Acme.' });
         expect(saved.threadTitleInstructions).toBe('Name it, Acme.');
+      }).pipe(Effect.scoped, Effect.runPromise);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // Claude's adapter draws an MCP app only through this save (`ProviderHost.snapshotMcpApp`);
+  // a host without it shows every app as a plain tool row.
+  it("gives the drivers t3's save of an MCP app's document, under the session's attachments", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), 'consola-host-state-'));
+    mkdirSync(join(stateDir, 'userdata'), { recursive: true });
+    writeFileSync(join(stateDir, 'userdata', 'settings.json'), JSON.stringify(SETTINGS));
+    try {
+      await Effect.gen(function* () {
+        const context = yield* Layer.build(layerOrchestration({ stateDir, harness: 'claude' }));
+        const host = Context.get(context, ProviderHost.ProviderHost);
+        const config = Context.get(context, ServerConfig.ServerConfig);
+        const snapshotMcpApp = host.snapshotMcpApp;
+        if (snapshotMcpApp === undefined) throw new Error('The host saves no MCP app.');
+        const reference = yield* snapshotMcpApp({
+          threadId: ThreadId.make('session-sprocket-mcp-app'),
+          server: 'sprocket.weather',
+          tool: 'show_weather',
+          resourceUri: 'ui://sprocket/weather.html',
+          contents: [
+            {
+              uri: 'ui://sprocket/weather.html',
+              mimeType: 'text/html;profile=mcp-app',
+              text: '<html><body>Acme weather</body></html>',
+            },
+          ],
+        });
+        expect(reference).toMatchObject({
+          server: 'sprocket.weather',
+          tool: 'show_weather',
+          resourceUri: 'ui://sprocket/weather.html',
+        });
+        expect(reference?.attachmentId).toMatch(/-html$/);
+        const saved = readFileSync(
+          join(config.attachmentsDir, `${reference?.attachmentId}.html`),
+          'utf8',
+        );
+        expect(saved).toContain('Acme weather');
       }).pipe(Effect.scoped, Effect.runPromise);
     } finally {
       rmSync(stateDir, { recursive: true, force: true });

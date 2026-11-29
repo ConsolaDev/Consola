@@ -275,10 +275,9 @@ describe('the host bundle', () => {
       inputs.filter((input) => /@cursor\/sdk|provider-cursor\/src\/server/.test(input)),
     ).toEqual([]);
     expect(inputs.some((input) => input.includes('@anthropic-ai/claude-agent-sdk/'))).toBe(true);
-    // Its JavaScript, never its native Claude Code executables: the template runs its own `claude`.
-    expect(
-      inputs.filter((input) => /@anthropic-ai\/claude-agent-sdk-(darwin|linux|win32)/.test(input)),
-    ).toEqual([]);
+    // Its JavaScript, never its native Claude Code executables (`claude-agent-sdk-<platform>…`,
+    // whatever platforms the SDK names next): the template runs its own `claude`.
+    expect(inputs.filter((input) => input.includes('@anthropic-ai/claude-agent-sdk-'))).toEqual([]);
     // None of the runner's code: the runner is a package of its own (`@consola/runner`), and
     // neither its sandboxes' interface nor E2B's SDK, which only it uses, is in the sandbox.
     expect(

@@ -94,7 +94,8 @@ tool whose `_meta.ui.resourceUri` names a `ui://` document is read through the
 CLI's own MCP connection (the SDK's `readMcpResource`), and the host saves it
 (`ProviderHost.snapshotMcpApp`, the orchestration's, with the tool's content
 security policy), its reference going into the tool's output. A host without
-`snapshotMcpApp` draws no app, and the tool stays a plain tool row. The
+`snapshotMcpApp` draws no app: the tool stays a plain tool row, and the adapter
+logs a warning naming the server, the tool and the document. The
 runtime's `mcpApps` (`listTools`, `callTool`, `readResource`) are
 harness-core's optional MCP app methods. 42.42 (CON-210) wires the rest.
 

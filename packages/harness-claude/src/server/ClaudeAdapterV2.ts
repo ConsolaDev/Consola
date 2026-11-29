@@ -6184,7 +6184,7 @@ function claudeProposedPlan(input: unknown): string | null {
  * What the adapter asks of the host it runs in (`ProviderHost`, which satisfies it): where a
  * chat attachment's file is and its extracted text, a save for an MCP app's document, and the
  * host's settings, for when to compact an idle thread. Without `snapshotMcpApp` an MCP app shows
- * as a plain tool row; without `settings` the instance's own `idleCompaction` decides.
+ * as a plain tool row, with a warning logged; without `settings` the instance's own `idleCompaction` decides.
  */
 export type ClaudeAdapterHost = Pick<
   ProviderHost.ProviderHost["Service"],
@@ -9576,8 +9576,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               toolCall.toolName,
             );
             const resourceUri = mcpAppToolResourceUri(match?.tool._meta);
+            if (match === undefined || resourceUri === undefined) return undefined;
             const snapshotMcpApp = host.snapshotMcpApp;
-            if (match === undefined || resourceUri === undefined || snapshotMcpApp === undefined) {
+            if (snapshotMcpApp === undefined) {
+              // The tool has an app, but this host saves none: say so rather than drop it unseen.
+              yield* Effect.logWarning(
+                "This host saves no MCP app (ProviderHost.snapshotMcpApp); showing a plain tool row.",
+                { server: match.server, tool: match.tool.name, resourceUri },
+              );
               return undefined;
             }
             const { contents } = yield* liveQuery.query.readMcpResource({
