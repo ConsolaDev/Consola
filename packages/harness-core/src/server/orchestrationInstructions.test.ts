@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it } from '@effect/vitest';
 
 import {
   CONSOLA_DEVICE_TOOL_INSTRUCTIONS,
@@ -7,19 +7,19 @@ import {
   consolaAcpPromptWithInstructions,
   consolaOrchestrationPrompt,
   consolaOrchestrationSystemPrompt,
-} from "./orchestrationInstructions.ts";
+} from './orchestrationInstructions.ts';
 
-describe("Consola device instructions", () => {
-  it("route device work through device_open and give Claude the line that loads the tools", () => {
-    for (const intent of ["`device_list`", "`device_open`", "`agent-device`", "ssh", "`hostId`"]) {
+describe('Consola device instructions', () => {
+  it('route device work through device_open and give Claude the line that loads the tools', () => {
+    for (const intent of ['`device_list`', '`device_open`', '`agent-device`', 'ssh', '`hostId`']) {
       assert.include(CONSOLA_DEVICE_TOOL_INSTRUCTIONS, intent);
     }
-    assert.notInclude(CONSOLA_DEVICE_TOOL_INSTRUCTIONS, "ToolSearch");
+    assert.notInclude(CONSOLA_DEVICE_TOOL_INSTRUCTIONS, 'ToolSearch');
     const loadLine =
-      " Load them with ToolSearch `select:mcp__t3-code__device_list,mcp__t3-code__device_open,mcp__t3-code__device_screenshot,mcp__t3-code__device_close`.";
+      ' Load them with ToolSearch `select:mcp__t3-code__device_list,mcp__t3-code__device_open,mcp__t3-code__device_screenshot,mcp__t3-code__device_close`.';
     assert.include(CONSOLA_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, loadLine);
     assert.equal(
-      CONSOLA_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH.replace(loadLine, ""),
+      CONSOLA_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH.replace(loadLine, ''),
       CONSOLA_DEVICE_TOOL_INSTRUCTIONS,
     );
   });
@@ -27,37 +27,37 @@ describe("Consola device instructions", () => {
   it("open the app before the returned command's snapshots, screenshots and input", () => {
     assert.include(
       CONSOLA_DEVICE_TOOL_INSTRUCTIONS,
-      "its snapshots, screenshots and input need `open <app>` first,",
+      'its snapshots, screenshots and input need `open <app>` first,',
     );
   });
 
-  it("keep the failure rule from taking over or closing a session another thread holds", () => {
+  it('keep the failure rule from taking over or closing a session another thread holds', () => {
     // agent-device's DEVICE_IN_USE advice is to rerun with the owner's --session or close it first.
     assert.include(
       CONSOLA_DEVICE_TOOL_INSTRUCTIONS,
-      "follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails,",
+      'follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails,',
     );
   });
 
-  it("reach OpenCode and Cursor only when the session holds device access", () => {
+  it('reach OpenCode and Cursor only when the session holds device access', () => {
     assert.include(consolaOrchestrationSystemPrompt(true, true), CONSOLA_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(consolaOrchestrationSystemPrompt(true, false), "## Consola devices");
+    assert.notInclude(consolaOrchestrationSystemPrompt(true, false), '## Consola devices');
     assert.isUndefined(consolaOrchestrationSystemPrompt(false, true));
 
     const firstRun = (hasDeviceTools: boolean) =>
       consolaOrchestrationPrompt({
-        prompt: "Check the login screen.",
+        prompt: 'Check the login screen.',
         hasConsolaMcp: true,
         hasDeviceTools,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
       });
     assert.include(firstRun(true), CONSOLA_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(firstRun(false), "## Consola devices");
+    assert.notInclude(firstRun(false), '## Consola devices');
 
     const laterRun = (deviceInstructionsDelivered: boolean) =>
       consolaOrchestrationPrompt({
-        prompt: "Check the login screen.",
+        prompt: 'Check the login screen.',
         hasConsolaMcp: true,
         hasDeviceTools: true,
         orchestrationDelivered: true,
@@ -65,43 +65,50 @@ describe("Consola device instructions", () => {
       });
     assert.include(laterRun(false), CONSOLA_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(laterRun(false), CONSOLA_ORCHESTRATION_INSTRUCTIONS.trim());
-    assert.equal(laterRun(true), "Check the login screen.");
+    assert.equal(laterRun(true), 'Check the login screen.');
 
     // A provider's own guidance reaches a conversation that already had the rest.
     const providerRun = (providerInstructionsDelivered: boolean) =>
       consolaOrchestrationPrompt({
-        prompt: "Check the login screen.",
+        prompt: 'Check the login screen.',
         hasConsolaMcp: true,
         hasDeviceTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
-        providerInstructions: "Mark awaited shells.",
+        providerInstructions: 'Mark awaited shells.',
         providerInstructionsDelivered,
       });
-    assert.include(providerRun(false), "Mark awaited shells.");
+    assert.include(providerRun(false), 'Mark awaited shells.');
     assert.notInclude(providerRun(false), CONSOLA_ORCHESTRATION_INSTRUCTIONS.trim());
-    assert.equal(providerRun(true), "Check the login screen.");
+    assert.equal(providerRun(true), 'Check the login screen.');
   });
 
-  it("reach ACP agents again when device access changes mid-thread", () => {
-    const state = { interactionMode: "default", hasConsolaMcp: true, hasDeviceTools: false } as const;
+  it('reach ACP agents again when device access changes mid-thread', () => {
+    const state = {
+      interactionMode: 'default',
+      hasConsolaMcp: true,
+      hasDeviceTools: false,
+    } as const;
     const withDevices = consolaAcpPromptWithInstructions({
-      prompt: "Check the login screen.",
+      prompt: 'Check the login screen.',
       state: { ...state, hasDeviceTools: true },
       previousState: state,
     });
     assert.include(withDevices, CONSOLA_DEVICE_TOOL_INSTRUCTIONS);
     assert.equal(
-      consolaAcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),
-      "Again.",
+      consolaAcpPromptWithInstructions({ prompt: 'Again.', state, previousState: state }),
+      'Again.',
     );
-    assert.notInclude(consolaAcpPromptWithInstructions({ prompt: "Hi.", state }), "## Consola devices");
+    assert.notInclude(
+      consolaAcpPromptWithInstructions({ prompt: 'Hi.', state }),
+      '## Consola devices',
+    );
     const withProxy = consolaAcpPromptWithInstructions({
-      prompt: "Render a chart.",
-      state: { ...state, toolExposure: "deferred-proxy" },
+      prompt: 'Render a chart.',
+      state: { ...state, toolExposure: 'deferred-proxy' },
     });
-    assert.include(withProxy, "including `delegate_task`");
-    assert.include(withProxy, "tool_call({ name, arguments })");
-    assert.notInclude(consolaAcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+    assert.include(withProxy, 'including `delegate_task`');
+    assert.include(withProxy, 'tool_call({ name, arguments })');
+    assert.notInclude(consolaAcpPromptWithInstructions({ prompt: 'Hi.', state }), 'tool_call(');
   });
 });

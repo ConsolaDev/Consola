@@ -1,10 +1,10 @@
-import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
-import type { AgentFeedbackMode } from "../settings.ts";
+import type { ProviderAdapterV2RuntimePolicy } from './ProviderAdapter.ts';
+import type { AgentFeedbackMode } from '../settings.ts';
 
 /** None while agent feedback is off, so users who never opt in pay no context for it. */
 export const AGENT_FEEDBACK_INSTRUCTIONS = {
-  off: "",
-  "on-request": "Use `t3_feedback` only when the user asks you to send Consola feedback.",
+  off: '',
+  'on-request': 'Use `t3_feedback` only when the user asks you to send Consola feedback.',
   auto: "`t3_feedback` reports are wanted and cheap. Send one, then continue, when a Consola tool or `t3` command fails or gives a wrong result, the user corrects how you use Consola, or a Consola capability you looked for is missing. Once per problem; also when the user asks. Only about Consola, never the user's code or other tools.",
 } satisfies Record<AgentFeedbackMode, string>;
 
@@ -24,30 +24,30 @@ export function buildRuntimeInstructions(runtime: {
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, 'cwd' | 'workspace'> | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
-  const model = toSingleLine(runtime.model ?? "");
-  const modelName = toSingleLine(runtime.modelName ?? "");
-  const effort = toSingleLine(runtime.reasoningEffort ?? "");
+  const model = toSingleLine(runtime.model ?? '');
+  const modelName = toSingleLine(runtime.modelName ?? '');
+  const effort = toSingleLine(runtime.reasoningEffort ?? '');
   const modelLabel =
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
-  const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${modelLabel}` : "";
-  const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
+  const modelInfo = model && model !== 'auto' && model !== 'default' ? `, as ${modelLabel}` : '';
+  const effortInfo = effort ? ` with ${effort} reasoning effort` : '';
   const runtimeInfo = `<runtime_info>In case you're asked: you are running in Consola through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in Consola's files viewer.</runtime_info>`;
-  const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"];
-  const feedback = feedbackLine ? `\n${feedbackLine}` : "";
+  const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? 'off'];
+  const feedback = feedbackLine ? `\n${feedbackLine}` : '';
   const workspace =
-    runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
+    runtime.runtimePolicy === undefined ? '' : buildWorkspaceInstructions(runtime.runtimePolicy);
   const linked =
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  return [linked + feedback, ...(workspace === '' ? [] : [workspace])].join('\n\n');
 }
 
 function toSingleLine(value: string): string {
-  return value.replaceAll(/\s+/g, " ").trim();
+  return value.replaceAll(/\s+/g, ' ').trim();
 }
 
 // Codex truncates context entries over 4,000 bytes, and this block is sent as its own entry.
@@ -62,37 +62,37 @@ const byteLength = (value: string) => textEncoder.encode(value).length;
 /** Names come from users and disk; keep each one a short label that cannot close the block. */
 function folderLabel(name: string): string {
   const label = Array.from(
-    name.replaceAll(LINE_BREAKING, " ").replaceAll(/[<>`]/g, " ").replaceAll(/\s+/g, " ").trim(),
+    name.replaceAll(LINE_BREAKING, ' ').replaceAll(/[<>`]/g, ' ').replaceAll(/\s+/g, ' ').trim(),
   );
-  if (label.length === 0) return "folder";
+  if (label.length === 0) return 'folder';
   return label.length > FOLDER_NAME_MAX_LENGTH
-    ? `${label.slice(0, FOLDER_NAME_MAX_LENGTH - 1).join("")}…`
-    : label.join("");
+    ? `${label.slice(0, FOLDER_NAME_MAX_LENGTH - 1).join('')}…`
+    : label.join('');
 }
 
 const folderPath = (value: string) =>
-  value.replaceAll(LINE_BREAKING, "?").replaceAll("<", "‹").replaceAll(">", "›");
+  value.replaceAll(LINE_BREAKING, '?').replaceAll('<', '‹').replaceAll('>', '›');
 
 /** Lists a multi-folder thread's folders. Empty for single-folder threads, so their text is unchanged. */
 export function buildWorkspaceInstructions(
-  runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace">,
+  runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, 'cwd' | 'workspace'>,
 ): string {
   const workspace = runtimePolicy.workspace;
-  if (workspace === undefined || workspace.folders.length === 0) return "";
+  if (workspace === undefined || workspace.folders.length === 0) return '';
   const head = [
-    "<workspace_folders>",
-    "This project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.",
+    '<workspace_folders>',
+    'This project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.',
     ...(runtimePolicy.cwd === null
       ? []
       : [`- Your working directory: ${folderPath(runtimePolicy.cwd)}`]),
   ];
-  const tail = ["</workspace_folders>"];
+  const tail = ['</workspace_folders>'];
   const entries = workspace.folders.map(
     (folder) =>
-      `- ${folderLabel(folder.name)} (${folder.isGitRepository ? "Git repository" : "folder"}): ${folderPath(folder.path)}`,
+      `- ${folderLabel(folder.name)} (${folder.isGitRepository ? 'Git repository' : 'folder'}): ${folderPath(folder.path)}`,
   );
   // Reserve room for the line that counts folders left out.
-  let budget = WORKSPACE_INSTRUCTIONS_MAX_BYTES - byteLength([...head, ...tail].join("\n")) - 32;
+  let budget = WORKSPACE_INSTRUCTIONS_MAX_BYTES - byteLength([...head, ...tail].join('\n')) - 32;
   const shown: Array<string> = [];
   for (const entry of entries) {
     budget -= byteLength(entry) + 1;
@@ -101,6 +101,6 @@ export function buildWorkspaceInstructions(
   }
   const hidden = entries.length - shown.length;
   return [...head, ...shown, ...(hidden > 0 ? [`- Not listed: ${hidden} more`] : []), ...tail].join(
-    "\n",
+    '\n',
   );
 }

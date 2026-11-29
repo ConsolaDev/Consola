@@ -8,11 +8,11 @@ interface ParsedSemver {
 const SEMVER_NUMBER_SEGMENT = /^\d+$/;
 
 export function normalizeSemverVersion(version: string): string {
-  const [versionWithoutBuildMetadata = ""] = version.trim().split("+", 1);
-  const [main, ...prereleaseParts] = versionWithoutBuildMetadata.split("-");
-  const prerelease = prereleaseParts.join("-");
+  const [versionWithoutBuildMetadata = ''] = version.trim().split('+', 1);
+  const [main, ...prereleaseParts] = versionWithoutBuildMetadata.split('-');
+  const prerelease = prereleaseParts.join('-');
   const segments: string[] = [];
-  for (const segment of (main ?? "").split(".")) {
+  for (const segment of (main ?? '').split('.')) {
     const trimmed = segment.trim();
     if (trimmed.length > 0) {
       segments.push(trimmed);
@@ -20,17 +20,17 @@ export function normalizeSemverVersion(version: string): string {
   }
 
   while (segments.length > 0 && segments.length < 3) {
-    segments.push("0");
+    segments.push('0');
   }
 
-  return prerelease ? `${segments.join(".")}-${prerelease}` : segments.join(".");
+  return prerelease ? `${segments.join('.')}-${prerelease}` : segments.join('.');
 }
 
 export function parseSemver(value: string): ParsedSemver | null {
-  const normalized = normalizeSemverVersion(value).replace(/^v/, "");
-  const [main = "", ...prereleaseParts] = normalized.split("-");
-  const prerelease = prereleaseParts.join("-");
-  const segments = main.split(".");
+  const normalized = normalizeSemverVersion(value).replace(/^v/, '');
+  const [main = '', ...prereleaseParts] = normalized.split('-');
+  const prerelease = prereleaseParts.join('-');
+  const segments = main.split('.');
   if (segments.length !== 3) {
     return null;
   }
@@ -67,7 +67,7 @@ function parsePrereleaseSegments(prerelease: string | undefined): ReadonlyArray<
     return [];
   }
   const segments: string[] = [];
-  for (const segment of prerelease.split(".")) {
+  for (const segment of prerelease.split('.')) {
     const trimmed = segment.trim();
     if (trimmed.length > 0) {
       segments.push(trimmed);
@@ -143,7 +143,7 @@ export function compareSemverVersions(left: string, right: string): number {
 /** Keep plain JavaScript: SSH startup stringifies this for remote Node versions without known TS support. */
 export const satisfiesSemverRange: (rawVersion: string, range: string) => boolean =
   function satisfiesSemverRange(rawVersion, range) {
-    const normalizedVersion = String(rawVersion).trim().replace(/^v/, "");
+    const normalizedVersion = String(rawVersion).trim().replace(/^v/, '');
     const versionMatch = normalizedVersion.match(
       /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
     );
@@ -157,10 +157,10 @@ export const satisfiesSemverRange: (rawVersion: string, range: string) => boolea
       patch: Number(versionMatch[3] || 0),
     };
 
-    return range.split("||").some((group) => {
+    return range.split('||').some((group) => {
       const comparators = group
         .trim()
-        .replace(/(\^|>=|>|<=|<|=)\s+(?=v?\d)/g, "$1")
+        .replace(/(\^|>=|>|<=|<|=)\s+(?=v?\d)/g, '$1')
         .split(/\s+/)
         .filter(Boolean);
       if (comparators.length === 0) {
@@ -198,9 +198,9 @@ export const satisfiesSemverRange: (rawVersion: string, range: string) => boolea
                   ? 1
                   : -1
                 : 0;
-        const operator = match[1] || "=";
+        const operator = match[1] || '=';
         switch (operator) {
-          case "^":
+          case '^':
             if (compared < 0) {
               return false;
             }
@@ -211,15 +211,15 @@ export const satisfiesSemverRange: (rawVersion: string, range: string) => boolea
               return version.major === 0 && version.minor === target.minor;
             }
             return version.major === 0 && version.minor === 0 && version.patch === target.patch;
-          case ">=":
+          case '>=':
             return compared >= 0;
-          case ">":
+          case '>':
             return compared > 0;
-          case "<=":
+          case '<=':
             return compared <= 0;
-          case "<":
+          case '<':
             return compared < 0;
-          case "=":
+          case '=':
             return compared === 0;
           default:
             return false;

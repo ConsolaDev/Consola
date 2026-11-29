@@ -1,4 +1,4 @@
-import * as Duration from "effect/Duration";
+import * as Duration from 'effect/Duration';
 import {
   type BackgroundActivityProfile,
   type BackgroundActivitySettings,
@@ -6,7 +6,7 @@ import {
   DEFAULT_BACKGROUND_ACTIVITY_PROFILE,
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   type ProviderHostSettings,
-} from "../settings.ts";
+} from '../settings.ts';
 
 export interface ResolvedBackgroundActivitySettings {
   readonly profile: BackgroundActivityProfile;
@@ -22,7 +22,7 @@ export interface ResolvedBackgroundActivitySettings {
 
 const PRESET_SETTINGS: Record<BackgroundActivityProfile, ResolvedBackgroundActivitySettings> = {
   performance: {
-    profile: "performance",
+    profile: 'performance',
     automaticGitFetchInterval: Duration.seconds(15),
     providerHealthRefreshInterval: Duration.minutes(1),
     hostPowerMonitorActiveInterval: Duration.seconds(30),
@@ -33,7 +33,7 @@ const PRESET_SETTINGS: Record<BackgroundActivityProfile, ResolvedBackgroundActiv
     pauseWhenOnBattery: false,
   },
   balanced: {
-    profile: "balanced",
+    profile: 'balanced',
     automaticGitFetchInterval: DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
     providerHealthRefreshInterval: DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
     hostPowerMonitorActiveInterval: Duration.seconds(30),
@@ -43,8 +43,8 @@ const PRESET_SETTINGS: Record<BackgroundActivityProfile, ResolvedBackgroundActiv
     pauseWhenClientLowPower: true,
     pauseWhenOnBattery: false,
   },
-  "battery-saver": {
-    profile: "battery-saver",
+  'battery-saver': {
+    profile: 'battery-saver',
     automaticGitFetchInterval: Duration.seconds(0),
     providerHealthRefreshInterval: Duration.minutes(15),
     hostPowerMonitorActiveInterval: Duration.minutes(1),
@@ -65,7 +65,7 @@ export function getBackgroundActivityPresetSettings(
 export function getBackgroundActivityBaseProfile(
   backgroundActivity: BackgroundActivitySettings,
 ): BackgroundActivityProfile {
-  if (backgroundActivity.profile === "custom") {
+  if (backgroundActivity.profile === 'custom') {
     return backgroundActivity.baseProfile ?? DEFAULT_BACKGROUND_ACTIVITY_PROFILE;
   }
   return backgroundActivity.profile;
@@ -76,7 +76,7 @@ export function resolveBackgroundActivitySettings(
 ): ResolvedBackgroundActivitySettings {
   const baseProfile = getBackgroundActivityBaseProfile(backgroundActivity);
   const preset = PRESET_SETTINGS[baseProfile];
-  const overrides = backgroundActivity.profile === "custom" ? backgroundActivity.overrides : {};
+  const overrides = backgroundActivity.profile === 'custom' ? backgroundActivity.overrides : {};
   return {
     profile: baseProfile,
     automaticGitFetchInterval:
@@ -117,7 +117,7 @@ function resolvedSettingsEqual(
 export function normalizeBackgroundActivitySettings(
   backgroundActivity: BackgroundActivitySettings,
 ): BackgroundActivitySettings {
-  if (backgroundActivity.profile !== "custom") {
+  if (backgroundActivity.profile !== 'custom') {
     return {
       schemaVersion: 1,
       profile: backgroundActivity.profile,
@@ -128,9 +128,9 @@ export function normalizeBackgroundActivitySettings(
   const resolved = resolveBackgroundActivitySettings(backgroundActivity);
   const profiles: ReadonlyArray<BackgroundActivityProfile> = [
     getBackgroundActivityBaseProfile(backgroundActivity),
-    "balanced",
-    "performance",
-    "battery-saver",
+    'balanced',
+    'performance',
+    'battery-saver',
   ];
   for (const profile of profiles) {
     if (resolvedSettingsEqual(resolved, PRESET_SETTINGS[profile])) {
@@ -144,7 +144,7 @@ export function normalizeBackgroundActivitySettings(
 
   const baseProfile = getBackgroundActivityBaseProfile(backgroundActivity);
   const preset = PRESET_SETTINGS[baseProfile];
-  const overrides: BackgroundActivitySettings["overrides"] = {
+  const overrides: BackgroundActivitySettings['overrides'] = {
     ...(!durationsEqual(resolved.automaticGitFetchInterval, preset.automaticGitFetchInterval)
       ? { automaticGitFetchInterval: resolved.automaticGitFetchInterval }
       : {}),
@@ -179,7 +179,7 @@ export function normalizeBackgroundActivitySettings(
 
   return {
     schemaVersion: 1,
-    profile: "custom",
+    profile: 'custom',
     baseProfile,
     overrides,
   };
@@ -217,7 +217,7 @@ export function resolveServerBackgroundActivitySettings(
             getBackgroundActivityPresetSettings(legacyProfile).providerHealthRefreshInterval,
           )
           ? legacyProfile
-          : "custom",
+          : 'custom',
       baseProfile: legacyProfile,
       overrides: {
         ...(Duration.toMillis(settings.automaticGitFetchInterval) !==
@@ -244,7 +244,7 @@ export function normalizeServerBackgroundActivitySettings(
   const resolved = resolveServerBackgroundActivitySettings(settings);
   return normalizeBackgroundActivitySettings({
     schemaVersion: 1,
-    profile: "custom",
+    profile: 'custom',
     baseProfile: resolved.profile,
     overrides: {
       automaticGitFetchInterval: resolved.automaticGitFetchInterval,

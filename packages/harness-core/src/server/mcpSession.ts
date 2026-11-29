@@ -1,5 +1,5 @@
-import type { EnvironmentId, ProviderInstanceId, ThreadId } from "@consola/conversation";
-import type * as Effect from "effect/Effect";
+import type { EnvironmentId, ProviderInstanceId, ThreadId } from '@consola/conversation';
+import type * as Effect from 'effect/Effect';
 
 /**
  * Sent by MCP clients that cannot defer tools themselves. `"deferred"` lists a core set plus
@@ -7,20 +7,20 @@ import type * as Effect from "effect/Effect";
  * keeps a fixed core set plus `tool_search` (with schemas) and `tool_call` (for clients that
  * freeze their toolbox per turn).
  */
-export const MCP_TOOL_EXPOSURE_HEADER = "consola-tool-exposure";
+export const MCP_TOOL_EXPOSURE_HEADER = 'consola-tool-exposure';
 
-export type McpToolExposureMode = "deferred" | "deferred-proxy";
+export type McpToolExposureMode = 'deferred' | 'deferred-proxy';
 
 /** The tool a deferring client searches T3's tools with, in either mode. */
-export const TOOL_SEARCH = "tool_search";
+export const TOOL_SEARCH = 'tool_search';
 /** The tool a `"deferred-proxy"` client calls one of T3's tools through, by its name. */
-export const TOOL_CALL = "tool_call";
+export const TOOL_CALL = 'tool_call';
 
 export function parseMcpToolExposureMode(
   value: string | undefined,
 ): McpToolExposureMode | undefined {
   const trimmed = value?.trim();
-  return trimmed === "deferred" || trimmed === "deferred-proxy" ? trimmed : undefined;
+  return trimmed === 'deferred' || trimmed === 'deferred-proxy' ? trimmed : undefined;
 }
 
 export interface McpProviderSessionConfig {
@@ -40,11 +40,11 @@ export interface McpProviderSessionConfig {
 
 export function withAgentDeviceEnvironment(
   base: NodeJS.ProcessEnv,
-  config: Pick<McpProviderSessionConfig, "agentDeviceEnvironment"> | undefined,
+  config: Pick<McpProviderSessionConfig, 'agentDeviceEnvironment'> | undefined,
 ): NodeJS.ProcessEnv {
   const extra = config?.agentDeviceEnvironment;
   if (!extra) return base;
-  const separator = extra.PATH_SEPARATOR ?? ":";
+  const separator = extra.PATH_SEPARATOR ?? ':';
   const basePath = base.PATH ?? base.Path;
   const { PATH: shimDir, PATH_SEPARATOR: _separator, ...rest } = extra;
   return {

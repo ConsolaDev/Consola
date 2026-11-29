@@ -9,8 +9,8 @@
  * Moved out of t3's `provider-acp` (`server/AcpSessionRuntime.ts`, where its types' names began
  * with `Acp`).
  */
-import * as NodeFS from "node:fs";
-import * as Schema from "effect/Schema";
+import * as NodeFS from 'node:fs';
+import * as Schema from 'effect/Schema';
 
 export interface PosixProcessIdentity {
   readonly executable: string | undefined;
@@ -32,7 +32,7 @@ export interface PosixProcessTreeController {
 
 /** What `makePosixProcessTreeController` throws on a platform it cannot read. */
 export class PosixProcessTreeUnsupportedError extends Schema.TaggedError<PosixProcessTreeUnsupportedError>()(
-  "PosixProcessTreeUnsupportedError",
+  'PosixProcessTreeUnsupportedError',
   { platform: Schema.String },
 ) {
   override get message(): string {
@@ -42,8 +42,8 @@ export class PosixProcessTreeUnsupportedError extends Schema.TaggedError<PosixPr
 
 function readLinuxProcessIdentity(pid: number): PosixProcessIdentity | undefined {
   try {
-    const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, "utf8");
-    const commandEnd = stat.lastIndexOf(")");
+    const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const commandEnd = stat.lastIndexOf(')');
     if (commandEnd < 0) return undefined;
     const fields = stat
       .slice(commandEnd + 2)
@@ -78,7 +78,7 @@ function readLinuxProcessIdentity(pid: number): PosixProcessIdentity | undefined
 
 /** Linux zombies keep pid/starttime until reaped; they are not live survivors. */
 export function posixProcessIsZombie(process: PosixProcessIdentity): boolean {
-  return process.state === "Z";
+  return process.state === 'Z';
 }
 
 function readLinuxChildPids(pid: number): ReadonlyArray<number> {
@@ -93,7 +93,7 @@ function readLinuxChildPids(pid: number): ReadonlyArray<number> {
   }
   for (const taskId of taskIds) {
     try {
-      for (const childPid of NodeFS.readFileSync(`/proc/${pid}/task/${taskId}/children`, "utf8")
+      for (const childPid of NodeFS.readFileSync(`/proc/${pid}/task/${taskId}/children`, 'utf8')
         .trim()
         .split(/\s+/)
         .filter(Boolean)
@@ -116,7 +116,7 @@ function makeLinuxProcessTreeController(): PosixProcessTreeController {
     identity: readLinuxProcessIdentity,
     snapshot: () =>
       // By name only: withFileTypes lstats entries, which throws when a process exits mid-scan.
-      NodeFS.readdirSync("/proc").flatMap((entry) => {
+      NodeFS.readdirSync('/proc').flatMap((entry) => {
         if (!/^[1-9][0-9]*$/.test(entry)) return [];
         const identity = readLinuxProcessIdentity(Number(entry));
         return identity === undefined ? [] : [identity];
@@ -129,6 +129,6 @@ function makeLinuxProcessTreeController(): PosixProcessTreeController {
 export function makePosixProcessTreeController(
   platform: NodeJS.Platform,
 ): PosixProcessTreeController {
-  if (platform === "linux") return makeLinuxProcessTreeController();
+  if (platform === 'linux') return makeLinuxProcessTreeController();
   throw new PosixProcessTreeUnsupportedError({ platform });
 }

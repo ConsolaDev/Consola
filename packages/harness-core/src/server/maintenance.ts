@@ -1,5 +1,5 @@
-import type { ProviderDriverKind } from "@consola/conversation";
-import type * as Effect from "effect/Effect";
+import type { ProviderDriverKind } from '@consola/conversation';
+import type * as Effect from 'effect/Effect';
 
 export interface ProviderMaintenanceCapabilities {
   readonly provider: ProviderDriverKind;

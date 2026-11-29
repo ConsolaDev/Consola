@@ -1,8 +1,8 @@
-import * as HostProcess from "./HostProcess.ts";
-import * as Effect from "effect/Effect";
-import { expandHomeVariable } from "./pathExpansion.ts";
-import type { ProviderInstanceEnvironment } from "../providerInstance.ts";
-import { stripAppImageRuntimeEnv } from "../shared/appImageRuntimeEnv.ts";
+import * as HostProcess from './HostProcess.ts';
+import * as Effect from 'effect/Effect';
+import { expandHomeVariable } from './pathExpansion.ts';
+import type { ProviderInstanceEnvironment } from '../providerInstance.ts';
+import { stripAppImageRuntimeEnv } from '../shared/appImageRuntimeEnv.ts';
 
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
@@ -15,11 +15,11 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   }
 
   const home = yield* HostProcess.HomeDirectory;
-  const windows = (yield* HostProcess.Platform) === "win32";
+  const windows = (yield* HostProcess.Platform) === 'win32';
   const next: NodeJS.ProcessEnv = { ...hostEnv };
   for (const variable of environment) {
     // An unresolved secret reference carries no value; the registry resolves it for the provider.
-    if (typeof variable.value !== "string") continue;
+    if (typeof variable.value !== 'string') continue;
     // Windows reads names without regard to case, and a child gets the first spelling in sort
     // order. Upper case sorts first, so the configured value wins even where a spawn merges the
     // parent environment back in.

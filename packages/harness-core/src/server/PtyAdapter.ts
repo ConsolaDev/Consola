@@ -1,19 +1,19 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-export class PtySpawnError extends Schema.TaggedError<PtySpawnError>()("PtySpawnError", {
+export class PtySpawnError extends Schema.TaggedError<PtySpawnError>()('PtySpawnError', {
   adapter: Schema.String,
   shell: Schema.optional(Schema.String),
   attemptedShells: Schema.optional(Schema.Array(Schema.String)),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    const shell = this.shell === undefined ? "" : ` '${this.shell}'`;
+    const shell = this.shell === undefined ? '' : ` '${this.shell}'`;
     const attemptedShells =
       this.attemptedShells === undefined || this.attemptedShells.length === 0
-        ? ""
-        : ` Tried shells: ${this.attemptedShells.join(", ")}.`;
+        ? ''
+        : ` Tried shells: ${this.attemptedShells.join(', ')}.`;
     return `Failed to spawn PTY process${shell} with ${this.adapter}.${attemptedShells}`;
   }
 }
@@ -25,7 +25,7 @@ export interface PtyExitEvent {
 
 /** What a PTY receives for client terminal input, whose `binary` data is one byte per code unit. */
 export function ptyInput(data: string, binary: boolean | undefined): string | Buffer {
-  return binary ? Buffer.from(data, "latin1") : data;
+  return binary ? Buffer.from(data, 'latin1') : data;
 }
 
 export interface PtyProcess {
@@ -51,4 +51,4 @@ export class PtyAdapter extends Context.Service<
   {
     readonly spawn: (input: PtySpawnInput) => Effect.Effect<PtyProcess, PtySpawnError>;
   }
->()("@consola/harness-core/server/PtyAdapter") {}
+>()('@consola/harness-core/server/PtyAdapter') {}

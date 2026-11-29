@@ -5,12 +5,12 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Queue from 'effect/Queue';
 
 export interface ProviderContinuationRequest {
   readonly threadId: ThreadId;
@@ -24,7 +24,7 @@ export interface ProviderContinuationRequest {
     readonly messageId: MessageId;
   };
   /** adapter_buffered (default) ingests existing CLI output; message_text delivers app-owned wake text. */
-  readonly delivery?: "adapter_buffered" | "message_text";
+  readonly delivery?: 'adapter_buffered' | 'message_text';
   readonly messageId?: MessageId;
   readonly dispatchIfCurrent?: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
@@ -38,7 +38,7 @@ export interface ProviderContinuationRequest {
 export class ProviderContinuationRequests extends Context.Reference<{
   readonly offer: (request: ProviderContinuationRequest) => Effect.Effect<void>;
   readonly take: Effect.Effect<ProviderContinuationRequest>;
-}>("@consola/harness-core/server/ProviderContinuationRequests", {
+}>('@consola/harness-core/server/ProviderContinuationRequests', {
   defaultValue: () => ({ offer: () => Effect.void, take: Effect.never }),
 }) {}
 
@@ -47,7 +47,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const queue = yield* Queue.unbounded<ProviderContinuationRequest>();
     return {
-      offer: Effect.fn("ProviderContinuationRequests.offer")(function (
+      offer: Effect.fn('ProviderContinuationRequests.offer')(function (
         request: ProviderContinuationRequest,
       ) {
         return Queue.offer(queue, request).pipe(Effect.asVoid);

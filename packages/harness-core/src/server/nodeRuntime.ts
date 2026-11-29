@@ -1,23 +1,23 @@
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as HostProcess from "./HostProcess.ts";
-import { CommandResolutionCache, resolveCommandPath } from "./shell.ts";
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as HostProcess from './HostProcess.ts';
+import { CommandResolutionCache, resolveCommandPath } from './shell.ts';
 
 const NodeRuntimeFeature = Schema.Literals([
-  "Local device support",
-  "Device automation",
-  "Antigravity",
-  "Antigravity sign-in",
+  'Local device support',
+  'Device automation',
+  'Antigravity',
+  'Antigravity sign-in',
 ]);
 
 export const nodeRuntimeUnavailableMessage = (feature: typeof NodeRuntimeFeature.Type): string =>
   `${feature} requires Node.js. Install Node.js and make sure node is on PATH, then retry.`;
 
 export class NodeRuntimeUnavailableError extends Schema.TaggedError<NodeRuntimeUnavailableError>()(
-  "NodeRuntimeUnavailableError",
+  'NodeRuntimeUnavailableError',
   { feature: NodeRuntimeFeature, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
@@ -32,7 +32,7 @@ export interface SelfInvocation {
 }
 
 /** Packaged binaries repeat the binary at argv[1]; callers must not assemble execPath/argv[1] themselves. */
-export const resolveSelfInvocation = Effect.fn("nodeRuntime.resolveSelfInvocation")(function* () {
+export const resolveSelfInvocation = Effect.fn('nodeRuntime.resolveSelfInvocation')(function* () {
   const command = yield* HostProcess.ExecutablePath;
   if (yield* HostProcess.IsExecutable)
     return { command, entrypoint: undefined } satisfies SelfInvocation;
@@ -51,7 +51,7 @@ export const selfInvocationArgs = (
 ): ReadonlyArray<string> =>
   invocation.entrypoint === undefined ? args : [invocation.entrypoint, ...args];
 
-export const resolveNodeExecutable = Effect.fn("nodeRuntime.resolveNodeExecutable")(function* (
+export const resolveNodeExecutable = Effect.fn('nodeRuntime.resolveNodeExecutable')(function* (
   feature: typeof NodeRuntimeFeature.Type,
   environment?: NodeJS.ProcessEnv,
 ) {
@@ -62,8 +62,8 @@ export const resolveNodeExecutable = Effect.fn("nodeRuntime.resolveNodeExecutabl
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const env = environment ?? (yield* HostProcess.Environment);
-  const resolvedNodePath = yield* resolveCommandPath(platform === "win32" ? "node.exe" : "node", {
-    env: platform === "win32" ? { ...env, PATHEXT: ".EXE" } : env,
+  const resolvedNodePath = yield* resolveCommandPath(platform === 'win32' ? 'node.exe' : 'node', {
+    env: platform === 'win32' ? { ...env, PATHEXT: '.EXE' } : env,
   }).pipe(Effect.provideService(CommandResolutionCache, new Map()));
   if (resolvedNodePath === null) return yield* new NodeRuntimeUnavailableError({ feature });
   const nodePath = path.resolve(resolvedNodePath);

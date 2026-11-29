@@ -1,20 +1,20 @@
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { resolveSpawnCommand } from "./shell.ts";
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as PlatformError from 'effect/PlatformError';
+import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import { resolveSpawnCommand } from './shell.ts';
 import {
   collectUint8StreamText,
   decodeUtf8,
   type CollectedUint8StreamText,
-} from "./collectStreamText.ts";
+} from './collectStreamText.ts';
 
 export interface ProcessRunInput {
   readonly command: string;
@@ -29,10 +29,10 @@ export interface ProcessRunInput {
   /** Runs after successful spawn, before cancellation can interrupt acquisition. */
   readonly onSpawn?: (() => void) | undefined;
   readonly maxOutputBytes?: number | undefined;
-  readonly outputMode?: "error" | "truncate" | undefined;
+  readonly outputMode?: 'error' | 'truncate' | undefined;
   readonly truncatedMarker?: string | undefined;
   /** Timed-out results discard partial stdout/stderr. */
-  readonly timeoutBehavior?: "error" | "timedOutResult" | undefined;
+  readonly timeoutBehavior?: 'error' | 'timedOutResult' | undefined;
 }
 
 export interface ProcessRunOutput {
@@ -65,7 +65,7 @@ const formatProcessInvocation = (input: {
 };
 
 export class ProcessSpawnError extends Schema.TaggedError<ProcessSpawnError>()(
-  "ProcessSpawnError",
+  'ProcessSpawnError',
   {
     ...ProcessInvocationFields,
     resolvedCommand: Schema.optional(Schema.String),
@@ -80,7 +80,7 @@ export class ProcessSpawnError extends Schema.TaggedError<ProcessSpawnError>()(
 }
 
 export class ProcessStdinError extends Schema.TaggedError<ProcessStdinError>()(
-  "ProcessStdinError",
+  'ProcessStdinError',
   {
     ...ProcessInvocationFields,
     stdinBytes: Schema.Number,
@@ -93,10 +93,10 @@ export class ProcessStdinError extends Schema.TaggedError<ProcessStdinError>()(
 }
 
 export class ProcessOutputLimitError extends Schema.TaggedError<ProcessOutputLimitError>()(
-  "ProcessOutputLimitError",
+  'ProcessOutputLimitError',
   {
     ...ProcessInvocationFields,
-    stream: Schema.Literals(["stdout", "stderr"]),
+    stream: Schema.Literals(['stdout', 'stderr']),
     maxBytes: Schema.Number,
     observedBytes: Schema.Number,
   },
@@ -106,9 +106,9 @@ export class ProcessOutputLimitError extends Schema.TaggedError<ProcessOutputLim
   }
 }
 
-export class ProcessReadError extends Schema.TaggedError<ProcessReadError>()("ProcessReadError", {
+export class ProcessReadError extends Schema.TaggedError<ProcessReadError>()('ProcessReadError', {
   ...ProcessInvocationFields,
-  stream: Schema.Literals(["stdout", "stderr", "exitCode"]),
+  stream: Schema.Literals(['stdout', 'stderr', 'exitCode']),
   cause: Schema.Defect(),
 }) {
   override get message(): string {
@@ -117,7 +117,7 @@ export class ProcessReadError extends Schema.TaggedError<ProcessReadError>()("Pr
 }
 
 export class ProcessTimeoutError extends Schema.TaggedError<ProcessTimeoutError>()(
-  "ProcessTimeoutError",
+  'ProcessTimeoutError',
   {
     ...ProcessInvocationFields,
     timeoutMs: Schema.Number,
@@ -142,11 +142,11 @@ export class ProcessRunner extends Context.Service<
   {
     readonly run: (input: ProcessRunInput) => Effect.Effect<ProcessRunOutput, ProcessRunError>;
   }
->()("@consola/harness-core/server/processRunner") {}
+>()('@consola/harness-core/server/processRunner') {}
 
-const DEFAULT_TIMEOUT = "60 seconds";
+const DEFAULT_TIMEOUT = '60 seconds';
 // Keep SIGTERM-ignoring helpers from blocking timeouts or graceful shutdown.
-const FORCE_KILL_AFTER = "1 second";
+const FORCE_KILL_AFTER = '1 second';
 const DEFAULT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 const collectText = Effect.fnUntraced(function* (input: {
@@ -154,10 +154,10 @@ const collectText = Effect.fnUntraced(function* (input: {
   readonly args: ReadonlyArray<string>;
   readonly cwd?: string | undefined;
   readonly spawnCwd?: string | undefined;
-  readonly streamName: "stdout" | "stderr";
+  readonly streamName: 'stdout' | 'stderr';
   readonly stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
   readonly maxOutputBytes: number;
-  readonly outputMode: "error" | "truncate";
+  readonly outputMode: 'error' | 'truncate';
   readonly truncatedMarker: string;
 }) {
   const stream = input.stream.pipe(
@@ -174,7 +174,7 @@ const collectText = Effect.fnUntraced(function* (input: {
     ),
   );
 
-  if (input.outputMode === "truncate") {
+  if (input.outputMode === 'truncate') {
     return yield* collectUint8StreamText({
       stream,
       maxBytes: input.maxOutputBytes,
@@ -216,11 +216,13 @@ const collectText = Effect.fnUntraced(function* (input: {
         });
       },
     ),
-    Effect.map((state): CollectedUint8StreamText => ({
-      ...decodeUtf8(Buffer.concat(state.chunks, state.bytes)),
-      bytes: state.bytes,
-      truncated: false,
-    })),
+    Effect.map(
+      (state): CollectedUint8StreamText => ({
+        ...decodeUtf8(Buffer.concat(state.chunks, state.bytes)),
+        bytes: state.bytes,
+        truncated: false,
+      }),
+    ),
   );
 });
 
@@ -229,7 +231,7 @@ function finalizeRunProcess<R>(
   input: ProcessRunInput,
 ): Effect.Effect<ProcessRunOutput, ProcessRunError, Exclude<R, Scope.Scope>> {
   const timeout = Duration.fromInputUnsafe(input.timeout ?? DEFAULT_TIMEOUT);
-  const timeoutBehavior = input.timeoutBehavior ?? "error";
+  const timeoutBehavior = input.timeoutBehavior ?? 'error';
 
   return effect.pipe(
     Effect.scoped,
@@ -238,10 +240,10 @@ function finalizeRunProcess<R>(
       if (Option.isSome(result)) {
         return Effect.succeed(result.value);
       }
-      if (timeoutBehavior === "timedOutResult") {
+      if (timeoutBehavior === 'timedOutResult') {
         return Effect.succeed({
-          stdout: "",
-          stderr: "",
+          stdout: '',
+          stderr: '',
           code: null,
           timedOut: true,
           stdoutTruncated: false,
@@ -263,16 +265,16 @@ function finalizeRunProcess<R>(
   );
 }
 
-const commandName = (command: string) => command.replace(/^.*[\\/]/, "");
+const commandName = (command: string) => command.replace(/^.*[\\/]/, '');
 
-const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
-  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+const runProcessCore = Effect.fn('processRunner.runProcessCore')(function* (
+  spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
   input: ProcessRunInput,
 ): Effect.fn.Return<ProcessRunOutput, ProcessRunError, Scope.Scope> {
-  yield* Effect.annotateCurrentSpan("process.command", commandName(input.command));
+  yield* Effect.annotateCurrentSpan('process.command', commandName(input.command));
   const maxOutputBytes = input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-  const outputMode = input.outputMode ?? "error";
-  const truncatedMarker = input.truncatedMarker ?? "";
+  const outputMode = input.outputMode ?? 'error';
+  const truncatedMarker = input.truncatedMarker ?? '';
   const extendEnv = input.env !== undefined;
   const spawnCommand = yield* resolveSpawnCommand(
     input.command,
@@ -344,7 +346,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
         args: input.args,
         cwd: input.cwd,
         spawnCwd: input.spawnCwd,
-        streamName: "stdout",
+        streamName: 'stdout',
         stream: onStdoutChunk
           ? child.stdout.pipe(Stream.tap((chunk) => Effect.sync(() => onStdoutChunk(chunk))))
           : child.stdout,
@@ -357,7 +359,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
         args: input.args,
         cwd: input.cwd,
         spawnCwd: input.spawnCwd,
-        streamName: "stderr",
+        streamName: 'stderr',
         stream: child.stderr,
         maxOutputBytes,
         outputMode,
@@ -365,7 +367,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
       }),
       writeStdin,
     ],
-    { concurrency: "unbounded" },
+    { concurrency: 'unbounded' },
   );
 
   const exitCode = yield* child.exitCode.pipe(
@@ -376,7 +378,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
           argumentCount: input.args.length,
           cwd: input.cwd,
           spawnCwd: input.spawnCwd,
-          stream: "exitCode",
+          stream: 'exitCode',
           cause,
         }),
     ),
@@ -395,10 +397,10 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
 });
 
 /** @public */
-export const make = Effect.fn("ProcessRunner.make")(function* () {
+export const make = Effect.fn('ProcessRunner.make')(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-  const run: ProcessRunner["Service"]["run"] = (input) =>
+  const run: ProcessRunner['Service']['run'] = (input) =>
     finalizeRunProcess(runProcessCore(spawner, input), input);
 
   return ProcessRunner.of({

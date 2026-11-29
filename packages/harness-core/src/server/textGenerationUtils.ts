@@ -1,6 +1,6 @@
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { TextGenerationError } from "../git.ts";
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import { TextGenerationError } from '../git.ts';
 
 const isTextGenerationError = Schema.is(TextGenerationError);
 const decodeJsonThreadTitle = Schema.decodeOption(
@@ -9,7 +9,7 @@ const decodeJsonThreadTitle = Schema.decodeOption(
 
 export function toJsonSchemaObject(schema: Schema.Top): unknown {
   const document = Schema.toJsonSchemaDocument(Schema.toType(schema), {
-    onExcessProperty: "error",
+    onExcessProperty: 'error',
   });
   if (document.definitions && Object.keys(document.definitions).length > 0) {
     return { ...document.schema, $defs: document.definitions };
@@ -26,32 +26,32 @@ export function limitSection(value: string, maxChars: number): string {
 }
 
 export function sanitizeCommitSubject(raw: string): string {
-  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
-  const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, "").trim();
+  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? '';
+  const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, '').trim();
   if (withoutTrailingPeriod.length === 0) {
-    return "Update project files";
+    return 'Update project files';
   }
 
   if (withoutTrailingPeriod.length <= 72) {
     return withoutTrailingPeriod;
   }
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+  const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
     withoutTrailingPeriod,
   );
-  let subject = "";
+  let subject = '';
   for (const { segment } of segments) {
     if (subject.length + segment.length > 72) break;
     subject += segment;
   }
-  return subject.trimEnd() || "Update project files";
+  return subject.trimEnd() || 'Update project files';
 }
 
 export function sanitizePrTitle(raw: string): string {
-  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
+  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? '';
   if (singleLine.length > 0) {
     return singleLine;
   }
-  return "Update project changes";
+  return 'Update project changes';
 }
 
 const MAX_THREAD_TITLE_CHARS = 120;
@@ -64,12 +64,12 @@ export function sanitizeThreadTitle(raw: string): string {
     .trim()
     .split(/\r?\n/g)[0]
     ?.trim()
-    .replace(/^(['"`])((?:(?!\1).)*)\1$/, "$2")
+    .replace(/^(['"`])((?:(?!\1).)*)\1$/, '$2')
     .trim()
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, ' ');
 
   if (!normalized || normalized.trim().length === 0) {
-    return "New thread";
+    return 'New thread';
   }
 
   if (normalized.length <= MAX_THREAD_TITLE_CHARS) {
@@ -105,7 +105,7 @@ export function normalizeCliError(
     if (
       error.message.includes(`Command not found: ${cliName}`) ||
       lower.includes(`spawn ${cliName}`) ||
-      lower.includes("enoent")
+      lower.includes('enoent')
     ) {
       return new TextGenerationError({
         operation,

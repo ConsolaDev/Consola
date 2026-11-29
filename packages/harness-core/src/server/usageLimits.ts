@@ -1,12 +1,12 @@
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
 import type {
   ProviderUsageLimitsUpdate,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "../providerUsageLimits.ts";
+} from '../providerUsageLimits.ts';
 
-const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
+const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow['kind'], number> = {
   session: 0,
   weekly: 1,
   monthly: 2,
@@ -36,7 +36,7 @@ export function makeUsageLimits(input: {
 
 export function makeUnavailableUsageLimits(input: {
   readonly checkedAt: string;
-  readonly reason: "unsupported" | "probeFailed";
+  readonly reason: 'unsupported' | 'probeFailed';
   readonly message?: string;
 }): ServerProviderUsageLimits {
   return {
@@ -55,7 +55,7 @@ export function applyUsageLimitsUpdate(input: {
   readonly checkedAt: string;
 }): ServerProviderUsageLimits | undefined {
   const { previous, update } = input;
-  if (update.windows.length === 0 || previous?.unavailable?.reason === "unsupported") {
+  if (update.windows.length === 0 || previous?.unavailable?.reason === 'unsupported') {
     return previous;
   }
   const merged = new Map(previous?.windows.map((window) => [window.id, window] as const));
@@ -82,7 +82,7 @@ export function applyUsageLimitsUpdate(input: {
     return previous;
   }
   const unavailable =
-    previous === undefined ? { reason: "probeFailed" as const } : previous.unavailable;
+    previous === undefined ? { reason: 'probeFailed' as const } : previous.unavailable;
   return {
     ...makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() }),
     ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
@@ -117,7 +117,7 @@ export function resolveUsageLimitsAfterProbe(input: {
   readonly probed: ServerProviderUsageLimits | undefined;
 }): ServerProviderUsageLimits | undefined {
   const { published, probed } = input;
-  if (probed?.unavailable?.reason === "probeFailed" && published && !published.unavailable) {
+  if (probed?.unavailable?.reason === 'probeFailed' && published && !published.unavailable) {
     return published;
   }
   if (

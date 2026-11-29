@@ -1,4 +1,4 @@
-import type * as Duration from "effect/Duration";
+import type * as Duration from 'effect/Duration';
 
 export interface ProviderReplayGate {
   readonly beforeEmit: (label: string | undefined, signal?: AbortSignal) => Promise<void>;
@@ -80,9 +80,9 @@ export function makeProviderReplayGate(labels: ReadonlyArray<string>): ProviderR
       }
       return new Promise<void>((resolve) => {
         const stopWaiting = () => resolve();
-        signal.addEventListener("abort", stopWaiting, { once: true });
+        signal.addEventListener('abort', stopWaiting, { once: true });
         void state.promise.then(() => {
-          signal.removeEventListener("abort", stopWaiting);
+          signal.removeEventListener('abort', stopWaiting);
           resolve();
         });
       });

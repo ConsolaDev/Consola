@@ -1,9 +1,9 @@
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
-import type * as Option from "effect/Option";
-import type * as PlatformError from "effect/PlatformError";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
+import type * as Option from 'effect/Option';
+import type * as PlatformError from 'effect/PlatformError';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 
 /**
  * The server's secret store, as a port: where a harness keeps what it signs in with (Codex's
@@ -17,7 +17,7 @@ const secretStoreErrorContext = {
 };
 
 export class SecretStoreSecureError extends Schema.TaggedError<SecretStoreSecureError>()(
-  "SecretStoreSecureError",
+  'SecretStoreSecureError',
   {
     ...secretStoreErrorContext,
   },
@@ -28,7 +28,7 @@ export class SecretStoreSecureError extends Schema.TaggedError<SecretStoreSecure
 }
 
 export class SecretStoreNameError extends Schema.TaggedError<SecretStoreNameError>()(
-  "SecretStoreNameError",
+  'SecretStoreNameError',
   {
     resource: Schema.String,
   },
@@ -39,7 +39,7 @@ export class SecretStoreNameError extends Schema.TaggedError<SecretStoreNameErro
 }
 
 export class SecretStoreReadError extends Schema.TaggedError<SecretStoreReadError>()(
-  "SecretStoreReadError",
+  'SecretStoreReadError',
   {
     ...secretStoreErrorContext,
   },
@@ -50,7 +50,7 @@ export class SecretStoreReadError extends Schema.TaggedError<SecretStoreReadErro
 }
 
 export class SecretStoreTemporaryPathError extends Schema.TaggedError<SecretStoreTemporaryPathError>()(
-  "SecretStoreTemporaryPathError",
+  'SecretStoreTemporaryPathError',
   {
     ...secretStoreErrorContext,
   },
@@ -61,7 +61,7 @@ export class SecretStoreTemporaryPathError extends Schema.TaggedError<SecretStor
 }
 
 export class SecretStorePersistError extends Schema.TaggedError<SecretStorePersistError>()(
-  "SecretStorePersistError",
+  'SecretStorePersistError',
   {
     ...secretStoreErrorContext,
   },
@@ -72,7 +72,7 @@ export class SecretStorePersistError extends Schema.TaggedError<SecretStorePersi
 }
 
 export class SecretStoreRandomGenerationError extends Schema.TaggedError<SecretStoreRandomGenerationError>()(
-  "SecretStoreRandomGenerationError",
+  'SecretStoreRandomGenerationError',
   {
     ...secretStoreErrorContext,
   },
@@ -83,7 +83,7 @@ export class SecretStoreRandomGenerationError extends Schema.TaggedError<SecretS
 }
 
 export class SecretStoreConcurrentReadError extends Schema.TaggedError<SecretStoreConcurrentReadError>()(
-  "SecretStoreConcurrentReadError",
+  'SecretStoreConcurrentReadError',
   {
     resource: Schema.String,
   },
@@ -94,7 +94,7 @@ export class SecretStoreConcurrentReadError extends Schema.TaggedError<SecretSto
 }
 
 export class SecretStoreRemoveError extends Schema.TaggedError<SecretStoreRemoveError>()(
-  "SecretStoreRemoveError",
+  'SecretStoreRemoveError',
   {
     ...secretStoreErrorContext,
   },
@@ -105,7 +105,7 @@ export class SecretStoreRemoveError extends Schema.TaggedError<SecretStoreRemove
 }
 
 export class SecretStoreDecodeError extends Schema.TaggedError<SecretStoreDecodeError>()(
-  "SecretStoreDecodeError",
+  'SecretStoreDecodeError',
   {
     ...secretStoreErrorContext,
   },
@@ -116,7 +116,7 @@ export class SecretStoreDecodeError extends Schema.TaggedError<SecretStoreDecode
 }
 
 export class SecretStoreEncodeError extends Schema.TaggedError<SecretStoreEncodeError>()(
-  "SecretStoreEncodeError",
+  'SecretStoreEncodeError',
   {
     ...secretStoreErrorContext,
   },
@@ -142,10 +142,10 @@ export type SecretStoreError = typeof SecretStoreError.Type;
 export const isSecretStoreError = Schema.is(SecretStoreError);
 
 const isPlatformError = (value: unknown): value is PlatformError.PlatformError =>
-  Predicate.isTagged(value, "PlatformError");
+  Predicate.isTagged(value, 'PlatformError');
 
 export const isSecretAlreadyExistsError = (error: SecretStoreError): boolean =>
-  "cause" in error && isPlatformError(error.cause) && error.cause.reason._tag === "AlreadyExists";
+  'cause' in error && isPlatformError(error.cause) && error.cause.reason._tag === 'AlreadyExists';
 
 export class ServerSecretStore extends Context.Service<
   ServerSecretStore,
@@ -160,4 +160,4 @@ export class ServerSecretStore extends Context.Service<
     ) => Effect.Effect<Uint8Array, SecretStoreError>;
     readonly remove: (name: string) => Effect.Effect<void, SecretStoreError>;
   }
->()("@consola/harness-core/server/ServerSecretStore") {}
+>()('@consola/harness-core/server/ServerSecretStore') {}

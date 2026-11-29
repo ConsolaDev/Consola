@@ -1,9 +1,9 @@
-import type { ProviderDriverKind } from "@consola/conversation";
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
-import type { ServerProviderDraft } from "./snapshotProbe.ts";
-import type { ModelCapabilities } from "../model.ts";
-import type { ServerProviderModel } from "../serverProvider.ts";
+import type { ProviderDriverKind } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
+import type { ServerProviderDraft } from './snapshotProbe.ts';
+import type { ModelCapabilities } from '../model.ts';
+import type { ServerProviderModel } from '../serverProvider.ts';
 
 export interface ProviderCatalogModel {
   readonly slug: string;
@@ -11,8 +11,8 @@ export interface ProviderCatalogModel {
   readonly shortName?: string;
   readonly subProvider?: string;
   readonly aliases?: ReadonlyArray<string>;
-  readonly status: "current" | "legacy";
-  readonly badge?: "new";
+  readonly status: 'current' | 'legacy';
+  readonly badge?: 'new';
   readonly capabilities: ModelCapabilities | null;
   readonly adapter: unknown;
   readonly profileAdapter: unknown;
@@ -32,7 +32,7 @@ export class ModelCatalog extends Context.Service<
     readonly bundled: (driverKind: ProviderDriverKind) => ProviderCatalog | undefined;
     readonly refreshInBackground: Effect.Effect<void>;
   }
->()("@consola/harness-core/server/ModelCatalog") {}
+>()('@consola/harness-core/server/ModelCatalog') {}
 
 export const catalogServerModel = (
   catalog: ProviderCatalog,
@@ -46,7 +46,7 @@ export const catalogServerModel = (
   ...(entry.badge ? { badge: entry.badge } : {}),
   isCustom: false,
   ...(catalog.defaultChatModel === entry.slug ? { isDefault: true } : {}),
-  ...(entry.status === "legacy" ? { isLegacy: true } : {}),
+  ...(entry.status === 'legacy' ? { isLegacy: true } : {}),
   capabilities: entry.capabilities,
 });
 
@@ -67,7 +67,7 @@ export function classifyCatalogModels(
     const entry =
       catalog?.models.find((candidate) => candidate.slug === model.slug) ??
       catalog?.models.find((candidate) => candidate.slug === familyOf(matching, model.slug));
-    if (entry?.status === "legacy") return model.isLegacy ? model : { ...model, isLegacy: true };
+    if (entry?.status === 'legacy') return model.isLegacy ? model : { ...model, isLegacy: true };
     if (!model.isLegacy) return model;
     const { isLegacy: _isLegacy, ...rest } = model;
     return rest;

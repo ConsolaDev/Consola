@@ -1,5 +1,5 @@
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
 
 /**
  * The product events a harness records, as a port: Codex's managed ChatGPT sign-in records when
@@ -16,4 +16,4 @@ export class ProviderAnalytics extends Context.Service<
       properties?: Readonly<Record<string, unknown>>,
     ) => Effect.Effect<boolean>;
   }
->()("@consola/harness-core/server/ProviderAnalytics") {}
+>()('@consola/harness-core/server/ProviderAnalytics') {}

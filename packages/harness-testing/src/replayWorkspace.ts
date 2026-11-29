@@ -1,16 +1,16 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { unsetInheritedGitRepositoryEnv } from "./gitRepositoryEnv.ts";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as PlatformError from 'effect/PlatformError';
+import * as Schema from 'effect/Schema';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { unsetInheritedGitRepositoryEnv } from './gitRepositoryEnv.ts';
 
 class ReplayFixtureGitCommandError extends Schema.TaggedError<ReplayFixtureGitCommandError>()(
-  "ReplayFixtureGitCommandError",
+  'ReplayFixtureGitCommandError',
   {
     command: Schema.String,
     exitCode: Schema.Number,
@@ -23,7 +23,7 @@ class ReplayFixtureGitCommandError extends Schema.TaggedError<ReplayFixtureGitCo
 
 // `git commit` otherwise leaves a detached `git maintenance run --auto` behind, which can still
 // be writing into `.git` when a test removes the workspace (ENOTEMPTY).
-const NO_BACKGROUND_MAINTENANCE = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+const NO_BACKGROUND_MAINTENANCE = ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
 
 function runGit(
   cwd: string,
@@ -37,7 +37,7 @@ function runGit(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const env = unsetInheritedGitRepositoryEnv(process.env, yield* HostProcess.Platform);
     const exitCode = yield* spawner.exitCode(
-      ChildProcess.make("git", [...NO_BACKGROUND_MAINTENANCE, ...args], {
+      ChildProcess.make('git', [...NO_BACKGROUND_MAINTENANCE, ...args], {
         cwd,
         env,
         extendEnv: true,
@@ -45,7 +45,7 @@ function runGit(
     );
     if (Number(exitCode) !== 0) {
       return yield* new ReplayFixtureGitCommandError({
-        command: `git ${args.join(" ")}`,
+        command: `git ${args.join(' ')}`,
         exitCode: Number(exitCode),
       });
     }
@@ -54,7 +54,7 @@ function runGit(
 
 export type ReplayWorkspaceFiles = Readonly<Record<string, string>>;
 
-const makeCheckpointWorkspaceEffect = Effect.fn("makeCheckpointWorkspace")(function* (
+const makeCheckpointWorkspaceEffect = Effect.fn('makeCheckpointWorkspace')(function* (
   fixtureName: string,
   files: ReplayWorkspaceFiles = {},
 ) {
@@ -63,21 +63,21 @@ const makeCheckpointWorkspaceEffect = Effect.fn("makeCheckpointWorkspace")(funct
   const cwd = yield* fs.makeTempDirectory({
     prefix: `consola-orchestrator-v2-${fixtureName}-`,
   });
-  yield* runGit(cwd, ["init"]);
-  yield* runGit(cwd, ["config", "user.name", "Consola Test"]);
-  yield* runGit(cwd, ["config", "user.email", "t3code-test@example.com"]);
-  yield* fs.writeFileString(path.join(cwd, "README.md"), `# ${fixtureName}\n`);
+  yield* runGit(cwd, ['init']);
+  yield* runGit(cwd, ['config', 'user.name', 'Consola Test']);
+  yield* runGit(cwd, ['config', 'user.email', 't3code-test@example.com']);
+  yield* fs.writeFileString(path.join(cwd, 'README.md'), `# ${fixtureName}\n`);
   for (const [relativePath, contents] of Object.entries(files)) {
     const filePath = path.join(cwd, relativePath);
     yield* fs.makeDirectory(path.dirname(filePath), { recursive: true });
     yield* fs.writeFileString(filePath, contents);
   }
-  yield* runGit(cwd, ["add", "README.md", ...Object.keys(files)]);
-  yield* runGit(cwd, ["commit", "-m", "initial"]);
+  yield* runGit(cwd, ['add', 'README.md', ...Object.keys(files)]);
+  yield* runGit(cwd, ['commit', '-m', 'initial']);
   return cwd;
 });
 
-const removeCheckpointWorkspaceEffect = Effect.fn("removeCheckpointWorkspace")(function* (
+const removeCheckpointWorkspaceEffect = Effect.fn('removeCheckpointWorkspace')(function* (
   cwd: string,
 ) {
   const fs = yield* FileSystem.FileSystem;

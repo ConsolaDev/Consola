@@ -1,15 +1,15 @@
-import * as Schema from "effect/Schema";
-import { NonNegativeInt, TrimmedNonEmptyString } from "@consola/conversation";
+import * as Schema from 'effect/Schema';
+import { NonNegativeInt, TrimmedNonEmptyString } from '@consola/conversation';
 
 export const UsageProviderKind = Schema.Literals([
-  "claude",
-  "codex",
-  "grok",
-  "cursor",
-  "opencode",
-  "antigravity",
-  "pi",
-  "muse",
+  'claude',
+  'codex',
+  'grok',
+  'cursor',
+  'opencode',
+  'antigravity',
+  'pi',
+  'muse',
 ]);
 export type UsageProviderKind = typeof UsageProviderKind.Type;
 
@@ -39,7 +39,7 @@ export const UsageSourceFingerprint = Schema.Struct({
 });
 export type UsageSourceFingerprint = typeof UsageSourceFingerprint.Type;
 
-export const UsageSourceStatus = Schema.Literals(["ok", "missing", "partial", "failed"]);
+export const UsageSourceStatus = Schema.Literals(['ok', 'missing', 'partial', 'failed']);
 export type UsageSourceStatus = typeof UsageSourceStatus.Type;
 
 export const UsageSource = Schema.Struct({
@@ -56,8 +56,8 @@ export const UsageSource = Schema.Struct({
 });
 export type UsageSource = typeof UsageSource.Type;
 
-export class UsageReadError extends Schema.TaggedError<UsageReadError>()("UsageReadError", {
-  reason: Schema.Literals(["scanFailed", "invalidWindow"]),
+export class UsageReadError extends Schema.TaggedError<UsageReadError>()('UsageReadError', {
+  reason: Schema.Literals(['scanFailed', 'invalidWindow']),
   detail: TrimmedNonEmptyString,
   cause: Schema.optional(Schema.Defect()),
 }) {

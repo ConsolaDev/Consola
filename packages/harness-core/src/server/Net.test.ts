@@ -1,11 +1,11 @@
-import * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
+import * as NodeNet from 'node:net';
+import * as NodeOS from 'node:os';
 
-import { assert, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import { vi } from "vite-plus/test";
+import { assert, describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import { vi } from 'vite-plus/test';
 
-import * as NetService from "./Net.ts";
+import * as NetService from './Net.ts';
 
 const closeServer = (server: NodeNet.Server) =>
   Effect.sync(() => {
@@ -16,7 +16,7 @@ const closeServer = (server: NodeNet.Server) =>
 
 const getPort = (server: NodeNet.Server): number => {
   const address = server.address();
-  return typeof address === "object" && address !== null ? address.port : 0;
+  return typeof address === 'object' && address !== null ? address.port : 0;
 };
 
 const openServer = (host?: string): Effect.Effect<NodeNet.Server, NetService.NetError> =>
@@ -30,9 +30,9 @@ const openServer = (host?: string): Effect.Effect<NodeNet.Server, NetService.Net
       resume(effect);
     };
 
-    server.once("error", (cause) => {
+    server.once('error', (cause) => {
       settle(
-        Effect.fail(new NetService.NetError({ message: "Failed to open test server", cause })),
+        Effect.fail(new NetService.NetError({ message: 'Failed to open test server', cause })),
       );
     });
 
@@ -47,42 +47,42 @@ const openServer = (host?: string): Effect.Effect<NodeNet.Server, NetService.Net
 
 const ownIpv4 = Object.values(NodeOS.networkInterfaces())
   .flatMap((entries) => entries ?? [])
-  .find((entry) => entry.family === "IPv4" && !entry.internal)?.address;
+  .find((entry) => entry.family === 'IPv4' && !entry.internal)?.address;
 
-it.layer(NetService.layer)("NetService", (it) => {
-  describe("Net helpers", () => {
-    it.effect.each(["EAFNOSUPPORT", "EADDRNOTAVAIL"])(
-      "keeps optional IPv6 probes available on %s while failing explicit bind hosts",
+it.layer(NetService.layer)('NetService', (it) => {
+  describe('Net helpers', () => {
+    it.effect.each(['EAFNOSUPPORT', 'EADDRNOTAVAIL'])(
+      'keeps optional IPv6 probes available on %s while failing explicit bind hosts',
       (code) =>
         Effect.gen(function* () {
           const net = yield* NetService.NetService;
           const port = yield* net.reserveLoopbackPort();
           const listen = NodeNet.Server.prototype.listen;
-          const spy = vi.spyOn(NodeNet.Server.prototype, "listen").mockImplementation(function (
+          const spy = vi.spyOn(NodeNet.Server.prototype, 'listen').mockImplementation(function (
             this: NodeNet.Server,
             ...args
           ) {
             const [options] = args;
             if (
-              options?.host === "::1" ||
-              options?.host === "::" ||
-              options?.host === "192.0.2.123" ||
-              options?.host === "2001:db8::1"
+              options?.host === '::1' ||
+              options?.host === '::' ||
+              options?.host === '192.0.2.123' ||
+              options?.host === '2001:db8::1'
             ) {
-              process.nextTick(() => this.emit("error", Object.assign(new Error(code), { code })));
+              process.nextTick(() => this.emit('error', Object.assign(new Error(code), { code })));
               return this;
             }
             return listen.apply(this, args);
           });
           try {
             assert.equal(yield* net.isPortAvailableOnLoopback(port), true);
-            assert.equal(yield* net.canListenOnHost(port, "::"), true);
-            for (const host of ["192.0.2.123", "2001:db8::1"]) {
+            assert.equal(yield* net.canListenOnHost(port, '::'), true);
+            for (const host of ['192.0.2.123', '2001:db8::1']) {
               assert.equal(yield* net.canListenOnHost(port, host), false);
               const error = yield* net.probeListenOnHost(port, host).pipe(Effect.flip);
               assert.deepStrictEqual(
                 [error._tag, error.host, error.code],
-                ["NetListenError", host, code],
+                ['NetListenError', host, code],
               );
             }
           } finally {
@@ -91,9 +91,9 @@ it.layer(NetService.layer)("NetService", (it) => {
         }),
     );
 
-    it.effect("isPortAvailableOnLoopback reports false for an occupied port", () =>
+    it.effect('isPortAvailableOnLoopback reports false for an occupied port', () =>
       Effect.acquireUseRelease(
-        openServer("127.0.0.1"),
+        openServer('127.0.0.1'),
         (server) =>
           Effect.gen(function* () {
             const net = yield* NetService.NetService;
@@ -106,9 +106,9 @@ it.layer(NetService.layer)("NetService", (it) => {
       ),
     );
 
-    it.effect("findAvailablePort falls back when a wildcard listener occupies IPv4", () =>
+    it.effect('findAvailablePort falls back when a wildcard listener occupies IPv4', () =>
       Effect.acquireUseRelease(
-        openServer("0.0.0.0"),
+        openServer('0.0.0.0'),
         (server) =>
           Effect.gen(function* () {
             const net = yield* NetService.NetService;
@@ -123,7 +123,7 @@ it.layer(NetService.layer)("NetService", (it) => {
       ),
     );
 
-    for (const host of ["0.0.0.0", ""]) {
+    for (const host of ['0.0.0.0', '']) {
       it.effect.skipIf(ownIpv4 === undefined)(
         `findAvailablePort skips a port a LAN listener holds for wildcard host "${host}"`,
         () =>
@@ -134,7 +134,7 @@ it.layer(NetService.layer)("NetService", (it) => {
                 const net = yield* NetService.NetService;
                 const selected = yield* net.findAvailablePort(getPort(server), host);
                 assert.notEqual(selected, getPort(server));
-                assert.equal(yield* net.canListenOnHost(selected, "0.0.0.0"), true);
+                assert.equal(yield* net.canListenOnHost(selected, '0.0.0.0'), true);
               }),
             closeServer,
           ),
@@ -142,17 +142,17 @@ it.layer(NetService.layer)("NetService", (it) => {
     }
 
     it.effect.skipIf(ownIpv4 === undefined)(
-      "findAvailablePort keeps a port that only loopback uses for a specific bind address",
+      'findAvailablePort keeps a port that only loopback uses for a specific bind address',
       () =>
         Effect.acquireUseRelease(
-          openServer("127.0.0.1"),
+          openServer('127.0.0.1'),
           (server) =>
             Effect.gen(function* () {
               const net = yield* NetService.NetService;
               const preferred = getPort(server);
 
               assert.equal(yield* net.findAvailablePort(preferred, ownIpv4), preferred);
-              assert.notEqual(yield* net.findAvailablePort(preferred, "0.0.0.0"), preferred);
+              assert.notEqual(yield* net.findAvailablePort(preferred, '0.0.0.0'), preferred);
             }),
           closeServer,
         ),

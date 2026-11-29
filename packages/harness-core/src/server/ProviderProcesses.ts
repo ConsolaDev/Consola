@@ -1,4 +1,4 @@
-import * as Context from "effect/Context";
+import * as Context from 'effect/Context';
 
 /**
  * The agent CLIs this host owns, recorded so a host that restarts on the same state stops what a
@@ -12,6 +12,6 @@ import * as Context from "effect/Context";
 export const ProviderProcesses = Context.Reference<{
   readonly register?: (pid: number) => () => void;
   readonly hasOtherLiveOwner: boolean;
-}>("@consola/harness-core/server/ProviderProcesses", {
+}>('@consola/harness-core/server/ProviderProcesses', {
   defaultValue: () => ({ hasOtherLiveOwner: false }),
 });

@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   EnvironmentId,
   ForwardCompatibleArray,
@@ -7,7 +7,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export const ProviderSetupInput = Schema.Struct({
   instanceId: ProviderInstanceId,
@@ -27,32 +27,32 @@ export const ProviderAuthMethod = Schema.Struct({
   canRemove: Schema.optionalKey(Schema.Boolean),
   name: TrimmedNonEmptyString,
   description: Schema.NullOr(Schema.String),
-  type: Schema.Literals(["agent", "terminal", "credentials"]),
+  type: Schema.Literals(['agent', 'terminal', 'credentials']),
 });
 export type ProviderAuthMethod = typeof ProviderAuthMethod.Type;
 
 export const ProviderAuthInteraction = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("browser"),
+    type: Schema.Literal('browser'),
     id: SetupOperationId,
     url: SignInUrl,
     requiresConsent: Schema.Boolean,
     acceptsCallback: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
-    type: Schema.Literal("deviceCode"),
+    type: Schema.Literal('deviceCode'),
     id: SetupOperationId,
     url: SignInUrl,
     userCode: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   }),
   Schema.Struct({
-    type: Schema.Literal("terminal"),
+    type: Schema.Literal('terminal'),
     id: SetupOperationId,
     output: Schema.String.check(Schema.isMaxLength(16_384)),
     outputOffset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
   Schema.Struct({
-    type: Schema.Literal("credentials"),
+    type: Schema.Literal('credentials'),
     id: SetupOperationId,
     fields: Schema.Array(
       Schema.Struct({
@@ -67,11 +67,11 @@ export type ProviderAuthInteraction = typeof ProviderAuthInteraction.Type;
 
 export const ProviderAuthResponse = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("browser"),
-    action: Schema.Literals(["accept", "decline"]),
+    type: Schema.Literal('browser'),
+    action: Schema.Literals(['accept', 'decline']),
   }),
   Schema.Struct({
-    type: Schema.Literal("terminal"),
+    type: Schema.Literal('terminal'),
     data: Schema.String.check(Schema.isMaxLength(4_096)),
     // `data` holds one byte per UTF-16 code unit, as in `TerminalWriteInput`.
     binary: Schema.optionalKey(Schema.Boolean),
@@ -83,7 +83,7 @@ export const ProviderAuthResponse = Schema.Union([
     ),
   }),
   Schema.Struct({
-    type: Schema.Literal("credentials"),
+    type: Schema.Literal('credentials'),
     values: Schema.Record(SetupOperationId, Schema.String.check(Schema.isMaxLength(16_384))).check(
       Schema.isMaxProperties(16),
     ),
@@ -95,7 +95,7 @@ export const ProviderAuthStartInput = Schema.Struct({
   instanceId: ProviderInstanceId,
   methodId: Schema.optionalKey(SetupOperationId),
   returnUrl: Schema.optionalKey(Schema.String),
-  callbackMode: Schema.optionalKey(Schema.Literals(["server", "client"])),
+  callbackMode: Schema.optionalKey(Schema.Literals(['server', 'client'])),
 });
 export type ProviderAuthStartInput = typeof ProviderAuthStartInput.Type;
 
@@ -115,13 +115,13 @@ export type ProviderAuthRespondInput = typeof ProviderAuthRespondInput.Type;
 export const ProviderAuthState = Schema.Struct({
   instanceId: ProviderInstanceId,
   phase: Schema.Literals([
-    "idle",
-    "starting",
-    "waiting",
-    "verifying",
-    "succeeded",
-    "failed",
-    "cancelled",
+    'idle',
+    'starting',
+    'waiting',
+    'verifying',
+    'succeeded',
+    'failed',
+    'cancelled',
   ]),
   flowId: Schema.NullOr(SetupOperationId),
   authorizationUrl: Schema.NullOr(SignInUrl),
@@ -132,7 +132,7 @@ export const ProviderAuthState = Schema.Struct({
     ForwardCompatibleArray(ProviderAuthMethod).check(Schema.isMaxLength(32)),
   ),
   interaction: ForwardCompatibleOptional(Schema.NullOr(ProviderAuthInteraction)),
-  credentialOwner: ForwardCompatibleOptional(Schema.Literals(["provider", "t3"])),
+  credentialOwner: ForwardCompatibleOptional(Schema.Literals(['provider', 't3'])),
 });
 export type ProviderAuthState = typeof ProviderAuthState.Type;
 
@@ -155,20 +155,20 @@ export const ProviderInstallState = Schema.Struct({
   driver: ProviderDriverKind,
   operationId: Schema.NullOr(SetupOperationId),
   phase: Schema.Literals([
-    "idle",
-    "downloading",
-    "extracting",
-    "verifying",
-    "succeeded",
-    "failed",
-    "cancelled",
+    'idle',
+    'downloading',
+    'extracting',
+    'verifying',
+    'succeeded',
+    'failed',
+    'cancelled',
   ]),
   downloadedBytes: ByteCount,
   totalBytes: Schema.NullOr(ByteCount),
   version: Schema.NullOr(TrimmedNonEmptyString),
   installedVersion: Schema.NullOr(TrimmedNonEmptyString),
   executablePath: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
-  source: Schema.optionalKey(Schema.NullOr(Schema.Literals(["managed", "local"]))),
+  source: Schema.optionalKey(Schema.NullOr(Schema.Literals(['managed', 'local']))),
   canRemove: Schema.Boolean,
   message: Schema.NullOr(Schema.String),
 });
@@ -182,7 +182,7 @@ export type ProviderInstallCancelInput = typeof ProviderInstallCancelInput.Type;
 
 /** Safe setup failure text. Never include OAuth codes, URLs, or native token data. */
 export class ProviderSetupError extends Schema.TaggedError<ProviderSetupError>()(
-  "ProviderSetupError",
+  'ProviderSetupError',
   {
     instanceId: ProviderInstanceId,
     operation: Schema.String,
@@ -242,7 +242,7 @@ export const ChatGptHandoffInput = Schema.Struct({
 });
 export type ChatGptHandoffInput = typeof ChatGptHandoffInput.Type;
 export const ChatGptHandoffState = Schema.Union([
-  Schema.Struct({ phase: Schema.Literal("auth"), state: ProviderAuthState }),
-  Schema.Struct({ phase: Schema.Literal("finished"), profile: ChatGptTransferredProfile }),
+  Schema.Struct({ phase: Schema.Literal('auth'), state: ProviderAuthState }),
+  Schema.Struct({ phase: Schema.Literal('finished'), profile: ChatGptTransferredProfile }),
 ]);
 export type ChatGptHandoffState = typeof ChatGptHandoffState.Type;

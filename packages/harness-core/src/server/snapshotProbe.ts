@@ -1,17 +1,14 @@
-import type {
-  ProviderDriverKind,
-  RuntimeMode,
-} from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HostProcess from "./HostProcess.ts";
-import { createProviderVersionAdvisory } from "./maintenanceResolver.ts";
-import { collectUint8StreamText } from "./collectStreamText.ts";
-import type { CustomModelSetting, ModelCapabilities } from "../model.ts";
+import type { ProviderDriverKind, RuntimeMode } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as PlatformError from 'effect/PlatformError';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as HostProcess from './HostProcess.ts';
+import { createProviderVersionAdvisory } from './maintenanceResolver.ts';
+import { collectUint8StreamText } from './collectStreamText.ts';
+import type { CustomModelSetting, ModelCapabilities } from '../model.ts';
 import type {
   ServerProvider,
   ServerProviderAuth,
@@ -20,9 +17,9 @@ import type {
   ServerProviderSlashCommand,
   ServerProviderState,
   ServerProviderUpdateRequiredModel,
-} from "../serverProvider.ts";
-import type { ServerProviderUsageLimits } from "../providerUsageLimits.ts";
-import { readCustomModelEntries } from "../shared/model.ts";
+} from '../serverProvider.ts';
+import type { ServerProviderUsageLimits } from '../providerUsageLimits.ts';
+import { readCustomModelEntries } from '../shared/model.ts';
 
 const WINDOWS_COMMAND_NOT_FOUND_PATTERNS = [
   /is not recognized as an internal or external command/i,
@@ -33,12 +30,12 @@ const WINDOWS_COMMAND_NOT_FOUND_PATTERNS = [
   /wird nicht als interner oder externer befehl/i,
 ] as const;
 
-export const isWindowsCommandNotFound = Effect.fn("isWindowsCommandNotFound")(function* (
+export const isWindowsCommandNotFound = Effect.fn('isWindowsCommandNotFound')(function* (
   code: number | null,
   stderr: string,
 ) {
   const platform = yield* HostProcess.Platform;
-  if (platform !== "win32") return false;
+  if (platform !== 'win32') return false;
   if (code === 9009) return true;
   return WINDOWS_COMMAND_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(stderr));
 });
@@ -60,8 +57,8 @@ export const resolveProviderProbeTimeoutMs = (
 };
 
 export const COMPACT_SLASH_COMMAND = {
-  name: "compact",
-  description: "Summarize the conversation and reduce context usage",
+  name: 'compact',
+  description: 'Summarize the conversation and reduce context usage',
 } satisfies ServerProviderSlashCommand;
 
 export interface CommandResult {
@@ -71,7 +68,7 @@ export interface CommandResult {
 }
 
 export class ProviderCommandNotFoundError extends Schema.TaggedError<ProviderCommandNotFoundError>()(
-  "ProviderCommandNotFoundError",
+  'ProviderCommandNotFoundError',
   {
     binaryPath: Schema.String,
     exitCode: Schema.Number,
@@ -89,8 +86,8 @@ const isProviderCommandNotFoundError = Schema.is(ProviderCommandNotFoundError);
 export class ProviderProbeOutputLimitError extends Schema.TaggedError<
   ProviderProbeOutputLimitError,
   { readonly brand: unique symbol }
->()("ProviderProbeOutputLimitError", {
-  stream: Schema.Literals(["stdout", "stderr"]),
+>()('ProviderProbeOutputLimitError', {
+  stream: Schema.Literals(['stdout', 'stderr']),
   maxBytes: Schema.Number,
 }) {
   override get message(): string {
@@ -101,7 +98,7 @@ export class ProviderProbeOutputLimitError extends Schema.TaggedError<
 export interface ProviderProbeResult {
   readonly installed: boolean;
   readonly version: string | null;
-  readonly status: Exclude<ServerProviderState, "disabled">;
+  readonly status: Exclude<ServerProviderState, 'disabled'>;
   readonly auth: ServerProviderAuth;
   readonly message?: string;
   readonly usageLimits?: ServerProviderUsageLimits;
@@ -116,7 +113,7 @@ export interface ServerProviderPresentation {
   readonly supportsConversationRollback?: boolean;
 }
 
-export type ServerProviderDraft = Omit<ServerProvider, "instanceId" | "driver">;
+export type ServerProviderDraft = Omit<ServerProvider, 'instanceId' | 'driver'>;
 
 export function nonEmptyTrimmed(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -126,7 +123,7 @@ export function nonEmptyTrimmed(value: string | undefined): string | undefined {
 
 export function isCommandMissingCause(error: unknown): boolean {
   if (isProviderCommandNotFoundError(error)) return true;
-  return error instanceof PlatformError.PlatformError && error.reason._tag === "NotFound";
+  return error instanceof PlatformError.PlatformError && error.reason._tag === 'NotFound';
 }
 
 /**
@@ -135,12 +132,12 @@ export function isCommandMissingCause(error: unknown): boolean {
  * Sessions and user-started commands keep the plain environment, so mise still installs there.
  */
 export function providerProbeEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...environment, MISE_OFFLINE: "1" };
+  return { ...environment, MISE_OFFLINE: '1' };
 }
 
 // A timed-out probe interrupts the child with SIGTERM and then waits for it to exit,
 // so a CLI that ignores SIGTERM would hold the caller's timeout open without this.
-const PROBE_FORCE_KILL_AFTER = "1 second";
+const PROBE_FORCE_KILL_AFTER = '1 second';
 const MAX_PROBE_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 function withProbeForceKill(command: ChildProcess.Command): ChildProcess.Command {
@@ -153,7 +150,7 @@ function withProbeForceKill(command: ChildProcess.Command): ChildProcess.Command
   });
 }
 
-export const spawnAndCollect = Effect.fn("snapshotProbe.spawnAndCollect")(function* (
+export const spawnAndCollect = Effect.fn('snapshotProbe.spawnAndCollect')(function* (
   binaryPath: string,
   command: ChildProcess.Command,
   options?: { readonly maxStdoutBytes: number },
@@ -167,14 +164,14 @@ export const spawnAndCollect = Effect.fn("snapshotProbe.spawnAndCollect")(functi
       collectUint8StreamText({ stream: child.stderr, maxBytes: MAX_PROBE_OUTPUT_BYTES }),
       child.exitCode.pipe(Effect.map(Number)),
     ],
-    { concurrency: "unbounded" },
+    { concurrency: 'unbounded' },
   );
 
-  const oversized = stdout.truncated ? "stdout" : stderr.truncated ? "stderr" : undefined;
+  const oversized = stdout.truncated ? 'stdout' : stderr.truncated ? 'stderr' : undefined;
   if (oversized !== undefined) {
     return yield* new ProviderProbeOutputLimitError({
       stream: oversized,
-      maxBytes: oversized === "stdout" ? maxStdoutBytes : MAX_PROBE_OUTPUT_BYTES,
+      maxBytes: oversized === 'stdout' ? maxStdoutBytes : MAX_PROBE_OUTPUT_BYTES,
     });
   }
   const result: CommandResult = { stdout: stdout.text, stderr: stderr.text, code: exitCode };
@@ -263,7 +260,7 @@ export function buildSelectOptionDescriptor(input: {
   return {
     id: input.id,
     label: input.label,
-    type: "select" as const,
+    type: 'select' as const,
     options,
     ...(currentValue ? { currentValue } : {}),
     ...(input.description ? { description: input.description } : {}),
@@ -282,9 +279,9 @@ export function buildBooleanOptionDescriptor(input: {
   return {
     id: input.id,
     label: input.label,
-    type: "boolean" as const,
+    type: 'boolean' as const,
     ...(input.description ? { description: input.description } : {}),
-    ...(typeof input.currentValue === "boolean" ? { currentValue: input.currentValue } : {}),
+    ...(typeof input.currentValue === 'boolean' ? { currentValue: input.currentValue } : {}),
   };
 }
 
@@ -308,14 +305,14 @@ export function buildServerProvider(input: {
     : undefined;
   return {
     displayName: input.presentation.displayName,
-    ...(typeof input.presentation.supportsConversationRollback === "boolean"
+    ...(typeof input.presentation.supportsConversationRollback === 'boolean'
       ? { supportsConversationRollback: input.presentation.supportsConversationRollback }
       : {}),
     ...(input.presentation.badgeLabel ? { badgeLabel: input.presentation.badgeLabel } : {}),
-    ...(typeof input.presentation.showInteractionModeToggle === "boolean"
+    ...(typeof input.presentation.showInteractionModeToggle === 'boolean'
       ? { showInteractionModeToggle: input.presentation.showInteractionModeToggle }
       : {}),
-    ...(typeof input.presentation.reportsContextWindow === "boolean"
+    ...(typeof input.presentation.reportsContextWindow === 'boolean'
       ? { reportsContextWindow: input.presentation.reportsContextWindow }
       : {}),
     ...(input.presentation.supportedRuntimeModes === undefined
@@ -324,7 +321,7 @@ export function buildServerProvider(input: {
     enabled: input.enabled,
     installed: input.probe.installed,
     version: input.probe.version,
-    status: input.enabled ? input.probe.status : "disabled",
+    status: input.enabled ? input.probe.status : 'disabled',
     auth: input.probe.auth,
     // Drivers with in-app setup replace these CLI-owned defaults.
     setup: { canAuthenticate: false, canInstall: false },

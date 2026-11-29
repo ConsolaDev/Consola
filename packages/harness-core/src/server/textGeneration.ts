@@ -1,14 +1,10 @@
-import type {
-  ChatAttachment,
-  ModelSelection,
-  ProjectId,
-} from "@consola/conversation";
-import type * as Effect from "effect/Effect";
-import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
-import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
-import type { BranchNamingOptions } from "../settings.ts";
-import type { PullRequestReviewGuide } from "../pullRequestReviewGuide.ts";
-import type { TextGenerationError } from "../git.ts";
+import type { ChatAttachment, ModelSelection, ProjectId } from '@consola/conversation';
+import type * as Effect from 'effect/Effect';
+import type { TextGenerationPolicy } from './textGenerationPolicy.ts';
+import type { ChangeProducer, ThreadTitleForkSource } from './textGenerationPrompts.ts';
+import type { BranchNamingOptions } from '../settings.ts';
+import type { PullRequestReviewGuide } from '../pullRequestReviewGuide.ts';
+import type { TextGenerationError } from '../git.ts';
 
 export interface CommitMessageGenerationInput {
   cwd: string;
@@ -82,7 +78,7 @@ export interface ReviewGuideStackLayer {
   readonly number: number;
   readonly title: string | null;
   readonly headSha: string | null;
-  readonly state: "open" | "closed" | "merged";
+  readonly state: 'open' | 'closed' | 'merged';
 }
 
 export interface ReviewGuideGenerationInput {
@@ -104,7 +100,7 @@ export interface ReviewGuideGenerationInput {
 
 export type ReviewGuideGenerationResult = Omit<
   PullRequestReviewGuide,
-  "headSha" | "generatedAt" | "modelSelection"
+  'headSha' | 'generatedAt' | 'modelSelection'
 >;
 
 export interface TranscriptionPostProcessingInput {

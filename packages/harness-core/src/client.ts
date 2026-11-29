@@ -1,5 +1,5 @@
-import type { ProviderDriverKind } from "@consola/conversation";
-import type * as Schema from "effect/Schema";
+import type { ProviderDriverKind } from '@consola/conversation';
+import type * as Schema from 'effect/Schema';
 
 export type ProviderSettingsSchema = {
   readonly fields: Readonly<Record<string, Schema.Top>>;
@@ -18,7 +18,7 @@ export interface ProviderIcon {
   readonly fill: { readonly light: string; readonly dark: string };
   readonly paths: ReadonlyArray<{
     readonly d: string;
-    readonly fillRule?: "evenodd" | "nonzero";
+    readonly fillRule?: 'evenodd' | 'nonzero';
     readonly fill?: { readonly light: string; readonly dark: string };
     readonly gradient?: ProviderIconGradient;
   }>;

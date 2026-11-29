@@ -20,42 +20,42 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@consola/conversation";
+} from '@consola/conversation';
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- derive ids are synchronous, so the hash must be too.
-import * as NodeCrypto from "node:crypto";
+import * as NodeCrypto from 'node:crypto';
 
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 
-import { randomUuidV4 } from "./randomUuid.ts";
+import { randomUuidV4 } from './randomUuid.ts';
 
 export const IdAllocatorV2Kind = Schema.Literals([
-  "command",
-  "event",
-  "raw_event",
-  "project",
-  "thread",
-  "message",
-  "run",
-  "run_attempt",
-  "node",
-  "provider_session",
-  "provider_thread",
-  "provider_turn",
-  "runtime_request",
-  "turn_item",
-  "checkpoint_scope",
-  "checkpoint",
-  "context_handoff",
-  "context_transfer",
-  "plan",
+  'command',
+  'event',
+  'raw_event',
+  'project',
+  'thread',
+  'message',
+  'run',
+  'run_attempt',
+  'node',
+  'provider_session',
+  'provider_thread',
+  'provider_turn',
+  'runtime_request',
+  'turn_item',
+  'checkpoint_scope',
+  'checkpoint',
+  'context_handoff',
+  'context_transfer',
+  'plan',
 ]);
 export type IdAllocatorV2Kind = typeof IdAllocatorV2Kind.Type;
 
 export class IdAllocatorV2AllocationError extends Schema.TaggedError<IdAllocatorV2AllocationError>()(
-  "IdAllocatorV2AllocationError",
+  'IdAllocatorV2AllocationError',
   {
     kind: IdAllocatorV2Kind,
     input: Schema.optional(Schema.Unknown),
@@ -194,12 +194,12 @@ export class IdAllocatorV2 extends Context.Service<
     readonly allocate: IdAllocatorV2Allocate;
     readonly derive: IdAllocatorV2Derive;
   }
->()("@consola/harness-core/server/IdAllocator/IdAllocatorV2") {}
+>()('@consola/harness-core/server/IdAllocator/IdAllocatorV2') {}
 
 const encodePart = (part: string | number): string => encodeURIComponent(String(part));
 
 const joinId = (prefix: string, ...parts: ReadonlyArray<string | number>): string =>
-  [prefix, ...parts.map(encodePart)].join(":");
+  [prefix, ...parts.map(encodePart)].join(':');
 
 export function deriveThreadFromProviderThread(input: {
   readonly driver: ProviderDriverKind;
@@ -208,13 +208,13 @@ export function deriveThreadFromProviderThread(input: {
 }): ThreadId {
   return ThreadId.make(
     joinId(
-      "thread",
-      "provider",
+      'thread',
+      'provider',
       input.driver,
       ...(input.providerInstanceId === undefined
         ? []
-        : ["provider-instance", input.providerInstanceId]),
-      "native-thread",
+        : ['provider-instance', input.providerInstanceId]),
+      'native-thread',
       input.nativeThreadId,
     ),
   );
@@ -224,11 +224,11 @@ export function deriveThreadFromProviderThread(input: {
 // nests the parent's encoded ids, so hash it to a short stable id instead. Adapters
 // re-derive child ids on resume, so a child stored under its legacy id keeps it.
 const makeDeriveSubagentThread =
-  (legacyThreadIds: ReadonlySet<string>): IdAllocatorV2Derive["subagentThread"] =>
+  (legacyThreadIds: ReadonlySet<string>): IdAllocatorV2Derive['subagentThread'] =>
   (input) => {
     const legacy = deriveThreadFromProviderThread(input);
     if (legacyThreadIds.has(legacy)) return legacy;
-    const digest = NodeCrypto.createHash("sha256").update(legacy).digest("hex").slice(0, 16);
+    const digest = NodeCrypto.createHash('sha256').update(legacy).digest('hex').slice(0, 16);
     return ThreadId.make(`thread:subagent:${digest}`);
   };
 
@@ -239,13 +239,13 @@ export function deriveProviderThread(input: {
 }): ProviderThreadId {
   return ProviderThreadId.make(
     joinId(
-      "provider-thread",
-      "provider",
+      'provider-thread',
+      'provider',
       input.driver,
       ...(input.providerInstanceId === undefined
         ? []
-        : ["provider-instance", input.providerInstanceId]),
-      "native-thread",
+        : ['provider-instance', input.providerInstanceId]),
+      'native-thread',
       input.nativeThreadId,
     ),
   );
@@ -271,7 +271,7 @@ const randomId =
       ),
     );
 
-const DELEGATED_TASK_THREAD_PREFIX = joinId("thread", "delegated-task", "");
+const DELEGATED_TASK_THREAD_PREFIX = joinId('thread', 'delegated-task', '');
 
 export const isDelegatedTaskThread = (threadId: ThreadId): boolean =>
   threadId.startsWith(DELEGATED_TASK_THREAD_PREFIX);
@@ -279,44 +279,44 @@ export const isDelegatedTaskThread = (threadId: ThreadId): boolean =>
 export const derive: IdAllocatorV2Derive = {
   providerSession: (input) =>
     ProviderSessionId.make(
-      joinId("provider-session", "provider-instance", input.providerInstanceId, "shared"),
+      joinId('provider-session', 'provider-instance', input.providerInstanceId, 'shared'),
     ),
-  delegatedTaskNode: (input) => NodeId.make(joinId("node", "delegated-task", input.commandId)),
+  delegatedTaskNode: (input) => NodeId.make(joinId('node', 'delegated-task', input.commandId)),
   delegatedTaskThread: (input) =>
     ThreadId.make(`${DELEGATED_TASK_THREAD_PREFIX}${encodePart(input.commandId)}`),
   delegatedTaskMessage: (input) =>
-    MessageId.make(joinId("message", "delegated-task", input.commandId)),
+    MessageId.make(joinId('message', 'delegated-task', input.commandId)),
   delegatedTaskTurnItem: (input) =>
-    TurnItemId.make(joinId("turn-item", "delegated-task", input.commandId)),
+    TurnItemId.make(joinId('turn-item', 'delegated-task', input.commandId)),
   createdThreadTurnItem: (input) =>
-    TurnItemId.make(joinId("turn-item", "created-thread", input.commandId)),
+    TurnItemId.make(joinId('turn-item', 'created-thread', input.commandId)),
   threadFromProviderThread: deriveThreadFromProviderThread,
   subagentThread: makeDeriveSubagentThread(new Set()),
-  run: (input) => RunId.make(joinId("run", "thread", input.threadId, "ordinal", input.ordinal)),
+  run: (input) => RunId.make(joinId('run', 'thread', input.threadId, 'ordinal', input.ordinal)),
   runAttempt: (input) =>
-    RunAttemptId.make(joinId("run-attempt", "run", input.runId, "attempt", input.attemptOrdinal)),
-  rootNode: (input) => NodeId.make(joinId("node", "run", input.runId, "root")),
+    RunAttemptId.make(joinId('run-attempt', 'run', input.runId, 'attempt', input.attemptOrdinal)),
+  rootNode: (input) => NodeId.make(joinId('node', 'run', input.runId, 'root')),
   rootNodeAttempt: (input) =>
-    NodeId.make(joinId("node", "run", input.runId, "attempt", input.attemptOrdinal, "root")),
-  userTurnItem: (input) => TurnItemId.make(joinId("turn-item", "message", input.messageId)),
+    NodeId.make(joinId('node', 'run', input.runId, 'attempt', input.attemptOrdinal, 'root')),
+  userTurnItem: (input) => TurnItemId.make(joinId('turn-item', 'message', input.messageId)),
   runSignalTurnItem: (input) =>
-    TurnItemId.make(joinId("turn-item", "run", input.runId, "signal", input.signal)),
+    TurnItemId.make(joinId('turn-item', 'run', input.runId, 'signal', input.signal)),
   providerThread: deriveProviderThread,
   providerTurn: (input) =>
     ProviderTurnId.make(
-      joinId("provider-turn", "provider", input.driver, "native-turn", input.nativeTurnId),
+      joinId('provider-turn', 'provider', input.driver, 'native-turn', input.nativeTurnId),
     ),
   nodeFromProviderItem: (input) =>
-    NodeId.make(joinId("node", "provider", input.driver, "native-item", input.nativeItemId)),
+    NodeId.make(joinId('node', 'provider', input.driver, 'native-item', input.nativeItemId)),
   messageFromProviderItem: (input) =>
-    MessageId.make(joinId("message", "provider", input.driver, "native-item", input.nativeItemId)),
+    MessageId.make(joinId('message', 'provider', input.driver, 'native-item', input.nativeItemId)),
   turnItemFromProviderItem: (input) =>
     TurnItemId.make(
-      joinId("turn-item", "provider", input.driver, "native-item", input.nativeItemId),
+      joinId('turn-item', 'provider', input.driver, 'native-item', input.nativeItemId),
     ),
-  approvalNode: (input) => NodeId.make(joinId("node", "runtime-request", input.requestId)),
+  approvalNode: (input) => NodeId.make(joinId('node', 'runtime-request', input.requestId)),
   approvalTurnItem: (input) =>
-    TurnItemId.make(joinId("turn-item", "runtime-request", input.requestId)),
+    TurnItemId.make(joinId('turn-item', 'runtime-request', input.requestId)),
 };
 
 export const layer: Layer.Layer<IdAllocatorV2> = Layer.succeed(
@@ -325,130 +325,130 @@ export const layer: Layer.Layer<IdAllocatorV2> = Layer.succeed(
     allocate: {
       command: (input) =>
         randomId<CommandId, typeof input>({
-          kind: "command",
-          prefix: "command",
-          parts: ["fixture", input.fixtureName, input.commandName],
+          kind: 'command',
+          prefix: 'command',
+          parts: ['fixture', input.fixtureName, input.commandName],
           make: CommandId.make,
         })(input),
       event: (input) =>
         randomId<EventId, typeof input>({
-          kind: "event",
-          prefix: "event",
+          kind: 'event',
+          prefix: 'event',
           parts: [
-            ...(input.threadId === undefined ? [] : ["thread", input.threadId]),
-            ...(input.commandId === undefined ? [] : ["command", input.commandId]),
+            ...(input.threadId === undefined ? [] : ['thread', input.threadId]),
+            ...(input.commandId === undefined ? [] : ['command', input.commandId]),
             ...(input.providerSessionId === undefined
               ? []
-              : ["provider-session", input.providerSessionId]),
+              : ['provider-session', input.providerSessionId]),
           ],
           make: EventId.make,
         })(input),
       rawEvent: (input) =>
         randomId<RawEventId, typeof input>({
-          kind: "raw_event",
-          prefix: "raw-event",
+          kind: 'raw_event',
+          prefix: 'raw-event',
           parts: [
-            "provider-session",
+            'provider-session',
             input.providerSessionId,
-            ...(input.method === null ? [] : ["method", input.method]),
+            ...(input.method === null ? [] : ['method', input.method]),
           ],
           make: RawEventId.make,
         })(input),
       project: (input) =>
         randomId<ProjectId, typeof input>({
-          kind: "project",
-          prefix: "project",
-          parts: ["fixture", input.fixtureName],
+          kind: 'project',
+          prefix: 'project',
+          parts: ['fixture', input.fixtureName],
           make: ProjectId.make,
         })(input),
       thread: (input) =>
         randomId<ThreadId, typeof input>({
-          kind: "thread",
-          prefix: "thread",
+          kind: 'thread',
+          prefix: 'thread',
           parts: [
-            ...(input.fixtureName === undefined ? [] : ["fixture", input.fixtureName]),
-            ...(input.projectId === undefined ? [] : ["project", input.projectId]),
+            ...(input.fixtureName === undefined ? [] : ['fixture', input.fixtureName]),
+            ...(input.projectId === undefined ? [] : ['project', input.projectId]),
           ],
           make: ThreadId.make,
         })(input),
       message: (input) =>
         randomId<MessageId, typeof input>({
-          kind: "message",
-          prefix: "message",
-          parts: ["thread", input.threadId, "ordinal", input.ordinal],
+          kind: 'message',
+          prefix: 'message',
+          parts: ['thread', input.threadId, 'ordinal', input.ordinal],
           make: MessageId.make,
         })(input),
       providerSession: (input) =>
         randomId<ProviderSessionId, typeof input>({
-          kind: "provider_session",
-          prefix: "provider-session",
-          parts: ["provider-instance", input.providerInstanceId, "thread", input.threadId],
+          kind: 'provider_session',
+          prefix: 'provider-session',
+          parts: ['provider-instance', input.providerInstanceId, 'thread', input.threadId],
           make: ProviderSessionId.make,
         })(input),
       runtimeRequest: (input) =>
         randomId<RuntimeRequestId, typeof input>({
-          kind: "runtime_request",
-          prefix: "runtime-request",
+          kind: 'runtime_request',
+          prefix: 'runtime-request',
           parts: [
-            "provider",
+            'provider',
             input.driver,
-            ...(input.providerTurnId === undefined ? [] : ["provider-turn", input.providerTurnId]),
+            ...(input.providerTurnId === undefined ? [] : ['provider-turn', input.providerTurnId]),
             ...(input.nativeRequestId === undefined
               ? []
-              : ["native-request", input.nativeRequestId]),
+              : ['native-request', input.nativeRequestId]),
           ],
           make: RuntimeRequestId.make,
         })(input),
       checkpointScope: (input) =>
         Effect.succeed(
           CheckpointScopeId.make(
-            joinId("checkpoint-scope", "thread", input.threadId, "name", input.name),
+            joinId('checkpoint-scope', 'thread', input.threadId, 'name', input.name),
           ),
         ),
       checkpoint: (input) =>
         Effect.succeed(
           CheckpointId.make(
-            joinId("checkpoint", "scope", input.checkpointScopeId, "name", input.name),
+            joinId('checkpoint', 'scope', input.checkpointScopeId, 'name', input.name),
           ),
         ),
       contextHandoff: (input) =>
         randomId<ContextHandoffId, typeof input>({
-          kind: "context_handoff",
-          prefix: "context-handoff",
+          kind: 'context_handoff',
+          prefix: 'context-handoff',
           parts: [
-            "thread",
+            'thread',
             input.threadId,
-            "from-provider-instance",
+            'from-provider-instance',
             input.fromProviderInstanceId,
-            "to-provider-instance",
+            'to-provider-instance',
             input.toProviderInstanceId,
           ],
           make: ContextHandoffId.make,
         })(input),
       contextTransfer: (input) =>
         randomId<ContextTransferId, typeof input>({
-          kind: "context_transfer",
-          prefix: "context-transfer",
+          kind: 'context_transfer',
+          prefix: 'context-transfer',
           parts: [
-            "type",
+            'type',
             input.type,
-            "source-thread",
+            'source-thread',
             input.sourceThreadId,
-            "target-thread",
+            'target-thread',
             input.targetThreadId,
           ],
           make: ContextTransferId.make,
         })(input),
       plan: (input) =>
         randomId<PlanId, typeof input>({
-          kind: "plan",
-          prefix: "plan",
+          kind: 'plan',
+          prefix: 'plan',
           parts: [
-            "thread",
+            'thread',
             input.threadId,
-            "provider",
+            'provider',
             input.driver,
-            ...(input.runId === undefined ? [] : ["run", input.runId]),
+            ...(input.runId === undefined ? [] : ['run', input.runId]),
           ],
           make: PlanId.make,
         })(input),

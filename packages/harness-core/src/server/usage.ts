@@ -1,10 +1,10 @@
-import type { ProviderInstanceId } from "@consola/conversation";
-import type * as Effect from "effect/Effect";
-import type * as Schema from "effect/Schema";
-import type { ProviderHostSettings } from "../settings.ts";
-import type { UsageProviderKind, UsageReadError, UsageSource, UsageTokenTotals } from "../usage.ts";
+import type { ProviderInstanceId } from '@consola/conversation';
+import type * as Effect from 'effect/Effect';
+import type * as Schema from 'effect/Schema';
+import type { ProviderHostSettings } from '../settings.ts';
+import type { UsageProviderKind, UsageReadError, UsageSource, UsageTokenTotals } from '../usage.ts';
 
-export type UsageSpeed = "standard" | "fast" | "ultrafast";
+export type UsageSpeed = 'standard' | 'fast' | 'ultrafast';
 
 export interface UsageRecord {
   readonly provider: UsageProviderKind;
@@ -42,11 +42,11 @@ export function totalTokens(totals: UsageTokenTotals): number {
 }
 
 export function tokenCount(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
 }
 
 export function parseTimestampMs(value: unknown): number | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== 'string') return null;
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? null : parsed;
 }
@@ -86,7 +86,7 @@ export interface ProviderUsageScan {
   readonly dir: string;
   readonly volumeId?: string;
   readonly hostId?: string;
-  readonly status?: UsageSource["status"];
+  readonly status?: UsageSource['status'];
   readonly message?: string;
   readonly files:
     | readonly { readonly path: string; readonly records: readonly UsageRecord[] }[]
@@ -112,7 +112,7 @@ interface ProviderUsageRateModel {
 
 export type ProviderUsageReader<Config, R> =
   | (ProviderUsageRateModel & {
-      readonly kind: "transcripts";
+      readonly kind: 'transcripts';
       readonly provider: UsageProviderKind;
       readonly format: TranscriptUsageFormat<unknown>;
       readonly resolveServiceTiers?: (
@@ -133,7 +133,7 @@ export type ProviderUsageReader<Config, R> =
       >;
     })
   | (ProviderUsageRateModel & {
-      readonly kind: "scan";
+      readonly kind: 'scan';
       readonly provider: UsageProviderKind;
       /** Fails only when the whole usage read cannot go on; an unreadable source is a status. */
       readonly scan: (

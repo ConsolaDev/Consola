@@ -1,104 +1,119 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as NodeDns from "node:dns";
-import * as NodeOS from "node:os";
-import * as NodeSea from "node:sea";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as NodeDns from 'node:dns';
+import * as NodeOS from 'node:os';
+import * as NodeSea from 'node:sea';
 
-export const Platform = Context.Reference<NodeJS.Platform>("@consola/harness-core/server/HostProcess/Platform", {
-  defaultValue: () => process.platform,
-});
+export const Platform = Context.Reference<NodeJS.Platform>(
+  '@consola/harness-core/server/HostProcess/Platform',
+  {
+    defaultValue: () => process.platform,
+  },
+);
 
 export const Architecture = Context.Reference<NodeJS.Architecture>(
-  "@consola/harness-core/server/HostProcess/Architecture",
+  '@consola/harness-core/server/HostProcess/Architecture',
   {
     defaultValue: () => process.arch,
   },
 );
 
 export const KernelRelease = Context.Reference<string>(
-  "@consola/harness-core/server/HostProcess/KernelRelease",
+  '@consola/harness-core/server/HostProcess/KernelRelease',
   {
     defaultValue: () => NodeOS.release(),
   },
 );
 
-export const LinuxLibc = Context.Reference<"gnu" | "musl">(
-  "@consola/harness-core/server/HostProcess/LinuxLibc",
+export const LinuxLibc = Context.Reference<'gnu' | 'musl'>(
+  '@consola/harness-core/server/HostProcess/LinuxLibc',
   {
     defaultValue: () => {
       try {
         const report = process.report?.getReport() as
           | { header?: { glibcVersionRuntime?: unknown } }
           | undefined;
-        return typeof report?.header?.glibcVersionRuntime === "string" ? "gnu" : "musl";
+        return typeof report?.header?.glibcVersionRuntime === 'string' ? 'gnu' : 'musl';
       } catch {
-        return "musl";
+        return 'musl';
       }
     },
   },
 );
 
-export const Hostname = Context.Reference<string>("@consola/harness-core/server/HostProcess/Hostname", {
-  defaultValue: () => NodeOS.hostname(),
-});
-
-export const Username = Context.Reference<string | null>("@consola/harness-core/server/HostProcess/Username", {
-  defaultValue: () => {
-    try {
-      return NodeOS.userInfo().username.trim() || null;
-    } catch {
-      return null;
-    }
+export const Hostname = Context.Reference<string>(
+  '@consola/harness-core/server/HostProcess/Hostname',
+  {
+    defaultValue: () => NodeOS.hostname(),
   },
-});
+);
+
+export const Username = Context.Reference<string | null>(
+  '@consola/harness-core/server/HostProcess/Username',
+  {
+    defaultValue: () => {
+      try {
+        return NodeOS.userInfo().username.trim() || null;
+      } catch {
+        return null;
+      }
+    },
+  },
+);
 
 export const HomeDirectory = Context.Reference<string>(
-  "@consola/harness-core/server/HostProcess/HomeDirectory",
+  '@consola/harness-core/server/HostProcess/HomeDirectory',
   {
     defaultValue: () => NodeOS.homedir(),
   },
 );
 
 export const Environment = Context.Reference<NodeJS.ProcessEnv>(
-  "@consola/harness-core/server/HostProcess/Environment",
+  '@consola/harness-core/server/HostProcess/Environment',
   {
     defaultValue: () => process.env,
   },
 );
 
 export const WorkingDirectory = Context.Reference<string>(
-  "@consola/harness-core/server/HostProcess/WorkingDirectory",
+  '@consola/harness-core/server/HostProcess/WorkingDirectory',
   {
     defaultValue: () => process.cwd(),
   },
 );
 
 export const ExecutablePath = Context.Reference<string>(
-  "@consola/harness-core/server/HostProcess/ExecutablePath",
+  '@consola/harness-core/server/HostProcess/ExecutablePath',
   {
     defaultValue: () => process.execPath,
   },
 );
 
 export const Arguments = Context.Reference<ReadonlyArray<string>>(
-  "@consola/harness-core/server/HostProcess/Arguments",
+  '@consola/harness-core/server/HostProcess/Arguments',
   {
     defaultValue: () => process.argv,
   },
 );
 
 /** Original shell command spelling; argv[0] and execPath instead identify the resolved binary. */
-export const InvokedAs = Context.Reference<string>("@consola/harness-core/server/HostProcess/InvokedAs", {
-  defaultValue: () => process.argv0,
-});
+export const InvokedAs = Context.Reference<string>(
+  '@consola/harness-core/server/HostProcess/InvokedAs',
+  {
+    defaultValue: () => process.argv0,
+  },
+);
 
-export const IsExecutable = Context.Reference<boolean>("@consola/harness-core/server/HostProcess/IsExecutable", {
-  defaultValue: () => NodeSea.isSea(),
-});
+export const IsExecutable = Context.Reference<boolean>(
+  '@consola/harness-core/server/HostProcess/IsExecutable',
+  {
+    defaultValue: () => NodeSea.isSea(),
+  },
+);
 
 export class HostnameLookupError extends Schema.TaggedError<HostnameLookupError>()(
-  "HostnameLookupError",
+  'HostnameLookupError',
   { hostname: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
@@ -108,7 +123,7 @@ export class HostnameLookupError extends Schema.TaggedError<HostnameLookupError>
 
 /** Includes hostname-resolved addresses absent from interfaces, such as Debian's 127.0.1.1 used by Firefox locks. */
 export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
-  "@consola/harness-core/server/HostProcess/Addresses",
+  '@consola/harness-core/server/HostProcess/Addresses',
   {
     // The enclosing operation owns the span for this inline handler.
     defaultValue: Effect.fnUntraced(function* () {
@@ -128,8 +143,11 @@ export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
   },
 );
 
-export const UserId = Context.Reference<number | undefined>("@consola/harness-core/server/HostProcess/UserId", {
-  defaultValue: () => process.getuid?.(),
-});
+export const UserId = Context.Reference<number | undefined>(
+  '@consola/harness-core/server/HostProcess/UserId',
+  {
+    defaultValue: () => process.getuid?.(),
+  },
+);
 
-export const isWindows = Effect.map(Platform, (platform) => platform === "win32");
+export const isWindows = Effect.map(Platform, (platform) => platform === 'win32');

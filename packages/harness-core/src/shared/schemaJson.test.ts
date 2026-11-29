@@ -1,13 +1,13 @@
-import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import * as Schema from 'effect/Schema';
+import { describe, expect, it } from 'vite-plus/test';
 
-import { fromLenientJson } from "./schemaJson.ts";
-import { extractJsonObject } from "./schemaJson.ts";
+import { fromLenientJson } from './schemaJson.ts';
+import { extractJsonObject } from './schemaJson.ts';
 
 const decodeLenientJson = Schema.decodeUnknownSync(fromLenientJson(Schema.Unknown));
 
-describe("schemaJson helpers", () => {
-  it("extracts a balanced JSON object from surrounding text", () => {
+describe('schemaJson helpers', () => {
+  it('extracts a balanced JSON object from surrounding text', () => {
     expect(
       extractJsonObject(`Sure, here is the JSON:
 \`\`\`json
@@ -23,14 +23,14 @@ Done.`),
 }`);
   });
 
-  it("ignores braces inside strings while finding the object boundary", () => {
+  it('ignores braces inside strings while finding the object boundary', () => {
     expect(
       extractJsonObject('prefix {"message":"literal } brace","nested":{"ok":true}} suffix'),
     ).toBe('{"message":"literal } brace","nested":{"ok":true}}');
   });
 
-  it.each(["\n", "\r\n", "\r"])(
-    "decodes comments and trailing commas with %j line endings",
+  it.each(['\n', '\r\n', '\r'])(
+    'decodes comments and trailing commas with %j line endings',
     (eol) => {
       expect(
         decodeLenientJson(
@@ -38,7 +38,7 @@ Done.`),
         // Comments are valid in settings files.
         "enabled": /* See "https://example.com/config" // still in the block */ true,
         "values": [1, 2,],
-      }`.replaceAll("\n", eol),
+      }`.replaceAll('\n', eol),
         ),
       ).toEqual({
         enabled: true,
@@ -47,14 +47,14 @@ Done.`),
     },
   );
 
-  it("preserves comment markers and commas before brackets inside string values", () => {
-    expect(decodeLenientJson('"1/* https://example.com */2"')).toBe("1/* https://example.com */2");
-    expect(decodeLenientJson('{"note":"a,]"}')).toEqual({ note: "a,]" });
-    expect(decodeLenientJson('{"list":["x,}"]}')).toEqual({ list: ["x,}"] });
+  it('preserves comment markers and commas before brackets inside string values', () => {
+    expect(decodeLenientJson('"1/* https://example.com */2"')).toBe('1/* https://example.com */2');
+    expect(decodeLenientJson('{"note":"a,]"}')).toEqual({ note: 'a,]' });
+    expect(decodeLenientJson('{"list":["x,}"]}')).toEqual({ list: ['x,}'] });
     expect(decodeLenientJson('{"values":[1, 2,],}')).toEqual({ values: [1, 2] });
   });
 
-  it("keeps properties after CR-terminated comments in mixed line endings", () => {
+  it('keeps properties after CR-terminated comments in mixed line endings', () => {
     expect(decodeLenientJson('{\n"enabled":true,// comment\r"values":[1,2],\n}')).toEqual({
       enabled: true,
       values: [1, 2],

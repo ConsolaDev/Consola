@@ -1,16 +1,20 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pure synchronous hashing keeps page matching bounded without a runtime dependency.
-import * as NodeCrypto from "node:crypto";
-import type { ProviderApprovalPushHooks, ProviderInstanceId, ThreadId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Predicate from "effect/Predicate";
-import * as Ref from "effect/Ref";
-import type { McpProviderSessionConfig } from "./mcpSession.ts";
-import { randomUuidV4 } from "./randomUuid.ts";
-import type { HtmlRenderReference } from "../shared/htmlRender.ts";
-import { stableStringify } from "../shared/relaySigning.ts";
-import { resolveConsolaMcpToolId } from "../shared/consolaMcpToolPresentation.ts";
+import * as NodeCrypto from 'node:crypto';
+import type {
+  ProviderApprovalPushHooks,
+  ProviderInstanceId,
+  ThreadId,
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Predicate from 'effect/Predicate';
+import * as Ref from 'effect/Ref';
+import type { McpProviderSessionConfig } from './mcpSession.ts';
+import { randomUuidV4 } from './randomUuid.ts';
+import type { HtmlRenderReference } from '../shared/htmlRender.ts';
+import { stableStringify } from '../shared/relaySigning.ts';
+import { resolveConsolaMcpToolId } from '../shared/consolaMcpToolPresentation.ts';
 
 // Other providers may never consume these references.
 const MAX_KEPT_HTML_RENDERS = 64;
@@ -21,7 +25,7 @@ const MAX_KEPT_TOOL_RESULT_BYTES = 32 * 1024 * 1024;
 const MAX_KEPT_APPROVAL_REQUESTS = 8;
 
 // Antigravity truncates long HTML arguments to a marked tail of at most 8,000 characters.
-const BOUNDED_TEXT_MARKER = "[Earlier output truncated]\n\n";
+const BOUNDED_TEXT_MARKER = '[Earlier output truncated]\n\n';
 const KEPT_HTML_END_LENGTH = 8_000;
 
 interface KeptHtmlRender {
@@ -61,7 +65,7 @@ interface ToolResultState {
   readonly epochs: ReadonlyMap<ThreadId, number>;
 }
 
-const hashText = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+const hashText = (text: string) => NodeCrypto.createHash('sha256').update(text).digest('hex');
 
 export const hashToolInput = (input: unknown): string => {
   const normalized = Predicate.isObject(input) && !Array.isArray(input) ? input : {};
@@ -151,7 +155,7 @@ export class McpProviderSessions extends Context.Service<
       id: string,
     ) => Effect.Effect<KeptApprovalRequest | undefined>;
   }
->()("@consola/harness-core/server/McpProviderSessions") {}
+>()('@consola/harness-core/server/McpProviderSessions') {}
 
 interface PageInput {
   readonly html?: unknown;
@@ -162,7 +166,7 @@ interface PageInput {
 
 const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput): number => {
   const height =
-    typeof input.height === "string" && input.height.trim() !== ""
+    typeof input.height === 'string' && input.height.trim() !== ''
       ? Number(input.height)
       : input.height;
   const sameFrame = (page: KeptHtmlRender) => page.title === input.title && page.height === height;
@@ -172,12 +176,12 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
   if (path !== undefined && path !== null && input.html !== undefined && input.html !== null) {
     return -1;
   }
-  if (typeof path === "string" && path.length > 0) {
+  if (typeof path === 'string' && path.length > 0) {
     // An edited file is published again under the same path; completions arrive in publish order.
     return kept.findIndex((page) => page.path === path && sameFrame(page));
   }
   const html = input.html;
-  if (typeof html !== "string" || html.length === 0) {
+  if (typeof html !== 'string' || html.length === 0) {
     return -1;
   }
   const htmlHash = hashText(html);
@@ -282,7 +286,7 @@ const make = Effect.gen(function* () {
       ];
     });
   return McpProviderSessions.of({
-    set: Effect.fn("McpProviderSessions.set")(function* (config) {
+    set: Effect.fn('McpProviderSessions.set')(function* (config) {
       const current = yield* Ref.get(sessions);
       if (current.get(config.threadId)?.providerSessionId !== config.providerSessionId) {
         yield* Ref.update(htmlRenders, (kept) => {
@@ -297,10 +301,10 @@ const make = Effect.gen(function* () {
       }
       yield* Ref.update(sessions, (current) => new Map(current).set(config.threadId, config));
     }),
-    read: Effect.fn("McpProviderSessions.read")(function (threadId) {
+    read: Effect.fn('McpProviderSessions.read')(function (threadId) {
       return Ref.get(sessions).pipe(Effect.map((current) => current.get(threadId)));
     }),
-    clear: Effect.fn("McpProviderSessions.clear")(function (threadId) {
+    clear: Effect.fn('McpProviderSessions.clear')(function (threadId) {
       return Ref.update(sessions, (current) => {
         const next = new Map(current);
         next.delete(threadId);
@@ -319,7 +323,7 @@ const make = Effect.gen(function* () {
         Effect.andThen(Ref.update(approvalRequests, (kept) => withoutThread(kept, threadId))),
       );
     }),
-    recordHtmlRender: Effect.fn("McpProviderSessions.recordHtmlRender")(
+    recordHtmlRender: Effect.fn('McpProviderSessions.recordHtmlRender')(
       function (threadId, input, reference) {
         return Ref.update(htmlRenders, (current) =>
           new Map(current).set(
@@ -333,8 +337,8 @@ const make = Effect.gen(function* () {
                 htmlLength: input.html.length,
                 htmlHash: hashText(input.html),
                 // Copy the tail so its backing storage cannot retain the entire HTML string.
-                htmlEnd: Buffer.from(input.html.slice(-KEPT_HTML_END_LENGTH), "utf16le").toString(
-                  "utf16le",
+                htmlEnd: Buffer.from(input.html.slice(-KEPT_HTML_END_LENGTH), 'utf16le').toString(
+                  'utf16le',
                 ),
                 reference,
               },
@@ -343,7 +347,7 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    takeHtmlRender: Effect.fn("McpProviderSessions.takeHtmlRender")(
+    takeHtmlRender: Effect.fn('McpProviderSessions.takeHtmlRender')(
       function (threadId, input, reported) {
         return Ref.modify(htmlRenders, (current) => {
           const kept = current.get(threadId) ?? [];
@@ -365,10 +369,10 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    toolResultEpoch: Effect.fn("McpProviderSessions.toolResultEpoch")(function (threadId) {
+    toolResultEpoch: Effect.fn('McpProviderSessions.toolResultEpoch')(function (threadId) {
       return Ref.get(toolResultState).pipe(Effect.map((state) => state.epochs.get(threadId) ?? 0));
     }),
-    recordToolResult: Effect.fn("McpProviderSessions.recordToolResult")(
+    recordToolResult: Effect.fn('McpProviderSessions.recordToolResult')(
       function* (threadId, toolName, input, output, options) {
         const providerSessionId = options?.providerSessionId;
         if (providerSessionId !== undefined) {
@@ -405,7 +409,7 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    takeToolResult: Effect.fn("McpProviderSessions.takeToolResult")(
+    takeToolResult: Effect.fn('McpProviderSessions.takeToolResult')(
       function (threadId, toolName, input, reported) {
         const canonicalTool = resolveConsolaMcpToolId(toolName) ?? toolName;
         return Ref.modify(toolResultState, (state) => {
@@ -425,10 +429,10 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    clearToolResults: Effect.fn("McpProviderSessions.clearToolResults")(function (threadId) {
+    clearToolResults: Effect.fn('McpProviderSessions.clearToolResults')(function (threadId) {
       return Ref.update(toolResultState, (state) => clearThreadToolResults(state, threadId));
     }),
-    recordApprovalRequest: Effect.fn("McpProviderSessions.recordApprovalRequest")(
+    recordApprovalRequest: Effect.fn('McpProviderSessions.recordApprovalRequest')(
       function (threadId, request) {
         return randomUuidV4.pipe(
           Effect.tap((id) =>
@@ -444,47 +448,47 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    findApprovalRequest: Effect.fn("McpProviderSessions.findApprovalRequest")(
+    findApprovalRequest: Effect.fn('McpProviderSessions.findApprovalRequest')(
       function (threadId, message) {
         return Ref.get(approvalRequests).pipe(
           Effect.map((current) => current.get(threadId)?.find((kept) => kept.message === message)),
         );
       },
     ),
-    forgetApprovalRequest: Effect.fn("McpProviderSessions.forgetApprovalRequest")(
+    forgetApprovalRequest: Effect.fn('McpProviderSessions.forgetApprovalRequest')(
       function (threadId, id) {
         return Effect.asVoid(takeApprovalRequest(threadId, id));
       },
     ),
-    recoversToolResultImages: Effect.fn("McpProviderSessions.recoversToolResultImages")(
+    recoversToolResultImages: Effect.fn('McpProviderSessions.recoversToolResultImages')(
       function (providerInstanceId) {
         return Ref.update(toolResultImagesRecoveredBy, (current) =>
           new Set(current).add(providerInstanceId),
         );
       },
     ),
-    areToolResultImagesRecovered: Effect.fn("McpProviderSessions.areToolResultImagesRecovered")(
+    areToolResultImagesRecovered: Effect.fn('McpProviderSessions.areToolResultImagesRecovered')(
       function (providerInstanceId) {
         return Ref.get(toolResultImagesRecoveredBy).pipe(
           Effect.map((current) => current.has(providerInstanceId)),
         );
       },
     ),
-    showsApprovalRequests: Effect.fn("McpProviderSessions.showsApprovalRequests")(
+    showsApprovalRequests: Effect.fn('McpProviderSessions.showsApprovalRequests')(
       function (providerInstanceId) {
         return Ref.update(approvalRequestsShownBy, (current) =>
           new Set(current).add(providerInstanceId),
         );
       },
     ),
-    areApprovalRequestsShown: Effect.fn("McpProviderSessions.areApprovalRequestsShown")(
+    areApprovalRequestsShown: Effect.fn('McpProviderSessions.areApprovalRequestsShown')(
       function (providerInstanceId) {
         return Ref.get(approvalRequestsShownBy).pipe(
           Effect.map((current) => current.has(providerInstanceId)),
         );
       },
     ),
-    answerApprovalRequests: Effect.fn("McpProviderSessions.answerApprovalRequests")(
+    answerApprovalRequests: Effect.fn('McpProviderSessions.answerApprovalRequests')(
       function (threadId, message, approved) {
         return Ref.update(approvalRequests, (current) => {
           const kept = current.get(threadId);
@@ -499,7 +503,7 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    takeApprovalRequest: Effect.fn("McpProviderSessions.takeApprovalRequest")(takeApprovalRequest),
+    takeApprovalRequest: Effect.fn('McpProviderSessions.takeApprovalRequest')(takeApprovalRequest),
   });
 });
 

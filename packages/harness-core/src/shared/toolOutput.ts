@@ -1,22 +1,22 @@
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@consola/conversation";
-import * as Predicate from "effect/Predicate";
+} from '@consola/conversation';
+import * as Predicate from 'effect/Predicate';
 import {
   HTML_RENDER_TOOL_NAME,
   type HtmlRenderReference,
   readHtmlRenderReference,
-} from "./htmlRender.ts";
+} from './htmlRender.ts';
 import {
   claudeMcpToolName,
   MCP_APP_OUTPUT_KEY,
   type McpAppReference,
   readMcpAppReference,
-} from "@consola/conversation/mcpApp";
-import { resolveConsolaMcpToolId } from "./consolaMcpToolPresentation.ts";
+} from '@consola/conversation/mcpApp';
+import { resolveConsolaMcpToolId } from './consolaMcpToolPresentation.ts';
 
-export const SEND_TO_USER_TOOL_NAME = "send_to_user";
+export const SEND_TO_USER_TOOL_NAME = 'send_to_user';
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
 export const SEND_TO_USER_MAX_LENGTH = 4_000;
 
@@ -30,7 +30,7 @@ const MAX_ENVELOPE_DEPTH = 4;
 const MAX_ENVELOPE_NODES = 128;
 const encoder = new TextEncoder();
 // Antigravity's terminal tool prefixes an `acp-mcp-call` result's stdout with timestamps and exit status.
-const TERMINAL_OUTPUT_MARKER = "\nCommand output:\n";
+const TERMINAL_OUTPUT_MARKER = '\nCommand output:\n';
 
 interface ResultReadBudget {
   remainingBytes: number;
@@ -49,16 +49,16 @@ interface CompactToolOutput {
   messageId?: string;
   taskId?: string;
   scheduledTaskId?: string;
-  status?: "rolled_back";
+  status?: 'rolled_back';
   htmlRender?: HtmlRenderReference;
   [MCP_APP_OUTPUT_KEY]?: McpAppReference;
   thread?: { threadId: string };
-  threads?: Array<{ threadId?: string; status?: "rolled_back" }>;
+  threads?: Array<{ threadId?: string; status?: 'rolled_back' }>;
   linkedCount?: number;
   unlinkedCount?: number;
   created?: boolean;
-  state?: "open" | "closed" | "merged";
-  guides?: Array<{ outcome: "started" | "running" | "failed" }>;
+  state?: 'open' | 'closed' | 'merged';
+  guides?: Array<{ outcome: 'started' | 'running' | 'failed' }>;
   checks?: Array<{ rerun: boolean }>;
   sentMessage?: string;
 }
@@ -68,7 +68,7 @@ function readResult(value: unknown, budget: ResultReadBudget, depth = 0): Result
     budget.exceeded = true;
     return { failed: false };
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     if (value.length > budget.remainingBytes) {
       budget.exceeded = true;
       return { failed: false };
@@ -90,7 +90,7 @@ function readResult(value: unknown, budget: ResultReadBudget, depth = 0): Result
       budget.exceeded = true;
       return { failed: false };
     }
-    let data: ResultEnvelope["data"];
+    let data: ResultEnvelope['data'];
     let failed = false;
     for (const block of value) {
       const text = Predicate.isObject(block) ? block.text : undefined;
@@ -109,9 +109,9 @@ function readResult(value: unknown, budget: ResultReadBudget, depth = 0): Result
   const failed =
     value.isError === true ||
     value.is_error === true ||
-    value._tag === "OrchestratorMcpFailure" ||
+    value._tag === 'OrchestratorMcpFailure' ||
     value.error != null;
-  const terminal = typeof value.output === "string" ? value.output : "";
+  const terminal = typeof value.output === 'string' ? value.output : '';
   const marker = terminal.indexOf(TERMINAL_OUTPUT_MARKER);
   const content =
     value.structuredContent ??
@@ -125,10 +125,10 @@ function readResult(value: unknown, budget: ResultReadBudget, depth = 0): Result
 }
 
 function boundedId(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.length > MAX_ID_LENGTH || value.trim() === "") {
+  if (typeof value !== 'string' || value.length > MAX_ID_LENGTH || value.trim() === '') {
     return undefined;
   }
-  return Array.from(value).join("");
+  return Array.from(value).join('');
 }
 
 // All or nothing: a partial list would make the summary report wrong counts.
@@ -156,32 +156,32 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
-    for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
+    for (const key of ['threadId', 'messageId', 'taskId', 'scheduledTaskId'] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
     }
-    if (data.status === "rolled_back") output.status = "rolled_back";
-    for (const key of ["linkedCount", "unlinkedCount"] as const) {
+    if (data.status === 'rolled_back') output.status = 'rolled_back';
+    for (const key of ['linkedCount', 'unlinkedCount'] as const) {
       const count = data[key];
-      if (typeof count === "number" && Number.isSafeInteger(count)) output[key] = count;
+      if (typeof count === 'number' && Number.isSafeInteger(count)) output[key] = count;
     }
-    if (typeof data.created === "boolean") output.created = data.created;
-    if (data.state === "open" || data.state === "closed" || data.state === "merged") {
+    if (typeof data.created === 'boolean') output.created = data.created;
+    if (data.state === 'open' || data.state === 'closed' || data.state === 'merged') {
       output.state = data.state;
     }
     const guides = readEntries(data.guides, (entry) =>
-      entry.outcome === "started" || entry.outcome === "running" || entry.outcome === "failed"
+      entry.outcome === 'started' || entry.outcome === 'running' || entry.outcome === 'failed'
         ? ({ outcome: entry.outcome } as const)
         : undefined,
     );
     if (guides !== undefined) output.guides = guides;
     const checks = readEntries(data.checks, (entry) =>
-      typeof entry.rerun === "boolean" ? { rerun: entry.rerun } : undefined,
+      typeof entry.rerun === 'boolean' ? { rerun: entry.rerun } : undefined,
     );
     if (checks !== undefined) output.checks = checks;
     if (
-      typeof data.sentMessage === "string" &&
-      data.sentMessage.trim() !== "" &&
+      typeof data.sentMessage === 'string' &&
+      data.sentMessage.trim() !== '' &&
       data.sentMessage.length <= SEND_TO_USER_MAX_LENGTH
     ) {
       output.sentMessage = data.sentMessage;
@@ -197,7 +197,7 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
 
     if (Array.isArray(data.threads)) {
       let complete = data.threads.length <= MAX_THREADS;
-      const threads: NonNullable<CompactToolOutput["threads"]> = [];
+      const threads: NonNullable<CompactToolOutput['threads']> = [];
       if (complete) {
         for (const entry of data.threads) {
           if (!Predicate.isObject(entry)) {
@@ -205,14 +205,14 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
             break;
           }
           const threadId = boundedId(entry.threadId);
-          const rolledBack = entry.status === "rolled_back";
+          const rolledBack = entry.status === 'rolled_back';
           if (threadId === undefined && !rolledBack) {
             complete = false;
             break;
           }
           threads.push({
             ...(threadId === undefined ? {} : { threadId }),
-            ...(rolledBack ? { status: "rolled_back" as const } : {}),
+            ...(rolledBack ? { status: 'rolled_back' as const } : {}),
           });
         }
       }
@@ -242,7 +242,7 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
 }
 
 // OpenCode 2 Code Mode reports a script's nested Consola tool calls as one item with the script's result.
-const OPENCODE_CODE_MODE_TOOL_NAME = "execute";
+const OPENCODE_CODE_MODE_TOOL_NAME = 'execute';
 
 export function htmlRenderFromToolItem(item: {
   readonly toolName: string | null | undefined;
@@ -278,7 +278,7 @@ export function previewRecordingIdFromToolItem(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
 }): string | undefined {
-  if (resolveConsolaMcpToolId(item.toolName) !== "preview_recording_stop") return undefined;
+  if (resolveConsolaMcpToolId(item.toolName) !== 'preview_recording_stop') return undefined;
   const budget: ResultReadBudget = {
     remainingBytes: MAX_PARSED_BYTES,
     remainingNodes: MAX_ENVELOPE_NODES,
@@ -299,7 +299,7 @@ export function compactConsolaMcpToolOutput(
   const resolved = resolveConsolaMcpToolId(toolName);
   if (resolved === null) return undefined;
   const compact = compactDynamicToolOutput(value);
-  if (resolved === "preview_recording_stop" && !compact?.isError) {
+  if (resolved === 'preview_recording_stop' && !compact?.isError) {
     const recordingId = previewRecordingIdFromToolItem({ toolName: resolved, output: value });
     if (recordingId !== undefined) {
       return { ...compact, id: recordingId };
@@ -359,16 +359,16 @@ export interface ToolOutputImage {
 
 /** Raster types only, so agent SVG/HTML cannot be served inline. */
 export function readToolOutputImage(block: unknown): ToolOutputImage | null {
-  if (!Predicate.isObject(block) || block.type !== "image") return null;
+  if (!Predicate.isObject(block) || block.type !== 'image') return null;
   const source = Predicate.isObject(block.source) ? block.source : undefined;
-  if (source !== undefined && source.type !== "base64") return null;
+  if (source !== undefined && source.type !== 'base64') return null;
   const mimeType = source === undefined ? block.mimeType : source.media_type;
   const data = source === undefined ? block.data : source.data;
-  if (typeof mimeType !== "string" || !isProviderSendTurnSupportedImageMimeType(mimeType)) {
+  if (typeof mimeType !== 'string' || !isProviderSendTurnSupportedImageMimeType(mimeType)) {
     return null;
   }
   const image = { mimeType: mimeType.toLowerCase() };
-  return typeof data === "string" ? { ...image, data } : image;
+  return typeof data === 'string' ? { ...image, data } : image;
 }
 
 function outputBlocks(value: unknown): ReadonlyArray<unknown> {
@@ -415,7 +415,7 @@ export function mcpToolResultOutput(result: {
 export function omitToolOutputImageData(value: unknown): unknown {
   const omit = (block: unknown) => {
     const image = readToolOutputImage(block);
-    return image?.data === undefined ? block : { type: "image", mimeType: image.mimeType };
+    return image?.data === undefined ? block : { type: 'image', mimeType: image.mimeType };
   };
   if (Array.isArray(value)) return value.map(omit);
   if (Predicate.isObject(value) && Array.isArray(value.content)) {

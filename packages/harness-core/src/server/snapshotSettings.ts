@@ -1,8 +1,8 @@
-import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as Stream from "effect/Stream";
-import * as ProviderHost from "./ProviderHost.ts";
-import type { ProviderHostSettings, ServerSettingsError } from "../settings.ts";
+import * as Effect from 'effect/Effect';
+import * as Equal from 'effect/Equal';
+import * as Stream from 'effect/Stream';
+import * as ProviderHost from './ProviderHost.ts';
+import type { ProviderHostSettings, ServerSettingsError } from '../settings.ts';
 
 export interface ProviderSnapshotSettings<Settings> {
   readonly provider: Settings;
@@ -27,7 +27,7 @@ export function haveProviderSnapshotSettingsChanged<Settings>(
 }
 
 export const makeProviderSnapshotSettingsSource = Effect.fn(
-  "snapshotSettings.makeProviderSnapshotSettingsSource",
+  'snapshotSettings.makeProviderSnapshotSettingsSource',
 )(function* <Settings>(provider: Settings): Effect.fn.Return<
   {
     readonly getSettings: Effect.Effect<ProviderSnapshotSettings<Settings>, ServerSettingsError>;
@@ -37,7 +37,8 @@ export const makeProviderSnapshotSettingsSource = Effect.fn(
   ProviderHost.ProviderHost
 > {
   const { settings } = yield* ProviderHost.ProviderHost;
-  const mapSettings = (current: ProviderHostSettings) => makeProviderSnapshotSettings(provider, current);
+  const mapSettings = (current: ProviderHostSettings) =>
+    makeProviderSnapshotSettings(provider, current);
   return {
     getSettings: settings.get.pipe(Effect.map(mapSettings)),
     streamSettings: settings.changes.pipe(Stream.map(mapSettings)),

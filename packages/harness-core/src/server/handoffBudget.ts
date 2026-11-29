@@ -7,21 +7,21 @@ import type {
   OrchestrationV2HistoricalMessage,
   OrchestrationV2ProviderThread,
   OrchestrationV2TurnItem,
-} from "@consola/conversation";
-import { withMessageSenderNote } from "@consola/conversation";
+} from '@consola/conversation';
+import { withMessageSenderNote } from '@consola/conversation';
 
-import * as Config from "effect/Config";
+import * as Config from 'effect/Config';
 
 export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
 const HANDOFF_BYTE_CAP = 64_000;
-export const handoffTokenCapConfig = Config.Int("CONSOLA_CONTEXT_HANDOFF_TOKEN_CAP").pipe(
+export const handoffTokenCapConfig = Config.Int('CONSOLA_CONTEXT_HANDOFF_TOKEN_CAP').pipe(
   Config.withDefault(DEFAULT_HANDOFF_TOKEN_CAP),
   Config.map((value) => Math.max(1_024, Math.min(HANDOFF_BYTE_CAP, value))),
 );
 
 // Only accepted roots with matching native identity count; row reuse must not revive old usage.
 export function latestNativeContextUsage(
-  projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "attempts" | "runs">,
+  projection: Pick<OrchestrationV2ThreadProjection, 'providerTurns' | 'attempts' | 'runs'>,
   providerThread: OrchestrationV2ProviderThread,
 ) {
   const nativeId = providerThread.nativeThreadRef?.nativeId;
@@ -91,7 +91,7 @@ export function attachmentTokenAllowance(attachments: ReadonlyArray<ChatAttachme
   // https://developers.openai.com/api/docs/guides/image-cost-calculator
   // https://platform.claude.com/docs/en/build-with-claude/vision
   return attachments.reduce(
-    (sum, attachment) => sum + (attachment.type === "image" ? 8_192 : 4_096),
+    (sum, attachment) => sum + (attachment.type === 'image' ? 8_192 : 4_096),
     0,
   );
 }
@@ -136,36 +136,36 @@ export function historicalMessage(
 ): OrchestrationV2HistoricalMessage | null {
   let text: string;
   switch (item.type) {
-    case "user_message":
+    case 'user_message':
       text = withMessageSenderNote(item, item.text);
       break;
-    case "assistant_message":
+    case 'assistant_message':
       text = item.text;
       break;
-    case "command_execution":
+    case 'command_execution':
       text = [
         `Command: ${item.input}`,
-        `Exit code: ${item.exitCode ?? "unknown"}`,
-        item.output ?? "",
-      ].join("\n");
+        `Exit code: ${item.exitCode ?? 'unknown'}`,
+        item.output ?? '',
+      ].join('\n');
       break;
-    case "error":
+    case 'error':
       text = item.failure.message;
       break;
-    case "run_interrupt_result":
+    case 'run_interrupt_result':
       text = item.message;
       break;
-    case "file_change":
-      text = `File change: ${item.changes?.length ? item.changes.map((change) => change.path).join(", ") : item.fileName}`;
+    case 'file_change':
+      text = `File change: ${item.changes?.length ? item.changes.map((change) => change.path).join(', ') : item.fileName}`;
       break;
-    case "proposed_plan":
+    case 'proposed_plan':
       text = item.markdown;
       break;
     default:
       return null;
   }
   return {
-    role: item.type === "user_message" ? "user" : "assistant",
+    role: item.type === 'user_message' ? 'user' : 'assistant',
     text,
     threadId: item.threadId,
     runId: item.runId,
@@ -177,7 +177,7 @@ export function historicalMessage(
 }
 
 function renderHistoricalMessage(message: OrchestrationV2HistoricalMessage): string {
-  return `[Historical ${message.role}; ${message.kind}; thread=${message.threadId}; run=${message.runId ?? "imported"}; item=${message.itemId}; provider-thread=${message.providerThreadId ?? "none"}; status=${message.status}${message.runStatus === undefined ? "" : `; run-status=${message.runStatus}`}]\n${message.text}`;
+  return `[Historical ${message.role}; ${message.kind}; thread=${message.threadId}; run=${message.runId ?? 'imported'}; item=${message.itemId}; provider-thread=${message.providerThreadId ?? 'none'}; status=${message.status}${message.runStatus === undefined ? '' : `; run-status=${message.runStatus}`}]\n${message.text}`;
 }
 
 export function historyResponseItems(
@@ -185,13 +185,13 @@ export function historyResponseItems(
   context: string,
 ) {
   return [
-    { type: "message", role: "user", content: [{ type: "input_text", text: context }] },
+    { type: 'message', role: 'user', content: [{ type: 'input_text', text: context }] },
     ...messages.map((message) => ({
-      type: "message",
+      type: 'message',
       role: message.role,
       content: [
         {
-          type: message.role === "user" ? "input_text" : "output_text",
+          type: message.role === 'user' ? 'input_text' : 'output_text',
           text: renderHistoricalMessage(message),
         },
       ],
@@ -203,7 +203,7 @@ export function renderHistory(
   messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
   context: string,
 ): string {
-  return [context, ...messages.map(renderHistoricalMessage)].join("\n\n");
+  return [context, ...messages.map(renderHistoricalMessage)].join('\n\n');
 }
 
 const jsonByteLength = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -234,8 +234,8 @@ export function selectHistory(input: {
   const priorOmittedIds = input.omittedItemIds ?? [];
   const omittedList = (ids: ReadonlyArray<string>, total: number) =>
     ids.length === 0
-      ? ""
-      : ` Omitted item IDs, newest last: ${ids.join(", ")}.${total > ids.length ? ` ${total - ids.length} older omitted items are not listed.` : ""}`;
+      ? ''
+      : ` Omitted item IDs, newest last: ${ids.join(', ')}.${total > ids.length ? ` ${total - ids.length} older omitted items are not listed.` : ''}`;
   const maxOmitted = (input.omittedItems ?? 0) + messages.length;
   // Reserve room for the widest IDs so the final list cannot exceed it; cap it at an eighth of the budget.
   const widestIds = [...priorOmittedIds, ...messages.map((message) => message.itemId)]
@@ -256,16 +256,16 @@ export function selectHistory(input: {
     const message = messages[index];
     if (message === undefined || selected.has(index) || message.text.length > remaining) return;
     const cost = Math.max(
-      Buffer.byteLength(JSON.stringify(historyResponseItems([message], "")[1])) + 1,
+      Buffer.byteLength(JSON.stringify(historyResponseItems([message], '')[1])) + 1,
       Buffer.byteLength(JSON.stringify(renderHistoricalMessage(message))) + 4,
     );
     if (cost > remaining) return;
     selected.add(index);
     remaining -= cost;
   };
-  tryAdd(messages.findLastIndex((message) => message.role === "user"));
-  tryAdd(messages.findLastIndex((message) => message.role === "assistant"));
-  tryAdd(messages.findIndex((message) => message.role === "user"));
+  tryAdd(messages.findLastIndex((message) => message.role === 'user'));
+  tryAdd(messages.findLastIndex((message) => message.role === 'assistant'));
+  tryAdd(messages.findIndex((message) => message.role === 'user'));
   for (let index = messages.length - 1; index >= 0; index--) tryAdd(index);
   const omittedItemIds = messages
     .filter((_, index) => !selected.has(index))
@@ -281,12 +281,12 @@ export function selectHistory(input: {
 
 export function handoffCoverage(input: {
   readonly threadId: string;
-  readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
+  readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
 }): string {
   return [
     `Provider context handoff. Thread: ${input.threadId}. Covered app runs: ${input.coveredRunOrdinals.from}-${input.coveredRunOrdinals.to}.`,
-    `Source item range: ${input.items.at(0)?.id ?? "none"} through ${input.items.at(-1)?.id ?? "none"}.`,
+    `Source item range: ${input.items.at(0)?.id ?? 'none'} through ${input.items.at(-1)?.id ?? 'none'}.`,
     `Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Items included below need no read. Run/item IDs identify historical activity; no foreign tool calls are replayed.`,
-  ].join("\n");
+  ].join('\n');
 }
