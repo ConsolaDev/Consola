@@ -2526,7 +2526,7 @@ function parseClaudeInteger(text: string): number {
     return Number.isInteger(number) ? number : Number.NaN;
   }
   if (value.length <= 32 && CLAUDE_GROUPED_INTEGER.test(value)) {
-    return Number.parseInt(value.replace(/[_,\u00A0\u202F ]/g, ''), 10);
+    return Number.parseInt(value.replaceAll(/[_,\u00A0\u202F ]/g, ''), 10);
   }
   return Number.parseInt(value, 10);
 }
@@ -3104,7 +3104,7 @@ function isClaudeGoalAcknowledgement(message: SDKMessage): boolean {
 const providerGoalsEqual = Schema.toEquivalence(Schema.NullOr(OrchestrationV2ProviderGoal));
 
 function normalizeClaudeResultText(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+  return text.replaceAll(/\s+/g, ' ').trim();
 }
 
 function assistantTextFromSdkMessage(
@@ -4614,7 +4614,7 @@ function claudeSubagentResultText(output: ClaudeNativeToolOutput): string {
     .replace(CLAUDE_USAGE_TRAILER, '')
     .replace(CLAUDE_AGENT_ID_TRAILER, '');
   const report = unwrapped.replace(CLAUDE_HAND_BACK_FRAME, '');
-  return report === unwrapped ? report : report.replace(/^ {2}/gm, '');
+  return report === unwrapped ? report : report.replaceAll(/^ {2}/gm, '');
 }
 
 function claudeSubagentRawResultText(output: ClaudeNativeToolOutput): string {
@@ -6209,7 +6209,7 @@ const readClaudeTaskList = Effect.fnUntraced(
       ? path.resolve(input.cwd ?? '.', configDirOverride)
       : yield* resolveClaudeHomePath({ homePath: '' });
     const listId = input.environment.CLAUDE_CODE_TASK_LIST_ID?.trim() || input.nativeThreadId;
-    const directory = path.join(configDir, 'tasks', listId.replace(/[^a-zA-Z0-9_-]/g, '-'));
+    const directory = path.join(configDir, 'tasks', listId.replaceAll(/[^a-zA-Z0-9_-]/g, '-'));
     const tasks = new Map<string, Omit<OrchestrationV2PlanStep, 'id'>>();
     const names = (yield* fileSystem.readDirectory(directory))
       .filter((name) => /^\d+\.json$/.test(name))

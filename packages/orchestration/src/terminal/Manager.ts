@@ -584,7 +584,7 @@ const normalizeShellCommand = Effect.fn('terminal.normalizeShellCommand')(functi
     }
   }
 
-  return trimmed.split(/\s+(?=-)/)[0]?.replace(/^['"]|['"]$/g, '') || null;
+  return trimmed.split(/\s+(?=-)/)[0]?.replaceAll(/^['"]|['"]$/g, '') || null;
 });
 
 function basenameForPlatform(command: string, platform: NodeJS.Platform): string {
@@ -597,8 +597,8 @@ function basenameForPlatform(command: string, platform: NodeJS.Platform): string
 function joinWindowsPath(...parts: readonly string[]): string {
   return parts
     .map((part, index) => {
-      if (index === 0) return part.replace(/[\\/]+$/g, '');
-      return part.replace(/^[\\/]+|[\\/]+$/g, '');
+      if (index === 0) return part.replaceAll(/[\\/]+$/g, '');
+      return part.replaceAll(/^[\\/]+|[\\/]+$/g, '');
     })
     .filter((part) => part.length > 0)
     .join('\\');
@@ -631,7 +631,7 @@ function shellCandidateFromCommand(
 }
 
 function windowsSystemRoot(env: NodeJS.ProcessEnv): string {
-  return env.SystemRoot?.trim() || env.windir?.trim() || 'C:\\Windows';
+  return env.SystemRoot?.trim() || env.windir?.trim() || String.raw`C:\Windows`;
 }
 
 function windowsPowerShellPath(env: NodeJS.ProcessEnv): string {
@@ -1330,7 +1330,7 @@ function shouldStripOscSequence(content: string): boolean {
 function isOscPaletteQuery(content: string): boolean {
   if (!/^[\0-\x1f]*4/.test(content) || !content.includes('?')) return false;
   const [code, ...pairs] = content
-    .replace(/[\0-\x1f]+/g, '')
+    .replaceAll(/[\0-\x1f]+/g, '')
     .split(';')
     .filter((field) => field !== '');
   return (
@@ -1472,14 +1472,14 @@ function unfinishedSequenceReplay(held: string): string {
     // and executed non-NUL controls affect its replay.
     const body = held
       .slice(2, held.length - tail.length)
-      .replace(/[^\x01-\x0f\x20-\x3f]+/g, '')
-      .replace(/\r{2,}/g, '\r');
+      .replaceAll(/[^\x01-\x0f\x20-\x3f]+/g, '')
+      .replaceAll(/\r{2,}/g, '\r');
     const budget = MAX_SNAPSHOT_SEQUENCE_LENGTH - introducer.length - tail.length;
     if (body.length <= budget) return introducer + body + tail;
     // Controls execute as they arrive, independently of the parameters dispatched at the end.
-    const parameters = body.replace(/[^\x20-\x3f]+/g, '');
+    const parameters = body.replaceAll(/[^\x20-\x3f]+/g, '');
     const replayParameters = parameters.length <= budget ? parameters : '';
-    const controls = body.replace(/[^\x01-\x0f]+/g, '');
+    const controls = body.replaceAll(/[^\x01-\x0f]+/g, '');
     const controlsToSkip = Math.max(0, controls.length - (budget - replayParameters.length));
     return introducer + replayParameters + controls.slice(controlsToSkip) + tail;
   }
@@ -1551,12 +1551,12 @@ export function sanitizeTerminalHistoryChunk(
         // Inside a CSI Ghostty executes 0x00-0x0F and ignores DEL and 0x10-0x1F, which it would
         // print in ground state. None join the parameters; only executed ones survive a strip.
         const executedControls = () =>
-          input.slice(contentStart, cursor).replace(/[^\x00-\x0f]+/g, '');
+          input.slice(contentStart, cursor).replaceAll(/[^\x00-\x0f]+/g, '');
         while (cursor < input.length) {
           const cursorCodePoint = input.charCodeAt(cursor);
           const cancelled = isControlSequenceCancel(cursorCodePoint);
           if (cancelled || isCsiFinalByte(cursorCodePoint)) {
-            const body = input.slice(contentStart, cursor).replace(/[^\x20-\x7e]+/g, '');
+            const body = input.slice(contentStart, cursor).replaceAll(/[^\x20-\x7e]+/g, '');
             if (!oversized && (cancelled || !shouldStripCsiSequence(body, input[cursor] ?? ''))) {
               append(prefix + input.slice(index, cursor + 1));
             } else {
@@ -1692,7 +1692,7 @@ export function sanitizeTerminalHistoryChunk(
 }
 
 function legacySafeThreadId(threadId: string): string {
-  return threadId.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return threadId.replaceAll(/[^a-zA-Z0-9._-]/g, '_');
 }
 
 function encodedHistoryThreadPart(threadId: string): string {
@@ -2916,7 +2916,7 @@ export const makeWithOptions = Effect.fn('TerminalManager.makeWithOptions')(func
     const searchDirectories = (spawnEnv.PATH ?? spawnEnv.Path ?? spawnEnv.path ?? '')
       .split(':')
       // An empty entry means the working directory, which resolve("") yields.
-      .map((entry) => path.resolve(session.cwd, entry.replace(/^"+|"+$/g, '')));
+      .map((entry) => path.resolve(session.cwd, entry.replaceAll(/^"+|"+$/g, '')));
     // POSIX node-pty can return a PTY before exec fails, so validate before accepting a candidate.
     const shellCommand = candidate.shell.includes('/')
       ? path.resolve(session.cwd, candidate.shell)
@@ -4167,7 +4167,7 @@ export const makeWithOptions = Effect.fn('TerminalManager.makeWithOptions')(func
         }
         // Controls embedded in an unfinished CSI have already run before the clear.
         if (session.pendingHistoryControlSequence.startsWith('\u001b[')) {
-          session.pendingHistoryControlSequence = session.pendingHistoryControlSequence.replace(
+          session.pendingHistoryControlSequence = session.pendingHistoryControlSequence.replaceAll(
             /[\x00-\x0f]/g,
             '',
           );

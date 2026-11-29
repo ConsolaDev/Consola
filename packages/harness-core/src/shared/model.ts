@@ -436,7 +436,7 @@ export function codexModelFamily(slug: string): string {
 }
 
 export function formatCodexModelName(name: string): string {
-  return name.replace(/^gpt/i, 'GPT').replace(/-([a-z])/g, (_, c) => '-' + c.toUpperCase());
+  return name.replace(/^gpt/i, 'GPT').replaceAll(/-([a-z])/g, (_, c) => '-' + c.toUpperCase());
 }
 
 export function formatModelSlugName(slug: string): string {

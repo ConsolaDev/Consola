@@ -95,7 +95,7 @@ export const museMaintenance: ProviderMaintenanceCapabilitiesResolver = {
 };
 
 function shellQuote(word: string) {
-  return /^[\w./:@=-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+  return /^[\w./:@=-]+$/.test(word) ? word : `'${word.replaceAll("'", String.raw`'\''`)}'`;
 }
 
 export const latestMuseVersion = Effect.fn('latestMuseVersion')(function* (

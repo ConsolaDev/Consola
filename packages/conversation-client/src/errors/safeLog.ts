@@ -31,7 +31,7 @@ function sanitizeStackUrl(value: string): string {
 }
 
 function sanitizeStackFrame(frame: string): string {
-  return frame.replace(/(?:https?|file):\/\/[^\s)]+/g, sanitizeStackUrl);
+  return frame.replaceAll(/(?:https?|file):\/\/[^\s)]+/g, sanitizeStackUrl);
 }
 
 function readSafeStack(error: Error): string | undefined {

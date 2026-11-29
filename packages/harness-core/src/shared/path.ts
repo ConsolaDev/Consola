@@ -33,7 +33,7 @@ const LATIN_FOLD_PATTERN = new RegExp(`[${Object.keys(LATIN_FOLDS).join('')}]`, 
 /** Folds accented Latin letters to ASCII ("tìm" -> "tim"); other scripts pass through. */
 export function foldLatinDiacritics(text: string): string {
   return text
-    .replace(LATIN_FOLD_PATTERN, (letter) => LATIN_FOLDS[letter] ?? letter)
+    .replaceAll(LATIN_FOLD_PATTERN, (letter) => LATIN_FOLDS[letter] ?? letter)
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '');
+    .replaceAll(/[\u0300-\u036f]/g, '');
 }

@@ -601,7 +601,7 @@ export const generatedWindowsShimTarget = (contents: string) =>
  * path: through a symlink, argv0 is the link, and the Cursor SDK looks for its helpers beside it.
  */
 export const posixLauncherScript = (executable: string) =>
-  `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
+  `#!/bin/sh\nexec '${executable.replaceAll("'", String.raw`'\''`)}' "$@"\n`;
 
 /** The executable a script exactly as {@link posixLauncherScript} writes it runs; never a user's wrapper. */
 export const readPosixLauncherTarget = Effect.fn('cloud.pinned_runtime.read_posix_launcher')(
@@ -615,7 +615,7 @@ export const readPosixLauncherTarget = Effect.fn('cloud.pinned_runtime.read_posi
     const contents = yield* fs.readFileString(launcher).pipe(Effect.option);
     if (Option.isNone(contents)) return undefined;
     const quoted = /^#!\/bin\/sh\nexec '((?:[^']|'\\'')*)' "\$@"\n$/.exec(contents.value)?.[1];
-    return quoted?.replaceAll("'\\''", "'");
+    return quoted?.replaceAll(String.raw`'\''`, "'");
   },
 );
 

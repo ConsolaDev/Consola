@@ -841,7 +841,7 @@ const make = Effect.gen(function* () {
     );
     // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
     let prefix = '';
-    for (const character of branch.replace(/\//g, '-')) {
+    for (const character of branch.replaceAll('/', '-')) {
       if (Buffer.byteLength(prefix + character) > 23) break;
       prefix += character;
     }

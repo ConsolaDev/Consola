@@ -85,7 +85,7 @@ export function makeReplayServerConfig(
   PlatformError.PlatformError,
   FileSystem.FileSystem | Path.Path | Scope.Scope
 > {
-  const safeScenario = scenario.replace(/[^a-z0-9_-]+/gi, '-');
+  const safeScenario = scenario.replaceAll(/[^a-z0-9_-]+/gi, '-');
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -321,7 +321,7 @@ export function layerWithRegistry<Error>(
     RuntimePolicy.RuntimePolicyV2,
     Effect.gen(function* () {
       const workspace = yield* checkpointWorkspace(
-        scenario.name.replace(/[^a-z0-9_-]+/gi, '-'),
+        scenario.name.replaceAll(/[^a-z0-9_-]+/gi, '-'),
       ).pipe(Effect.orDie);
       return {
         resolve: (input) =>

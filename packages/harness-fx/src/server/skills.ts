@@ -90,7 +90,7 @@ function compareUtf8(left: string, right: string): number {
 }
 
 /** fx trims only spaces and tabs. */
-const trimSpaceTab = (value: string) => value.replace(/^[ \t]+|[ \t]+$/g, '');
+const trimSpaceTab = (value: string) => value.replaceAll(/^[ \t]+|[ \t]+$/g, '');
 
 /** fx's `invalidTextCause`: no ASCII control bytes (invalid UTF-8 shows up as one). */
 const hasControlByte = (value: string) => [...value].some((char) => char < ' ' || char === '\x7f');

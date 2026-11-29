@@ -74,7 +74,7 @@ export function parseAssistantCitationHref(href: string): AssistantCitation | nu
 }
 
 export function assistantCitationsToPlainText(prompt: string): string {
-  return prompt.replace(CITATION_LINK, (source: string, href: string) => {
+  return prompt.replaceAll(CITATION_LINK, (source: string, href: string) => {
     const citation = parseAssistantCitationHref(href);
     if (!citation) return source;
     return citation.comment === undefined

@@ -1,7 +1,7 @@
 export const normalizeHostname = (host: string): string =>
   host
     .toLowerCase()
-    .replace(/^\[|\]$/g, '')
+    .replaceAll(/^\[|\]$/g, '')
     .replace(/\.+$/u, '');
 
 const parseIpv4Address = (host: string): readonly number[] | null => {

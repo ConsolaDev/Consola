@@ -135,7 +135,7 @@ describe('ProviderCommandNotFoundError', () => {
     );
     return Effect.gen(function* () {
       const error = yield* spawnAndCollect(
-        'C:\\tools\\codex.cmd',
+        String.raw`C:\tools\codex.cmd`,
         ChildProcess.make('codex', ['--version']),
       ).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -147,12 +147,12 @@ describe('ProviderCommandNotFoundError', () => {
         throw new Error(`Unexpected error: ${error._tag}`);
       }
 
-      expect(error.binaryPath).toBe('C:\\tools\\codex.cmd');
+      expect(error.binaryPath).toBe(String.raw`C:\tools\codex.cmd`);
       expect(error.exitCode).toBe(9009);
       expect(error.stdoutLength).toBe(0);
       expect(error.stderrLength).toBe(stderr.length);
       expect(error.message).toBe(
-        'Provider command C:\\tools\\codex.cmd was not found (exit code 9009).',
+        String.raw`Provider command C:\tools\codex.cmd was not found (exit code 9009).`,
       );
       expect(isCommandMissingCause(error)).toBe(true);
       expect(error).not.toHaveProperty('stdout');

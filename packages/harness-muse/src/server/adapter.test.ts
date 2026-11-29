@@ -558,8 +558,8 @@ describe('MuseAdapterV2', () => {
       let hostCwd: string | undefined;
       const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
         ...runtimePolicy,
-        cwd: 'C:\\work\\repo',
-        workspace: { folders: [], extraRoots: ['C:\\work\\api'] },
+        cwd: String.raw`C:\work\repo`,
+        workspace: { folders: [], extraRoots: [String.raw`C:\work\api`] },
       });
       const harness = yield* makeHarness(
         fake,
@@ -579,11 +579,11 @@ describe('MuseAdapterV2', () => {
       const turnStart = fake.calls.find((call) => call.method === 'turn/start');
       // Muse 1.4.3 accepts only verbatim canonical roots.
       assert.deepStrictEqual(turnStart?.params.workspaceRoots, [
-        '\\\\?\\C:\\work\\repo',
-        '\\\\?\\C:\\work\\api',
+        String.raw`\\?\C:\work\repo`,
+        String.raw`\\?\C:\work\api`,
       ]);
       // The muse.cmd launcher runs under cmd.exe, which cannot start in a verbatim directory.
-      assert.strictEqual(hostCwd, 'C:\\work\\repo');
+      assert.strictEqual(hostCwd, String.raw`C:\work\repo`);
     }).pipe(
       Effect.provideService(HostProcess.Platform, 'win32'),
       Effect.scoped,

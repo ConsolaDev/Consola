@@ -227,7 +227,7 @@ function miseFixture(
   const toolDir = NodePath.join(
     options.dataDir ?? NodePath.join(tempDir, 'mise'),
     'installs',
-    options.backend ? options.backend.replace(/[:@/]+/g, '-') : 'package-tool',
+    options.backend ? options.backend.replaceAll(/[:@/]+/g, '-') : 'package-tool',
   );
   if (options.backend) {
     NodeFS.mkdirSync(toolDir, { recursive: true });
@@ -795,7 +795,7 @@ it.layer(
         maintenanceCapabilities: makeManualOnlyProviderMaintenanceCapabilities({
           provider: driver('claudeAgent'),
           packageName: '@anthropic-ai/claude-code',
-          installPath: 'C:\\ProgramData\\chocolatey\\bin\\claude.exe',
+          installPath: String.raw`C:\ProgramData\chocolatey\bin\claude.exe`,
           manualCommand: 'choco upgrade claude-code',
         }),
       }),
@@ -894,10 +894,8 @@ it.layer(
   // The Windows Codex bin junction resolves into CODEX_HOME/packages/standalone/current/bin.
   it.effect('recognizes a Windows standalone install through its junctioned bin dir', () =>
     Effect.gen(function* () {
-      const visiblePath =
-        'C:\\Users\\Theo\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe';
-      const realPath =
-        'C:\\Users\\Theo\\.codex\\packages\\standalone\\releases\\0.120.0-x86_64\\bin\\codex.exe';
+      const visiblePath = String.raw`C:\Users\Theo\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe`;
+      const realPath = String.raw`C:\Users\Theo\.codex\packages\standalone\releases\0.120.0-x86_64\bin\codex.exe`;
       const capabilities = yield* resolvePackageManagedProviderMaintenance(
         {
           provider: driver('codex'),
@@ -1045,13 +1043,11 @@ it.layer(
       Effect.provideService(HostProcess.Platform, input.platform ?? 'win32'),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
     );
-  const userWinGetLink = 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe';
-  const userWinGetPackage =
-    'C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\\claude.exe';
-  const machineWinGetLink = 'C:\\Program Files\\WinGet\\Links\\claude.exe';
-  const machineWinGetPackage =
-    'C:\\Program Files\\WinGet\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\\claude.exe';
-  const nativeClaude = 'C:\\Users\\me\\.local\\bin\\claude.exe';
+  const userWinGetLink = String.raw`C:\Users\me\AppData\Local\Microsoft\WinGet\Links\claude.exe`;
+  const userWinGetPackage = String.raw`C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe`;
+  const machineWinGetLink = String.raw`C:\Program Files\WinGet\Links\claude.exe`;
+  const machineWinGetPackage = String.raw`C:\Program Files\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe`;
+  const nativeClaude = String.raw`C:\Users\me\.local\bin\claude.exe`;
 
   it.effect.each([
     { name: 'a user-scope link', resolved: userWinGetLink, real: userWinGetPackage },
@@ -1060,7 +1056,7 @@ it.layer(
     { name: 'a machine-scope link alone', resolved: machineWinGetLink, real: machineWinGetLink },
     {
       name: 'a mixed-case link',
-      resolved: 'c:\\USERS\\me\\appdata\\local\\MICROSOFT\\winget\\links\\Claude.EXE',
+      resolved: String.raw`c:\USERS\me\appdata\local\MICROSOFT\winget\links\Claude.EXE`,
       real: userWinGetPackage.toUpperCase(),
     },
     { name: 'a native-looking alias', resolved: nativeClaude, real: userWinGetPackage },
@@ -1072,28 +1068,28 @@ it.layer(
     }),
   );
 
-  const chocolateyShim = 'C:\\ProgramData\\chocolatey\\bin\\claude.exe';
-  const chocolateyPackage = 'C:\\ProgramData\\chocolatey\\lib\\claude-code\\tools\\claude.exe';
+  const chocolateyShim = String.raw`C:\ProgramData\chocolatey\bin\claude.exe`;
+  const chocolateyPackage = String.raw`C:\ProgramData\chocolatey\lib\claude-code\tools\claude.exe`;
 
   it.effect.each([
     { name: 'the shimgen shim', resolved: chocolateyShim, real: chocolateyShim },
     { name: 'the package binary', resolved: chocolateyPackage, real: chocolateyPackage },
     {
       name: 'a custom root',
-      resolved: 'D:\\Tools\\Choco\\bin\\claude.exe',
-      real: 'D:\\Tools\\Choco\\bin\\claude.exe',
-      env: { ChocolateyInstall: 'D:\\Tools\\Choco' },
+      resolved: String.raw`D:\Tools\Choco\bin\claude.exe`,
+      real: String.raw`D:\Tools\Choco\bin\claude.exe`,
+      env: { ChocolateyInstall: String.raw`D:\Tools\Choco` },
     },
     {
       name: 'a custom root package',
-      resolved: 'D:\\Tools\\Choco\\lib\\claude-code\\tools\\claude.exe',
-      real: 'D:\\Tools\\Choco\\lib\\claude-code\\tools\\claude.exe',
-      env: { ChocolateyInstall: 'D:\\Tools\\Choco' },
+      resolved: String.raw`D:\Tools\Choco\lib\claude-code\tools\claude.exe`,
+      real: String.raw`D:\Tools\Choco\lib\claude-code\tools\claude.exe`,
+      env: { ChocolateyInstall: String.raw`D:\Tools\Choco` },
     },
     {
       name: 'a mixed-case custom root with a trailing separator',
-      resolved: 'D:\\Tools\\Choco\\bin\\Claude.EXE',
-      real: 'D:\\Tools\\Choco\\bin\\Claude.EXE',
+      resolved: String.raw`D:\Tools\Choco\bin\Claude.EXE`,
+      real: String.raw`D:\Tools\Choco\bin\Claude.EXE`,
       env: { ChocolateyInstall: 'd:/tools/choco/' },
     },
     { name: 'a native-looking alias', resolved: nativeClaude, real: chocolateyPackage },
@@ -1218,14 +1214,14 @@ it.layer(
     {
       name: 'a WinGet-named folder outside the WinGet roots',
       definition: claudeUpdate,
-      resolved: 'C:\\Work\\WinGet\\Links\\claude.exe',
-      real: 'C:\\Work\\WinGet\\Links\\claude.exe',
+      resolved: String.raw`C:\Work\WinGet\Links\claude.exe`,
+      real: String.raw`C:\Work\WinGet\Links\claude.exe`,
     },
     {
       name: 'a WinGet-named folder inside another directory',
       definition: claudeUpdate,
-      resolved: 'C:\\Work\\Microsoft\\WinGet\\Links\\claude.exe',
-      real: 'C:\\Work\\Microsoft\\WinGet\\Links\\claude.exe',
+      resolved: String.raw`C:\Work\Microsoft\WinGet\Links\claude.exe`,
+      real: String.raw`C:\Work\Microsoft\WinGet\Links\claude.exe`,
     },
     {
       name: 'another provider in WinGet',
@@ -1236,8 +1232,8 @@ it.layer(
     {
       name: 'a claude-code tools path outside Chocolatey',
       definition: claudeUpdate,
-      resolved: 'C:\\Work\\lib\\claude-code\\tools\\claude.exe',
-      real: 'C:\\Work\\lib\\claude-code\\tools\\claude.exe',
+      resolved: String.raw`C:\Work\lib\claude-code\tools\claude.exe`,
+      real: String.raw`C:\Work\lib\claude-code\tools\claude.exe`,
     },
     {
       name: 'another WinGet package',
@@ -1272,8 +1268,8 @@ it.layer(
     },
     {
       name: 'the Windows home',
-      resolved: 'C:\\Users\\Theo\\AppData\\Local\\vite-plus\\bin\\claude.cmd',
-      real: 'C:\\Users\\Theo\\AppData\\Local\\vite-plus\\packages\\@anthropic-ai\\claude-code\\lib\\node_modules\\@anthropic-ai\\claude-code\\cli.js',
+      resolved: String.raw`C:\Users\Theo\AppData\Local\vite-plus\bin\claude.cmd`,
+      real: String.raw`C:\Users\Theo\AppData\Local\vite-plus\packages\@anthropic-ai\claude-code\lib\node_modules\@anthropic-ai\claude-code\cli.js`,
       platform: 'win32',
     },
   ] as const)('updates a Vite+ global install in $name with vp', (fixture) =>
@@ -2093,12 +2089,12 @@ it.layer(
     const windows = makeProviderMaintenanceCapabilities({
       provider: driver('packageTool'),
       packageName: null,
-      updateExecutable: 'C:\\Program Files\\Tool\\tool.exe',
+      updateExecutable: String.raw`C:\Program Files\Tool\tool.exe`,
       updateArgs: ['update'],
       updateLockKey: 'tool',
       platform: 'win32',
     });
-    expect(windows.update?.command).toBe("& 'C:\\Program Files\\Tool\\tool.exe' update");
+    expect(windows.update?.command).toBe(String.raw`& 'C:\Program Files\Tool\tool.exe' update`);
   });
 
   it.effect.skipIf(windowsHost)("carries the native updater's environment into the action", () =>

@@ -3341,7 +3341,7 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       worktreePath: `${worktreePath}/`,
     });
     yield* createThread({ name: 'cased', worktreePath: worktreePath.toUpperCase() });
-    yield* createThread({ name: 'windows', worktreePath: 'C:\\Répo\\WT' });
+    yield* createThread({ name: 'windows', worktreePath: String.raw`C:\Répo\WT` });
 
     const family = (threadId: ThreadId) =>
       store

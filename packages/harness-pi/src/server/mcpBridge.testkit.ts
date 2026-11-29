@@ -95,7 +95,7 @@ export async function loadMcpBridge(
     outputSchema: { type: 'object', properties: { count: { type: 'number' } } },
   }));
   const source = NodeModule.stripTypeScriptTypes(
-    PI_CONSOLA_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, '').replace(
+    PI_CONSOLA_MCP_EXTENSION_SOURCE.replaceAll(/^import .*;$/gm, '').replace(
       'export default async function',
       'async function',
     ),

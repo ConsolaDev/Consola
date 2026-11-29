@@ -3,7 +3,7 @@ import { resolveConsolaMcpToolDefinition } from '../shared/consolaMcpToolPresent
 
 export function normalizeMcpText(value: unknown, maxLength = 160): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const text = value.trim().replace(/\s+/gu, ' ');
+  const text = value.trim().replaceAll(/\s+/gu, ' ');
   return text.length > 0 && text.length <= maxLength ? text : undefined;
 }
 
@@ -41,12 +41,12 @@ export function mcpToolPresentation(input: {
   if (server && tool && resolveConsolaMcpToolDefinition(`${server}.${tool}`)) return {};
   const title =
     normalizeMcpText(input.title) ??
-    (server && tool ? normalizeMcpText(tool.replace(/[_-]+/gu, ' ')) : undefined);
+    (server && tool ? normalizeMcpText(tool.replaceAll(/[_-]+/gu, ' ')) : undefined);
   if (!server) return title ? { title } : {};
   const name =
     normalizeMcpText(input.serverDisplayName) ??
     normalizeMcpText(source && Reflect.get(source, 'name')) ??
-    normalizeMcpText(server.replace(/[_-]+/gu, ' ')) ??
+    normalizeMcpText(server.replaceAll(/[_-]+/gu, ' ')) ??
     server;
   const logoUrl =
     normalizeMcpHttpUrl(input.iconUrl) ??

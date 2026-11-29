@@ -27,7 +27,7 @@ export function limitSection(value: string, maxChars: number): string {
 
 export function sanitizeCommitSubject(raw: string): string {
   const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? '';
-  const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, '').trim();
+  const withoutTrailingPeriod = singleLine.replaceAll(/[.]+$/g, '').trim();
   if (withoutTrailingPeriod.length === 0) {
     return 'Update project files';
   }
@@ -66,7 +66,7 @@ export function sanitizeThreadTitle(raw: string): string {
     ?.trim()
     .replace(/^(['"`])((?:(?!\1).)*)\1$/, '$2')
     .trim()
-    .replace(/\s+/g, ' ');
+    .replaceAll(/\s+/g, ' ');
 
   if (!normalized || normalized.trim().length === 0) {
     return 'New thread';

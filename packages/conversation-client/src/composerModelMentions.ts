@@ -3,14 +3,14 @@ import type { ModelPickerSearchableModel } from './modelSearch.ts';
 
 const COMPOSER_MODEL_MENTION_LIMIT = 8;
 
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+const escapeRegExp = (value: string) => value.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 
 /** Mentions can't contain spaces, so `:`, `/` and `-` split words, as in `@gpt:traex`. */
 function mentionSearchQueries(query: string): readonly string[] {
-  const spaced = query.replace(/[:/]+/gu, ' ').trim();
-  const unhyphenated = spaced.replace(/-+/gu, ' ').trim();
+  const spaced = query.replaceAll(/[:/]+/gu, ' ').trim();
+  const unhyphenated = spaced.replaceAll(/-+/gu, ' ').trim();
   // One letter would fill the menu with models and push files out of it.
-  if (unhyphenated.replace(/\s+/gu, '').length < 2) return [];
+  if (unhyphenated.replaceAll(/\s+/gu, '').length < 2) return [];
   return unhyphenated === spaced ? [spaced] : [spaced, unhyphenated];
 }
 

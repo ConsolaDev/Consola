@@ -539,7 +539,7 @@ export function workEntriesViewedImages(
  * resolution would decode or split off, so a name like Grok's `sessions/%2FUsers...` survives.
  */
 export function viewedImageMarkdownSource(path: string): string {
-  return /^file:/i.test(path) ? path : path.replace(/[%#?]/g, encodeURIComponent);
+  return /^file:/i.test(path) ? path : path.replaceAll(/[%#?]/g, encodeURIComponent);
 }
 
 function toolGroupEntryFiles(
@@ -878,11 +878,11 @@ export function toolGroupSummaryKind(
 export function liveThoughtLine(markdown: string): string {
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
   const text = (heading ?? markdown)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, '')
-    .replace(/`+|\*\*|~~/g, '')
-    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, '$1$2')
-    .replace(/\s+/g, ' ')
+    .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replaceAll(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, '')
+    .replaceAll(/`+|\*\*|~~/g, '')
+    .replaceAll(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, '$1$2')
+    .replaceAll(/\s+/g, ' ')
     .trim();
   if (heading !== undefined) return text;
   // CJK sentences end in full-width marks with no space after them.

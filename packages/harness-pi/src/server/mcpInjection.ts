@@ -164,7 +164,7 @@ function bearerTokenFromAuthorizationHeader(header: string): string {
 }
 
 function normalizedPiPath(value: string): string {
-  return value.replace(/\\/g, '/').replace(/\/+$/, '');
+  return value.replaceAll('\\', '/').replace(/\/+$/, '');
 }
 
 function hasExplicitExtension(args: readonly string[], extensionPath: string): boolean {
@@ -221,7 +221,7 @@ function withoutToolSelectionArgs(args: readonly string[]): readonly string[] {
 }
 
 function piConsolaMcpExtensionDestPath(cacheDir: string): string {
-  return `${cacheDir.replace(/\\/g, '/')}/${PI_CONSOLA_MCP_EXTENSION_FILENAME}`;
+  return `${cacheDir.replaceAll('\\', '/')}/${PI_CONSOLA_MCP_EXTENSION_FILENAME}`;
 }
 
 export const materializePiConsolaMcpExtension = Effect.fn('materializePiConsolaMcpExtension')(
@@ -236,7 +236,7 @@ export const materializePiConsolaMcpExtension = Effect.fn('materializePiConsolaM
       yield* Effect.scoped(
         Effect.gen(function* () {
           const stagingDir = yield* fs.makeTempDirectoryScoped({ directory: cacheDir });
-          const staging = `${stagingDir.replace(/\\/g, '/')}/${PI_CONSOLA_MCP_EXTENSION_FILENAME}`;
+          const staging = `${stagingDir.replaceAll('\\', '/')}/${PI_CONSOLA_MCP_EXTENSION_FILENAME}`;
           yield* fs.writeFileString(staging, PI_CONSOLA_MCP_EXTENSION_SOURCE);
           yield* fs.rename(staging, dest).pipe(Effect.retry({ times: 3 }));
         }),

@@ -34,11 +34,11 @@ export function toSafeThreadAttachmentSegment(threadId: string): string | null {
   const segment = threadId
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/gi, '-')
-    .replace(/-+/g, '-')
-    .replace(/^[-_]+|[-_]+$/g, '')
+    .replaceAll(/[^a-z0-9_-]+/gi, '-')
+    .replaceAll(/-+/g, '-')
+    .replaceAll(/^[-_]+|[-_]+$/g, '')
     .slice(0, ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS)
-    .replace(/[-_]+$/g, '');
+    .replaceAll(/[-_]+$/g, '');
   if (segment.length === 0) {
     return null;
   }

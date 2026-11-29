@@ -61,10 +61,10 @@ const LINK_LABEL = /(!?\[)([^\]\n]*)(\]\([^)\s]*\))/g;
  * the stored text, so most messages store nothing extra.
  */
 export const readableSearchText = (text: string) => {
-  const readable = assistantCitationsToPlainText(text).replace(
+  const readable = assistantCitationsToPlainText(text).replaceAll(
     LINK_LABEL,
     (link, _open: string, label: string) => {
-      const decoded = label.replace(
+      const decoded = label.replaceAll(
         /\\([\\*_~&])|&#9(1|3);/g,
         (_match, escaped?: string, code?: string) => escaped ?? (code === '1' ? '[' : ']'),
       );

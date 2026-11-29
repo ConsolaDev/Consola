@@ -157,7 +157,7 @@ export function renderWebhookPrompt(
 
   const tag = `webhook-data-${frameId}`;
   let framed = false;
-  const prompt = template.replace(PLACEHOLDER, (_match, rawExpression: string) => {
+  const prompt = template.replaceAll(PLACEHOLDER, (_match, rawExpression: string) => {
     const expression = rawExpression.trim();
     const value = resolve(expression);
     const text = value === undefined || value === null ? undefined : stringify(value);
@@ -168,7 +168,7 @@ export function renderWebhookPrompt(
     if (text === '') return '';
     if (raw) return text;
     framed = true;
-    return `<${tag}>${text.replace(MENTION, '$&\u2060')}</${tag}>`;
+    return `<${tag}>${text.replaceAll(MENTION, '$&\u2060')}</${tag}>`;
   });
   if (!framed) return { prompt, missing };
   return {

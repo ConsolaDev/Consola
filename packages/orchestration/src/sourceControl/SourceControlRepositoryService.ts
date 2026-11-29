@@ -143,9 +143,9 @@ const URL_QUERY = /\b([a-z][a-z0-9+.-]*:\/\/[^\s?]*)\?[^\s]*/gi;
 
 function redactUrlCredentials(text: string): string {
   return text
-    .replace(QUOTED_URL_QUERY, '$1$2$1')
-    .replace(URL_QUERY, '$1')
-    .replace(URL_WITH_USERINFO, '$1');
+    .replaceAll(QUOTED_URL_QUERY, '$1$2$1')
+    .replaceAll(URL_QUERY, '$1')
+    .replaceAll(URL_WITH_USERINFO, '$1');
 }
 
 // The remote already exists after push failure; advise fixing access and pushing.

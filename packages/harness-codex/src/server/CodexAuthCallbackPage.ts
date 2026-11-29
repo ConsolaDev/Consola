@@ -3,7 +3,7 @@ import { providerAuthReturnUrl } from './providerAuthReturnUrl.ts';
 export const codexAuthReturnUrl = providerAuthReturnUrl;
 
 const escapeHtml = (value: string) =>
-  value.replace(
+  value.replaceAll(
     /[&<>"']/gu,
     (character) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!,

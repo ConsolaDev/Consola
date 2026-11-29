@@ -76,8 +76,8 @@ describe('Antigravity process environment', () => {
       browser: 'another-real-browser',
       PYTHONUNBUFFERED: '0',
       ELECTRON_RUN_AS_NODE: '0',
-      CHROME_CRASHPAD_PIPE_NAME: '\\\\.\\pipe\\crashpad_50144_ZUJNJELFHHXPBIRT',
-      chrome_crashpad_pipe_name: '\\\\.\\pipe\\crashpad_stale_alias',
+      CHROME_CRASHPAD_PIPE_NAME: String.raw`\\.\pipe\crashpad_50144_ZUJNJELFHHXPBIRT`,
+      chrome_crashpad_pipe_name: String.raw`\\.\pipe\crashpad_stale_alias`,
       CUSTOM_SETTING: 'keep-this',
     };
     const original = { ...baseEnv };
@@ -160,17 +160,20 @@ describe('Antigravity process environment', () => {
   it('isolates TEMP and TMP to the profile directory on Windows', () => {
     const windowsProfile: AntigravityProfile = {
       platform: 'win32',
-      geminiHome: 'C:\\state\\providers\\antigravity\\profile',
-      acpDirectory: 'C:\\state\\providers\\antigravity\\profile\\antigravity-acp',
-      tokenPath: 'C:\\state\\providers\\antigravity\\profile\\antigravity-acp\\acp_token.json',
-      tempDirectory: 'C:\\state\\providers\\antigravity\\profile\\antigravity-acp\\tmp',
+      geminiHome: String.raw`C:\state\providers\antigravity\profile`,
+      acpDirectory: String.raw`C:\state\providers\antigravity\profile\antigravity-acp`,
+      tokenPath: String.raw`C:\state\providers\antigravity\profile\antigravity-acp\acp_token.json`,
+      tempDirectory: String.raw`C:\state\providers\antigravity\profile\antigravity-acp\tmp`,
       browserCommand: 'managed-browser-helper',
     };
     const input = {
-      installation: { executablePath: 'C:\\release\\agy.exe' },
+      installation: { executablePath: String.raw`C:\release\agy.exe` },
       profile: windowsProfile,
-      cwd: 'C:\\project',
-      baseEnv: { PATH: 'C:\\Windows\\system32', TEMP: 'C:\\Users\\user\\AppData\\Local\\Temp' },
+      cwd: String.raw`C:\project`,
+      baseEnv: {
+        PATH: String.raw`C:\Windows\system32`,
+        TEMP: String.raw`C:\Users\user\AppData\Local\Temp`,
+      },
     };
     const shared = buildAntigravityAcpSpawnInput(input);
     expect(shared.env?.TEMP).toBe(windowsProfile.tempDirectory);
@@ -205,10 +208,9 @@ describe('Antigravity process environment', () => {
     Effect.gen(function* () {
       const path = yield* Path.Path;
       // Deepest member of the official agy_acp_server_1.1.1 windows-x86_64 bundle.
-      const deepestMember =
-        'google3\\cloud\\developer_experience\\antigravity_extensions\\acp_server\\_private__agy_acp_server_bin.lazy_imports_info.json';
+      const deepestMember = String.raw`google3\cloud\developer_experience\antigravity_extensions\acp_server\_private__agy_acp_server_bin.lazy_imports_info.json`;
       const directories = yield* resolveAntigravityInstanceDirectories(
-        'C:\\Users\\a-twenty-char-person\\.t3\\userdata',
+        String.raw`C:\Users\a-twenty-char-person\.t3\userdata`,
         ProviderInstanceId.make('antigravity'),
       );
       const extracted = (tempDirectory: string) =>

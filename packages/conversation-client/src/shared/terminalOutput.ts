@@ -704,7 +704,7 @@ class Terminal {
         let sequence = ESC + input.slice(start, end === -1 ? input.length : end);
         if (sequence[1] === '[') {
           // Apply controls now and leave them out of the CSI, including any pending fragment.
-          sequence = sequence.replace(/[\u0007\b\n\r]/gu, (control) => {
+          sequence = sequence.replaceAll(/[\u0007\b\n\r]/gu, (control) => {
             this.control(control.charCodeAt(0));
             return '';
           });
@@ -1108,7 +1108,7 @@ export function terminalOutputSpans(
 const SGR_PATTERN = new RegExp(`${ESC}\\[[0-9;:]*m`, 'gu');
 
 export function terminalOutputPlainText(text: string): string {
-  return text.replace(SGR_PATTERN, '');
+  return text.replaceAll(SGR_PATTERN, '');
 }
 
 // tqdm redraws a progress bar after a carriage return; JupyterLab shows only what the last

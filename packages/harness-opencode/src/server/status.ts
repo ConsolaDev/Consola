@@ -325,7 +325,7 @@ const releaseLine = (id: string) =>
   id
     .toLowerCase()
     .split(/[-_]/)
-    .map((token) => (/^\d+(\.\d+)?[bm]$/.test(token) ? token : token.replace(/[\d.]+/g, '')))
+    .map((token) => (/^\d+(\.\d+)?[bm]$/.test(token) ? token : token.replaceAll(/[\d.]+/g, '')))
     .join('');
 
 /**

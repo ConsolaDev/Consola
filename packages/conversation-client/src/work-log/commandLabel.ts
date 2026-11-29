@@ -803,7 +803,7 @@ function indexAfterShellRedirection(tokens: readonly string[], index: number): n
 }
 
 function serializeShellTokens(tokens: readonly string[]): string {
-  return tokens.map((token) => `'${token.replaceAll("'", "'\\''")}'`).join(' ');
+  return tokens.map((token) => `'${token.replaceAll("'", String.raw`'\''`)}'`).join(' ');
 }
 
 function transparentWrapperCommandIndex(
@@ -1546,7 +1546,7 @@ export function commandDisplayText(command: string): string {
 }
 
 export function withVisibleControlCharacters(text: string): string {
-  return text.replace(CONTROL_CHARACTERS, (character) =>
+  return text.replaceAll(CONTROL_CHARACTERS, (character) =>
     character === '\u007f' ? '␡' : String.fromCharCode(0x24_00 + character.charCodeAt(0)),
   );
 }

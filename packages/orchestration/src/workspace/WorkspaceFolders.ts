@@ -117,7 +117,7 @@ export const parseGitmodulesPaths = (text: string): readonly string[] => {
     while (header !== null) {
       const [, dottedName, quotedName] = GIT_SUBMODULE_SECTION.exec(header[1] ?? '') ?? [];
       const dotted = dottedName?.toLowerCase();
-      const quoted = quotedName?.replace(/\\(.)/gs, '$1');
+      const quoted = quotedName?.replaceAll(/\\(.)/gs, '$1');
       submoduleName =
         dotted !== undefined && quoted !== undefined ? `${dotted}.${quoted}` : (dotted ?? quoted);
       rest = rest.slice(header[0].length);

@@ -7,7 +7,7 @@ describe('parseElicitationForm', () => {
     it.each([
       { values: [' padded ', '', 'plain'], labels: ['padded', '""', 'plain'] },
       { values: [' a', 'a', 'b'], labels: ['" a"', '"a"', 'b'] },
-      { values: [' a', 'a', '"a"'], labels: ['" a"', '"a"', '"\\"a\\""'] },
+      { values: [' a', 'a', '"a"'], labels: ['" a"', '"a"', String.raw`"\"a\""`] },
     ])(
       `preserves ${type} enum values with distinct readable labels: $values`,
       ({ values, labels }) => {

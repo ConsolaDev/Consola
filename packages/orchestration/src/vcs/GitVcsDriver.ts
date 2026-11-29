@@ -1132,7 +1132,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
     const result = yield* execute({
       operation: 'GitVcsDriver.checkpoints.listSubmodules',
       cwd,
-      args: ['submodule', 'foreach', '--quiet', 'printf "%s\\0" "$displaypath"'],
+      args: ['submodule', 'foreach', '--quiet', String.raw`printf "%s\0" "$displaypath"`],
     });
     return result.stdout
       .split('\0')
@@ -1447,7 +1447,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
             'config',
             '--null',
             '--get-regexp',
-            '^(core\\.(sparsecheckout|autocrlf|eol|filemode|symlinks|ignorecase|precomposeunicode|checkstat|trustctime|ignorestat|attributesfile|checkroundtripencoding)|filter\\..*)$',
+            String.raw`^(core\.(sparsecheckout|autocrlf|eol|filemode|symlinks|ignorecase|precomposeunicode|checkstat|trustctime|ignorestat|attributesfile|checkroundtripencoding)|filter\..*)$`,
           ],
           allowNonZeroExit: true,
         });
@@ -1687,7 +1687,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
               operation,
               cwd: input.cwd,
               args: [...indexConfig, '-c', 'index.sparse=false', 'update-index', '--index-info'],
-              stdin: additions.stdout.replace(
+              stdin: additions.stdout.replaceAll(
                 /^:000000 ([0-7]{6}) 0+ ([0-9a-f]+) A\t/gm,
                 '$1 $2\t',
               ),

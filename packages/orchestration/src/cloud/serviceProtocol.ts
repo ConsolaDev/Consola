@@ -29,7 +29,7 @@ export const SERVICE_SERVING_LOCK_FILE = 'service-serving.lock';
 
 const unquoteSystemdValue = (raw: string) =>
   (raw.startsWith('"') && raw.endsWith('"')
-    ? raw.slice(1, -1).replaceAll('\\"', '"').replaceAll('\\\\', '\\')
+    ? raw.slice(1, -1).replaceAll(String.raw`\"`, '"').replaceAll(String.raw`\\`, '\\')
     : raw
   ).replaceAll('%%', '%');
 
@@ -161,7 +161,7 @@ export type ServiceLauncherParentMessage =
       readonly type: 'stop';
     };
 
-const SEMVER_NUMBER = '(?:0|[1-9]\\d*)';
+const SEMVER_NUMBER = String.raw`(?:0|[1-9]\d*)`;
 const SEMVER_PRERELEASE = `(?:${SEMVER_NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
 const EXACT_SERVICE_VERSION = new RegExp(
   `^${SEMVER_NUMBER}\\.${SEMVER_NUMBER}\\.${SEMVER_NUMBER}(?:-${SEMVER_PRERELEASE}(?:\\.${SEMVER_PRERELEASE})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`,

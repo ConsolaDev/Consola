@@ -162,7 +162,7 @@ function compactAccessibilityForPrompt(
  * at upload (`@consola/conversation/attachmentUpload`); this holds for whatever else names one.
  */
 export function quoteAttachmentName(name: string): string {
-  const escaped = name.replace(/[\\"\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) =>
+  const escaped = name.replaceAll(/[\\"\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) =>
     character === '\\' || character === '"'
       ? `\\${character}`
       : `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`,

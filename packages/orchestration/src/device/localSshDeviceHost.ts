@@ -58,7 +58,7 @@ export const isLocalSshDeviceHost = Effect.fn('isLocalSshDeviceHost')(function* 
   ) {
     return false;
   }
-  const hostname = config.get('hostname')?.replace(/^\[|\]$/g, '');
+  const hostname = config.get('hostname')?.replaceAll(/^\[|\]$/g, '');
   if (!hostname) return false;
   const addresses = NodeNet.isIP(hostname)
     ? [hostname]

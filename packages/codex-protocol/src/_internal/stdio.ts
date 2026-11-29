@@ -69,7 +69,7 @@ export const appendStderrTail = (current: string, chunk: string): string => {
 export const stderrExcerpt = (tail: string): string | undefined => {
   const lines = NodeUtil.stripVTControlCharacters(tail)
     .split(/\r?\n/)
-    .map((line) => line.trim().replace(/\s+/g, ' '))
+    .map((line) => line.trim().replaceAll(/\s+/g, ' '))
     .filter((line) => line.length > 0);
   const errorIndex = lines.findLastIndex((candidate) => ERROR_LINE_PATTERN.test(candidate));
   const causeIndex = lines.findLastIndex((candidate) => !TRAILING_NOTE_PATTERN.test(candidate));

@@ -9,7 +9,7 @@ import { SecretProviderId } from '../secretReference.ts';
 describe('mergeProviderInstanceEnvironment', () => {
   it.effect.each([
     { value: '~/.account', tail: '.account' },
-    { value: '~\\.account\\work', tail: '.account\\work' },
+    { value: String.raw`~\.account\work`, tail: String.raw`.account\work` },
   ])('expands configured provider homes set to $value', ({ value, tail }) =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -47,7 +47,7 @@ describe('mergeProviderInstanceEnvironment', () => {
 
   it.effect('leaves inherited provider homes unchanged', () =>
     Effect.gen(function* () {
-      const baseEnv = { CODEX_HOME: '~/.codex', CLAUDE_CONFIG_DIR: '~\\.claude' };
+      const baseEnv = { CODEX_HOME: '~/.codex', CLAUDE_CONFIG_DIR: String.raw`~\.claude` };
 
       expect(
         yield* mergeProviderInstanceEnvironment(

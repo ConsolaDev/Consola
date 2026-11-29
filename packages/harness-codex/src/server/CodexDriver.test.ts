@@ -513,7 +513,11 @@ it.layer(layerTest)('CodexDriver', (it) => {
       const linkedInstallHome = NodePath.join(tempDir, 'install');
       const fixtures = [
         { binary: 'codex', realPath: '/packages/standalone/bin/codex', home: '/' },
-        { binary: 'codex', realPath: 'C:\\Packages\\Standalone\\bin\\codex.exe', home: 'C:\\' },
+        {
+          binary: 'codex',
+          realPath: String.raw`C:\Packages\Standalone\bin\codex.exe`,
+          home: 'C:\\',
+        },
         // The standalone tree itself is a symlink, so only the resolved path names its home.
         {
           binary: NodePath.join('install', 'packages', 'standalone', 'bin', 'codex'),

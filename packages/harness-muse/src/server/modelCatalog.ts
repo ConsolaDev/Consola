@@ -134,7 +134,7 @@ export const discoverMuseModels = Effect.fn('discoverMuseModels')(function* (
     const label = model.displayLabel.trim() || model.modelId;
     const name =
       label === model.modelId && label.startsWith('muse-')
-        ? label.replaceAll('-', ' ').replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+        ? label.replaceAll('-', ' ').replaceAll(/\b[a-z]/g, (letter) => letter.toUpperCase())
         : label;
     return [
       {

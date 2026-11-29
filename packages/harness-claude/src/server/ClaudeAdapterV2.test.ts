@@ -2099,7 +2099,7 @@ describe('ClaudeAdapterV2 executable path', () => {
   it.effect('follows a bare claude on Windows to the npm package executable', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const npmDir = 'C:\\Users\\dev\\AppData\\Roaming\\npm';
+        const npmDir = String.raw`C:\Users\dev\AppData\Roaming\npm`;
         const packageExe = `${npmDir}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
         const { executablePaths } = yield* captureSdkExecutablePaths('claude').pipe(
           Effect.provideService(HostProcess.Platform, 'win32'),

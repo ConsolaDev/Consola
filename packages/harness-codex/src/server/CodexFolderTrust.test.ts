@@ -12,9 +12,9 @@ describe('codexTrustedFolders', () => {
         'model = "gpt-5"',
         '[projects."/Users/sprocket/catalog-portal"]',
         'trust_level = "trusted" # the person answered Codex',
-        "[projects.'/Users/sprocket/literal \\ path']",
+        String.raw`[projects.'/Users/sprocket/literal \ path']`,
         "trust_level = 'trusted'",
-        '[projects."/Users/sprocket/escaped \\"quote\\""]',
+        String.raw`[projects."/Users/sprocket/escaped \"quote\""]`,
         'trust_level = "trusted"',
         '[projects."/Users/sprocket/untrusted"]',
         'trust_level = "untrusted"',
@@ -27,7 +27,7 @@ describe('codexTrustedFolders', () => {
       [...trusted],
       [
         '/Users/sprocket/catalog-portal',
-        '/Users/sprocket/literal \\ path',
+        String.raw`/Users/sprocket/literal \ path`,
         '/Users/sprocket/escaped "quote"',
       ],
     );

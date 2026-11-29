@@ -74,7 +74,7 @@ export function makeMuseEnvironment(
 
 export function museVerbatimPath(path: string): string {
   if (path.startsWith('\\\\?\\')) return path;
-  return path.startsWith('\\\\') ? `\\\\?\\UNC\\${path.slice(2)}` : `\\\\?\\${path}`;
+  return path.startsWith(String.raw`\\`) ? `\\\\?\\UNC\\${path.slice(2)}` : `\\\\?\\${path}`;
 }
 
 // Native realpath corrects filesystem case as well as resolving symlinks.
@@ -125,7 +125,7 @@ export const museLaunch = Effect.fn('museLaunch')(function* (
     args: [
       '/d',
       '/c',
-      ...(/\s/.test(resolved) ? ['@', resolved] : [resolved.replace(/[()&<>@^|]/g, '^$&')]),
+      ...(/\s/.test(resolved) ? ['@', resolved] : [resolved.replaceAll(/[()&<>@^|]/g, '^$&')]),
     ],
   };
 });

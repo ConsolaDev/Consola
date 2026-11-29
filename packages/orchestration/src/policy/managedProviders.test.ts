@@ -155,9 +155,12 @@ describe('fromDocument', () => {
         const said = JSON.stringify(warnings.map(({ message }) => message));
         assert.include(
           said,
-          '\\"cursor\\" in allowedDrivers is not a provider this host registers',
+          String.raw`\"cursor\" in allowedDrivers is not a provider this host registers`,
         );
-        assert.include(said, '\\"cursor\\" in instances is not a provider this host registers');
+        assert.include(
+          said,
+          String.raw`\"cursor\" in instances is not a provider this host registers`,
+        );
         assert.include(said, '/etc/sprocket/policy.json');
       }),
   );

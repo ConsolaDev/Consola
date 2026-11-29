@@ -88,7 +88,7 @@ const PackageCommandName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/iu),
 );
 const isPackageCommandName = Schema.is(PackageCommandName);
-const EXACT_RUNNER_VERSION = 'v?[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?';
+const EXACT_RUNNER_VERSION = String.raw`v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`;
 const EXACT_NPX_PACKAGE = new RegExp(
   `^(?:@[^/@\\s]+/[^@\\s]+|[a-z0-9][a-z0-9._-]*)@${EXACT_RUNNER_VERSION}$`,
   'iu',
@@ -1477,11 +1477,11 @@ export const makeAcpRegistryCatalog = Effect.fn('AcpRegistryCatalog.make')(funct
         timeout: PACKAGE_QUERY_TIMEOUT,
         truncatedOutputReason: 'install_failed',
       });
-      const normalizedPackageName = packageIdentity.name.toLowerCase().replace(/[._-]+/gu, '-');
+      const normalizedPackageName = packageIdentity.name.toLowerCase().replaceAll(/[._-]+/gu, '-');
       const exactVersionInstalled = installedTools.split(/\r?\n/u).some((line) => {
         const match = /^(\S+) v(\S+)(?:\s|$)/u.exec(line);
         return (
-          match?.[1]?.toLowerCase().replace(/[._-]+/gu, '-') === normalizedPackageName &&
+          match?.[1]?.toLowerCase().replaceAll(/[._-]+/gu, '-') === normalizedPackageName &&
           match[2] === packageIdentity.version
         );
       });

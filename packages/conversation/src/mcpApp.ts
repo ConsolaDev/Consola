@@ -145,12 +145,12 @@ export function mcpAppToolResourceUri(meta: unknown): string | undefined {
     : undefined;
 }
 
-export const claudeMcpToolNamePart = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
+export const claudeMcpToolNamePart = (name: string) => name.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
 
 /** Claude Code's `mcp__<server>__` prefix; it also collapses and trims `_` in `claude.ai ` connector names. */
 export function claudeMcpToolPrefix(server: string): string {
   const part = claudeMcpToolNamePart(server);
-  return `mcp__${server.startsWith('claude.ai ') ? part.replace(/_+/g, '_').replace(/^_|_$/g, '') : part}__`;
+  return `mcp__${server.startsWith('claude.ai ') ? part.replaceAll(/_+/g, '_').replaceAll(/^_|_$/g, '') : part}__`;
 }
 
 /** Claude Code names MCP tools `mcp__<server>__<tool>`, replacing characters outside `[a-zA-Z0-9_-]`. */
@@ -188,7 +188,7 @@ export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string 
 }
 
 const escapeAttribute = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 /** The route's sandbox header keeps origins opaque; the document CSP can only tighten it. */
 export function injectMcpAppCsp(html: string, csp: McpAppCsp | undefined): string {
@@ -261,7 +261,7 @@ const SENDER_NOTE_LINE = /^([^\S\n]*)\[(?=(?:consola|t3 code)[^\S\n]*:)/gimu;
  * Text with every `<` written `&lt;`, so inside a tag Consola wraps it in it can neither close
  * that tag nor open another. Escaping escaped text changes nothing.
  */
-export const escapeMcpAppTags = (text: string): string => text.replace(/</g, '&lt;');
+export const escapeMcpAppTags = (text: string): string => text.replaceAll('<', '&lt;');
 
 /**
  * An MCP app's own words, made safe to put inside the block Consola wraps them in for the model
@@ -271,7 +271,7 @@ export const escapeMcpAppTags = (text: string): string => text.replace(/</g, '&l
  * backslash, so it cannot pose as one. Quoting quoted words changes nothing.
  */
 export function quoteMcpAppText(text: string): string {
-  return escapeMcpAppTags(text).replace(SENDER_NOTE_LINE, '$1\\[');
+  return escapeMcpAppTags(text).replaceAll(SENDER_NOTE_LINE, String.raw`$1\[`);
 }
 
 /** A server's or tool's name as a note names it: quoted, and unable to open a tag. */
@@ -382,6 +382,6 @@ export function clampMcpAppHeight(height: number): number {
 }
 
 export function mcpAppFileName(reference: McpAppReference): string {
-  const name = reference.tool.replace(/[^\w.-]+/g, '-').slice(0, 80) || 'app';
+  const name = reference.tool.replaceAll(/[^\w.-]+/g, '-').slice(0, 80) || 'app';
   return `${name}.html`;
 }

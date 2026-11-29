@@ -63,8 +63,8 @@ function parseLine(rawLine: string): Pattern | undefined {
   if (line === '' || line.startsWith('#')) return undefined;
   const negated = line.startsWith('!');
   if (negated) line = line.slice(1);
-  else if (line.startsWith('\\!') || line.startsWith('\\#')) line = line.slice(1);
-  const folderOnly = line.endsWith('/') && !line.endsWith('\\/');
+  else if (line.startsWith(String.raw`\!`) || line.startsWith(String.raw`\#`)) line = line.slice(1);
+  const folderOnly = line.endsWith('/') && !line.endsWith(String.raw`\/`);
   if (folderOnly) line = line.slice(0, -1);
   if (line === '') return undefined;
   const anchored = line.slice(0, -1).includes('/');

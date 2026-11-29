@@ -240,7 +240,7 @@ export interface AcpPosixOwnershipRoot {
 }
 
 function decodeMountInfoPath(value: string): string {
-  return value.replace(/\\([0-7]{3})/g, (_match, octal: string) =>
+  return value.replaceAll(/\\([0-7]{3})/g, (_match, octal: string) =>
     String.fromCharCode(Number.parseInt(octal, 8)),
   );
 }
@@ -287,7 +287,7 @@ export function wrapCommandForLinuxCgroup(
       [
         'lease_path=$1; expected=$2; shift 2',
         RAISE_OOM_SCORE_LINE,
-        'printf "%s\\n" "$$" > "$lease_path/cgroup.procs" || exit 125',
+        String.raw`printf "%s\n" "$$" > "$lease_path/cgroup.procs" || exit 125`,
         'actual=',
         'while IFS= read -r line; do',
         '  case "$line" in 0::*) [ -z "$actual" ] || exit 126; actual=${line#0::};; esac',
@@ -296,7 +296,7 @@ export function wrapCommandForLinuxCgroup(
         'unset ELECTRON_RUN_AS_NODE CONSOLA_ACP_CGROUP_WRAPPER',
         "trap 'exit 125' 0",
         // Bash can skip EXIT traps on failed exec; reject invalid targets with path and exit 125.
-        '[ -f "$1" ] && [ -x "$1" ] || { printf "%s: %s: not an executable file\\n" "$0" "$1" >&2; exit 125; }',
+        String.raw`[ -f "$1" ] && [ -x "$1" ] || { printf "%s: %s: not an executable file\n" "$0" "$1" >&2; exit 125; }`,
         'exec "$@"',
       ].join('\n'),
       'consola-acp-cgroup-wrapper',

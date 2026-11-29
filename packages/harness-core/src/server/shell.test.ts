@@ -85,7 +85,7 @@ describe('readEnvironmentFromLoginShell', () => {
           config,
           [
             `$env.PATH = [${JSON.stringify(toolPath)}, "~/extra-tools/bin", "rel/dir", ""]`,
-            '$env.CUSTOM_VAR = "  first\\nsecond  "',
+            String.raw`$env.CUSTOM_VAR = "  first\nsecond  "`,
             '$env.EMPTY_VAR = ""',
             'print "startup noise"',
           ].join('\n'),
@@ -135,7 +135,7 @@ describe('readEnvironmentFromLoginShell', () => {
         NodeFS.writeFileSync(
           bashEnv,
           [
-            `export PATH='${shellPath.replaceAll("'", "'\\''")}'`,
+            `export PATH='${shellPath.replaceAll("'", String.raw`'\''`)}'`,
             // Simulate a non-FHS host while retaining the real executable in its private prefix.
             'function /usr/bin/printenv { return 127; }',
             `trap 'echo -ne "\\033]0;\${BASH_COMMAND}\\007"' DEBUG`,
@@ -302,10 +302,10 @@ describe('readEnvironmentFromWindowsShell', () => {
         });
         try {
           const patch = yield* resolveWindowsEnvironment({
-            PATH: 'C:\\Windows',
-            APPDATA: 'C:\\Roaming',
+            PATH: String.raw`C:\Windows`,
+            APPDATA: String.raw`C:\Roaming`,
           }).pipe(Effect.provideService(CommandAvailability, () => Effect.succeed(true)));
-          expect(patch).toEqual({ PATH: 'C:\\Windows;C:\\Roaming\\npm' });
+          expect(patch).toEqual({ PATH: String.raw`C:\Windows;C:\Roaming\npm` });
           expect(execFile.mock.calls.slice(-2).map(([file]) => file)).toEqual([
             'pwsh.exe',
             'powershell.exe',
@@ -405,7 +405,7 @@ describe('readEnvironmentFromWindowsShell', () => {
           Effect.sync(() => Option.liftThrowable(execFile)(...args)),
         ),
       ).toEqual({
-        PATH: 'C:\\Users\\testuser\\AppData\\Roaming\\npm',
+        PATH: String.raw`C:\Users\testuser\AppData\Roaming\npm`,
       });
       expect(execFile).toHaveBeenCalledWith(
         'pwsh.exe',
@@ -436,7 +436,7 @@ describe('readEnvironmentFromWindowsShell', () => {
           Effect.sync(() => Option.liftThrowable(execFile)(...args)),
         ),
       ).toEqual({
-        FNM_DIR: 'C:\\Users\\testuser\\AppData\\Roaming\\fnm',
+        FNM_DIR: String.raw`C:\Users\testuser\AppData\Roaming\fnm`,
       });
     }),
   );
@@ -446,7 +446,7 @@ describe('readEnvironmentFromWindowsShell', () => {
     () =>
       Effect.gen(function* () {
         const name = 'CONSOLA_TEST_NON_ASCII_PATH';
-        const value = 'C:\\Users\\Jürgen\\Grüße';
+        const value = String.raw`C:\Users\Jürgen\Grüße`;
         vi.stubEnv(name, value);
         try {
           expect(yield* readEnvironmentFromWindowsShell([name])).toEqual({ [name]: value });
@@ -471,7 +471,7 @@ describe('readEnvironmentFromWindowsShell', () => {
           Effect.sync(() => Option.liftThrowable(execFile)(...args)),
         ),
       ).toEqual({
-        PATH: 'C:\\Tools',
+        PATH: String.raw`C:\Tools`,
       });
       expect(execFile).toHaveBeenCalledWith(
         'pwsh.exe',
@@ -502,7 +502,7 @@ describe('readEnvironmentFromWindowsShell', () => {
           Effect.sync(() => Option.liftThrowable(execFile)(...args)),
         ),
       ).toEqual({
-        PATH: 'C:\\Tools',
+        PATH: String.raw`C:\Tools`,
       });
       expect(execFile).toHaveBeenNthCalledWith(1, 'pwsh.exe', expect.any(Array), {
         encoding: 'utf8',
@@ -520,23 +520,23 @@ describe('mergePathValues', () => {
   it('sanitizes and dedupes Windows entries while preserving preferred order', () => {
     expect(
       mergePathValues(
-        'C:\\Users\\testuser\\AppData\\Roaming\\npm;"C:\\Program Files\\nodejs"',
-        'c:\\users\\testuser\\appdata\\roaming\\npm;C:\\Windows\\System32',
+        String.raw`C:\Users\testuser\AppData\Roaming\npm;"C:\Program Files\nodejs"`,
+        String.raw`c:\users\testuser\appdata\roaming\npm;C:\Windows\System32`,
         'win32',
       ),
     ).toBe(
-      'C:\\Users\\testuser\\AppData\\Roaming\\npm;C:\\Program Files\\nodejs;C:\\Windows\\System32',
+      String.raw`C:\Users\testuser\AppData\Roaming\npm;C:\Program Files\nodejs;C:\Windows\System32`,
     );
   });
 
   it('removes stray quotes from Windows entries', () => {
     expect(
       mergePathValues(
-        'C:\\Windows\\System32;C:\\cloudflared.exe;C:";C:\\Program Files\\nodejs',
+        String.raw`C:\Windows\System32;C:\cloudflared.exe;C:";C:\Program Files\nodejs`,
         undefined,
         'win32',
       ),
-    ).toBe('C:\\Windows\\System32;C:\\cloudflared.exe;C:;C:\\Program Files\\nodejs');
+    ).toBe(String.raw`C:\Windows\System32;C:\cloudflared.exe;C:;C:\Program Files\nodejs`);
   });
 
   it('dedupes case-sensitively on POSIX', () => {
@@ -587,7 +587,7 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-backslash-path-' });
-        const command = 'lint\\fast';
+        const command = String.raw`lint\fast`;
         const executable = path.join(directory, command);
         yield* fs.writeFileString(executable, '#!/bin/sh\n');
         yield* fs.chmod(executable, 0o755);
@@ -605,7 +605,7 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
         );
 
         // Forward slashes remain explicit paths on POSIX and skip PATH search.
-        const nestedCommand = 'sub/lint\\fast';
+        const nestedCommand = String.raw`sub/lint\fast`;
         yield* fs.makeDirectory(path.join(directory, 'sub'));
         const nestedExecutable = path.join(directory, nestedCommand);
         yield* fs.writeFileString(nestedExecutable, '#!/bin/sh\n');
@@ -625,8 +625,8 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
   it.effect('treats backslash as an explicit path separator on Windows', () =>
     Effect.gen(function* () {
       const probed: string[] = [];
-      const result = yield* resolveCommandPath('sub\\tool', {
-        env: { PATH: 'C:\\bin', PATHEXT: '.EXE' },
+      const result = yield* resolveCommandPath(String.raw`sub\tool`, {
+        env: { PATH: String.raw`C:\bin`, PATHEXT: '.EXE' },
       }).pipe(
         Effect.provideService(HostProcess.Platform, 'win32'),
         Effect.provideService(CommandResolutionCache, new Map()),
@@ -642,7 +642,7 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
       );
 
       expect(result).toBeNull();
-      expect(probed).toEqual(['sub\\tool.EXE', 'sub\\tool.exe']);
+      expect(probed).toEqual([String.raw`sub\tool.EXE`, String.raw`sub\tool.exe`]);
     }),
   );
 
@@ -671,7 +671,7 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
   it.effect('still visits a PATH entry that differs only in case', () =>
     Effect.gen(function* () {
       const probed = yield* recordProbes({
-        PATH: 'C:\\bin;C:\\BIN',
+        PATH: String.raw`C:\bin;C:\BIN`,
         PATHEXT: '.COM;.EXE',
       });
 
@@ -1160,7 +1160,7 @@ console.log(JSON.stringify(resolved));
 });
 
 describe('runsGitWithoutConsole', () => {
-  const git = 'C:\\Program Files\\Git\\ucrt64\\bin\\git.exe';
+  const git = String.raw`C:\Program Files\Git\ucrt64\bin\git.exe`;
 
   it.each([
     [['rev-parse', '--git-path', 'index'], true],
@@ -1176,7 +1176,7 @@ describe('runsGitWithoutConsole', () => {
       ],
       true,
     ],
-    [['--git-dir', 'C:\\repo\\.git', 'symbolic-ref', 'refs/remotes/origin/HEAD'], true],
+    [['--git-dir', String.raw`C:\repo\.git`, 'symbolic-ref', 'refs/remotes/origin/HEAD'], true],
     [['remote', 'get-url', '--', 'origin'], true],
     [['config', '--get', 'branch.main.pushRemote'], true],
     [['symbolic-ref', '--quiet', 'HEAD'], true],
@@ -1191,8 +1191,8 @@ describe('runsGitWithoutConsole', () => {
   });
 
   it.each([
-    ['win32', 'C:\\Program Files\\Git\\cmd\\git.exe'],
-    ['win32', 'C:\\Users\\x\\scoop\\shims\\git.exe'],
+    ['win32', String.raw`C:\Program Files\Git\cmd\git.exe`],
+    ['win32', String.raw`C:\Users\x\scoop\shims\git.exe`],
     ['linux', git],
   ] as const)('keeps the console on %s for %s', (platform, executable) => {
     expect(runsGitWithoutConsole(platform, executable, ['rev-parse', '--show-toplevel'])).toBe(
@@ -1210,67 +1210,69 @@ describe('preferGitForWindowsBinary', () => {
   it("runs the git.exe Git for Windows' launcher would start", () => {
     expect(
       preferGitForWindowsBinary(
-        'C:\\Program Files\\Git\\cmd\\git.EXE',
+        String.raw`C:\Program Files\Git\cmd\git.EXE`,
         {},
         files(
-          'C:\\Program Files\\Git\\ucrt64\\bin\\git.exe',
-          'C:\\Program Files\\Git\\mingw64\\bin\\git.exe',
+          String.raw`C:\Program Files\Git\ucrt64\bin\git.exe`,
+          String.raw`C:\Program Files\Git\mingw64\bin\git.exe`,
         ),
       ),
-    ).toBe('C:\\Program Files\\Git\\ucrt64\\bin\\git.exe');
+    ).toBe(String.raw`C:\Program Files\Git\ucrt64\bin\git.exe`);
     expect(
       preferGitForWindowsBinary(
-        'D:\\PortableGit\\bin\\git.exe',
+        String.raw`D:\PortableGit\bin\git.exe`,
         {},
-        files('D:\\PortableGit\\mingw64\\bin\\git.exe'),
+        files(String.raw`D:\PortableGit\mingw64\bin\git.exe`),
       ),
-    ).toBe('D:\\PortableGit\\mingw64\\bin\\git.exe');
+    ).toBe(String.raw`D:\PortableGit\mingw64\bin\git.exe`);
     expect(
       preferGitForWindowsBinary(
-        'C:\\Program Files\\Git\\cmd\\git.exe',
+        String.raw`C:\Program Files\Git\cmd\git.exe`,
         {},
-        files('C:\\Program Files\\Git\\clangarm64\\bin\\git.exe'),
+        files(String.raw`C:\Program Files\Git\clangarm64\bin\git.exe`),
       ),
-    ).toBe('C:\\Program Files\\Git\\clangarm64\\bin\\git.exe');
+    ).toBe(String.raw`C:\Program Files\Git\clangarm64\bin\git.exe`);
   });
 
   it('keeps the launcher when MSYSTEM is set', () => {
     // git.exe adds hook dependencies to PATH only when MSYSTEM is unset.
     expect(
       preferGitForWindowsBinary(
-        'C:\\Program Files\\Git\\cmd\\git.exe',
+        String.raw`C:\Program Files\Git\cmd\git.exe`,
         { MSYSTEM: 'MINGW64' },
-        files('C:\\Program Files\\Git\\mingw64\\bin\\git.exe'),
+        files(String.raw`C:\Program Files\Git\mingw64\bin\git.exe`),
       ),
-    ).toBe('C:\\Program Files\\Git\\cmd\\git.exe');
+    ).toBe(String.raw`C:\Program Files\Git\cmd\git.exe`);
   });
 
   it('leaves other gits and other launchers alone', () => {
     const everything = () => true;
-    expect(preferGitForWindowsBinary('C:\\Users\\me\\scoop\\shims\\git.exe', {}, everything)).toBe(
-      'C:\\Users\\me\\scoop\\shims\\git.exe',
-    );
-    expect(preferGitForWindowsBinary('C:\\Program Files\\Git\\cmd\\gitk.exe', {}, everything)).toBe(
-      'C:\\Program Files\\Git\\cmd\\gitk.exe',
-    );
+    expect(
+      preferGitForWindowsBinary(String.raw`C:\Users\me\scoop\shims\git.exe`, {}, everything),
+    ).toBe(String.raw`C:\Users\me\scoop\shims\git.exe`);
+    expect(
+      preferGitForWindowsBinary(String.raw`C:\Program Files\Git\cmd\gitk.exe`, {}, everything),
+    ).toBe(String.raw`C:\Program Files\Git\cmd\gitk.exe`);
   });
 });
 
 describe('gitForWindowsBash', () => {
-  const bash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  const bash = String.raw`C:\Program Files\Git\bin\bash.exe`;
   const isBash = (filePath: string) => filePath === bash;
 
   it.each([
-    'C:\\Program Files\\Git\\cmd\\git.exe',
-    'C:\\Program Files\\Git\\bin\\git.exe',
-    'C:\\Program Files\\Git\\mingw64\\bin\\git.exe',
+    String.raw`C:\Program Files\Git\cmd\git.exe`,
+    String.raw`C:\Program Files\Git\bin\git.exe`,
+    String.raw`C:\Program Files\Git\mingw64\bin\git.exe`,
   ])('finds Git Bash from %s', (git) => {
     expect(gitForWindowsBash(git, isBash)).toBe(bash);
   });
 
   it('finds nothing without a Git for Windows bash', () => {
-    expect(gitForWindowsBash('C:\\Users\\me\\scoop\\shims\\git.exe', isBash)).toBeUndefined();
-    expect(gitForWindowsBash('C:\\Program Files\\Git\\cmd\\gitk.exe', () => true)).toBeUndefined();
+    expect(gitForWindowsBash(String.raw`C:\Users\me\scoop\shims\git.exe`, isBash)).toBeUndefined();
+    expect(
+      gitForWindowsBash(String.raw`C:\Program Files\Git\cmd\gitk.exe`, () => true),
+    ).toBeUndefined();
   });
 });
 
@@ -1284,14 +1286,13 @@ const NPM_OPENCODE_SHIM = [
   ':start',
   'SETLOCAL',
   'CALL :find_dp0',
-  '"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*',
+  String.raw`"%dp0%\node_modules\opencode-ai\bin\opencode.exe"   %*`,
   '',
 ].join('\r\n');
 
 describe('npmShimExecutable', () => {
-  const shimPath = 'C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd';
-  const executable =
-    'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\opencode-ai\\bin\\opencode.exe';
+  const shimPath = String.raw`C:\Users\me\AppData\Roaming\npm\opencode.cmd`;
+  const executable = String.raw`C:\Users\me\AppData\Roaming\npm\node_modules\opencode-ai\bin\opencode.exe`;
   const exists = (filePath: string) => filePath === executable;
 
   it("finds the executable npm's shim runs", () => {
@@ -1308,8 +1309,8 @@ describe('npmShimExecutable', () => {
     );
     expect(npmShimExecutable(shimPath, () => withSetting, exists)).toBeUndefined();
     const nodeScript = NPM_OPENCODE_SHIM.replace(
-      '"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*',
-      '"%_prog%"  "%dp0%\\node_modules\\opencode-ai\\bin\\opencode.js" %*',
+      String.raw`"%dp0%\node_modules\opencode-ai\bin\opencode.exe"   %*`,
+      String.raw`"%_prog%"  "%dp0%\node_modules\opencode-ai\bin\opencode.js" %*`,
     );
     expect(
       npmShimExecutable(
@@ -1418,27 +1419,27 @@ effectIt.layer(NodeServices.layer)('resolveSpawnCommand', (it) => {
           return stat;
         });
         const lookup = resolveSpawnCommand('tool', ['status'], {
-          env: { PATH: 'C:\\first;C:\\later', PATHEXT: '.EXE;.CMD' },
+          env: { PATH: String.raw`C:\first;C:\later`, PATHEXT: '.EXE;.CMD' },
         });
         expect((yield* lookup).command).toBe('tool');
-        files.add('C:\\first\\tool.CMD');
-        files.add('C:\\first\\tool.EXE');
-        files.add('C:\\later\\tool.EXE');
+        files.add(String.raw`C:\first\tool.CMD`);
+        files.add(String.raw`C:\first\tool.EXE`);
+        files.add(String.raw`C:\later\tool.EXE`);
         expect(yield* lookup).toEqual({
-          command: 'C:\\first\\tool.EXE',
+          command: String.raw`C:\first\tool.EXE`,
           args: ['status'],
           shell: false,
         });
-        files.delete('C:\\first\\tool.EXE');
-        expect((yield* lookup).command).toBe('C:\\first\\tool.EXE');
+        files.delete(String.raw`C:\first\tool.EXE`);
+        expect((yield* lookup).command).toBe(String.raw`C:\first\tool.EXE`);
         expect(
           yield* Effect.promise(async () =>
             SpawnExecutableResolution.defaultValue()('tool', 'win32', {
-              PATH: 'C:\\first;C:\\later',
+              PATH: String.raw`C:\first;C:\later`,
               PATHEXT: '.EXE;.CMD',
             }),
           ),
-        ).toBe('C:\\first\\tool.CMD');
+        ).toBe(String.raw`C:\first\tool.CMD`);
       }).pipe(
         Effect.provideService(HostProcess.Platform, 'win32'),
         Effect.provideService(CommandResolutionCache, new Map()),
@@ -1504,7 +1505,7 @@ effectIt.layer(NodeServices.layer)('resolveSpawnCommand', (it) => {
           '%PATH%',
           'quote"value',
           'C:\\dir with space\\',
-          'slash\\"quote',
+          String.raw`slash\"quote`,
           'x|y<z>^',
         ],
         { env: { PATH: '', PATHEXT: '.COM;.EXE;.BAT;.CMD' } },
@@ -1513,7 +1514,7 @@ effectIt.layer(NodeServices.layer)('resolveSpawnCommand', (it) => {
         Effect.provideService(CommandResolutionCache, new Map()),
         Effect.provideService(
           SpawnExecutableResolution,
-          () => 'C:\\Program Files\\npm & tools\\vp.cmd',
+          () => String.raw`C:\Program Files\npm & tools\vp.cmd`,
         ),
       );
 
@@ -1539,25 +1540,25 @@ effectIt.layer(NodeServices.layer)('resolveSpawnCommand', (it) => {
     Effect.gen(function* () {
       let resolvedEnvironment: NodeJS.ProcessEnv | undefined;
       yield* resolveSpawnCommand('codex', ['app-server'], {
-        env: { CODEX_HOME: 'C:\\Users\\tester\\.codex' },
+        env: { CODEX_HOME: String.raw`C:\Users\tester\.codex` },
         extendEnv: true,
       }).pipe(
         Effect.provideService(HostProcess.Platform, 'win32'),
         Effect.provideService(CommandResolutionCache, new Map()),
         Effect.provideService(HostProcess.Environment, {
-          PATH: 'C:\\Users\\tester\\AppData\\Roaming\\npm',
+          PATH: String.raw`C:\Users\tester\AppData\Roaming\npm`,
           PATHEXT: '.COM;.EXE;.BAT;.CMD',
         }),
         Effect.provideService(SpawnExecutableResolution, (_command, _platform, env) => {
           resolvedEnvironment = env;
-          return 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd';
+          return String.raw`C:\Users\tester\AppData\Roaming\npm\codex.cmd`;
         }),
       );
 
       expect(resolvedEnvironment).toEqual({
-        PATH: 'C:\\Users\\tester\\AppData\\Roaming\\npm',
+        PATH: String.raw`C:\Users\tester\AppData\Roaming\npm`,
         PATHEXT: '.COM;.EXE;.BAT;.CMD',
-        CODEX_HOME: 'C:\\Users\\tester\\.codex',
+        CODEX_HOME: String.raw`C:\Users\tester\.codex`,
       });
     }),
   );
@@ -1657,33 +1658,33 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
       const readEnvironment = vi.fn(
         (_names: readonly string[], options?: { loadProfile?: boolean }) =>
           options?.loadProfile
-            ? { PATH: 'C:\\Profile\\Bin' }
-            : { PATH: 'C:\\Shell\\Bin;C:\\Windows\\System32' },
+            ? { PATH: String.raw`C:\Profile\Bin` }
+            : { PATH: String.raw`C:\Shell\Bin;C:\Windows\System32` },
       );
       const commandAvailable = vi.fn(() => Effect.succeed(true));
 
       expect(
         yield* withWindowsEnvironmentMocks(
           resolveWindowsEnvironment({
-            PATH: 'C:\\Windows\\System32',
-            APPDATA: 'C:\\Users\\testuser\\AppData\\Roaming',
-            LOCALAPPDATA: 'C:\\Users\\testuser\\AppData\\Local',
-            USERPROFILE: 'C:\\Users\\testuser',
+            PATH: String.raw`C:\Windows\System32`,
+            APPDATA: String.raw`C:\Users\testuser\AppData\Roaming`,
+            LOCALAPPDATA: String.raw`C:\Users\testuser\AppData\Local`,
+            USERPROFILE: String.raw`C:\Users\testuser`,
           }),
           readEnvironment,
           commandAvailable,
         ),
       ).toEqual({
         PATH: [
-          'C:\\Shell\\Bin',
-          'C:\\Windows\\System32',
-          'C:\\Users\\testuser\\AppData\\Roaming\\npm',
-          'C:\\Users\\testuser\\AppData\\Local\\Programs\\nodejs',
-          'C:\\Users\\testuser\\AppData\\Local\\Volta\\bin',
-          'C:\\Users\\testuser\\AppData\\Local\\pnpm',
-          'C:\\Users\\testuser\\.local\\bin',
-          'C:\\Users\\testuser\\.bun\\bin',
-          'C:\\Users\\testuser\\scoop\\shims',
+          String.raw`C:\Shell\Bin`,
+          String.raw`C:\Windows\System32`,
+          String.raw`C:\Users\testuser\AppData\Roaming\npm`,
+          String.raw`C:\Users\testuser\AppData\Local\Programs\nodejs`,
+          String.raw`C:\Users\testuser\AppData\Local\Volta\bin`,
+          String.raw`C:\Users\testuser\AppData\Local\pnpm`,
+          String.raw`C:\Users\testuser\.local\bin`,
+          String.raw`C:\Users\testuser\.bun\bin`,
+          String.raw`C:\Users\testuser\scoop\shims`,
         ].join(';'),
       });
       expect(readEnvironment).toHaveBeenCalledTimes(1);
@@ -1702,8 +1703,11 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
         const probedEnvironments: Array<NodeJS.ProcessEnv | undefined> = [];
 
         yield* withWindowsEnvironmentMocks(
-          resolveWindowsEnvironment({ Path: 'C:\\Stale', PATH: 'C:\\Windows\\System32' }),
-          () => ({ PATH: 'C:\\Shell\\Bin' }),
+          resolveWindowsEnvironment({
+            Path: String.raw`C:\Stale`,
+            PATH: String.raw`C:\Windows\System32`,
+          }),
+          () => ({ PATH: String.raw`C:\Shell\Bin` }),
           (_command, options) =>
             Effect.sync(() => {
               probedEnvironments.push(options?.env);
@@ -1714,7 +1718,7 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
         const pathEntries = Object.entries(probedEnvironments[0] ?? {}).filter(
           ([key]) => key.toUpperCase() === 'PATH',
         );
-        expect(pathEntries).toEqual([['PATH', 'C:\\Shell\\Bin;C:\\Windows\\System32']]);
+        expect(pathEntries).toEqual([['PATH', String.raw`C:\Shell\Bin;C:\Windows\System32`]]);
       }),
   );
 
@@ -1724,40 +1728,40 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
         (_names: readonly string[], options?: { loadProfile?: boolean }) =>
           options?.loadProfile
             ? {
-                PATH: 'C:\\Profile\\Node;C:\\Windows\\System32',
-                FNM_DIR: 'C:\\Users\\testuser\\AppData\\Roaming\\fnm',
-                FNM_MULTISHELL_PATH: 'C:\\Users\\testuser\\AppData\\Local\\fnm_multishells\\123',
+                PATH: String.raw`C:\Profile\Node;C:\Windows\System32`,
+                FNM_DIR: String.raw`C:\Users\testuser\AppData\Roaming\fnm`,
+                FNM_MULTISHELL_PATH: String.raw`C:\Users\testuser\AppData\Local\fnm_multishells\123`,
               }
-            : { PATH: 'C:\\Shell\\Bin;C:\\Windows\\System32' },
+            : { PATH: String.raw`C:\Shell\Bin;C:\Windows\System32` },
       );
       const commandAvailable = vi.fn(() => Effect.succeed(false));
 
       expect(
         yield* withWindowsEnvironmentMocks(
           resolveWindowsEnvironment({
-            PATH: 'C:\\Windows\\System32',
-            APPDATA: 'C:\\Users\\testuser\\AppData\\Roaming',
-            LOCALAPPDATA: 'C:\\Users\\testuser\\AppData\\Local',
-            USERPROFILE: 'C:\\Users\\testuser',
+            PATH: String.raw`C:\Windows\System32`,
+            APPDATA: String.raw`C:\Users\testuser\AppData\Roaming`,
+            LOCALAPPDATA: String.raw`C:\Users\testuser\AppData\Local`,
+            USERPROFILE: String.raw`C:\Users\testuser`,
           }),
           readEnvironment,
           commandAvailable,
         ),
       ).toEqual({
         PATH: [
-          'C:\\Profile\\Node',
-          'C:\\Windows\\System32',
-          'C:\\Shell\\Bin',
-          'C:\\Users\\testuser\\AppData\\Roaming\\npm',
-          'C:\\Users\\testuser\\AppData\\Local\\Programs\\nodejs',
-          'C:\\Users\\testuser\\AppData\\Local\\Volta\\bin',
-          'C:\\Users\\testuser\\AppData\\Local\\pnpm',
-          'C:\\Users\\testuser\\.local\\bin',
-          'C:\\Users\\testuser\\.bun\\bin',
-          'C:\\Users\\testuser\\scoop\\shims',
+          String.raw`C:\Profile\Node`,
+          String.raw`C:\Windows\System32`,
+          String.raw`C:\Shell\Bin`,
+          String.raw`C:\Users\testuser\AppData\Roaming\npm`,
+          String.raw`C:\Users\testuser\AppData\Local\Programs\nodejs`,
+          String.raw`C:\Users\testuser\AppData\Local\Volta\bin`,
+          String.raw`C:\Users\testuser\AppData\Local\pnpm`,
+          String.raw`C:\Users\testuser\.local\bin`,
+          String.raw`C:\Users\testuser\.bun\bin`,
+          String.raw`C:\Users\testuser\scoop\shims`,
         ].join(';'),
-        FNM_DIR: 'C:\\Users\\testuser\\AppData\\Roaming\\fnm',
-        FNM_MULTISHELL_PATH: 'C:\\Users\\testuser\\AppData\\Local\\fnm_multishells\\123',
+        FNM_DIR: String.raw`C:\Users\testuser\AppData\Roaming\fnm`,
+        FNM_MULTISHELL_PATH: String.raw`C:\Users\testuser\AppData\Local\fnm_multishells\123`,
       });
       expect(readEnvironment).toHaveBeenNthCalledWith(1, ['PATH'], { loadProfile: false });
       expect(readEnvironment).toHaveBeenNthCalledWith(
@@ -1775,29 +1779,31 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
     Effect.gen(function* () {
       const readEnvironment = vi.fn(
         (_names: readonly string[], options?: { loadProfile?: boolean }) =>
-          options?.loadProfile ? { FNM_DIR: 'C:\\Users\\testuser\\AppData\\Roaming\\fnm' } : {},
+          options?.loadProfile
+            ? { FNM_DIR: String.raw`C:\Users\testuser\AppData\Roaming\fnm` }
+            : {},
       );
       const commandAvailable = vi.fn(() => Effect.succeed(false));
 
       expect(
         yield* withWindowsEnvironmentMocks(
           resolveWindowsEnvironment({
-            PATH: 'C:\\Windows\\System32',
-            APPDATA: 'C:\\Users\\testuser\\AppData\\Roaming',
-            USERPROFILE: 'C:\\Users\\testuser',
+            PATH: String.raw`C:\Windows\System32`,
+            APPDATA: String.raw`C:\Users\testuser\AppData\Roaming`,
+            USERPROFILE: String.raw`C:\Users\testuser`,
           }),
           readEnvironment,
           commandAvailable,
         ),
       ).toEqual({
         PATH: [
-          'C:\\Windows\\System32',
-          'C:\\Users\\testuser\\AppData\\Roaming\\npm',
-          'C:\\Users\\testuser\\.local\\bin',
-          'C:\\Users\\testuser\\.bun\\bin',
-          'C:\\Users\\testuser\\scoop\\shims',
+          String.raw`C:\Windows\System32`,
+          String.raw`C:\Users\testuser\AppData\Roaming\npm`,
+          String.raw`C:\Users\testuser\.local\bin`,
+          String.raw`C:\Users\testuser\.bun\bin`,
+          String.raw`C:\Users\testuser\scoop\shims`,
         ].join(';'),
-        FNM_DIR: 'C:\\Users\\testuser\\AppData\\Roaming\\fnm',
+        FNM_DIR: String.raw`C:\Users\testuser\AppData\Roaming\fnm`,
       });
       expect(commandAvailable).toHaveBeenCalledTimes(1);
     }),
@@ -1828,7 +1834,7 @@ describe('pathSetupCommand', () => {
     ],
     ['/Users/theo/.local/bin', '/bin/tcsh', 'darwin', undefined],
     ['/Users/theo/.local/bin', '/bin/bash', 'darwin', undefined],
-    ['C:\\Users\\theo\\.local\\bin', 'pwsh', 'win32', undefined],
+    [String.raw`C:\Users\theo\.local\bin`, 'pwsh', 'win32', undefined],
     ["/Users/theo/it's here", '/bin/zsh', 'darwin', undefined],
     ['/opt/a$PWD/bin', '/bin/zsh', 'linux', undefined],
     // Relative: PATH would follow the working directory into any checkout's `bin`.

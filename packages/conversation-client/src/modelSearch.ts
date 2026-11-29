@@ -43,7 +43,7 @@ function scoreModelPickerSearchToken(
 }
 
 function normalizeModelName(name: string): string {
-  return normalizeSearchQuery(name).replace(/\s+/gu, ' ');
+  return normalizeSearchQuery(name).replaceAll(/\s+/gu, ' ');
 }
 
 function buildModelPickerSearchText(model: ModelPickerSearchableModel): string {

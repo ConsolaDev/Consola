@@ -169,7 +169,7 @@ function modelName(name: string): string {
     const normalized = name
       .toLowerCase()
       .replace(/\s*\(([^)]*)\)\s*$/, '-$1')
-      .replace(/\s+/g, '-');
+      .replaceAll(/\s+/g, '-');
     if (normalized.startsWith('claude-')) {
       return normalized
         .replace(/^claude-(\d+(?:\.\d+)?)-(sonnet|opus|haiku)/, 'claude-$2-$1')

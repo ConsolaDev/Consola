@@ -69,12 +69,12 @@ const decodeJsonString = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknow
 
 const parseLenientJsonGetter = SchemaGetter.transformEffect((input: string) => {
   // Match comments together so URLs stay inside blocks; whitespace keeps adjacent tokens apart.
-  let stripped = input.replace(
+  let stripped = input.replaceAll(
     /("(?:[^"\\]|\\.)*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
     (match, stringLiteral: string | undefined) => (stringLiteral ? match : ' '),
   );
 
-  stripped = stripped.replace(
+  stripped = stripped.replaceAll(
     /("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g,
     (match, stringLiteral: string | undefined, bracket: string | undefined) =>
       stringLiteral ? match : (bracket ?? ''),

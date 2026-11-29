@@ -70,8 +70,8 @@ export function formatSubagentDisplayTitle(title: string): string {
   const path = /^\/root\/(?:[^/]+\/)*([^/]+)\/?$/u.exec(displayTitle);
   if (path === null) return displayTitle;
 
-  const name = path[1]!.replace(/[_\s]+/gu, ' ').trim();
-  return name.replace(/(^|\s)\S/gu, (letter) => letter.toUpperCase()) || displayTitle;
+  const name = path[1]!.replaceAll(/[_\s]+/gu, ' ').trim();
+  return name.replaceAll(/(^|\s)\S/gu, (letter) => letter.toUpperCase()) || displayTitle;
 }
 
 export function resolveSubagentMetadata(
@@ -110,7 +110,7 @@ export function resolveSubagentMetadata(
     ? reportedLabel
         .replace(
           new RegExp(
-            `^${qualifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s*[.:/-]\\s*|\\s+)`,
+            `^${qualifier.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(?:\\s*[.:/-]\\s*|\\s+)`,
             'iu',
           ),
           '',
@@ -155,7 +155,7 @@ export function subagentDetailPreview(input: {
   const preferred = terminal ? input.result : input.progress;
   const fallback = terminal ? input.progress : input.result;
   const detail = preferred?.trimStart() || fallback?.trimStart() || '';
-  if (detail.length <= 280) return detail.trimEnd().replace(/\s+/gu, ' ') || null;
+  if (detail.length <= 280) return detail.trimEnd().replaceAll(/\s+/gu, ' ') || null;
   const whitespace = /\s+/uy;
   let compact = '';
   for (let index = 0; index < detail.length; index += 1) {
@@ -184,10 +184,10 @@ export function subagentCardDetail(detail: string | null | undefined): string | 
   if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
   return (
     detail
-      .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, '$1')
-      .replace(/`/g, '')
-      .replace(/^[ \t]*[-*][ \t]+/gm, '')
-      .replace(/\s+/g, ' ')
+      .replaceAll(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, '$1')
+      .replaceAll('`', '')
+      .replaceAll(/^[ \t]*[-*][ \t]+/gm, '')
+      .replaceAll(/\s+/g, ' ')
       .trim() || null
   );
 }

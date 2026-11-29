@@ -47,7 +47,7 @@ const { FileFinder } = requireForFff('@ff-labs/fff-node') as typeof import('@ff-
 
 // A glob intersects existing extension constraints; fff ORs bare `*.ext` constraints together.
 const IMAGE_SEARCH_CONSTRAINT = `**/*.{${PROJECT_FAVICON_EXTENSIONS.map((extension) =>
-  extension.slice(1).replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+  extension.slice(1).replaceAll(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
 ).join(',')}}`;
 
 // fff 0.11 disables filename fallback above this match count per base/overflow segment.
@@ -324,7 +324,7 @@ function mapContentMatchRanges(
 }
 
 function escapeRegExp(input: string): string {
-  return input.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+  return input.replaceAll(/[\\^$.*+?()[\]{}|/]/g, String.raw`\$&`);
 }
 
 // Git before 2.55 reports wrong `--column` values for every match after a line's first, so

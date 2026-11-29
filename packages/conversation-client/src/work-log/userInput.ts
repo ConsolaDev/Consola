@@ -17,7 +17,7 @@ export function getQuestionAnswerText(value: unknown): string {
 
 export function getQuestionTextPreview(answer: UserInputAttachmentAnswerPayload): string {
   return Object.values(answer.questionTextById ?? {})
-    .map((text) => text.replace(/\s+/g, ' ').trim())
+    .map((text) => text.replaceAll(/\s+/g, ' ').trim())
     .filter(Boolean)
     .join(' · ');
 }
@@ -34,7 +34,7 @@ export function getQuestionAnswerPreview(answer: UserInputAttachmentAnswerPayloa
         ? attachments.join(', ')
         : Object.values(answer.questionTextById ?? {}).join(' · ')
   )
-    .replace(/\s+/g, ' ')
+    .replaceAll(/\s+/g, ' ')
     .trim();
 }
 

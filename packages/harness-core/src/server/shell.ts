@@ -59,11 +59,11 @@ const WINDOWS_SHELL_META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
 
 // Escape dynamic arguments for both cmd.exe and the target's CommandLineToArgvW parsing.
 function escapeWindowsShellArg(arg: string): string {
-  let escaped = arg.replace(/(\\*)"/g, '$1$1\\"');
+  let escaped = arg.replaceAll(/(\\*)"/g, String.raw`$1$1\"`);
   // Double up trailing backslashes so the closing quote is not escaped away.
   escaped = escaped.replace(/(\\*)$/, '$1$1');
   escaped = `"${escaped}"`;
-  return escaped.replace(WINDOWS_SHELL_META_CHARS, '^$1');
+  return escaped.replaceAll(WINDOWS_SHELL_META_CHARS, '^$1');
 }
 
 export interface ResolvedSpawnCommand {
@@ -254,7 +254,7 @@ export function buildEnvironmentCaptureCommand(shell: string, names: readonly st
     .filter(Boolean)
     .map((entry) => NodePath.posix.resolve(entry))
     .join(POSIX_PATH_DELIMITER);
-  const lookupPrintenv = `${PRINTENV_LOOKUP_COMMAND} '${inheritedPath.replaceAll("'", "'\\''")}'`;
+  const lookupPrintenv = `${PRINTENV_LOOKUP_COMMAND} '${inheritedPath.replaceAll("'", String.raw`'\''`)}'`;
   const { assignment, orElse } = syntax ?? POSIX_CAPTURE_SYNTAX;
   const resolvePrintenv = `${assignment}${lookupPrintenv}); `;
 
@@ -493,7 +493,7 @@ function trimPathEntry(entry: string, platform: NodeJS.Platform): string {
 
 // POSIX PATH entries are literal: whitespace and quotes are part of the directory name.
 function normalizePathEntry(entry: string, platform: NodeJS.Platform): string {
-  return platform === 'win32' ? entry.trim().replace(/^"+|"+$/g, '') : entry;
+  return platform === 'win32' ? entry.trim().replaceAll(/^"+|"+$/g, '') : entry;
 }
 
 function pathDelimiterForPlatform(platform: NodeJS.Platform): string {

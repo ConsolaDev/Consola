@@ -11,11 +11,11 @@ describe('commandProgramName', () => {
     // fish runs `--` itself as the script; "printf ok" is a positional argument
     ['fish -c -- "printf ok"', '--'],
     ["zsh -lc 'CI=1 env -u DEBUG sudo -u root vp test run'", 'vp'],
-    ['"C:\\Program Files\\Git\\bin\\bash.exe" -lc "git status"', 'git'],
+    [String.raw`"C:\Program Files\Git\bin\bash.exe" -lc "git status"`, 'git'],
     // regression: #9371 a multiline script whose later line re-quotes must still label its first program
     ["/bin/zsh -lc 'git status\nsed -n '\"'1,20p' apps/web/src/components/DiffPanel.tsx\"", 'git'],
-    ["bash -c $'ls\\nnpm test'", 'ls'],
-    ["bash -c $'\\x6e\\160m test'", 'npm'],
+    [String.raw`bash -c $'ls\nnpm test'`, 'ls'],
+    [String.raw`bash -c $'\x6e\160m test'`, 'npm'],
     ['powershell -NoP -exec bypass -c "git status"', 'git'],
   ])('unwraps shell scripts without executing them: %s', (command, program) => {
     expect(commandProgramName(command)).toBe(program);
@@ -151,7 +151,7 @@ describe('commandProgramName', () => {
     ['cat</etc/hosts', 'cat'],
     ['whoami&>/dev/null', 'whoami'],
     ["'my>tool' arg", 'my>tool'],
-    ['my\\>tool arg', 'my>tool'],
+    [String.raw`my\>tool arg`, 'my>tool'],
   ])('handles redirections around commands: %s', (command, program) => {
     expect(commandProgramName(command)).toBe(program);
   });
@@ -171,7 +171,7 @@ describe('commandProgramName', () => {
   it('bounds nested shell unwrapping', () => {
     let command = 'git status';
     for (let depth = 0; depth < 9; depth += 1) {
-      command = `sh -c '${command.replaceAll("'", "'\\''")}'`;
+      command = `sh -c '${command.replaceAll("'", String.raw`'\''`)}'`;
     }
     expect(commandProgramName(command)).toBeNull();
   });
@@ -229,9 +229,9 @@ describe('commandDisplayText with Windows shell wrappers', () => {
     ],
     ['cmd.exe /c "npm test"', 'npm test'],
     ['Bash.exe -lc "git status"', 'git status'],
-    ['"C:\\Program Files\\Git\\bin\\Bash.exe" -lc "rg foo"', 'rg foo'],
+    [String.raw`"C:\Program Files\Git\bin\Bash.exe" -lc "rg foo"`, 'rg foo'],
     [
-      'powershell.exe -NoProf -NonI -ep Bypass -ExecutionPol Bypass -wd C:\\repo -Comm "git status"',
+      String.raw`powershell.exe -NoProf -NonI -ep Bypass -ExecutionPol Bypass -wd C:\repo -Comm "git status"`,
       'git status',
     ],
     ['pwsh -v ignored -c "git status"', 'pwsh -v ignored -c "git status"'],
@@ -244,7 +244,7 @@ describe('commandDisplayText with Windows shell wrappers', () => {
 describe('commandDisplayText with ANSI-C and locale quoting', () => {
   it.each([
     ["bash -c $'npm test'", 'npm test'],
-    ["bash -c $'echo \\'hi\\'; ls'", "echo 'hi'; ls"],
+    [String.raw`bash -c $'echo \'hi\'; ls'`, "echo 'hi'; ls"],
     ['bash -lc $"npm test"', 'npm test'],
   ])('shows %j as %j', (input, expected) => {
     expect(commandDisplayText(input)).toBe(expected);

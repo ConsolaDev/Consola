@@ -253,7 +253,12 @@ describe('acpPermissionDisposition', () => {
       assert.equal(edit(path), 'ask', JSON.stringify(path));
     }
     if (NodePath.sep === '/') {
-      for (const path of ['C:\\work\\a.ts', 'C:a.ts', '\\\\host\\share\\a.ts', 'src\\..\\a.ts']) {
+      for (const path of [
+        String.raw`C:\work\a.ts`,
+        'C:a.ts',
+        String.raw`\\host\share\a.ts`,
+        String.raw`src\..\a.ts`,
+      ]) {
         assert.equal(edit(path), 'ask', path);
       }
     }

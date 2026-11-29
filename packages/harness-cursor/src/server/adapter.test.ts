@@ -3397,7 +3397,9 @@ describe('CursorAdapterV2', () => {
           }),
         );
         // Cursor keeps per-project state under a directory named after the project path.
-        const projectDirectory = workspace.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+        const projectDirectory = workspace
+          .replaceAll(/[^a-zA-Z0-9]+/g, '-')
+          .replaceAll(/^-|-$/g, '');
         yield* fileSystem.makeDirectory(path.join(home, '.cursor', 'projects', projectDirectory), {
           recursive: true,
         });

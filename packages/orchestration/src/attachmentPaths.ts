@@ -6,7 +6,7 @@ export function normalizeAttachmentRelativePath(rawRelativePath: string): string
   if (normalized.length === 0 || normalized.startsWith('..') || normalized.includes('\0')) {
     return null;
   }
-  return normalized.replace(/\\/g, '/');
+  return normalized.replaceAll('\\', '/');
 }
 
 export function resolveAttachmentRelativePath(input: {

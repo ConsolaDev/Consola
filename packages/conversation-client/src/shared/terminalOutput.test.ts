@@ -192,7 +192,7 @@ describe('appendTerminalOutput', () => {
     const input = `a\u001b]0;${'t'.repeat(100)}\u0007b`;
     expect(feed([input]).text).toBe('ab');
     expect(feed(['a\u001b]0;', 't'.repeat(100), '\u0007b']).text).toBe('ab');
-    expect(feed([`a\u001b]0;${'t'.repeat(80)}`, '\u001b', '\\b']).text).toBe('ab');
+    expect(feed([`a\u001b]0;${'t'.repeat(80)}`, '\u001b', String.raw`\b`]).text).toBe('ab');
   });
 
   it('keeps a DCS payload hidden past a BEL until ST, wherever the chunk splits', () => {

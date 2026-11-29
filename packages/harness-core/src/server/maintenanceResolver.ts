@@ -118,8 +118,8 @@ function quoteShellWord(word: string, platform: NodeJS.Platform): string {
   const safeWord = platform === 'win32' ? /^[\w./:\\@=-]+$/ : /^[\w./:@=-]+$/;
   if (safeWord.test(word)) return word;
   return platform === 'win32'
-    ? `'${word.replace(/['\u2018\u2019]/g, '$&$&')}'`
-    : `'${word.replaceAll("'", "'\\''")}'`;
+    ? `'${word.replaceAll(/['\u2018\u2019]/g, '$&$&')}'`
+    : `'${word.replaceAll("'", String.raw`'\''`)}'`;
 }
 
 function quoteUpdateExecutable(executable: string, platform: NodeJS.Platform): string {
@@ -1243,7 +1243,7 @@ const isVoltaPackageInstall = Effect.fn('isVoltaPackageInstall')(function* (
     return true;
   }
   const script = (yield* readWrapperScript(context.realCommandPath))
-    .replace(/\r\n/g, '\n')
+    .replaceAll('\r\n', '\n')
     .replace(/\n$/, '');
   return (
     script === '@echo off\nvolta run %~n0 %*' ||

@@ -26,11 +26,11 @@ export function sanitizeAcpStderrExcerpt(
     result = result.split(home).join('~');
   }
   result = result
-    .replace(PAIRING_URL_PATTERN, '[pairing-url]')
-    .replace(SIGN_IN_URL_PATTERN, '[sign-in-url]')
-    .replace(BEARER_TOKEN_PATTERN, 'Bearer [redacted]')
-    .replace(BASIC_AUTH_PATTERN, 'Authorization: Basic [redacted]')
-    .replace(API_KEY_HEADER_PATTERN, 'x-api-key: [redacted]')
-    .replace(SECRET_TOKEN_PATTERN, '[redacted]');
+    .replaceAll(PAIRING_URL_PATTERN, '[pairing-url]')
+    .replaceAll(SIGN_IN_URL_PATTERN, '[sign-in-url]')
+    .replaceAll(BEARER_TOKEN_PATTERN, 'Bearer [redacted]')
+    .replaceAll(BASIC_AUTH_PATTERN, 'Authorization: Basic [redacted]')
+    .replaceAll(API_KEY_HEADER_PATTERN, 'x-api-key: [redacted]')
+    .replaceAll(SECRET_TOKEN_PATTERN, '[redacted]');
   return result.trim();
 }

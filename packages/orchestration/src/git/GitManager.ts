@@ -649,7 +649,7 @@ function sanitizeCommitMessage(
   branch?: string | undefined;
 } {
   const rawSubject = generated.subject.trim().split(/\r?\n/g)[0]?.trim() ?? '';
-  const trimmedSubject = rawSubject.replace(/[.]+$/g, '').trim();
+  const trimmedSubject = rawSubject.replaceAll(/[.]+$/g, '').trim();
   const subject = conventionalCommits
     ? trimmedSubject.replace(
         CONVENTIONAL_CAPITALIZED_DESCRIPTION,
@@ -704,7 +704,7 @@ function formatCommitMessage(subject: string, body: string): string {
 }
 
 function parseCustomCommitMessage(raw: string): { subject: string; body: string } | null {
-  const normalized = raw.replace(/\r\n/g, '\n').trim();
+  const normalized = raw.replaceAll('\r\n', '\n').trim();
   if (normalized.length === 0) {
     return null;
   }
@@ -3425,7 +3425,7 @@ export const make = Effect.gen(function* () {
           .execute({
             operation: 'GitManager.branchPullRequest.remoteUrls',
             cwd: cacheCwd,
-            args: ['config', '--get-regexp', '^remote\\..*\\.url$'],
+            args: ['config', '--get-regexp', String.raw`^remote\..*\.url$`],
             allowNonZeroExit: true,
           })
           .pipe(Effect.map((result) => result.stdout)),

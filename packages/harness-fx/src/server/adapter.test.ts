@@ -24,7 +24,9 @@ describe('fx subagent replies', () => {
     (slashes) => {
       for (const digits of ['', '0', '00', '000']) {
         const prefix = 'reply' + '\\'.repeat(slashes * 2);
-        expect(fxSubagentOutcome('{"ok":true,"result":"' + prefix + '\\u' + digits)).toEqual({
+        expect(
+          fxSubagentOutcome('{"ok":true,"result":"' + prefix + String.raw`\u` + digits),
+        ).toEqual({
           ok: true,
           result: 'reply' + '\\'.repeat(slashes) + '…',
         });
@@ -37,7 +39,7 @@ describe('fx subagent replies', () => {
     ['{"ok":false,"result":null}', { ok: false, result: null }],
     ['{"ok":true,"result":"hello"', { ok: true, result: 'hello' }],
     ['{"unexpected":"body"}', undefined],
-    ['{"ok":true,"result":"\\q', { ok: true, result: null }],
+    [String.raw`{"ok":true,"result":"\q`, { ok: true, result: null }],
   ])('retains existing normalization for %s', (text, expected) => {
     expect(fxSubagentOutcome(text)).toEqual(expected);
   });

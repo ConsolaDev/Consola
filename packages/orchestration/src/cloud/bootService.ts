@@ -78,7 +78,7 @@ function escapeSystemdSpecifiers(value: string): string {
 function quoteSystemdValue(value: string): string {
   const escaped = escapeSystemdSpecifiers(value);
   return /[\s"'\\]/.test(escaped)
-    ? `"${escaped.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+    ? `"${escaped.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`)}"`
     : escaped;
 }
 
@@ -899,7 +899,9 @@ export const make = Effect.fn('cloud.boot_service.make')(function* (input: {
       yield* windowsVariable('USERNAME'),
     ),
     systemRoot:
-      (yield* windowsVariable('SystemRoot')) || (yield* windowsVariable('windir')) || 'C:\\Windows',
+      (yield* windowsVariable('SystemRoot')) ||
+      (yield* windowsVariable('windir')) ||
+      String.raw`C:\Windows`,
   };
   // The unit is per user, so the launcher to stop is the one serving the installed unit's home.
   const launcherLockPath = (unit: Option.Option<string>) =>
@@ -1422,7 +1424,8 @@ export const make = Effect.fn('cloud.boot_service.make')(function* (input: {
             const installedVersion = serviceStateActiveVersion(previousStateText.value);
             if (serviceStateHasPendingUpdate(previousStateText.value)) {
               const windows = platform === 'win32';
-              const quote = (word: string) => `'${word.replaceAll("'", windows ? "''" : "'\\''")}'`;
+              const quote = (word: string) =>
+                `'${word.replaceAll("'", windows ? "''" : String.raw`'\''`)}'`;
               const launcher = (version: string) =>
                 quote(pinnedRuntimePaths(path, input.baseDir, version, platform).entryPath);
               return yield* new BootServiceUpdatePendingError(

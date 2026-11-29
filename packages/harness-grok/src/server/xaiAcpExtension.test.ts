@@ -1561,7 +1561,7 @@ describe('Grok exit_plan_mode capture (#8358)', () => {
       true,
     );
     expect(
-      isGrokPlanMarkdownPath('C:\\Users\\other\\.grok\\sessions\\id\\plan.md', windowsHost),
+      isGrokPlanMarkdownPath(String.raw`C:\Users\other\.grok\sessions\id\plan.md`, windowsHost),
     ).toBe(true);
     expect(isGrokPlanMarkdownPath('/opt/grok-data/sessions/sess/plan.md', grokHomeHost)).toBe(true);
     expect(

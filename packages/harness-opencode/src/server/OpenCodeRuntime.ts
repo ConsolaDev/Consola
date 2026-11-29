@@ -415,7 +415,7 @@ export function openCodeQuestionId(
   const header = question.header
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-');
+    .replaceAll(/[^a-z0-9_-]+/g, '-');
   return header.length > 0 ? `question-${index}-${header}` : `question-${index}`;
 }
 

@@ -1032,7 +1032,7 @@ it.layer(NodeServices.layer)('discoverClaudeSkills', (it) => {
 
       for (const [description, comment] of [
         ['Browser automation + AI test authoring via kane-cli: run browser objectives, ...', ''],
-        ['Read C:\\skills\\guide#tag: continue with "quoted".', ' # trailing: comment'],
+        [String.raw`Read C:\skills\guide#tag: continue with "quoted".`, ' # trailing: comment'],
       ] as const) {
         yield* writeSkill(
           path.join(configDir, 'skills'),

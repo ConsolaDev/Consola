@@ -300,17 +300,17 @@ function replaceUnsafeControlCharacters(value: string): string {
 
 function redactProviderFailureText(value: string): string {
   return replaceUnsafeControlCharacters(value)
-    .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
-    .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, '$1 [REDACTED]')
-    .replace(
+    .replaceAll(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
+    .replaceAll(/\b(Bearer|Basic)\s+[^\s,;]+/giu, '$1 [REDACTED]')
+    .replaceAll(
       /(["'][\w-]*(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
       '$1[REDACTED]$2',
     )
-    .replace(
+    .replaceAll(
       /((?<![\w-])[\w-]*(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/giu,
       '$1[REDACTED]',
     )
-    .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/gu, '[REDACTED]')
+    .replaceAll(/\bsk-[A-Za-z0-9_-]{16,}\b/gu, '[REDACTED]')
     .trim();
 }
 

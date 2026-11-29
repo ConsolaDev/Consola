@@ -689,7 +689,7 @@ export function extractXAiAcpBackgroundToolMutation(
     const afterHeader = text.slice((endedMatch.index ?? 0) + endedMatch[0].length);
     const outcomeTail = afterHeader.split(/\n/)[0] ?? '';
     const outcome = `${outcomeClause}${outcomeTail}`;
-    const summary = text.replace(/<\/?system-reminder>/gi, '').trim();
+    const summary = text.replaceAll(/<\/?system-reminder>/gi, '').trim();
     mutations.push({
       taskId: endedMatch[1],
       status:
@@ -797,8 +797,8 @@ function resultFromGetOutputTool(
     decodeByteText(result?.output);
   if (structured !== undefined) {
     const cleaned = structured
-      .replace(/<subagent_meta>[\s\S]*?<\/subagent_meta>/gi, '')
-      .replace(/<subagent_result>[\s\S]*?<\/subagent_result>/gi, '')
+      .replaceAll(/<subagent_meta>[\s\S]*?<\/subagent_meta>/gi, '')
+      .replaceAll(/<subagent_result>[\s\S]*?<\/subagent_result>/gi, '')
       .trim();
     if (cleaned.length > 0) return cleaned;
     return null;
@@ -877,8 +877,11 @@ export function extractXAiAcpSubagentUpdate(
   const asyncSpawnAck = isXAiAsyncSpawnAck(output);
   const legacyResult =
     output
-      ?.replace(new RegExp(`(?:^|\\n)\\s*Agent ID:\\s*${XAI_UUID_RE}[^\\n]*(?:\\n|$)`, 'gi'), '\n')
-      .replace(
+      ?.replaceAll(
+        new RegExp(`(?:^|\\n)\\s*Agent ID:\\s*${XAI_UUID_RE}[^\\n]*(?:\\n|$)`, 'gi'),
+        '\n',
+      )
+      .replaceAll(
         new RegExp(`(?:^|\\n)\\s*subagent_id:\\s*${XAI_UUID_RE}[^\\n]*(?:\\n|$)`, 'gi'),
         '\n',
       )
@@ -1001,7 +1004,7 @@ export function makeXAiExitPlanModeCapturedResponse(feedback?: string): XAiExitP
 }
 
 function normalizeFsPath(value: string): string {
-  return value.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  return value.trim().replaceAll('\\', '/').replace(/\/+$/, '');
 }
 
 function pathHasTraversalSegment(normalized: string): boolean {
@@ -1055,7 +1058,7 @@ export function isGrokPlanMarkdownPath(
   if (typeof path !== 'string') {
     return false;
   }
-  const normalized = path.trim().replace(/\\/g, '/');
+  const normalized = path.trim().replaceAll('\\', '/');
   const win32 = host.platform === 'win32';
   const haystack = win32 ? normalized.toLowerCase() : normalized;
   if (

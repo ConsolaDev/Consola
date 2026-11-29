@@ -5077,7 +5077,7 @@ it.effect.each([
     yield* TestClock.adjust('2 seconds');
     assert.strictEqual(
       yield* lastShown,
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build"',
+      String.raw`turn_item.updated:streaming:"First.\n\nWaiting on the build"`,
     );
     // The next paragraph's tail still flushes on a later pause.
     yield* Queue.offerAll(
@@ -5088,7 +5088,7 @@ it.effect.each([
     yield* TestClock.adjust('1 second');
     assert.strictEqual(
       yield* lastShown,
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      String.raw`turn_item.updated:streaming:"First.\n\nWaiting on the build.\n\nRunning"`,
     );
     yield* Queue.offerAll(providerEvents, [
       ...assistantText('First.\n\nWaiting on the build.\n\nRunning tests', true),
@@ -5107,12 +5107,12 @@ it.effect.each([
     assert.deepEqual(yield* Ref.get(delivered), [
       `message.updated:streaming:"First.\\n\\n" in commit`,
       `turn_item.updated:streaming:"First.\\n\\n" in commit`,
-      'message.updated:streaming:"First.\\n\\nWaiting on the build"',
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build"',
+      String.raw`message.updated:streaming:"First.\n\nWaiting on the build"`,
+      String.raw`turn_item.updated:streaming:"First.\n\nWaiting on the build"`,
       `message.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\n" in commit`,
       `turn_item.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\n" in commit`,
-      'message.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      String.raw`message.updated:streaming:"First.\n\nWaiting on the build.\n\nRunning"`,
+      String.raw`turn_item.updated:streaming:"First.\n\nWaiting on the build.\n\nRunning"`,
       `message.updated:final:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed." in commit`,
       `turn_item.updated:final:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed." in commit`,
     ]);

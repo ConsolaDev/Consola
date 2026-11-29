@@ -151,8 +151,8 @@ function completionSentinelPattern(token: string): RegExp {
 // ECMA-48: CSI, OSC, then any other escape as intermediates (0x20-0x2F) and one final byte.
 function stripTerminalControl(text: string): string {
   return text
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g, '')
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
+    .replaceAll(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g, '')
+    .replaceAll(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
 }
 
 // Line editors (zsh, fish, nu, bash 5.1+) enable bracketed paste when they start reading a command.
@@ -188,7 +188,7 @@ function encodePosixScript(text: string): string {
   for (const character of text) {
     const code = character.charCodeAt(0);
     if (character === "'") {
-      encoded += "'\\''";
+      encoded += String.raw`'\''`;
     } else if (character === '\\' || code <= 0x1f || code === 0x7f) {
       encoded += `\\0${code.toString(8).padStart(3, '0')}`;
     } else {
@@ -200,7 +200,7 @@ function encodePosixScript(text: string): string {
 
 // Line editors run each submitted line on its own, so every line must be a complete command.
 function wrapPosixCommand(command: string, sentinel: string): string {
-  const normalized = command.replace(/\r\n/g, '\n');
+  const normalized = command.replaceAll('\r\n', '\n');
   // The `_` suffix keeps trailing newlines; the subshell contains exits and syntax errors.
   const evaluate = (payload: string) =>
     `( __consola_command=$(printf '%b_' ${payload}); eval "\${__consola_command%_}" ); printf '\\n${sentinel}%s\\n' "$?"`;
@@ -234,14 +234,14 @@ function wrapCommandForCompletion(
   shell: CompletionShell,
   sentinel: string,
 ): string {
-  const body = command.replace(/\r?\n/g, '\r');
+  const body = command.replaceAll(/\r?\n/g, '\r');
   switch (shell) {
     case 'powershell':
       return `$global:LASTEXITCODE = $null; & {\r${body}\r}; if ($null -ne $LASTEXITCODE) { $__t3c = $LASTEXITCODE } elseif ($?) { $__t3c = 0 } else { $__t3c = 1 }; Write-Host "${sentinel}$__t3c"`;
     case 'fish':
       return `begin\r${body}\rend; printf '\\n${sentinel}%s\\n' $status`;
     case 'nushell': {
-      const escaped = command.replace(/["\\\x00-\x1f]/g, (char) =>
+      const escaped = command.replaceAll(/["\\\x00-\x1f]/g, (char) =>
         char === '"' || char === '\\' ? `\\${char}` : `\\u{${char.charCodeAt(0).toString(16)}}`,
       );
       // Nu resolves imports before running cd; source a file rooted in the worktree.

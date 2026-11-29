@@ -1827,7 +1827,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
           }
           const matchingServers = turn.mcpServerNames?.filter(
             (name) =>
-              !isNativeTool && part.tool.startsWith(`${name.replace(/[^a-zA-Z0-9_-]/g, '_')}_`),
+              !isNativeTool && part.tool.startsWith(`${name.replaceAll(/[^a-zA-Z0-9_-]/g, '_')}_`),
           );
           const serverName = matchingServers?.length === 1 ? matchingServers[0] : undefined;
           const presentation =
@@ -1835,7 +1835,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
               ? {}
               : mcpToolPresentation({
                   serverName,
-                  toolName: part.tool.slice(serverName.replace(/[^a-zA-Z0-9_-]/g, '_').length + 1),
+                  toolName: part.tool.slice(
+                    serverName.replaceAll(/[^a-zA-Z0-9_-]/g, '_').length + 1,
+                  ),
                   title: toolTitle(part) === part.tool ? undefined : toolTitle(part),
                 });
           const files =

@@ -116,7 +116,7 @@ function readReplayMcpAppDocument(
     if (!Predicate.isObject(content)) continue;
     if (content.uri !== undefined && content.uri !== uri) continue;
     const mimeType = typeof content.mimeType === 'string' ? content.mimeType : '';
-    if (mimeType.replace(/\s+/g, '').toLowerCase() !== MCP_APP_MIME_TYPE) continue;
+    if (mimeType.replaceAll(/\s+/g, '').toLowerCase() !== MCP_APP_MIME_TYPE) continue;
     if (typeof content.text !== 'string' || content.text.trim() === '') continue;
     const meta = Predicate.isObject(content._meta) ? content._meta.ui : undefined;
     return { html: content.text, ui: Predicate.isObject(meta) ? meta : {} };

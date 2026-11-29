@@ -779,7 +779,7 @@ const generateFiles = Effect.fn('generateFiles')(function* (check: boolean) {
     const localDefinitionNames = new Map(
       Object.keys(parsed.definitions ?? {}).map((definitionName) => [
         definitionName,
-        `${file.exportName}__${definitionName.replace(/[^A-Za-z0-9]/g, '')}`,
+        `${file.exportName}__${definitionName.replaceAll(/[^A-Za-z0-9]/g, '')}`,
       ]),
     );
 
@@ -963,7 +963,7 @@ const generateFiles = Effect.fn('generateFiles')(function* (check: boolean) {
     ...[...namespaceGroups.entries()]
       .toSorted(([left], [right]) => left.localeCompare(right))
       .map(([namespace, files]) => {
-        const constantName = namespace.replace(/[^A-Za-z0-9]/g, '');
+        const constantName = namespace.replaceAll(/[^A-Za-z0-9]/g, '');
         return [
           `export const ${constantName} = {`,
           ...files

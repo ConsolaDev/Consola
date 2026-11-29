@@ -385,8 +385,8 @@ describe('AcpRegistrySupport', () => {
       const bare = decodeAcpRegistrySettings({ source: 'local', commandPath: 'cmdc' });
       expect(prefersHttpMcpTransport(bare)).toBe(true);
       expect(
-        yield* (yield* catalog('C:\\bin\\cmdc.exe')).resolve(bare, '/workspace'),
-      ).toMatchObject({ spawn: { command: 'C:\\bin\\cmdc.exe', shell: false } });
+        yield* (yield* catalog(String.raw`C:\bin\cmdc.exe`)).resolve(bare, '/workspace'),
+      ).toMatchObject({ spawn: { command: String.raw`C:\bin\cmdc.exe`, shell: false } });
       const windowsPath = yield* Path.Path.pipe(Effect.provide(NodePath.layerWin32));
       for (const drive of ['C:', 'D:']) {
         const command = `${drive}tools\\link\\..\\cmdc.exe`;
@@ -400,24 +400,26 @@ describe('AcpRegistrySupport', () => {
       // A bare name that PATHEXT resolves to a batch shim never launches, so the transport it
       // selects cannot matter: there is no session to attach MCP servers to.
       expect(
-        yield* (yield* catalog('C:\\bin\\cmdc.cmd')).resolve(bare, '/workspace').pipe(Effect.flip),
+        yield* (yield* catalog(String.raw`C:\bin\cmdc.cmd`))
+          .resolve(bare, '/workspace')
+          .pipe(Effect.flip),
       ).toMatchObject({ reason: 'runner_unavailable' });
 
       const vendored = decodeAcpRegistrySettings({
         source: 'local',
         commandPath: 'node.exe',
         commandArgs: [
-          'C:\\Users\\me\\.t3\\bin\\cmdcode\\node_modules\\command-code\\dist\\index.mjs',
+          String.raw`C:\Users\me\.t3\bin\cmdcode\node_modules\command-code\dist\index.mjs`,
           'acp',
         ],
       });
       expect(prefersHttpMcpTransport(vendored)).toBe(true);
       expect(
-        yield* (yield* catalog('C:\\Program Files\\nodejs\\node.exe')).resolve(
+        yield* (yield* catalog(String.raw`C:\Program Files\nodejs\node.exe`)).resolve(
           vendored,
           '/workspace',
         ),
-      ).toMatchObject({ spawn: { command: 'C:\\Program Files\\nodejs\\node.exe' } });
+      ).toMatchObject({ spawn: { command: String.raw`C:\Program Files\nodejs\node.exe` } });
     }).pipe(
       Effect.scoped,
       Effect.provide(layerResolver(() => Effect.die('unexpected registry request'))),
@@ -689,7 +691,10 @@ describe('AcpRegistrySupport', () => {
         prefix: 'consola-acp-registry-windows-npm-prefix-',
       });
       const toolchain = yield* makeFakeNpmToolchain(cacheDir);
-      const environment = { ...toolchain.environment, NPM_CONFIG_PREFIX: 'C:\\inherited-npm' };
+      const environment = {
+        ...toolchain.environment,
+        NPM_CONFIG_PREFIX: String.raw`C:\inherited-npm`,
+      };
       const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const npmEnvironments: Array<Record<string, unknown>> = [];
       const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
@@ -713,7 +718,9 @@ describe('AcpRegistrySupport', () => {
         ),
       );
 
-      yield* resolver.resolve(settings(), 'C:\\workspace', environment).pipe(Effect.ignore);
+      yield* resolver
+        .resolve(settings(), String.raw`C:\workspace`, environment)
+        .pipe(Effect.ignore);
 
       expect(npmEnvironments.length).toBeGreaterThan(0);
       for (const env of npmEnvironments) {
@@ -821,8 +828,8 @@ describe('AcpRegistrySupport', () => {
 
       const windowsEnvironment = {
         ...toolchain.environment,
-        Path: 'C:\\host\\bin',
-        PATH: 'C:\\provider\\bin',
+        Path: String.raw`C:\host\bin`,
+        PATH: String.raw`C:\provider\bin`,
       };
       const windowsResolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
         cacheDir,
@@ -838,7 +845,7 @@ describe('AcpRegistrySupport', () => {
       );
       const resolved = yield* windowsResolver.resolve(
         settings(),
-        'C:\\workspace',
+        String.raw`C:\workspace`,
         windowsEnvironment,
       );
 

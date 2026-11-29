@@ -80,7 +80,7 @@ export const makeTestClaudeAdapterHost = Effect.fn('makeTestClaudeAdapterHost')(
           Predicate.isObject(content) &&
           (content.uri === undefined || content.uri === input.resourceUri) &&
           typeof content.mimeType === 'string' &&
-          content.mimeType.replace(/\s+/g, '').toLowerCase() === MCP_APP_MIME_TYPE &&
+          content.mimeType.replaceAll(/\s+/g, '').toLowerCase() === MCP_APP_MIME_TYPE &&
           typeof content.text === 'string',
       );
       if (document === undefined) return undefined;

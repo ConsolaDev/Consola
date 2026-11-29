@@ -47,7 +47,7 @@ const metaCatalog = {
   ],
 };
 
-const fakeCli = (source = 'process.stdout.write("muse 1.0.3-R2198.1\\n");') =>
+const fakeCli = (source = String.raw`process.stdout.write("muse 1.0.3-R2198.1\n");`) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'muse-status-test-' });
@@ -78,7 +78,7 @@ it.layer(NodeServices.layer)('Muse status', (it) => {
     Effect.gen(function* () {
       // What Muse's launcher prints when a fresh install runs under MUSE_NO_AUTO_UPDATE=1.
       const binaryPath = yield* fakeCli(
-        'process.stderr.write("muse: installed binary is missing; rerun the installer\\n");process.exit(1);',
+        String.raw`process.stderr.write("muse: installed binary is missing; rerun the installer\n");process.exit(1);`,
       );
       const snapshot = yield* checkMuseProviderStatus(settings({ enabled: true, binaryPath }));
       expect(snapshot.status).toBe('error');

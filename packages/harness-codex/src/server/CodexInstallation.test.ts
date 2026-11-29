@@ -148,7 +148,7 @@ const makeHarness = Effect.fn('test.makeCodexInstallation')(function* (
     Effect.provideService(HostProcess.Architecture, 'arm64'),
     Effect.provideService(HostProcess.Environment, {
       PATH: input.local ? localDirectory : '',
-      SystemRoot: 'C:\\Windows',
+      SystemRoot: String.raw`C:\Windows`,
     }),
     Effect.provideService(FileSystem.FileSystem, lockingFs),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

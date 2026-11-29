@@ -112,7 +112,7 @@ describe('openCodeToolTurnItem', () => {
       },
       {
         name: 'grep',
-        input: { pattern: 'export const \\w+', path: '/repo/src' },
+        input: { pattern: String.raw`export const \w+`, path: '/repo/src' },
         // Captured from OpenCode 2.4.1.
         output:
           'Found 2 matches\n/repo/src/one.ts:\n  Line 1: export const heading = "intro";\n\n\n/repo/src/two.ts:\n  Line 1: export const second = 2;',
@@ -121,7 +121,7 @@ describe('openCodeToolTurnItem', () => {
     );
     expect(item).toMatchObject({
       type: 'file_search',
-      pattern: 'export const \\w+',
+      pattern: String.raw`export const \w+`,
       results: [
         { fileName: '/repo/src/one.ts', line: 1, preview: 'export const heading = "intro";' },
         { fileName: '/repo/src/two.ts', line: 1, preview: 'export const second = 2;' },

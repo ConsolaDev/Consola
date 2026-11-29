@@ -76,7 +76,7 @@ export const resolveCodexHomeLayout = Effect.fn('resolveCodexHomeLayout')(functi
 // config names the original home, so shadow homes must override it through their .tmp link.
 const BUNDLED_MARKETPLACE = 'openai-bundled';
 
-const quoteCliArg = (value: string) => `"${value.replace(/["\\$`]/g, '\\$&')}"`;
+const quoteCliArg = (value: string) => `"${value.replaceAll(/["\\$`]/g, String.raw`\$&`)}"`;
 
 export function codexHomeLaunchArgs(path: Path.Path, layout: CodexHomeLayout, launchArgs: string) {
   const homePath = layout.effectiveHomePath;

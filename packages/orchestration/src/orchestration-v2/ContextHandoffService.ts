@@ -106,7 +106,7 @@ export class ContextHandoffServiceV2 extends Context.Service<
 >()('@consola/orchestration/orchestration-v2/ContextHandoffService/ContextHandoffServiceV2') {}
 
 function compactText(text: string, maxLength = 240): string {
-  const compacted = text.replace(/\s+/g, ' ').trim();
+  const compacted = text.replaceAll(/\s+/g, ' ').trim();
   if (compacted.length <= maxLength) {
     return compacted;
   }

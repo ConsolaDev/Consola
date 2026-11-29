@@ -76,9 +76,9 @@ function needsWorkspaceExpansion(server: unknown): boolean {
 /** Cursor's project slug, as `~/.cursor/projects/<slug>` names it. */
 function cursorProjectSlug(projectRoot: string): string {
   return projectRoot
-    .replace(/[^a-zA-Z0-9]/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replaceAll(/[^a-zA-Z0-9]/g, '-')
+    .replaceAll(/-+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
 }
 
 export const cursorWorkspaceMcpServers = Effect.fn('cursorWorkspaceMcpServers')(function* (
@@ -136,7 +136,7 @@ export const cursorWorkspaceMcpServers = Effect.fn('cursorWorkspaceMcpServers')(
     ['/', path.sep],
   ]);
   const resolve = (text: string) =>
-    text.replace(
+    text.replaceAll(
       PLACEHOLDER_PATTERN,
       (match, envName: string | undefined, name: string, fallback: string | undefined) =>
         (envName === undefined

@@ -869,7 +869,7 @@ const make = Effect.gen(function* () {
               if (now - submoduleProgressReportedAt < 1000) return Effect.void;
               submoduleProgressReportedAt = now;
               return setupTracker.stage(threadId, 'submodules', {
-                detail: line.trim().replace(/\s+/g, ' '),
+                detail: line.trim().replaceAll(/\s+/g, ' '),
               });
             });
           },

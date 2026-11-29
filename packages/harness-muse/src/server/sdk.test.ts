@@ -260,7 +260,7 @@ describe('Muse SDK host', () => {
 });
 
 describe('Muse launch', () => {
-  const CMD = 'C:\\Windows\\system32\\cmd.exe';
+  const CMD = String.raw`C:\Windows\system32\cmd.exe`;
   const onWindows = (resolved: string | undefined, env: NodeJS.ProcessEnv = { ComSpec: CMD }) =>
     museLaunch('muse', env).pipe(
       Effect.provideService(HostProcess.Platform, 'win32'),
@@ -269,24 +269,25 @@ describe('Muse launch', () => {
 
   it.effect('runs an exe directly and a launcher script under cmd.exe on Windows', () =>
     Effect.gen(function* () {
-      expect(yield* onWindows('C:\\Muse\\muse.exe')).toEqual({
-        command: 'C:\\Muse\\muse.exe',
+      expect(yield* onWindows(String.raw`C:\Muse\muse.exe`)).toEqual({
+        command: String.raw`C:\Muse\muse.exe`,
         args: [],
       });
-      const spaced = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\muse\\muse.cmd';
+      const spaced = String.raw`C:\Users\Jane Doe\AppData\Local\Programs\muse\muse.cmd`;
       expect(yield* onWindows(spaced)).toEqual({ command: CMD, args: ['/d', '/c', '@', spaced] });
-      const spacedAmpersand = 'C:\\Users\\R&D Team\\AppData\\Local\\Programs\\muse\\muse.cmd';
+      const spacedAmpersand = String.raw`C:\Users\R&D Team\AppData\Local\Programs\muse\muse.cmd`;
       expect(yield* onWindows(spacedAmpersand)).toEqual({
         command: CMD,
         args: ['/d', '/c', '@', spacedAmpersand],
       });
-      expect(yield* onWindows('C:\\Users\\R&D(1)\\muse.cmd')).toEqual({
+      expect(yield* onWindows(String.raw`C:\Users\R&D(1)\muse.cmd`)).toEqual({
         command: CMD,
-        args: ['/d', '/c', 'C:\\Users\\R^&D^(1^)\\muse.cmd'],
+        args: ['/d', '/c', String.raw`C:\Users\R^&D^(1^)\muse.cmd`],
       });
-      expect((yield* onWindows('C:\\Muse\\muse.bat', { SYSTEMROOT: 'C:\\Windows' })).command).toBe(
-        'C:\\Windows\\System32\\cmd.exe',
-      );
+      expect(
+        (yield* onWindows(String.raw`C:\Muse\muse.bat`, { SYSTEMROOT: String.raw`C:\Windows` }))
+          .command,
+      ).toBe(String.raw`C:\Windows\System32\cmd.exe`);
       expect(yield* onWindows(undefined)).toEqual({ command: 'muse', args: [] });
     }),
   );
@@ -347,9 +348,13 @@ describe('Muse workspace root', () => {
   );
 
   it('writes Windows paths in their verbatim form', () => {
-    expect(museVerbatimPath('C:\\Users\\Person\\repo')).toBe('\\\\?\\C:\\Users\\Person\\repo');
-    expect(museVerbatimPath('\\\\server\\share\\repo')).toBe('\\\\?\\UNC\\server\\share\\repo');
-    expect(museVerbatimPath('\\\\?\\C:\\repo')).toBe('\\\\?\\C:\\repo');
+    expect(museVerbatimPath(String.raw`C:\Users\Person\repo`)).toBe(
+      String.raw`\\?\C:\Users\Person\repo`,
+    );
+    expect(museVerbatimPath(String.raw`\\server\share\repo`)).toBe(
+      String.raw`\\?\UNC\server\share\repo`,
+    );
+    expect(museVerbatimPath(String.raw`\\?\C:\repo`)).toBe(String.raw`\\?\C:\repo`);
   });
 
   it.effect('keeps a root it cannot resolve off Windows', () =>
@@ -360,14 +365,14 @@ describe('Muse workspace root', () => {
 
   it.effect('keeps a Windows root it cannot resolve, in verbatim form', () =>
     Effect.gen(function* () {
-      expect(yield* museWorkspaceRoot('C:\\definitely-missing\\repo')).toBe(
-        '\\\\?\\C:\\definitely-missing\\repo',
+      expect(yield* museWorkspaceRoot(String.raw`C:\definitely-missing\repo`)).toBe(
+        String.raw`\\?\C:\definitely-missing\repo`,
       );
       expect(yield* museWorkspaceRoot('C:/definitely-missing/repo')).toBe(
-        '\\\\?\\C:\\definitely-missing\\repo',
+        String.raw`\\?\C:\definitely-missing\repo`,
       );
       expect(yield* museWorkspaceRoot('//server/share/missing')).toBe(
-        '\\\\?\\UNC\\server\\share\\missing',
+        String.raw`\\?\UNC\server\share\missing`,
       );
     }).pipe(Effect.provideService(HostProcess.Platform, 'win32')),
   );

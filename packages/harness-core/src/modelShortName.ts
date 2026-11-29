@@ -61,7 +61,7 @@ function withoutFamily(name: string, nativeFamilies: readonly string[]): string 
 
 function nonVersionWords(text: string): readonly string[] {
   return text
-    .replace(/\(.*?\)/g, ' ')
+    .replaceAll(/\(.*?\)/g, ' ')
     .split(/[\s-]+/)
     .filter((word) => word.length > 0 && !VERSION.test(word));
 }

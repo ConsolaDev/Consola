@@ -25,7 +25,7 @@ function readMcpAppDocument(
     if (!Predicate.isObject(content)) continue;
     if (content.uri !== undefined && content.uri !== uri) continue;
     const mimeType = typeof content.mimeType === 'string' ? content.mimeType : '';
-    if (mimeType.replace(/\s+/g, '').toLowerCase() !== MCP_APP_MIME_TYPE) continue;
+    if (mimeType.replaceAll(/\s+/g, '').toLowerCase() !== MCP_APP_MIME_TYPE) continue;
     // Bound before decoding to avoid oversized copies; UTF-8 is at least string length, base64 decodes to 3/4.
     const html =
       typeof content.text === 'string'

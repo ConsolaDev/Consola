@@ -160,7 +160,7 @@ export class ProjectFaviconResolver extends Context.Service<
 >()('@consola/orchestration/project/ProjectFaviconResolver') {}
 
 function decodeHtmlAttribute(value: string, html: boolean): string {
-  return value.replace(
+  return value.replaceAll(
     /&(?:([a-z][a-z\d]*)([;=]?)|#(?:(\d+)|x([a-f\d]+));?)/gi,
     (reference, name?: string, terminator?: string, decimal?: string, hex?: string) => {
       if (name !== undefined) {

@@ -259,7 +259,7 @@ function normalizeEquivalentValue(value: string | undefined): string | undefined
     return undefined;
   }
   return trimmed
-    .replace(/\s+/gu, ' ')
+    .replaceAll(/\s+/gu, ' ')
     .replace(/\s+(?:complete|completed|started)\s*$/iu, '')
     .trim();
 }
@@ -277,7 +277,7 @@ function toolNameToken(value: string | undefined): string | undefined {
   if (!trimmed || /__|[./]/u.test(trimmed)) {
     return undefined;
   }
-  return trimmed.replace(/[_\s-]/gu, '').toLowerCase();
+  return trimmed.replaceAll(/[_\s-]/gu, '').toLowerCase();
 }
 
 export function classifyToolActivity(input: {

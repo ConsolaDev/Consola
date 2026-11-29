@@ -25,7 +25,7 @@ describe('codexAppServerArgs', () => {
     {
       name: 'preserves an escaped trailing space in the environment override',
       launchArgs: '--strict-config',
-      environment: { CONSOLA_CODEX_LAUNCH_ARGS: '--cloud-skills-snapshot skills.json\\ ' },
+      environment: { CONSOLA_CODEX_LAUNCH_ARGS: String.raw`--cloud-skills-snapshot skills.json\ ` },
       expected: ['--cloud-skills-snapshot', 'skills.json '],
     },
     {

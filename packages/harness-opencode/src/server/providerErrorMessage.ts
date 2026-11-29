@@ -8,7 +8,7 @@ export function readableProviderErrorMessage(
   if (text && text.toLowerCase() !== '<none>') return text;
   const title = body
     ?.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]
-    ?.replace(/\s+/g, ' ')
+    ?.replaceAll(/\s+/g, ' ')
     .trim();
   if (title) return typeof status === 'number' ? `${title} (HTTP ${status}).` : title;
   if (typeof status === 'number') return `The model provider failed the request (HTTP ${status}).`;

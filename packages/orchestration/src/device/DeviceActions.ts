@@ -344,7 +344,7 @@ const adb = (run: Runner, serial: string, args: readonly string[], operation: st
 
 // adb shell joins arguments without escaping before the device's shell parses them.
 const androidShellWord = (value: string) =>
-  /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+  /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", String.raw`'\''`)}'`;
 
 const runAndroid = Effect.fn('DeviceActions.runAndroid')(function* (
   run: Runner,

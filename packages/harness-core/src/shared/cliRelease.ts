@@ -33,7 +33,7 @@ export function cliArchiveTarCommand(
   env: Readonly<Record<string, string | undefined>>,
 ): string {
   if (platform !== 'win32') return 'tar';
-  const systemRoot = env['SystemRoot'] ?? env['windir'] ?? 'C:\\Windows';
+  const systemRoot = env['SystemRoot'] ?? env['windir'] ?? String.raw`C:\Windows`;
   return `${systemRoot}\\System32\\tar.exe`;
 }
 

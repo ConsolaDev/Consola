@@ -221,7 +221,7 @@ export function antigravityEditPatch(input: {
         );
   const patch = [
     section(placedHunks),
-    section(snippets).replace(/^@@ .* @@$/gm, `$&${SNIPPET_LABEL}`),
+    section(snippets).replaceAll(/^@@ .* @@$/gm, `$&${SNIPPET_LABEL}`),
   ]
     .filter(Boolean)
     .join('\n');

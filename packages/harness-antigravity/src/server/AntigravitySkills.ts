@@ -147,7 +147,7 @@ function parseSkillFrontmatter(contents: string, fileName: string) {
 
 /** The native loader orders child paths with Go's URL.EscapedPath encoding. */
 function skillPathSortKey(entry: string) {
-  return encodeURI(entry).replace(
+  return encodeURI(entry).replaceAll(
     /[!'()*?#]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );

@@ -778,7 +778,7 @@ describe('Antigravity tool results', () => {
 
   it.each([
     ['/workspace/result.png', '/workspace/result.png'],
-    ['C:\\work\\result.png', 'C:\\work\\result.png'],
+    [String.raw`C:\work\result.png`, String.raw`C:\work\result.png`],
     ['file:///C:/work/result.png', 'C:/work/result.png'],
     ['https://example.com/result.png', undefined],
     ['file://another-host/result.png', undefined],

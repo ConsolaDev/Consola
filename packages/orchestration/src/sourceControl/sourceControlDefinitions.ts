@@ -58,7 +58,7 @@ export function changeRequestsClosedBy(command: string): ReadonlySet<number> | '
       for (const [, double, single, bare] of args.matchAll(SHELL_WORD)) {
         // A comment ends the command.
         if (bare !== undefined && /^#(?!\d+$)/u.test(bare)) break;
-        const word = double ?? single ?? bare?.replace(/\\([\s\S])|["']/gu, '$1') ?? '';
+        const word = double ?? single ?? bare?.replaceAll(/\\([\s\S])|["']/gu, '$1') ?? '';
         const [, number, url] = NAMED_CHANGE_REQUEST.exec(word) ?? [];
         target = number ?? url;
         if (target !== undefined) break;

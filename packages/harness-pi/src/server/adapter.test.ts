@@ -7832,7 +7832,7 @@ process.stdout.write('{"type":"ready"}\\n');
           args: [
             '-e',
             'process.on("SIGTERM",()=>process.exit(0));process.stdin.resume();' +
-              'process.stdout.write(\'{"type":"ready"}\\n\');',
+              String.raw`process.stdout.write('{"type":"ready"}\n');`,
           ],
           cwd: undefined,
           env: {},

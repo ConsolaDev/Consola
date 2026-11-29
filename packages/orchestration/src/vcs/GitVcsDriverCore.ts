@@ -414,8 +414,8 @@ const refuseOptionLikeRefName = (operation: string, cwd: string, refName: string
 function sanitizeRemoteName(value: string): string {
   const sanitized = value
     .trim()
-    .replace(/[^A-Za-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replaceAll(/[^A-Za-z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
   return sanitized.length > 0 ? sanitized : 'fork';
 }
 
@@ -1133,7 +1133,12 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
    * Asked with hooks on and not through `execute`, as the hooks directory is below.
    */
   const readConfiguredHooks = Effect.fnUntraced(function* (cwd: string) {
-    const args = ['config', '--null', '--get-regexp', '^hook\\..+\\.(command|event|enabled)$'];
+    const args = [
+      'config',
+      '--null',
+      '--get-regexp',
+      String.raw`^hook\..+\.(command|event|enabled)$`,
+    ];
     // `git config` alone reads only the file `GIT_CONFIG` names, and a push reads all of them.
     const env = { GIT_CONFIG: undefined };
     const command = { operation: 'GitVcsDriver.configuredHooks', cwd, args, env };
@@ -1296,7 +1301,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
         const target = hostPlatform === 'win32' ? file.replaceAll('\\', '/') : file;
         yield* writeScript(
           path.join(directory, name),
-          `#!/bin/sh\nexec '${target.replaceAll("'", "'\\''")}' "$@"\n`,
+          `#!/bin/sh\nexec '${target.replaceAll("'", String.raw`'\''`)}' "$@"\n`,
         );
       }
       return directory;
@@ -1850,7 +1855,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     // Git prints an entry C-quoted when it needs quoting; quote the rest the same way, so a
     // path holding the list separator stays one entry (Git 2.11.1+).
     const quoted = (entry: string) =>
-      entry.startsWith('"') ? entry : `"${entry.replace(/[\\"]/g, '\\$&')}"`;
+      entry.startsWith('"') ? entry : `"${entry.replaceAll(/[\\"]/g, String.raw`\$&`)}"`;
     const alternates = [
       repositoryObjects,
       ...countObjects
@@ -5866,7 +5871,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     }
     const contents = decodeGitText(bytes);
     if (!contents.includes('$Id:')) return contents;
-    const collapsed = contents.replace(GIT_IDENT_KEYWORD, () => '$Id$');
+    const collapsed = contents.replaceAll(GIT_IDENT_KEYWORD, () => '$Id$');
     if (collapsed === contents) return contents;
     // check-attr reports both boolean ident and literal ident=set as "set".
     const attribute = yield* runGitStdout(
@@ -5881,7 +5886,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     const filters = yield* executeGit(
       'GitVcsDriver.getReviewDiffFileContents.workingTree.filters',
       repositoryRoot,
-      ['config', '--name-only', '--get-regexp', '^filter\\.unspecified\\.'],
+      ['config', '--name-only', '--get-regexp', String.raw`^filter\.unspecified\.`],
       { allowNonZeroExit: true },
     );
     if (filters.exitCode !== 1 || filters.stdout.length > 0) return contents;
@@ -6628,7 +6633,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(identity));
       // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
       let prefix = '';
-      for (const character of targetBranch.replace(/\//g, '-')) {
+      for (const character of targetBranch.replaceAll('/', '-')) {
         if (Buffer.byteLength(prefix + character) > 23) break;
         prefix += character;
       }
@@ -6908,7 +6913,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
             '--blob',
             'HEAD:.gitmodules',
             '--get-regexp',
-            '^submodule\\..*\\.path$',
+            String.raw`^submodule\..*\.path$`,
           ]),
           false,
         ).flatMap((record) => {

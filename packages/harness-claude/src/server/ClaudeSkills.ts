@@ -70,7 +70,7 @@ function parseSkillFrontmatter(contents: string): SkillFrontmatter {
     parsed = parseYamlDocument(frontmatter);
   } catch {
     // Repair Claude's accepted ': ' scalars without disturbing comments or YAML structure.
-    const repaired = frontmatter.replace(
+    const repaired = frontmatter.replaceAll(
       /^([\w-]+:[ \t]*)([^\r\n]*)/gm,
       (line, prefix: string, value: string) => {
         const scalar = value.split(/[ \t]+#/)[0] ?? '';
@@ -381,7 +381,7 @@ function pluginNameKey(name: string): string {
 
 /** Claude's folder for a synced row: reserved characters become `_`, trailing dots and spaces go. */
 function syncedPluginDirectoryName(name: string): string {
-  const replaced = name.replace(/[<>:"|?*\\/]/g, '_');
+  const replaced = name.replaceAll(/[<>:"|?*\\/]/g, '_');
   let end = replaced.length;
   while (end > 0 && (replaced[end - 1] === '.' || replaced[end - 1] === ' ')) end--;
   return replaced.slice(0, end);
@@ -959,7 +959,7 @@ export const discoverClaudeSkills = Effect.fn('discoverClaudeSkills')(function* 
         const unprefixedName = declaredName?.startsWith(`${root.prefix}:`)
           ? declaredName.slice(root.prefix.length + 1)
           : declaredName;
-        name = `${root.prefix}:${(unprefixedName || entry).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+        name = `${root.prefix}:${(unprefixedName || entry).replaceAll(/[^a-zA-Z0-9_-]/g, '-')}`;
         // Advertise only exact native names the shared composer grammar can invoke.
         const [mention] = `$${name}`.matchAll(SKILL_MENTION_PATTERN);
         if (mention?.[2] !== name) continue;

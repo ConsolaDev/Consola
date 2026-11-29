@@ -39,8 +39,8 @@ export function parseComposerContextHref(
 
 export function sanitizeComposerContextLabel(label: string, kind: ComposerContextKind): string {
   const normalized = label
-    .replace(/[[\]\\\r\n]/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replaceAll(/[[\]\\\r\n]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
     .trim();
   let end = COMPOSER_CONTEXT_LABEL_MAX_CHARS;
   const before = normalized.charCodeAt(end - 1);

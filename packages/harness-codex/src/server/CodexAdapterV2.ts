@@ -1964,7 +1964,7 @@ function redactCodexProtocolValue(value: unknown): unknown {
 }
 
 function isSensitiveCodexProtocolKey(key: string): boolean {
-  const normalized = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  const normalized = key.replaceAll(/[^a-z0-9]/gi, '').toLowerCase();
   return (
     normalized.endsWith('authorization') ||
     normalized.endsWith('apikey') ||

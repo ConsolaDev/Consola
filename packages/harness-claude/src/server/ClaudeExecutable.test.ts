@@ -20,11 +20,11 @@ import {
   resolveClaudeSdkExecutablePath,
 } from './ClaudeExecutable.ts';
 
-const NPM_DIR = 'C:\\Users\\dev\\AppData\\Roaming\\npm';
+const NPM_DIR = String.raw`C:\Users\dev\AppData\Roaming\npm`;
 const NPM_SHIM = `${NPM_DIR}\\claude.cmd`;
 const NPM_PACKAGE_EXE = `${NPM_DIR}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
 const NPM_PACKAGE_CLI = `${NPM_DIR}\\node_modules\\@anthropic-ai\\claude-code\\cli.js`;
-const WINGET_DIR = 'C:\\Users\\dev\\AppData\\Local\\Microsoft\\WinGet';
+const WINGET_DIR = String.raw`C:\Users\dev\AppData\Local\Microsoft\WinGet`;
 const WINGET_SHIM = `${WINGET_DIR}\\Links\\claude.cmd`;
 const WINGET_EXE = `${WINGET_DIR}\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\\claude.exe`;
 

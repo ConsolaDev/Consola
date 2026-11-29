@@ -34,7 +34,7 @@ type InputHook = (
 async function loadHooks(commands: readonly SkillCommand[] = [], argv: readonly string[] = []) {
   const handlers = new Map<string, unknown>();
   const source = NodeModule.stripTypeScriptTypes(
-    PI_CONSOLA_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, '').replace(
+    PI_CONSOLA_MCP_EXTENSION_SOURCE.replaceAll(/^import .*;$/gm, '').replace(
       'export default async function',
       'async function',
     ),
@@ -522,7 +522,7 @@ describe('Pi tool discovery permissions', () => {
     let toolCall: ToolCallHook | undefined;
     let searchPath = 'builtin:tool-search';
     const source = NodeModule.stripTypeScriptTypes(
-      PI_CONSOLA_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, '').replace(
+      PI_CONSOLA_MCP_EXTENSION_SOURCE.replaceAll(/^import .*;$/gm, '').replace(
         'export default async function',
         'async function',
       ),
@@ -598,7 +598,7 @@ async function loadRequestHook() {
   const handlers = new Map<string, RequestHook>();
   const commands = new Map<string, CommandHandler>();
   const source = NodeModule.stripTypeScriptTypes(
-    PI_CONSOLA_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, '').replace(
+    PI_CONSOLA_MCP_EXTENSION_SOURCE.replaceAll(/^import .*;$/gm, '').replace(
       'export default async function',
       'async function',
     ),

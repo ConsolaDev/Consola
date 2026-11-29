@@ -99,7 +99,7 @@ function shellScript(input: string): string {
     : Array.from(
         wrapped.matchAll(SHELL_WORD_PIECE),
         ([, double, single, escaped, bare]) =>
-          double?.replace(/\\(["\\$`])/gu, '$1') ?? single ?? escaped ?? bare,
+          double?.replaceAll(/\\(["\\$`])/gu, '$1') ?? single ?? escaped ?? bare,
       ).join('');
 }
 

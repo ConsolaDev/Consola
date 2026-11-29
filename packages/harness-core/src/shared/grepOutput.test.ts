@@ -34,7 +34,7 @@ describe('parseGrepOutput', () => {
   it("reads ripgrep's inline and heading forms", () => {
     expect(parseGrepOutput('src/a.ts:4:const a = 1;\nC:\\w\\b.ts:9:b: 2', '.')).toEqual([
       { fileName: 'src/a.ts', line: 4, preview: 'const a = 1;' },
-      { fileName: 'C:\\w\\b.ts', line: 9, preview: 'b: 2' },
+      { fileName: String.raw`C:\w\b.ts`, line: 9, preview: 'b: 2' },
     ]);
     expect(parseGrepOutput('/tmp/a:12:b.txt:', '/tmp')).toEqual([
       { fileName: '/tmp/a', line: 12, preview: 'b.txt:' },

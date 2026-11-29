@@ -4814,7 +4814,7 @@ function piSubagentOutput(result: unknown): string {
 
 function piExtensionDisplayName(extensionPath: string | undefined): string {
   if (extensionPath === undefined) return 'Pi extension';
-  const segments = extensionPath.replace(/\\/g, '/').split('/').filter(Boolean);
+  const segments = extensionPath.replaceAll('\\', '/').split('/').filter(Boolean);
   const fileName = segments.at(-1)?.replace(/\.[^.]+$/, '') ?? '';
   // Pi loads a directory extension from its index file; the folder names it.
   const name = fileName === 'index' ? (segments.at(-2) ?? fileName) : fileName;
@@ -4868,7 +4868,7 @@ function piQuestion(
 
 /** The extension normalizes line terminators in each question field before building the dialog. */
 const rpivField = (input: unknown, key: string) =>
-  recordString(input, key)?.replace(/\r\n/g, '\n').replace(/\r/g, '');
+  recordString(input, key)?.replaceAll('\r\n', '\n').replaceAll('\r', '');
 
 const rpivOptionLine = (option: unknown, index: number) =>
   // oxlint-disable-next-line t3code/no-em-dash-copy -- Matches the extension's option line format.

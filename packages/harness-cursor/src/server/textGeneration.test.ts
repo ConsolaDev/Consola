@@ -309,7 +309,7 @@ describe('CursorTextGeneration', () => {
       cursorSdkMock.prompt.mockResolvedValueOnce({
         id: 'run-cursor-title-generation-test',
         status: 'finished',
-        result: '{"title":"\\"Trim reconnect spinner status after resume.\\""}',
+        result: String.raw`{"title":"\"Trim reconnect spinner status after resume.\""}`,
       });
       const textGeneration = yield* makeCursorTextGeneration(cursorSettings, {
         CURSOR_API_KEY: 'test-cursor-key',

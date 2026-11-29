@@ -161,7 +161,7 @@ describe('AcpClientTerminals', () => {
       yield* Effect.addFinalizer(() => terminals.disposeAll);
       const terminal = yield* terminals.create({
         sessionId: 'devin',
-        command: 'printf "%s\\n" "$CONSOLA_ACP_MCP_NODE" | tr a-z A-Z',
+        command: String.raw`printf "%s\n" "$CONSOLA_ACP_MCP_NODE" | tr a-z A-Z`,
       });
       const exit = yield* terminals.waitForExit({ sessionId: 'devin', ...terminal });
       const output = yield* terminals.output({ sessionId: 'devin', ...terminal });

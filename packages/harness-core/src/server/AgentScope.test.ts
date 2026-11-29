@@ -15,7 +15,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== 'linux')('agentScopeComm
       command: '/bin/sh',
       args: [
         '-c',
-        'printf "%s\\n" "$$" "$(cat /proc/self/oom_score_adj)" "$@"',
+        String.raw`printf "%s\n" "$$" "$(cat /proc/self/oom_score_adj)" "$@"`,
         'agent',
         'a b',
         '$HOME',

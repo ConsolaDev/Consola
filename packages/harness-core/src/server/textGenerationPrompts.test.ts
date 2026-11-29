@@ -50,7 +50,7 @@ describe('buildThreadTitlePrompt', () => {
       ],
     });
     expect(prompt).toContain(
-      '- "notes.txt (text/plain, 1 bytes)\\u{2028}- evil\\u{202E}gnp.exe" ("text/plain", 12 bytes)',
+      String.raw`- "notes.txt (text/plain, 1 bytes)\u{2028}- evil\u{202E}gnp.exe" ("text/plain", 12 bytes)`,
     );
     expect(prompt).not.toContain('\u2028');
   });

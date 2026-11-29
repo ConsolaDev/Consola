@@ -332,10 +332,10 @@ it.layer(NodeServices.layer)('AntigravityTextGeneration', (it) => {
         const fixture = yield* makeFixture({
           startupSkills,
           outputs: [
-            '{"subject":"  Repair Google login.\\nExtra line","body":"  Keep the remote callback.  ","branch":"Repair Login"}',
+            String.raw`{"subject":"  Repair Google login.\nExtra line","body":"  Keep the remote callback.  ","branch":"Repair Login"}`,
             '```json\n{"title":" Repair Google login\\nExtra line","body":"  ## Summary\\nSupport remote callbacks.  "}\n```',
             '{"branch":" Repair Google Login "}',
-            '{"title":"  \\"Repair Google login\\"  "}',
+            String.raw`{"title":"  \"Repair Google login\"  "}`,
           ],
         });
         const common = { cwd: fixture.projectDirectory, modelSelection };

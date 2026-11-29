@@ -359,7 +359,7 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
   const [remoteResult, configResult] = yield* Effect.all(
     [
       runGit(['remote', '-v']),
-      runGit(['config', '--get-regexp', '^remote\\..*\\.(url|gh-resolved)$']),
+      runGit(['config', '--get-regexp', String.raw`^remote\..*\.(url|gh-resolved)$`]),
     ],
     { concurrency: 'unbounded' },
   );
