@@ -633,7 +633,8 @@
   min-width: 0;
 }
 
-.run-session[data-running] {
+/* A frame of its own while there is a chat: the session runs, or is read from its record. */
+.run-session[data-chat] {
   height: min(78dvh, 860px);
   min-height: 440px;
   overflow: hidden;

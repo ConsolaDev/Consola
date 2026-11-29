@@ -37,6 +37,13 @@ export type HeldCopy = {
  */
 export type KeptAppDocument = ConversationRecordAppDocument & { readonly content: Uint8Array };
 
+/**
+ * The bytes of one distinct MCP app document a sealed record keeps, by their hash: kept once for
+ * the record, however many of its entries name them (t3 saves a fresh document on every call of
+ * an app's tool, so an app called often has many entries of the same bytes).
+ */
+export type KeptAppDocumentContent = { readonly sha256: string; readonly content: Uint8Array };
+
 /** What sealing a copy made: the record, or why its parts could not be put together. */
 export type SealedOutcome =
   | {
@@ -44,8 +51,11 @@ export type SealedOutcome =
       readonly record: ConversationRecordJson;
       /** The app documents the record leaves out, by their place among its documents. */
       readonly droppedAppDocuments: readonly DroppedAppDocument[];
-      /** The documents the record keeps, with their bytes, kept beside it. */
-      readonly documents: readonly KeptAppDocument[];
+      /**
+       * The bytes of the documents the record keeps (`record.appDocuments`), once for each hash
+       * they name, kept beside it: every entry the record keeps has its bytes here.
+       */
+      readonly documentContents: readonly KeptAppDocumentContent[];
     }
   | { readonly kind: 'unreadable'; readonly reason: string };
 

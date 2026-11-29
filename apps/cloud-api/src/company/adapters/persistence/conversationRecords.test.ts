@@ -62,7 +62,7 @@ const sealing: RecordSealing = {
       cutOff: null,
     },
     droppedAppDocuments: [],
-    documents: [],
+    documentContents: [],
   },
 };
 

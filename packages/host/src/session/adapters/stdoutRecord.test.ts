@@ -1,4 +1,4 @@
-import { CommandId, ThreadId } from '@consola/conversation';
+import { CommandId, RuntimeRequestId, ThreadId } from '@consola/conversation';
 import type {
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadStreamItem,
@@ -194,7 +194,7 @@ const storedThrough = (handle: ThreadRuntime.ThreadHandle, through: number) =>
 
 describe('printRecord', () => {
   it(
-    'prints the head, each event as the thread stores it and record-done whole; sealed, it folds to what a client watching saw',
+    'prints the head, each event as the thread stores it and record-done whole to the thread’s end; sealed, it folds to what a client watching saw',
     () =>
       withReplay(({ spec, handle, runTurn }) =>
         Effect.gen(function* () {
@@ -212,7 +212,22 @@ describe('printRecord', () => {
             write: out.write,
           });
 
-          const through = yield* runTurn;
+          yield* runTurn;
+          yield* record.done;
+          // The copy's end stopped the thread first: no command reaches it any more, and what t3
+          // stored as it stopped is in the record, up to the thread's last event.
+          const refused = yield* handle
+            .dispatch({
+              type: 'runtime-request.respond',
+              commandId: CommandId.make(`command:${spec.sessionId}:after-the-stop`),
+              threadId: ThreadId.make(spec.sessionId),
+              requestId: RuntimeRequestId.make('request:after-the-stop'),
+              decision: 'decline',
+            })
+            .pipe(Effect.flip);
+          expect(refused._tag).toBe('SessionClosed');
+          const through = yield* handle.stop;
+          expect(through).toBeGreaterThanOrEqual(handle.snapshotSequence());
           const after = yield* handle.events(joinedAt).pipe(
             Stream.takeUntil((stored) => stored.sequence >= through),
             Stream.runCollect,
@@ -228,7 +243,6 @@ describe('printRecord', () => {
               }),
             ),
           ]);
-          yield* record.done;
 
           const copied = copiedFrom(out.texts);
           const stored = yield* storedThrough(handle, through);
@@ -258,7 +272,7 @@ describe('printRecord', () => {
     () =>
       withReplay(({ spec, handle, runTurn }) =>
         Effect.gen(function* () {
-          const through = yield* runTurn;
+          yield* runTurn;
           const out = collector();
           yield* printRecord({ handle, sessionId: spec.sessionId, write: out.write }).pipe(
             Effect.andThen(
@@ -271,7 +285,7 @@ describe('printRecord', () => {
             Effect.scoped,
           );
           const copied = copiedFrom(out.texts);
-          const stored = yield* storedThrough(handle, through);
+          const stored = yield* storedThrough(handle, yield* handle.stop);
           expect(copied.done).toEqual({ copy: 'whole', events: stored.length, appDocuments: 0 });
           expect(sealedProjection(copied).projection?.runs.map((run) => run.status)).toEqual([
             'completed',
@@ -344,7 +358,7 @@ describe('printRecord', () => {
           const failing = collector();
           const failed = yield* printRecord({
             handle: {
-              snapshotSequence: handle.snapshotSequence,
+              stop: handle.stop,
               appDocument: handle.appDocument,
               events: () =>
                 handle.events().pipe(
@@ -372,7 +386,7 @@ describe('printRecord', () => {
           const slow = collector();
           const behind = yield* printRecord({
             handle: {
-              snapshotSequence: handle.snapshotSequence,
+              stop: handle.stop,
               appDocument: handle.appDocument,
               events: () => handle.events().pipe(Stream.take(2), Stream.concat(Stream.never)),
             },
@@ -390,7 +404,11 @@ describe('printRecord', () => {
           // No event at all: no head, so no record and no record-done.
           const none = collector();
           const nothing = yield* printRecord({
-            handle: { ...handle, events: () => Stream.never },
+            handle: {
+              stop: handle.stop,
+              appDocument: handle.appDocument,
+              events: () => Stream.never,
+            },
             sessionId: spec.sessionId,
             write: none.write,
             catchUp: Duration.millis(50),
@@ -418,12 +436,24 @@ describe("the record's app documents", () => {
     expect(appDocumentChunks(new Uint8Array(0))).toEqual([]);
   });
 
+  it('keeps a byte order mark that starts a document, and one a cut puts at the start of a chunk', () => {
+    // A default decoder drops a leading U+FEFF; t3 keeps a document's (`injectMcpAppCsp`).
+    const text = '\uFEFF<p>a</p>\uFEFF<p>b</p>';
+    const bytes = new TextEncoder().encode(text);
+    const cut = new TextEncoder().encode('\uFEFF<p>a</p>').byteLength;
+    const chunks = appDocumentChunks(bytes, cut);
+    expect(chunks?.[1]?.startsWith('\uFEFF')).toBe(true);
+    expect(chunks?.join('')).toBe(text);
+    expect(appDocumentChunks(bytes)).toEqual([text]);
+  });
+
   it(
     'carries a saved app document after the event that names it, its bytes in chunks, and the cell keeps it',
     () =>
-      // Past a chunk's 512 KiB, with characters of every UTF-8 length at the cuts.
+      // Past a chunk's 512 KiB, with characters of every UTF-8 length at the cuts, and a byte
+      // order mark first, which t3 keeps and a default decoder would drop.
       withAppReplay(
-        `<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
+        `\uFEFF<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
         ({ spec, handle }) =>
           Effect.gen(function* () {
             const out = collector();
@@ -455,10 +485,44 @@ describe("the record's app documents", () => {
             // What the cell keeps beside the record is what the orchestration saved, byte for byte.
             const saved = yield* handle.appDocument(app.attachmentId);
             expect(saved).not.toBeNull();
+            expect(saved?.slice(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]));
             expect(sealed.documents.get(app.attachmentId)).toBe(
-              new TextDecoder().decode(saved ?? new Uint8Array()),
+              new TextDecoder('utf-8', { ignoreBOM: true }).decode(saved ?? new Uint8Array()),
             );
             expect(entry?.bytes).toBe(saved?.byteLength);
+          }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'names a document whose saved file is gone, or cannot be read, with no bytes, which the cell leaves out',
+    () =>
+      withAppReplay(
+        '<!doctype html><html><body>Sprocket scrape</body></html>',
+        ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const out = collector();
+            const record = yield* printRecord({
+              handle: { ...handle, appDocument: () => Effect.succeed(null) },
+              sessionId: spec.sessionId,
+              write: out.write,
+            });
+            yield* record.done;
+            const copied = copiedFrom(out.texts);
+            expect(copied.appDocuments).toEqual([
+              expect.objectContaining({ sha256: '0'.repeat(64), bytes: 0 }),
+            ]);
+            expect(copied.appDocumentChunks).toEqual([]);
+            expect(copied.done).toMatchObject({ copy: 'whole', appDocuments: 1 });
+            const sealed = sealedProjection(copied);
+            expect(sealed.cutOff).toBeNull();
+            expect(sealed.appDocuments).toEqual([]);
+            expect(sealed.droppedAppDocuments).toEqual([
+              { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
+            ]);
+            const [app] = drawnApps(sealed.projection);
+            expect(copied.appDocuments[0]).toMatchObject({ attachmentId: app?.attachmentId });
           }),
       ),
     REPLAY_TIMEOUT_MS,

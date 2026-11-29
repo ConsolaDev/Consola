@@ -64,6 +64,18 @@ each other, written once so that no side keeps its own copy:
   the host's record lines, the runner's numbered batches and seal, the cell's
   answers, their caps, the bounds on a copy that never moves, and the rule the
   cell judges each numbered message by ("Copying a record out", below).
+- what desktop main and the machine host say about a folder's own settings
+  before a session opens in it (`src/folderQuestion.ts`: `FolderAnswer`,
+  `FolderQuestion`, `MachineRefusal`; "A folder's own settings", below). On
+  the Mac, desktop main plays the runner's part for the machine host.
+
+Desktop main compiles as CommonJS with `node10` resolution, which reads a
+package's top-level `main` and `types`, never `exports` or a subpath: so
+`package.json` names the root entry both ways, and main imports everything
+from the root (`@consola/runner-protocol`), which re-exports every module. At
+run time Electron's Node loads this ESM package with `require` (seen with
+Electron 43's Node 24.22.1). Once desktop main depends on it (CON-205), a
+change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
@@ -275,7 +287,12 @@ reason: no item and no text of the conversation.
   `attachmentId` (the id the tool item's MCP app reference names), `sha256`
   (lowercase hex) and `bytes` of the document as the session saved it, and
   the `csp` the tool declared, which whoever serves the document sends with
-  it. The document's bytes are not in the record: they travel beside its
+  it. The cell keeps the id as text, so the reader refuses one that no store
+  keeps exactly (`isStorableText`): one holding U+0000, which a Postgres text
+  column refuses, or a lone surrogate, which it keeps as U+FFFD, so two ids
+  would become one; and one past `CONVERSATION_RECORD_ID_MAX` characters.
+  Such an entry is left out and named, never a seal that fails on every
+  resend. The hash and the policy's domains are ASCII by their patterns. The document's bytes are not in the record: they travel beside its
   entries, as chunks of its text named by its hash
   (`ConversationRecordAppDocumentChunk`: `sha256`, `index` from 0, `text`, at
   most `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES`, 512 KiB of UTF-8, and
@@ -518,11 +535,19 @@ chunks (`gatherAppDocumentTexts`: each document's chunks numbered from 0,
 once each and in order, no more than
 `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` together; anything else leaves
 that hash with no text), and the seal takes a `documentProblem`
-(`AppDocumentProblem`): the cell's is `appDocumentBytesProblem`, which, with
-its own SHA-256, leaves out a document whose bytes did not come, did not come
-whole, are another length than its entry says or whose digest is not its
-hash, naming it in `droppedAppDocuments`, so its tool shows as a plain row. The
-cell keeps the bytes of every document the record keeps beside it. The runner
+(`AppDocumentProblem`, asked once for each entry the reader would keep, in
+order, so it may count what it kept): the cell's is `keepAppDocuments`'s,
+which, with its own SHA-256, leaves out a document whose bytes did not come,
+did not come whole, are another length than its entry says or whose digest is
+not its hash (`appDocumentBytesProblem`'s check, each hash's text measured and
+hashed once however many entries name it), and any entry past
+`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX` (1,000) entries or
+`CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX` (100) distinct documents,
+naming each in `droppedAppDocuments`, so its tool shows as a plain row and the
+record still seals. t3 saves a fresh document under a new id on every call of
+an app's tool, so twins (entries of the same bytes) are normal: the cell keeps
+each kept document's bytes once beside the record (`kept`), as a blob named by
+its hash that every entry of those bytes refers to. The runner
 never changes a chunk (a scrub would change the bytes): one that holds a
 secret, or that joined to the end of the one before it does, is left out, so
 the document never comes whole and is left out too.
@@ -533,6 +558,29 @@ lines and the cell's answers, and whose batches the cloud app then reads
 already), then the host (which prints the lines). A runner older than its
 host's record reads a newer head or document field and leaves it out, so the
 record it copies does not hold it; deploying readers first covers that.
+
+## A folder's own settings
+
+A conversation on the Mac loads its folder's own settings, hooks and MCP
+servers only where the harness's CLI already trusts the folder (CON-203); the
+machine host enforces it (`packages/host/AGENTS.md`, "Folder trust"). Desktop
+main asks the person where the CLI does not, keeps the answer per folder, and
+sends it with every open in that folder as `folderAnswer`, a `FolderAnswer`
+(`yes` or `no`, `isFolderAnswer`). The open request itself is the machine
+host's (`packages/host/src/machine/core/requests.ts`).
+
+- **An open the host cannot decide without the answer** is refused `409`
+  with a `MachineRefusal` (`{ error, question }`, read with
+  `readMachineRefusal`), whose `question` is a `FolderQuestion`: `type`
+  `folder-settings`, the folder's real path (`cwd`, links followed, which
+  main keeps the answer by), the harness record (`harnessId`), and `loads`,
+  what the CLI would load as the folder's own (relative paths, `..` for what
+  it reads above the folder, at most `FOLDER_QUESTION_LOADS_MAX`, possibly
+  none). Main asks the person, keeps the answer, and opens again with it.
+- **Every other refusal** (`400`, `409`, `413`) is a `MachineRefusal` with no
+  `question`: its `error` says why, in words.
+- The readers are strict, as the others here, and every path in a question is
+  on one line, so main and a view may show it as it is.
 
 ## Changing the protocol
 

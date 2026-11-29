@@ -351,7 +351,13 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          // An investigation reads no file settings; an instance that names its sources loads
+          // those alone, so a folder the person said no to loads nothing here either.
+          ...(investigate
+            ? ["--setting-sources", ""]
+            : claudeSettings.settingSources === undefined
+              ? []
+              : ["--setting-sources", claudeSettings.settingSources.join(",")]),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.

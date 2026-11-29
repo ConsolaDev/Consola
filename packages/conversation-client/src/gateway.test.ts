@@ -39,8 +39,9 @@ import * as HostConnection from "./connection/host.ts";
 import { HostConnectionTarget, type SupervisorConnectionState } from "./connection/model.ts";
 import * as EnvironmentSupervisor from "./connection/supervisor.ts";
 import * as Wakeups from "./connection/wakeups.ts";
-import { startThreadTurn } from "./operations/commands.ts";
+import { startThreadTurn, uploadAttachment } from "./operations/commands.ts";
 import { followThread, type ConversationThreadState } from "./state/thread.ts";
+import { imageToUpload, pngBytes } from "./testing/attachments.ts";
 import { ASSISTANT_TEXT, startReplayHost } from "./testing/replayHost.ts";
 
 const WAIT = Duration.seconds(90);
@@ -114,6 +115,55 @@ const startCloudSession = Effect.fn("startCloudSession")(function* (sessionId: s
 const answered = (text: string | null) => text !== null && text.includes(ASSISTANT_TEXT);
 
 describe.runIf(LOCALHOST_RESOLVES)("a conversation through the session gateway", () => {
+  it.live(
+    "uploads an attachment through the gateway with the session's pass, a chunk per frame",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-gateway-attachments";
+        const cloud = yield* startCloudSession(sessionId);
+        const client = EnvironmentSupervisor.layer(
+          new HostConnectionTarget({
+            environmentId: EnvironmentId.make(sessionId),
+            label: "Sprocket's cloud session",
+          }),
+        ).pipe(
+          Layer.provide(
+            HostConnection.layerWebSocket({
+              httpBaseUrl: cloud.address,
+              gateway: true,
+              pass: cloud.signPass,
+            }),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              Connectivity.layerUnknown,
+              Wakeups.layerNone,
+              Socket.layerWebSocketConstructorGlobal,
+              FetchHttpClient.layer,
+            ),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "connected"),
+            Stream.runHead,
+          );
+          // 2.5 MB, five chunks: more than the gateway lets one HTTP request carry (1 MiB).
+          const reads: Array<readonly [number, number]> = [];
+          const stored = yield* uploadAttachment(
+            ThreadId.make(sessionId),
+            imageToUpload(pngBytes(2_500_000), "6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a", reads),
+          );
+          expect(stored).toMatchObject({ type: "image", sizeBytes: 2_500_000 });
+          expect(reads).toHaveLength(5);
+          expect(cloud.logged.join("\n")).not.toMatch(/eyJ/);
+        }).pipe(Effect.provide(client), Effect.timeout(WAIT));
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+
   it.live(
     "keeps one conversation open across its pass's renewals, nothing lost or repeated",
     () =>

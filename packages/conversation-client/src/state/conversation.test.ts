@@ -213,6 +213,7 @@ describe("switching from what was seen live to the sealed record", () => {
     threadId,
     phase: "ended",
     thread: null,
+    error: null,
     record: { kind: "waiting", answer: "copying", error: null },
     projectionFrom: seen.projection === null ? null : "host",
     stream: seen,

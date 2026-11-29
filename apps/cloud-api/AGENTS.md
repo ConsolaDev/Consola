@@ -1962,11 +1962,16 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   it leaves out in `dropped_app_documents`), or why its parts could not be put
   together (`unreadable`); `conversation_record_batch`, the part each batch
   carried, as JSON text, until the seal; and
-  `conversation_record_app_document` (42.46, CON-214), the MCP app documents a
-  sealed record keeps beside it, a row per entry it keeps (`attachment_id`,
-  `sha256`, `bytes`, the declared `csp` as JSON text or null) with the
-  document's bytes (`content`, `bytea`, since a document may hold NUL), written
-  with the seal and gone with the record. Text, never `json` or `jsonb`, which
+  the MCP app documents a sealed record keeps beside it (42.46, CON-214), in
+  two tables: `conversation_record_app_document_content`, a row per distinct
+  document of the record (`sha256`, `bytes`, and its bytes, `content`, `bytea`,
+  since a document may hold NUL), and `conversation_record_app_document`, a row
+  per entry it keeps (`attachment_id`, `sha256`, the declared `csp` as JSON
+  text or null), which refers to its bytes by their hash. t3 saves a fresh
+  document under a new id on every call of an app's tool, so an app called
+  often makes many entries of the same bytes, kept once. Both are written with
+  the seal, in runs a statement can bind (Postgres takes at most 65,535
+  parameters), and gone with the record. Text, never `json` or `jsonb`, which
   refuse the `\u0000` escape an event can hold. Check constraints hold the
   rules on the row as a backstop.
 - **Whose.** A message counts only for a session the app holds as that
@@ -1988,11 +1993,18 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
     reason, and kept with it. A document's bytes come in the parts' chunks
     (`appDocumentChunks`), which the seal gathers by hash
     (`gatherAppDocumentTexts`) and checks against each entry, the length and
-    the SHA-256 (`appDocumentBytesProblem`, with `RecordCopyPorts.sha256`,
-    the runner socket's `node:crypto`): an entry whose bytes did not come, did
-    not come whole or are not its own is left out and named, and every entry
-    the record keeps is kept with its bytes, in the seal's transaction. The
-    bytes are opaque: nothing reads the HTML;
+    the SHA-256 (`keepAppDocuments`, with `RecordCopyPorts.sha256`, the runner
+    socket's `node:crypto`), each hash's text measured and hashed once however
+    many entries name it: an entry whose bytes did not come, did not come
+    whole or are not its own is left out and named, and so is one past the
+    1,000 entries or the 100 distinct documents a record keeps
+    (`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX`,
+    `CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX`), so an agent that
+    prints entries by the hundred thousand still seals a record, and what the
+    seal writes is bounded by the record's own bytes. Every entry the record
+    keeps is kept, and each distinct document's bytes once, in the seal's
+    transaction. The log line names the first ten left out and counts the
+    rest. The bytes are opaque: nothing reads the HTML;
   - `repeat`: the ack of the last message held; `ahead`, a gap: a
     `record.resend` from the next it takes, never a refusal;
   - `refuse`: what the copy holds is sealed at once (`sealWith`: `too-large`
@@ -2129,8 +2141,11 @@ reached at an address of its own, and the browser never sees its sandbox's.
     gateway checked); 404 `not_found` for a person who no longer sees the
     session or is no longer a member of its workspace, read live as a
     socket's check reads them (`maySeeAppDocument`: the session need not run),
-    and for none (no sealed record, a document left out, another id); 400
-    with no `personId`; 503 when the database does not answer. It is the one
+    and for none (no sealed record, a document left out, another id, and an
+    id no record keeps, holding U+0000 or a lone surrogate or past
+    `CONVERSATION_RECORD_ID_MAX`, which never reaches the database: a text
+    column would refuse it, and a 503 is one the gateway retries); 400 with
+    no `personId`; 503 when the database does not answer. It is the one
     place a saved document leaves the app, and only to the gateway, which
     checks the text against `sha256` before it serves it on the session's app
     origin, never from the sandbox.

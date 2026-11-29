@@ -32,7 +32,12 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   `PATH` as it is built and whose `layerLazy` builds it on its first use,
   and `CodexManagedTokenBroker`); and the helpers
   t3's server reads beside them (`resolveCodexHomeLayout`,
-  `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`), and
+  `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`),
+  what the machine host reads for the folder-trust rule (CON-234): Codex's own
+  record of a trusted folder (`readCodexFolderTrust`, `codexTrustedFolders`,
+  `server/CodexFolderTrust.ts`: `[projects."<folder>"] trust_level = "trusted"`
+  in `<CODEX_HOME>/config.toml`, for the folder's real path or its repository's,
+  "untrusted" for anything else) and the CLI's version (`probeCodexCliVersion`), and
   what the host hands the orchestration of Codex's failures, which t3's turn
   start named itself (`codexOutcomeUnknown`, `codexFailureCode`,
   `server/turnFailures.ts`).

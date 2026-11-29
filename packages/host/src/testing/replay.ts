@@ -9,7 +9,10 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
-import { ClaudeReplayHarness } from '@consola/harness-claude/testing';
+import {
+  ClaudeReplayHarness,
+  makeClaudeRestartReplayHarness,
+} from '@consola/harness-claude/testing';
 import type { ClaudeReplayMcp } from '@consola/harness-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
@@ -88,12 +91,15 @@ const hostClaudeDriver = hostDriverFor('claude');
  * `claude` on the PATH is the machine's fake, so its snapshot is made to read as installed.
  *
  * Each title t3 asks this instance for is pushed to `titleRequests` (its model selection): a
- * title t3 asked of any other provider never reaches it.
+ * title t3 asked of any other provider never reaches it. A replay `cutShort` may be stopped before
+ * its recording is played to its end (a host stopped mid-turn), so its close does not fail on the
+ * frames left unplayed.
  */
 export const replayClaudeDriver = (
   transcript: ReplayTranscript,
   titleRequests: ModelSelection[] = [],
   mcp?: ClaudeReplayMcp,
+  cutShort = false,
 ): AnyProviderDriver<HostDriversEnv> => ({
   ...hostClaudeDriver,
   create: (input) =>
@@ -105,6 +111,7 @@ export const replayClaudeDriver = (
         return REPLAY_TITLE;
       },
       mcp,
+      { cutShort },
     ),
 });
 
@@ -118,6 +125,8 @@ export const replayClaudeDriver = (
  */
 export const replayClaudeDriverPerInstance = (
   transcript: ReplayTranscript,
+  /** Sees every frame each instance's adapter sends the SDK (the replay's `onOutbound`). */
+  onOutbound?: (frame: unknown) => void,
 ): AnyProviderDriver<HostDriversEnv> => {
   const asked = new Map<string, number>();
   const order: string[] = [];
@@ -144,6 +153,7 @@ export const replayClaudeDriverPerInstance = (
           return replayTitleOn(input.instanceId, count);
         },
         undefined,
+        onOutbound === undefined ? {} : { onOutbound },
       ),
   };
 };
@@ -153,13 +163,25 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   transcript: ReplayTranscript,
   titled: (request: ThreadTitleGenerationInput) => string,
   mcp: ClaudeReplayMcp | undefined,
+  options: {
+    /** Plays on a cursor its close does not check (the restart harness's). */
+    readonly cutShort?: boolean;
+    /** Sees every frame the adapter sends the SDK (the replay's `onOutbound`). */
+    readonly onOutbound?: (frame: unknown) => void;
+  } = {},
 ) {
+  const { cutShort = false, onOutbound } = options;
   const instance = yield* created;
   // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
-  // the app's calls find it running.
-  const adapter = yield* ClaudeReplayHarness.makeAdapter(
-    transcript,
-    mcp === undefined ? undefined : { mcp, holdOpen: true },
+  // the app's calls find it running. One cut short plays on a cursor its close does not check
+  // (the restart harness's, whose completeness only its caller asks).
+  const adapter = yield* (
+    cutShort && mcp === undefined
+      ? makeClaudeRestartReplayHarness(transcript).harness.makeAdapter(transcript)
+      : ClaudeReplayHarness.makeAdapter(transcript, {
+          ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
+          ...(onOutbound === undefined ? {} : { onOutbound }),
+        })
   ).pipe(Effect.orDie);
   return {
     ...instance,

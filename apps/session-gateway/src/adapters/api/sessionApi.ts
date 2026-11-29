@@ -28,7 +28,8 @@ async function jsonOf(
 ): Promise<unknown> {
   const reader = body?.getReader();
   if (reader === undefined) return undefined;
-  const decoder = new TextDecoder();
+  // `ignoreBOM`: an answer never starts with one, and nothing it carries loses one.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   let text = '';
   let size = 0;
   try {

@@ -926,6 +926,75 @@ describe("RecordCopies and the runner's secrets", () => {
     expect(texts.get(other)).toEqual({ ok: true, value: `<p>${GIT_TOKEN.slice(0, half)}` });
   });
 
+  it("holds a chunk's tail only until its document's last chunk, and counts it while it does", () => {
+    // Beside a runner with no secret, which keeps no tail, the difference is the tail alone.
+    const plain = new RecordCopies();
+    const guarded = new RecordCopies({ secrets: SECRETS });
+    const both = (line: RecordLine) => {
+      plain.take(SESSION, line, 0);
+      guarded.take(SESSION, line, 0);
+    };
+    const tails = () => guarded.heldBytes - plain.heldBytes;
+    plain.greeted(0);
+    guarded.greeted(0);
+    both(headLine());
+    both(documentLine({ ...DOCUMENT, bytes: 2 * 100_000 }));
+    both(chunkLine(0, 'x'.repeat(100_000)));
+    // A tail as long as a secret could run, never the chunk it was cut from.
+    expect(tails()).toBeGreaterThan(64);
+    expect(tails()).toBeLessThan(64 + 6 * ODD.length);
+    both(chunkLine(1, 'y'.repeat(100_000)));
+    expect(tails()).toBe(0);
+    // One whose last chunk never comes holds its tail only until any other line, or the copy's end.
+    const other = 'c'.repeat(64);
+    both(documentLine({ ...DOCUMENT, attachmentId: 'attachment-3', sha256: other, bytes: 300 }));
+    both(chunkLine(0, 'z'.repeat(100), other));
+    expect(tails()).toBeGreaterThan(64);
+    both(eventLine(event(1)));
+    expect(tails()).toBe(0);
+    both(documentLine({ ...DOCUMENT, attachmentId: 'attachment-4', sha256: other, bytes: 300 }));
+    both(chunkLine(0, 'z'.repeat(100), other));
+    expect(tails()).toBeGreaterThan(64);
+    both(doneLine('whole', 1, 3));
+    expect(tails()).toBe(0);
+  });
+
+  it("leaves out a chunk that does not follow its document's entry, and holds no tail for it", () => {
+    // A host prints a document's chunks right after its entry. One that prints chunks of many
+    // hashes no entry just named would otherwise have the runner hold a tail for each until the
+    // copy ended, and a copy that held only tails would look newest when holds are cut.
+    const copies = new RecordCopies({ secrets: SECRETS });
+    copies.greeted(0);
+    const sent: string[] = [];
+    const logged: string[] = [];
+    const say = (step: RecordStep) => {
+      sent.push(...step.send);
+      logged.push(...step.log);
+    };
+    say(copies.take(SESSION, headLine(), 0));
+    say(copies.take(SESSION, eventLine(event(1)), 0));
+    const before = copies.heldBytes;
+    for (let index = 0; index < 1000; index += 1) {
+      const sha256 = index.toString(16).padStart(64, '0');
+      say(copies.take(SESSION, chunkLine(0, 'q'.repeat(2000), sha256), 0));
+    }
+    expect(copies.heldBytes).toBe(before);
+    expect(logged.filter((line) => line.includes('follows no entry'))).toHaveLength(1000);
+    // Nor a chunk of another document after an entry, or one after the entry's other line.
+    say(copies.take(SESSION, documentLine(), 0));
+    say(copies.take(SESSION, chunkLine(0, '<p>other</p>', 'd'.repeat(64)), 0));
+    say(copies.take(SESSION, eventLine(event(2)), 0));
+    say(copies.take(SESSION, chunkLine(0, '<p>late</p>'), 0));
+    expect(logged.filter((line) => line.includes('follows no entry'))).toHaveLength(1002);
+    say(copies.take(SESSION, doneLine('whole', 2, 1), 0));
+    say(copies.end(SESSION, ENDED_AT, 1));
+    const parts = sentIn({ send: sent, log: [] }).flatMap((message) =>
+      message.type === 'record.batch' ? [message.part] : [],
+    );
+    expect(parts.flatMap((part) => part.appDocumentChunks ?? [])).toEqual([]);
+    expect(parts.flatMap((part) => part.events)).toEqual([event(1), event(2)]);
+  });
+
   it('measures what it holds after the scrub', () => {
     const long = 'S'.repeat(900);
     const copies = new RecordCopies({ limits: { batchMaxBytes: 1000 }, secrets: [long] });

@@ -1,11 +1,11 @@
 import {
   APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS,
-  appDocumentBytesProblem,
   appDocumentGrantClaims,
   appDocumentUrl,
   EMPTY_CONVERSATION_RECORD_COPY,
   gatherAppDocumentTexts,
   judgeConversationRecordMessage,
+  keepAppDocuments,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
 import type {
@@ -23,7 +23,6 @@ import { belongsToRunner } from '../domain/cloudSession.js';
 import { consolaEnd, refusalReason, sealedRecordTag } from '../domain/sessionRecord.js';
 import type {
   HeldCopy,
-  KeptAppDocument,
   RecordSealer,
   SealedOutcome,
   SealedRecordFacts,
@@ -36,8 +35,8 @@ import type {
   SessionRecordPorts,
 } from './ports.js';
 
-/** The documents a sealed record names. */
-type SealedDocuments = Extract<SealedOutcome, { kind: 'record' }>['record']['appDocuments'];
+/** How many of the documents a seal left out its report names; it counts the rest. */
+const DROPPED_NAMED_MAX = 10;
 
 /** What the app answers a record's numbered message with. */
 export type RecordAnswer = RecordAck | RecordResend | RecordRefusal;
@@ -59,10 +58,13 @@ const refusalOf = (message: RecordBatch | RecordSeal, reason: string): RecordRef
  * the copy moved meanwhile and nothing changed.
  *
  * The record's MCP app documents are kept beside it, in the same write: each entry the record
- * keeps, with the bytes its parts' chunks carry for it (`gatherAppDocumentTexts`), once they are as
- * long as the entry says and their SHA-256 is its hash. One whose bytes did not come whole, or are
- * not its own, is left out of the record and named in `droppedAppDocuments`, so its tool shows as
- * a plain row. The bytes are opaque: nothing here reads the HTML.
+ * keeps, and once for each hash they name, the bytes its parts' chunks carry for it
+ * (`gatherAppDocumentTexts`), once they are as long as the entry says and their SHA-256 is its
+ * hash (`keepAppDocuments`: each hash's text measured and hashed once, however many entries name
+ * it). One whose bytes did not come whole, or are not its own, or that is past the entries or the
+ * distinct documents a record keeps, is left out of the record and named in
+ * `droppedAppDocuments`, so its tool shows as a plain row; the record seals all the same. The
+ * bytes are opaque: nothing here reads the HTML.
  */
 async function sealCopy(
   ports: RecordCopyPorts,
@@ -72,25 +74,20 @@ async function sealCopy(
   how: { sealedBy: RecordSealer; refusal: string | null },
 ): Promise<SealedOutcome | null> {
   const parts = await ports.records.partsOf(held.sessionId);
-  const texts = gatherAppDocumentTexts(parts);
   const encoder = new TextEncoder();
-  const sealed = sealConversationRecordParts({
-    parts,
-    end,
-    documentProblem: (document) =>
-      appDocumentBytesProblem(document, texts, (text) => ports.sha256(encoder.encode(text))),
-  });
-  const documents = (record: { readonly appDocuments: SealedDocuments }): KeptAppDocument[] =>
-    record.appDocuments.flatMap((document) => {
-      const text = texts.get(document.sha256);
-      return text?.ok === true ? [{ ...document, content: encoder.encode(text.value) }] : [];
-    });
+  const keeper = keepAppDocuments(gatherAppDocumentTexts(parts), (text) =>
+    ports.sha256(encoder.encode(text)),
+  );
+  const sealed = sealConversationRecordParts({ parts, end, documentProblem: keeper.problem });
   const outcome: SealedOutcome = sealed.ok
     ? {
         kind: 'record',
         record: sealed.value.record,
         droppedAppDocuments: sealed.value.droppedAppDocuments,
-        documents: documents(sealed.value.record),
+        documentContents: [...keeper.kept].map(([sha256, text]) => ({
+          sha256,
+          content: encoder.encode(text),
+        })),
       }
     : { kind: 'unreadable', reason: sealed.reason };
   if (!(await ports.records.seal(held, to, { ...how, outcome }))) return null;
@@ -99,11 +96,14 @@ async function sealCopy(
       `The cell could not put session ${held.sessionId}'s record together: ${outcome.reason}`,
     );
   } else if (outcome.droppedAppDocuments.length > 0) {
-    const dropped = outcome.droppedAppDocuments
-      .map(({ index, reason }) => `#${index}: ${reason}`)
-      .join('; ');
+    // An agent can print many entries: the line names the first few and counts the rest.
+    const { droppedAppDocuments } = outcome;
+    const named = droppedAppDocuments
+      .slice(0, DROPPED_NAMED_MAX)
+      .map(({ index, reason }) => `#${index}: ${reason}`);
+    const more = droppedAppDocuments.length - named.length;
     ports.report(
-      `The cell left ${outcome.droppedAppDocuments.length} app document(s) out of session ${held.sessionId}'s record: ${dropped}`,
+      `The cell left ${droppedAppDocuments.length} app document(s) out of session ${held.sessionId}'s record: ${named.join('; ')}${more > 0 ? `; and ${more} more` : ''}`,
     );
   }
   return outcome;

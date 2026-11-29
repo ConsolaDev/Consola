@@ -13,6 +13,11 @@
  * the one before it is written, so a pipe the runner reads slowly slows the copy, never the
  * thread. A copy whose subscription fails stops there and says `fell-behind`.
  *
+ * Whole means up to the thread's end, not up to a moment. As the session stops, the thread is
+ * stopped first (`ThreadHandle.stop`): no command a client sends reaches it from then on, and t3's
+ * shutdown stores what it stores as it stops a run (the run cut off, a request left open); then
+ * the copy prints through the last event the thread stored, read fresh, before `record-done`.
+ *
  * An MCP app's document goes into the record after the first event that names it (a tool item
  * whose output names the app, `mcpAppFromToolItem`), read from where the orchestration saved it
  * (`ThreadHandle.appDocument`): a `record-app-document` line with its entry (its attachment id, the
@@ -27,6 +32,7 @@ import type { OrchestrationV2StoredEvent } from '@consola/conversation';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import {
   CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
   conversationRecordHead,
   readConversationRecordAppDocument,
 } from '@consola/runner-protocol';
@@ -51,10 +57,12 @@ import type { RecordCopy, RecordLimits } from '../core/recordCopy.ts';
 import { encodeHostLine } from './stdoutEvents.ts';
 
 /**
- * How long the copy may take, once the session stops, to print what the thread stored before it
- * stopped. Past it, `record-done` says `fell-behind`.
+ * How long the copy's end may take: the thread's stop and printing what it stored, together, under
+ * the runner's wait for `record-done` (10 s, `@consola/runner`'s `HOST_FINISH_GRACE`). Past it,
+ * `record-done` says `fell-behind`; a stop under way is let finish first, since t3's shutdown is
+ * not cut short.
  */
-export const RECORD_CATCH_UP = Duration.seconds(5);
+export const RECORD_CATCH_UP = Duration.seconds(8);
 
 /** How often the stopping copy looks whether it has caught up. */
 const CATCH_UP_POLL = Duration.millis(20);
@@ -90,7 +98,10 @@ export function appDocumentChunks(
   bytes: Uint8Array,
   maxBytes: number = CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
 ): string[] | null {
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  // `ignoreBOM`: a default decoder drops a byte order mark that starts what it decodes, so a
+  // document that starts with one (t3 keeps it), or a chunk cut just before a U+FEFF, would lose
+  // it, and the cell would find the bytes not the entry's.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const chunks: string[] = [];
   let start = 0;
   try {
@@ -108,6 +119,15 @@ export function appDocumentChunks(
   return chunks;
 }
 
+/**
+ * The entry of an app document whose bytes cannot be had (not saved, unreadable, or one no entry
+ * with its bytes can hold): its attachment id, with a digest no bytes have (all zeros) and no
+ * length. No chunk ever carries it, so the cell leaves it out and names it, and its tool shows as
+ * a plain row; refused only for an id no entry can name.
+ */
+export const unsavedAppDocument = (attachmentId: string) =>
+  readConversationRecordAppDocument({ attachmentId, sha256: '0'.repeat(64), bytes: 0 });
+
 /** The app an event's tool item names, by the attachment its document is saved as. */
 const appNamedBy = (stored: OrchestrationV2StoredEvent) => {
   const { event } = stored;
@@ -118,11 +138,13 @@ const appNamedBy = (stored: OrchestrationV2StoredEvent) => {
 /** The record being printed. */
 export type RecordPrinter = {
   /**
-   * The copy's end: what the thread stored before it was asked is printed (within
-   * `RECORD_CATCH_UP`), the copy stops, and `record-done` says whether it is whole and how many
-   * lines it printed. Once; again, it does nothing. The printer's scope does it as it closes, so a
-   * session that stops however it stops (a signal, a failure) prints it. Nothing of the record is
-   * printed after it. A copy that printed no head prints no `record-done`: there is no record.
+   * The copy's end: the thread is stopped (`ThreadHandle.stop`: no command reaches it from then
+   * on, and what t3's shutdown stores is stored), everything it stored is printed (the stop and
+   * this within `RECORD_CATCH_UP`), the copy stops, and `record-done` says whether it is whole and
+   * how many lines it printed. Once; again, it does nothing. The printer's scope does it as it
+   * closes, so a session that stops however it stops (a signal, a failure) prints it. Nothing of
+   * the record is printed after it. A copy that printed no head prints no `record-done`: there is
+   * no record.
    */
   readonly done: Effect.Effect<void>;
 };
@@ -134,7 +156,7 @@ export type RecordPrinter = {
  * `writeHostText` does.
  */
 export const printRecord = (options: {
-  readonly handle: Pick<ThreadHandle, 'events' | 'snapshotSequence' | 'appDocument'>;
+  readonly handle: Pick<ThreadHandle, 'events' | 'stop' | 'appDocument'>;
   readonly sessionId: string;
   readonly write: (text: string) => Effect.Effect<void>;
   /** The protocol's (`RECORD_LIMITS`) unless a test makes them smaller. */
@@ -151,6 +173,20 @@ export const printRecord = (options: {
     const entered = new Set<string>();
     const sent = new Set<string>();
 
+    // A document's entry with no bytes after it, when it fits: the cell leaves it out and names it.
+    const printEntryAlone = (document: ConversationRecordAppDocument): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        if (copy === null) return;
+        const entry = encodeHostLine({ type: 'record-app-document', document });
+        const next = admitAppDocument(
+          copy,
+          { entryBytes: lineBytes(entry), chunkBytes: null },
+          limits,
+        );
+        copy = next.copy;
+        if (next.print !== 'nothing') yield* write(entry);
+      });
+
     // A saved document's lines, after the event that first names it: its entry, then its bytes
     // when they fit and no entry before it printed them. It never stops the copy.
     const printAppDocument = (stored: OrchestrationV2StoredEvent): Effect.Effect<void> =>
@@ -159,22 +195,26 @@ export const printRecord = (options: {
         if (app === undefined || entered.has(app.attachmentId) || copy === null) return;
         entered.add(app.attachmentId);
         const bytes = yield* handle.appDocument(app.attachmentId);
-        if (bytes === null) {
+        const read =
+          bytes === null
+            ? null
+            : readConversationRecordAppDocument({
+                attachmentId: app.attachmentId,
+                sha256: createHash('sha256').update(bytes).digest('hex'),
+                bytes: bytes.byteLength,
+                ...(app.csp === undefined ? {} : { csp: app.csp }),
+              });
+        if (bytes === null || read === null || !read.ok) {
+          // Its bytes cannot be had, or no entry holds them as the tool declared them: it is still
+          // named, with none, so the cell names it left out, never silently, and never keeps its
+          // bytes under another policy than the tool's.
           yield* Effect.logWarning(
-            `The record of session ${sessionId} names app document ${app.attachmentId}, which is not saved: its tool shows as a plain row.`,
+            read === null || read.ok
+              ? `The record of session ${sessionId} names app document ${app.attachmentId}, which is not saved or cannot be read (a link, or past ${CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES} bytes): its tool shows as a plain row.`
+              : `The record of session ${sessionId} leaves app document ${app.attachmentId} out: ${read.reason}.`,
           );
-          return;
-        }
-        const read = readConversationRecordAppDocument({
-          attachmentId: app.attachmentId,
-          sha256: createHash('sha256').update(bytes).digest('hex'),
-          bytes: bytes.byteLength,
-          ...(app.csp === undefined ? {} : { csp: app.csp }),
-        });
-        if (!read.ok) {
-          yield* Effect.logWarning(
-            `The record of session ${sessionId} leaves app document ${app.attachmentId} out: ${read.reason}.`,
-          );
+          const unsaved = unsavedAppDocument(app.attachmentId);
+          if (unsaved.ok) yield* printEntryAlone(unsaved.value);
           return;
         }
         const document: ConversationRecordAppDocument = read.value;
@@ -264,16 +304,25 @@ export const printRecord = (options: {
     );
 
     let doneAsked = false;
+    // The thread's last stored sequence once it is stopped, or null until its stop answers.
+    let storedThrough: number | null = null;
+    const caughtUp = () =>
+      followed ||
+      (copy !== null &&
+        (copy.stopped !== null || (storedThrough !== null && copy.lastSequence >= storedThrough)));
     const done = Effect.gen(function* () {
       if (doneAsked) return;
       doneAsked = true;
-      const storedThrough = handle.snapshotSequence();
-      const caughtUp = () =>
-        followed ||
-        (copy !== null && (copy.stopped !== null || copy.lastSequence >= storedThrough));
       yield* Effect.gen(function* () {
+        storedThrough = yield* handle.stop;
         while (!caughtUp()) yield* Effect.sleep(CATCH_UP_POLL);
       }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            `Session ${sessionId}'s thread could not be read as it stopped, so its record cannot be whole.`,
+            error,
+          ),
+        ),
         Effect.timeoutOrElse({
           duration: options.catchUp ?? RECORD_CATCH_UP,
           orElse: () => Effect.void,

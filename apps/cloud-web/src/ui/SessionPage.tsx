@@ -37,7 +37,9 @@ type Stopping =
  * One cloud session, laid out as a run's page: its header (the way back, its name, its status and
  * Stop), a line of its facts, then what its status shows (`SessionConversation`): while it runs,
  * the chat, connected to the session's host with a pass from the API, under the warning
- * that unpushed changes are lost when it stops. The session is read and its chat's pass kept as
+ * that unpushed changes are lost when it stops; once it has ended, its words in a line above the
+ * same conversation, read from the session's record and taking no message, or, for a session
+ * that never ran (its start failed), its words alone. The session is read and its chat held as
  * `useCloudSession` says.
  *
  * An agent run's session is its run's conversation, which its run's page shows (Runs); opened by

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
   CONVERSATION_RECORD_BATCH_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
   conversationRecordBatchBytes,
@@ -16,7 +17,12 @@ import { createConversationRecordStore } from '../adapters/persistence/conversat
 import { answeredRecord } from '../adapters/persistence/conversationRecords.test-helpers.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
-import { cloudSessions, conversationRecords } from '../adapters/persistence/tables.js';
+import {
+  cloudSessions,
+  conversationRecordAppDocumentContents,
+  conversationRecordAppDocuments,
+  conversationRecords,
+} from '../adapters/persistence/tables.js';
 import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
 import type { CloudSessionStore, ConversationRecordStore, RecordCopyPorts } from './ports.js';
 import { gatewayAppDocument } from './gateway.js';
@@ -468,6 +474,133 @@ describe("a record's MCP app documents", () => {
     ]);
   });
 
+  /** How many rows of entries and of bytes the app keeps for `sessionId`'s record. */
+  const rowsOf = async (sessionId: string) => ({
+    entries: (
+      await db
+        .select({ id: conversationRecordAppDocuments.attachmentId })
+        .from(conversationRecordAppDocuments)
+        .where(eq(conversationRecordAppDocuments.sessionId, sessionId))
+    ).length,
+    contents: (
+      await db
+        .select({ sha256: conversationRecordAppDocumentContents.sha256 })
+        .from(conversationRecordAppDocumentContents)
+        .where(eq(conversationRecordAppDocumentContents.sessionId, sessionId))
+    ).length,
+  });
+
+  it("keeps an app's many calls as entries of its bytes, which it keeps once", async () => {
+    // t3 saves a fresh document under a new id on every call of an app's tool: twins are normal.
+    await holds('s-1', 'stopped');
+    const calls = Array.from({ length: 200 }, (_, index) => entry(`s-1-html-${index}`));
+    await receive(withChunks(0, calls.slice(0, 100), chunks(HTML)));
+    await receive(withChunks(1, calls.slice(100), []));
+    await receive(seal('s-1', 2));
+    const answer = await answered('s-1');
+    expect(answer).toMatchObject({ state: 'sealed', droppedAppDocuments: [] });
+    expect(answer.state === 'sealed' && answer.record?.appDocuments).toHaveLength(200);
+    expect(await rowsOf('s-1')).toEqual({ entries: 200, contents: 1 });
+    for (const id of ['s-1-html-0', 's-1-html-199']) {
+      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({
+        kind: 'ok',
+        document: { ...entry(id), text: HTML },
+      });
+    }
+    expect(lines).toEqual([]);
+  });
+
+  it('seals a record whose agent printed far more entries than a record keeps, and names the rest', async () => {
+    // Past Postgres's 65,535 bind parameters, had each entry been a row of the one statement.
+    await holds('s-1', 'stopped');
+    const count = 12_000;
+    const perBatch = 3000;
+    for (let sequence = 0; sequence * perBatch < count; sequence += 1) {
+      const entries = Array.from({ length: perBatch }, (_, index) =>
+        entry(`s-1-html-${sequence * perBatch + index}`, HTML, { csp: undefined }),
+      );
+      const answer = await receive(
+        withChunks(sequence, entries, sequence === 0 ? chunks(HTML) : []),
+      );
+      expect(answer).toMatchObject({ type: 'record.ack' });
+    }
+    expect(await receive(seal('s-1', count / perBatch))).toMatchObject({ type: 'record.ack' });
+    const answer = await answered('s-1');
+    if (answer.state !== 'sealed') throw new Error(`not sealed: ${answer.state}`);
+    expect(answer.record?.cutOff).toBeNull();
+    expect(answer.record?.appDocuments).toHaveLength(CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX);
+    expect(answer.droppedAppDocuments).toHaveLength(
+      count - CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+    );
+    expect(answer.droppedAppDocuments[0]).toEqual({
+      index: CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+      reason: `\`appDocuments[${CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX}]\` is past the ${CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX} app documents a record keeps`,
+    });
+    expect(await rowsOf('s-1')).toEqual({
+      entries: CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+      contents: 1,
+    });
+    // Its report names a few and counts the rest, however many there are.
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(
+      `and ${count - CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX - 10} more`,
+    );
+    expect(lines[0]?.length).toBeLessThan(2000);
+  });
+
+  it("keeps a document that starts with a byte order mark, and one at a chunk's cut, through the hash check", async () => {
+    // t3 keeps a document's leading BOM (`injectMcpAppCsp`); a decoder that drops it spoils the hash.
+    await holds('s-1', 'stopped');
+    const marked = '\uFEFF<!doctype html><p>Sprocket</p>\uFEFF<p>catalog</p>';
+    const cut = marked.indexOf('\uFEFF', 1);
+    const pieces = [marked.slice(0, cut), marked.slice(cut)].map((text, index) => ({
+      sha256: sha256(marked),
+      index,
+      text,
+    }));
+    await receive(withChunks(0, [entry('s-1-html-1', marked)], pieces));
+    await receive(seal('s-1', 1));
+    expect(await answered('s-1')).toMatchObject({ state: 'sealed', droppedAppDocuments: [] });
+    const served = await gatewayAppDocument(seeing(), 's-1', 's-1-html-1', 'person-1');
+    expect(served).toEqual({
+      kind: 'ok',
+      document: { ...entry('s-1-html-1', marked), text: marked },
+    });
+    expect(served.kind === 'ok' && served.document.text.startsWith('\uFEFF')).toBe(true);
+  });
+
+  it('seals a record whose entries name ids no text column keeps exactly, and names them', async () => {
+    // Postgres refuses U+0000 and keeps a lone surrogate as U+FFFD, so two would clash: had any
+    // reached the seal's write, it would fail on every resend and hello, and never seal.
+    await holds('s-1', 'stopped');
+    const odd = ['s-1-html-\u0000', 's-1-html-\ud800', 's-1-html-\udbff'];
+    await receive(
+      withChunks(0, [...odd.map((id) => entry(id)), entry('s-1-html-😀')], chunks(HTML)),
+    );
+    expect(await receive(seal('s-1', 1))).toEqual({
+      type: 'record.ack',
+      sessionId: 's-1',
+      sequence: 1,
+    });
+    const answer = await answered('s-1');
+    expect(answer).toMatchObject({
+      state: 'sealed',
+      record: { appDocuments: [entry('s-1-html-😀')], cutOff: null },
+      droppedAppDocuments: [0, 1, 2].map((index) => ({
+        index,
+        reason: `\`appDocuments[${index}].attachmentId\` is not an attachment's id`,
+      })),
+    });
+    expect(await rowsOf('s-1')).toEqual({ entries: 1, contents: 1 });
+    // Nor does the route take such an id to the store: none is kept.
+    for (const id of [...odd, 'h'.repeat(257)]) {
+      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({ kind: 'not_found' });
+      expect(await gatewayAppDocument(seeing(), `s-1${id.slice(-1)}`, 's-1-html-😀', 'person-1')).toEqual({
+        kind: 'not_found',
+      });
+    }
+  });
+
   it('keeps a policy-less document with no policy, and the documents go with the session', async () => {
     await holds('s-1', 'stopped');
     const plain = entry('s-1-html-1', HTML, { csp: undefined });
@@ -511,6 +644,7 @@ describe("a record's MCP app documents", () => {
     expect(await gatewayAppDocument(ports, 's-1', 's-1-html-1', 'person-1')).toEqual({
       kind: 'not_found',
     });
+    expect(await rowsOf('s-1')).toEqual({ entries: 0, contents: 0 });
   });
 });
 

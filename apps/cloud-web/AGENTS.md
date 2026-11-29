@@ -68,7 +68,8 @@ The app is built in layers, and imports point inward only.
   sentences (`runMessages.ts`; see "Runs"); cloud sessions
   (`cloudSession.ts`: the contract's session types, `sessionLabel`,
   `repositoryWords`, `repositoryTitle`, `showsRepository`,
-  `pollIntervalMs`, `listPollIntervalMs`, `chatMounted`, `shouldRenewPass`,
+  `pollIntervalMs`, `listPollIntervalMs`, `ChatHeld`, `hadConversation`,
+  `chatOnRead`, `shouldRenewPass`,
   `keepsShownOn`, `sessionScreen`, an agent run's reading, `isAgentRun`,
   `agentRunPhase`, `pullRequestLabel`, `pullRequestUrl`, `shortSha`, and the
   answers), where the section is
@@ -82,9 +83,11 @@ The app is built in layers, and imports point inward only.
   `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
   `mcpDialogClosed`) and their
-  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); a running
+  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
-  `throughGateway`, `ChatConnection`, `ModelChoice`, `shownModel`) and the
+  `throughGateway`, `ChatConnection`, `ModelChoice`, `shownModel`, and an
+  ended session's record as the page words it, `RecordStanding`,
+  `RecordCutOff`, `RecordNotice` and `recordNoticeOf`) and the
   page's image policy (`contentSecurity.ts`: `APP_IMAGE_SOURCES`,
   `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`); where the
   running source is (`source.ts`); and how the address names a dashboard
@@ -105,8 +108,10 @@ The app is built in layers, and imports point inward only.
   refusals; `teams.ts`: `teamsService`;
   `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
   `cloudSessions.ts`: `cloudSessionsService`; `sessionChat.ts`:
-  `openSessionChat`, a running session's chat over `@consola/conversation-client`
-  (see "Sessions"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
+  `openSessionChat`, a running session's chat over
+  `@consola/conversation-client`, kept across its end, and
+  `openStoredSessionChat`, an ended one's, read from its record alone (see
+  "Sessions"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
   chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
   `mcpConnections.ts`: `mcpConnectionsService`), Better
@@ -142,7 +147,8 @@ The app is built in layers, and imports point inward only.
   `SessionsList`, `NewSessionPage` and `SessionPage`, which holds its session
   through `useCloudSession` and shows it with `SessionConversation`, whose
   chat, `SessionChat` (with the per-session drafts of `composerDrafts.ts`),
-  loads only for a running session, and whose agent run
+  loads only once there is a conversation to show (live, or from an ended
+  session's record), and whose agent run
   shows `AgentRunReport` (see "Sessions"; a run's Conversation tab holds an
   agent run's session the same way), and its
   Factories group
@@ -607,10 +613,14 @@ the factory's orchestrator; the automations it starts are its children.
   "Sessions", "Agent runs"): its Conversation tab holds that session as the
   session's page does (`useCloudSession` and `SessionConversation`, shared by
   both), the chat (`SessionChat`, see "Sessions"), in a frame of its own
-  while the session runs (`.run-session[data-running]`), the chat holding the
-  request as its first message, and the runner's report of the agents it
-  dispatched above it; once the session has ended, the request as it was
-  sent, the session's words and that report. A request no person started
+  while there is one (`.run-session[data-chat]`: the session runs, or has
+  ended and is read from its record), the chat holding the request as its
+  first message, and the runner's report of the agents it dispatched above
+  it, under the session's words once it has ended. Until the chat has a
+  conversation to show (its record not read yet, or never kept), while the
+  session starts, and for a session that never ran (its start failed), the
+  request as it was sent stands above it, with no chat's frame. A request
+  no person started
   says who handed it over by its trigger ("Event"). Any other request
   (`conversation === null`) shows the request as the person gave it and says
   what will join it. An open question's words are not in the API, so the
@@ -707,7 +717,10 @@ id, and every status is the API's.
   automation's run names it in its pull request. Starting: its words,
   read again every 2 s. Running: the chat under the warning that changes not
   pushed to a branch are lost, read again every 10 s. Stopped or failed: the
-  words, with no chat and so no composer, and no more reads. A failure says
+  words in a line where the warning was (`.session-ended`), above the
+  conversation read from the session's record, with no composer (the
+  composer's own ended line), and no more reads of the session; for a session
+  that never ran, the words alone (below). A failure says
   the runner's message as it came, or the sentence for the API's code
   (`runner_restarted`, `runner_unreachable`, `runner_failed`, and an agent
   run's four: see "Agent runs"), never a code.
@@ -718,9 +731,9 @@ id, and every status is the API's.
   (`.session-conversation`: the timeline takes what the composer leaves and
   scrolls inside it); it shows no header of its own, since the page's names
   the session. The view and the client are most of the app's weight, so
-  `SessionConversation` loads it only for a running session (`React.lazy`),
-  and a chunk that cannot load is logged, then says so in its place
-  (`CHAT_NOT_LOADED_WORDS`).
+  `SessionConversation` loads it only once there is a conversation to show, a
+  running session's or an ended one's (`React.lazy`), and a chunk that cannot
+  load is logged, then says so in its place (`CHAT_NOT_LOADED_WORDS`).
 - **The connection is the services'** (`services/sessionChat.ts`,
   `openSessionChat`): the page asks the API for a pass (`POST
   /api/cloud-sessions/{sessionId}/pass`) once it reads the session running,
@@ -736,11 +749,12 @@ id, and every status is the API's.
   wants it, only while the session runs (`shouldRenewPass`), and an answer of
   none (a 404) has the page read the session at once. The client follows the
   thread (`openLiveConversation`, its record read through
-  `getCloudSessionRecord`'s typed answer, handed in as it is, though nothing
-  reads it until 42.32, CON-200, says the session ended), and the composer's
-  commands run through it (`composerCommand` with `conversation.command`), so
-  `ui` holds no socket and no runtime. The runtime provides the page's
-  `crypto` (`SecureRandom`, a command's id).
+  `getCloudSessionRecord`'s typed answer, handed in as it is, with no cast, so
+  a change to the route's answer the client's port does not take fails this
+  app's typecheck; it is read only once the page says the session ended), and
+  the composer's commands run through it (`composerCommand` with
+  `conversation.command`), so `ui` holds no socket and no runtime. The runtime
+  provides the page's `crypto` (`SecureRandom`, a command's id).
 - **MCP apps** (42.45, CON-213). The chat hands the timeline an app host
   (`appHostOf`, `SessionChat.tsx`): each app's document is drawn only from an
   address the API gives as its frame opens, asked anew each time
@@ -768,8 +782,15 @@ id, and every status is the API's.
   backs off; its words and Try again (`retryNow`) once it is blocked (a pass
   or an address refused). Each failure is logged once, in the client's
   words, which name the host as `This session` (`CHAT_HOST_LABEL`) and never
-  hold a pass or an address.
-- **The composer** sends the person's messages and answers; its draft (the
+  hold a pass or an address. A thread the host refuses shows the host's words
+  in the timeline (`ConversationState.error`), and above it
+  `THREAD_REFUSED_WORDS` with Try again (`followAgain`, which subscribes
+  again). Once the session has ended there is no connection to speak of
+  (`none`), and Try again on it does nothing.
+- **The composer** sends the person's messages and answers, and takes
+  attachments (`allowAttachments`: the session host stores uploads, CON-232),
+  previewing an image from a `blob:` URL of the person's own file, which the
+  page's `img-src` allows beside `data:`; its draft (the
   text, and a message the host has not confirmed, with its ids) is held per
   session in the page's memory (`ui/composerDrafts.ts`), so leaving the page
   and coming back finds it, and a resend keeps its ids. The model picker is
@@ -787,17 +808,55 @@ id, and every status is the API's.
   them) and its `t3code:*` and `consola-agent-ui:*` keys; the session's page
   sweeps them once per page load (`sweepOldChatLeftovers`, from
   `useCloudSession`). A store that refuses is skipped, with a warning.
-- **A session that ends while its page is open**: the read that finds it
-  stopped or failed unmounts the chat (`chatMounted`), which closes its
-  connection; no pass is asked for again, and nothing reconnects. Its stored
-  record replacing the live view is 42.32 (CON-200), which keeps the
-  conversation open across the end (`conversation.ended`) instead.
+- **A session that ends while its page is open** keeps its chat
+  (`chatOnRead`): the chat stays mounted in the same place
+  (`SessionConversation` keeps it at one position in its tree across the end),
+  and the read that finds the session stopped or failed (or a stop's answer,
+  `showStopped`) tells it so (`SessionChat`'s `ended`, the chat's `ended`,
+  the conversation's `conversation.ended`). The client lets the host go: no
+  pass is asked for again, nothing reconnects, and the composer gives way to
+  its ended line. It reads the session's record (`getCloudSessionRecord`)
+  every 5 s while the API answers `none` or `copying`, for the client's grace
+  of 5 minutes, and switches to it once it is sealed and holds what was seen
+  live, so the conversation on screen does not change; a record cut off short
+  of what the page saw leaves the live view in place, and says so. A record
+  holds the thread to its end, which the host stores as it stops, after the
+  page let it go (42.23): its provider session stopped, which the timeline
+  does not draw, and, for a session stopped mid-turn, the turn's end (the run
+  `cancelled`, a request left open cancelled). Those rows change in place at
+  the switch, keyed by their item as before, so none moves or remounts: the
+  page shows how the turn ended, which it could not see live.
+- **An ended session the page opens** is read from its record alone
+  (`openStoredSessionChat`, from the session's `endedAt`, or from now when the
+  API gives none), with no host, no pass and no connection: the same
+  timeline, with no composer. The client's grace counts from the end on the
+  page's clock, so a session that ended long ago is read once.
+- **A session that never ran has no conversation** (`hadConversation`): one
+  whose host never came up ended with no `hostUrl`, which the runner reports
+  only as the session starts running and the API never clears. Its start
+  failed (no runner took an agent run, a repository or harness not offered,
+  connections that did not resolve, a start Consola could not compose, a
+  sandbox or clone that never came up), or it was stopped while it started.
+  Its page shows the failure's words alone, as before the record: no chat is
+  loaded, and no record is read.
+- **Where the record stands is said in words** (`recordNoticeOf`, from the
+  conversation's `record` and where what shows came from, in a line above the
+  timeline, `.session-record`): its first read (`RECORD_READING_WORDS`), a
+  record not saved yet (`RECORD_SAVING_WORDS`), a read that got no answer and
+  is tried again; once the reads stop, a session with no record says it has
+  none (`RECORD_NOT_KEPT_WORDS`), one half copied that it was not saved in
+  full, and a read with no answer its words, each with Try again
+  (`readRecordNow`); a sealed record Consola or the page cannot read says so
+  with the field its reason names; a record cut off says the conversation may
+  end early and why (`cutOffWords`), and app views it left out are counted
+  (`appsNotKeptWords`). A page that saw the session live says it shows what
+  it saw. A whole record says nothing.
 - **A read that fails keeps the page only for a while** (`keepsShownOn`):
   while the API is out (`unavailable`) the list and a session stay as last
   read, saying when. Signed out, with another
-  workspace open, or with the session gone, the page says so instead, and a
-  running chat unmounts: nobody goes on using a session the page can no
-  longer vouch for. Runs keeps its read-only page through all of these; a
+  workspace open, or with the session gone, the page says so instead, and
+  its chat unmounts, live or read from the record: nobody goes on using a
+  session the page can no longer vouch for. Runs keeps its read-only page through all of these; a
   session's page holds a chat with an agent that has a shell.
 - **States** are the API's (`messageForRefusal`), with a session not found
   (none, or another person's: the API says the same of both) and `no_runner`.
@@ -819,9 +878,12 @@ in the Slack thread). Every member opens and may stop one.
   `SessionConversation`): `AgentRunReport` shows the runner's last report,
   the orchestrator's result (`agentRun.summary`, as text with its line breaks
   kept: no Markdown renderer) and each dispatched agent, folded, opening on
-  its report. While it runs that sits above the chat (at most two fifths of
-  its frame) and it is read every 5 s (`sessionPollIntervalMs`); once ended
-  it stays, alone. Opened by its own address (`#/sessions/<id>`), its session
+  its report. That sits above its conversation (at most two fifths of its
+  frame, `.agent-run-pane[data-with-chat]`), live or read from its record,
+  and while it runs it is read every 5 s (`sessionPollIntervalMs`); with no
+  conversation to read (starting, never ran, or its pass refused), it stays
+  alone under the session's words. Opened by its own address (`#/sessions/<id>`),
+  its session
   page also says what it is (the automation in its factory, linking the
   factory's definition; the pull request; the head commit's first seven
   characters) and its phase beside its status.
@@ -1391,7 +1453,15 @@ service calls. `signInRedirect.test.ts` stands in for `window` just for the
 test. `sessionChat.test.ts` also opens a chat for real, over Node's own
 `WebSocket`, `fetch` and `crypto`, at addresses the client refuses (plain
 `http:` off loopback, another session's gateway address: blocked, no pass
-asked) or cannot reach (retrying); a chat against a real host is the cloud
+asked) or cannot reach (retrying), and an ended session's chat against a
+stand-in API whose record route answers a sealed record spelled out in the
+wire's JSON (a short thread's stored events, as the runner's stand-in record
+holds them), or `none`, `copying`, `unreadable` or a refusal: a live chat
+told the session ended lets its host go, asks no pass again and switches to
+the record, and tries the host no more past the backoff it would have retried
+after (a stand-in host on loopback that answers 503 counts each attempt's
+descriptor read), and one opened from the record alone asks no pass at all; a chat
+against a real host is the cloud
 session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`
 reads the drafts' store, with no React; `oldChatLeftovers.test.ts` sweeps

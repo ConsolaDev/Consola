@@ -321,6 +321,17 @@ describe("the session gateway's saved app documents", () => {
     const nobody = await documentOf(document.attachmentId, asGateway(), null);
     expect(nobody.status).toBe(400);
     expect(await answerOf(getGatewayAppDocument, nobody)).toEqual({ error: 'invalid_request' });
+    // An id no record keeps is none, never a store's failure (503), which the gateway would retry.
+    for (const odd of ['html%00', 'html%ED%A0%80', `h${'x'.repeat(256)}`]) {
+      const none = await documentOf(odd);
+      expect(none.status).toBe(404);
+      expect(await answerOf(getGatewayAppDocument, none)).toEqual({ error: 'not_found' });
+    }
+    const otherSession = await app.request(
+      `/api/gateway/sessions/s%00/app-documents/${document.attachmentId}?personId=${person.personId}`,
+      { headers: asGateway() },
+    );
+    expect(otherSession.status).toBe(404);
   });
 
   it("give a person's page the document's address on the session's app origin, with a grant the gateway reads", async () => {

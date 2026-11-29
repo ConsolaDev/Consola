@@ -1,4 +1,12 @@
-import { isId, isRecord, isWholeNumber, read, refused, utf8Length } from './read.js';
+import {
+  isId,
+  isRecord,
+  isStorableText,
+  isWholeNumber,
+  read,
+  refused,
+  utf8Length,
+} from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -88,8 +96,10 @@ export type ConversationRecordAppDocumentPolicy = {
 
 /**
  * An MCP app's saved document (`ui://`), as a record names it. Its bytes are not in the record:
- * they travel and are kept beside it, as a blob named by `sha256`, so a document never has to fit
- * in a part of the record, and whoever serves it checks it against the hash (42.46, CON-214).
+ * they travel beside it (chunks named by `sha256`, printed once for every entry of the same bytes)
+ * and are kept beside it as a blob named by `sha256`, once a record however many entries name it,
+ * so a document never has to fit in a part of the record, and whoever serves it checks it against
+ * the hash (42.46, CON-214).
  *
  * - `attachmentId`: the id the tool item's MCP app reference names;
  * - `sha256` and `bytes`: the saved document's digest in lowercase hex, and its length;
@@ -246,10 +256,13 @@ function readDocument(value: unknown, at: string): ReadResult<ConversationRecord
   if (!isRecord(value)) return refused(`\`${at}\` is not an object`);
   const name = (field: string) => (at === '' ? field : `${at}.${field}`);
   const { attachmentId, sha256, bytes } = value;
+  // The cell keeps the id as text, so one no store keeps exactly (a U+0000, a lone surrogate) is
+  // refused here, and its entry left out and named, rather than fail the seal's write for good.
   if (
     typeof attachmentId !== 'string' ||
     attachmentId.trim() === '' ||
-    attachmentId.length > CONVERSATION_RECORD_ID_MAX
+    attachmentId.length > CONVERSATION_RECORD_ID_MAX ||
+    !isStorableText(attachmentId)
   ) {
     return refused(`\`${name('attachmentId')}\` is not an attachment's id`);
   }
@@ -433,7 +446,9 @@ export function conversationRecordEnd(input: {
 /**
  * Why a sealer leaves out a document its reader would keep, worded to follow the entry's name
  * (`` `appDocuments[2]` `` and then these words), or null to keep it: the cell leaves out a
- * document whose bytes it does not hold whole and as its entry says (`appDocumentBytesProblem`).
+ * document whose bytes it does not hold whole and as its entry says, and any past what it keeps of
+ * a record (`keepAppDocuments`). A seal asks it once for each entry the reader would keep, in the
+ * record's order, and keeps each it answers null for, so it may count what it kept.
  */
 export type AppDocumentProblem = (document: ConversationRecordAppDocument) => string | null;
 

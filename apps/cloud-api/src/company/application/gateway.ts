@@ -1,3 +1,4 @@
+import { CONVERSATION_RECORD_ID_MAX, isStorableText } from '@consola/runner-protocol';
 import type { HostHeaders } from '@consola/runner-protocol';
 import { hostAddressAllowed } from '../domain/hostAddress.js';
 import { maySeeAppDocument, maySocketStay } from '../domain/sessionGateway.js';
@@ -7,6 +8,13 @@ import type { KeptAppDocument } from '../domain/sessionRecord.js';
 import type { GatewayPorts } from './ports.js';
 
 export { readSocketChecks } from '../domain/sessionGateway.js';
+
+/** Whether an id is one a sealed record's documents could be kept under. */
+const isKeptId = (id: string): boolean =>
+  id.length > 0 && id.length <= CONVERSATION_RECORD_ID_MAX && isStorableText(id);
+
+/** A decoder that keeps a leading byte order mark, which a default one drops. */
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /**
  * An MCP app document an ended session's record keeps beside it (42.46, CON-214), for the session
@@ -37,6 +45,9 @@ export async function gatewayAppDocument(
   attachmentId: string,
   personId: string,
 ): Promise<GatewayAppDocumentAnswer> {
+  // An id no record keeps (a U+0000, a lone surrogate, past the longest) is none, and never
+  // reaches the store, whose text columns would refuse it rather than find nothing.
+  if (!isKeptId(sessionId) || !isKeptId(attachmentId)) return { kind: 'not_found' };
   const [session = null] = await ports.sessions.findMany([sessionId]);
   const member =
     session !== null && (await ports.membership.roleOf(personId, session.workspaceId)) !== null;
@@ -45,8 +56,9 @@ export async function gatewayAppDocument(
   if (kept === null) return { kind: 'not_found' };
   const { content, ...entry } = kept;
   // The bytes were made from text as the record was sealed (`gatherAppDocumentTexts`), so they are
-  // UTF-8 and read back as that text exactly.
-  return { kind: 'ok', document: { ...entry, text: new TextDecoder().decode(content) } };
+  // UTF-8 and read back as that text exactly, a leading byte order mark included (t3 keeps one,
+  // and the hash covers it).
+  return { kind: 'ok', document: { ...entry, text: UTF8.decode(content) } };
 }
 
 /**

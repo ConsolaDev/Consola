@@ -299,14 +299,18 @@ left unsealed only for that runner's id ("Copying a session's record out",
   script (`SESSION_FINISH_ARGV`, `consola-session-finish`), which sends the host
   SIGTERM, on which the host prints its record's `record-done` as it stops. It
   then waits for that line, the command's end or `HOST_FINISH_GRACE` (10 s,
-  over the host's 5 s catch-up and under its 15 s shutdown grace), whichever
+  over the host's 8 s for its thread's stop and the catch-up, and under its
+  15 s shutdown grace), whichever
   comes first, and stops the sandbox. A finish script that is not there (a
   template built before it: exit 127) or finds no host (exit 1) is logged and
   waited for not at all, and a finish under way when the runner begins to stop
   ends by half the shutdown's bound, so the stops keep the rest. A session that
-  failed, or whose host said `exit` (it is stopping by itself), is stopped
-  without one. The lifetime stop begins `SANDBOX_STOP_TIMEOUT` and
-  `HOST_FINISH_GRACE` before the cap, so both are over by it.
+  failed, and one the backstop after an `exit` line stops (`exit-line`: its host
+  is ending by itself), are stopped without one. A host that said `exit` and is
+  stopped another way (the cell, the cap, the shutdown) is asked all the same:
+  it printed `record-done` before its `exit` line, so the wait ends at once.
+  The lifetime stop begins `SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE`
+  before the cap, so both are over by it.
 - **Backstops.** The sandbox is stopped whenever its session ends: when its
   command ends, and at once when the session fails while its command runs on
   (a failed clone, a port that cannot be exposed), since an ended session is
@@ -316,8 +320,8 @@ left unsealed only for that runner's id ("Copying a session's record out",
   lifetime cap (`--max-session-minutes`), and on SIGTERM or SIGINT, when it says
   each session's end while the socket is still open, then stops every sandbox,
   then closes the socket (1001) and exits 0. Its stop for the cap comes
-  `SANDBOX_STOP_TIMEOUT` (30 s) before it (halfway to a cap under a minute;
-  `lifetimeStopAfterMs`): the provider stops the sandbox at the cap, or up to a
+  `SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE` (30 s and 10 s) before it
+  (halfway to a cap under 80 s; `lifetimeStopAfterMs`): the provider stops the sandbox at the cap, or up to a
   second before it, and were it first the session's command would end before
   the runner's stop, and read as a sandbox that ended by itself (`failed`). So
   the runner's stop is asked first, and over by the cap, and the session is
@@ -422,10 +426,19 @@ runner's life).
 - **A document's chunks are never changed** (42.46, CON-214): the cell checks a
   document's bytes against its hash, so a scrub would only spoil them. A chunk
   that holds a secret, alone or joined to the end of the chunk before it of
-  the same bytes (`chunkTails`, as long as a secret's longest form,
+  the same bytes (the tail, as long as a secret's longest form,
   `JsonScrubber.reach`, so one cut across two chunks is seen), is left out and
   logged, and so is one that fits in no batch; neither cuts the copy, and the
   cell, finding that document's bytes not whole, leaves it out and names it.
+  A host prints a document's chunks right after its entry, so a copy follows
+  one document's chunks at a time (`chunking`): the entry just taken, until
+  any other line or its last chunk (its bytes reach the length the entry
+  says). A chunk of another hash, or of a document one of whose chunks was
+  left out, is left out and logged, so a host that prints chunks of many
+  hashes never has the runner hold a tail for each. The tail is a string of
+  its own (`ownCopy`: a slice would keep the whole chunk's text alive),
+  counted in what the copy holds, so the runner's holds cap covers it, and
+  dropped with its document's chunks or once the copy takes no more lines.
   A batch carries its chunks in `appDocumentChunks`, after its documents, and
   only when it has some. Chunks are not counted in `taken`.
 - **Batches.** The head starts the copy; each event and document joins the

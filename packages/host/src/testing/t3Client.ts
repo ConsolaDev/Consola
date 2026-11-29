@@ -7,6 +7,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from '@consola/conversation';
 import type { ServerConfig } from '@consola/orchestration/serverWire.ts';
+import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
 import {
   joinSocketFrameParts,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -89,6 +90,25 @@ export type T3Client = {
   readonly initialConfig: ServerConfig;
 };
 
+/** The RPC protocol over a socket as `rpc/session.ts` opens one (JSON, frame parts joined, no retries). */
+const layerProtocol = (url: string, webSockets: Layer.Layer<Socket.WebSocketConstructor>) => {
+  const layerSocket = Layer.effect(
+    Socket.Socket,
+    Effect.map(Effect.service(Socket.Socket), joinSocketFrameParts),
+  ).pipe(
+    Layer.provide(Socket.layerWebSocket(url, { openTimeout: '15 seconds' })),
+    Layer.provide(webSockets),
+  );
+  return Layer.effect(
+    RpcClient.Protocol,
+    RpcClient.makeProtocolSocket({
+      pingTimeout: '15 seconds',
+      retryTransientErrors: false,
+      retryPolicy: Schedule.recurs(0),
+    }),
+  ).pipe(Layer.provide(Layer.mergeAll(layerSocket, RpcSerialization.layerJson)));
+};
+
 /**
  * t3's own RPC client, connected the way `@t3tools/client-runtime` connects it: its protocol client
  * (`rpc/protocol.ts`, `RpcClient.make(WsRpcGroup)`) over the socket `rpc/session.ts` opens (JSON
@@ -100,22 +120,7 @@ export const connectT3Client = Effect.fn('connectT3Client')(function* (
   url: string,
   webSockets: Layer.Layer<Socket.WebSocketConstructor> = Socket.layerWebSocketConstructorGlobal,
 ) {
-  const layerSocket = Layer.effect(
-    Socket.Socket,
-    Effect.map(Effect.service(Socket.Socket), joinSocketFrameParts),
-  ).pipe(
-    Layer.provide(Socket.layerWebSocket(url, { openTimeout: '15 seconds' })),
-    Layer.provide(webSockets),
-  );
-  const layerProtocol = Layer.effect(
-    RpcClient.Protocol,
-    RpcClient.makeProtocolSocket({
-      pingTimeout: '15 seconds',
-      retryTransientErrors: false,
-      retryPolicy: Schedule.recurs(0),
-    }),
-  ).pipe(Layer.provide(Layer.mergeAll(layerSocket, RpcSerialization.layerJson)));
-  const context = yield* Layer.build(layerProtocol);
+  const context = yield* Layer.build(layerProtocol(url, webSockets));
   const client: WsRpcProtocolClient = yield* RpcClient.make(WsRpcGroup).pipe(
     Effect.provideContext(context),
   );
@@ -170,3 +175,20 @@ export const layerNodeWebSockets: Layer.Layer<Socket.WebSocketConstructor> = Lay
 /** t3's client connected to one session of a machine host on its Unix socket. */
 export const connectMachineSession = (socketPath: string, sessionId: string) =>
   connectT3Client(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);
+
+/**
+ * A raw client of the host's `attachments.upload` (`@consola/conversation/attachmentUpload`,
+ * Consola's own beside t3's group), on a socket of its own: it sends what it is given, with none
+ * of `@consola/conversation-client`'s checks, as a client that skips them would.
+ */
+export const connectAttachmentUploads = Effect.fn('connectAttachmentUploads')(function* (
+  url: string,
+  webSockets: Layer.Layer<Socket.WebSocketConstructor> = Socket.layerWebSocketConstructorGlobal,
+) {
+  const context = yield* Layer.build(layerProtocol(url, webSockets));
+  return yield* RpcClient.make(AttachmentUploadRpcGroup).pipe(Effect.provideContext(context));
+});
+
+/** `connectAttachmentUploads` on one session of a machine host, over its Unix socket. */
+export const connectMachineUploads = (socketPath: string, sessionId: string) =>
+  connectAttachmentUploads(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);

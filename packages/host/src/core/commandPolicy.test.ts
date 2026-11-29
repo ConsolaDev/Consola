@@ -10,6 +10,7 @@ import {
   hostCommandId,
   hostMessageId,
   OFFERED_COMMANDS,
+  otherInstanceNamed,
 } from './commandPolicy.ts';
 
 describe('decideCommand', () => {
@@ -44,6 +45,54 @@ describe('decideCommand', () => {
       'runtime-request.respond',
       'thread.model-selection.set',
     ]);
+  });
+});
+
+describe('otherInstanceNamed', () => {
+  const base = { commandId: 'command-1', threadId: 'session-sprocket' };
+
+  it('lets a command name the thread’s own instance, or none, and another model on it', () => {
+    expect(otherInstanceNamed({ ...base, type: 'run.interrupt' }, 'nofolder-personal')).toBeNull();
+    expect(
+      otherInstanceNamed(
+        { ...base, type: 'message.dispatch', modelSelection: undefined },
+        'nofolder-personal',
+      ),
+    ).toBeNull();
+    expect(
+      otherInstanceNamed(
+        {
+          ...base,
+          type: 'thread.model-selection.set',
+          modelSelection: { instanceId: 'nofolder-personal', model: 'claude-sonnet-4-6' },
+        },
+        'nofolder-personal',
+      ),
+    ).toBeNull();
+  });
+
+  it.each(['message.dispatch', 'thread.model-selection.set'])(
+    'names the other instance a %s’s model selection moves the thread to',
+    (type) => {
+      expect(
+        otherInstanceNamed(
+          { ...base, type, modelSelection: { instanceId: 'harness-personal', model: 'opus' } },
+          'nofolder-personal',
+        ),
+      ).toBe('harness-personal');
+    },
+  );
+
+  it('names a provider instance a command carries, and a selection it cannot read', () => {
+    expect(
+      otherInstanceNamed(
+        { ...base, type: 'provider.switch', providerInstanceId: 'harness-personal' },
+        'nofolder-personal',
+      ),
+    ).toBe('harness-personal');
+    expect(
+      otherInstanceNamed({ ...base, type: 'message.dispatch', modelSelection: null }, 'own'),
+    ).toBe('null');
   });
 });
 

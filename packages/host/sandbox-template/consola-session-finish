@@ -9,8 +9,10 @@
 #
 # The host is the process consola-session-start became: it writes its pid to
 # .consola/host.pid as it does. With no pid file (the host is not running yet,
-# or the clone failed), or a pid that is no number or no process, it signals
-# nothing and exits 1, and the runner stops the sandbox at once.
+# or the clone failed), or a pid that is no positive whole number (0 would
+# signal this script's own process group, and -1 every process it may) or no
+# process, it signals nothing and exits 1, and the runner stops the sandbox at
+# once.
 #
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
 # (src/session/bundle.test.ts); the runner never sets it. It prints nothing on
@@ -23,6 +25,6 @@ pid_file="$workspace/.consola/host.pid"
 [ -f "$pid_file" ] || exit 1
 pid=$(cat "$pid_file")
 case "$pid" in
-  '' | *[!0-9]*) exit 1 ;;
+  '' | *[!0-9]* | 0*) exit 1 ;;
 esac
 kill -TERM "$pid" 2>/dev/null || exit 1

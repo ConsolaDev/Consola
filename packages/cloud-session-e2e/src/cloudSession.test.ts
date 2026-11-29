@@ -50,6 +50,7 @@ import {
   standInRecordEvents,
 } from '@consola/runner/src/testing/standInRecord.ts';
 import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import {
   Connectivity,
@@ -134,6 +135,10 @@ const GATEWAY_MAIN = join(
 // sandbox and scrubs from everything it says. Better Auth signs session cookies with the app's
 // `BETTER_AUTH_SECRET`, and so does the test.
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
+// As long as real ones (at least 32 characters): a short stand-in such as `test` turns up in the
+// record's own words (a policy's `.test` domain), and the runner rightly scrubs it out of them.
+const ANTHROPIC_API_KEY = 'sk-ant-sprocket-e2e-stand-in-0123456789abcdef';
+const GIT_TOKEN = 'ghp_sprocketE2eStandIn0123456789abcdefABCD';
 /** The key the app seals what reaches a session's host with: made for the run. */
 const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
 const AUTH_SECRET = 'auth-secret-sprocket-e2e-0123456789abcdef';
@@ -672,6 +677,13 @@ const stateWhere = (
     }),
   );
 
+/**
+ * A projection less what a host's stop changes in it once the turn has settled: its provider
+ * sessions (stopped) and when it last changed.
+ */
+const lessTheStop = (projection: OrchestrationV2ThreadProjection | null) =>
+  projection === null ? null : { ...projection, providerSessions: [], updatedAt: null };
+
 /** Returns once the conversation's stream has stayed at one sequence for a second. */
 const settled = Effect.fn('settled')(
   function* (conversation: Conversation) {
@@ -744,6 +756,8 @@ const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSe
   ].join('\n');
   const secrets = [
     RUNNER_SECRET,
+    ANTHROPIC_API_KEY,
+    GIT_TOKEN,
     AUTH_SECRET,
     GATEWAY_SECRET,
     SESSION_SECRETS_KEY,
@@ -770,8 +784,8 @@ const startRunner = (on: Machine, app: App, sessionHost: readonly string[]): Sta
       ...on.env,
       CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
       CONSOLA_RUNNER_REPOSITORIES: REPOSITORY,
-      ANTHROPIC_API_KEY: 'test',
-      GIT_TOKEN: 'test',
+      ANTHROPIC_API_KEY,
+      GIT_TOKEN,
       CONSOLA_TEST_SESSION_HOST: JSON.stringify(sessionHost),
     },
   );
@@ -942,9 +956,33 @@ describe('a cloud session', () => {
             record: { kind: 'sealed', sealedBy: 'runner', refusal: null, cutOff: null },
           });
           expect(answerIn(ended)).toContain(ASSISTANT_TEXT);
-          // The conversation on the page does not change as it switches to the record.
-          expect(ended.stream.sequence).toBe(seenLive.sequence);
-          expect(ended.stream.projection).toEqual(seenLive.projection);
+          // The conversation on the page does not change as it switches to the record, which
+          // holds the thread to its end: past what the page followed live, only what the host
+          // stored as it stopped, after the page let it go (its provider session, stopped).
+          expect(ended.stream.sequence).toBeGreaterThanOrEqual(seenLive.sequence);
+          expect(lessTheStop(ended.stream.projection)).toEqual(lessTheStop(seenLive.projection));
+          expect(ended.stream.projection?.providerSessions.map((each) => each.status)).toEqual([
+            'stopped',
+          ]);
+
+          // A page opened once the session ended reads the real host's record alone, from the
+          // session's end as the app gives it (no host, no pass, as cloud-web's
+          // `openStoredSessionChat` opens it), and shows what the page that saw it end shows.
+          const { endedAt } = yield* Effect.promise(() => readSession(id));
+          expect(endedAt).toEqual(expect.any(Number));
+          const passesBefore = client.passes.length;
+          const later = yield* openStoredConversation(threadId, {
+            source: recordFromApp(id),
+            endedAt: DateTime.makeUnsafe(Number(endedAt) * 1000),
+          });
+          const opened = yield* stateWhere(later, 'the record to be read', (state) => {
+            return state.record.kind !== 'not-read' && state.record.kind !== 'waiting';
+          });
+          expect(opened).toMatchObject({ phase: 'stored', thread: null, projectionFrom: 'record' });
+          expect(opened.record).toEqual(ended.record);
+          expect(opened.stream.sequence).toBe(ended.stream.sequence);
+          expect(opened.stream.projection).toEqual(ended.stream.projection);
+          expect(client.passes.length).toBe(passesBefore);
         }).pipe(
           Effect.provide(clientLayer(id, hostUrl, throughGateway(issued.body), client)),
           Effect.scoped,

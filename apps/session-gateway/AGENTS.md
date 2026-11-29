@@ -143,7 +143,9 @@ frame, to the host's `/ws` with the same query and the sandbox's headers on
 the upgrade:
 
 - **Frames** over `SOCKET_FRAME_MAX_BYTES` (16 MiB) from either side close the
-  socket (1009) before they are read, and a side that does not keep up
+  socket (1009) before they are read (an attachment goes up as chunks of
+  512 KiB, each a frame of its own, `@consola/conversation`'s "An attachment's
+  upload", so neither this cap nor the request body's is raised for it), and a side that does not keep up
   (`SOCKET_BUFFER_MAX_BYTES` unsent) closes it (1013). No compression is
   negotiated on either side.
 - **Closes** go through as they came: the host's `4401` at a pass's end reaches

@@ -1,6 +1,7 @@
 import { tokenizeCliArgs } from '@consola/harness-core/shared/cliArgs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  folderSettingsOfInstance,
   harnessInstanceOf,
   launchArgsOf,
   modelSelectionOn,
@@ -20,6 +21,7 @@ describe('a harness record', () => {
     expect(instance).toEqual({
       harness: 'claude',
       instanceId: 'harness-work',
+      folderSettings: 'cli',
       config: {
         driver: 'claudeAgent',
         displayName: 'work',
@@ -47,6 +49,36 @@ describe('a harness record', () => {
     expect(harnessInstanceOf({ id: 'c', driverId: 'codex', extraArgs: [] })).toMatchObject({
       harness: 'codex',
       config: { driver: 'codex' },
+    });
+  });
+
+  it('becomes, for sessions that load nothing from their folder, an instance of its own', () => {
+    const record = { id: 'work', driverId: 'claude', configDir: '/c', extraArgs: ['--chrome'] };
+    const instance = harnessInstanceOf(record, 'none');
+    expect(instance).toMatchObject({
+      harness: 'claude',
+      instanceId: 'nofolder-work',
+      folderSettings: 'none',
+      config: {
+        driver: 'claudeAgent',
+        config: {
+          binaryPath: '',
+          homePath: '/c',
+          launchArgs: '--chrome',
+          // Claude Code's user settings alone: nothing of the folder's.
+          settingSources: ['user'],
+        },
+      },
+    });
+    expect(folderSettingsOfInstance(record, 'harness-work')).toBe('cli');
+    expect(folderSettingsOfInstance(record, 'nofolder-work')).toBe('none');
+    expect(folderSettingsOfInstance(record, 'harness-other')).toBeNull();
+    expect(
+      folderSettingsOfInstance({ ...record, id: 'nofolder-work' }, 'nofolder-work'),
+    ).toBeNull();
+    // Codex keeps a folder out by its own record, so it has no such instance.
+    expect(harnessInstanceOf({ id: 'c', driverId: 'codex', extraArgs: [] }, 'none')).toEqual({
+      refused: "Harness c's CLI cannot run without its folder's own settings.",
     });
   });
 
@@ -92,6 +124,22 @@ describe('the machine host’s requests', () => {
     expect(readOpenRequest({ sessionId: 's', cwd: 'w', harness })).toHaveProperty('problem');
     expect(readOpenRequest({ sessionId: 's', cwd: '/w' })).toHaveProperty('problem');
     expect(readOpenRequest('nope')).toHaveProperty('problem');
+  });
+
+  it("reads the person's answer for the folder, yes or no alone", () => {
+    for (const folderAnswer of ['yes', 'no'] as const) {
+      expect(readOpenRequest({ sessionId: 's', cwd: '/w', harness, folderAnswer })).toEqual({
+        sessionId: 's',
+        cwd: '/w',
+        harness,
+        folderAnswer,
+      });
+    }
+    for (const folderAnswer of ['trusted', true, null, '']) {
+      expect(readOpenRequest({ sessionId: 's', cwd: '/w', harness, folderAnswer })).toEqual({
+        problem: 'folderAnswer, when given, must be "yes" or "no".',
+      });
+    }
   });
 
   it('names the session a close is for, and nothing for another path', () => {

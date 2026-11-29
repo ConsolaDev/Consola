@@ -823,6 +823,67 @@ describe('ThreadRuntime', () => {
       REPLAY_TIMEOUT_MS,
     );
 
+    it(
+      'takes an uploaded image into a message as the host stored it, and its record keeps it; refuses one it never stored',
+      () =>
+        withHostSession({}, ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const threadId = ThreadId.make(spec.sessionId);
+            const modelSelection = handle.snapshot().thread.modelSelection;
+            const bytes = new Uint8Array(600);
+            bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+            const upload = {
+              threadId,
+              uploadId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
+              type: 'image',
+              name: 'catalog-portal.png',
+              mimeType: 'image/png',
+              sizeBytes: bytes.length,
+            } as const;
+            const stored = yield* handle.attachments.receive({ ...upload, offset: 0, data: bytes });
+            if (stored.status !== 'stored') throw new Error('not stored');
+
+            // One the host never stored is refused before the orchestrator sees it.
+            const before = handle.snapshotSequence();
+            const refused = yield* handle
+              .dispatch({
+                ...sendMessage(spec, 'Look at this.', modelSelection),
+                attachments: [{ ...stored.attachment, id: `${spec.sessionId}-elsewhere` }],
+              } as OrchestrationV2Command)
+              .pipe(Effect.exit);
+            const error = Exit.isFailure(refused) ? Exit.findErrorOption(refused) : Option.none();
+            expect(Option.getOrUndefined(error)).toBeInstanceOf(ThreadRuntime.AttachmentRefused);
+            expect(handle.snapshotSequence()).toBe(before);
+
+            yield* handle
+              .dispatch({
+                ...sendMessage(spec, 'Look at this.', modelSelection),
+                attachments: [stored.attachment],
+              } as OrchestrationV2Command)
+              .pipe(Effect.forkScoped);
+            const sentMessage = (projection: ReturnType<typeof handle.snapshot>) =>
+              projection.turnItems.find((item) => item.type === 'user_message');
+            const projection = yield* waitForSnapshot(
+              handle,
+              (current) => sentMessage(current) !== undefined,
+              Duration.seconds(10),
+            );
+            const item = sentMessage(projection);
+            expect(item?.type === 'user_message' && item.attachments).toEqual([stored.attachment]);
+
+            // The ended session's record names the attachment as the message carried it.
+            const fromRecord = yield* storedProjection(
+              handle,
+              spec.sessionId,
+              handle.snapshotSequence(),
+            );
+            const kept = fromRecord?.turnItems.find((turn) => turn.type === 'user_message');
+            expect(kept?.type === 'user_message' && kept.attachments).toEqual([stored.attachment]);
+          }),
+        ),
+      REPLAY_TIMEOUT_MS,
+    );
+
     // Review Focus 1: a missing CLI ends in the thread as a failure, never as a spinner, and says
     // in words that Claude Code is not there (42.34, CON-202).
     it.each([

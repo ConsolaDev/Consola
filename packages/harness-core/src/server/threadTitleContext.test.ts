@@ -16,7 +16,7 @@ describe("thread title context", () => {
     ];
     const text = prefix + ATTACHMENT_ONLY_BOOTSTRAP_PROMPT;
     expect(formatThreadTitleContext([{ role: "user", text, attachments }])).toEqual({
-      message: "USER:\n[Attachments: diagram.png]",
+      message: 'USER:\n[Attachments: "diagram.png"]',
       attachments,
     });
     expect(formatThreadTitleContext([{ role: "user", text }])).toEqual({

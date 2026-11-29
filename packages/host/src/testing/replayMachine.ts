@@ -11,8 +11,12 @@
  * `n`th CLI process (`transcriptPart`), for a host stopped and started again between two turns.
  * `none` runs the production composition and
  * mode (`machine/bin.ts` `main`'s), for a start that only reads the record back: a replay whose
- * recording is left unplayed fails as it stops.
+ * recording is left unplayed fails as it stops. With `CONSOLA_TEST_OUTBOUND_FILE=<file>`, every
+ * frame an instance's adapter sends the SDK is appended to that file as a JSON line, so a test
+ * reads the prompt a harness built (an image block read from the stored file) even when it is
+ * not the recording's.
  */
+import { appendFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import { machineCommand, runMachineProcess } from '../machine/bin.ts';
@@ -24,6 +28,11 @@ import { layerComposition, layerCompositionForTests } from '../runtime/orchestra
 import { loadReplay, replayClaudeDriverPerInstance, transcriptPart } from './replay.ts';
 
 const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
+const outboundFile = process.env.CONSOLA_TEST_OUTBOUND_FILE;
+const recordOutbound =
+  outboundFile === undefined || outboundFile === ''
+    ? undefined
+    : (frame: unknown) => appendFileSync(outboundFile, `${JSON.stringify(frame)}\n`);
 const [fixture = '', part] = asked.split(':');
 
 runMachineProcess(
@@ -35,7 +44,9 @@ runMachineProcess(
           const played = part === undefined ? transcript : transcriptPart(transcript, Number(part));
           return yield* machineCommand(argv, (options) =>
             makeMachineSessionsForTests(
-              layerCompositionForTests(options, [replayClaudeDriverPerInstance(played)]),
+              layerCompositionForTests(options, [
+                replayClaudeDriverPerInstance(played, recordOutbound),
+              ]),
               mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
             ),
           );

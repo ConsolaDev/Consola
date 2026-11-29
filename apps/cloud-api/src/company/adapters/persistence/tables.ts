@@ -409,11 +409,49 @@ const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
 });
 
 /**
- * The MCP app documents a sealed record keeps beside it (42.46, CON-214), one row per document its
- * `appDocuments` names: the entry (`attachment_id`, `sha256`, `bytes`, and the policy the tool
- * declared, `csp`, as JSON text, null for none) and the document's bytes (`content`), kept only
- * once they were checked against the entry. Written with the seal, gone with the record and its
- * session, and served to the session gateway alone (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`).
+ * The bytes of the MCP app documents a sealed record keeps beside it (42.46, CON-214), one row per
+ * distinct document (`sha256`) of the record, however many of its entries name it: t3 saves a
+ * fresh document under a new id on every call of an app's tool, so an app called often has many
+ * entries of the same bytes. `content` is the document's bytes and `bytes` their length, kept only
+ * once they were checked against the entries that name them. Written with the seal, at most
+ * `CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX` a record, and gone with the record and its
+ * session.
+ */
+export const conversationRecordAppDocumentContents = pgTable(
+  'conversation_record_app_document_content',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    sha256: text('sha256').notNull(),
+    bytes: integer('bytes').notNull(),
+    content: bytea('content').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.sha256] }),
+    unique('conversation_record_app_document_content_workspace_unique').on(
+      table.workspaceId,
+      table.sessionId,
+      table.sha256,
+    ),
+    foreignKey({
+      name: 'conversation_record_app_document_content_record_fk',
+      columns: [table.workspaceId, table.sessionId],
+      foreignColumns: [conversationRecords.workspaceId, conversationRecords.sessionId],
+    }).onDelete('cascade'),
+    check(
+      'conversation_record_app_document_content_bytes_check',
+      sql`${table.bytes} = octet_length(${table.content}) and ${table.sha256} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);
+
+/**
+ * The MCP app documents a sealed record keeps beside it (42.46, CON-214), one row per entry its
+ * `appDocuments` names (`attachment_id`, the policy the tool declared, `csp`, as JSON text, null for
+ * none), each referring to its bytes by their hash (`conversation_record_app_document_content`).
+ * Written with the seal, at most `CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX` a record, gone with
+ * its bytes, the record and its session, and served to the session gateway alone
+ * (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`).
  */
 export const conversationRecordAppDocuments = pgTable(
   'conversation_record_app_document',
@@ -422,21 +460,19 @@ export const conversationRecordAppDocuments = pgTable(
     sessionId: text('session_id').notNull(),
     attachmentId: text('attachment_id').notNull(),
     sha256: text('sha256').notNull(),
-    bytes: integer('bytes').notNull(),
     csp: text('csp'),
-    content: bytea('content').notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.attachmentId] }),
     foreignKey({
-      name: 'conversation_record_app_document_record_fk',
-      columns: [table.workspaceId, table.sessionId],
-      foreignColumns: [conversationRecords.workspaceId, conversationRecords.sessionId],
+      name: 'conversation_record_app_document_content_fk',
+      columns: [table.workspaceId, table.sessionId, table.sha256],
+      foreignColumns: [
+        conversationRecordAppDocumentContents.workspaceId,
+        conversationRecordAppDocumentContents.sessionId,
+        conversationRecordAppDocumentContents.sha256,
+      ],
     }).onDelete('cascade'),
-    check(
-      'conversation_record_app_document_bytes_check',
-      sql`${table.bytes} = octet_length(${table.content}) and ${table.sha256} ~ '^[0-9a-f]{64}$'`,
-    ),
   ],
 );
 
