@@ -51,7 +51,7 @@ import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
+import { UsageLimitResetFallback } from "../usage/UsageLimitResetFallback.ts";
 import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@consola/harness-core/server/driver";
 import type { ServerProvider } from "@consola/harness-core";

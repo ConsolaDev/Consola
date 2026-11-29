@@ -1,3 +1,5 @@
+import * as ProviderSettingsCatalog from "./provider/ProviderSettingsCatalog.ts";
+import type { ProviderSecretFields } from "./provider/ProviderSettingsCatalog.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   keepUnknownOverrideKeys,
@@ -153,17 +155,18 @@ export interface SettingsClient {
 export function redactServerSettingsForClient(
   settings: ServerSettings,
   client: SettingsClient,
+  providerFields: ProviderSecretFields,
 ): ServerSettings {
   const redacted = mapSettingsSecrets(settings, (secret) =>
     secret.sensitive
       ? { value: "", redacted: secret.redacted || secret.value.length > 0 }
-      : { value: secret.value, redacted: false },
+      : { value: secret.value, redacted: false }, providerFields,
   );
   // Older clients decode secret fields as strings and fail on a reference, so they see a saved secret.
   const shaped = client.secretReferences
     ? redacted
     : mapSettingsSecretValues(redacted, (value) =>
-        isSecretReference(value) ? SECRET_REDACTED : value,
+        isSecretReference(value) ? SECRET_REDACTED : value, providerFields,
       );
   return {
     ...shaped,
@@ -180,15 +183,19 @@ export function redactServerSettingsForClient(
 }
 
 /** A client shown a reference as a saved secret sends that marker back; it keeps the reference. */
-function withEchoedSecretReferences(current: ServerSettings, next: ServerSettings): ServerSettings {
+function withEchoedSecretReferences(
+  current: ServerSettings,
+  next: ServerSettings,
+  providerFields: ProviderSecretFields,
+): ServerSettings {
   const references = new Map<string, SecretReference>();
   mapSettingsSecretValues(current, (value, secretName) => {
     if (isSecretReference(value)) references.set(secretName, value);
     return value;
-  });
+  }, providerFields);
   if (references.size === 0) return next;
   return mapSettingsSecretValues(next, (value, secretName) =>
-    value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value,
+    value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value, providerFields,
   );
 }
 
@@ -728,6 +735,9 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
+  const providerCatalog = yield* ProviderSettingsCatalog.ProviderSettingsCatalog;
+  const providerFields = ProviderSettingsCatalog.providerSecretFieldsOf(providerCatalog);
+  const providerDestinations = ProviderSettingsCatalog.providerSecretDestinationsOf(providerCatalog);
   const { settingsPath } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
@@ -821,7 +831,7 @@ const make = Effect.gen(function* () {
           pending.push(secret);
         }
         return secret;
-      });
+      }, providerFields);
       const moved = new Set<string>();
       for (const secret of pending) {
         const stored = yield* secretStore
@@ -838,7 +848,7 @@ const make = Effect.gen(function* () {
       }
       if (moved.size === 0) return settings;
       return mapSettingsSecrets(settings, (secret) =>
-        moved.has(secret.secretName) ? { value: "", redacted: true } : secret,
+        moved.has(secret.secretName) ? { value: "", redacted: true } : secret, providerFields,
       );
     },
   );
@@ -991,7 +1001,7 @@ const make = Effect.gen(function* () {
       mapSettingsSecrets(settings, (secret) => {
         if (secret.sensitive && secret.redacted) pending.set(secret.secretName, secret);
         return secret;
-      });
+      }, providerFields);
       for (const secret of pending.values()) {
         const value = yield* secretStore.get(secret.secretName).pipe(
           Effect.mapError(
@@ -1016,7 +1026,7 @@ const make = Effect.gen(function* () {
             ? (storedSecrets.get(secret.secretName) ?? "")
             : secret.value,
         redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
-      }));
+      }), providerFields);
     },
   );
 
@@ -1083,13 +1093,13 @@ const make = Effect.gen(function* () {
           inlineValues.set(secret.secretName, secret.value);
         }
         return secret;
-      });
+      }, providerFields);
       const changes: SecretChange[] = [];
       const nextSecretNames = new Set<string>();
       const keptSecretNames = new Set<string>();
       const writtenSecretNames = new Set<string>();
       const inlineWrites = new Map<string, SecretChange>();
-      const settings = mapSettingsSecrets(withEchoedSecretReferences(current, next), (secret) => {
+      const settings = mapSettingsSecrets(withEchoedSecretReferences(current, next, providerFields), (secret) => {
         const metadata = {
           secretName: secret.secretName,
           ...(secret.providerInstanceId !== undefined
@@ -1124,7 +1134,7 @@ const make = Effect.gen(function* () {
         writtenSecretNames.add(secret.secretName);
         changes.push({ ...metadata, kind: "write", value: textEncoder.encode(secret.value) });
         return { value: "", redacted: true };
-      });
+      }, providerFields);
       // A legacy inline value only moves to the store when no row in this save replaces it.
       for (const [secretName, change] of inlineWrites) {
         if (!writtenSecretNames.has(secretName)) changes.push(change);
@@ -1247,7 +1257,8 @@ const make = Effect.gen(function* () {
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSecrets(
           current,
-          withEchoedSecretReferences(current, yield* update(current)),
+          withEchoedSecretReferences(current, yield* update(current), providerFields),
+          providerDestinations,
         );
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
@@ -1280,7 +1291,7 @@ const make = Effect.gen(function* () {
         // After vetting, which can keep stored variables a policy hides from clients.
         const persisted = yield* persistSettingsSecrets(
           current,
-          withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
+          withoutRemovedSecretProviderReferences(current, vettedProviders.settings, providerFields),
         );
         const next = yield* normalizeServerSettings(persisted.settings);
         const materializedNext = yield* Effect.uninterruptibleMask(() =>

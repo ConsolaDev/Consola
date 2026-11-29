@@ -8,8 +8,6 @@ import {
   isSecretReference,
 } from "@t3tools/contracts";
 import {
-  ClaudeSettings,
-  CodexSettings,
   type ProviderInstanceConfig,
   type SettingsSecretValue,
   type UsageLimitSourceId,
@@ -17,14 +15,10 @@ import {
 } from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
-import { AntigravitySettings } from "@consola/harness-antigravity/settings";
-import { acpRegistryClient } from "@consola/harness-acp-registry/client";
-import { cursorClient } from "@consola/harness-cursor/client";
-import { grokClient } from "@consola/harness-grok/client";
-import { kiroClient } from "@consola/harness-kiro/client";
-import { openCodeClient } from "@consola/harness-opencode/client";
-import { museClient } from "@consola/harness-muse/client";
-import { piClient } from "@consola/harness-pi/client";
+import type {
+  ProviderSecretDestinations,
+  ProviderSecretFields,
+} from "./provider/ProviderSettingsCatalog.ts";
 import {
   readSecretFieldValues,
   SOURCE_CONTROL_HOST_SECRET_FIELDS,
@@ -34,23 +28,6 @@ import {
 
 export const SECRET_REDACTED = "\u2022\u2022\u2022\u2022\u2022\u2022";
 
-const providerSecretFields = new Map([
-  ["codex", secretSettingsFields(CodexSettings)],
-  ["claudeAgent", secretSettingsFields(ClaudeSettings)],
-  ["antigravity", secretSettingsFields(AntigravitySettings)],
-  ...[
-    cursorClient,
-    grokClient,
-    kiroClient,
-    museClient,
-    openCodeClient,
-    piClient,
-    acpRegistryClient,
-  ].map(
-    (definition) =>
-      [definition.driverKind, secretSettingsFields(definition.settingsSchema)] as const,
-  ),
-]);
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
@@ -77,9 +54,14 @@ type SecretFieldsMapper = (
 ) => Record<string, unknown>;
 type ProviderEnvironment = NonNullable<ProviderInstanceConfig["environment"]>;
 
+/**
+ * `providerFields` is each driver's secret settings fields, from the settings forms the host hands
+ * in (`ProviderSettingsCatalog`): the orchestration knows no harness's own.
+ */
 export function mapSettingsSecrets(
   settings: ServerSettings,
   map: (secret: SettingsSecret) => SecretValue,
+  providerFields: ProviderSecretFields,
 ): ServerSettings {
   const mapFields: SecretFieldsMapper = (fields, secretFields, name) => {
     const next = { ...fields };
@@ -102,7 +84,7 @@ export function mapSettingsSecrets(
     return next;
   };
 
-  return mapSecretFieldGroups(settings, mapFields, (instanceId, environment) =>
+  return mapSecretFieldGroups(settings, providerFields, mapFields, (instanceId, environment) =>
     environment.map((variable) => {
       const { valueRedacted: _omit, ...rest } = variable;
       // A secret reference is not itself secret; storage sees the value cleared.
@@ -133,10 +115,11 @@ export function mapSettingsSecrets(
 export function mapSettingsSecretValues(
   settings: ServerSettings,
   map: (value: SettingsSecretValue, secretName: string) => SettingsSecretValue,
+  providerFields: ProviderSecretFields,
 ): ServerSettings {
   const mapValue = (value: unknown, secretName: string) =>
     typeof value === "string" || isSecretReference(value) ? map(value, secretName) : value;
-  return mapSecretFieldGroups(settings, (fields, secretFields, name) => {
+  return mapSecretFieldGroups(settings, providerFields, (fields, secretFields, name) => {
     const next = { ...fields };
     for (const field of secretFields) {
       if (!(field in next)) continue;
@@ -160,6 +143,7 @@ export function mapSettingsSecretValues(
 
 function mapSecretFieldGroups(
   settings: ServerSettings,
+  providerFields: ProviderSecretFields,
   mapFields: SecretFieldsMapper,
   mapEnvironment: (instanceId: string, environment: ProviderEnvironment) => ProviderEnvironment = (
     _instanceId,
@@ -177,7 +161,7 @@ function mapSecretFieldGroups(
             ? {
                 config: mapFields(
                   config as Record<string, unknown>,
-                  providerSecretFields.get(instance.driver) ?? [],
+                  providerFields.get(instance.driver) ?? [],
                   (field, serverHost) =>
                     `provider-config-${encode(instanceId)}-${encode(instance.driver)}-${encode(field)}` +
                     (serverHost === null ? "" : `-${encode(serverHost)}`),
@@ -275,13 +259,14 @@ function mapSecretFieldGroups(
 export function withoutRemovedSecretProviderReferences(
   current: ServerSettings,
   next: ServerSettings,
+  providerFields: ProviderSecretFields,
 ): ServerSettings {
   const removed = new Set(
     Object.keys(current.secretProviders).filter((id) => !Object.hasOwn(next.secretProviders, id)),
   );
   if (removed.size === 0) return next;
   const isRemoved = (value: unknown) => isSecretReference(value) && removed.has(value.provider);
-  const fields = mapSettingsSecretValues(next, (value) => (isRemoved(value) ? "" : value));
+  const fields = mapSettingsSecretValues(next, (value) => (isRemoved(value) ? "" : value), providerFields);
   return {
     ...fields,
     providerInstances: Object.fromEntries(
@@ -306,11 +291,6 @@ const destination = (url: unknown) => {
   return parsed.href;
 };
 
-/** Per provider driver, the config field holding a secret and the one naming where it is sent. */
-const providerSecretDestinations = new Map<string, readonly [secret: string, url: string]>([
-  [openCodeClient.driverKind, ["serverPassword", "serverUrl"]],
-]);
-
 /**
  * `next` with a kept secret cleared when the address it is sent to changed: a saved secret goes
  * only to the address it was saved for. A newly entered secret stays.
@@ -318,6 +298,9 @@ const providerSecretDestinations = new Map<string, readonly [secret: string, url
 export function withoutRedirectedSecrets(
   current: ServerSettings,
   next: ServerSettings,
+  // Per provider driver, the config field holding a secret and the one naming where it is sent,
+  // from the settings forms the host hands in (`ProviderSettingsCatalog`).
+  providerSecretDestinations: ProviderSecretDestinations,
 ): ServerSettings {
   const kept = (secret: unknown, saved: unknown) =>
     secret === SECRET_REDACTED ||

@@ -40,11 +40,9 @@ import {
   type TerminalSessionStatus,
   type TerminalSummary,
   type TerminalWriteInput,
+  type ServerSettings as ServerSettingsData,
 } from "@t3tools/contracts";
-import {
-  ClaudeSettings,
-  CodexSettings,
-} from "@consola/harness-core";
+import type { ProviderInstanceConfig, ProviderInstanceConfigMap } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
@@ -53,7 +51,6 @@ import { stripAppImageRuntimeEnv } from "@consola/harness-core/shared/appImageRu
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@consola/harness-core/server/shell";
 
-import { acpRegistryManagedBinaryDirectories } from "@consola/harness-acp-registry/server";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -79,9 +76,6 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { resolveCodexHomeLayout } from "@consola/harness-codex/server";
-import { makeClaudeEnvironment } from "@consola/harness-claude/server";
-import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@consola/harness-core/server/pathExpansion";
@@ -147,8 +141,6 @@ const TERMINAL_ENV_BLOCKLIST = new Set([
 ]);
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const MAX_TERMINAL_LABEL_LENGTH = 128;
-const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
-const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 
 class TerminalSubprocessCheckError extends Schema.TaggedError<TerminalSubprocessCheckError>()(
   "TerminalSubprocessCheckError",
@@ -1828,10 +1820,42 @@ interface TerminalManagerOptions {
   >;
 }
 
+/**
+ * What a harness adds to a terminal it did not start: t3's server added Codex's `CODEX_HOME` and
+ * Claude's config folder to a terminal opened for one of their instances, and the ACP registry's
+ * managed installs to every terminal's `PATH`. The orchestration names no harness, so a host that
+ * runs these terminals hands that in; by default a terminal gets none of it. The session host runs
+ * none (its `TerminalManager` is a stand-in).
+ */
+export interface TerminalProviderEnvironmentShape {
+  /** The instance's own variables over `environment`, for a terminal opened for it. */
+  readonly forInstance: (
+    instance: ProviderInstanceConfig,
+    environment: Record<string, string | undefined>,
+  ) => Effect.Effect<Record<string, string | undefined>>;
+  /** Folders of managed CLI installs a terminal's `PATH` ends with. */
+  readonly managedBinaryDirectories: (input: {
+    readonly cacheDir: string;
+    readonly toolsDir: string;
+    readonly platform: NodeJS.Platform;
+    readonly architecture: string;
+  }) => Effect.Effect<ReadonlyArray<string>>;
+}
+
+export class TerminalProviderEnvironment extends Context.Reference<TerminalProviderEnvironmentShape>(
+  "@consola/orchestration/terminal/Manager/TerminalProviderEnvironment",
+  {
+    defaultValue: () => ({
+      forInstance: (_instance, environment) => Effect.succeed(environment),
+      managedBinaryDirectories: () => Effect.succeed([]),
+    }),
+  },
+) {}
+
 export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   "terminal.resolveProviderInstanceTerminalEnvironment",
 )(function* (input: {
-  readonly deriveProviderInstanceConfigMap: typeof deriveProviderInstanceConfigMap;
+  readonly deriveProviderInstanceConfigMap: (settings: ServerSettingsData) => ProviderInstanceConfigMap;
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
   readonly path: Path.Path;
   readonly rawProviderInstanceId: string;
@@ -1847,23 +1871,8 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   }
 
   let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
-  if (instance.driver === "codex") {
-    const config = decodeCodexSettings(instance.config ?? {});
-    if (Option.isSome(config)) {
-      const layout = yield* resolveCodexHomeLayout(config.value).pipe(
-        Effect.provideService(Path.Path, input.path),
-      );
-      if (layout.effectiveHomePath)
-        resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
-    }
-  } else if (instance.driver === "claudeAgent") {
-    const config = decodeClaudeSettings(instance.config ?? {});
-    if (Option.isSome(config)) {
-      resolved = yield* makeClaudeEnvironment(config.value, resolved).pipe(
-        Effect.provideService(Path.Path, input.path),
-      );
-    }
-  }
+  const providerEnvironment = yield* TerminalProviderEnvironment;
+  resolved = yield* providerEnvironment.forInstance(instance, resolved);
 
   return Object.fromEntries(
     Object.entries(resolved).filter((entry): entry is [string, string] => entry[1] !== undefined),
@@ -1872,7 +1881,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 
 /** @public */
 export const make = Effect.fn("TerminalManager.make")(function* (
-  deriveConfigMap: typeof deriveProviderInstanceConfigMap,
+  deriveConfigMap: (settings: ServerSettingsData) => ProviderInstanceConfigMap,
 ) {
   const { terminalLogsDir, providerStatusCacheDir, baseDir } = yield* ServerConfig.ServerConfig;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
@@ -3045,14 +3054,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               options.managedBinaryCacheDir !== undefined &&
               options.managedBinaryToolsDir !== undefined
             ) {
-              const managedDirectories = yield* acpRegistryManagedBinaryDirectories({
+              const managedDirectories = yield* (
+                yield* TerminalProviderEnvironment
+              ).managedBinaryDirectories({
                 cacheDir: options.managedBinaryCacheDir,
                 toolsDir: options.managedBinaryToolsDir,
                 platform,
                 architecture,
               }).pipe(
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-                Effect.provideService(Path.Path, path),
                 withShellPreparationTimeout,
                 Effect.catchTags({ TimeoutError: () => Effect.succeed([]) }),
               );
@@ -4302,5 +4311,5 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 });
 
-export const layer = (deriveConfigMap: typeof deriveProviderInstanceConfigMap) =>
+export const layer = (deriveConfigMap: (settings: ServerSettingsData) => ProviderInstanceConfigMap) =>
   Layer.effect(TerminalManager, make(deriveConfigMap)).pipe(Layer.provide(ProcessRunner.layer));

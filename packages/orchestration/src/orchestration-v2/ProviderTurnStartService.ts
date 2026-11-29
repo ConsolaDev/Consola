@@ -1,4 +1,3 @@
-import { classifyCodexManagedError } from "@consola/harness-codex/server";
 import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -35,13 +34,9 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import * as ServerConfig from "../config.ts";
-import {
-  CLAUDE_PROVIDER,
-  CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
-} from "@consola/harness-claude/server";
+import * as ProviderTurnFailures from "./ProviderTurnFailures.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -242,53 +237,42 @@ function unsettledStoppedProviderTurn(
 }
 
 export const isProviderTurnStartError = Schema.is(ProviderTurnStartError);
-const isProviderAdapterProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
 const isProviderAdapterTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
 const isProviderAdapterOpenSessionError = Schema.is(
   ProviderAdapter.ProviderAdapterOpenSessionError,
 );
 
 /**
- * Claude refuses these before it reads the prompt: replacing a process running background work,
- * launch arguments whose appended system prompt or settings cannot be read, or MCP registration
- * that never answers while the query opens. A query that ends before the turn attaches (such as a
- * rejected resume point) never received the prompt either.
+ * Whether the turn never reached the provider's prompt: a harness's own refusals (`failures`, the
+ * host's: Claude's replaced process running background work, an unreadable appended system prompt
+ * or settings, an MCP registration that never answers, a query that ended before the turn
+ * attached), or an adapter that says so itself, anywhere along the cause chain.
  */
-const PROMPT_REFUSAL_TAGS = [
-  "ClaudeBackgroundWorkBlocksQueryReplacementError",
-  "ClaudeAppendSystemPromptFileError",
-  "ClaudeAppendSystemPromptMissingValueError",
-  "ClaudeSettingsLaunchArgError",
-  "ClaudeMcpRegistrationTimeoutError",
-] as const;
-
-const refusedBeforePrompt = (error: unknown): boolean =>
-  PROMPT_REFUSAL_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
+const refusedBeforePrompt = (
+  failures: ProviderTurnFailures.ProviderTurnFailuresShape,
+  error: unknown,
+): boolean =>
+  failures.refusedBeforePrompt(error) ||
   (isProviderAdapterTurnStartError(error) && error.refusedBeforePrompt === true) ||
-  (isProviderAdapterProtocolError(error) &&
-    error.driver === CLAUDE_PROVIDER &&
-    error.detail === CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL) ||
-  (Predicate.hasProperty(error, "cause") && refusedBeforePrompt(error.cause));
+  (Predicate.hasProperty(error, "cause") && refusedBeforePrompt(failures, error.cause));
 
 // The provider may have acted on a request it never answered, so a retry could duplicate it.
-const OUTCOME_UNKNOWN_TAGS = ["CodexAppServerUnresponsiveError"] as const;
+const outcomeUnknown = (
+  failures: ProviderTurnFailures.ProviderTurnFailuresShape,
+  error: unknown,
+): boolean =>
+  failures.outcomeUnknown(error) ||
+  (Predicate.hasProperty(error, "cause") && outcomeUnknown(failures, error.cause));
 
-const outcomeUnknown = (error: unknown): boolean =>
-  OUTCOME_UNKNOWN_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
-  (Predicate.hasProperty(error, "cause") && outcomeUnknown(error.cause));
-
-// An ACP agent that restarted under a loaded thread reloads its session when the turn starts, before
-// any prompt. A failed reload is a failed resume that surfaced after the run began.
-const NATIVE_SESSION_LOAD_METHODS: ReadonlySet<unknown> = new Set([
-  "session/load",
-  "session/resume",
-]);
-
-const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
-
-const nativeSessionLoadFailed = (error: unknown): boolean =>
-  (isAcpRequestError(error) && NATIVE_SESSION_LOAD_METHODS.has(error.method)) ||
-  (Predicate.hasProperty(error, "cause") && nativeSessionLoadFailed(error.cause));
+// An agent that restarted under a loaded thread reloads its session when the turn starts, before
+// any prompt (ACP's `session/load`). A failed reload is a failed resume that surfaced after the run
+// began.
+const nativeSessionLoadFailed = (
+  failures: ProviderTurnFailures.ProviderTurnFailuresShape,
+  error: unknown,
+): boolean =>
+  failures.nativeSessionLoadFailed(error) ||
+  (Predicate.hasProperty(error, "cause") && nativeSessionLoadFailed(failures, error.cause));
 
 /**
  * Whether a non-truncating provider's native session lost the conversation kept before `run`.
@@ -412,6 +396,7 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
+    const harnessFailures = yield* ProviderTurnFailures.ProviderTurnFailures;
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -1309,7 +1294,7 @@ export const layer: Layer.Layer<
       ) {
         const loaded = yield* Effect.result(load);
         if (loaded._tag === "Success") return loaded.success;
-        if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
+        if (input.willRetry === true && !outcomeUnknown(harnessFailures, loaded.failure)) {
           return yield* loaded.failure;
         }
         yield* settleStartFailure({
@@ -2024,7 +2009,7 @@ export const layer: Layer.Layer<
               item.type === "error" &&
               item.nodeId === previous.rootNodeId &&
               (item.failure.code === "invalid_encrypted_content" ||
-                classifyCodexManagedError(item.failure.message)?.code ===
+                harnessFailures.failureCode(item.failure.message) ===
                   "invalid_encrypted_content"),
           );
         });
@@ -2121,7 +2106,7 @@ export const layer: Layer.Layer<
         if (
           resumed._tag === "Failure" &&
           (resumed.failure._tag === "ProviderAdapterThreadInUseError" ||
-            outcomeUnknown(resumed.failure))
+            outcomeUnknown(harnessFailures, resumed.failure))
         ) {
           return yield* loadFromProvider(Effect.fail(resumed.failure));
         }
@@ -2535,7 +2520,7 @@ export const layer: Layer.Layer<
           yield* operation.pipe(
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
-              refusedBeforePrompt(error) || nativeSessionLoadFailed(error)
+              refusedBeforePrompt(harnessFailures, error) || nativeSessionLoadFailed(harnessFailures, error)
                 ? delivery.unsent.pipe(
                     Effect.catchCause(() =>
                       Effect.logWarning("Failed to restore unsent context handoffs", {
@@ -2604,8 +2589,8 @@ export const layer: Layer.Layer<
         ) {
           if (
             resumeFellBack ||
-            !nativeSessionLoadFailed(error) ||
-            outcomeUnknown(error) ||
+            !nativeSessionLoadFailed(harnessFailures, error) ||
+            outcomeUnknown(harnessFailures, error) ||
             !(yield* isCurrentAttemptInStatus("running")) ||
             (yield* hasPendingWork(runningProviderThread))
           )

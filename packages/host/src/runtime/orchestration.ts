@@ -2,7 +2,7 @@
 import { homedir } from 'node:os';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import type { ProviderInstanceConfig, ProviderInstanceConfigMap } from '@consola/harness-core';
+import type { ProviderInstanceConfig } from '@consola/harness-core';
 import * as AcpRegistrySupport from '@consola/harness-acp-registry/server/AcpRegistrySupport';
 import { ClaudeAdapterV2 } from '@consola/harness-claude/server';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
@@ -36,7 +36,6 @@ import * as ProviderSessionManager from '@consola/orchestration/orchestration-v2
 import * as RuntimeLayer from '@consola/orchestration/orchestration-v2/runtimeLayer.ts';
 import * as SqlitePersistence from '@consola/orchestration/persistence/Sqlite.ts';
 import * as ManagedPolicy from '@consola/orchestration/policy/ManagedPolicy.ts';
-import * as ManagedProviders from '@consola/orchestration/policy/managedProviders.ts';
 import * as PortScanner from '@consola/orchestration/preview/PortScanner.ts';
 import * as WorktreeSetupTracker from '@consola/orchestration/project/WorktreeSetupTracker.ts';
 import { CodexInstallation } from '@consola/harness-codex/server';
@@ -44,9 +43,9 @@ import { CodexManagedTokenBroker } from '@consola/harness-codex/server';
 import * as ModelManifest from '@consola/orchestration/provider/ModelManifest.ts';
 import * as ProviderHostLive from '@consola/orchestration/provider/ProviderHostLive.ts';
 import * as ProviderInstallationGate from '@consola/harness-core/server/ProviderInstallationGate';
-import * as ProviderInstanceRegistry from '@consola/orchestration/provider/ProviderInstanceRegistry.ts';
 import * as ProviderInstanceRegistryHydration from '@consola/orchestration/provider/ProviderInstanceRegistryHydration.ts';
-import * as ProviderOrchestrationAdapterInfrastructure from '@consola/orchestration/provider/ProviderOrchestrationAdapterInfrastructure.ts';
+import * as ProviderSettingsCatalog from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import * as ProviderTurnFailures from '@consola/orchestration/orchestration-v2/ProviderTurnFailures.ts';
 import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import * as PullRequestFilesViewed from '@consola/orchestration/persistence/PullRequestFilesViewed.ts';
 import * as ProcessRunner from '@consola/harness-core/server/processRunner';
@@ -61,7 +60,6 @@ import * as PullRequestService from '@consola/orchestration/pullRequest/PullRequ
 import * as WorkspacePaths from '@consola/orchestration/workspace/WorkspacePaths.ts';
 import * as SourceControlRateLimit from '@t3tools/source-control-core/server/SourceControlRateLimit';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
-import * as SecretResolver from '@consola/orchestration/secrets/SecretResolver.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import * as SourceControlBuiltInDrivers from '@consola/orchestration/sourceControl/builtInDrivers.ts';
 import * as SourceControlProviderRegistry from '@consola/orchestration/sourceControl/SourceControlProviderRegistry.ts';
@@ -74,7 +72,12 @@ import * as LayoutCommandApprovals from '@consola/orchestration/workspace/Layout
 import * as TaskFolders from '@consola/orchestration/workspace/TaskFolders.ts';
 import * as TaskFolderStore from '@consola/orchestration/workspace/TaskFolderStore.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
-import { hostDriverFor } from './drivers.ts';
+import {
+  HOST_MANIFEST_CHECKS,
+  HOST_SETTINGS_FORMS,
+  HOST_TURN_FAILURES,
+  hostDriverFor,
+} from './drivers.ts';
 import * as HostStandIns from './standIns.ts';
 
 export interface OrchestrationOptions {
@@ -145,48 +148,34 @@ const isManagedCodex = (entry: ProviderInstanceConfig): boolean =>
   (entry.config as { readonly setupMode?: unknown }).setupMode === 'managed';
 
 /**
- * t3's provider instances, hydrated as `ProviderInstanceRegistryHydration.layer` does, but from
- * `drivers` rather than t3's `BUILT_IN_DRIVERS` (which include Cursor): the instances t3 derives
- * from the settings, for those drivers only, over the adapters' own infrastructure.
+ * t3's provider instances, hydrated by the orchestration (`ProviderInstanceRegistryHydration.layer`)
+ * from `drivers`, the host's, never a built-in list (the orchestration has none, and t3's included
+ * Cursor): the instances the settings derive, for those drivers only and never a managed Codex,
+ * over what the drivers' adapters need from their harnesses.
  */
-const layerProviderInstances = <R>(drivers: ReadonlyArray<AnyProviderDriver<R>>) =>
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const serverSettings = yield* ServerSettings.ServerSettingsService;
-      const settings = yield* serverSettings.getSettings;
-      const kinds = new Set(drivers.map((driver) => driver.driverKind));
-      const configMap: ProviderInstanceConfigMap = Object.fromEntries(
-        Object.entries(
-          ProviderInstanceRegistryHydration.deriveProviderInstanceConfigMap(settings),
-        ).filter(([, entry]) => kinds.has(entry.driver) && !isManagedCodex(entry)),
-      );
-      const hostEnvironment = ManagedProviders.providerHostEnvironment(
-        serverSettings.managedPolicy,
-        yield* HostProcess.Environment,
-      );
-      return ProviderInstanceRegistry.layer({
-        drivers,
-        configMap,
-        blockedReason: (driver) =>
-          ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
-      }).pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ClaudeAdapterV2.layerQueryRunner,
-            CodexAdapterV2.layerAppServerClientFactory,
-            ProviderOrchestrationAdapterInfrastructure.layerIdAllocator,
-            // The same reference the runtime layer uses, so both share one request queue.
-            ProviderContinuationRequests.layer,
-          ),
-        ),
-        // Drivers launch from the host's environment less what a managed policy ignores, as in
-        // t3's hydration.
-        Layer.provide(Layer.succeed(HostProcess.Environment, hostEnvironment)),
-        Layer.provide(AcpRegistrySupport.layerFromHost),
-        Layer.provide(SecretResolver.layer),
-      );
-    }),
-  );
+const layerProviderInstances = <R>(drivers: ReadonlyArray<AnyProviderDriver<R>>) => {
+  const kinds = new Set(drivers.map((driver) => driver.driverKind));
+  return ProviderInstanceRegistryHydration.layer({
+    drivers,
+    infrastructure: Layer.mergeAll(
+      ClaudeAdapterV2.layerQueryRunner,
+      CodexAdapterV2.layerAppServerClientFactory,
+      AcpRegistrySupport.layerFromHost,
+    ),
+    includes: (entry) => kinds.has(entry.driver) && !isManagedCodex(entry),
+  });
+};
+
+/**
+ * What the orchestration asks of the harnesses the host registers (`drivers.ts`), since it names
+ * none: their settings forms, what they know of their own failures, and their rules for a fetched
+ * model manifest.
+ */
+const layerHarnessKnowledge = Layer.mergeAll(
+  Layer.succeed(ProviderSettingsCatalog.ProviderSettingsCatalog, HOST_SETTINGS_FORMS),
+  Layer.succeed(ProviderTurnFailures.ProviderTurnFailures, HOST_TURN_FAILURES),
+  Layer.succeed(ModelManifest.ModelManifestChecks, HOST_MANIFEST_CHECKS),
+);
 
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));
 
@@ -259,6 +248,7 @@ const layerServerBase = (stateDir: string) =>
     Layer.provideMerge(Layer.sync(HostProcess.HomeDirectory, () => homedir())),
     Layer.provideMerge(FetchHttpClient.layer),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provideMerge(layerHarnessKnowledge),
   );
 
 const layerServerInfrastructure = (stateDir: string, harness: SessionSpec['harness']) =>

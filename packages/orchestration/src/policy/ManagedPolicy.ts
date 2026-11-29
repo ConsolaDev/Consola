@@ -4,6 +4,7 @@
  *
  * @module ManagedPolicy
  */
+import * as ProviderSettingsCatalog from "../provider/ProviderSettingsCatalog.ts";
 import * as NodeModule from "node:module";
 
 import { ManagedPolicyDocument, type ManagedPolicySummary } from "@t3tools/contracts";
@@ -90,7 +91,12 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
     });
   }
   const maxRuntimeMode = document.limits?.maxRuntimeMode;
-  const settings = ManagedSettings.makeManagedSettings(document.settings ?? {}, maxRuntimeMode);
+  const catalog = yield* ProviderSettingsCatalog.ProviderSettingsCatalog;
+  const settings = ManagedSettings.makeManagedSettings(
+    document.settings ?? {},
+    maxRuntimeMode,
+    ProviderSettingsCatalog.providerSecretFieldsOf(catalog),
+  );
   if (settings._tag === "Invalid") {
     return yield* new ManagedPolicyFileError({ path, reason: settings.reason });
   }
@@ -103,6 +109,7 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
           providerLimits ?? {},
           maxRuntimeMode,
           yield* HostProcess.Platform,
+          catalog,
         );
   if (providers?._tag === "Invalid") {
     return yield* new ManagedPolicyFileError({ path, reason: providers.reason });
@@ -186,12 +193,13 @@ const make = Effect.gen(function* () {
         )
       : Option.none<string>();
   const platform = yield* HostProcess.Platform;
+  const catalog = yield* ProviderSettingsCatalog.ProviderSettingsCatalog;
   const policy = yield* Option.match(devPath, {
     onSome: load,
     onNone: () =>
       readManagedPolicy(
         platform,
-        ManagedProviders.knownDriverLabels().map(({ driver }) => driver),
+        ManagedProviders.knownDriverLabels(catalog).map(({ driver }) => driver),
       ).pipe(
         Effect.flatMap((found) =>
           fromDocument(found?.source ?? managedPolicyPath(platform), found?.document),

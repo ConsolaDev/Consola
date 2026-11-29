@@ -1,3 +1,4 @@
+import type { ProviderSecretFields } from "../provider/ProviderSettingsCatalog.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicySetting,
@@ -279,7 +280,8 @@ export function listManageableSettings() {
 /** Build the overlay for a policy's settings, or describe the first entry this build cannot apply. */
 export function makeManagedSettings(
   settings: Readonly<Record<string, ManagedPolicySetting>>,
-  maxRuntimeMode?: RuntimeMode,
+  maxRuntimeMode: RuntimeMode | undefined,
+  providerFields: ProviderSecretFields,
 ):
   | { readonly _tag: "Valid"; readonly settings: ManagedSettings }
   | { readonly _tag: "Invalid"; readonly reason: string } {
@@ -376,7 +378,7 @@ export function makeManagedSettings(
   mapSettingsSecrets(decoded.value, (secret) => {
     if (secret.sensitive && !secret.redacted && secret.value.length > 0) holdsCredential = true;
     return secret;
-  });
+  }, providerFields);
   if (holdsCredential) {
     return {
       _tag: "Invalid",

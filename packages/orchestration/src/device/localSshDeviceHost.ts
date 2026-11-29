@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import { HostnameLookupError } from "@consola/harness-core/server/HostProcess";
 
 export const LocalDeviceHostAddresses = Context.Reference<ReadonlySet<string>>(
-  "LocalDeviceHostAddresses",
+  "@consola/orchestration/device/localSshDeviceHost/LocalDeviceHostAddresses",
   {
     defaultValue: () =>
       new Set(

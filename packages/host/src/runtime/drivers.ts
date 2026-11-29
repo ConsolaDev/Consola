@@ -5,17 +5,30 @@ import {
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import type { ModelSelection } from '@consola/conversation';
-import { AcpRegistryDriver } from '@consola/harness-acp-registry/server';
+import { acpRegistryClient } from '@consola/harness-acp-registry/client';
+import { AcpRegistryDriver, acpNativeSessionLoadFailed } from '@consola/harness-acp-registry/server';
 import type { AcpRegistryDriverEnv } from '@consola/harness-acp-registry/server';
-import { ClaudeDriver } from '@consola/harness-claude/server';
+import { claudeClient } from '@consola/harness-claude/client';
+import {
+  ClaudeDriver,
+  claudeRefusedBeforePrompt,
+  hasValidClaudeManifestAdapters,
+} from '@consola/harness-claude/server';
 import type { ClaudeDriverEnv } from '@consola/harness-claude/server';
-import { CodexDriver } from '@consola/harness-codex/server';
+import { codexClient } from '@consola/harness-codex/client';
+import { CodexDriver, codexFailureCode, codexOutcomeUnknown } from '@consola/harness-codex/server';
 import type { CodexDriverEnv } from '@consola/harness-codex/server';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
+import { openCodeClient } from '@consola/harness-opencode/client';
 import { OpenCodeDriver } from '@consola/harness-opencode/server';
 import type { OpenCodeDriverEnv } from '@consola/harness-opencode/server';
+import { piClient } from '@consola/harness-pi/client';
 import { PiDriver } from '@consola/harness-pi/server';
 import type { PiDriverEnv } from '@consola/harness-pi/server';
+import { combineHarnessFailures } from '@consola/orchestration/orchestration-v2/ProviderTurnFailures.ts';
+import type { ProviderTurnFailuresShape } from '@consola/orchestration/orchestration-v2/ProviderTurnFailures.ts';
+import type { ModelManifestCheck } from '@consola/orchestration/provider/ModelManifest.ts';
+import type { ProviderSettingsForm } from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { withoutCliCredentialsDriver } from './credentials.ts';
 
@@ -27,9 +40,10 @@ export type HostDriversEnv =
   | PiDriverEnv;
 
 /**
- * t3's drivers for the CLIs a Consola session offers, as t3's `BUILT_IN_DRIVERS`
- * (`apps/server/src/provider/builtInDrivers.ts`) lists them and in its order. Cursor is never one
- * of them. Not exported: the host only ever hydrates them guarded, as `HOST_DRIVERS`.
+ * t3's drivers for the CLIs a Consola session offers, in the order t3's `BUILT_IN_DRIVERS` (its
+ * server's `provider/builtInDrivers.ts`, gone with 42.14: the orchestration names no harness)
+ * listed them. Cursor is never one of them, and Antigravity's harness is not registered. Not
+ * exported: the host only ever hydrates them guarded, as `HOST_DRIVERS`.
  */
 const T3_HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = [
   CodexDriver,
@@ -99,3 +113,37 @@ export function titleModelSelection(spec: SessionSpec): ModelSelection {
       'default',
   };
 }
+
+/**
+ * The settings forms of the harnesses the host registers, which the orchestration reads
+ * (`ProviderSettingsCatalog`): which fields of an instance's settings are secrets, and which
+ * drivers a managed policy may name. One for every driver of `HOST_DRIVERS` (`drivers.test.ts`).
+ * OpenCode's server password goes only to the server address it was saved for, as t3's
+ * `settingsSecrets.ts` held.
+ */
+export const HOST_SETTINGS_FORMS: ReadonlyArray<ProviderSettingsForm> = [
+  codexClient,
+  claudeClient,
+  { ...openCodeClient, secretDestination: ['serverPassword', 'serverUrl'] },
+  piClient,
+  acpRegistryClient,
+];
+
+/**
+ * What the registered harnesses know of their own failures, which the orchestration's turn start
+ * reads (`ProviderTurnFailures`): Claude's refusals before a prompt, Codex's unanswered requests
+ * and failure codes, and an ACP agent's failed session reload.
+ */
+export const HOST_TURN_FAILURES: ProviderTurnFailuresShape = combineHarnessFailures([
+  { refusedBeforePrompt: claudeRefusedBeforePrompt },
+  { outcomeUnknown: codexOutcomeUnknown, failureCode: codexFailureCode },
+  { nativeSessionLoadFailed: acpNativeSessionLoadFailed },
+]);
+
+/**
+ * The registered harnesses' rules for their part of a fetched model manifest
+ * (`ModelManifestChecks`): Claude's adapter metadata.
+ */
+export const HOST_MANIFEST_CHECKS: ReadonlyArray<ModelManifestCheck> = [
+  { expected: 'valid Claude adapter metadata', check: hasValidClaudeManifestAdapters },
+];

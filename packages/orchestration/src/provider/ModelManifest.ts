@@ -13,7 +13,6 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
 import { ServerConfig } from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { hasValidClaudeManifestAdapters } from "@consola/harness-claude/server";
 import {
   BUNDLED_MODEL_MANIFEST_JSON,
   ManifestProviderCatalog,
@@ -71,9 +70,6 @@ const ModelManifestSchema = ModelManifestEnvelopeSchema.pipe(
     Schema.makeFilter(hasValidProviderCatalogReferences, {
       expected: "unique model slugs and existing model and profile references",
     }),
-    Schema.makeFilter(hasValidClaudeManifestAdapters, {
-      expected: "valid Claude adapter metadata",
-    }),
   ),
 );
 export type ModelManifestData = typeof ModelManifestSchema.Type;
@@ -113,6 +109,23 @@ export const encodeManifestCache = Schema.encodeEffect(
   ),
 );
 
+/**
+ * A harness's own rule for its part of a manifest that is fetched or read from the cache (t3's
+ * server checked Claude's adapter metadata itself): a manifest that breaks one is not used, and
+ * the one in use stays. The orchestration names no harness, so the host hands these in with the
+ * harnesses it registers; by default there are none. The bundled manifest is Consola's own and is
+ * not checked here (the host's tests check it against its harnesses' rules).
+ */
+export interface ModelManifestCheck {
+  readonly expected: string;
+  readonly check: (manifest: ModelManifestData) => boolean;
+}
+
+export class ModelManifestChecks extends Context.Reference<ReadonlyArray<ModelManifestCheck>>(
+  "@consola/orchestration/provider/ModelManifest/ModelManifestChecks",
+  { defaultValue: () => [] },
+) {}
+
 export class ModelManifest extends Context.Service<
   ModelManifest,
   {
@@ -144,6 +157,9 @@ export const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const httpClient = yield* HttpClient.HttpClient;
   const serviceScope = yield* Effect.scope;
+  const checks = yield* ModelManifestChecks;
+  const passesChecks = (candidate: ModelManifestData) =>
+    checks.every((rule) => rule.check(candidate));
 
   const cachePath = path.join(config.stateDir, "model-manifest.json");
   let manifest = BUNDLED_MODEL_MANIFEST;
@@ -158,7 +174,7 @@ export const make = Effect.gen(function* () {
         Effect.flatMap((raw) => decodeManifestCache(raw)),
         Effect.catchCause(() => Effect.succeed(null)),
       );
-      if (fromDisk === null) return;
+      if (fromDisk === null || !passesChecks(fromDisk.manifest)) return;
       if (manifestUpdatedAtMs(BUNDLED_MODEL_MANIFEST) > manifestUpdatedAtMs(fromDisk.manifest)) {
         return;
       }
@@ -193,7 +209,11 @@ export const make = Effect.gen(function* () {
       Effect.catchCause(() => Effect.succeed(null)),
     );
     // Reject stale CDN edits just like stale disk caches to preserve bundled version gates.
-    if (fetched === null || manifestUpdatedAtMs(fetched) < manifestUpdatedAtMs(manifest)) {
+    if (
+      fetched === null ||
+      !passesChecks(fetched) ||
+      manifestUpdatedAtMs(fetched) < manifestUpdatedAtMs(manifest)
+    ) {
       return manifest;
     }
 

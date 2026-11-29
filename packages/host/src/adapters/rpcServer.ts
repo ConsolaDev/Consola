@@ -74,6 +74,8 @@ import {
 } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import { rpcInitialItems } from '@consola/orchestration/rpcInitialItems.ts';
 import { redactServerSettingsForClient } from '@consola/orchestration/serverSettings.ts';
+import { providerSecretFieldsOf } from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
 import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
@@ -212,6 +214,9 @@ const PASS_EXPIRED_REASON = 'The session pass has expired.';
  * its own: `packages/orchestration/package.json` `version` (`rpcServer.test.ts` checks they agree).
  */
 export const T3_SERVER_VERSION = '0.1.13';
+
+/** The registered harnesses' secret settings fields, which a client is shown redacted. */
+const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
 /**
  * The host is no t3 auth server: a connection is let in by its pass, and that is the only session
@@ -358,7 +363,11 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
         workspaceSnapshotsOnDemand: boolean,
       ) {
         const providers = yield* server.providers.getProviders;
-        const settings = redactServerSettingsForClient(yield* server.settings, settingsClient);
+        const settings = redactServerSettingsForClient(
+          yield* server.settings,
+          settingsClient,
+          HOST_SECRET_FIELDS,
+        );
         const config: ServerConfig = {
           environment,
           auth: HOST_AUTH,
@@ -591,7 +600,13 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
                   (settings): ServerConfigStreamEvent => ({
                     version: 1,
                     type: 'settingsUpdated',
-                    payload: { settings: redactServerSettingsForClient(settings, settingsClient) },
+                    payload: {
+                      settings: redactServerSettingsForClient(
+                        settings,
+                        settingsClient,
+                        HOST_SECRET_FIELDS,
+                      ),
+                    },
                   }),
                 ),
               );

@@ -8,60 +8,38 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
 } from "@consola/harness-core";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@consola/conversation";
+import { type ProviderInstanceId } from "@consola/conversation";
 import * as NodeUtil from "node:util";
 
+import type { AnyProviderDriver } from "@consola/harness-core/server/driver";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import type * as SecureRandom from "effect/crypto/SecureRandom";
+import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import type * as SqlClient from "effect/sql/SqlClient";
-import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
-import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
-import * as AcpRegistrySupport from "@consola/harness-acp-registry/server/AcpRegistrySupport";
-import * as ProviderHostLive from "./ProviderHostLive.ts";
-import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
-import * as ServerConfig from "../config.ts";
-import type * as PortScanner from "../preview/PortScanner.ts";
+import * as ProviderSettingsCatalog from "./ProviderSettingsCatalog.ts";
 
-type ProviderInstanceRegistryHydrationEnv =
-  | Exclude<
-      BuiltInDriversEnv,
-      | ProviderOrchestrationAdapterInfrastructure.ProviderOrchestrationAdapterInfrastructure
-      | AcpRegistrySupport.AcpRegistryCatalog
-      | ProviderHost.ProviderHost
-    >
-  | Settings.ServerSettingsService
-  | BackgroundPolicy.BackgroundPolicy
-  | ServerConfig.ServerConfig
-  | Path.Path
-  | FileSystem.FileSystem
-  // Secret provider reads.
-  | SecureRandom.SecureRandom
-  // The Claude runner counts its CLIs as running agents for port discovery.
-  | PortScanner.PortDiscovery
-  // Adapter ids read which subagent threads predate short ids.
-  | SqlClient.SqlClient;
+/**
+ * What the hydration reads of a driver the host hands it: its kind and whether it has a default
+ * instance. The orchestration names no driver of its own (t3's `builtInDrivers.ts` is gone): the
+ * host registers the harnesses and hands their drivers in.
+ */
+export type HydratedDriver = Pick<AnyProviderDriver<never>, "driverKind" | "metadata">;
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
+  drivers: ReadonlyArray<HydratedDriver>,
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
 
-  for (const driver of BUILT_IN_DRIVERS) {
+  for (const driver of drivers) {
     if (driver.metadata.hasDefaultInstance === false) continue;
     const instanceId = defaultInstanceIdForDriver(driver.driverKind);
     if (instanceId in merged) continue;
@@ -90,58 +68,19 @@ export const deriveProviderInstanceConfigMap = (
   return merged as ProviderInstanceConfigMap;
 };
 
-export const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
-
-/**
- * Dev servers run from source keep a free ACP agent that replays recorded turns, so UI checks
- * need no paid model. Bundled servers, such as desktop dev, have no agent script and skip it.
- */
-export const seedDevReplayInstance = Effect.fn(
-  "ProviderInstanceRegistryHydration.seedDevReplayInstance",
-)(function* () {
-  const config = yield* ServerConfig.ServerConfig;
-  if (config.devUrl === undefined) return;
-  const path = yield* Path.Path;
-  const agentPath = yield* path.fromFileUrl(
-    new URL("../../scripts/dev-replay-agent.ts", import.meta.url),
-  );
-  if (!(yield* (yield* FileSystem.FileSystem).exists(agentPath))) return;
-  const commandPath = yield* HostProcess.ExecutablePath;
-  const serverSettings = yield* Settings.ServerSettingsService;
-  const existing = (yield* serverSettings.getSettings).providerInstances[DEV_REPLAY_INSTANCE_ID];
-  const existingConfig = existing?.config as Record<string, unknown> | undefined;
-  // Rewritten only when stale: the node and checkout paths can move.
-  if (
-    existingConfig?.commandPath === commandPath &&
-    (existingConfig.commandArgs as ReadonlyArray<unknown> | undefined)?.[0] === agentPath
-  ) {
-    return;
-  }
-  // Keeps user edits, such as turning the provider off.
-  const instance: ProviderInstanceConfig = {
-    displayName: "Replay (dev)",
-    ...existing,
-    driver: ProviderDriverKind.make("acpRegistry"),
-    config: { ...existingConfig, source: "local", commandPath, commandArgs: [agentPath] },
-  };
-  yield* serverSettings.updateProviderInstance({
-    operation: "upsert",
-    instanceId: DEV_REPLAY_INSTANCE_ID,
-    instance,
-  });
-});
-
 // A label is display-only, so only kind and config can change what a vault returns.
 const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
 
-// A host built earlier (for the ACP registry) lacks PortDiscovery; build this one fresh.
-export const providerHostLayer = Layer.fresh(ProviderHostLive.layer);
-
+/**
+ * Re-hydrates the registry from the settings each time they change. The session host does not
+ * compose it (a session's settings are its own and do not change under it).
+ */
 export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
+  drivers: ReadonlyArray<HydratedDriver>,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -155,7 +94,7 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current, drivers));
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -175,54 +114,57 @@ export const layerSettingsWatcher = (
     }),
   );
 
-export const layer: Layer.Layer<
-  | ProviderInstanceRegistry.ProviderInstanceRegistry
-  | ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
-  never,
-  ProviderInstanceRegistryHydrationEnv
-> = Layer.unwrap(
-  Effect.gen(function* () {
-    const serverSettings = yield* Settings.ServerSettingsService;
-    yield* seedDevReplayInstance().pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
-    );
-    // Subscribe before the seed read so saves during registry construction are queued.
-    const settingsChanges = yield* serverSettings.subscribeChanges;
-    const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
-    const initialConfigMap =
-      initialSettings === undefined
-        ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+export interface ProviderInstanceRegistryHydrationOptions<R, ROut, E, RIn> {
+  /** The drivers the host registers. Only their instances run; nothing else can be hydrated. */
+  readonly drivers: ReadonlyArray<AnyProviderDriver<R>>;
+  /**
+   * What the drivers' adapters need that only their harnesses make (Claude's query runner,
+   * Codex's app-server client factory, the ACP registry's catalog), built by the host.
+   */
+  readonly infrastructure: Layer.Layer<ROut, E, RIn>;
+  /** Which of the instances the settings derive are hydrated; every one when left out. */
+  readonly includes?: (instance: ProviderInstanceConfig) => boolean;
+}
 
-    // Drivers launch from the host environment, minus launch overrides a policy ignores.
-    const hostEnvironment = ManagedProviders.providerHostEnvironment(
-      serverSettings.managedPolicy,
-      yield* HostProcess.Environment,
-    );
-    // Instances of drivers the policy leaves out stay listed, as unavailable, so their threads
-    // explain why instead of losing their provider.
-    const layerMutable = ProviderInstanceRegistry.layer({
-      drivers: BUILT_IN_DRIVERS,
-      configMap: initialConfigMap,
-      blockedReason: (driver) =>
-        ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
-    }).pipe(
-      Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
-      Layer.provide(AcpRegistrySupport.layerFromHost),
-      Layer.provide(providerHostLayer),
-      Layer.provide(Layer.succeed(HostProcess.Environment, hostEnvironment)),
-      Layer.provide(SecretResolver.layer),
-    );
-
-    return layerSettingsWatcher(settingsChanges, initialSettings).pipe(
-      Layer.provideMerge(layerMutable),
-    );
-  }),
-) as Layer.Layer<
-  | ProviderInstanceRegistry.ProviderInstanceRegistry
-  | ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
-  never,
-  ProviderInstanceRegistryHydrationEnv
->;
+/**
+ * The provider instances, from the settings, for the drivers the host hands in: t3's hydration,
+ * less its built-in driver list. Drivers launch from the host environment, minus launch overrides
+ * a managed policy ignores; instances of drivers the policy leaves out stay listed, as
+ * unavailable, so their threads explain why instead of losing their provider.
+ */
+export const layer = <R, ROut, E, RIn>(
+  options: ProviderInstanceRegistryHydrationOptions<R, ROut, E, RIn>,
+) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const serverSettings = yield* Settings.ServerSettingsService;
+      const settings = yield* serverSettings.getSettings;
+      const catalog = yield* ProviderSettingsCatalog.ProviderSettingsCatalog;
+      const configMap: ProviderInstanceConfigMap = Object.fromEntries(
+        Object.entries(deriveProviderInstanceConfigMap(settings, options.drivers)).filter(
+          ([, entry]) => options.includes?.(entry) ?? true,
+        ),
+      );
+      const hostEnvironment = ManagedProviders.providerHostEnvironment(
+        serverSettings.managedPolicy,
+        yield* HostProcess.Environment,
+      );
+      return ProviderInstanceRegistry.layer({
+        drivers: options.drivers,
+        configMap,
+        blockedReason: (driver) =>
+          ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver, catalog),
+      }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            options.infrastructure,
+            ProviderOrchestrationAdapterInfrastructure.layerIdAllocator,
+            // The same reference the runtime layer uses, so both share one request queue.
+            ProviderContinuationRequests.layer,
+          ),
+        ),
+        Layer.provide(Layer.succeed(HostProcess.Environment, hostEnvironment)),
+        Layer.provide(SecretResolver.layer),
+      );
+    }),
+  );

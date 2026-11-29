@@ -6,8 +6,6 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import {
-  ClaudeSettings,
-  CodexSettings,
   defaultInstanceIdForDriver,
   disallowedProviderMessage,
   type ProviderInstanceConfig,
@@ -18,16 +16,7 @@ import {
   type ProviderInstanceId,
   type RuntimeMode,
 } from "@consola/conversation";
-import { AntigravitySettings } from "@consola/harness-antigravity/settings";
-import { acpRegistryClient } from "@consola/harness-acp-registry/client";
-import { cursorClient } from "@consola/harness-cursor/client";
-import { fxClient } from "@consola/harness-fx/client";
-import { grokClient } from "@consola/harness-grok/client";
-import { kiroClient } from "@consola/harness-kiro/client";
-import { openCodeClient } from "@consola/harness-opencode/client";
-import { museClient } from "@consola/harness-muse/client";
-import { piClient } from "@consola/harness-pi/client";
-import type { ProviderClientDefinition } from "@consola/harness-core/client";
+import type { ProviderSettingsForm } from "../provider/ProviderSettingsCatalog.ts";
 
 interface KnownDriver {
   readonly label: string;
@@ -46,17 +35,6 @@ const known = (
     { label, configFields: new Set(Object.keys(settingsSchema.fields)), hasDefaultInstance },
   ] as const;
 
-const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
-  cursorClient,
-  grokClient,
-  fxClient,
-  kiroClient,
-  museClient,
-  openCodeClient,
-  piClient,
-  acpRegistryClient,
-];
-
 /**
  * Fields that make an instance launch without the settings a pin sets: managed Codex runs T3's own
  * runtime against OpenAI, and a server URL points OpenCode at a server it does not start. A policy
@@ -71,19 +49,22 @@ const PIN_BYPASS_FIELDS: ReadonlyMap<
   [ProviderDriverKind.make("opencode"), { serverUrl: "" }],
 ]);
 
-/** Drivers this build knows, by the names users see; a policy naming any other is refused. */
-const KNOWN_DRIVERS: ReadonlyMap<ProviderDriverKind, KnownDriver> = new Map([
-  known("codex", "Codex", CodexSettings),
-  known("claudeAgent", "Claude", ClaudeSettings),
-  known("antigravity", "Antigravity", AntigravitySettings),
-  ...PACKAGED_CLIENTS.map((client) =>
-    known(client.driverKind, client.label, client.settingsSchema, client.hasDefaultInstance),
-  ),
-]);
+/**
+ * The drivers a policy may name, by the names users see: the settings forms of the harnesses the
+ * host registers (`ProviderSettingsCatalog`). A policy naming any other is refused.
+ */
+const knownDriversOf = (
+  catalog: ReadonlyArray<ProviderSettingsForm>,
+): ReadonlyMap<ProviderDriverKind, KnownDriver> =>
+  new Map(
+    catalog.map((form) =>
+      known(form.driverKind, form.label, form.settingsSchema, form.hasDefaultInstance),
+    ),
+  );
 
 /** Each driver a policy may name, with the label users see. */
-export const knownDriverLabels = () =>
-  Array.from(KNOWN_DRIVERS, ([driver, { label }]) => ({ driver, label }));
+export const knownDriverLabels = (catalog: ReadonlyArray<ProviderSettingsForm>) =>
+  Array.from(knownDriversOf(catalog), ([driver, { label }]) => ({ driver, label }));
 
 const PINNED_CONFIG_FIELDS = ["binaryPath", "launchArgs"] as const;
 type PinnedConfigField = (typeof PINNED_CONFIG_FIELDS)[number];
@@ -140,17 +121,19 @@ export const unmanagedProviders: ManagedProviders = {
   lockedInstanceFields: {},
 };
 
-const labelFor = (driver: ProviderDriverKind) => KNOWN_DRIVERS.get(driver)?.label ?? driver;
+const labelFor = (knownDrivers: ReadonlyMap<ProviderDriverKind, KnownDriver>, driver: ProviderDriverKind) =>
+  knownDrivers.get(driver)?.label ?? driver;
 
 /** Why the policy clients were told about keeps `driver` from running, or undefined when it may run. */
 export const disallowedDriverReason = (
   summary: ManagedPolicySummary | undefined,
   driver: ProviderDriverKind,
+  catalog: ReadonlyArray<ProviderSettingsForm>,
 ): string | undefined => {
   const allowed = summary?.limits?.providers?.allowedDrivers;
   return allowed === undefined || allowed.includes(driver)
     ? undefined
-    : disallowedProviderMessage(summary?.organization, labelFor(driver));
+    : disallowedProviderMessage(summary?.organization, labelFor(knownDriversOf(catalog), driver));
 };
 
 /**
@@ -309,20 +292,22 @@ export function makeManagedProviders(
   limits: ManagedProviderLimits,
   maxRuntimeMode: RuntimeMode | undefined,
   platform: NodeJS.Platform,
+  catalog: ReadonlyArray<ProviderSettingsForm>,
 ):
   | { readonly _tag: "Valid"; readonly providers: ManagedProviders }
   | { readonly _tag: "Invalid"; readonly reason: string } {
+  const knownDrivers = knownDriversOf(catalog);
   // Windows reads a variable name without regard to case, so there a lock covers every spelling.
   const variableKey = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
   for (const driver of limits.allowedDrivers ?? []) {
-    if (!KNOWN_DRIVERS.has(driver)) {
+    if (!knownDrivers.has(driver)) {
       return { _tag: "Invalid", reason: `"${driver}" in allowedDrivers is not a known provider` };
     }
   }
   const pins = new Map<ProviderDriverKind, ManagedProviderInstance>();
   for (const [rawDriver, pin] of Object.entries(limits.instances ?? {})) {
     const driver = ProviderDriverKind.make(rawDriver);
-    const known = KNOWN_DRIVERS.get(driver);
+    const known = knownDrivers.get(driver);
     if (known === undefined) {
       return { _tag: "Invalid", reason: `"${driver}" in instances is not a known provider` };
     }
@@ -341,7 +326,7 @@ export function makeManagedProviders(
   }
 
   const rules = new Map<ProviderDriverKind, DriverRule>();
-  for (const [driver, known] of KNOWN_DRIVERS) {
+  for (const [driver, known] of knownDrivers) {
     const pin = pins.get(driver);
     const bypasses = pin === undefined ? [] : Object.keys(PIN_BYPASS_FIELDS.get(driver) ?? {});
     if (maxRuntimeMode !== undefined) {
@@ -397,7 +382,7 @@ export function makeManagedProviders(
     // Default instances exist without a settings entry until the user edits one; pin them too.
     for (const driver of pins.keys()) {
       const instanceId = defaultInstanceIdForDriver(driver);
-      if (KNOWN_DRIVERS.get(driver)?.hasDefaultInstance === false) continue;
+      if (knownDrivers.get(driver)?.hasDefaultInstance === false) continue;
       if (providerInstances[instanceId] === undefined) providerInstances[instanceId] = { driver };
     }
     for (const [instanceId, instance] of Object.entries(providerInstances)) {
@@ -554,7 +539,7 @@ export function makeManagedProviders(
         return {
           _tag: "Disallowed",
           instanceId: instanceId as ProviderInstanceId,
-          label: labelFor(instance.driver),
+          label: labelFor(knownDrivers, instance.driver),
         };
       }
       const rule = rules.get(instance.driver);
@@ -588,7 +573,7 @@ export function makeManagedProviders(
           return {
             _tag: "Disallowed",
             instanceId: instanceId as ProviderInstanceId,
-            label: labelFor(driver),
+            label: labelFor(knownDrivers, driver),
           };
         }
       }

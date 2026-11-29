@@ -45,6 +45,10 @@
     "./server/stderr": {
       "types": "./src/server/stderr.ts",
       "import": "./src/server/stderr.ts"
+    },
+    "./server/turnFailures": {
+      "types": "./src/server/turnFailures.ts",
+      "import": "./src/server/turnFailures.ts"
     }
   },
   "scripts": {
