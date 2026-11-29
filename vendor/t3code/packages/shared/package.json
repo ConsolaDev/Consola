@@ -548,6 +548,7 @@
   "dependencies": {
     "@consola/conversation": "workspace:*",
     "@consola/harness-core": "workspace:*",
+    "@consola/harness-cursor": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@t3tools/contracts": "workspace:*",

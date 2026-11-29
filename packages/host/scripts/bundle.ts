@@ -23,7 +23,7 @@
  * - `ws`'s optional `bufferutil` and `utf-8-validate`, required inside a `try`, which the
  *   template leaves out. `bundle.test.ts` fails on a run-time require it does not name.
  * - The Cursor SDK (`@cursor/sdk`), which is never in the bundle: t3's orchestration reaches
- *   `@t3tools/provider-cursor/server*` statically (`AGENTS.md`, "The Cursor SDK is in the
+ *   Cursor's harness, `@consola/harness-cursor/server*`, statically (`AGENTS.md`, "The Cursor SDK is in the
  *   runtime's module graph"), so those modules are stubbed (`CURSOR_STUBS`), and the build fails
  *   should `@cursor/sdk` still appear in what it wrote.
  *
@@ -61,16 +61,16 @@ const RUN_TIME_PACKAGES = ['@ff-labs/fff-node', 'ffi-rs'];
 /** What the bundle may never hold. */
 const CURSOR_SDK = '@cursor/sdk';
 
-/** The modules of t3's Cursor provider that load its SDK, each stubbed. */
-const CURSOR_SERVER = /^@t3tools\/provider-cursor\/server(?:\/.*)?$/;
+/** The modules of Cursor's harness (`@consola/harness-cursor`) that load its SDK, each stubbed. */
+const CURSOR_SERVER = /^@consola\/harness-cursor\/server(?:\/.*)?$/;
 
 /** What calling into a stub says: Cursor is no harness of the host's. */
 const NOT_BUNDLED = `const notBundled = (what) => () => {
-  throw new Error(\`\${what}: t3's Cursor provider is not in the Consola host's bundle.\`);
+  throw new Error(\`\${what}: Cursor's harness is not in the Consola host's bundle.\`);
 };`;
 
 /**
- * A stand-in for each module of `@t3tools/provider-cursor/server*` the host's graph imports, with
+ * A stand-in for each module of `@consola/harness-cursor/server*` the host's graph imports, with
  * the exports its importers read as their modules load, and nothing that reaches the SDK:
  *
  * - `server`: `CursorDriver`, which t3's `builtInDrivers.ts` lists, and whose kind and metadata
@@ -83,10 +83,10 @@ const NOT_BUNDLED = `const notBundled = (what) => () => {
  * - `server/CursorAgentSdkProcessRunner`: its `layer`, merged there too, which provides nothing:
  *   only Cursor's adapter, never created, reads its runner.
  *
- * Any other path is a build failure, so a re-sync that reaches another of them is noticed here.
+ * Any other path is a build failure, so a change that reaches another of them is noticed here.
  */
 const CURSOR_STUBS: Readonly<Record<string, string>> = {
-  '@t3tools/provider-cursor/server': `${NOT_BUNDLED}
+  '@consola/harness-cursor/server': `${NOT_BUNDLED}
 export const CursorDriver = {
   driverKind: 'cursor',
   metadata: { displayName: 'Cursor', supportsMultipleInstances: true },
@@ -96,15 +96,15 @@ export const CursorDriver = {
   defaultConfig: notBundled('CursorDriver.defaultConfig'),
   create: notBundled('CursorDriver.create'),
 };`,
-  '@t3tools/provider-cursor/server/CursorSdk': `${NOT_BUNDLED}
+  '@consola/harness-cursor/server/CursorSdk': `${NOT_BUNDLED}
 import * as Context from 'effect/Context';
 import * as Layer from 'effect/Layer';
-export class CursorSdk extends Context.Service()('@t3tools/provider-cursor/server/CursorSdk') {}
+export class CursorSdk extends Context.Service()('@consola/harness-cursor/server/CursorSdk') {}
 export const layer = Layer.succeed(CursorSdk, {
   load: notBundled('CursorSdk.load'),
   loadSqlite: notBundled('CursorSdk.loadSqlite'),
 });`,
-  '@t3tools/provider-cursor/server/CursorAgentSdkProcessRunner': `import * as Layer from 'effect/Layer';
+  '@consola/harness-cursor/server/CursorAgentSdkProcessRunner': `import * as Layer from 'effect/Layer';
 export const layer = () => Layer.empty;`,
 };
 

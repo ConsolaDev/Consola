@@ -488,10 +488,10 @@ port does not close an idle chat.
 
 Nothing under `adapters/` reaches the Cursor SDK beyond the runtime: of the
 lifted modules `rpcServer.ts` imports, only `serverSettings.ts` and
-`orchestration-v2/ThreadManagementService.ts` reach `@t3tools/provider-cursor`
+`orchestration-v2/ThreadManagementService.ts` reach `@consola/harness-cursor`
 at all, through modules the runtime already imports (`serverSettings.ts` →
-`settingsSecrets.ts` → `@t3tools/provider-cursor/client`, which does not import
-`@cursor/sdk`; `ThreadManagementService.ts` → the orchestrator's graph, below).
+`settingsSecrets.ts` → `@consola/harness-cursor/client`, the harness's client
+side, which does not name `@cursor/sdk`; `ThreadManagementService.ts` → the orchestrator's graph, below).
 
 ### The host never starts a CLI in full access
 
@@ -763,9 +763,11 @@ host's own output.
 
 ### The Cursor SDK is in the runtime's module graph
 
-`threadRuntime.ts` reaches `@cursor/sdk` through static imports, because t3's
-orchestration does (at the last copy, a transitive import walk finds 13 files
-of `provider-cursor`'s server that import it):
+`threadRuntime.ts` reaches Cursor's harness, the Node side of
+`@consola/harness-cursor` (t3's `provider-cursor`, forked out by 42.10), through
+static imports, because t3's orchestration does. That side names `@cursor/sdk`
+in 13 files, as types, and its loader (`server/sdk.ts`) requires it at run time
+(`packages/harness-cursor/AGENTS.md`, "The SDK is closed source"):
 
 - `t3/orchestration-v2/Orchestrator.ts` → `RunExecutionService.ts` →
   `RunFinalizationService.ts` → `vcs/VcsStatusBroadcaster.ts` →
@@ -773,9 +775,9 @@ of `provider-cursor`'s server that import it):
   `project/ProjectSetupScriptRunner.ts` → `terminal/Manager.ts` →
   `provider/ProviderInstanceRegistryHydration.ts` →
   `provider/ProviderOrchestrationAdapterInfrastructure.ts` →
-  `@t3tools/provider-cursor/server/CursorAgentSdk` (and
+  `@consola/harness-cursor/server/CursorAgentSdk` (and
   `CursorAgentSdkProcessRunner`, `CursorSdk`); also `ProviderInstanceRegistryHydration.ts`
-  → `provider/builtInDrivers.ts` → `@t3tools/provider-cursor/server`.
+  → `provider/builtInDrivers.ts` → `@consola/harness-cursor/server`.
 - `orchestration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts`
   (for `layerIdAllocator`) → the same modules; `standIns.ts` →
   `terminal/Manager.ts` → the same.
@@ -783,7 +785,7 @@ of `provider-cursor`'s server that import it):
 `drivers.ts` and `credentials.ts` reach none of it. Nothing the host runs
 calls the Cursor SDK (no Cursor driver is hydrated). The host's bundle keeps it
 out ("The bundle and the session template"): it stubs
-`@t3tools/provider-cursor/server*`, and its build fails on any `@cursor/sdk` in
+`@consola/harness-cursor/server*`, and its build fails on any `@cursor/sdk` in
 what it writes.
 
 ### Tests
@@ -1109,7 +1111,7 @@ build it and its id), from a bundle rather than from source.
     requires inside a `try`. `bundle.test.ts` lists every package the bundle
     requires as it runs (its `createRequire` calls, which the metafile does
     not show, and its `__require`s) and fails on any it does not name.
-  - **Stubbed:** `@t3tools/provider-cursor/server*` (`CURSOR_STUBS`), so the
+  - **Stubbed:** `@consola/harness-cursor/server*` (`CURSOR_STUBS`), so the
     Cursor SDK is never in it ("The Cursor SDK is in the runtime's module
     graph"). Each stub has the exports its importers read as they load, and
     throws if Cursor is ever used; a path with no stub fails the build, and so
@@ -1164,7 +1166,8 @@ build it and its id), from a bundle rather than from source.
   the host's descriptor names no platform or version ("Before the socket").
   Stdout is the runner's: nothing else is printed there.
 - **Tests** (`src/bundle.test.ts`) build the bundle, read its metafile (only
-  Node's modules imported, no Cursor provider module or SDK, Claude's SDK in,
+  Node's modules imported, no module of Cursor's harness's Node side or its SDK,
+  Claude's SDK in,
   none of the runner's code, the sandbox interface or E2B's SDK),
   and run it from a temporary folder holding the two files and the run-time
   packages (the workspace's own), with `NODE_PATH` taken out of its

@@ -167,13 +167,16 @@ stay until 42.51 (CON-219).
     that decodes a desktop telemetry message, which is `contracts`', stayed in
     `shared` as `shellEnvironmentMessage.test.ts`.
   - left in `shared`, each for the one harness that uses it to take:
-    `claudeCompaction` (taken by `harness-claude`, 42.11, for its `client`
-    entry), `codexAuthHandoff`, `generatedImageMarkdown`,
-    `providerAuthReturnUrl` (Codex's), `orchestrationTiming` (Muse's),
-    `usageLimits`' `CURSOR_USAGE_WINDOWS` (Cursor's), and the test kits
+    `codexAuthHandoff`, `generatedImageMarkdown`, `providerAuthReturnUrl`
+    (Codex's), and the test kits
     `testing/symlinks` and `testing/gitRepositoryEnv`, which are
-    `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went to
-    `harness-acp` (42.7, CON-175).
+    `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went
+    to `harness-acp` (42.7, CON-175). Muse and Cursor took theirs as they
+    forked (42.10, CON-178): `orchestrationTiming`'s `formatDuration` is
+    `harness-muse`'s (`shared` keeps `deriveSubagentElapsedMs`, which t3's
+    views read), and `usageLimits`' `CURSOR_USAGE_WINDOWS` is on
+    `harness-cursor`'s client side, which `shared` imports. Claude took
+    `claudeCompaction` for its `client` entry (42.11, CON-179).
 - **From `provider-acp`** (42.7, CON-175, when it became `harness-acp`):
   `server/posixProcessTree.ts`, the POSIX process tree reader that was in its
   `server/AcpSessionRuntime.ts` (`makePosixProcessTreeController`,
@@ -246,8 +249,8 @@ provider host is this package's `ProviderHost`), the harnesses forked out of the
 copy (`@consola/harness-acp` and the four ACP harnesses on it,
 `@consola/harness-grok`, `harness-kiro`, `harness-fx` and
 `harness-acp-registry`, `@consola/harness-opencode` and `harness-pi`, and
-`@consola/harness-claude`, out of t3's lifted server) and
-`@consola/agent-ui`'s copy of t3's chat. Each depends on it
+`@consola/harness-muse`, `harness-cursor` and `@consola/harness-claude`, the last out of
+t3's lifted server) and `@consola/agent-ui`'s copy of t3's chat. Each depends on it
 (`"@consola/harness-core": "workspace:*"`).
 
 A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s

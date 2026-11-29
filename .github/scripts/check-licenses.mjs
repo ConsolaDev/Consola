@@ -66,7 +66,7 @@ export const NOT_SHIPPED = {
   '@anthropic-ai/claude-agent-sdk':
     "Anthropic's own terms (SEE LICENSE IN README.md): a closed-source SDK Consola uses as an ordinary dependency and never hands out (see `LICENSE-EXCEPTION`). Installed by `@consola/harness-claude` (Claude as a harness), which `@consola/host` and the lifted t3 server run; its native Claude Code executables are never installed (`pnpm-workspace.yaml`'s overrides). The host's bundle (`packages/host/dist/consola-host.mjs`) holds it, which is allowed: that bundle lives only in the private `consola-session` sandbox template on Consola's own E2B account (`packages/host/sandbox-template/`). The `Agent UI` job fails if it reaches `@consola/agent-ui`'s bundle.",
   '@cursor/sdk':
-    "Cursor's own licence (SEE LICENSE IN LICENSE.md): a closed-source SDK Consola uses as an ordinary dependency and never hands out (see `LICENSE-EXCEPTION`). Installed by the copied `@t3tools/provider-cursor`, and never bundled into anything Consola builds: the host's bundle stubs it, and the `Agent UI` job fails if it reaches `@consola/agent-ui`'s bundle.",
+    "Cursor's own licence (SEE LICENSE IN LICENSE.md): a closed-source SDK Consola uses as an ordinary dependency and never hands out (see `LICENSE-EXCEPTION`). Installed by `@consola/harness-cursor` (Cursor's harness, forked out of t3's provider-cursor), and never bundled into anything Consola builds: the host's bundle stubs `@consola/harness-cursor/server*`, and the `Agent UI` job fails if it reaches `@consola/agent-ui`'s bundle.",
   '@cursor/sdk-darwin-arm64': CURSOR_PLATFORM_BINARY,
   '@cursor/sdk-darwin-x64': CURSOR_PLATFORM_BINARY,
   '@cursor/sdk-linux-arm64': CURSOR_PLATFORM_BINARY,

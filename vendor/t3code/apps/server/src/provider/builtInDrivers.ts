@@ -5,11 +5,11 @@ import {
 import { AntigravityDriver, type AntigravityDriverEnv } from "@consola/harness-antigravity/server";
 import { ClaudeDriver, type ClaudeDriverEnv } from "@consola/harness-claude/server";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
-import { CursorDriver, type CursorDriverEnv } from "@t3tools/provider-cursor/server";
+import { CursorDriver, type CursorDriverEnv } from "@consola/harness-cursor/server";
 import { FxDriver, type FxDriverEnv } from "@consola/harness-fx/server";
 import { GrokDriver, type GrokDriverEnv } from "@consola/harness-grok/server";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "@consola/harness-opencode/server";
-import { MuseDriver, type MuseDriverEnv } from "@t3tools/provider-muse/server";
+import { MuseDriver, type MuseDriverEnv } from "@consola/harness-muse/server";
 import { PiDriver, type PiDriverEnv } from "@consola/harness-pi/server";
 import type {
   AnyProviderDriver,

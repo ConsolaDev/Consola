@@ -27,6 +27,7 @@ import {
   type UsageLimitsReport,
 } from "@consola/harness-core";
 import { exhaustedUsageWindow } from "@consola/harness-core/shared/usageLimits";
+import { CURSOR_USAGE_WINDOWS } from "@consola/harness-cursor/client";
 
 const MINUTE = 60_000;
 
@@ -81,24 +82,6 @@ export const CHATGPT_WORKSPACE_ADMIN_REQUEST =
 export function usesChatGptSharing(provider: ServerProvider | null | undefined): boolean {
   return provider?.auth.status === "authenticated" && provider.auth.subscriptionSharing === true;
 }
-
-export const CURSOR_USAGE_WINDOWS = [
-  {
-    id: "totalPercentUsed",
-    label: "Overall",
-    description: "All usage on your plan this billing cycle.",
-  },
-  {
-    id: "autoPercentUsed",
-    label: "Cursor Models",
-    description: "Grok, Composer, and Auto use this allowance.",
-  },
-  {
-    id: "apiPercentUsed",
-    label: "Other Models",
-    description: "Usage allowance for third-party models such as Claude, GPT, and Gemini.",
-  },
-] as const;
 
 export function cursorUsageWindowDetails(id: string, pool: LimitPool) {
   const details = CURSOR_USAGE_WINDOWS.find((window) => window.id === id);

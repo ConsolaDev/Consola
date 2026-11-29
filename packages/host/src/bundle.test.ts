@@ -269,10 +269,10 @@ describe('the host bundle', () => {
         expect(allowed, `${output}: ${kind} ${path}`).toBe(true);
       }
     }
-    // No module of t3's Cursor provider that loads its SDK, and no SDK; Claude's SDK is in it.
+    // No module of Cursor's harness that loads its SDK, and no SDK; Claude's SDK is in it.
     const inputs = Object.keys(meta.inputs);
     expect(
-      inputs.filter((input) => /@cursor\/sdk|provider-cursor\/src\/server/.test(input)),
+      inputs.filter((input) => /@cursor\/sdk|harness-cursor\/src\/server/.test(input)),
     ).toEqual([]);
     expect(inputs.some((input) => input.includes('@anthropic-ai/claude-agent-sdk/'))).toBe(true);
     // Its JavaScript, never its native Claude Code executables (`claude-agent-sdk-<platform>…`,
