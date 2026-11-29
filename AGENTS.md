@@ -881,8 +881,9 @@ socket is running any binary as the person, so:
   runs a conversation in the real app on the real host over a replay
   (`tests/fixtures/machine-host-replay.cjs`, `@consola/host`'s
   `replayMachine.ts` under the test runner's Node, `CONSOLA_E2E_NODE`): the
-  folder question answered, a message answered, and a switch away and back
-  that ends nothing and starts no terminal.
+  folder question answered, a message answered, a switch away and back
+  that ends nothing and starts no terminal, and a settle that shelves the
+  conversation, still called New Session, rather than delete it as empty.
 
 ### Pages Live in One Place
 
@@ -1313,6 +1314,17 @@ replaces the conversation and the harness together. Do not
 reach for typing `/clear` instead: the Claude driver does not follow a
 conversation change made inside the CLI, so the record would keep naming
 the old conversation and the next relaunch would resume it.
+
+A conversation on the machine host (`onMachineHost`) is never launched with
+`--session-id`. Its `claudeSessionId` is the host's thread id, which main
+opens it by, and not the CLI's transcript id: the Claude SDK writes its
+transcript under an id of its own. So nothing that reads a CLI's transcript
+by that id (`ClaudeSessionIndex`, `readFirstPrompt`, `readCliNameSince`,
+`readConversation`) reads a conversation, and each reader refuses one rather
+than take "not found" for "empty": the empty-session reaper keeps it
+(`mayBeEmpty`), so a settled conversation is shelved, never deleted;
+Regenerate title and a harness switch refuse it in words. Main does not
+follow a conversation's thread yet (CON-206).
 
 ### Session Names
 

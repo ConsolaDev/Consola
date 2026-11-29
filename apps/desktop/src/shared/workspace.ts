@@ -33,7 +33,10 @@ export interface Session {
   nameIsUserSet?: boolean;
   workspaceId: string; // Parent workspace
   instanceId: string; // Terminal instance ID
-  claudeSessionId: string; // UUID passed to `claude --session-id`
+  // UUID passed to `claude --session-id`. For a conversation on the machine
+  // host (`onMachineHost`), the host's thread id instead, which is not the
+  // CLI's transcript id: no transcript reader finds it.
+  claudeSessionId: string;
   hasStarted: boolean; // Launched before, so resume instead of create
   // The session is a conversation on the machine host (42.39, CON-207): its
   // pane draws it with `@consola/conversation-ui`, and no terminal is ever

@@ -12,7 +12,9 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * binary a fake `claude` that only says its version), the host asks about the folder first and
  * the person says yes, a message typed into the composer is answered, and switching to another
  * session and back neither ends the conversation nor starts a terminal: the pane draws it again
- * as it was, and the other session's draft is where it was left.
+ * as it was, and the other session's draft is where it was left. Settled by hand, the conversation
+ * is shelved, never deleted as empty: it is still called New Session, since nothing names a
+ * conversation yet, and the CLI wrote no transcript under its id.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -64,7 +66,8 @@ test('a new session is a conversation on the machine host, which runs on while i
         const create = (name: string, index: number) =>
           window.workspaceAPI.createSession(workspace.id, {
             name,
-            nameIsUserSet: true,
+            // As a person's new session is: no name chosen yet.
+            ...(name === 'New Session' ? {} : { nameIsUserSet: true }),
             workspaceId: workspace.id,
             instanceId: `conversation-${index}`,
             harnessId: 'sprocket',
@@ -72,7 +75,7 @@ test('a new session is a conversation on the machine host, which runs on while i
             model: 'claude-sonnet-4-6',
             scopeId: workspace.scopes[0].id,
           });
-        const first = await create('Catalog conversation', 0);
+        const first = await create('New Session', 0);
         const second = await create('Catalog follow-up', 1);
         return { first: first!, second: second! };
       },
@@ -86,7 +89,7 @@ test('a new session is a conversation on the machine host, which runs on while i
       .getByRole('navigation', { name: 'Workspaces', exact: true })
       .getByRole('button', { name: /Sprocket/ })
       .click();
-    await sessionRow(page, 'Catalog conversation').click();
+    await sessionRow(page, 'New Session').click();
 
     // The host asks about the folder first; the person says yes.
     const question = pane(page).getByRole('region', { name: /Load this folder/ });
@@ -113,7 +116,7 @@ test('a new session is a conversation on the machine host, which runs on while i
 
     // And back: the conversation is as it was, drawn at once from what the window held, and
     // still takes messages.
-    await sessionRow(page, 'Catalog conversation').click();
+    await sessionRow(page, 'New Session').click();
     await expect(answer).toHaveText(ANSWER, { timeout: 5000 });
     await expect(pane(page).locator('.cui-composer textarea')).toBeVisible();
     await sessionRow(page, 'Catalog follow-up').click();
@@ -128,6 +131,19 @@ test('a new session is a conversation on the machine host, which runs on while i
     for (const session of records) {
       expect(session).toMatchObject({ onMachineHost: true, hasStarted: false });
     }
+
+    // Settled by hand, on screen, the conversation is shelved, not deleted as empty.
+    const settle = await page.evaluate(
+      ({ workspaceId, sessionId }) => window.attentionAPI.settle(workspaceId, sessionId),
+      { workspaceId: made.first.workspaceId, sessionId: made.first.id },
+    );
+    expect(settle.settled).toBe(true);
+    expect(settle.removed ?? []).toEqual([]);
+    const kept = await page.evaluate(async (sessionId) => {
+      const { workspaces } = await window.workspaceAPI.getSnapshot();
+      return workspaces.some((workspace) => workspace.sessions.some(({ id }) => id === sessionId));
+    }, made.first.id);
+    expect(kept).toBe(true);
   } finally {
     await app.close().catch(() => undefined);
     removeProfile(userDataDir);
