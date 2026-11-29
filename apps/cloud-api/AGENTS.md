@@ -2124,12 +2124,15 @@ call out for MCP is the relay's internal door.
     whose session has no token in its workspace, whose connection the run was
     not given, or whose connection is gone is dropped and counted in one
     report line, never refused. A call's `tool` is null when the request named
-    none. Of the calls kept, the newest live tool list per connection is noted
-    (`noteLiveHash`, equal hashes too) as one conditional update, only when its
-    call started after both the last Check (`read_at`) and the live note kept
-    (`live_seen_at`), in the same transaction as the calls: the connection's
-    page says its server's tools changed while the two hashes differ, and a
-    batch reported late never overwrites a newer note. A call's `startedAt` is
+    none (a list). Only a list's report carries a `liveHash`, the hash of the
+    list it read, dated by its `startedAt`; a hash on a call is not noted, since
+    it would be its session's last list, read before it. Of the lists kept, the
+    newest per connection is noted (`noteLiveHash`, equal hashes too) as one
+    conditional update, only when it started after both the last Check
+    (`read_at`) and the live note kept (`live_seen_at`), in the same
+    transaction as the calls: the connection's page says its server's tools
+    changed while the two hashes differ, and a batch reported late never
+    overwrites a newer note. A call's `startedAt` is
     ISO 8601 UTC with milliseconds, from 2020 to five minutes ahead. Bodies are
     strict objects, and a 400 or 415 is `no-store` on every route
     (`frontDoor.ts`). A database that does not answer is 503 (the report line

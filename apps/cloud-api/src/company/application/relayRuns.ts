@@ -158,13 +158,15 @@ export function createRelayRuns(ports: RelayRunPorts) {
     /**
      * Records the calls the relay reports, each with an id of its own and its run's factory. A
      * call is dropped, and counted in one report line, when its session has no token in its
-     * workspace, the run was not given its connection, or the connection is gone. Of the calls
-kept, the newest live tool list per connection is noted (`noteLiveHash`), equal to the
-     * checked one or not, but only when its call started after both the last Check and the live
-     * note already kept: the connection's page says its server's tools changed while the two
-     * differ, and stops saying it when they match again. The calls and the notes are one
-     * transaction, so a report sent again after a failure records its calls once. Throws when the
-     * database does not answer; the relay reports the calls again.
+     * workspace, the run was not given its connection, or the connection is gone. Of the lists
+     * kept (`tool` null), the newest live tool list per connection is noted (`noteLiveHash`),
+     * equal to the checked one or not, but only when its list started after both the last Check
+     * and the live note already kept: the connection's page says its server's tools changed
+     * while the two differ, and stops saying it when they match again. A hash on a call is not
+     * noted: only a list says what it read, and when, so a call made after a Check never brings
+     * back what its session listed before it. The calls and the notes are one transaction, so a
+     * report sent again after a failure records its calls once. Throws when the database does
+     * not answer; the relay reports the calls again.
      */
     async recordCalls(calls: readonly RelayCall[]): Promise<void> {
       if (calls.length === 0) return;
@@ -198,7 +200,8 @@ kept, the newest live tool list per connection is noted (`noteLiveHash`), equal 
         }
         const { liveHash, ...rest } = call;
         kept.push({ ...rest, callId: ports.ids.newId(), factoryId: run.factoryId });
-        if (liveHash === null) continue;
+        // A list's hash alone: a call's would be its session's last list, read before it.
+        if (liveHash === null || call.tool !== null) continue;
         const key = runKey(call.workspaceId, call.connectionId);
         const newest = live.get(key);
         if (

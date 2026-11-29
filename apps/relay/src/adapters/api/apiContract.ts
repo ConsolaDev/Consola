@@ -8681,7 +8681,7 @@ export interface components {
                 refusal: string | null;
                 /** @description The size of what came back, in bytes. */
                 responseBytes: number;
-                /** @description The SHA-256, in hex, of the tool list the server gave live, hashed as the probe hashes a checked one; null when the relay read none. */
+                /** @description The SHA-256, in hex, of the tool list this request read live, hashed as the probe hashes a checked one, dated by the list's `startedAt`; null for any other request. A hash on a call (`tool` set) is not noted. */
                 liveHash: string | null;
             }[];
         };

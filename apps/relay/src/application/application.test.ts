@@ -619,21 +619,29 @@ describe('the run door', () => {
     expect(run.server.opened).toHaveLength(1);
   });
 
-  it('passes the hash of each live list', async () => {
+  it("passes the hash of each live list on that list's report alone, never on a call's", async () => {
     const clock = fakeClock();
     const run = door(() => resolvedFor(clock), clock);
     const session = await run.open();
     await session.listTools();
     run.server.tools = [...LIVE, { name: 'archive_issue', inputSchema: { type: 'object' } }];
+    await clock.advance(10);
     await session.listTools();
+    await clock.advance(10);
     await session.callTool('get_issue', { id: 'CAT-1' }, never);
+    await session.callTool('delete_issue', {}, never);
     const first = sha256(canonicalToolsJson(LIVE));
     const second = sha256(canonicalToolsJson(run.server.tools));
     expect(first).not.toBe(second);
-    expect(run.reports.map((each) => [each.tool, each.outcome, each.liveHash])).toEqual([
-      [null, 'ok', first],
-      [null, 'ok', second],
-      ['get_issue', 'ok', second],
+    // A list's hash is dated by that list's own start, so a later Check is never undone by a
+    // call that carries what the session listed before it.
+    expect(
+      run.reports.map((each) => [each.tool, each.outcome, each.liveHash, each.startedAtMs]),
+    ).toEqual([
+      [null, 'ok', first, clock.now() - 20],
+      [null, 'ok', second, clock.now() - 10],
+      ['get_issue', 'ok', null, clock.now()],
+      ['delete_issue', 'refused', null, clock.now()],
     ]);
   });
 

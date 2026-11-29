@@ -41,9 +41,9 @@ import type {
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
- * - **Every list and call is reported**, with how it ended and the hash of the session's latest
- *   live list (`toolsHash`, the probe's function over the same parse), so the API can show that a
- *   server's tools changed.
+ * - **Every list and call is reported**, with how it ended; a list's report carries the hash of
+ *   the list it read (`toolsHash`, the probe's function over the same parse), and a call's none,
+ *   so the API can show that a server's tools changed, dated by the list's own start.
  */
 
 /** Why the door answered a request with words instead of the server's answer. */
@@ -159,7 +159,6 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       const secrets = Object.values(opened.headers);
       let ended = false;
       let closing: Promise<void> | undefined;
-      let liveHash: string | null = null;
       let upstream: Upstream | undefined;
 
       const reported = (
@@ -168,6 +167,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         outcome: CallOutcome,
         refusal: string | null,
         responseBytes: number,
+        liveHash: string | null = null,
       ): void =>
         report({
           workspaceId: opened.workspaceId,
@@ -268,10 +268,12 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             } finally {
               release(token);
             }
-            // The hash is of the list as the server gave it; the agent sees it granted, masked.
-            liveHash = toolsHash(tools, hash);
+            // The hash is of the list as the server gave it, on this list's report alone, dated by
+            // its start: a call carries none, so a call made after a Check never brings back a
+            // list read before it. The agent sees the list granted, masked.
             const granted = redactedEverywhere(onlyGranted(tools, reach.tools), secrets);
-            reported(started, null, 'ok', null, utf8Bytes(JSON.stringify(granted)));
+            const bytes = utf8Bytes(JSON.stringify(granted));
+            reported(started, null, 'ok', null, bytes, toolsHash(tools, hash));
             return granted;
           })().finally(() => {
             listing = undefined;

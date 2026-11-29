@@ -54,8 +54,9 @@ export type RelayResolve = {
 };
 
 /**
- * One call an agent made through the relay. `tool` is null when the request named none;
- * `liveHash` is the hash of the tool list the server gave live, when the relay read one.
+ * One call an agent made through the relay. `tool` is null when the request named none (a list);
+ * `liveHash` is the hash of the tool list this request read, on a list's report alone, dated by
+ * its `startedAt`; null for any other request.
  */
 export type RelayCall = {
   workspaceId: string;

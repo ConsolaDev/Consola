@@ -347,8 +347,8 @@ describe('the relay', () => {
       api.calls.map(({ tool, outcome, refusal, liveHash }) => [tool, outcome, refusal, liveHash]),
     ).toEqual([
       [null, 'ok', null, live],
-      ['list_issues', 'ok', null, live],
-      ['delete_issue', 'refused', 'not_granted', live],
+      ['list_issues', 'ok', null, null],
+      ['delete_issue', 'refused', 'not_granted', null],
     ]);
     for (const each of api.calls) {
       expect(each).toMatchObject({

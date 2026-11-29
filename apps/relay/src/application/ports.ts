@@ -139,7 +139,10 @@ export type CallReport = {
   /** Why the relay refused it, a `snake_case` code, when `outcome` is `refused`. */
   refusal: string | null;
   responseBytes: number;
-  /** The hash of the tool list the server gave live in that session, when one was read. */
+  /**
+   * The hash of the tool list this request read, on a list's report alone (dated by its
+   * `startedAtMs`); null on a call's, and on a list that failed.
+   */
   liveHash: string | null;
 };
 

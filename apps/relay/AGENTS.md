@@ -353,8 +353,10 @@ session, a 401 marking the server failed):
 - **Every list and call is reported** (`application/reporter.ts`, to
   `POST /api/relay/calls`): its outcome (an upstream failure's by
   `OUTCOME_OF`; a refusal's code; a call the agent stopped is `refused`,
-  `cancelled`), duration, size and the session's latest live hash, a list
-  with `tool: null`, a tool named as MCP allows or null. Every
+  `cancelled`), duration and size, a list with `tool: null` and the hash of
+  the list it read (dated by its start, so a call made after a Check never
+  brings back a list read before it), a call with its tool named as MCP
+  allows or null and no hash. Every
   `LIMITS.reportEveryMs` or `LIMITS.reportBatch`; a report the API did not
   take is kept and sent again (at most 1000 kept, the oldest dropped by
   count), one it refused as a whole (400) dropped by count.

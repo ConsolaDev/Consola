@@ -396,7 +396,8 @@ describe("the relay's calls", () => {
     });
     const reported = await post(RELAY_CALLS_PATH, {
       calls: [
-        call({ liveHash: LIVE_HASH }),
+        // A list's report: the one that carries the hash of what it read.
+        call({ tool: null, liveHash: LIVE_HASH }),
         call({
           tool: 'delete_issue',
           outcome: 'refused',
@@ -412,7 +413,7 @@ describe("the relay's calls", () => {
 
     const rows = await harness.db.company.select().from(mcpCalls).orderBy(mcpCalls.startedAt);
     expect(rows.map((r) => [r.factoryId, r.sessionId, r.tool, r.outcome, r.refusal])).toEqual([
-      [run.factoryId, run.sessionId, 'list_issues', 'ok', null],
+      [run.factoryId, run.sessionId, null, 'ok', null],
       [run.factoryId, run.sessionId, 'delete_issue', 'refused', 'not_granted'],
     ]);
     const listed = await harness.app.request('/api/mcp-connections', {
