@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { AGENT_RUN_TOOLS, toolValue } from '../core/agentRunTools.ts';
 import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.ts';
 import { MCP_PATH, serveMcp } from './mcpHttp.ts';
-import { listenHost } from './rpcServer.ts';
+import { listenSessionHost } from './sessionServer.ts';
 
 const TOKEN = 'a-token-for-the-sprocket-orchestrator';
 const ORCHESTRATOR = ThreadId.make('session-sprocket-run');
@@ -203,7 +203,7 @@ describe('the host’s /mcp route', () => {
     .toString();
 
   const serving = (runtime: SessionHandle) =>
-    listenHost({
+    listenSessionHost({
       port: 0,
       host: '127.0.0.1',
       sessionId: ORCHESTRATOR,

@@ -5,7 +5,7 @@
  * replay host started with its public key (`hostSession.ts`), and passes signed with its private
  * key, as the cell signs them (an EdDSA compact JWS, `typ` `PASS_TYPE`, of the protocol's claims,
  * `passClaims`: `aud`, `sub`, `ws`, `sid`, `iat`, `exp`, living `PASS_MAX_LIFETIME_SECONDS` at
- * most; `@consola/host`'s `src/core/pass.ts`). A test asks for one through the `signHostPass`
+ * most; `@consola/host`'s `src/session/core/pass.ts`). A test asks for one through the `signHostPass`
  * browser command (`vite.config.ts`). No key is committed.
  */
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';

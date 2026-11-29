@@ -14,7 +14,7 @@ import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.
 import { signCellPass } from '../testing/cellPass.ts';
 import { serveFollowUp } from './followUpHttp.ts';
 import { PassRejected } from './passVerifier.ts';
-import { listenHost } from './rpcServer.ts';
+import { listenSessionHost } from './sessionServer.ts';
 
 const SESSION = 'session-sprocket-run';
 const PASS = 'a-pass-for-session-sprocket-run';
@@ -222,7 +222,7 @@ describe('the host’s follow-up route', () => {
   const publicKeyPem = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
   const serving = (runtime: SessionHandle) =>
-    listenHost({ port: 0, host: '127.0.0.1', sessionId: SESSION, publicKeyPem, runtime });
+    listenSessionHost({ port: 0, host: '127.0.0.1', sessionId: SESSION, publicKeyPem, runtime });
 
   const send = (port: number, pass: string | null) =>
     // @effect-diagnostics-next-line globalFetch:off - a request over the network to the host's port.

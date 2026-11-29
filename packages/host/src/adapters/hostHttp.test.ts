@@ -5,7 +5,6 @@ import * as Logger from 'effect/Logger';
 import { describe, expect, it } from 'vite-plus/test';
 import { RPC_TICKET_PATH, serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
-import { PassRejected } from './passVerifier.ts';
 
 const PASS = 'a-pass-for-session-sprocket';
 
@@ -55,7 +54,7 @@ describe('serveHostHttp', () => {
       };
       const refusing: HostHttp = {
         ...brokenHost,
-        verify: () => Effect.fail(new PassRejected({ reason: 'invalid' })),
+        verify: () => Effect.fail({ missing: false }),
         runtime: {
           snapshot: read,
           snapshotSequence: read,

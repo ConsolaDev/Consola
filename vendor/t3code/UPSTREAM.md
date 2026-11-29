@@ -2192,7 +2192,7 @@ schemas from `@t3tools/contracts` (`ExecutionEnvironmentDescriptor`,
 `AuthWebSocketTicketResult`, `AuthSessionState` with `authScopeResponse`,
 `EnvironmentAuthInvalidError`). Where the host differs: the ticket is the host's
 own, random, in memory and good for one socket once
-(`packages/host/src/adapters/socketTickets.ts`; the host keeps no sessions), a
+(`packages/host/src/session/adapters/socketTickets.ts`; the host keeps no sessions), a
 pass for another session is `invalid_credential` (t3's ticket call declares no
 other refusal), and only the `rpc` ticket path is served.
 

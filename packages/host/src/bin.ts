@@ -37,7 +37,7 @@ import type { AgentRun } from '@consola/runner-protocol';
 import { makeDevAccess } from './adapters/devPass.ts';
 import type { DevAccess } from './adapters/devPass.ts';
 import { PassKeyInvalid, parsePassKey } from './adapters/passVerifier.ts';
-import { listenHost } from './adapters/rpcServer.ts';
+import { listenSessionHost } from './adapters/sessionServer.ts';
 import type { HostListening } from './adapters/rpcServer.ts';
 import {
   currentStatus,
@@ -211,7 +211,7 @@ type Access = { readonly publicKeyPem: string; readonly devPass: DevAccess | nul
 
 /**
  * The cell's pass key, read and checked before the session starts, so a missing or misconfigured
- * key costs no CLI start. `listenHost` parses it again as it binds.
+ * key costs no CLI start. `listenSessionHost` parses it again as it binds.
  */
 const readPassKey = (file: string): Effect.Effect<Access, StartFailed | PassKeyInvalid> =>
   Effect.try({
@@ -379,7 +379,7 @@ export const runSession = (
     const stateDir = args.stateDir ?? (yield* temporaryStateDir);
     const handle = yield* openSession(spec).pipe(Effect.provide(runtimeFor({ stateDir })));
     const access = cellKey ?? (yield* devAccess(args.spec.sessionId));
-    const listening = yield* listenHost({
+    const listening = yield* listenSessionHost({
       port: args.port,
       host: args.bind,
       sessionId: args.spec.sessionId,

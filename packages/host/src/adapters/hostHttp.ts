@@ -1,17 +1,19 @@
 /**
  * The three HTTP calls t3's client-runtime makes before it opens a bearer environment's socket
  * (`connection/resolver.ts` → `authorization/service.ts` `authorizeBearer`), and its session
- * read once connected (`state/session.ts`), answered for one session with its pass as the bearer
- * token. Each follows t3's handler and answers with t3's own schemas, so t3's unchanged client
- * reads them as it reads t3's server:
+ * read once connected (`state/session.ts`), answered for one session with the credential its
+ * program verifies as the bearer token (the session host's pass, `HostAccess`). Each follows t3's
+ * handler and answers with t3's own schemas, so t3's unchanged client reads them as it reads t3's
+ * server:
  *
  * - `GET /.well-known/t3/environment`: the environment's descriptor, unauthenticated as in t3
  *   (`http.ts` `layerServerEnvironmentHttpApi`, `"descriptor"`).
- * - `POST /api/auth/websocket-ticket/rpc` with `Authorization: Bearer <pass>`: a ticket for the
- *   socket (`auth/http.ts` `"webSocketTicketFor"`, `EnvironmentAuth.issueWebSocketTicket`): never
- *   the pass, but random, in memory, good for one socket once and for a few seconds
- *   (`socketTickets.ts`), so the pass travels in a header alone and never in a socket's URL.
- * - `GET /api/auth/session` with the same header: who the pass lets in, and until when
+ * - `POST /api/auth/websocket-ticket/rpc` with `Authorization: Bearer <credential>`: a ticket for
+ *   the socket (`auth/http.ts` `"webSocketTicketFor"`, `EnvironmentAuth.issueWebSocketTicket`),
+ *   which the program issues (the session host's: never the pass, but random, in memory, good for
+ *   one socket once and for a few seconds), so the credential travels in a header alone and never
+ *   in a socket's URL.
+ * - `GET /api/auth/session` with the same header: who the credential lets in, and until when
  *   (`auth/http.ts` `"session"`, `EnvironmentAuth.getSessionState`).
  *
  * And, behind the same header, the two orchestration reads t3's client makes over HTTP once it is
@@ -25,13 +27,13 @@
  *   dropped before its data arrived (`state/threads.ts`). Another thread id is t3's `404`
  *   `EnvironmentResourceNotFoundError` (`thread_not_found`), as for a thread that is not there.
  *
- * Each checks the pass first, as t3's `EnvironmentAuthenticatedAuth` runs before its handler,
+ * Each checks the credential first, as t3's `EnvironmentAuthenticatedAuth` runs before its handler,
  * then t3's orchestration protocol header, which t3's endpoints declare (an empty `400`, as t3's
  * schema refuses a header).
  *
- * A refused pass is t3's `EnvironmentAuthInvalidError` (`401`), which t3's client reads as "the
- * credential is invalid" and stops on (`ConnectionBlockedError`, `authentication`): that is where
- * `@consola/agent-ui` asks for a new pass. The session read answers a refused pass
+ * A refused credential is t3's `EnvironmentAuthInvalidError` (`401`), which t3's client reads as
+ * "the credential is invalid" and stops on (`ConnectionBlockedError`, `authentication`): that is
+ * where `@consola/agent-ui` asks for a new pass. The session read answers a refused credential
  * `authenticated: false`, as t3's does.
  */
 import {
@@ -67,12 +69,9 @@ import {
 import { computeLatestLocalTurnOrdinal } from '@consola/orchestration/orchestration-v2/threadHistoryPaging.ts';
 import { boundedSnapshotResponseFields } from '@consola/orchestration/orchestration-v2/ThreadStream.ts';
 import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
-import type { PassClaims } from '../core/pass.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { shellHttpAnswer } from './hostShell.ts';
-import type { PassRejected } from './passVerifier.ts';
-import type { IssuedTicket } from './socketTickets.ts';
 
 export const DESCRIPTOR_PATH = '/.well-known/t3/environment';
 export const SESSION_PATH = '/api/auth/session';
@@ -82,7 +81,7 @@ export const SHELL_PATH = '/api/orchestration/shell';
 const BOUNDED_THREAD_PATH = /^\/api\/orchestration\/threads\/([^/]+)\/bounded$/;
 
 /**
- * What a pass lets a client do: read the thread and act on it. The host serves nothing else
+ * What a credential lets a client do: read the thread and act on it. The host serves nothing else
  * (`SERVED_METHODS`), so it grants nothing else, and t3's UI offers nothing that needs more.
  */
 export const HOST_SCOPES = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] as const;
@@ -90,36 +89,48 @@ export const HOST_SCOPES = [AuthOrchestrationReadScope, AuthOrchestrationOperate
 /** t3's errors carry a trace id; the host traces nothing, so it says so. */
 const TRACE_ID = 'untraced';
 
+/** What a verified credential lets in: a client of the session, until it expires. */
+export type Admission = {
+  /** When the credential expires, in epoch seconds. */
+  readonly expiresAtSeconds: number;
+};
+
+/** A credential refused: `missing` when there was none, else it is invalid (whatever the reason). */
+export type CredentialRefused = { readonly missing: boolean };
+
+/** A ticket for one socket, and when it stops opening one, in epoch milliseconds. */
+export type SocketTicket = { readonly ticket: string; readonly expiresAtMs: number };
+
 export interface HostHttp {
   readonly environment: ExecutionEnvironmentDescriptor;
   readonly auth: ServerAuthDescriptor;
-  /** Verifies a pass for this session, now. */
-  readonly verify: (pass: string) => Effect.Effect<PassClaims, PassRejected>;
-  /** A socket ticket for a pass just verified (`socketTickets.ts`). */
-  readonly issueTicket: (claims: PassClaims) => Effect.Effect<IssuedTicket>;
+  /** Verifies a bearer credential for this session, now. */
+  readonly verify: (credential: string) => Effect.Effect<Admission, CredentialRefused>;
+  /** A socket ticket for a credential just verified. */
+  readonly issueTicket: (admission: Admission) => Effect.Effect<SocketTicket>;
   /** The session's thread: its shell and its snapshot. */
   readonly runtime: ThreadHandle;
 }
 
-/** The pass in an `Authorization: Bearer <pass>` header, or `''`. */
-const bearerPass = (request: HttpServerRequest.HttpServerRequest): string => {
+/** The credential in an `Authorization: Bearer <credential>` header, or `''`. */
+const bearerCredential = (request: HttpServerRequest.HttpServerRequest): string => {
   const header = request.headers.authorization ?? '';
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   return match?.[1]?.trim() ?? '';
 };
 
-const expiresAt = (claims: PassClaims) => DateTime.makeUnsafe(claims.exp * 1000);
+const expiresAt = (admission: Admission) => DateTime.makeUnsafe(admission.expiresAtSeconds * 1000);
 
 /**
- * A refused pass, as t3's `EnvironmentAuthenticatedAuth` refuses a bearer token: `401`
+ * A refused credential, as t3's `EnvironmentAuthenticatedAuth` refuses a bearer token: `401`
  * `EnvironmentAuthInvalidError`, the only refusal the ticket call declares. A pass naming another
- * session is an invalid credential here too (t3 has no other answer; the socket's `4403` stays).
+ * session is an invalid credential here too (t3 has no other answer).
  */
-const respondRefused = (rejected: PassRejected) =>
+const respondRefused = (rejected: CredentialRefused) =>
   HttpServerResponse.schemaJson(EnvironmentAuthInvalidError)(
     new EnvironmentAuthInvalidError({
       code: 'auth_invalid',
-      reason: rejected.reason === 'missing' ? 'missing_credential' : 'invalid_credential',
+      reason: rejected.missing ? 'missing_credential' : 'invalid_credential',
       traceId: TRACE_ID,
     }),
     { status: 401 },
@@ -128,12 +139,12 @@ const respondRefused = (rejected: PassRejected) =>
 const descriptor = (http: HostHttp) =>
   HttpServerResponse.schemaJson(ExecutionEnvironmentDescriptor)(http.environment);
 
-const webSocketTicket = (http: HostHttp, pass: string) =>
-  http.verify(pass).pipe(
+const webSocketTicket = (http: HostHttp, credential: string) =>
+  http.verify(credential).pipe(
     Effect.matchEffect({
       onFailure: respondRefused,
-      onSuccess: (claims) =>
-        http.issueTicket(claims).pipe(
+      onSuccess: (admission) =>
+        http.issueTicket(admission).pipe(
           Effect.flatMap((issued) =>
             HttpServerResponse.schemaJson(AuthWebSocketTicketResult)({
               ticket: Redacted.make(issued.ticket),
@@ -144,23 +155,23 @@ const webSocketTicket = (http: HostHttp, pass: string) =>
     }),
   );
 
-const sessionState = (http: HostHttp, pass: string) =>
-  http.verify(pass).pipe(
+const sessionState = (http: HostHttp, credential: string) =>
+  http.verify(credential).pipe(
     Effect.match({
       onFailure: (): AuthSessionState => ({ authenticated: false, auth: http.auth }),
-      onSuccess: (claims): AuthSessionState => ({
+      onSuccess: (admission): AuthSessionState => ({
         authenticated: true,
         auth: http.auth,
         ...authScopeResponse(HOST_SCOPES),
         sessionMethod: 'bearer-access-token',
-        expiresAt: expiresAt(claims),
+        expiresAt: expiresAt(admission),
       }),
     }),
     Effect.flatMap((state) => HttpServerResponse.schemaJson(AuthSessionState)(state)),
   );
 
 /**
- * The orchestration reads, as t3's endpoints run them: the pass (`401` as above), then t3's
+ * The orchestration reads, as t3's endpoints run them: the credential (`401` as above), then t3's
  * orchestration protocol header, which its endpoints declare and its schema answers with an
  * empty `400` when it is missing or another. Nothing of the thread is read before both hold.
  */
@@ -169,7 +180,7 @@ const orchestrationRead = <E, R>(
   request: HttpServerRequest.HttpServerRequest,
   answer: () => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ) =>
-  http.verify(bearerPass(request)).pipe(
+  http.verify(bearerCredential(request)).pipe(
     Effect.matchEffect({
       onFailure: respondRefused,
       onSuccess: () =>
@@ -253,7 +264,7 @@ const boundedThreadIdOf = (path: string): string | null => {
 /**
  * t3's browser API CORS (`http.ts` `layerBrowserApiCors`, with t3's lists from the lifted
  * `httpCors.ts`), as a packaged t3 server sends it: any origin, no cookies, so a page on another
- * origin can make these calls with the pass in a header.
+ * origin can make these calls with the credential in a header.
  */
 const cors = HttpMiddleware.cors({
   allowedMethods: browserApiCorsAllowedMethods,
@@ -263,7 +274,7 @@ const cors = HttpMiddleware.cors({
 
 /**
  * Answers every request but the socket's: one of these calls, or a `404` for any other method or
- * path, before a pass is looked at. Each answer carries t3's CORS headers, so a page on another
+ * path, before a credential is looked at. Each answer carries t3's CORS headers, so a page on another
  * origin can read it, a `404` included, and a preflight is answered.
  */
 export const serveHostHttp = (http: HostHttp, url: URL) =>
@@ -273,10 +284,10 @@ export const serveHostHttp = (http: HostHttp, url: URL) =>
       const path = url.pathname;
       if (path === DESCRIPTOR_PATH && request.method === 'GET') return yield* descriptor(http);
       if (path === SESSION_PATH && request.method === 'GET') {
-        return yield* sessionState(http, bearerPass(request));
+        return yield* sessionState(http, bearerCredential(request));
       }
       if (path === RPC_TICKET_PATH && request.method === 'POST') {
-        return yield* webSocketTicket(http, bearerPass(request));
+        return yield* webSocketTicket(http, bearerCredential(request));
       }
       if (path === SHELL_PATH && request.method === 'GET') {
         return yield* orchestrationRead(http, request, () => shellSnapshot(http, url));
@@ -290,16 +301,16 @@ export const serveHostHttp = (http: HostHttp, url: URL) =>
       return HttpServerResponse.empty({ status: 404 });
     }),
   ).pipe(
-    // A failure here is the host's own (a refused pass is an answer, above). It is logged, with
-    // the request's pass taken out, and answered `500`.
+    // A failure here is the host's own (a refused credential is an answer, above). It is logged,
+    // with the request's credential taken out, and answered `500`.
     Effect.catchCause((cause) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const pass = bearerPass(request);
+        const credential = bearerCredential(request);
         const detail = Cause.pretty(cause);
         yield* Effect.logError(
           `Host HTTP ${request.method} ${url.pathname} failed; answered 500.`,
-          pass === '' ? detail : detail.replaceAll(pass, '[pass]'),
+          credential === '' ? detail : detail.replaceAll(credential, '[pass]'),
         );
         return HttpServerResponse.empty({ status: 500 });
       }),
