@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - It writes saved documents, a link and a folder on disk.
+// @effect-diagnostics nodeBuiltinImport:off - It writes saved documents, a link, a folder and a FIFO on disk.
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,4 +46,12 @@ describe('a saved MCP app document, read for the record', () => {
     await mkdir(join(folder, 'html-3.html'));
     expect(await readSavedAppDocument(join(folder, 'html-3.html'))).toBeNull();
   });
+
+  it('is none for a FIFO, at once, with no writer to wait for', async () => {
+    // Opening a FIFO to read waits for a writer, and the record's print cannot be interrupted:
+    // without `O_NONBLOCK` this waits past the test's time.
+    const fifo = join(folder, 'html-4.html');
+    execFileSync('mkfifo', [fifo]);
+    expect(await readSavedAppDocument(fifo)).toBeNull();
+  }, 5000);
 });

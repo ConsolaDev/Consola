@@ -68,10 +68,12 @@ export type ThreadEvent = OrchestrationV2StoredEvent;
  * A saved MCP app document's bytes at `path`, or null when the file is not a regular file, is
  * longer than `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` or changed while it is read; it throws
  * for one it cannot open, a link among them (`O_NOFOLLOW`: the id names a file in the attachments
- * folder, never one a link there points to). Never reads past that cap.
+ * folder, never one a link there points to). Never reads past that cap. It opens without waiting
+ * (`O_NONBLOCK`, which changes nothing for a regular file): opening a FIFO for reading would
+ * otherwise wait for a writer, inside the record's uninterruptible print, for good.
  */
 export async function readSavedAppDocument(path: string): Promise<Uint8Array | null> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
     if (!stat.isFile() || stat.size > CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES) return null;

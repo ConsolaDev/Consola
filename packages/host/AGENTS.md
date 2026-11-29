@@ -1341,8 +1341,10 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     record and names it, so its tool shows as a plain row, never silently. A
     document whose bytes cannot be had (its tool's row names an id with no
     file, or one `appDocument` will not read: a link, which it never follows,
-    `O_NOFOLLOW`, something not a file, or one past
-    `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`, which it never reads past),
+    `O_NOFOLLOW`, something not a file, such as a FIFO, which it opens without
+    waiting for a writer, `O_NONBLOCK`, since the print cannot be interrupted,
+    or one past `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`, which it never
+    reads past),
     or whose policy no entry can hold, is logged and still named: its entry
     with no bytes (`unsavedAppDocument`, a digest of zeros and length 0, which
     no chunk carries), so the cell names it left out too. Only an id no entry
