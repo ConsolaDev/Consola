@@ -80,8 +80,10 @@ export function InvitePage({
     setFailure(null);
     const answer = await acceptInvitation({ token });
     if (answer.kind === 'joined') {
-      leaveInvite();
+      // Load the joined workspace first, with the invite still up, so the dashboard never
+      // shows the create form for a new account in between.
       await onJoined();
+      leaveInvite();
       return;
     }
     settle(answer);
@@ -159,6 +161,7 @@ export function InvitePage({
                   onClick={() => {
                     setPreview(null);
                     setAttempt((last) => last + 1);
+                    void onJoined();
                   }}
                 >
                   Try again
