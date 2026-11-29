@@ -117,10 +117,11 @@ harness only reads.
 - `package.json` is private and MIT, depends on those five packages alone, and
   exports `./client`, `./server`, `./settings` and `./testing`.
 
-The host's boundary test lets its `runtime` and `testing` rings name
-`@consola/harness-codex/server` (never `core` or `adapters`), and agent-ui's
-build refuses every harness's `server` and `testing` entries
-(`serverSdkGuard`), so a browser reads `./client` alone.
+The host's boundary test lists the package among the harnesses it registers
+(`HARNESSES`): the rings that run t3's runtime may name its entries, never
+`core`, and its `testing` entry stays a test kit. Agent-ui's build lets in a
+harness's `client` and `settings` entries alone (`serverSdkGuard`'s allow-list),
+so a browser reads `./client` and `./settings`, never `./server` or `./testing`.
 
 ## Where each file came from
 
