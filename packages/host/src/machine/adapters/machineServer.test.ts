@@ -641,6 +641,36 @@ describe('the machine host', () => {
         error:
           "Session session-sprocket-yes's conversation loads its folder's own settings, which the answer for its folder now refuses: start a new session there.",
       });
+
+      // On a no, a record's argument may not name a file of the folder: `--agents` can define MCP
+      // servers, and a relative path resolves inside the folder. An absolute one opens.
+      const agentsFolder = folder('mh-agents-');
+      const withAgents = (agents: string) => ({
+        sessionId: 'session-sprocket-agents',
+        cwd: agentsFolder,
+        harness: { ...harness, extraArgs: ['--agents', agents] },
+        model,
+        folderAnswer: 'no',
+      });
+      expect(
+        await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, withAgents('team.json')),
+      ).toEqual({
+        status: 409,
+        json: {
+          error:
+            'Harness personal\'s arguments name --agents "team.json" by a path inside the session\'s folder, whose own settings the answer for it keeps out: give it an absolute path.',
+        },
+      });
+      expect(
+        (
+          await call(
+            socketPath,
+            'POST',
+            MACHINE_SESSIONS_PATH,
+            withAgents(join(configDir, 'team.json')),
+          )
+        ).status,
+      ).toBe(201);
       expect(await stopMachine(second)).toBe(0);
       // The host's start no longer warns that the rule is not kept.
       expect(second.stderr()).not.toMatch(/CON-203 is not enforced/);
@@ -929,6 +959,13 @@ describe('the machine host', () => {
         codexHome: harness.configDir,
         args: '--version',
       });
+      // Asked once: another open of the unchanged binary is refused on the answer it gave.
+      const versionAsks = () => readCalls(record).filter((cli) => cli.args === '--version').length;
+      expect(versionAsks()).toBe(1);
+      expect((await open('session-sprocket-old-again', folder('mh-codex-untrusted-'))).status).toBe(
+        409,
+      );
+      expect(versionAsks()).toBe(1);
 
       // Once Codex's own record trusts the folder, the same Codex opens there.
       writeFileSync(
@@ -937,8 +974,9 @@ describe('the machine host', () => {
       );
       expect((await open('session-sprocket-old', untrusted)).status).toBe(201);
 
-      // At the floor, Codex keeps an untrusted folder out itself: it opens there, asking nothing.
-      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.172.0' });
+      // A newer Codex keeps an untrusted folder out itself: it opens there, asking nothing. The
+      // binary changed, so its version is asked again.
+      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.172.10' });
       expect((await open('session-sprocket-new', folder('mh-codex-new-'))).status).toBe(201);
       expect(await stopMachine(started)).toBe(0);
     },

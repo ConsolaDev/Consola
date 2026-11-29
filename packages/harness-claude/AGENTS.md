@@ -40,7 +40,15 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   in the folder, a worktree's main checkout's `.claude/settings.local.json`,
   the project memory of the folders above it up to `/`, `CLAUDE_MEMORY_FILES`,
   and their skills up to the repository's root, never the home folder's own
-  `.claude`, which is the user's). Node code,
+  `.claude`, which is the user's), and `claudeLaunchArgPathsInFolder`
+  (`server/ClaudeLaunchArgPaths.ts`: the files and folders an instance's launch
+  arguments name by a path inside the working folder, parsed as the adapter
+  parses them, `parseCliArgs` with `claudeLaunchArgParseOptions` and the
+  `--add-dir` and `--plugin-dir` readers, for the flags Claude Code 2.1.332's
+  `--help` lists that read or write a file: `--settings`, `--agents`,
+  `--mcp-config`, `--system-prompt-file`, `--append-system-prompt-file`,
+  `--debug-file`, `--add-dir`, `--plugin-dir`; JSON text names none, and `~/`
+  is home only where the adapter reads the file itself). Node code,
   and the SDK with it.
 - `./settings` (`src/settings.ts`): `ClaudeSettings`, which harness-core
   defines with the other built-in harnesses' settings. Its hidden
