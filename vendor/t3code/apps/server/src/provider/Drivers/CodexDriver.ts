@@ -26,7 +26,7 @@ import {
   type CodexAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import { ProviderDriverError } from "../Errors.ts";
-import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
+import * as ResetCreditCoordinator from "@consola/harness-core/server/resetCreditCoordinator";
 import {
   checkCodexProviderStatus,
   makeCodexAppServerHelper,

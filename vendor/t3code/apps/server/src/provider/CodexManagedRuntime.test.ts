@@ -22,7 +22,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import { makeCodexManagedRuntime } from "./CodexManagedRuntime.ts";
-import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
+import * as ProviderCredentialStore from "@consola/harness-core/server/ProviderCredentialStore";
 import { codexAppServerArgs } from "./codexLaunchArgs.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));

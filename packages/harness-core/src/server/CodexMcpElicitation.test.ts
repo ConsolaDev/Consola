@@ -1,9 +1,20 @@
 import * as NodeAssert from "node:assert/strict";
 
 import { describe, it } from "vite-plus/test";
-import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
 
-import { describeMcpElicitation, toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
+import {
+  describeMcpElicitation,
+  type McpElicitationRequest,
+  toMcpElicitationResponse,
+} from "./CodexMcpElicitation.ts";
+
+/** An elicitation as Codex's app-server hands it over, with the thread and turn it names. */
+type CodexMcpElicitationRequest = McpElicitationRequest & {
+  readonly threadId: string;
+  readonly turnId?: string | null;
+  readonly elicitationId?: string;
+  readonly url?: string;
+};
 
 describe("Codex MCP elicitation approvals", () => {
   const request = {
@@ -30,7 +41,7 @@ describe("Codex MCP elicitation approvals", () => {
       },
       required: ["approval"],
     },
-  } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+  } satisfies CodexMcpElicitationRequest;
 
   it("preserves the app name and advertised persistence choices", () => {
     NodeAssert.deepStrictEqual(describeMcpElicitation(request), {
@@ -79,7 +90,7 @@ describe("Codex MCP elicitation approvals", () => {
           always: { type: "boolean", title: "Always allow Safari" },
         },
       },
-    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    } satisfies CodexMcpElicitationRequest;
 
     NodeAssert.ok(
       describeMcpElicitation(booleanRequest).options.some(
@@ -118,7 +129,7 @@ describe("Codex MCP elicitation approvals", () => {
         },
         required: ["approval"],
       },
-    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    } satisfies CodexMcpElicitationRequest;
 
     NodeAssert.equal(describeMcpElicitation(nullableRequest).appName, "Safari");
     NodeAssert.ok(
@@ -143,7 +154,7 @@ describe("Codex MCP elicitation approvals", () => {
         },
         required: ["email"],
       },
-    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    } satisfies CodexMcpElicitationRequest;
 
     NodeAssert.deepStrictEqual(toMcpElicitationResponse(inputRequest, "accept"), {
       action: "cancel",
@@ -159,7 +170,7 @@ describe("Codex MCP elicitation approvals", () => {
       turnId: "turn-1",
       elicitationId: "sign-in-1",
       url: "https://example.com/authorize",
-    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    } satisfies CodexMcpElicitationRequest;
 
     NodeAssert.deepStrictEqual(toMcpElicitationResponse(urlRequest, "accept"), {
       action: "cancel",
@@ -180,7 +191,7 @@ describe("Codex MCP elicitation approvals", () => {
         },
         required: ["approval"],
       },
-    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    } satisfies CodexMcpElicitationRequest;
 
     NodeAssert.deepStrictEqual(describeMcpElicitation(onceOnlyRequest).options, [
       { decision: "cancel", label: "Cancel" },

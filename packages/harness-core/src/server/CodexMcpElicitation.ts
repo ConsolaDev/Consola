@@ -1,6 +1,5 @@
 import type { ProviderApprovalDecision, ProviderApprovalOption } from "@consola/conversation";
 import * as Schema from "effect/Schema";
-import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
 
 const NullableMcpElicitationString = Schema.NullOr(Schema.String);
 const McpElicitationMetadata = Schema.Struct({
@@ -83,6 +82,24 @@ type McpElicitationResponseInput = {
   readonly requestedSchema?: unknown;
 };
 
+/**
+ * An MCP server's elicitation as a CLI hands it over, by the fields read here. Codex's
+ * `mcpServer/elicitation/request` params (`McpServerElicitationRequestParams` in
+ * `@consola/codex-protocol`) are one; this package names no CLI's protocol.
+ */
+export interface McpElicitationRequest extends McpElicitationResponseInput {
+  readonly serverName: string;
+  readonly message: string;
+  readonly _meta?: unknown;
+}
+
+/** The answer to an MCP elicitation, as MCP defines it (Codex's `McpServerElicitationRequestResponse`). */
+export interface McpElicitationResponse {
+  readonly _meta?: Schema.Json;
+  readonly action: "accept" | "decline" | "cancel";
+  readonly content?: Schema.Json;
+}
+
 function mcpElicitationFormFields(payload: McpElicitationResponseInput) {
   if (payload.mode === "url" || !isMcpElicitationForm(payload.requestedSchema)) {
     return undefined;
@@ -113,7 +130,7 @@ function isMcpElicitationPersistenceField(
 }
 
 export function describeMcpElicitation(
-  payload: EffectCodexSchema.McpServerElicitationRequestParams,
+  payload: McpElicitationRequest,
 ): { readonly appName: string; readonly options: ReadonlyArray<ProviderApprovalOption> } {
   const metadata = isMcpElicitationMetadata(payload._meta) ? payload._meta : undefined;
   const appName =
@@ -180,7 +197,7 @@ export function describeMcpElicitation(
 export function toMcpElicitationResponse(
   payload: McpElicitationResponseInput,
   decision: ProviderApprovalDecision,
-): EffectCodexSchema.McpServerElicitationRequestResponse {
+): McpElicitationResponse {
   if (decision === "decline" || decision === "cancel") {
     return { action: decision };
   }

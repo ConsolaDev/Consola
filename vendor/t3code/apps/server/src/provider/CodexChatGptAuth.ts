@@ -27,7 +27,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ProviderAuthFlow from "@consola/harness-core/server/providerAuthFlow";
 import type { ProviderAuthFlowContext } from "@consola/harness-core/server/providerAuthFlow";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
+import * as ProviderCredentialStore from "@consola/harness-core/server/ProviderCredentialStore";
 import { withChatGptSessionLock } from "./CodexChatGptSessionLock.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerSettings from "../serverSettings.ts";

@@ -7,7 +7,7 @@ import {
   revertCodexThreadFromKnownTurns,
 } from "../../provider/CodexThreadRevert.ts";
 import { historyResponseItems } from "@consola/harness-core/server/handoffBudget";
-import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
+import { makeProviderTextDeltaCoalescer } from "@consola/harness-core/server/ProviderTextDeltaCoalescer";
 import {
   mcpToolPresentation,
   type McpToolPresentation,
@@ -130,7 +130,7 @@ import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstru
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
-} from "../../provider/CodexMcpElicitation.ts";
+} from "@consola/harness-core/server/CodexMcpElicitation";
 import {
   codexHomeLaunchArgs,
   materializeCodexShadowHome,

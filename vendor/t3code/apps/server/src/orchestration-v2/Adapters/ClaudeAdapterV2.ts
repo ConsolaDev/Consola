@@ -4,7 +4,7 @@ import {
   mcpToolResultOutput,
   toolOutputImages,
 } from "@consola/harness-core/shared/toolOutput";
-import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
+import { makeProviderTextDeltaCoalescer } from "@consola/harness-core/server/ProviderTextDeltaCoalescer";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
   dynamicToolTitle,
@@ -36,7 +36,7 @@ import {
   type ClaudeLedgerUsage,
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
-import { toMcpElicitationResponse } from "../../provider/CodexMcpElicitation.ts";
+import { toMcpElicitationResponse } from "@consola/harness-core/server/CodexMcpElicitation";
 import {
   type CanUseTool,
   type ElicitationRequest,

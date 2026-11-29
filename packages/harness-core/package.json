@@ -38,6 +38,10 @@
       "types": "./src/server/auth.ts",
       "import": "./src/server/auth.ts"
     },
+    "./server/CodexMcpElicitation": {
+      "types": "./src/server/CodexMcpElicitation.ts",
+      "import": "./src/server/CodexMcpElicitation.ts"
+    },
     "./server/collectStreamText": {
       "types": "./src/server/collectStreamText.ts",
       "import": "./src/server/collectStreamText.ts"
@@ -57,6 +61,10 @@
     "./server/errors": {
       "types": "./src/server/errors.ts",
       "import": "./src/server/errors.ts"
+    },
+    "./server/EventNdjsonLogger": {
+      "types": "./src/server/EventNdjsonLogger.ts",
+      "import": "./src/server/EventNdjsonLogger.ts"
     },
     "./server/failure": {
       "types": "./src/server/failure.ts",
@@ -146,6 +154,10 @@
       "types": "./src/server/ProviderAdapter.ts",
       "import": "./src/server/ProviderAdapter.ts"
     },
+    "./server/ProviderAnalytics": {
+      "types": "./src/server/ProviderAnalytics.ts",
+      "import": "./src/server/ProviderAnalytics.ts"
+    },
     "./server/providerAuthFlow": {
       "types": "./src/server/providerAuthFlow.ts",
       "import": "./src/server/providerAuthFlow.ts"
@@ -153,6 +165,10 @@
     "./server/ProviderContinuationRequests": {
       "types": "./src/server/ProviderContinuationRequests.ts",
       "import": "./src/server/ProviderContinuationRequests.ts"
+    },
+    "./server/ProviderCredentialStore": {
+      "types": "./src/server/ProviderCredentialStore.ts",
+      "import": "./src/server/ProviderCredentialStore.ts"
     },
     "./server/ProviderEventLoggers": {
       "types": "./src/server/ProviderEventLoggers.ts",
@@ -166,6 +182,10 @@
       "types": "./src/server/ProviderLatestVersions.ts",
       "import": "./src/server/ProviderLatestVersions.ts"
     },
+    "./server/ProviderTextDeltaCoalescer": {
+      "types": "./src/server/ProviderTextDeltaCoalescer.ts",
+      "import": "./src/server/ProviderTextDeltaCoalescer.ts"
+    },
     "./server/PtyAdapter": {
       "types": "./src/server/PtyAdapter.ts",
       "import": "./src/server/PtyAdapter.ts"
@@ -174,6 +194,10 @@
       "types": "./src/server/randomUuid.ts",
       "import": "./src/server/randomUuid.ts"
     },
+    "./server/resetCreditCoordinator": {
+      "types": "./src/server/resetCreditCoordinator.ts",
+      "import": "./src/server/resetCreditCoordinator.ts"
+    },
     "./server/runtimeInstructions": {
       "types": "./src/server/runtimeInstructions.ts",
       "import": "./src/server/runtimeInstructions.ts"
@@ -181,6 +205,14 @@
     "./server/selectionTransition": {
       "types": "./src/server/selectionTransition.ts",
       "import": "./src/server/selectionTransition.ts"
+    },
+    "./server/ServerEnvironment": {
+      "types": "./src/server/ServerEnvironment.ts",
+      "import": "./src/server/ServerEnvironment.ts"
+    },
+    "./server/ServerSecretStore": {
+      "types": "./src/server/ServerSecretStore.ts",
+      "import": "./src/server/ServerSecretStore.ts"
     },
     "./server/shell": {
       "types": "./src/server/shell.ts",

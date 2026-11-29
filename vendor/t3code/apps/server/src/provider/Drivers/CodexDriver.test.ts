@@ -29,7 +29,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
+import * as ResetCreditCoordinator from "@consola/harness-core/server/resetCreditCoordinator";
 import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
@@ -44,7 +44,7 @@ import * as CodexAdapterV2 from "../../orchestration-v2/Adapters/CodexAdapterV2.
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import * as PortScanner from "../../preview/PortScanner.ts";
-import * as ProviderCredentialStore from "../ProviderCredentialStore.ts";
+import * as ProviderCredentialStore from "@consola/harness-core/server/ProviderCredentialStore";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
 
 const layerDeps = ServerConfig.layerTest(process.cwd(), {

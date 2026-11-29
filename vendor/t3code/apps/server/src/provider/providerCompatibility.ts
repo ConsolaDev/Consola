@@ -110,19 +110,8 @@ export function resolveProviderCompatibility(
   };
 }
 
-/** The one refusal for a runtime the policy rates `broken`; `action` names how this runtime is updated. */
-export function brokenRuntimeError(input: {
-  readonly instanceId: ProviderInstanceId;
-  readonly name: string;
-  readonly version: string;
-  readonly advisory: ServerProviderCompatibilityAdvisory | undefined;
-  readonly action?: string;
-}): ProviderSetupError | undefined {
-  const detail = brokenVersionDetail(input);
-  return detail === undefined
-    ? undefined
-    : new ProviderSetupError({ instanceId: input.instanceId, operation: "runtime", detail });
-}
+// A harness refuses a broken runtime itself (Codex's adapter), so the refusal is harness-core's.
+export { brokenRuntimeError } from "@consola/harness-core/server/compatibility";
 
 export function applyProviderCompatibility(
   snapshot: ServerProvider,

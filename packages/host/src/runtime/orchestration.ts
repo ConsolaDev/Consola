@@ -47,7 +47,7 @@ import * as ProviderInstallationGate from 't3/provider/ProviderInstallationGate.
 import * as ProviderInstanceRegistry from 't3/provider/ProviderInstanceRegistry.ts';
 import * as ProviderInstanceRegistryHydration from 't3/provider/ProviderInstanceRegistryHydration.ts';
 import * as ProviderOrchestrationAdapterInfrastructure from 't3/provider/ProviderOrchestrationAdapterInfrastructure.ts';
-import * as ResetCreditCoordinator from 't3/provider/resetCreditCoordinator.ts';
+import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import * as PullRequestFilesViewed from 't3/persistence/PullRequestFilesViewed.ts';
 import * as ProcessRunner from 't3/processRunner.ts';
 import * as ProjectEnrichmentService from 't3/project/ProjectEnrichmentService.ts';
