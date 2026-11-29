@@ -130,7 +130,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -167,7 +168,6 @@ function isAllowedWorkspaceImport(specifier: string): boolean {
   if (!WORKSPACE_ALLOWED.includes(name)) return false;
   return !/\/(src|dist|node_modules)\/|\.[cm]?[jt]sx?$/.test(specifier);
 }
-
 
 /** Where a relative specifier leads, relative to `src/` and without its extension. */
 const targetOf = (file: string, specifier: string): string =>
@@ -372,8 +372,16 @@ describe('Claude is a harness: harness-core, the wire and its SDK, never the ser
     ['server/ClaudeAdapterV2.test.ts', '@effect/vitest', true],
     ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
     ['server/ClaudeAdapterV2.test.ts', '@consola/harness-testing/src/fakeCli.ts', false],
-    ['server/ClaudeAdapterV2.test.ts', '@consola/orchestration/orchestration-v2/testkit/OrchestratorScenario.ts', false],
-    ['server/ClaudeAdapterV2.test.ts', '../../../../vendor/t3code/apps/server/src/config.ts', false],
+    [
+      'server/ClaudeAdapterV2.test.ts',
+      '@consola/orchestration/orchestration-v2/testkit/OrchestratorScenario.ts',
+      false,
+    ],
+    [
+      'server/ClaudeAdapterV2.test.ts',
+      '../../../../vendor/t3code/apps/server/src/config.ts',
+      false,
+    ],
     ['server/ClaudeAdapterV2.test.ts', '@t3tools/contracts', false],
     ['server/ClaudeAdapterV2.test.ts', 'jose', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {

@@ -3,28 +3,28 @@ import type {
   OrchestrationV2WorkflowAgent,
   OrchestrationV2WorkflowPhase,
   OrchestrationV2WorkflowRunHandles,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-import { field, text } from "./unknownField.ts";
+import { field, text } from './unknownField.ts';
 
-export const CLAUDE_WORKFLOW_TASK_TYPE = "local_workflow";
+export const CLAUDE_WORKFLOW_TASK_TYPE = 'local_workflow';
 
 export function hasClaudeWorkflowSnapshot(
   message: unknown,
 ): message is { readonly workflow_progress: ReadonlyArray<unknown> } {
-  const entries = field(message, "workflow_progress");
+  const entries = field(message, 'workflow_progress');
   return Array.isArray(entries) && entries.length > 0;
 }
 
-const AGENT_STATES: Record<string, OrchestrationV2WorkflowAgent["state"] | undefined> = {
-  queued: "queued",
-  start: "running",
-  done: "completed",
-  error: "failed",
+const AGENT_STATES: Record<string, OrchestrationV2WorkflowAgent['state'] | undefined> = {
+  queued: 'queued',
+  start: 'running',
+  done: 'completed',
+  error: 'failed',
 };
 
 function count(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function timestamp(value: unknown): number | undefined {
@@ -35,7 +35,7 @@ function timestamp(value: unknown): number | undefined {
 }
 
 function preview(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 function optional<T>(key: string, value: T | undefined): Record<string, T> {
@@ -43,47 +43,47 @@ function optional<T>(key: string, value: T | undefined): Record<string, T> {
 }
 
 function parsePhase(entry: unknown): OrchestrationV2WorkflowPhase | null {
-  const index = count(field(entry, "index"));
-  const title = text(field(entry, "title"));
+  const index = count(field(entry, 'index'));
+  const title = text(field(entry, 'title'));
   return index === undefined || title === undefined ? null : { index, title };
 }
 
 function parseAgent(entry: unknown): OrchestrationV2WorkflowAgent | null {
-  const index = count(field(entry, "index"));
-  const label = text(field(entry, "label"));
+  const index = count(field(entry, 'index'));
+  const label = text(field(entry, 'label'));
   if (index === undefined || label === undefined) return null;
-  const reportedState = text(field(entry, "state")) ?? "";
-  const startedAt = timestamp(field(entry, "startedAt"));
+  const reportedState = text(field(entry, 'state')) ?? '';
+  const startedAt = timestamp(field(entry, 'startedAt'));
   // Claude marks members `start` when scheduled; they only run once a concurrency slot sets startedAt.
   const state =
-    reportedState === "start" && startedAt === undefined
-      ? "queued"
+    reportedState === 'start' && startedAt === undefined
+      ? 'queued'
       : Object.hasOwn(AGENT_STATES, reportedState)
-        ? (AGENT_STATES[reportedState] ?? "running")
-        : "running";
+        ? (AGENT_STATES[reportedState] ?? 'running')
+        : 'running';
   return {
     index,
     label,
     state,
-    ...optional("agentId", text(field(entry, "agentId"))),
-    ...optional("phaseIndex", count(field(entry, "phaseIndex"))),
-    ...optional("phaseTitle", text(field(entry, "phaseTitle"))),
-    ...optional("model", text(field(entry, "model"))),
-    ...optional("attempt", count(field(entry, "attempt"))),
-    ...optional("totalTokens", count(field(entry, "tokens"))),
-    ...optional("toolCalls", count(field(entry, "toolCalls"))),
-    ...optional("durationMs", count(field(entry, "durationMs"))),
-    ...optional("queuedAt", timestamp(field(entry, "queuedAt"))),
-    ...optional("startedAt", startedAt),
+    ...optional('agentId', text(field(entry, 'agentId'))),
+    ...optional('phaseIndex', count(field(entry, 'phaseIndex'))),
+    ...optional('phaseTitle', text(field(entry, 'phaseTitle'))),
+    ...optional('model', text(field(entry, 'model'))),
+    ...optional('attempt', count(field(entry, 'attempt'))),
+    ...optional('totalTokens', count(field(entry, 'tokens'))),
+    ...optional('toolCalls', count(field(entry, 'toolCalls'))),
+    ...optional('durationMs', count(field(entry, 'durationMs'))),
+    ...optional('queuedAt', timestamp(field(entry, 'queuedAt'))),
+    ...optional('startedAt', startedAt),
     // Execution duration excludes startup waits; terminal progress carries the end instant.
     ...optional(
-      "completedAt",
-      state === "completed" || state === "failed"
-        ? timestamp(field(entry, "lastProgressAt"))
+      'completedAt',
+      state === 'completed' || state === 'failed'
+        ? timestamp(field(entry, 'lastProgressAt'))
         : undefined,
     ),
-    ...optional("prompt", preview(field(entry, "promptPreview"))),
-    ...optional("result", preview(field(entry, "resultPreview"))),
+    ...optional('prompt', preview(field(entry, 'promptPreview'))),
+    ...optional('result', preview(field(entry, 'resultPreview'))),
   };
 }
 
@@ -91,11 +91,11 @@ function parseAgent(entry: unknown): OrchestrationV2WorkflowAgent | null {
 export function parseClaudeWorkflowRunHandles(
   toolUseResult: unknown,
 ): OrchestrationV2WorkflowRunHandles | undefined {
-  if (text(field(toolUseResult, "taskType")) !== CLAUDE_WORKFLOW_TASK_TYPE) return undefined;
+  if (text(field(toolUseResult, 'taskType')) !== CLAUDE_WORKFLOW_TASK_TYPE) return undefined;
   const handles = {
-    ...optional("runId", text(field(toolUseResult, "runId"))),
-    ...optional("transcriptDir", text(field(toolUseResult, "transcriptDir"))),
-    ...optional("scriptPath", text(field(toolUseResult, "scriptPath"))),
+    ...optional('runId', text(field(toolUseResult, 'runId'))),
+    ...optional('transcriptDir', text(field(toolUseResult, 'transcriptDir'))),
+    ...optional('scriptPath', text(field(toolUseResult, 'scriptPath'))),
   };
   return Object.keys(handles).length === 0 ? undefined : handles;
 }
@@ -108,11 +108,11 @@ function parseClaudeWorkflowProgress(message: unknown): {
   const phases: OrchestrationV2WorkflowPhase[] = [];
   const agents: OrchestrationV2WorkflowAgent[] = [];
   for (const entry of message.workflow_progress) {
-    const type = text(field(entry, "type"));
-    if (type === "workflow_phase") {
+    const type = text(field(entry, 'type'));
+    if (type === 'workflow_phase') {
       const phase = parsePhase(entry);
       if (phase !== null) phases.push(phase);
-    } else if (type === "workflow_agent") {
+    } else if (type === 'workflow_agent') {
       const agent = parseAgent(entry);
       if (agent !== null) agents.push(agent);
     }
@@ -137,7 +137,7 @@ export function mergeClaudeWorkflowProgress(input: {
   ) {
     return undefined;
   }
-  const reported = field(input.message, "usage");
+  const reported = field(input.message, 'usage');
   const phasesByIndex = new Map(
     (previous?.phases ?? []).map((phase) => [phase.index, phase] as const),
   );
@@ -152,9 +152,9 @@ export function mergeClaudeWorkflowProgress(input: {
     const restarted = prior !== undefined && attempt > (prior.attempt ?? 1);
     const regressed =
       !restarted &&
-      (((prior?.state === "completed" || prior?.state === "failed") &&
+      (((prior?.state === 'completed' || prior?.state === 'failed') &&
         agent.state !== prior.state) ||
-        (prior?.state === "running" && agent.state === "queued"));
+        (prior?.state === 'running' && agent.state === 'queued'));
     agentsByIndex.set(
       agent.index,
       regressed
@@ -162,8 +162,8 @@ export function mergeClaudeWorkflowProgress(input: {
         : {
             ...(restarted
               ? {
-                  ...optional("phaseIndex", prior.phaseIndex),
-                  ...optional("phaseTitle", prior.phaseTitle),
+                  ...optional('phaseIndex', prior.phaseIndex),
+                  ...optional('phaseTitle', prior.phaseTitle),
                 }
               : prior),
             ...agent,
@@ -175,12 +175,12 @@ export function mergeClaudeWorkflowProgress(input: {
       ? previous?.runHandles
       : { ...previous?.runHandles, ...input.runHandles };
   return {
-    ...optional("name", input.name ?? previous?.name),
-    ...optional("runHandles", runHandles),
+    ...optional('name', input.name ?? previous?.name),
+    ...optional('runHandles', runHandles),
     phases: Array.from(phasesByIndex.values()).sort((left, right) => left.index - right.index),
     agents: Array.from(agentsByIndex.values()).sort((left, right) => left.index - right.index),
-    ...optional("totalTokens", count(field(reported, "total_tokens")) ?? previous?.totalTokens),
-    ...optional("toolCalls", count(field(reported, "tool_uses")) ?? previous?.toolCalls),
-    ...optional("durationMs", count(field(reported, "duration_ms")) ?? previous?.durationMs),
+    ...optional('totalTokens', count(field(reported, 'total_tokens')) ?? previous?.totalTokens),
+    ...optional('toolCalls', count(field(reported, 'tool_uses')) ?? previous?.toolCalls),
+    ...optional('durationMs', count(field(reported, 'duration_ms')) ?? previous?.durationMs),
   };
 }

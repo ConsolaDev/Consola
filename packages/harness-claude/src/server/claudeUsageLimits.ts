@@ -1,33 +1,33 @@
-import type { SDKControlGetUsageResponse, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKControlGetUsageResponse, SDKRateLimitInfo } from '@anthropic-ai/claude-agent-sdk';
 import type {
   ProviderUsageLimitsUpdate,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "@consola/harness-core";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
+} from '@consola/harness-core';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
 
 import {
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
-} from "@consola/harness-core/server/usageLimits";
+} from '@consola/harness-core/server/usageLimits';
 
 const SESSION_MINS = 5 * 60;
 const WEEK_MINS = 7 * 24 * 60;
 
 const WINDOWS: Readonly<
-  Record<string, Pick<ServerProviderUsageWindow, "kind" | "label" | "windowDurationMins">>
+  Record<string, Pick<ServerProviderUsageWindow, 'kind' | 'label' | 'windowDurationMins'>>
 > = {
-  five_hour: { kind: "session", label: "Session", windowDurationMins: SESSION_MINS },
-  seven_day: { kind: "weekly", label: "Weekly", windowDurationMins: WEEK_MINS },
+  five_hour: { kind: 'session', label: 'Session', windowDurationMins: SESSION_MINS },
+  seven_day: { kind: 'weekly', label: 'Weekly', windowDurationMins: WEEK_MINS },
 };
 
 /** Reuse probed display names for streamed bucket types so mid-turn updates target the same row. */
-const OVERAGE_INCLUDED_EVENT_TYPE = "seven_day_overage_included";
+const OVERAGE_INCLUDED_EVENT_TYPE = 'seven_day_overage_included';
 
 // The SDK does not yet type the spend budget returned by `get_usage`.
 const SpendMoney = Schema.Struct({
@@ -47,8 +47,8 @@ export const makeClaudeScopedLimitNames = Ref.make<ClaudeScopedLimitNames>({
   overageIncluded: undefined,
 });
 
-const SCOPED_WINDOW_PREFIX = "seven_day_";
-const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+const SCOPED_WINDOW_PREFIX = 'seven_day_';
+const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
 function scopedWindowId(displayName: string): string {
   return `${SCOPED_WINDOW_PREFIX}${scopeToken(displayName)}`;
@@ -56,7 +56,7 @@ function scopedWindowId(displayName: string): string {
 
 /** A model-scoped weekly allowance blocks only its own model; an unknown model is not blocked. */
 export function windowLimitsModel(
-  window: Pick<ServerProviderUsageWindow, "id">,
+  window: Pick<ServerProviderUsageWindow, 'id'>,
   model: string | null,
 ): boolean {
   if (!window.id.startsWith(SCOPED_WINDOW_PREFIX)) return true;
@@ -70,7 +70,7 @@ function scopedWindow(
 ): ServerProviderUsageWindow {
   return {
     id: scopedWindowId(displayName),
-    kind: "weekly",
+    kind: 'weekly',
     label: `Weekly · ${displayName}`,
     windowDurationMins: WEEK_MINS,
     usedPercent: clampPercent(usedPercent),
@@ -80,8 +80,8 @@ function scopedWindow(
 
 function percentFromAmounts(used: number | null | undefined, limit: number | null | undefined) {
   if (
-    typeof used !== "number" ||
-    typeof limit !== "number" ||
+    typeof used !== 'number' ||
+    typeof limit !== 'number' ||
     !Number.isFinite(used) ||
     !Number.isFinite(limit) ||
     used < 0 ||
@@ -93,7 +93,7 @@ function percentFromAmounts(used: number | null | undefined, limit: number | nul
   return Number.isFinite(percent) ? clampPercent(percent) : undefined;
 }
 
-function readSpendPercent(rateLimits: NonNullable<SDKControlGetUsageResponse["rate_limits"]>) {
+function readSpendPercent(rateLimits: NonNullable<SDKControlGetUsageResponse['rate_limits']>) {
   const spend = Option.getOrUndefined(
     decodeSpendBudget((rateLimits as { readonly spend?: unknown }).spend),
   );
@@ -111,7 +111,7 @@ function readSpendPercent(rateLimits: NonNullable<SDKControlGetUsageResponse["ra
   const extra = rateLimits.extra_usage;
   if (extra?.is_enabled !== true) return undefined;
   const percent = percentFromAmounts(extra.used_credits, extra.monthly_limit) ?? extra.utilization;
-  return typeof percent === "number" && Number.isFinite(percent) && percent >= 0
+  return typeof percent === 'number' && Number.isFinite(percent) && percent >= 0
     ? clampPercent(percent)
     : undefined;
 }
@@ -131,9 +131,9 @@ function readModelScoped(rateLimits: object): ReadonlyArray<ModelScopedWindow> {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
     (entry): entry is ModelScopedWindow =>
-      typeof entry === "object" &&
+      typeof entry === 'object' &&
       entry !== null &&
-      typeof (entry as ModelScopedWindow).display_name === "string",
+      typeof (entry as ModelScopedWindow).display_name === 'string',
   );
 }
 
@@ -169,7 +169,7 @@ export function claudeRateLimitEventToUpdate(
   names: ClaudeScopedLimitNames,
 ): ProviderUsageLimitsUpdate | undefined {
   const type: string | undefined = info.rateLimitType;
-  if (!type || typeof info.utilization !== "number") {
+  if (!type || typeof info.utilization !== 'number') {
     return undefined;
   }
   const usedPercent = info.utilization * 100;
@@ -185,7 +185,7 @@ export function claudeRateLimitEventToUpdate(
 
 /** get_usage percentages are already 0-100. */
 export function claudeUsageResponseToLimits(input: {
-  readonly response: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
+  readonly response: Pick<SDKControlGetUsageResponse, 'rate_limits_available' | 'rate_limits'>;
   readonly checkedAt: string;
 }): { readonly limits: ServerProviderUsageLimits; readonly names: ClaudeScopedLimitNames } {
   const { response, checkedAt } = input;
@@ -193,21 +193,21 @@ export function claudeUsageResponseToLimits(input: {
     return {
       limits: makeUnavailableUsageLimits({
         checkedAt,
-        reason: response.rate_limits_available ? "probeFailed" : "unsupported",
+        reason: response.rate_limits_available ? 'probeFailed' : 'unsupported',
       }),
       names: { overageIncluded: undefined },
     };
   }
   const windows: ServerProviderUsageWindow[] = [];
   for (const id of Object.keys(WINDOWS)) {
-    const window = response.rate_limits[id as "five_hour" | "seven_day"];
-    if (!window || typeof window.utilization !== "number") continue;
+    const window = response.rate_limits[id as 'five_hour' | 'seven_day'];
+    if (!window || typeof window.utilization !== 'number') continue;
     windows.push(makeWindow(id, window.utilization, isoFromString(window.resets_at)));
   }
   // The CLI's overage allowlist currently has one model; events refer to its first entry.
   let overageIncluded: string | undefined;
   for (const entry of readModelScoped(response.rate_limits)) {
-    if (typeof entry.utilization !== "number") continue;
+    if (typeof entry.utilization !== 'number') continue;
     windows.push(
       scopedWindow(entry.display_name, entry.utilization, isoFromString(entry.resets_at)),
     );
@@ -217,9 +217,9 @@ export function claudeUsageResponseToLimits(input: {
   const extra = response.rate_limits.extra_usage;
   if (spendPercent !== undefined) {
     windows.push({
-      id: "monthly_spend",
-      kind: "monthly",
-      label: "Monthly spend",
+      id: 'monthly_spend',
+      kind: 'monthly',
+      label: 'Monthly spend',
       usedPercent: spendPercent,
     });
   }

@@ -3,31 +3,28 @@ import {
   type ModelCapabilities,
   type ServerProviderModel,
   type ServerProviderUpdateRequiredModel,
-} from "@consola/harness-core";
-import {
-  type ModelSelection,
-  ProviderDriverKind,
-} from "@consola/conversation";
-import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
-import * as Option from "effect/Option";
+} from '@consola/harness-core';
+import { type ModelSelection, ProviderDriverKind } from '@consola/conversation';
+import type { ModelInfo as ClaudeModelInfo } from '@anthropic-ai/claude-agent-sdk';
+import * as Option from 'effect/Option';
 import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
-} from "@consola/harness-core/shared/model";
-import { readCustomModelEntries } from "@consola/harness-core/shared/model";
-import { compareSemverVersions } from "@consola/harness-core/shared/semver";
+} from '@consola/harness-core/shared/model';
+import { readCustomModelEntries } from '@consola/harness-core/shared/model';
+import { compareSemverVersions } from '@consola/harness-core/shared/semver';
 
 import {
   type ClaudeCodeCompatibility,
   type ClaudeCodeProfile,
   decodeClaudeModelAdapter,
   decodeClaudeProfileAdapter,
-} from "./ClaudeModelManifest.ts";
-import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
-import { bundledProviderCatalog } from "@consola/harness-core/server/modelManifest";
+} from './ClaudeModelManifest.ts';
+import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
+import { bundledProviderCatalog } from '@consola/harness-core/server/modelManifest';
 
-const CLAUDE = ProviderDriverKind.make("claudeAgent");
+const CLAUDE = ProviderDriverKind.make('claudeAgent');
 const EMPTY_CAPABILITIES: ModelCapabilities = { optionDescriptors: [] };
 
 export interface ClaudeCatalogModel {
@@ -72,23 +69,23 @@ export function withUltracodeToggle(
   const descriptors = capabilities?.optionDescriptors ?? [];
   const effortIndex = descriptors.findIndex(
     (descriptor) =>
-      descriptor.id === "effort" &&
-      descriptor.type === "select" &&
-      descriptor.options.some((option) => option.id === "ultracode"),
+      descriptor.id === 'effort' &&
+      descriptor.type === 'select' &&
+      descriptor.options.some((option) => option.id === 'ultracode'),
   );
   const effort = descriptors[effortIndex];
-  if (effort?.type !== "select") return capabilities;
+  if (effort?.type !== 'select') return capabilities;
   const ultracodeByDefault =
-    (effort.currentValue ?? effort.options.find((option) => option.isDefault)?.id) === "ultracode";
-  const hasXhigh = effort.options.some((option) => option.id === "xhigh");
+    (effort.currentValue ?? effort.options.find((option) => option.isDefault)?.id) === 'ultracode';
+  const hasXhigh = effort.options.some((option) => option.id === 'xhigh');
   // Ultracode ran at xhigh, so a model that offered it keeps xhigh, and its default moves there.
   const options = effort.options.flatMap(({ isDefault, ...option }) => {
-    if (option.id === "ultracode") {
+    if (option.id === 'ultracode') {
       return hasXhigh
         ? []
-        : [{ id: "xhigh", label: "Extra High", ...(isDefault ? { isDefault } : {}) }];
+        : [{ id: 'xhigh', label: 'Extra High', ...(isDefault ? { isDefault } : {}) }];
     }
-    if (ultracodeByDefault && option.id === "xhigh") return [{ ...option, isDefault: true }];
+    if (ultracodeByDefault && option.id === 'xhigh') return [{ ...option, isDefault: true }];
     return [isDefault && !ultracodeByDefault ? { ...option, isDefault } : option];
   });
   return {
@@ -97,13 +94,13 @@ export function withUltracodeToggle(
       1,
       {
         ...effort,
-        ...(effort.currentValue === "ultracode" ? { currentValue: "xhigh" } : {}),
+        ...(effort.currentValue === 'ultracode' ? { currentValue: 'xhigh' } : {}),
         options,
       },
       {
-        id: "ultracode",
-        label: "Ultracode",
-        type: "boolean",
+        id: 'ultracode',
+        label: 'Ultracode',
+        type: 'boolean',
         ...(ultracodeByDefault ? { currentValue: true } : {}),
       },
     ),
@@ -116,9 +113,7 @@ export function resolveClaudeModelCatalog(
 ): ClaudeModelCatalog {
   return (
     tryResolveClaudeModelCatalog(catalog) ??
-    tryResolveClaudeModelCatalog(
-      bundledProviderCatalog(CLAUDE) ?? undefined,
-    ) ?? {
+    tryResolveClaudeModelCatalog(bundledProviderCatalog(CLAUDE) ?? undefined) ?? {
       models: [],
     }
   );
@@ -166,15 +161,15 @@ export function scopeClaudeModelCatalog(
 }
 
 const CLAUDE_EFFORT_LABELS: Readonly<Record<string, string>> = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra High',
+  max: 'Max',
 };
 
 function stripClaudeContextWindowSuffix(value: string): string {
-  return value.replace(/\[[^\]]*\]$/, "").trim();
+  return value.replace(/\[[^\]]*\]$/, '').trim();
 }
 
 export function claudeReportedModels(
@@ -199,15 +194,15 @@ export function claudeReportedModels(
   for (const info of reported) {
     const slug = info.value.trim();
     // `default` is Claude Code's pointer at its own default model, not a model.
-    if (!slug || slug === "default") continue;
+    if (!slug || slug === 'default') continue;
     const valueId = stripClaudeContextWindowSuffix(slug).toLowerCase();
-    const resolvedId = stripClaudeContextWindowSuffix(info.resolvedModel ?? "").toLowerCase();
+    const resolvedId = stripClaudeContextWindowSuffix(info.resolvedModel ?? '').toLowerCase();
     const ids = [valueId, resolvedId].filter((id) => id.length > 0);
     const gatewayValue = !catalogIds.has(valueId);
     // Claude Code can report family routes from environment settings even on a gateway cache miss.
     const reportsGatewayModel = gatewayValue
       ? customIds.has(valueId) || !catalogIds.has(resolvedId)
-      : resolvedId !== "" &&
+      : resolvedId !== '' &&
         (customIds.has(valueId) || customIds.has(resolvedId)) &&
         !catalogIds.has(resolvedId) &&
         !catalogIds.has(stripClaudeBackendDecoration(resolvedId));
@@ -225,12 +220,12 @@ export function claudeReportedModels(
         optionDescriptors: efforts.length
           ? [
               {
-                id: "effort",
-                label: "Reasoning",
-                type: "select",
+                id: 'effort',
+                label: 'Reasoning',
+                type: 'select',
                 // `default` is not an effort, so choosing it sends none and Claude Code picks.
                 options: [
-                  { id: "default", label: "Default", isDefault: true },
+                  { id: 'default', label: 'Default', isDefault: true },
                   ...efforts.map((id) => ({ id, label: CLAUDE_EFFORT_LABELS[id] ?? id })),
                 ],
               },
@@ -260,9 +255,9 @@ export function resolveClaudeCatalogModel(
 // version ("us.anthropic.claude-opus-4-6-v1"), Vertex adds "@<date>".
 function stripClaudeBackendDecoration(wireModel: string): string {
   return wireModel
-    .replace(/^(?:[a-z-]+\.)?anthropic\./, "")
-    .replace(/-v\d+(?::\d+)?$/, "")
-    .replace(/@[^@]*$/, "");
+    .replace(/^(?:[a-z-]+\.)?anthropic\./, '')
+    .replace(/-v\d+(?::\d+)?$/, '')
+    .replace(/@[^@]*$/, '');
 }
 
 /**
@@ -273,11 +268,11 @@ function stripClaudeBackendDecoration(wireModel: string): string {
  */
 export function withClaudeCodeModelRoutes(
   catalog: ClaudeModelCatalog,
-  reportedModels: ReadonlyArray<Pick<ClaudeModelInfo, "value" | "resolvedModel">>,
+  reportedModels: ReadonlyArray<Pick<ClaudeModelInfo, 'value' | 'resolvedModel'>>,
 ): ClaudeModelCatalog {
   const apiModels = new Map<string, string>();
   for (const reported of reportedModels) {
-    if (reported.value === "default") continue;
+    if (reported.value === 'default') continue;
     const wireModel = stripClaudeContextWindowSuffix(reported.resolvedModel ?? reported.value);
     const firstPartyModel = stripClaudeBackendDecoration(wireModel);
     if (firstPartyModel === wireModel) continue;
@@ -306,7 +301,7 @@ export function resolveClaudeReportedModelSlug(
   return (
     (
       resolveClaudeCatalogModel(catalog, reported) ??
-      resolveClaudeCatalogModel(catalog, reported.replace(/-\d{8}$/, ""))
+      resolveClaudeCatalogModel(catalog, reported.replace(/-\d{8}$/, ''))
     )?.model.slug ?? reported
   );
 }
@@ -336,7 +331,7 @@ function isVersionSupported(
 export function resolveClaudeModelsForVersion(
   catalog: ClaudeModelCatalog,
   version: string | null | undefined,
-): ReadonlyArray<ClaudeCatalogModel["model"]> {
+): ReadonlyArray<ClaudeCatalogModel['model']> {
   return catalog.models
     .filter((entry) => isVersionSupported(entry.compatibility, version))
     .map((entry) => entry.model);
@@ -364,9 +359,9 @@ export function resolveClaudeUpdateRequiredModels(
 }
 
 // The two casks conflict, so moving to the faster channel means replacing the install.
-const HOMEBREW_STABLE_CASK_UPDATE_COMMAND = "brew upgrade --cask claude-code";
+const HOMEBREW_STABLE_CASK_UPDATE_COMMAND = 'brew upgrade --cask claude-code';
 const HOMEBREW_LATEST_CASK_SWITCH_COMMAND =
-  "brew uninstall --cask claude-code && brew install --cask claude-code@latest";
+  'brew uninstall --cask claude-code && brew install --cask claude-code@latest';
 
 export function formatClaudeVersionUpgradeMessage(
   catalog: ClaudeModelCatalog,
@@ -383,7 +378,7 @@ export function formatClaudeVersionUpgradeMessage(
       compareSemverVersions(left.compatibility.minVersion!, right.compatibility.minVersion!),
     )[0];
   if (!unavailable?.compatibility.minVersion) return undefined;
-  const versionLabel = version ? `v${version}` : "the installed version";
+  const versionLabel = version ? `v${version}` : 'the installed version';
   const minVersion = unavailable.compatibility.minVersion;
   const latestVersion = channel?.latestVersion;
   if (latestVersion && compareSemverVersions(latestVersion, minVersion) < 0) {
@@ -419,7 +414,7 @@ export function scopeClaudeUpgradeMessageToChannel<
 }
 
 /** Claude Code's effort levels, lowest first. */
-export const CLAUDE_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ClaudeEffortLevel = (typeof CLAUDE_EFFORT_LEVELS)[number];
 
 function claudeEffortRank(level: string | undefined): number {
@@ -432,12 +427,12 @@ export interface ClaudeEffortCapSource {
   readonly modelMaxEffortLevels?: ReadonlyMap<string, ClaudeEffortLevel>;
 }
 
-const CLAUDE_1M_SUFFIX = "[1m]";
+const CLAUDE_1M_SUFFIX = '[1m]';
 const CLAUDE_CODE_FAMILY_ALIASES: ReadonlySet<string> = new Set([
-  "opus",
-  "sonnet",
-  "haiku",
-  "fable",
+  'opus',
+  'sonnet',
+  'haiku',
+  'fable',
 ]);
 
 /**
@@ -504,7 +499,7 @@ export function capClaudeCatalogEffort(
       (lowest, source) => {
         const level = source.modelMaxEffortLevels.get(model.slug) ?? source.maxEffortLevel;
         return level &&
-          level !== "max" &&
+          level !== 'max' &&
           (!lowest || claudeEffortRank(level) < claudeEffortRank(lowest))
           ? level
           : lowest;
@@ -518,7 +513,7 @@ export function capClaudeCatalogEffort(
       capabilities: {
         ...model.capabilities,
         optionDescriptors: model.capabilities.optionDescriptors.map((descriptor) => {
-          if (descriptor.id !== "effort" || descriptor.type !== "select") return descriptor;
+          if (descriptor.id !== 'effort' || descriptor.type !== 'select') return descriptor;
           const cap = descriptor.options.reduce<{ rank: number; label: string } | undefined>(
             (best, option) => {
               const rank = claudeEffortRank(option.id);
@@ -564,11 +559,11 @@ export function resolveClaudeCatalogEffort(
   const caps = getClaudeCatalogModelCapabilities(catalog, model);
   const descriptors = getProviderOptionDescriptors({
     caps,
-    ...(raw ? { selections: [{ id: "effort", value: raw }] } : {}),
+    ...(raw ? { selections: [{ id: 'effort', value: raw }] } : {}),
   });
-  const descriptor = descriptors.find((candidate) => candidate.id === "effort");
+  const descriptor = descriptors.find((candidate) => candidate.id === 'effort');
   const value = getProviderOptionCurrentValue(descriptor);
-  return typeof value === "string" ? value : undefined;
+  return typeof value === 'string' ? value : undefined;
 }
 
 export function normalizeClaudeCatalogEffort(
@@ -587,14 +582,14 @@ function resolveClaudeCatalogContextWindow(
   modelSelection: ModelSelection | undefined,
 ): string | undefined {
   const caps = getClaudeCatalogModelCapabilities(catalog, modelSelection?.model);
-  const raw = getModelSelectionStringOptionValue(modelSelection, "contextWindow");
+  const raw = getModelSelectionStringOptionValue(modelSelection, 'contextWindow');
   const descriptors = getProviderOptionDescriptors({
     caps,
-    ...(raw ? { selections: [{ id: "contextWindow", value: raw }] } : {}),
+    ...(raw ? { selections: [{ id: 'contextWindow', value: raw }] } : {}),
   });
-  const descriptor = descriptors.find((candidate) => candidate.id === "contextWindow");
+  const descriptor = descriptors.find((candidate) => candidate.id === 'contextWindow');
   const value = getProviderOptionCurrentValue(descriptor);
-  return typeof value === "string" ? value : undefined;
+  return typeof value === 'string' ? value : undefined;
 }
 
 export function resolveClaudeCatalogApiModelId(
@@ -611,7 +606,7 @@ export function resolveClaudeCatalogApiModelId(
     const value = getProviderOptionCurrentValue(
       descriptors.find((descriptor) => descriptor.id === optionId),
     );
-    if (typeof value === "string" && suffixes[value]) return `${slug}${suffixes[value]}`;
+    if (typeof value === 'string' && suffixes[value]) return `${slug}${suffixes[value]}`;
   }
   return slug;
 }

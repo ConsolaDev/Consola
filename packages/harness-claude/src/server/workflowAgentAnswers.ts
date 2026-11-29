@@ -1,8 +1,8 @@
-import type { OrchestrationV2WorkflowAgent } from "@consola/conversation";
+import type { OrchestrationV2WorkflowAgent } from '@consola/conversation';
 
-import { field, text } from "./unknownField.ts";
+import { field, text } from './unknownField.ts';
 
-export type WorkflowAgentMetadata = Pick<OrchestrationV2WorkflowAgent, "effort" | "speed"> & {
+export type WorkflowAgentMetadata = Pick<OrchestrationV2WorkflowAgent, 'effort' | 'speed'> & {
   readonly messageId?: string;
 };
 
@@ -13,15 +13,15 @@ export function mergeWorkflowAgentMetadata(
   let metadata = previous;
   for (const entry of lines) {
     if (
-      field(entry, "type") !== "assistant" ||
-      field(entry, "isMeta") === true ||
-      field(entry, "isApiErrorMessage") === true
+      field(entry, 'type') !== 'assistant' ||
+      field(entry, 'isMeta') === true ||
+      field(entry, 'isApiErrorMessage') === true
     )
       continue;
-    const message = field(entry, "message");
-    const messageId = text(field(message, "id"));
-    const effort = text(field(entry, "effort"));
-    const speed = text(field(field(message, "usage"), "speed"));
+    const message = field(entry, 'message');
+    const messageId = text(field(message, 'id'));
+    const effort = text(field(entry, 'effort'));
+    const speed = text(field(field(message, 'usage'), 'speed'));
     metadata = {
       ...(messageId !== undefined && messageId === metadata.messageId ? metadata : {}),
       ...(messageId === undefined ? {} : { messageId }),

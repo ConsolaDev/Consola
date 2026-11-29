@@ -1,11 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
-import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
+import * as NodeFS from 'node:fs';
+import * as NodeFSP from 'node:fs/promises';
+import * as NodePath from 'node:path';
 
-import { OrchestrationWorkflowFileError } from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { OrchestrationWorkflowFileError } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
 export interface WorkflowFileIdentity {
   readonly dev: number;
@@ -13,10 +13,10 @@ export interface WorkflowFileIdentity {
 }
 
 function workflowFilesRoot(home: string, configDir?: string): string {
-  return NodePath.join(configDir?.trim() || NodePath.join(home, ".claude"), "projects");
+  return NodePath.join(configDir?.trim() || NodePath.join(home, '.claude'), 'projects');
 }
 
-export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedWorkflowFile")(
+export const readContainedWorkflowFile = Effect.fn('orchestration.readContainedWorkflowFile')(
   function* (input: {
     readonly path: string;
     readonly extension: string;
@@ -31,7 +31,7 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
   }) {
     if (!NodePath.isAbsolute(input.path) || NodePath.extname(input.path) !== input.extension) {
       return yield* new OrchestrationWorkflowFileError({
-        reason: "invalid-path",
+        reason: 'invalid-path',
         path: input.path,
       });
     }
@@ -41,7 +41,7 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
       try: () => NodeFSP.realpath(workflowFilesRoot(home, input.configDir)),
       catch: (cause) =>
         new OrchestrationWorkflowFileError({
-          reason: "root-unavailable",
+          reason: 'root-unavailable',
           path: input.path,
           cause,
         }),
@@ -51,15 +51,15 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
     const resolved = yield* Effect.tryPromise({
       try: () => NodeFSP.realpath(input.path),
       catch: (cause) =>
-        new OrchestrationWorkflowFileError({ reason: "not-found", path: input.path, cause }),
+        new OrchestrationWorkflowFileError({ reason: 'not-found', path: input.path, cause }),
     });
 
     if (resolved !== root && !resolved.startsWith(`${root}${NodePath.sep}`)) {
-      return yield* new OrchestrationWorkflowFileError({ reason: "outside-root", path: resolved });
+      return yield* new OrchestrationWorkflowFileError({ reason: 'outside-root', path: resolved });
     }
     if (NodePath.extname(resolved) !== input.extension) {
       return yield* new OrchestrationWorkflowFileError({
-        reason: "wrong-extension",
+        reason: 'wrong-extension',
         path: resolved,
       });
     }
@@ -74,11 +74,11 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
         try {
           const stat = await handle.stat();
           if (!stat.isFile()) {
-            return { failure: "not-regular-file" as const };
+            return { failure: 'not-regular-file' as const };
           }
           const pathStat = await NodeFSP.lstat(resolved);
           if (stat.ino !== pathStat.ino || stat.dev !== pathStat.dev) {
-            return { failure: "changed-during-read" as const };
+            return { failure: 'changed-during-read' as const };
           }
           const identity = { dev: stat.dev, ino: stat.ino };
           if (input.fromOffset !== undefined) {
@@ -97,7 +97,7 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
             const lineEnd = read.lastIndexOf(0x0a) + 1;
             const consumed = lineEnd === 0 && bytesRead === input.byteCap ? bytesRead : lineEnd;
             return {
-              contents: read.subarray(0, lineEnd).toString("utf8"),
+              contents: read.subarray(0, lineEnd).toString('utf8'),
               // Only the cap signals truncation; a half-written last line does not.
               truncated: stat.size - start > input.byteCap,
               startOffset: start,
@@ -110,7 +110,7 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
           const offset = input.tail ? stat.size - buffer.length : 0;
           const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
           return {
-            contents: buffer.subarray(0, bytesRead).toString("utf8"),
+            contents: buffer.subarray(0, bytesRead).toString('utf8'),
             truncated,
             startOffset: offset,
             endOffset: offset + bytesRead,
@@ -121,9 +121,9 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
         }
       },
       catch: (cause) =>
-        new OrchestrationWorkflowFileError({ reason: "read-failed", path: resolved, cause }),
+        new OrchestrationWorkflowFileError({ reason: 'read-failed', path: resolved, cause }),
     });
-    if ("failure" in read) {
+    if ('failure' in read) {
       return yield* new OrchestrationWorkflowFileError({ reason: read.failure, path: resolved });
     }
 

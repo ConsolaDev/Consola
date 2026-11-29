@@ -1,15 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off
 /** Workflow members appear only in transcripts, not provider events. */
-import * as NodePath from "node:path";
+import * as NodePath from 'node:path';
 
-import { OrchestrationWorkflowFileError } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { OrchestrationWorkflowFileError } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import { field, text } from "./unknownField.ts";
-import { readContainedWorkflowFile, type WorkflowFileIdentity } from "./workflowFileRead.ts";
+import { field, text } from './unknownField.ts';
+import { readContainedWorkflowFile, type WorkflowFileIdentity } from './workflowFileRead.ts';
 
 const TRANSCRIPT_READ_BYTE_CAP = 512 * 1024;
 
@@ -34,24 +34,24 @@ export const WorkflowAgentTranscriptReadObserver = Context.Reference<
     readonly endOffset: number;
     readonly lineCount: number;
   }) => Effect.Effect<void>
->("@consola/harness-claude/server/workflowAgentTranscript/WorkflowAgentTranscriptReadObserver", {
+>('@consola/harness-claude/server/workflowAgentTranscript/WorkflowAgentTranscriptReadObserver', {
   defaultValue: () => () => Effect.void,
 });
 
 /** Skip harness bookkeeping (attachment and isMeta user lines) and lines without uuids needed for idempotent projection. */
 function parseWorkflowAgentTranscriptLines(contents: string): ReadonlyArray<unknown> {
-  return contents.split("\n").flatMap((line) => {
+  return contents.split('\n').flatMap((line) => {
     if (line.trim().length === 0) return [];
     const entry = Option.getOrUndefined(decodeJsonLine(line));
-    const type = text(field(entry, "type"));
-    if (type !== "assistant" && type !== "user") return [];
-    if (field(entry, "isMeta") === true || text(field(entry, "uuid")) === undefined) return [];
+    const type = text(field(entry, 'type'));
+    if (type !== 'assistant' && type !== 'user') return [];
+    if (field(entry, 'isMeta') === true || text(field(entry, 'uuid')) === undefined) return [];
     return [entry];
   });
 }
 
 /** Reads the complete lines written since `cursor`, and the cursor after them. */
-export const readWorkflowAgentTranscript = Effect.fn("orchestration.readWorkflowAgentTranscript")(
+export const readWorkflowAgentTranscript = Effect.fn('orchestration.readWorkflowAgentTranscript')(
   function* (input: {
     readonly transcriptDir: string;
     readonly agentId: string;
@@ -60,13 +60,13 @@ export const readWorkflowAgentTranscript = Effect.fn("orchestration.readWorkflow
   }) {
     if (!AGENT_ID_PATTERN.test(input.agentId)) {
       return yield* new OrchestrationWorkflowFileError({
-        reason: "invalid-path",
+        reason: 'invalid-path',
         path: input.agentId,
       });
     }
     const file = yield* readContainedWorkflowFile({
       path: NodePath.join(input.transcriptDir, `agent-${input.agentId}.jsonl`),
-      extension: ".jsonl",
+      extension: '.jsonl',
       byteCap: TRANSCRIPT_READ_BYTE_CAP,
       fromOffset: input.cursor,
       ...(input.configDir === undefined ? {} : { configDir: input.configDir }),
