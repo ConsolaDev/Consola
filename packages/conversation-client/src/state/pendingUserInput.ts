@@ -18,7 +18,7 @@ export interface PendingUserInputDraftAnswer {
 export type PendingUserInputAnswer = string | ReadonlyArray<string>;
 
 function normalizeDraftAnswer(value: string | undefined): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -73,13 +73,13 @@ export function resolvePendingUserInputAnswer(
     return customAnswer;
   }
   if (question.required === false && question.options.length === 0) {
-    return "";
+    return '';
   }
 
   const selectedOptionValues = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
   const fallback =
     customAnswer ??
-    (question.allowCustomAnswer !== false && (draft?.attachmentCount ?? 0) > 0 ? "" : null);
+    (question.allowCustomAnswer !== false && (draft?.attachmentCount ?? 0) > 0 ? '' : null);
   if (question.multiSelect) {
     // Checking nothing answers "none of these" unless the provider requires a choice.
     return selectedOptionValues.length > 0
@@ -147,7 +147,7 @@ export function togglePendingUserInputOptionSelection(
       : [...selectedOptionValues, resolvedOptionValue];
 
     return {
-      customAnswer: "",
+      customAnswer: '',
       ...(nextSelectedOptionValues.length > 0
         ? { selectedOptionValues: nextSelectedOptionValues }
         : {}),
@@ -155,7 +155,7 @@ export function togglePendingUserInputOptionSelection(
   }
 
   return {
-    customAnswer: "",
+    customAnswer: '',
     selectedOptionValues: [resolvedOptionValue],
   };
 }

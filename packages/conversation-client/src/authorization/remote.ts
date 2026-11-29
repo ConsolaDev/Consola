@@ -9,29 +9,29 @@
  * request's `Authorization` header, never in a URL, a log or an error, and is handed in
  * `Redacted`; the header is among those the client's trace redacts, whatever the app's list says.
  */
-import { msg } from "../i18n.ts";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as Headers from "effect/http/Headers";
+import { msg } from '../i18n.ts';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Redacted from 'effect/Redacted';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
+import * as Headers from 'effect/http/Headers';
 
-import { MarkedText, markedTextEnglish } from "../errors/translatable.ts";
+import { MarkedText, markedTextEnglish } from '../errors/translatable.ts';
 import {
   AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
   EnvironmentAuthInvalidBody,
   HostEnvironmentDescriptor,
-} from "../rpc/hostWire.ts";
+} from '../rpc/hostWire.ts';
 
 const DEFAULT_REMOTE_REQUEST_TIMEOUT_MS = 10_000;
 
 export class RemoteEnvironmentAuthFetchError extends Schema.TaggedError<RemoteEnvironmentAuthFetchError>()(
-  "RemoteEnvironmentAuthFetchError",
+  'RemoteEnvironmentAuthFetchError',
   {
     message: Schema.String,
     i18nMessage: Schema.optionalKey(MarkedText),
@@ -40,7 +40,7 @@ export class RemoteEnvironmentAuthFetchError extends Schema.TaggedError<RemoteEn
 ) {}
 
 export class RemoteEnvironmentAuthInvalidJsonError extends Schema.TaggedError<RemoteEnvironmentAuthInvalidJsonError>()(
-  "RemoteEnvironmentAuthInvalidJsonError",
+  'RemoteEnvironmentAuthInvalidJsonError',
   {
     message: Schema.String,
     i18nMessage: Schema.optionalKey(MarkedText),
@@ -49,7 +49,7 @@ export class RemoteEnvironmentAuthInvalidJsonError extends Schema.TaggedError<Re
 ) {}
 
 export class RemoteEnvironmentAuthUndeclaredStatusError extends Schema.TaggedError<RemoteEnvironmentAuthUndeclaredStatusError>()(
-  "RemoteEnvironmentAuthUndeclaredStatusError",
+  'RemoteEnvironmentAuthUndeclaredStatusError',
   {
     status: Schema.Number,
     requestUrl: Schema.String,
@@ -61,7 +61,7 @@ export class RemoteEnvironmentAuthUndeclaredStatusError extends Schema.TaggedErr
 
   get i18nMessage(): MarkedText {
     return [
-      msg("Remote environment endpoint {url} returned undeclared status {status}.", {
+      msg('Remote environment endpoint {url} returned undeclared status {status}.', {
         url: this.requestUrl,
         status: String(this.status),
       }),
@@ -70,7 +70,7 @@ export class RemoteEnvironmentAuthUndeclaredStatusError extends Schema.TaggedErr
 }
 
 export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<RemoteEnvironmentAuthTimeoutError>()(
-  "RemoteEnvironmentAuthTimeoutError",
+  'RemoteEnvironmentAuthTimeoutError',
   {
     requestUrl: Schema.String,
     timeoutMs: Schema.Number,
@@ -82,7 +82,7 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
 
   get i18nMessage(): MarkedText {
     return [
-      msg("Remote environment endpoint {url} timed out after {timeoutMs}ms.", {
+      msg('Remote environment endpoint {url} timed out after {timeoutMs}ms.', {
         url: this.requestUrl,
         timeoutMs: String(this.timeoutMs),
       }),
@@ -95,9 +95,9 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
  * (`401`), with its reason. It carries no pass.
  */
 export class EnvironmentAuthInvalidError extends Schema.TaggedError<EnvironmentAuthInvalidError>()(
-  "EnvironmentAuthInvalidError",
+  'EnvironmentAuthInvalidError',
   {
-    reason: Schema.Literals(["missing_credential", "invalid_credential"]),
+    reason: Schema.Literals(['missing_credential', 'invalid_credential']),
   },
 ) {
   override get message(): string {
@@ -117,8 +117,8 @@ export type RemoteEnvironmentAuthError = RemoteEnvironmentRequestError;
 export const environmentEndpointUrl = (httpBaseUrl: string, path: string): string => {
   const url = new URL(httpBaseUrl);
   url.pathname = path;
-  url.search = "";
-  url.hash = "";
+  url.search = '';
+  url.hash = '';
   return url.toString();
 };
 
@@ -146,12 +146,14 @@ const executeEnvironmentHttpRequest = <A>(
         (cause) =>
           new RemoteEnvironmentAuthFetchError({
             message: markedTextEnglish([
-              msg("Could not reach the remote environment at {url}.", { url: requestUrl }),
+              msg('Could not reach the remote environment at {url}.', { url: requestUrl }),
             ]),
-            i18nMessage: [msg("Could not reach the remote environment at {url}.", { url: requestUrl })],
+            i18nMessage: [
+              msg('Could not reach the remote environment at {url}.', { url: requestUrl }),
+            ],
             // What went wrong beneath the client, never the client's error itself: that holds the
             // request, and a ticket request's headers hold the pass.
-            cause: "cause" in cause.reason ? cause.reason.cause : cause.reason._tag,
+            cause: 'cause' in cause.reason ? cause.reason.cause : cause.reason._tag,
           }),
       ),
     );
@@ -170,19 +172,19 @@ const executeEnvironmentHttpRequest = <A>(
 const invalidJson = (requestUrl: string) => (cause: unknown) =>
   new RemoteEnvironmentAuthInvalidJsonError({
     message: markedTextEnglish([
-      msg("The remote environment at {url} answered with an unreadable body.", { url: requestUrl }),
+      msg('The remote environment at {url} answered with an unreadable body.', { url: requestUrl }),
     ]),
     i18nMessage: [
-      msg("The remote environment at {url} answered with an unreadable body.", { url: requestUrl }),
+      msg('The remote environment at {url} answered with an unreadable body.', { url: requestUrl }),
     ],
     cause,
   });
 
 /** What a host says about itself, at `GET /.well-known/consola/environment`, asked with no pass. */
 export const fetchRemoteEnvironmentDescriptor = Effect.fn(
-  "conversationClient.authorization.fetchRemoteEnvironmentDescriptor",
+  'conversationClient.authorization.fetchRemoteEnvironmentDescriptor',
 )(function* (input: { readonly httpBaseUrl: string; readonly timeoutMs?: number }) {
-  const requestUrl = environmentEndpointUrl(input.httpBaseUrl, "/.well-known/consola/environment");
+  const requestUrl = environmentEndpointUrl(input.httpBaseUrl, '/.well-known/consola/environment');
   return yield* executeEnvironmentHttpRequest(
     requestUrl,
     input.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
@@ -202,7 +204,7 @@ export const fetchRemoteEnvironmentDescriptor = Effect.fn(
  * host refusing the pass.
  */
 export const issueRemoteWebSocketTicket = Effect.fn(
-  "conversationClient.authorization.issueRemoteWebSocketTicket",
+  'conversationClient.authorization.issueRemoteWebSocketTicket',
 )(function* (input: {
   readonly httpBaseUrl: string;
   readonly bearerToken: Redacted.Redacted<string>;
@@ -211,7 +213,7 @@ export const issueRemoteWebSocketTicket = Effect.fn(
 }) {
   const requestUrl = environmentEndpointUrl(
     input.httpBaseUrl,
-    `/api/auth/websocket-ticket/${input.use ?? "rpc"}`,
+    `/api/auth/websocket-ticket/${input.use ?? 'rpc'}`,
   );
   // The app's HTTP client traces each request with its headers, but those named here: the pass
   // is one, whatever the app's own list says.
@@ -239,9 +241,9 @@ export const issueRemoteWebSocketTicket = Effect.fn(
   ).pipe(
     Effect.provideService(
       Headers.CurrentRedactedNames,
-      redactedHeaders.includes("authorization")
+      redactedHeaders.includes('authorization')
         ? redactedHeaders
-        : [...redactedHeaders, "authorization"],
+        : [...redactedHeaders, 'authorization'],
     ),
   );
 });
@@ -249,10 +251,10 @@ export const issueRemoteWebSocketTicket = Effect.fn(
 /** The host's RPC socket URL, `/ws` beside its HTTP origin, over `ws:` or `wss:`. */
 export function rpcSocketUrl(httpBaseUrl: string): URL {
   const url = new URL(httpBaseUrl);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.pathname = "/ws";
-  url.search = "";
-  url.hash = "";
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.pathname = '/ws';
+  url.search = '';
+  url.hash = '';
   return url;
 }
 
@@ -262,7 +264,7 @@ export function rpcSocketUrl(httpBaseUrl: string): URL {
  * opens nothing once used or a moment old.
  */
 export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
-  "conversationClient.authorization.resolveRemoteWebSocketConnectionUrl",
+  'conversationClient.authorization.resolveRemoteWebSocketConnectionUrl',
 )(function* (input: {
   readonly httpBaseUrl: string;
   readonly bearerToken: Redacted.Redacted<string>;
@@ -271,10 +273,10 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   const issued = yield* issueRemoteWebSocketTicket({
     httpBaseUrl: input.httpBaseUrl,
     bearerToken: input.bearerToken,
-    use: "rpc",
+    use: 'rpc',
     ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
   });
   const url = rpcSocketUrl(input.httpBaseUrl);
-  url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
+  url.searchParams.set('wsTicket', Redacted.value(issued.ticket));
   return url.toString();
 });

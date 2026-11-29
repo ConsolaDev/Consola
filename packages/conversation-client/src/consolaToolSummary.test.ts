@@ -1,210 +1,224 @@
-import { compactConsolaMcpToolOutput } from "@consola/harness-core/shared/toolOutput";
-import { describe, expect, it } from "vite-plus/test";
+import { compactConsolaMcpToolOutput } from '@consola/harness-core/shared/toolOutput';
+import { describe, expect, it } from 'vite-plus/test';
 
-import { summarizeConsolaToolCalls, type ConsolaToolSummaryCall } from "./consolaToolSummary.ts";
+import { summarizeConsolaToolCalls, type ConsolaToolSummaryCall } from './consolaToolSummary.ts';
 
 function completed(input: unknown, output?: unknown): ConsolaToolSummaryCall {
-  return { input, output, outcome: "completed" };
+  return { input, output, outcome: 'completed' };
 }
 
-describe("summarizeConsolaToolCalls", () => {
-  it("reads provider result envelopes without treating JSON in the message as result data", () => {
-    const result = { messageId: "message-1", threadId: "actual-thread" };
+describe('summarizeConsolaToolCalls', () => {
+  it('reads provider result envelopes without treating JSON in the message as result data', () => {
+    const result = { messageId: 'message-1', threadId: 'actual-thread' };
     const json = JSON.stringify(result);
     const outputs = [
       result,
       { structuredContent: result },
-      [{ type: "text", text: json }],
+      [{ type: 'text', text: json }],
       { content: [{ text: { text: json } }], isError: false },
       json,
     ];
     const calls = outputs.map((output) =>
       completed(
         {
-          toolName: "t3_thread_send",
-          args: { threadId: "input-thread", message: '{"threadId":"fake"}' },
+          toolName: 't3_thread_send',
+          args: { threadId: 'input-thread', message: '{"threadId":"fake"}' },
         },
         output,
       ),
     );
-    expect(summarizeConsolaToolCalls("thread-send", calls).label).toBe("Sent 1 message to 1 thread");
+    expect(summarizeConsolaToolCalls('thread-send', calls).label).toBe(
+      'Sent 1 message to 1 thread',
+    );
     expect(
-      summarizeConsolaToolCalls("thread-send", [
-        completed({ toolName: "t3_thread_send", args: { threadId: "input-thread" } }),
-        completed({ threadId: "input-thread" }),
+      summarizeConsolaToolCalls('thread-send', [
+        completed({ toolName: 't3_thread_send', args: { threadId: 'input-thread' } }),
+        completed({ threadId: 'input-thread' }),
       ]).label,
-    ).toBe("Sent 2 messages to 1 thread");
+    ).toBe('Sent 2 messages to 1 thread');
   });
 
-  it("counts the pull requests batch link and unlink calls changed", () => {
-    const urls = ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/1", "not-a-pr"];
+  it('counts the pull requests batch link and unlink calls changed', () => {
+    const urls = ['https://github.com/o/r/pull/1', 'https://github.com/o/r/pull/1', 'not-a-pr'];
     const links = completed({ urls }, { linkedCount: 1 });
-    expect(summarizeConsolaToolCalls("link-pr", [links, completed({ number: 3 })]).label).toBe(
-      "Linked 2 pull requests",
+    expect(summarizeConsolaToolCalls('link-pr', [links, completed({ number: 3 })]).label).toBe(
+      'Linked 2 pull requests',
     );
-    expect(summarizeConsolaToolCalls("link-pr", [completed({ urls }, {})]).label).toBe(
-      "Linked pull requests",
+    expect(summarizeConsolaToolCalls('link-pr', [completed({ urls }, {})]).label).toBe(
+      'Linked pull requests',
     );
-    const batch = completed({ states: ["merged"] }, { unlinkedCount: 2 });
-    expect(summarizeConsolaToolCalls("unlink-pr", [batch, completed({ number: 3 })]).label).toBe(
-      "Unlinked 3 pull requests",
+    const batch = completed({ states: ['merged'] }, { unlinkedCount: 2 });
+    expect(summarizeConsolaToolCalls('unlink-pr', [batch, completed({ number: 3 })]).label).toBe(
+      'Unlinked 3 pull requests',
     );
-    const uncounted = completed({ states: ["merged"] }, { isError: false });
-    expect(summarizeConsolaToolCalls("unlink-pr", [uncounted]).label).toBe("Unlinked pull requests");
+    const uncounted = completed({ states: ['merged'] }, { isError: false });
+    expect(summarizeConsolaToolCalls('unlink-pr', [uncounted]).label).toBe(
+      'Unlinked pull requests',
+    );
   });
 
-  it("tells opened and merged pull requests from found ones and auto-merges", () => {
-    const create = (created: boolean) => completed({ title: "t" }, { number: 1, created });
-    expect(summarizeConsolaToolCalls("create-pr", [create(true)]).label).toBe("Opened 1 pull request");
-    expect(summarizeConsolaToolCalls("create-pr", [create(false)]).label).toBe(
-      "Found 1 open pull request",
+  it('tells opened and merged pull requests from found ones and auto-merges', () => {
+    const create = (created: boolean) => completed({ title: 't' }, { number: 1, created });
+    expect(summarizeConsolaToolCalls('create-pr', [create(true)]).label).toBe(
+      'Opened 1 pull request',
     );
-    expect(summarizeConsolaToolCalls("create-pr", [create(true), create(false)]).label).toBe(
-      "Opened 1 pull request, found 1 open",
+    expect(summarizeConsolaToolCalls('create-pr', [create(false)]).label).toBe(
+      'Found 1 open pull request',
+    );
+    expect(summarizeConsolaToolCalls('create-pr', [create(true), create(false)]).label).toBe(
+      'Opened 1 pull request, found 1 open',
     );
     const merge = (auto: boolean, state: string) => completed({ auto }, { number: 1, state });
-    expect(summarizeConsolaToolCalls("merge-pr", [merge(false, "merged")]).label).toBe(
-      "Merged 1 pull request",
+    expect(summarizeConsolaToolCalls('merge-pr', [merge(false, 'merged')]).label).toBe(
+      'Merged 1 pull request',
     );
-    expect(summarizeConsolaToolCalls("merge-pr", [merge(false, "open")]).label).toBe(
-      "Queued 1 pull request to merge",
+    expect(summarizeConsolaToolCalls('merge-pr', [merge(false, 'open')]).label).toBe(
+      'Queued 1 pull request to merge',
     );
-    expect(summarizeConsolaToolCalls("merge-pr", [merge(true, "open")]).label).toBe(
-      "Queued 1 pull request to merge",
+    expect(summarizeConsolaToolCalls('merge-pr', [merge(true, 'open')]).label).toBe(
+      'Queued 1 pull request to merge',
     );
     expect(
-      summarizeConsolaToolCalls("merge-pr", [merge(true, "merged"), merge(true, "open")]).label,
-    ).toBe("Merged 1 pull request, queued 1");
-    expect(summarizeConsolaToolCalls("review-pr", [completed({ verdict: "approve" }, {})]).label).toBe(
-      "Reviewed 1 pull request",
-    );
+      summarizeConsolaToolCalls('merge-pr', [merge(true, 'merged'), merge(true, 'open')]).label,
+    ).toBe('Merged 1 pull request, queued 1');
+    expect(
+      summarizeConsolaToolCalls('review-pr', [completed({ verdict: 'approve' }, {})]).label,
+    ).toBe('Reviewed 1 pull request');
   });
 
-  it("counts the checks a CI rerun restarted, and the ones the host refused", () => {
+  it('counts the checks a CI rerun restarted, and the ones the host refused', () => {
     const rerun = (...outcomes: boolean[]) =>
       completed(
         {},
         { checks: outcomes.map((outcome, index) => ({ name: `c${index}`, rerun: outcome })) },
       );
-    expect(summarizeConsolaToolCalls("ci-rerun", [rerun(true, true)])).toEqual({
-      label: "Re-ran 2 checks",
+    expect(summarizeConsolaToolCalls('ci-rerun', [rerun(true, true)])).toEqual({
+      label: 'Re-ran 2 checks',
       failedCount: 0,
     });
-    expect(summarizeConsolaToolCalls("ci-rerun", [rerun(true, false)])).toEqual({
-      label: "Re-ran 1 check, 1 refused",
+    expect(summarizeConsolaToolCalls('ci-rerun', [rerun(true, false)])).toEqual({
+      label: 'Re-ran 1 check, 1 refused',
       failedCount: 1,
     });
-    expect(summarizeConsolaToolCalls("ci-rerun", [rerun(false)])).toEqual({
-      label: "Could not re-run 1 check",
+    expect(summarizeConsolaToolCalls('ci-rerun', [rerun(false)])).toEqual({
+      label: 'Could not re-run 1 check',
       failedCount: 1,
     });
-    expect(summarizeConsolaToolCalls("ci-rerun", [rerun()]).label).toBe(
-      "Found no failed checks to re-run",
+    expect(summarizeConsolaToolCalls('ci-rerun', [rerun()]).label).toBe(
+      'Found no failed checks to re-run',
     );
   });
 
-  it("preserves pull request summary outcomes after MCP tool output compaction", () => {
+  it('preserves pull request summary outcomes after MCP tool output compaction', () => {
     const createExisting = completed(
-      { title: "t" },
-      compactConsolaMcpToolOutput("t3-code.pull_request_create", {
+      { title: 't' },
+      compactConsolaMcpToolOutput('t3-code.pull_request_create', {
         number: 1,
-        repository: "o/r",
-        url: "https://github.com/o/r/pull/1",
+        repository: 'o/r',
+        url: 'https://github.com/o/r/pull/1',
         created: false,
       }),
     );
-    expect(summarizeConsolaToolCalls("create-pr", [createExisting]).label).toBe(
-      "Found 1 open pull request",
+    expect(summarizeConsolaToolCalls('create-pr', [createExisting]).label).toBe(
+      'Found 1 open pull request',
     );
 
     const mergeQueued = completed(
       { auto: false },
-      compactConsolaMcpToolOutput("t3-code.pull_request_merge", { number: 1, state: "open" }),
+      compactConsolaMcpToolOutput('t3-code.pull_request_merge', { number: 1, state: 'open' }),
     );
     const mergeLanded = completed(
       { auto: true },
-      compactConsolaMcpToolOutput("t3-code.pull_request_merge", { number: 2, state: "merged" }),
+      compactConsolaMcpToolOutput('t3-code.pull_request_merge', { number: 2, state: 'merged' }),
     );
-    expect(summarizeConsolaToolCalls("merge-pr", [mergeQueued]).label).toBe(
-      "Queued 1 pull request to merge",
+    expect(summarizeConsolaToolCalls('merge-pr', [mergeQueued]).label).toBe(
+      'Queued 1 pull request to merge',
     );
-    expect(summarizeConsolaToolCalls("merge-pr", [mergeLanded]).label).toBe("Merged 1 pull request");
+    expect(summarizeConsolaToolCalls('merge-pr', [mergeLanded]).label).toBe(
+      'Merged 1 pull request',
+    );
 
     const guidesMixed = completed(
       {},
-      compactConsolaMcpToolOutput("t3-code.write_pull_request_guides", {
+      compactConsolaMcpToolOutput('t3-code.write_pull_request_guides', {
         guides: [
-          { number: 1, outcome: "started", detail: null },
-          { number: 2, outcome: "failed", detail: "Guides disabled" },
+          { number: 1, outcome: 'started', detail: null },
+          { number: 2, outcome: 'failed', detail: 'Guides disabled' },
         ],
       }),
     );
-    expect(summarizeConsolaToolCalls("write-pr-guides", [guidesMixed])).toEqual({
-      label: "Started 1 review guide, 1 failed",
+    expect(summarizeConsolaToolCalls('write-pr-guides', [guidesMixed])).toEqual({
+      label: 'Started 1 review guide, 1 failed',
       failedCount: 1,
     });
 
     const rerunMixed = completed(
       {},
-      compactConsolaMcpToolOutput("t3-code.ci_rerun", {
+      compactConsolaMcpToolOutput('t3-code.ci_rerun', {
         checks: [
-          { name: "test", rerun: true, detail: null },
-          { name: "external", rerun: false, detail: "Cannot rerun" },
+          { name: 'test', rerun: true, detail: null },
+          { name: 'external', rerun: false, detail: 'Cannot rerun' },
         ],
       }),
     );
-    const rerunEmpty = completed({}, compactConsolaMcpToolOutput("t3-code.ci_rerun", { checks: [] }));
-    expect(summarizeConsolaToolCalls("ci-rerun", [rerunMixed])).toEqual({
-      label: "Re-ran 1 check, 1 refused",
+    const rerunEmpty = completed(
+      {},
+      compactConsolaMcpToolOutput('t3-code.ci_rerun', { checks: [] }),
+    );
+    expect(summarizeConsolaToolCalls('ci-rerun', [rerunMixed])).toEqual({
+      label: 'Re-ran 1 check, 1 refused',
       failedCount: 1,
     });
-    expect(summarizeConsolaToolCalls("ci-rerun", [rerunEmpty]).label).toBe(
-      "Found no failed checks to re-run",
+    expect(summarizeConsolaToolCalls('ci-rerun', [rerunEmpty]).label).toBe(
+      'Found no failed checks to re-run',
     );
   });
 
-  it("excludes failed and unfinished sends even if the provider reports completed", () => {
+  it('excludes failed and unfinished sends even if the provider reports completed', () => {
     const calls: ConsolaToolSummaryCall[] = [
-      completed({ threadId: "success" }, { messageId: "ok", threadId: "success" }),
+      completed({ threadId: 'success' }, { messageId: 'ok', threadId: 'success' }),
       completed(
-        { threadId: "failed" },
-        { isError: true, structuredContent: { threadId: "failed" } },
+        { threadId: 'failed' },
+        { isError: true, structuredContent: { threadId: 'failed' } },
       ),
-      completed({ threadId: "failed" }, [
-        { type: "text", text: JSON.stringify({ _tag: "OrchestratorMcpFailure" }) },
+      completed({ threadId: 'failed' }, [
+        { type: 'text', text: JSON.stringify({ _tag: 'OrchestratorMcpFailure' }) },
       ]),
-      { input: { threadId: "cancelled" }, output: undefined, outcome: "unfinished" },
+      { input: { threadId: 'cancelled' }, output: undefined, outcome: 'unfinished' },
     ];
-    expect(summarizeConsolaToolCalls("thread-send", calls)).toEqual({
-      label: "Sent 1 message to 1 thread",
+    expect(summarizeConsolaToolCalls('thread-send', calls)).toEqual({
+      label: 'Sent 1 message to 1 thread',
       failedCount: 2,
     });
-    expect(summarizeConsolaToolCalls("thread-send", [calls[1]!])).toEqual({
-      label: "Tried to send 1 message to 1 thread",
+    expect(summarizeConsolaToolCalls('thread-send', [calls[1]!])).toEqual({
+      label: 'Tried to send 1 message to 1 thread',
       failedCount: 1,
     });
   });
 
   it("does not confuse a child's failure or wait timeout with failure of the orchestration call", () => {
-    const failedChild = { taskId: "task-1", status: "failed", summary: "command not found" };
+    const failedChild = { taskId: 'task-1', status: 'failed', summary: 'command not found' };
     expect(
-      summarizeConsolaToolCalls("delegate", [completed({}, failedChild), completed({}, failedChild)]),
+      summarizeConsolaToolCalls('delegate', [
+        completed({}, failedChild),
+        completed({}, failedChild),
+      ]),
     ).toEqual({
-      label: "Delegated 1 task",
+      label: 'Delegated 1 task',
       failedCount: 0,
     });
     expect(
       summarizeConsolaToolCalls(
-        "task-status",
-        Array.from({ length: 4 }, () => completed({ taskId: "task-1" }, failedChild)),
+        'task-status',
+        Array.from({ length: 4 }, () => completed({ taskId: 'task-1' }, failedChild)),
       ).label,
-    ).toBe("Checked task status 4 times");
+    ).toBe('Checked task status 4 times');
     expect(
-      summarizeConsolaToolCalls("thread-wait", [
-        completed({ threadId: "thread-1" }, { threadId: "thread-1", timedOut: true }),
+      summarizeConsolaToolCalls('thread-wait', [
+        completed({ threadId: 'thread-1' }, { threadId: 'thread-1', timedOut: true }),
       ]),
     ).toEqual({
-      label: "Waited on 1 thread",
+      label: 'Waited on 1 thread',
       failedCount: 0,
     });
   });

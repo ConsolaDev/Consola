@@ -4,35 +4,35 @@
  * fork does not read (themes, usage sources, host pressure, the host clock) and for its durable
  * config state are left out.
  */
-import { EnvironmentId } from "@consola/conversation";
+import { EnvironmentId } from '@consola/conversation';
 import {
   SOCKET_JOINED_FRAME_MAX_BYTES,
   splitSocketFrame,
-} from "@consola/conversation/socketFrameParts";
-import { ServerProvider } from "@consola/harness-core";
-import { describe, expect, it } from "@effect/vitest";
-import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as Socket from "effect/socket/Socket";
-import * as TestClock from "effect/testing/TestClock";
+} from '@consola/conversation/socketFrameParts';
+import { ServerProvider } from '@consola/harness-core';
+import { describe, expect, it } from '@effect/vitest';
+import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Queue from 'effect/Queue';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as Socket from 'effect/socket/Socket';
+import * as TestClock from 'effect/testing/TestClock';
 
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
   HostConnectionTarget,
   type PreparedConnection,
-} from "../connection/model.ts";
-import { HOST_WS_METHODS, HostConfig, type HostConfigStreamEvent } from "./hostWire.ts";
-import * as RpcSession from "./session.ts";
+} from '../connection/model.ts';
+import { HOST_WS_METHODS, HostConfig, type HostConfigStreamEvent } from './hostWire.ts';
+import * as RpcSession from './session.ts';
 
-type SocketEventType = "open" | "message" | "close" | "error";
+type SocketEventType = 'open' | 'message' | 'close' | 'error';
 type SocketEvent = {
   readonly code?: number;
   readonly data?: unknown;
@@ -73,21 +73,21 @@ class TestWebSocket {
     Queue.offerUnsafe(this.sentChanges, undefined);
   }
 
-  close(code = 1000, reason = "") {
+  close(code = 1000, reason = '') {
     if (this.readyState === TestWebSocket.CLOSED) {
       return;
     }
     this.readyState = TestWebSocket.CLOSED;
-    this.emit("close", { code, reason, type: "close" });
+    this.emit('close', { code, reason, type: 'close' });
   }
 
   open() {
     this.readyState = TestWebSocket.OPEN;
-    this.emit("open", { type: "open" });
+    this.emit('open', { type: 'open' });
   }
 
   serverMessage(data: string) {
-    this.emit("message", { data, type: "message" });
+    this.emit('message', { data, type: 'message' });
   }
 
   private emit(type: SocketEventType, event: SocketEvent) {
@@ -98,7 +98,7 @@ class TestWebSocket {
 }
 
 const TARGET = new HostConnectionTarget({
-  environmentId: EnvironmentId.make("session-sprocket"),
+  environmentId: EnvironmentId.make('session-sprocket'),
   label: "Sprocket's host",
 });
 
@@ -106,35 +106,35 @@ const PREPARED: PreparedConnection = {
   environmentId: TARGET.environmentId,
   label: TARGET.label,
   target: TARGET,
-  httpBaseUrl: "https://sessions.sprocket.test",
+  httpBaseUrl: 'https://sessions.sprocket.test',
 };
 
-const SOCKET_URL = "wss://sessions.sprocket.test/ws?wsTicket=test&frameParts=1";
+const SOCKET_URL = 'wss://sessions.sprocket.test/ws?wsTicket=test&frameParts=1';
 
 const PROVIDER = Schema.decodeSync(ServerProvider)({
-  instanceId: "codex",
-  driver: "codex",
+  instanceId: 'codex',
+  driver: 'codex',
   enabled: true,
   installed: true,
-  version: "1.0.0",
-  status: "ready",
-  auth: { status: "authenticated" },
-  checkedAt: "2026-04-10T00:00:00.000Z",
-  models: [{ slug: "gpt", name: "GPT", isCustom: false, capabilities: null }],
-  slashCommands: [{ name: "compact" }],
+  version: '1.0.0',
+  status: 'ready',
+  auth: { status: 'authenticated' },
+  checkedAt: '2026-04-10T00:00:00.000Z',
+  models: [{ slug: 'gpt', name: 'GPT', isCustom: false, capabilities: null }],
+  slashCommands: [{ name: 'compact' }],
 });
 
 const HOST_CONFIG: HostConfig = {
   environment: {
     environmentId: TARGET.environmentId,
-    label: "Consola host",
-    serverVersion: "0.0.0-test",
+    label: 'Consola host',
+    serverVersion: '0.0.0-test',
   },
-  cwd: "/home/sprocket/catalog-portal",
+  cwd: '/home/sprocket/catalog-portal',
   providers: [],
 };
 
-const RpcRequest = Schema.TaggedStruct("Request", {
+const RpcRequest = Schema.TaggedStruct('Request', {
   id: Schema.Union([Schema.String, Schema.Number]),
   payload: Schema.Unknown,
   tag: Schema.String,
@@ -149,15 +149,18 @@ const encodeProvider = Schema.encodeSync(ServerProvider);
 
 const providerStatuses = (checkedAt: string): HostConfigStreamEvent => ({
   version: 1,
-  type: "providerStatuses",
+  type: 'providerStatuses',
   payload: { providers: [{ ...PROVIDER, checkedAt }] },
 });
 const encodeEvent = (event: HostConfigStreamEvent): unknown =>
-  event.type === "providerStatuses"
-    ? { ...event, payload: { providers: event.payload.providers.map((provider) => encodeProvider(provider)) } }
+  event.type === 'providerStatuses'
+    ? {
+        ...event,
+        payload: { providers: event.payload.providers.map((provider) => encodeProvider(provider)) },
+      }
     : event;
 
-const makeFactory = Effect.fn("TestRpcSessionFactory.make")(function* (
+const makeFactory = Effect.fn('TestRpcSessionFactory.make')(function* (
   options: RpcSession.RpcSessionOptions = {},
 ) {
   const sentChanges = yield* Queue.unbounded<void>();
@@ -180,7 +183,7 @@ const makeFactory = Effect.fn("TestRpcSessionFactory.make")(function* (
   return { connect, sockets };
 });
 
-const awaitSocket = Effect.fn("TestRpcSessionFactory.awaitSocket")(function* (
+const awaitSocket = Effect.fn('TestRpcSessionFactory.awaitSocket')(function* (
   sockets: ReadonlyArray<TestWebSocket> & { readonly changes: Queue.Queue<void> },
   index = 0,
 ) {
@@ -193,7 +196,7 @@ const awaitSocket = Effect.fn("TestRpcSessionFactory.awaitSocket")(function* (
   }
 });
 
-const awaitRequest = Effect.fn("TestRpcSessionFactory.awaitRequest")(function* (
+const awaitRequest = Effect.fn('TestRpcSessionFactory.awaitRequest')(function* (
   socket: TestWebSocket,
   index = 0,
 ) {
@@ -206,35 +209,35 @@ const awaitRequest = Effect.fn("TestRpcSessionFactory.awaitRequest")(function* (
   }
 });
 
-const completeInitialConfig = Effect.fn("TestRpcSessionFactory.completeInitialConfig")(function* (
+const completeInitialConfig = Effect.fn('TestRpcSessionFactory.completeInitialConfig')(function* (
   socket: TestWebSocket,
   config: unknown = ENCODED_HOST_CONFIG,
 ) {
   const request = yield* awaitRequest(socket);
   expect(request).toMatchObject({
-    _tag: "Request",
+    _tag: 'Request',
     tag: HOST_WS_METHODS.subscribeServerConfig,
     payload: { workspaceSnapshotsOnDemand: true },
   });
   socket.serverMessage(
     encodeJson({
-      _tag: "Chunk",
+      _tag: 'Chunk',
       requestId: request.id,
-      values: [{ version: 1, type: "snapshot", config }],
+      values: [{ version: 1, type: 'snapshot', config }],
     }),
   );
 });
 
-const publishConfigEvents = Effect.fn("TestRpcSessionFactory.publishConfigEvents")(function* (
+const publishConfigEvents = Effect.fn('TestRpcSessionFactory.publishConfigEvents')(function* (
   socket: TestWebSocket,
   events: ReadonlyArray<unknown>,
 ) {
   const request = yield* awaitRequest(socket);
-  socket.serverMessage(encodeJson({ _tag: "Chunk", requestId: request.id, values: events }));
+  socket.serverMessage(encodeJson({ _tag: 'Chunk', requestId: request.id, values: events }));
 });
 
 /** A session whose first config arrived. */
-const readySession = Effect.fn("TestRpcSessionFactory.readySession")(function* () {
+const readySession = Effect.fn('TestRpcSessionFactory.readySession')(function* () {
   const { connect, sockets } = yield* makeFactory();
   const session = yield* connect();
   const readyFiber = yield* Effect.forkChild(session.ready);
@@ -245,15 +248,15 @@ const readySession = Effect.fn("TestRpcSessionFactory.readySession")(function* (
   return { session, socket, sockets };
 });
 
-describe("RpcSessionFactory", () => {
+describe('RpcSessionFactory', () => {
   it.effect.each([
-    { established: false, closedWith: { _tag: "ConnectionBlockedError", reason: "unsupported" } },
+    { established: false, closedWith: { _tag: 'ConnectionBlockedError', reason: 'unsupported' } },
     {
       established: true,
-      closedWith: { _tag: "ConnectionTransientError", reason: "remote-unavailable" },
+      closedWith: { _tag: 'ConnectionTransientError', reason: 'remote-unavailable' },
     },
   ])(
-    "ends the session when config fails to decode, after readiness=$established",
+    'ends the session when config fails to decode, after readiness=$established',
     ({ established, closedWith }) =>
       Effect.gen(function* () {
         const { connect, sockets } = yield* makeFactory();
@@ -268,17 +271,17 @@ describe("RpcSessionFactory", () => {
         } else {
           yield* completeInitialConfig(socket, { ...ENCODED_HOST_CONFIG, cwd: 42 });
           expect(yield* Fiber.join(ready)).toMatchObject({
-            _tag: "Failure",
-            cause: { reasons: [{ _tag: "Fail", error: { reason: "unsupported" } }] },
+            _tag: 'Failure',
+            cause: { reasons: [{ _tag: 'Fail', error: { reason: 'unsupported' } }] },
           });
         }
 
-        expect(yield* Effect.flip(session.closed)).toMatchObject({ ...closedWith, hop: "server" });
+        expect(yield* Effect.flip(session.closed)).toMatchObject({ ...closedWith, hop: 'server' });
       }).pipe(Effect.scoped),
   );
 
   it.effect(
-    "fails readiness with the disconnect when the socket closes before its first config",
+    'fails readiness with the disconnect when the socket closes before its first config',
     () =>
       Effect.gen(function* () {
         const { connect, sockets } = yield* makeFactory();
@@ -287,19 +290,19 @@ describe("RpcSessionFactory", () => {
         const socket = yield* awaitSocket(sockets);
         socket.open();
         yield* awaitRequest(socket);
-        socket.close(1012, "service restart");
+        socket.close(1012, 'service restart');
 
         for (const error of [yield* Fiber.join(ready), yield* Effect.flip(session.closed)]) {
           expect(error).toMatchObject({
-            _tag: "ConnectionTransientError",
-            reason: "transport",
+            _tag: 'ConnectionTransientError',
+            reason: 'transport',
             detail: "Sprocket's host disconnected.",
           });
         }
       }).pipe(Effect.scoped),
   );
 
-  it.effect("joins a large config snapshot the host sends in parts at 4000 bytes per second", () =>
+  it.effect('joins a large config snapshot the host sends in parts at 4000 bytes per second', () =>
     Effect.gen(function* () {
       const { connect, sockets } = yield* makeFactory();
       const session = yield* connect();
@@ -308,11 +311,11 @@ describe("RpcSessionFactory", () => {
       socket.open();
       const request = yield* awaitRequest(socket);
       // Multi-byte text, so parts must be sized in UTF-8 bytes and never split a surrogate pair.
-      const config = { ...HOST_CONFIG, cwd: "/" + "é€😀x".repeat(32 * 1024) };
+      const config = { ...HOST_CONFIG, cwd: '/' + 'é€😀x'.repeat(32 * 1024) };
       const frame = encodeJson({
-        _tag: "Chunk",
+        _tag: 'Chunk',
         requestId: request.id,
-        values: [{ version: 1, type: "snapshot", config: encodeHostConfig(config) }],
+        values: [{ version: 1, type: 'snapshot', config: encodeHostConfig(config) }],
       });
       // Over 48 KiB, so the host (`rpcServer.ts`, `frameParts=1`) sends it as parts.
       expect(new TextEncoder().encode(frame).length).toBeGreaterThan(48 * 1024);
@@ -336,17 +339,17 @@ describe("RpcSessionFactory", () => {
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
       // Five parts of 15 MiB, none of them a frame's end: the fifth joins past 64 MiB.
-      const part = "\u001e" + "x".repeat(15 * 1024 * 1024);
+      const part = '\u001e' + 'x'.repeat(15 * 1024 * 1024);
       expect(5 * (part.length - 1)).toBeGreaterThan(SOCKET_JOINED_FRAME_MAX_BYTES);
       for (let index = 0; index < 5; index += 1) socket.serverMessage(part);
 
       const closed = yield* Effect.flip(session.closed);
-      expect(closed).toMatchObject({ _tag: "ConnectionTransientError", reason: "transport" });
+      expect(closed).toMatchObject({ _tag: 'ConnectionTransientError', reason: 'transport' });
       expect(socket.readyState).toBe(TestWebSocket.CLOSED);
     }).pipe(Effect.scoped),
   );
 
-  it.effect("owns one scoped socket and exposes readiness, the probe and closure", () =>
+  it.effect('owns one scoped socket and exposes readiness, the probe and closure', () =>
     Effect.gen(function* () {
       const { session, socket, sockets } = yield* readySession();
 
@@ -359,15 +362,15 @@ describe("RpcSessionFactory", () => {
       const probeFiber = yield* Effect.forkChild(session.probe);
       const probeRequest = yield* awaitRequest(socket, 1);
       expect(probeRequest).toMatchObject({
-        _tag: "Request",
+        _tag: 'Request',
         tag: HOST_WS_METHODS.serverProbe,
         payload: {},
       });
       socket.serverMessage(
         encodeJson({
-          _tag: "Exit",
+          _tag: 'Exit',
           requestId: probeRequest.id,
-          exit: { _tag: "Success", value: {} },
+          exit: { _tag: 'Success', value: {} },
         }),
       );
       yield* Fiber.join(probeFiber);
@@ -379,7 +382,7 @@ describe("RpcSessionFactory", () => {
           .map((request) => request.tag),
       ).toEqual([HOST_WS_METHODS.subscribeServerConfig, HOST_WS_METHODS.serverProbe]);
 
-      socket.close(1012, "service restart");
+      socket.close(1012, 'service restart');
       const error = yield* Effect.flip(session.closed);
       const configStreamError = yield* session
         .subscribeServerConfig()
@@ -387,33 +390,33 @@ describe("RpcSessionFactory", () => {
 
       expect(error).toBeInstanceOf(ConnectionTransientError);
       expect(error).toMatchObject({
-        reason: "transport",
+        reason: 'transport',
         message: "Sprocket's host disconnected.",
       });
-      expect(configStreamError).toMatchObject({ _tag: "RpcClientError" });
+      expect(configStreamError).toMatchObject({ _tag: 'RpcClientError' });
       yield* Effect.yieldNow;
       expect(sockets).toHaveLength(1);
     }),
   );
 
-  it.effect("maps a refused probe to a blocked connection", () =>
+  it.effect('maps a refused probe to a blocked connection', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
       const probeFiber = yield* Effect.forkChild(Effect.flip(session.probe));
       const probeRequest = yield* awaitRequest(socket, 1);
       socket.serverMessage(
         encodeJson({
-          _tag: "Exit",
+          _tag: 'Exit',
           requestId: probeRequest.id,
           exit: {
-            _tag: "Failure",
+            _tag: 'Failure',
             cause: [
               {
-                _tag: "Fail",
+                _tag: 'Fail',
                 error: {
-                  _tag: "EnvironmentAuthorizationError",
-                  message: "probe refused",
-                  requiredScope: "orchestration:read",
+                  _tag: 'EnvironmentAuthorizationError',
+                  message: 'probe refused',
+                  requiredScope: 'orchestration:read',
                 },
               },
             ],
@@ -423,22 +426,22 @@ describe("RpcSessionFactory", () => {
 
       const error = yield* Fiber.join(probeFiber);
       expect(error).toBeInstanceOf(ConnectionBlockedError);
-      expect(error).toMatchObject({ reason: "permission", hop: "server" });
+      expect(error).toMatchObject({ reason: 'permission', hop: 'server' });
     }),
   );
 
-  it.effect("counts every inbound frame, including ones that answer no request", () =>
+  it.effect('counts every inbound frame, including ones that answer no request', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
       const before = yield* session.inboundFrames;
 
-      socket.serverMessage(encodeJson({ _tag: "Pong" }));
+      socket.serverMessage(encodeJson({ _tag: 'Pong' }));
 
       expect(yield* session.inboundFrames).toBe(before + 1);
     }),
   );
 
-  it.effect("awaits a reply from a request until the next inbound frame", () =>
+  it.effect('awaits a reply from a request until the next inbound frame', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
       expect(yield* session.awaitingReply).toBe(false);
@@ -447,12 +450,12 @@ describe("RpcSessionFactory", () => {
       yield* awaitRequest(socket, 1);
       expect(yield* session.awaitingReply).toBe(true);
 
-      socket.serverMessage(encodeJson({ _tag: "Pong" }));
+      socket.serverMessage(encodeJson({ _tag: 'Pong' }));
       expect(yield* session.awaitingReply).toBe(false);
     }),
   );
 
-  it.effect("closes the socket when the session scope is released", () =>
+  it.effect('closes the socket when the session scope is released', () =>
     Effect.gen(function* () {
       const { connect, sockets } = yield* makeFactory();
 
@@ -471,7 +474,7 @@ describe("RpcSessionFactory", () => {
     }),
   );
 
-  it.effect("ends a stream at once when its socket closes", () =>
+  it.effect('ends a stream at once when its socket closes', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
       // Like the supervisor: the closed session interrupts its streams, and a
@@ -487,17 +490,17 @@ describe("RpcSessionFactory", () => {
       );
       yield* awaitRequest(socket, 1);
       socket.close(1006);
-      yield* TestClock.adjust("999 millis");
+      yield* TestClock.adjust('999 millis');
 
       expect(ended.pollUnsafe()).toBeDefined();
       // A request made after the close still fails instead of waiting forever.
       const lateProbe = yield* Effect.forkChild(session.probe);
-      yield* TestClock.adjust("999 millis");
-      expect(lateProbe.pollUnsafe()?._tag).toBe("Failure");
+      yield* TestClock.adjust('999 millis');
+      expect(lateProbe.pollUnsafe()?._tag).toBe('Failure');
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
-  it.effect("replays current config and broadcasts updates to every subscriber", () =>
+  it.effect('replays current config and broadcasts updates to every subscriber', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
 
@@ -506,20 +509,20 @@ describe("RpcSessionFactory", () => {
       const secondSubscriber = yield* Effect.forkChild(collectTwo);
       yield* Effect.yieldNow;
 
-      const update = providerStatuses("2026-04-10T00:05:00.000Z");
+      const update = providerStatuses('2026-04-10T00:05:00.000Z');
       yield* publishConfigEvents(socket, [encodeEvent(update)]);
 
       const firstEvents = Array.from(yield* Fiber.join(firstSubscriber));
       const secondEvents = Array.from(yield* Fiber.join(secondSubscriber));
-      expect(firstEvents.map((event) => event.type)).toEqual(["snapshot", "providerStatuses"]);
+      expect(firstEvents.map((event) => event.type)).toEqual(['snapshot', 'providerStatuses']);
       expect(secondEvents).toEqual(firstEvents);
 
       const replay = yield* session.subscribeServerConfig().pipe(Stream.runHead);
       expect(replay).toMatchObject({
-        _tag: "Some",
+        _tag: 'Some',
         value: {
-          type: "snapshot",
-          config: { providers: [{ checkedAt: "2026-04-10T00:05:00.000Z" }] },
+          type: 'snapshot',
+          config: { providers: [{ checkedAt: '2026-04-10T00:05:00.000Z' }] },
         },
       });
     }),
@@ -533,12 +536,12 @@ describe("RpcSessionFactory", () => {
         Stream.runForEach((event) => Queue.offer(observed, event)),
         Effect.forkChild,
       );
-      expect((yield* Queue.take(observed)).type).toBe("snapshot");
+      expect((yield* Queue.take(observed)).type).toBe('snapshot');
 
-      const update = providerStatuses("2026-04-10T00:05:00.000Z");
+      const update = providerStatuses('2026-04-10T00:05:00.000Z');
       yield* publishConfigEvents(socket, [
-        { version: 1, type: "keybindingsUpdated", payload: { keybindings: [], issues: [] } },
-        { version: 1, type: "settingsUpdated", payload: { settings: { anything: true } } },
+        { version: 1, type: 'keybindingsUpdated', payload: { keybindings: [], issues: [] } },
+        { version: 1, type: 'settingsUpdated', payload: { settings: { anything: true } } },
         encodeEvent(update),
       ]);
 
@@ -548,14 +551,14 @@ describe("RpcSessionFactory", () => {
     }),
   );
 
-  it.effect("recovers a slow subscriber after it misses updates, with a fresh snapshot", () =>
+  it.effect('recovers a slow subscriber after it misses updates, with a fresh snapshot', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
 
       const slowSubscriberStarted = yield* Deferred.make<void>();
       const releaseSlowSubscriber = yield* Deferred.make<void>();
       const updates = Array.from({ length: 66 }, (_, index) =>
-        providerStatuses(`2026-04-10T01:${String(index).padStart(2, "0")}:00.000Z`),
+        providerStatuses(`2026-04-10T01:${String(index).padStart(2, '0')}:00.000Z`),
       );
       const last = updates.at(-1)!;
       let firstEvent = true;
@@ -579,7 +582,7 @@ describe("RpcSessionFactory", () => {
         Stream.runForEach((event) => Queue.offer(observedByFastSubscriber, event)),
         Effect.forkChild,
       );
-      expect((yield* Queue.take(observedByFastSubscriber)).type).toBe("snapshot");
+      expect((yield* Queue.take(observedByFastSubscriber)).type).toBe('snapshot');
       for (const event of updates) {
         yield* publishConfigEvents(socket, [encodeEvent(event)]);
         expect(yield* Queue.take(observedByFastSubscriber)).toEqual(event);
@@ -589,26 +592,26 @@ describe("RpcSessionFactory", () => {
       const recovered = Array.from(yield* Fiber.join(slowSubscriber));
       // It missed more than its buffer holds, so the gap is filled with a snapshot of the config
       // at that point, and the updates after it follow one by one.
-      expect(recovered.slice(0, 2).map((event) => event.type)).toEqual(["snapshot", "snapshot"]);
+      expect(recovered.slice(0, 2).map((event) => event.type)).toEqual(['snapshot', 'snapshot']);
       expect(recovered.length).toBeLessThan(updates.length + 1);
       let providers: ReadonlyArray<ServerProvider> = [];
       for (const event of recovered) {
-        if (event.type === "snapshot") providers = event.config.providers;
-        if (event.type === "providerStatuses") providers = event.payload.providers;
+        if (event.type === 'snapshot') providers = event.config.providers;
+        if (event.type === 'providerStatuses') providers = event.payload.providers;
       }
-      expect(providers).toEqual(last.type === "providerStatuses" ? last.payload.providers : []);
+      expect(providers).toEqual(last.type === 'providerStatuses' ? last.payload.providers : []);
     }),
   );
 
-  it.effect("closes the session when the config source dies", () =>
+  it.effect('closes the session when the config source dies', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
 
       const closedFiber = yield* session.closed.pipe(Effect.exit, Effect.forkChild);
       socket.serverMessage(
         encodeJson({
-          _tag: "Defect",
-          defect: encodeDefect(new Error("config stream died")),
+          _tag: 'Defect',
+          defect: encodeDefect(new Error('config stream died')),
         }),
       );
 
@@ -620,7 +623,7 @@ describe("RpcSessionFactory", () => {
     }),
   );
 
-  it.effect("closes the session when the server interrupts the config stream", () =>
+  it.effect('closes the session when the server interrupts the config stream', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
 
@@ -628,20 +631,20 @@ describe("RpcSessionFactory", () => {
       const request = yield* awaitRequest(socket);
       socket.serverMessage(
         encodeJson({
-          _tag: "Exit",
+          _tag: 'Exit',
           requestId: request.id,
-          exit: { _tag: "Failure", cause: [{ _tag: "Interrupt", fiberId: null }] },
+          exit: { _tag: 'Failure', cause: [{ _tag: 'Interrupt', fiberId: null }] },
         }),
       );
 
       expect(yield* Fiber.join(closedFiber)).toMatchObject({
-        reason: "remote-unavailable",
+        reason: 'remote-unavailable',
         detail: "Sprocket's host config subscription ended.",
       });
     }),
   );
 
-  it.effect("closes the session as blocked when the host refuses the config subscription", () =>
+  it.effect('closes the session as blocked when the host refuses the config subscription', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
 
@@ -649,17 +652,17 @@ describe("RpcSessionFactory", () => {
       const request = yield* awaitRequest(socket);
       socket.serverMessage(
         encodeJson({
-          _tag: "Exit",
+          _tag: 'Exit',
           requestId: request.id,
           exit: {
-            _tag: "Failure",
+            _tag: 'Failure',
             cause: [
               {
-                _tag: "Fail",
+                _tag: 'Fail',
                 error: {
-                  _tag: "EnvironmentAuthorizationError",
-                  message: "config subscription rejected",
-                  requiredScope: "orchestration:read",
+                  _tag: 'EnvironmentAuthorizationError',
+                  message: 'config subscription rejected',
+                  requiredScope: 'orchestration:read',
                 },
               },
             ],
@@ -671,12 +674,12 @@ describe("RpcSessionFactory", () => {
       expect(Exit.isFailure(closed)).toBe(true);
       if (Exit.isFailure(closed)) {
         expect(Cause.squash(closed.cause)).toBeInstanceOf(ConnectionBlockedError);
-        expect(Cause.squash(closed.cause)).toMatchObject({ reason: "permission" });
+        expect(Cause.squash(closed.cause)).toMatchObject({ reason: 'permission' });
       }
     }),
   );
 
-  it.effect("rejects a host config for another session", () =>
+  it.effect('rejects a host config for another session', () =>
     Effect.gen(function* () {
       const { connect, sockets } = yield* makeFactory();
       const session = yield* connect();
@@ -688,21 +691,21 @@ describe("RpcSessionFactory", () => {
       socket.open();
       yield* completeInitialConfig(socket, {
         ...ENCODED_HOST_CONFIG,
-        environment: { ...ENCODED_HOST_CONFIG.environment, environmentId: "session-other" },
+        environment: { ...ENCODED_HOST_CONFIG.environment, environmentId: 'session-other' },
       });
 
       const error = yield* Fiber.join(readyFiber);
       expect(error).toMatchObject({
-        reason: "configuration",
-        message: "This address now serves another session, not session-sprocket.",
+        reason: 'configuration',
+        message: 'This address now serves another session, not session-sprocket.',
       });
       // The id the host answered with is the host's to choose; Consola's sentence never says it.
-      expect(error.message).not.toContain("session-other");
-      expect((yield* Fiber.join(configFiber))._tag).toBe("RpcClientError");
+      expect(error.message).not.toContain('session-other');
+      expect((yield* Fiber.join(configFiber))._tag).toBe('RpcClientError');
     }),
   );
 
-  it.effect("keeps reading replies after closing a stream with a full buffer", () =>
+  it.effect('keeps reading replies after closing a stream with a full buffer', () =>
     Effect.gen(function* () {
       const { session, socket } = yield* readySession();
 
@@ -714,10 +717,10 @@ describe("RpcSessionFactory", () => {
         Effect.forkChild,
       );
       const streamRequest = yield* awaitRequest(socket, 1);
-      const snapshot = { version: 1, type: "snapshot", config: ENCODED_HOST_CONFIG };
+      const snapshot = { version: 1, type: 'snapshot', config: ENCODED_HOST_CONFIG };
       socket.serverMessage(
         encodeJson({
-          _tag: "Chunk",
+          _tag: 'Chunk',
           requestId: streamRequest.id,
           values: Array.from({ length: 64 }, () => snapshot),
         }),
@@ -730,16 +733,16 @@ describe("RpcSessionFactory", () => {
       expect(probeRequest).toMatchObject({ tag: HOST_WS_METHODS.serverProbe });
       socket.serverMessage(
         encodeJson({
-          _tag: "Exit",
+          _tag: 'Exit',
           requestId: probeRequest.id,
-          exit: { _tag: "Success", value: {} },
+          exit: { _tag: 'Success', value: {} },
         }),
       );
       yield* Fiber.join(probeFiber);
     }),
   );
 
-  it.effect("reaches ready when a host sends config members a conversation does not read", () =>
+  it.effect('reaches ready when a host sends config members a conversation does not read', () =>
     Effect.gen(function* () {
       const { connect, sockets } = yield* makeFactory();
       const session = yield* connect();
@@ -751,13 +754,13 @@ describe("RpcSessionFactory", () => {
         ...ENCODED_HOST_CONFIG,
         environment: {
           ...ENCODED_HOST_CONFIG.environment,
-          platform: { os: "linux", arch: "x64" },
+          platform: { os: 'linux', arch: 'x64' },
           capabilities: { repositoryIdentity: true, connectionProbe: true },
         },
-        keybindings: [{ command: "someFuture.toggle", shortcut: { key: "p" } }],
-        availableEditors: ["some-future-editor", "zed"],
+        keybindings: [{ command: 'someFuture.toggle', shortcut: { key: 'p' } }],
+        availableEditors: ['some-future-editor', 'zed'],
         settings: { anything: true },
-        providers: [encodeProvider(PROVIDER), { instanceId: "future", driver: 42 }],
+        providers: [encodeProvider(PROVIDER), { instanceId: 'future', driver: 42 }],
       });
       yield* Fiber.join(readyFiber);
 

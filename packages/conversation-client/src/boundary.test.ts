@@ -386,7 +386,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -547,7 +548,8 @@ function violationsOf(file: string, source: string): string[] {
       return !test || !DEV_DEPENDENCIES.includes(packageName(specifier));
     }
     // Tests may reach the machine, through any module of effect; the client, through its list.
-    if (packageName(specifier) === EFFECT) return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
+    if (packageName(specifier) === EFFECT)
+      return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
     if (!test) return true; // the client imports no other package and no builtin
     return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(packageName(specifier));
   };
@@ -746,7 +748,10 @@ describe('the package is a client a browser loads: the wire, harness client side
       ),
     ).toEqual(['connection/host.ts uses effect/socket/Socket#layerWebSocketConstructorGlobal']);
     expect(
-      violationsOf('connection/host.ts', "import { layerWebCrypto } from 'effect/crypto/SecureRandom';"),
+      violationsOf(
+        'connection/host.ts',
+        "import { layerWebCrypto } from 'effect/crypto/SecureRandom';",
+      ),
     ).toEqual(['connection/host.ts uses effect/crypto/SecureRandom#layerWebCrypto']);
     expect(
       violationsOf(
@@ -773,16 +778,16 @@ describe('the package is a client a browser loads: the wire, harness client side
     expect(violationsOf('mcpApps/host.ts', 'fetch(url);')).toEqual(['mcpApps/host.ts uses fetch']);
   });
 
-  it('lets tests reach the machine and their devDependencies, never t3\'s copy', () => {
+  it("lets tests reach the machine and their devDependencies, never t3's copy", () => {
     expect(
       violationsOf(
         'conversation.test.ts',
         "import { spawn } from 'node:child_process';\nimport { loadReplay } from '@consola/host/src/testing/replay.ts';\nfetch(url);",
       ),
     ).toEqual([]);
-    expect(violationsOf('testing/replayHost.ts', "import { x } from '@t3tools/contracts';")).toEqual([
-      'testing/replayHost.ts imports @t3tools/contracts',
-    ]);
+    expect(
+      violationsOf('testing/replayHost.ts', "import { x } from '@t3tools/contracts';"),
+    ).toEqual(['testing/replayHost.ts imports @t3tools/contracts']);
     expect(violationsOf('conversation.test.ts', "import { x } from '@consola/agent-ui';")).toEqual([
       'conversation.test.ts imports @consola/agent-ui',
     ]);

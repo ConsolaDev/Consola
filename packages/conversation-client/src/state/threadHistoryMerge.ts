@@ -2,8 +2,8 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
-} from "@consola/conversation";
-import { isOrchestrationV2TurnItemVisible } from "@consola/conversation/orchestrationV2Timeline";
+} from '@consola/conversation';
+import { isOrchestrationV2TurnItemVisible } from '@consola/conversation/orchestrationV2Timeline';
 
 export type ThreadHistoryMeta = {
   readonly historyCursor: string | null;
@@ -103,7 +103,7 @@ export function mergeOlderHistoryIntoProjection(
     projection.visibleTurnItems.map((row) => [projectedItemKey(row), row]),
   );
   const rolledBackRuns = new Set(
-    projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+    projection.runs.filter((run) => run.status === 'rolled_back').map((run) => run.id),
   );
   const turnItemById = new Map(projection.turnItems.map((item) => [String(item.id), item]));
   const pageKeys = new Set<string>();
@@ -123,16 +123,16 @@ export function mergeOlderHistoryIntoProjection(
     let row = currentByKey.get(key) ?? pageRow;
     if (
       !currentByKey.has(key) &&
-      (row.visibility === "local" || row.sourceThreadId === projection.thread.id)
+      (row.visibility === 'local' || row.sourceThreadId === projection.thread.id)
     ) {
       const currentItem = turnItemById.get(String(row.sourceItemId));
       // Hidden live items stay hidden. Snapshots also retain interrupt requests and
       // pending request cards outside the visible window; their history page shows them.
       if (currentItem !== undefined) {
         if (
-          (currentItem.type !== "run_interrupt_request" &&
-            currentItem.type !== "approval_request" &&
-            currentItem.type !== "user_input_request") ||
+          (currentItem.type !== 'run_interrupt_request' &&
+            currentItem.type !== 'approval_request' &&
+            currentItem.type !== 'user_input_request') ||
           !isOrchestrationV2TurnItemVisible({
             item: currentItem,
             runs: projection.runs,
@@ -149,7 +149,7 @@ export function mergeOlderHistoryIntoProjection(
     pageKeys.add(key);
     page.push(row);
     if (
-      (row.visibility === "local" || row.sourceThreadId === projection.thread.id) &&
+      (row.visibility === 'local' || row.sourceThreadId === projection.thread.id) &&
       !turnItemById.has(String(row.sourceItemId))
     )
       turnItemById.set(String(row.sourceItemId), row.item);
@@ -162,7 +162,7 @@ export function mergeOlderHistoryIntoProjection(
       const row = projection.visibleTurnItems[end]!;
       if (
         row.sourceThreadId !== anchor.sourceThreadId ||
-        row.visibility === "synthetic" ||
+        row.visibility === 'synthetic' ||
         row.item.ordinal > deferred.lastOrdinal
       )
         break;
@@ -186,7 +186,7 @@ export function mergeOlderHistoryIntoProjection(
       ...ordered,
       ...projection.visibleTurnItems.slice(end),
     ];
-    if (anchor.visibility === "local") turnItemById.set(String(updated.item.id), updated.item);
+    if (anchor.visibility === 'local') turnItemById.set(String(updated.item.id), updated.item);
   } else {
     visible = interleavePage(projection.visibleTurnItems, page, pageKeys);
   }

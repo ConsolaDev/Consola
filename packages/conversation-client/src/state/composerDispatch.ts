@@ -1,10 +1,10 @@
-import { isClearComposerCommand, parseSideChatCommand } from "../shared/composerTrigger.ts";
-import { isUsageLimitsCommand } from "../shared/usageLimits.ts";
+import { isClearComposerCommand, parseSideChatCommand } from '../shared/composerTrigger.ts';
+import { isUsageLimitsCommand } from '../shared/usageLimits.ts';
 
-import { parseCodexFeedbackCommand } from "./threadFeedback.ts";
+import { parseCodexFeedbackCommand } from './threadFeedback.ts';
 
-export type ComposerDispatchMode = "auto" | "queue" | "steer" | "restart";
-export type ActiveTurnComposerAction = Exclude<ComposerDispatchMode, "auto">;
+export type ComposerDispatchMode = 'auto' | 'queue' | 'steer' | 'restart';
+export type ActiveTurnComposerAction = Exclude<ComposerDispatchMode, 'auto'>;
 
 export function resolveComposerDispatchMode(input: {
   readonly running: boolean;
@@ -13,10 +13,10 @@ export function resolveComposerDispatchMode(input: {
   /** False while the active turn cannot take steering input, such as an explicit /compact. */
   readonly canSteer?: boolean;
 }): ComposerDispatchMode {
-  if (!input.running) return "auto";
-  if (input.canSteer === false) return "queue";
-  const defaultAction = input.activeTurnDefault ?? "steer";
-  if (input.alternateModifier) return defaultAction === "queue" ? "steer" : "queue";
+  if (!input.running) return 'auto';
+  if (input.canSteer === false) return 'queue';
+  const defaultAction = input.activeTurnDefault ?? 'steer';
+  if (input.alternateModifier) return defaultAction === 'queue' ? 'steer' : 'queue';
   return defaultAction;
 }
 
@@ -41,7 +41,7 @@ export function compactionBlocksSteering(input: {
   const message = input.messages?.find((message) => message.id === input.run?.userMessageId);
   return (
     (message?.attachments?.length ?? 0) === 0 &&
-    /^\/compact(?:\s|$)/i.test(message?.text.trim() ?? "")
+    /^\/compact(?:\s|$)/i.test(message?.text.trim() ?? '')
   );
 }
 

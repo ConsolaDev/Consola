@@ -33,25 +33,25 @@ import {
   type McpAppUpdateModelContextInput,
   type ThreadId,
   type TurnItemId,
-} from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-import { startThreadTurn } from "../operations/commands.ts";
-import { request } from "../rpc/client.ts";
+import { startThreadTurn } from '../operations/commands.ts';
+import { request } from '../rpc/client.ts';
 
 /** Calls one of the app's own server's tools, as the app asked. */
-export const callTool = Effect.fn("McpApps.callTool")(function* (input: McpAppCallToolInput) {
+export const callTool = Effect.fn('McpApps.callTool')(function* (input: McpAppCallToolInput) {
   return yield* request(MCP_APPS_WS_METHODS.mcpAppsCallTool, input);
 });
 
 /** The definition of the tool the app was drawn for, which it reads from its host context. */
-export const toolInfo = Effect.fn("McpApps.toolInfo")(function* (input: McpAppToolInfoInput) {
+export const toolInfo = Effect.fn('McpApps.toolInfo')(function* (input: McpAppToolInfoInput) {
   return yield* request(MCP_APPS_WS_METHODS.mcpAppsToolInfo, input);
 });
 
 /** Reads one of the app's server's resources, as the app asked. */
-export const readResource = Effect.fn("McpApps.readResource")(function* (
+export const readResource = Effect.fn('McpApps.readResource')(function* (
   input: McpAppReadResourceInput,
 ) {
   return yield* request(MCP_APPS_WS_METHODS.mcpAppsReadResource, input);
@@ -62,14 +62,14 @@ export const readResource = Effect.fn("McpApps.readResource")(function* (
  * projection leaves a tool's result out, and the frame hands it to the app (t3's frame reads it
  * the same way, `useTurnItemDetail`).
  */
-export const drawnCall = Effect.fn("McpApps.drawnCall")(function* (
+export const drawnCall = Effect.fn('McpApps.drawnCall')(function* (
   input: OrchestrationV2GetTurnItemInput,
 ) {
   return yield* request(ORCHESTRATION_V2_WS_METHODS.getTurnItem, input);
 });
 
 /** Sets what the app tells the model, kept as the app's, never as the person's message. */
-export const updateModelContext = Effect.fn("McpApps.updateModelContext")(function* (
+export const updateModelContext = Effect.fn('McpApps.updateModelContext')(function* (
   input: McpAppUpdateModelContextInput,
 ) {
   return yield* request(MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext, input);
@@ -90,16 +90,16 @@ export interface SendAppMessageInput {
 
 /** Why an app's message was not sent: a command (`/…`, `$…`), nothing to send, or too long. */
 export class McpAppMessageRefused extends Schema.TaggedError<McpAppMessageRefused>()(
-  "McpAppMessageRefused",
-  { reason: Schema.Literals(["command", "empty", "too-long"]) },
+  'McpAppMessageRefused',
+  { reason: Schema.Literals(['command', 'empty', 'too-long']) },
 ) {
   override get message(): string {
     switch (this.reason) {
-      case "command":
-        return "An app cannot send a command, only a message.";
-      case "empty":
+      case 'command':
+        return 'An app cannot send a command, only a message.';
+      case 'empty':
         return "The app's message is empty.";
-      case "too-long":
+      case 'too-long':
         return "The app's message is too long to send.";
     }
   }
@@ -112,24 +112,24 @@ export class McpAppMessageRefused extends Schema.TaggedError<McpAppMessageRefuse
  * the app's, never as the person's. It waits for a running turn (`queue`), and refuses text the
  * orchestration or a provider would read as a command (`messageStartsWithCommand`).
  */
-export const sendAppMessage = Effect.fn("McpApps.sendAppMessage")(function* (
+export const sendAppMessage = Effect.fn('McpApps.sendAppMessage')(function* (
   input: SendAppMessageInput,
 ) {
   const text = input.text.trim();
-  if (text === "") return yield* new McpAppMessageRefused({ reason: "empty" });
+  if (text === '') return yield* new McpAppMessageRefused({ reason: 'empty' });
   if (text.length > MCP_APP_MESSAGE_MAX_LENGTH) {
-    return yield* new McpAppMessageRefused({ reason: "too-long" });
+    return yield* new McpAppMessageRefused({ reason: 'too-long' });
   }
   if (messageStartsWithCommand(text)) {
-    return yield* new McpAppMessageRefused({ reason: "command" });
+    return yield* new McpAppMessageRefused({ reason: 'command' });
   }
   return yield* startThreadTurn({
     threadId: input.threadId,
     ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-    dispatchMode: "queue",
+    dispatchMode: 'queue',
     message: {
       messageId: input.messageId,
-      role: "user",
+      role: 'user',
       text,
       attachments: [],
       context: {
@@ -147,36 +147,36 @@ export const sendAppMessage = Effect.fn("McpApps.sendAppMessage")(function* (
  * with `mcpAppCommand`.
  */
 export type McpAppCommand =
-  | { readonly type: "call-tool"; readonly input: McpAppCallToolInput }
-  | { readonly type: "tool-info"; readonly input: McpAppToolInfoInput }
-  | { readonly type: "drawn-call"; readonly input: OrchestrationV2GetTurnItemInput }
-  | { readonly type: "read-resource"; readonly input: McpAppReadResourceInput }
-  | { readonly type: "update-model-context"; readonly input: McpAppUpdateModelContextInput }
-  | { readonly type: "send-message"; readonly input: SendAppMessageInput };
+  | { readonly type: 'call-tool'; readonly input: McpAppCallToolInput }
+  | { readonly type: 'tool-info'; readonly input: McpAppToolInfoInput }
+  | { readonly type: 'drawn-call'; readonly input: OrchestrationV2GetTurnItemInput }
+  | { readonly type: 'read-resource'; readonly input: McpAppReadResourceInput }
+  | { readonly type: 'update-model-context'; readonly input: McpAppUpdateModelContextInput }
+  | { readonly type: 'send-message'; readonly input: SendAppMessageInput };
 
 /** What each `McpAppCommand` answers. */
 export interface McpAppCommandAnswers {
-  readonly "call-tool": McpAppCallToolResult;
-  readonly "tool-info": McpAppToolInfo;
-  readonly "drawn-call": OrchestrationV2GetTurnItemResult;
-  readonly "read-resource": McpAppReadResourceResult;
-  readonly "update-model-context": void;
-  readonly "send-message": { readonly sequence: number };
+  readonly 'call-tool': McpAppCallToolResult;
+  readonly 'tool-info': McpAppToolInfo;
+  readonly 'drawn-call': OrchestrationV2GetTurnItemResult;
+  readonly 'read-resource': McpAppReadResourceResult;
+  readonly 'update-model-context': void;
+  readonly 'send-message': { readonly sequence: number };
 }
 
 const runAppCommand = (command: McpAppCommand) => {
   switch (command.type) {
-    case "call-tool":
+    case 'call-tool':
       return callTool(command.input);
-    case "tool-info":
+    case 'tool-info':
       return toolInfo(command.input);
-    case "drawn-call":
+    case 'drawn-call':
       return drawnCall(command.input);
-    case "read-resource":
+    case 'read-resource':
       return readResource(command.input);
-    case "update-model-context":
+    case 'update-model-context':
       return updateModelContext(command.input);
-    case "send-message":
+    case 'send-message':
       return sendAppMessage(command.input);
   }
 };
@@ -184,7 +184,7 @@ const runAppCommand = (command: McpAppCommand) => {
 /** Runs the request an MCP app's command names, with its input (`McpAppCommand`). */
 export const mcpAppCommand = <C extends McpAppCommand>(command: C) =>
   runAppCommand(command) as Effect.Effect<
-    McpAppCommandAnswers[C["type"]],
+    McpAppCommandAnswers[C['type']],
     Effect.Error<ReturnType<typeof runAppCommand>>,
     Effect.Services<ReturnType<typeof runAppCommand>>
   >;

@@ -1,14 +1,14 @@
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
 
-import type { ConnectionTarget } from "./model.ts";
+import type { ConnectionTarget } from './model.ts';
 import type {
   ConnectionAttemptError,
   ConnectionAttemptStage,
   PreparedConnection,
-} from "./model.ts";
-import type * as RpcSession from "../rpc/session.ts";
+} from './model.ts';
+import type * as RpcSession from '../rpc/session.ts';
 
 /**
  * What one connection attempt reports as it goes, as t3's driver reports it: preparing (asking for
@@ -16,10 +16,10 @@ import type * as RpcSession from "../rpc/session.ts";
  */
 export type ConnectionDriverProgress =
   | {
-      readonly stage: "preparing";
+      readonly stage: 'preparing';
     }
   | {
-      readonly stage: Exclude<ConnectionAttemptStage, "preparing">;
+      readonly stage: Exclude<ConnectionAttemptStage, 'preparing'>;
       readonly prepared: PreparedConnection;
     };
 
@@ -40,7 +40,7 @@ export interface EnvironmentConnectionLease {
  * Whether the host behind a live session answers a fresh request: `answered`, `silent` (no answer
  * in time), or `unchecked` when the transport has no way to ask besides its session.
  */
-export type RouteCheck = "answered" | "silent" | "unchecked";
+export type RouteCheck = 'answered' | 'silent' | 'unchecked';
 
 /**
  * How the supervisor reaches its host: t3's `ConnectionDriver`, for one host over one transport
@@ -58,4 +58,4 @@ export class ConnectionDriver extends Context.Service<
     ) => Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope>;
     readonly checkHost: (prepared: PreparedConnection) => Effect.Effect<RouteCheck>;
   }
->()("@consola/conversation-client/connection/driver/ConnectionDriver") {}
+>()('@consola/conversation-client/connection/driver/ConnectionDriver') {}

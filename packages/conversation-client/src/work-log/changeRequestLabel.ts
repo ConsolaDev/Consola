@@ -14,7 +14,7 @@ const GITHUB_PULL = /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/;
 const GITLAB_MERGE_REQUEST = /\/-\/merge_requests\/(\d+)(?:\/|$)/;
 
 /** The default label, for a tool that names its change request by number alone. */
-export const DEFAULT_CHANGE_REQUEST_LABEL = "PR";
+export const DEFAULT_CHANGE_REQUEST_LABEL = 'PR';
 
 export function changeRequestUrlTarget(url: string): ChangeRequestUrlTarget | null {
   let parsed: URL;
@@ -24,8 +24,8 @@ export function changeRequestUrlTarget(url: string): ChangeRequestUrlTarget | nu
     return null;
   }
   const github = GITHUB_PULL.exec(parsed.pathname);
-  if (github?.[1] !== undefined) return { number: Number(github[1]), shortLabel: "PR" };
+  if (github?.[1] !== undefined) return { number: Number(github[1]), shortLabel: 'PR' };
   const gitlab = GITLAB_MERGE_REQUEST.exec(parsed.pathname);
-  if (gitlab?.[1] !== undefined) return { number: Number(gitlab[1]), shortLabel: "MR" };
+  if (gitlab?.[1] !== undefined) return { number: Number(gitlab[1]), shortLabel: 'MR' };
   return null;
 }

@@ -9,25 +9,25 @@
  * read `contracts`' method table; the host refuses a method a pass's scopes do not grant), the
  * observers t3's background activity reporter installs, and the VCS helpers.
  */
-import { msg } from "../i18n.ts";
-import { MarkedText, translatableMessage } from "../errors/translatable.ts";
-import { EnvironmentAuthorizationError, ORCHESTRATION_V2_WS_METHODS } from "@consola/conversation";
-import * as Cause from "effect/Cause";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as RpcClientError from "effect/rpc/RpcClientError";
+import { msg } from '../i18n.ts';
+import { MarkedText, translatableMessage } from '../errors/translatable.ts';
+import { EnvironmentAuthorizationError, ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import * as RpcClientError from 'effect/rpc/RpcClientError';
 
-import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import { HOST_WS_METHODS } from "./hostWire.ts";
-import type { WsRpcProtocolClient } from "./protocol.ts";
-import type { RpcSession } from "./session.ts";
+import * as EnvironmentSupervisor from '../connection/supervisor.ts';
+import { HOST_WS_METHODS } from './hostWire.ts';
+import type { WsRpcProtocolClient } from './protocol.ts';
+import type { RpcSession } from './session.ts';
 
 export class EnvironmentRpcUnavailableError extends Schema.TaggedError<EnvironmentRpcUnavailableError>()(
-  "EnvironmentRpcUnavailableError",
+  'EnvironmentRpcUnavailableError',
   {
     environmentId: Schema.String,
     message: Schema.String,
@@ -56,7 +56,7 @@ const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError)
 /** A subscription never retries an authorization failure on its own. */
 export const isAuthorizationFailure = (cause: Cause.Cause<unknown>) =>
   cause.reasons.some(
-    (reason) => reason._tag === "Fail" && isEnvironmentAuthorizationError(reason.error),
+    (reason) => reason._tag === 'Fail' && isEnvironmentAuthorizationError(reason.error),
   );
 
 const MAX_EXPECTED_FAILURE_RETRY_DELAY_MS = 30_000;
@@ -89,7 +89,7 @@ export type EnvironmentRpcStreamFailure<TTag extends EnvironmentStreamRpcTag> =
     ? E
     : never;
 
-export const currentSession = Effect.fn("EnvironmentRpc.currentSession")(function* () {
+export const currentSession = Effect.fn('EnvironmentRpc.currentSession')(function* () {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   return yield* SubscriptionRef.get(supervisor.session).pipe(
     Effect.flatMap(
@@ -99,7 +99,7 @@ export const currentSession = Effect.fn("EnvironmentRpc.currentSession")(functio
             new EnvironmentRpcUnavailableError({
               environmentId: supervisor.target.environmentId,
               ...translatableMessage(
-                msg("{host} is not connected.", { host: supervisor.target.label }),
+                msg('{host} is not connected.', { host: supervisor.target.label }),
               ),
             }),
           ),
@@ -109,20 +109,20 @@ export const currentSession = Effect.fn("EnvironmentRpc.currentSession")(functio
   );
 });
 
-export const getInitialServerConfig = Effect.fn("EnvironmentRpc.getInitialServerConfig")(
+export const getInitialServerConfig = Effect.fn('EnvironmentRpc.getInitialServerConfig')(
   function* () {
     const session = yield* currentSession();
     return yield* session.initialConfig;
   },
 );
 
-export const requestInSession = Effect.fn("EnvironmentRpc.request")(function* <
+export const requestInSession = Effect.fn('EnvironmentRpc.request')(function* <
   TTag extends EnvironmentUnaryRpcTag,
 >(session: RpcSession, tag: TTag, input: EnvironmentRpcInput<TTag>) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   yield* Effect.annotateCurrentSpan({
-    "environment.id": supervisor.target.environmentId,
-    "rpc.method": tag,
+    'environment.id': supervisor.target.environmentId,
+    'rpc.method': tag,
   });
   const method = session.client[tag] as (
     input: EnvironmentRpcInput<TTag>,
@@ -217,10 +217,10 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                       options?.onDefect !== undefined &&
                       cause.reasons.some(
                         (reason) =>
-                          reason._tag === "Die" ||
-                          (reason._tag === "Fail" &&
+                          reason._tag === 'Die' ||
+                          (reason._tag === 'Fail' &&
                             isRpcClientError(reason.error) &&
-                            reason.error.reason._tag === "RpcClientDefect"),
+                            reason.error.reason._tag === 'RpcClientDefect'),
                       )
                         ? options.onDefect(cause)
                         : Effect.void,
@@ -233,11 +233,11 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                         );
                       const hasOnlyExpectedFailures =
                         cause.reasons.length > 0 &&
-                        cause.reasons.every((reason) => reason._tag === "Fail");
+                        cause.reasons.every((reason) => reason._tag === 'Fail');
                       const isTransportFailure =
                         hasOnlyExpectedFailures &&
                         cause.reasons.every(
-                          (reason) => reason._tag === "Fail" && isRpcClientError(reason.error),
+                          (reason) => reason._tag === 'Fail' && isRpcClientError(reason.error),
                         );
                       // The RPC client dies with a SchemaError when one stream chunk fails to
                       // decode, ending only that request while the socket stays open. A caller
@@ -246,7 +246,7 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                         options?.onDefect === undefined &&
                         cause.reasons.length > 0 &&
                         cause.reasons.every(
-                          (reason) => reason._tag === "Die" && Schema.isSchemaError(reason.defect),
+                          (reason) => reason._tag === 'Die' && Schema.isSchemaError(reason.defect),
                         );
                       // Both end one stream while the session can stay healthy, so nothing else
                       // would replace it. A dead session is replaced by the supervisor, which
@@ -257,7 +257,7 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                       if (isTransportFailure && !resubscribesOnSameSession) {
                         return Stream.fromEffect(
                           Effect.logWarning(
-                            "Durable RPC subscription lost its transport; waiting for the next session.",
+                            'Durable RPC subscription lost its transport; waiting for the next session.',
                             {
                               cause: Cause.pretty(cause),
                               method: tag,
@@ -272,7 +272,7 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                       ) {
                         return Stream.fromEffect(
                           Effect.logWarning(
-                            "Durable RPC subscription stream ended; resubscribing.",
+                            'Durable RPC subscription stream ended; resubscribing.',
                             {
                               cause: Cause.pretty(cause),
                               method: tag,
@@ -321,8 +321,8 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
       );
     }),
   ).pipe(
-    Stream.withSpan("EnvironmentRpc.subscribe", {
-      attributes: { "rpc.method": tag },
+    Stream.withSpan('EnvironmentRpc.subscribe', {
+      attributes: { 'rpc.method': tag },
     }),
   );
 }

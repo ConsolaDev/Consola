@@ -1,25 +1,25 @@
-import { type UserInputAttachmentAnswerPayload } from "@consola/conversation";
-import { composerContextProviderTextForDisplay } from "../shared/composerContextDisplay.ts";
+import { type UserInputAttachmentAnswerPayload } from '@consola/conversation';
+import { composerContextProviderTextForDisplay } from '../shared/composerContextDisplay.ts';
 
 function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 }
 
 export function getQuestionAnswerText(value: unknown): string {
   // Answers holding context chips are stored in provider form.
-  if (typeof value === "string") return composerContextProviderTextForDisplay(value);
-  if (Array.isArray(value)) return value.map(getQuestionAnswerText).filter(Boolean).join(", ");
+  if (typeof value === 'string') return composerContextProviderTextForDisplay(value);
+  if (Array.isArray(value)) return value.map(getQuestionAnswerText).filter(Boolean).join(', ');
   const nested = record(value);
-  return nested ? getQuestionAnswerText(nested.answers) : "";
+  return nested ? getQuestionAnswerText(nested.answers) : '';
 }
 
 export function getQuestionTextPreview(answer: UserInputAttachmentAnswerPayload): string {
   return Object.values(answer.questionTextById ?? {})
-    .map((text) => text.replace(/\s+/g, " ").trim())
+    .map((text) => text.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
-    .join(" · ");
+    .join(' · ');
 }
 
 export function getQuestionAnswerPreview(answer: UserInputAttachmentAnswerPayload): string {
@@ -29,12 +29,12 @@ export function getQuestionAnswerPreview(answer: UserInputAttachmentAnswerPayloa
     .map((attachment) => attachment.name);
   return (
     answers.length > 0
-      ? answers.join(" · ")
+      ? answers.join(' · ')
       : attachments.length > 0
-        ? attachments.join(", ")
-        : Object.values(answer.questionTextById ?? {}).join(" · ")
+        ? attachments.join(', ')
+        : Object.values(answer.questionTextById ?? {}).join(' · ')
   )
-    .replace(/\s+/g, " ")
+    .replace(/\s+/g, ' ')
     .trim();
 }
 

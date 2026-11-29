@@ -1,6 +1,6 @@
-import { mFallback } from "../i18n.ts";
-import type { MFunctionType } from "../i18n.ts";
-import * as Schema from "effect/Schema";
+import { mFallback } from '../i18n.ts';
+import type { MFunctionType } from '../i18n.ts';
+import * as Schema from 'effect/Schema';
 
 /**
  * One or more `msg()` sentences shown together, joined by a space. Errors carry it beside
@@ -14,11 +14,11 @@ export const MarkedText = Schema.Array(Schema.String);
 const englishSentence = (marked: string): string => marked;
 
 export function markedTextEnglish(text: MarkedText): string {
-  return text.map(englishSentence).join(" ");
+  return text.map(englishSentence).join(' ');
 }
 
 export function resolveMarkedText(text: MarkedText, resolve: MFunctionType = mFallback): string {
-  return text.map((sentence) => resolve(sentence)).join(" ");
+  return text.map((sentence) => resolve(sentence)).join(' ');
 }
 
 /** `detail` in English plus the marked text, for errors whose `message` reads `detail`. */
@@ -38,9 +38,9 @@ export function translatableMessage(...text: MarkedText): {
 }
 
 export function errorI18nMessage(error: unknown): MarkedText | undefined {
-  if (typeof error !== "object" || error === null || !("i18nMessage" in error)) return undefined;
+  if (typeof error !== 'object' || error === null || !('i18nMessage' in error)) return undefined;
   const text = error.i18nMessage;
-  return Array.isArray(text) && text.every((sentence) => typeof sentence === "string")
+  return Array.isArray(text) && text.every((sentence) => typeof sentence === 'string')
     ? text
     : undefined;
 }
@@ -55,8 +55,8 @@ export function errorDisplayMessage(
 ): string | null {
   const text = errorI18nMessage(error);
   if (text !== undefined) return resolveMarkedText(text, resolve);
-  if (typeof error !== "object" || error === null || !("message" in error)) return null;
-  return typeof error.message === "string" && error.message.trim().length > 0
+  if (typeof error !== 'object' || error === null || !('message' in error)) return null;
+  return typeof error.message === 'string' && error.message.trim().length > 0
     ? error.message
     : null;
 }

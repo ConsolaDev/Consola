@@ -1,5 +1,5 @@
 /** A file to attach, as a page hands one in, for the tests that upload one to a replay host. */
-import type { AttachmentToUpload } from "../operations/commands.ts";
+import type { AttachmentToUpload } from '../operations/commands.ts';
 
 /** A PNG's signature, then filler: the host reads only what an image starts with. */
 export const pngBytes = (size: number): Uint8Array => {
@@ -16,9 +16,9 @@ export const imageToUpload = (
   reads: Array<readonly [number, number]>,
 ): AttachmentToUpload => ({
   uploadId,
-  type: "image",
-  name: "catalog-portal.png",
-  mimeType: "image/png",
+  type: 'image',
+  name: 'catalog-portal.png',
+  mimeType: 'image/png',
   sizeBytes: bytes.length,
   read: async (offset, length) => {
     reads.push([offset, length]);

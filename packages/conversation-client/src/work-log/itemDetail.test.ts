@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
-import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from 'vite-plus/test';
+import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
 
-import { isJsonToolText, turnItemOutputImages, turnItemOutputText } from "./itemDetail.ts";
+import { isJsonToolText, turnItemOutputImages, turnItemOutputText } from './itemDetail.ts';
 
-describe("isJsonToolText", () => {
+describe('isJsonToolText', () => {
   it.each([
     ['{"screenshot":{"mimeType":"image/png"}}', true],
     ['[{"threadId":"thread-1"}]', true],
@@ -12,26 +12,26 @@ describe("isJsonToolText", () => {
     ['{\n  "count": 1\n}\n\n{\n  "count": 2\n}', true],
     ['{"id":1}\n{"id":2}', true],
     ['{"id":1}\n{"id":-9007199254740993}', true],
-    ["false", true],
-    ["null", true],
-    ["42", true],
+    ['false', true],
+    ['null', true],
+    ['42', true],
     ['"completed"', true],
     ['{"partial":', false],
     ['{"count":1}\n\nFinished.', false],
     ['{"count":1}\nFinished.', false],
     ['{"id":1}\n{"id":', false],
-    ["1\n2\n3", false],
-    ["No output.", false],
-    ["", false],
-  ] as const)("classifies %j as JSON: %s", (text, expected) => {
+    ['1\n2\n3', false],
+    ['No output.', false],
+    ['', false],
+  ] as const)('classifies %j as JSON: %s', (text, expected) => {
     expect(isJsonToolText(text)).toBe(expected);
   });
 });
 
 function toolItem(output: unknown): OrchestrationV2TurnItem {
   return {
-    id: TurnItemId.make("images"),
-    threadId: ThreadId.make("thread"),
+    id: TurnItemId.make('images'),
+    threadId: ThreadId.make('thread'),
     runId: null,
     nodeId: null,
     providerThreadId: null,
@@ -39,185 +39,185 @@ function toolItem(output: unknown): OrchestrationV2TurnItem {
     nativeItemRef: null,
     parentItemId: null,
     ordinal: 1,
-    status: "completed",
+    status: 'completed',
     title: null,
     startedAt: null,
     completedAt: null,
-    updatedAt: DateTime.makeUnsafe("2026-10-01T00:00:00Z"),
-    type: "dynamic_tool",
-    toolName: "screenshots",
+    updatedAt: DateTime.makeUnsafe('2026-10-01T00:00:00Z'),
+    type: 'dynamic_tool',
+    toolName: 'screenshots',
     input: {},
     output,
   };
 }
 
-describe("tool image output parsing", () => {
-  it.each(["image-only", "summary", "json"] as const)(
-    "keeps structured fields beside %s content",
+describe('tool image output parsing', () => {
+  it.each(['image-only', 'summary', 'json'] as const)(
+    'keeps structured fields beside %s content',
     (shape) => {
       const content = [
-        { type: "image", mimeType: "image/png" },
-        ...(shape === "image-only"
+        { type: 'image', mimeType: 'image/png' },
+        ...(shape === 'image-only'
           ? []
-          : [{ type: "text", text: shape === "summary" ? "Sunny" : '{"temp":21}' }]),
+          : [{ type: 'text', text: shape === 'summary' ? 'Sunny' : '{"temp":21}' }]),
       ];
       for (const structuredContent of [
         { temp: 21 },
-        { type: "text", text: "Sunny", temp: 21 },
-        { content: [{ type: "text", text: "Sunny" }], temp: 21 },
+        { type: 'text', text: 'Sunny', temp: 21 },
+        { content: [{ type: 'text', text: 'Sunny' }], temp: 21 },
       ]) {
         const item = toolItem({ structuredContent, content });
         expect(turnItemOutputText(item)).toBe(JSON.stringify(structuredContent, null, 2));
         expect(turnItemOutputImages(item)).toHaveLength(1);
       }
-      for (const structuredContent of [null, {}, [], ""]) {
-        const item = toolItem({ structuredContent, content: [{ type: "text", text: "Sunny" }] });
-        expect(turnItemOutputText(item)).toBe("Sunny");
+      for (const structuredContent of [null, {}, [], '']) {
+        const item = toolItem({ structuredContent, content: [{ type: 'text', text: 'Sunny' }] });
+        expect(turnItemOutputText(item)).toBe('Sunny');
       }
       expect(
         turnItemOutputText(
           toolItem({
-            content: [{ type: "text", text: "File contents" }],
-            structuredContent: { path: "read.ts", ready: true },
+            content: [{ type: 'text', text: 'File contents' }],
+            structuredContent: { path: 'read.ts', ready: true },
           }),
         ),
-      ).toBe("File contents");
+      ).toBe('File contents');
     },
   );
-  it.each(["array", "content", "structured"] as const)(
-    "keeps markers for images beyond the served positions in %s output",
+  it.each(['array', 'content', 'structured'] as const)(
+    'keeps markers for images beyond the served positions in %s output',
     (shape) => {
       // Detail responses retain image metadata after the server strips image bytes.
-      const image = { type: "image", mimeType: "image/png" };
+      const image = { type: 'image', mimeType: 'image/png' };
       const blocks = Array.from({ length: 8 }, () => ({ ...image }));
       const wrap = (content: unknown[]) =>
-        shape === "array"
+        shape === 'array'
           ? content
-          : shape === "structured"
+          : shape === 'structured'
             ? { content, structuredContent: { temp: 21 } }
             : { content };
       const withinLimit = toolItem(wrap(blocks));
       expect(turnItemOutputText(withinLimit)).toBe(
-        shape === "structured" ? '{\n  "temp": 21\n}' : null,
+        shape === 'structured' ? '{\n  "temp": 21\n}' : null,
       );
       expect(turnItemOutputImages(withinLimit)).toHaveLength(8);
 
       const overflow = toolItem(
         wrap([
           ...blocks,
-          { type: "text", text: "Two additional screenshots:" },
+          { type: 'text', text: 'Two additional screenshots:' },
           { ...image, sizeBytes: 100 },
-          { type: "image", source: { type: "base64", media_type: "image/jpeg" } },
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg' } },
         ]),
       );
       expect(turnItemOutputImages(overflow)).toHaveLength(8);
       expect(turnItemOutputText(overflow)).toBe(
-        (shape === "structured" ? '{\n  "temp": 21\n}' : "Two additional screenshots:") +
-          "\n[image]\n[image]",
+        (shape === 'structured' ? '{\n  "temp": 21\n}' : 'Two additional screenshots:') +
+          '\n[image]\n[image]',
       );
     },
   );
 });
 
-describe("tool text output formatting", () => {
+describe('tool text output formatting', () => {
   it.each([
     '{"id":1234567890123456789,"name":"x"}',
     '{"id":1}\n{"id":-9007199254740993}',
     '{"id":9.007199254740993e15}',
     '{"id":1e309}',
     '{"ratio":1e-400}',
-  ])("keeps %j as returned when parsing would change a number", (text) => {
-    expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(text);
+  ])('keeps %j as returned when parsing would change a number', (text) => {
+    expect(turnItemOutputText(toolItem({ content: [{ type: 'text', text }] }))).toBe(text);
   });
 
   it.each([
     '{"id":42,"note":"12345678901234567890"}',
     '{"ratio":0.1234567890123456789}',
     '{"ratio":0.00e-400}',
-  ])("still pretty-prints %j", (text) => {
-    expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(
+  ])('still pretty-prints %j', (text) => {
+    expect(turnItemOutputText(toolItem({ content: [{ type: 'text', text }] }))).toBe(
       JSON.stringify(JSON.parse(text), null, 2),
     );
   });
 });
 
-describe("MCP app tool output", () => {
-  it("shows the tool result, not the app wrapper", () => {
-    const text = "Notice\nview\tcount\n/home\t42";
+describe('MCP app tool output', () => {
+  it('shows the tool result, not the app wrapper', () => {
+    const text = 'Notice\nview\tcount\n/home\t42';
     const item = toolItem({
       t3McpApp: {
-        attachmentId: "app-html",
-        server: "repro",
-        tool: "aggregate_rum_events",
-        resourceUri: "ui://repro/dataviz",
+        attachmentId: 'app-html',
+        server: 'repro',
+        tool: 'aggregate_rum_events',
+        resourceUri: 'ui://repro/dataviz',
       },
-      result: { content: [{ type: "text", text }] },
+      result: { content: [{ type: 'text', text }] },
     });
     expect(turnItemOutputText(item)).toBe(text);
   });
 
-  it("reads a result with metadata and marks images it cannot preview", () => {
+  it('reads a result with metadata and marks images it cannot preview', () => {
     const item = toolItem({
       t3McpApp: {
-        attachmentId: "app-html",
-        server: "repro",
-        tool: "chart",
-        resourceUri: "ui://repro/chart",
+        attachmentId: 'app-html',
+        server: 'repro',
+        tool: 'chart',
+        resourceUri: 'ui://repro/chart',
       },
       result: {
         content: [
-          { type: "text", text: "chart" },
-          { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+          { type: 'text', text: 'chart' },
+          { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
         ],
-        _meta: { "ui/resourceUri": "ui://repro/chart" },
+        _meta: { 'ui/resourceUri': 'ui://repro/chart' },
       },
     });
-    expect(turnItemOutputText(item)).toBe("chart\n[image]");
+    expect(turnItemOutputText(item)).toBe('chart\n[image]');
 
     const bounded = toolItem({
       t3McpApp: {
-        attachmentId: "app-html",
-        server: "repro",
-        tool: "chart",
-        resourceUri: "ui://repro/chart",
+        attachmentId: 'app-html',
+        server: 'repro',
+        tool: 'chart',
+        resourceUri: 'ui://repro/chart',
       },
       result: [
-        { type: "text", text: "chart" },
-        { type: "image", mimeType: "image/png" },
+        { type: 'text', text: 'chart' },
+        { type: 'image', mimeType: 'image/png' },
       ],
     });
-    expect(turnItemOutputText(bounded)).toBe("chart\n[image]");
+    expect(turnItemOutputText(bounded)).toBe('chart\n[image]');
   });
 });
 
-describe("file search output text", () => {
+describe('file search output text', () => {
   function searchItem(
-    results: Extract<OrchestrationV2TurnItem, { type: "file_search" }>["results"],
+    results: Extract<OrchestrationV2TurnItem, { type: 'file_search' }>['results'],
   ): OrchestrationV2TurnItem {
     const {
       toolName: _toolName,
       input: _input,
       output: _output,
       ...base
-    } = toolItem(null) as Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>;
-    return { ...base, type: "file_search", pattern: "needle", results };
+    } = toolItem(null) as Extract<OrchestrationV2TurnItem, { type: 'dynamic_tool' }>;
+    return { ...base, type: 'file_search', pattern: 'needle', results };
   }
 
-  it("prints matches under one heading per file", () => {
+  it('prints matches under one heading per file', () => {
     expect(
       turnItemOutputText(
         searchItem([
-          { fileName: "src/one.ts", line: 2, preview: "  const needle = 1;" },
-          { fileName: "src/two.ts", line: 7, column: 3, preview: "needle()" },
-          { fileName: "src/one.ts", line: 9, preview: "return needle;" },
+          { fileName: 'src/one.ts', line: 2, preview: '  const needle = 1;' },
+          { fileName: 'src/two.ts', line: 7, column: 3, preview: 'needle()' },
+          { fileName: 'src/one.ts', line: 9, preview: 'return needle;' },
         ]),
       ),
-    ).toBe("src/one.ts\n2:   const needle = 1;\n9: return needle;\n\nsrc/two.ts\n7:3: needle()");
+    ).toBe('src/one.ts\n2:   const needle = 1;\n9: return needle;\n\nsrc/two.ts\n7:3: needle()');
   });
 
-  it("keeps a plain file list one path per line", () => {
-    expect(turnItemOutputText(searchItem([{ fileName: "a.ts" }, { fileName: "b.ts" }]))).toBe(
-      "a.ts\nb.ts",
+  it('keeps a plain file list one path per line', () => {
+    expect(turnItemOutputText(searchItem([{ fileName: 'a.ts' }, { fileName: 'b.ts' }]))).toBe(
+      'a.ts\nb.ts',
     );
   });
 });

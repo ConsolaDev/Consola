@@ -1,15 +1,15 @@
-import { rankModelPickerSearch, type ModelPickerSearchableModel } from "./modelSearch.ts";
+import { rankModelPickerSearch, type ModelPickerSearchableModel } from './modelSearch.ts';
 
 const COMPOSER_MODEL_MENTION_LIMIT = 8;
 
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
 /** Mentions can't contain spaces, so `:`, `/` and `-` split words, as in `@gpt:traex`. */
 function mentionSearchQueries(query: string): ReadonlyArray<string> {
-  const spaced = query.replace(/[:/]+/gu, " ").trim();
-  const unhyphenated = spaced.replace(/-+/gu, " ").trim();
+  const spaced = query.replace(/[:/]+/gu, ' ').trim();
+  const unhyphenated = spaced.replace(/-+/gu, ' ').trim();
   // One letter would fill the menu with models and push files out of it.
-  if (unhyphenated.replace(/\s+/gu, "").length < 2) return [];
+  if (unhyphenated.replace(/\s+/gu, '').length < 2) return [];
   return unhyphenated === spaced ? [spaced] : [spaced, unhyphenated];
 }
 
@@ -24,7 +24,7 @@ export function rankComposerModelMentions<T>(
     const tokens = words
       .toLowerCase()
       .split(/\s+/u)
-      .map((token) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(token)}`, "u"));
+      .map((token) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(token)}`, 'u'));
     const literal = candidates.filter((candidate) => {
       const model = toSearchable(candidate);
       const haystack = [
@@ -34,7 +34,7 @@ export function rankComposerModelMentions<T>(
         model.driverKind,
         model.providerDisplayName,
       ]
-        .join(" ")
+        .join(' ')
         .toLowerCase();
       return tokens.every((token) => token.test(haystack));
     });
@@ -59,8 +59,8 @@ export interface ComposerModelMentionOccurrence {
 
 // Instance ids match ProviderInstanceId; model slugs may contain `/`, as in `opencode/anthropic/opus`.
 const MODEL_MENTION_PATTERN = /(?<![^\s,(["'])model:([a-zA-Z][a-zA-Z0-9_-]*)\/([^\s,"']+)/gu;
-const SENTENCE_PUNCTUATION = ".;:!?";
-const CLOSING_BRACKETS: Readonly<Record<string, string>> = { ")": "(", "]": "[" };
+const SENTENCE_PUNCTUATION = '.;:!?';
+const CLOSING_BRACKETS: Readonly<Record<string, string>> = { ')': '(', ']': '[' };
 
 function countOf(text: string, char: string): number {
   return text.split(char).length - 1;
@@ -90,14 +90,14 @@ function trimModelSlug(slug: string): string {
 export function collectComposerModelMentions(
   text: string,
 ): ReadonlyArray<ComposerModelMentionOccurrence> {
-  if (!text.includes("model:")) return [];
+  if (!text.includes('model:')) return [];
   const occurrences: ComposerModelMentionOccurrence[] = [];
   for (const match of text.matchAll(MODEL_MENTION_PATTERN)) {
     const instanceId = match[1]!;
     const model = trimModelSlug(match[2]!);
     if (model.length === 0) continue;
     const start = match.index;
-    const end = start + "model:".length + instanceId.length + 1 + model.length;
+    const end = start + 'model:'.length + instanceId.length + 1 + model.length;
     occurrences.push({ instanceId, model, source: text.slice(start, end), start, end });
   }
   return occurrences;

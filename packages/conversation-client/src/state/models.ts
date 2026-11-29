@@ -15,23 +15,23 @@ import type {
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-type ProjectionTurnItem = OrchestrationV2ThreadProjection["turnItems"][number];
+type ProjectionTurnItem = OrchestrationV2ThreadProjection['turnItems'][number];
 type StreamedProjectionTurnItem = Extract<
   ProjectionTurnItem,
-  { readonly type: "assistant_message" | "reasoning" }
+  { readonly type: 'assistant_message' | 'reasoning' }
 >;
 
 /** A turn item without the fields that move while it streams. */
 export type ThreadStructureTurnItem =
   | Exclude<ProjectionTurnItem, StreamedProjectionTurnItem>
-  | Omit<Extract<ProjectionTurnItem, { readonly type: "assistant_message" }>, "text" | "updatedAt">
-  | Omit<Extract<ProjectionTurnItem, { readonly type: "reasoning" }>, "text" | "updatedAt">;
+  | Omit<Extract<ProjectionTurnItem, { readonly type: 'assistant_message' }>, 'text' | 'updatedAt'>
+  | Omit<Extract<ProjectionTurnItem, { readonly type: 'reasoning' }>, 'text' | 'updatedAt'>;
 
 export type ThreadStructureVisibleTurnItem = Omit<
-  OrchestrationV2ThreadProjection["visibleTurnItems"][number],
-  "item"
+  OrchestrationV2ThreadProjection['visibleTurnItems'][number],
+  'item'
 > & {
   readonly item: ThreadStructureTurnItem;
 };
@@ -42,13 +42,13 @@ export type ThreadStructureVisibleTurnItem = Omit<
  * projection is assignable to it.
  */
 export type ThreadStructureThread = Omit<
-  OrchestrationV2ThreadProjection["thread"],
-  "updatedAt" | "lastVisitedAt"
+  OrchestrationV2ThreadProjection['thread'],
+  'updatedAt' | 'lastVisitedAt'
 >;
 
 export type ThreadStructure = Omit<
   OrchestrationV2ThreadProjection,
-  "thread" | "turnItems" | "visibleTurnItems" | "updatedAt"
+  'thread' | 'turnItems' | 'visibleTurnItems' | 'updatedAt'
 > & {
   readonly thread: ThreadStructureThread;
   readonly turnItems: ReadonlyArray<ThreadStructureTurnItem>;
@@ -87,7 +87,7 @@ export interface ThreadRunSummary {
 }
 
 export interface ThreadRuntimeSummary {
-  readonly status: OrchestrationV2RunStatus | "idle";
+  readonly status: OrchestrationV2RunStatus | 'idle';
   readonly activeRunId: RunId | null;
   readonly activityStartedAt?: string | null | undefined;
   readonly providerInstanceId: ProviderInstanceId;
@@ -102,18 +102,18 @@ export interface ThreadRuntimeSummary {
 }
 
 /** The runtime summary a thread's structure determines; see ThreadStructure. */
-export type ThreadStructureRuntime = Omit<ThreadRuntimeSummary, "updatedAt">;
+export type ThreadStructureRuntime = Omit<ThreadRuntimeSummary, 'updatedAt'>;
 
 export function threadRuntimeIsActive(runtime: ThreadStructureRuntime | null | undefined): boolean {
   return runtime !== null && runtime !== undefined && threadRunStatusIsActive(runtime.status);
 }
 
-function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolean {
+function threadRunStatusIsActive(status: ThreadRuntimeSummary['status']): boolean {
   return (
-    status === "preparing" ||
-    status === "queued" ||
-    status === "starting" ||
-    status === "running" ||
-    status === "waiting"
+    status === 'preparing' ||
+    status === 'queued' ||
+    status === 'starting' ||
+    status === 'running' ||
+    status === 'waiting'
   );
 }
