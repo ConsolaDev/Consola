@@ -936,6 +936,25 @@ describe('a cloud session', () => {
           expect(ended.stream.projection?.providerSessions.map((each) => each.status)).toEqual([
             'stopped',
           ]);
+
+          // A page opened once the session ended reads the real host's record alone, from the
+          // session's end as the app gives it (no host, no pass, as cloud-web's
+          // `openStoredSessionChat` opens it), and shows what the page that saw it end shows.
+          const { endedAt } = yield* Effect.promise(() => readSession(id));
+          expect(endedAt).toEqual(expect.any(Number));
+          const passesBefore = client.passes.length;
+          const later = yield* openStoredConversation(threadId, {
+            source: recordFromApp(id),
+            endedAt: DateTime.makeUnsafe(Number(endedAt) * 1000),
+          });
+          const opened = yield* stateWhere(later, 'the record to be read', (state) => {
+            return state.record.kind !== 'not-read' && state.record.kind !== 'waiting';
+          });
+          expect(opened).toMatchObject({ phase: 'stored', thread: null, projectionFrom: 'record' });
+          expect(opened.record).toEqual(ended.record);
+          expect(opened.stream.sequence).toBe(ended.stream.sequence);
+          expect(opened.stream.projection).toEqual(ended.stream.projection);
+          expect(client.passes.length).toBe(passesBefore);
         }).pipe(
           Effect.provide(clientLayer(id, hostUrl, throughGateway(issued.body), client)),
           Effect.scoped,

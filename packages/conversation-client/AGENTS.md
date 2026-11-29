@@ -319,7 +319,9 @@ and `followAgain`.
   (`withSealedRecord`) once it holds at least as much (its last sequence is at
   least the live one's), which a whole record of a session followed to its end
   always does. The projection is then the same when the live view held the
-  whole thread (`conversation.test.ts`); a page that joined a long thread
+  whole thread (`conversation.test.ts`), plus what the thread stored after the
+  page let its host go (a session host's stop: its provider session stopped,
+  and a turn it cut off cancelled); a page that joined a long thread
   mid-way holds a window of it (`partial`, a `historyCursor` to older turns),
   and the record holds all of it, so at the switch the older turns appear and
   there is no older history left to load. A record's events are always its

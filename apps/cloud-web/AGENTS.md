@@ -794,7 +794,13 @@ id, and every status is the API's.
   every 5 s while the API answers `none` or `copying`, for the client's grace
   of 5 minutes, and switches to it once it is sealed and holds what was seen
   live, so the conversation on screen does not change; a record cut off short
-  of what the page saw leaves the live view in place, and says so.
+  of what the page saw leaves the live view in place, and says so. A record
+  holds the thread to its end, which the host stores as it stops, after the
+  page let it go (42.23): its provider session stopped, which the timeline
+  does not draw, and, for a session stopped mid-turn, the turn's end (the run
+  `cancelled`, a request left open cancelled). Those rows change in place at
+  the switch, keyed by their item as before, so none moves or remounts: the
+  page shows how the turn ended, which it could not see live.
 - **An ended session the page opens** is read from its record alone
   (`openStoredSessionChat`, from the session's `endedAt`, or from now when the
   API gives none), with no host, no pass and no connection: the same
