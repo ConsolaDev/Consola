@@ -98,7 +98,8 @@ export interface McpAppHostOptions {
     readonly structuredContent?: Record<string, unknown>;
   }) => Promise<void>;
   readonly requestDisplayMode: (mode: McpAppDisplayMode) => Promise<McpAppDisplayMode>;
-  readonly downloadFile: (files: ReadonlyArray<McpAppDownload>) => Promise<void>;
+  /** Saves the app's files; a host without it offers no downloads (`ui/download-file`). */
+  readonly downloadFile?: (files: ReadonlyArray<McpAppDownload>) => Promise<void>;
   readonly onRequestTeardown: () => void;
   readonly onSizeChanged: (size: { readonly width?: number; readonly height?: number }) => void;
 }
@@ -175,6 +176,22 @@ const errorMessage = (error: unknown) =>
       ? error.message
       : "Request failed.";
 
+/** What the bridge does with an app's tool call: refuse it, ask the person first, or run it. */
+export type McpAppToolCallDecision = "refuse" | "ask" | "run";
+
+/**
+ * An app's tool call, by what its host says of the tool (`mcpApps.toolInfo`): one the app may not
+ * call (hidden from it, or not on its server) is refused; one that only reads runs; every other
+ * asks the person first, since a tool not marked read-only (`readOnlyHint`) may write.
+ */
+export function decideMcpAppToolCall(info: {
+  readonly callable: boolean;
+  readonly readOnly: boolean;
+}): McpAppToolCallDecision {
+  if (!info.callable) return "refuse";
+  return info.readOnly ? "run" : "ask";
+}
+
 export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
   let initialized = false;
   let disposed = false;
@@ -239,7 +256,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         respond(id, {
           protocolVersion:
             requested === MCP_APP_PROTOCOL_VERSION ? requested : MCP_APP_PROTOCOL_VERSION,
-          hostInfo: { name: "t3-code", version: options.hostVersion },
+          hostInfo: { name: "consola", version: options.hostVersion },
           hostCapabilities: {
             openLinks: {},
             serverTools: {},
@@ -247,7 +264,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
             logging: {},
             message: { text: {} },
             updateModelContext: { text: {}, structuredContent: {} },
-            downloadFile: {},
+            ...(options.downloadFile === undefined ? {} : { downloadFile: {} }),
             sandbox: {
               ...(options.app.csp === undefined ? {} : { csp: options.app.csp }),
               ...(options.app.permissions === undefined
@@ -361,13 +378,18 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         return;
       }
       case "ui/download-file": {
+        const downloadFile = options.downloadFile;
+        if (downloadFile === undefined) {
+          fail(id, -32601, `Method not found: ${method}`);
+          return;
+        }
         const files = readDownloads(params.contents);
         if (files === undefined) {
           fail(id, -32602, "ui/download-file needs embedded resources or resource links.");
           return;
         }
         answer(id, () =>
-          options.downloadFile(files).then(
+          downloadFile(files).then(
             () => ({}),
             (error: unknown) =>
               isMcpAppHostRefusal(error) ? { isError: true } : Promise.reject(error),

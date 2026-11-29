@@ -86,9 +86,20 @@ There is no root export; import the narrowest subpath, as in t3.
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
   picker ranks them): the composer's helpers.
-- `./mcp-apps` (`mcpApps/host.ts`, t3's postMessage bridge to an app's frame)
-  and `./state/mcp-apps` (the app's tool calls, resource reads and model
-  context, as effects over the session).
+- `./mcp-apps` (`mcpApps/host.ts`, t3's postMessage bridge to an app's frame,
+  and `decideMcpAppToolCall`: an app's tool call is refused when its host says
+  the app may not call it, runs when the tool is marked read-only, and asks the
+  person first otherwise), `./mcp-apps/document-link` (`mcpApps/documentLink.ts`,
+  t3's link between the bridge and the frame: a message counts only when its
+  `source` is the frame's own window, the frame's first message must hand over
+  its document's private port, every answer goes over that port alone, and a
+  later message is delivered only once the document that holds the port
+  confirms it) and `./state/mcp-apps` (the app's tool calls, resource reads and
+  model context, as effects over the session; `sendAppMessage`, an app's
+  `ui/message` sent as the app's, `context.app`, never as the person's, and
+  refused when it reads as a command; and `McpAppCommand`, the same as data,
+  which a view that may not load the socket client names by type and the app
+  runs with `mcpAppCommand`, as a composer's commands run).
 - `./provider-clients`: the harnesses' labels and icons, a registry built
   from each harness's own `client` subpath (`makeProviderClientRegistry`),
   never a list of this package's.
@@ -321,7 +332,9 @@ the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
 From `client-runtime` at t3's c1bc3845, edited where they reached what the
 fork drops or what a browser bundle may not hold:
 
-- **Kept, with their tests:** `mcpApps/host.ts`, `work-log/` (`commandLabel`,
+- **Kept, with their tests:** `mcpApps/host.ts` (edited by 42.42, CON-210: it
+  names itself `consola`, offers downloads only when it is handed a
+  `downloadFile`, and holds `decideMcpAppToolCall`), `work-log/` (`commandLabel`,
   `itemDetail`, `presentation`, `scrollAnchor`, `t3ToolSentences`,
   `toolPresentation`, `userInput`), `t3ToolSummary.ts`, `providerClients.ts`,
   `state/threadStream.ts`, `state/orchestrationV2Projection.ts`,
@@ -358,6 +371,8 @@ fork drops or what a browser bundle may not hold:
   session, then its record; Consola's own, 42.27), `state/threadPullRequestLink.ts` (a
   link update keyed without t3's source-control registry),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, the same),
+  `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
+  the page's origin handed in so it names no global),
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
   host's replay session, below), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
