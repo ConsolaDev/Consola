@@ -41,9 +41,11 @@ relay"): `POST /api/relay/resolve` (what a run's token reaches on one server,
 with which credential, until when) and `POST /api/relay/calls` (the calls it
 made, in batches).
 
-Built so far: the configuration, the rings and the guard. The doors, the
-client of the API's routes and the entry point come with the rest of Linear
-CON-227; until then there is nothing to start.
+Built so far: the configuration, the rings, the guard, the MCP client to a
+server (`adapters/mcp/upstream.ts`) and the probe the internal door answers
+with (`application/probe.ts`). The doors themselves, the client of the API's
+routes and the entry point come with the rest of Linear CON-227; until then
+there is nothing to start.
 
 ## The rules
 
@@ -134,6 +136,64 @@ The `lookup` option is the tests' seam: whatever it answers is held to the same
 rules as the system's resolver, so a test can point a name at a stub on
 loopback only where `allowLoopback` would let the relay go there anyway.
 
+## The upstream
+
+`openUpstream(guarded)` (`adapters/mcp/upstream.ts`) is the relay as an MCP
+client to a customer's server: the SDK's `Client` over its Streamable HTTP
+transport, which is always handed the guard's `fetch`, never left to fall
+back on the global one. It gives the use cases an `Upstream`
+(`application/ports.ts`): `list`, `call` and `close`.
+
+- **No capabilities, no reconnecting.** The client declares none, so a
+  server's sampling, elicitation and roots requests are answered "method not
+  found" by the SDK; the transport never reconnects (`maxRetries: 0`).
+  Requests go by `client.request` with the SDK's result schemas, never its
+  helpers.
+- **No standing stream.** The transport would open a GET event stream after
+  the handshake, for a server's messages outside any request
+  (`notifications/tools/list_changed`). The relay answers that GET itself as
+  a server that offers none (405), and never asks the server: the guard's cap
+  and time bound a whole answer, which such a stream outlives (it would need
+  a guard of its own, with an idle timeout and a cap per message), and what a
+  run may call is fixed when it starts, from the checked list, so a changed
+  list widens nothing. `list_changed` stays best-effort: a server may still
+  send it on the stream of a request's answer.
+- **One parse, one hash.** `list` returns the tools as the SDK's
+  `ListToolsResultSchema` read them (it keeps the fields MCP defines and
+  drops the rest), and `toolsHash` (`domain/tools.ts`) hashes their
+  canonical JSON: the probe's `toolsHash` and the run door's hash of each
+  live list are that one function over that one parse, so an unchanged
+  server never reads as changed.
+- **The limits are the API's** (`domain/limits.ts`): at most 1000 tools on at
+  most as many pages, 2 MiB of their JSON, a name of 1 to 128 of the letters
+  MCP allows, a title of at most 200 characters and a description of at most
+  10 000, no name twice. A list past one is `too_large`, with words that say
+  which, and is neither kept nor passed on: never cut, since what a person
+  reviews must be what an agent gets.
+- **An answer that breaks off fails its request at once.** The SDK reads an
+  event stream apart from the request it answers, so one the guard cuts (past
+  its cap or its time), or that carries what is not JSON-RPC, would otherwise
+  leave the request to wait out its time. The relay knows each answer's
+  request by its JSON-RPC id and hands the SDK that request's error then.
+- **Its own times.** Connecting (the handshake) takes at most
+  `LIMITS.connectMs`, a whole list as long again, a call `LIMITS.callMs`,
+  and ending a session (`DELETE`) `LIMITS.closeMs`; a caller's `signal`
+  bounds them further.
+- **Every failure is an `UpstreamFailed`** (`domain/words.ts`): a kind
+  (`unreachable`, `timeout`, `refused`, `not_mcp`, `too_large`,
+  `server_error`) and fixed words, never the server's (the SDK's own errors
+  quote an HTTP error's body). A `server_error` alone keeps the server's own
+  message apart, cut, in `serverSaid`, for the run door to show an agent as
+  the server's; nothing logs it. The caller's own abort stays the caller's.
+
+`probe(open, hash, target, signal?)` is the internal door's answer, the
+API's `ProbeAnswer`, which its `readProbeAnswer` reads strictly: the tools,
+each with `readOnly` (`annotations.readOnlyHint === true`), and `toolsHash`;
+or `unreachable` (a timeout included), `refused` (a 401 or 403, or an MCP
+error of the server's), `not_mcp` or `too_large`, with the relay's words.
+It ends the server's session before it answers. The `Hasher` it takes
+(SHA-256, hex) is a port: its adapter comes with the doors.
+
 ## The rings
 
 Imports point inward only, and `src/boundary.test.ts` fails on any that does
@@ -141,8 +201,9 @@ not. Each adapter holds one thing the relay speaks to, with the one library
 that speaks it:
 
 - `src/domain/` holds the rules and the values they speak of (`refused.ts`:
-  why the guard refuses a connection), and `src/application/` the use cases
-  and their ports. Both are pure: no package, no `node:` builtin, and no
+  why the guard refuses a connection; `limits.ts`, `tools.ts` and
+  `words.ts`: the numbers, a server's tools and what the relay says), and
+  `src/application/` the use cases and their ports (`ports.ts`, `probe.ts`). Both are pure: no package, no `node:` builtin, and no
   global that reaches the machine, the network or the clock
   (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
   `process`…).
@@ -157,8 +218,9 @@ that speaks it:
   `src/compose.ts` the one place adapters are built, and `src/main.ts` the
   Node entry, the one file that reads `process.env`.
 - `src/testing/` is the tests' own (stub servers on loopback, over
-  `node:http` and `node:net`); only a test reaches it, and the build leaves it
-  out.
+  `node:http` and `node:net`: `stubMcpServer.ts`, the SDK's `McpServer` with
+  a fixed set of tools, set by its options alone); only a test reaches it,
+  and the build leaves it out.
 - AGPL-3.0-only, Consola's own; the MCP SDK, undici and openapi-fetch are MIT.
 
 A layer with no file yet is listed in `TO_COME`, and the test fails once its
@@ -205,4 +267,19 @@ connection, only HTTP/1.1 offered (read from the ClientHello), the timeout
 before and during the body, an answer the platform cannot carry, and errors
 that quote neither what the server sent nor the address given. `placeOf` is
 tested on its own, for what is public as well as what is not, with no
-connection. `config.test.ts` and `boundary.test.ts` hold the rest.
+connection.
+
+`adapters/mcp/upstream.test.ts` holds the upstream and the probe to their
+rules through the guard, against `stubMcpServer.ts` and servers written by
+hand for answers the SDK's own server never sends: the tools and which are
+read-only, one hash whatever the order or the fields the SDK drops, every
+page, the list's limits (1001 tools, a 3 MiB description), an answer past
+the guard's cap declared or streamed (event stream and JSON, failing at
+once), a refused connection, a server that never answers, a refused key
+(and the key sent on every request), HTML, what is not JSON-RPC, a server
+with no tools; and that only the guard connects (a name its lookup puts on
+a private address, a redirect within the server's origin, no standing GET),
+the session ended, and a call's result, its tool's error, the server's MCP
+error and the caller's own abort. `domain/domain.test.ts` holds the canonical
+JSON, the limits and the words. `config.test.ts` and `boundary.test.ts` hold
+the rest.
