@@ -69,7 +69,7 @@ The server side's files, each under t3's name:
 
 Antigravity's usage reader needs no `@napi-rs/keyring`: t3 dropped the
 keyring-based reader (`antigravityUsageLimits.ts`) before the last copy, and the
-host's bundle still holds no keyring (`packages/host/src/bundle.test.ts` fails on
+host's bundle still holds no keyring (`packages/host/src/session/bundle.test.ts` fails on
 any package it requires that it does not name).
 
 ## Where each file came from

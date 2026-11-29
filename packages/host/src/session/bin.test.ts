@@ -28,7 +28,7 @@ import * as Stream from 'effect/Stream';
 import { HOST_LINE_TYPES } from '@consola/runner-protocol';
 import { decodeJwt } from 'jose';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { DEV_PASS_SECONDS } from './session/adapters/devPass.ts';
+import { DEV_PASS_SECONDS } from './adapters/devPass.ts';
 import {
   DEV_SESSION_ID,
   folderWarning,
@@ -36,10 +36,10 @@ import {
   temporaryStateDir,
   UsageError,
 } from './bin.ts';
-import { isolateMachine } from './testing/machine.ts';
-import { loadReplay, REPLAY_TITLE, sendMessage } from './testing/replay.ts';
-import { signCellPass } from './testing/cellPass.ts';
-import { connectHost } from './testing/t3Client.ts';
+import { isolateMachine } from '../testing/machine.ts';
+import { loadReplay, REPLAY_TITLE, sendMessage } from '../testing/replay.ts';
+import { signCellPass } from '../testing/cellPass.ts';
+import { connectHost } from '../testing/t3Client.ts';
 
 /**
  * Each test runs on a machine of its own (`./testing/machine.ts`): a temporary home, no CLI config
@@ -48,11 +48,10 @@ import { connectHost } from './testing/t3Client.ts';
  */
 const machine = isolateMachine();
 
-const SRC = import.meta.dirname;
-/** The command as the runner's sandbox starts it: the package's bin. */
-const BIN = join(SRC, 'main.ts');
+/** The command as the runner's sandbox starts it: the session host's entry, the package's bin. */
+const BIN = join(import.meta.dirname, 'main.ts');
 /** The same command, its Claude driver replaying one of t3's fixtures (test-only). */
-const REPLAY_ENTRY = join(SRC, 'testing', 'replaySession.ts');
+const REPLAY_ENTRY = join(import.meta.dirname, '..', 'testing', 'replaySession.ts');
 
 /**
  * How long after spawning a test signals a host it means to catch loading: past Node's own start

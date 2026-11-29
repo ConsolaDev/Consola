@@ -11,7 +11,7 @@
  *   as a process of its own from beside the file it runs in, as in the session host's bundle.
  * - `dist/machine/consola-machine-host.meta.json`: esbuild's metafile (`machineBundle.test.ts`).
  *
- * It holds neither the session program (`src/session/`, `src/bin.ts`) nor the runner, and no
+ * It holds neither the session program (`src/session/`) nor the runner, and no
  * harness the host does not register (`refuseCursor`, as `bundle.ts`). Unlike the session host's
  * bundle, which lives only in Consola's private sandbox template, this one is handed to people in
  * the desktop installer, so the closed-source SDK stays out of it: `@anthropic-ai/claude-agent-sdk`

@@ -1,16 +1,26 @@
 // @effect-diagnostics nodeBuiltinImport:off - A build script: it reads the source tree and writes the bundle.
 /**
- * Builds the host as the `consola-session` sandbox template runs it (`sandbox-template/`), for
- * Node 26, from the repository root:
+ * Builds the session host as the `consola-session` sandbox template runs it (`sandbox-template/`),
+ * for Node 26, from the repository root:
  *
  *   pnpm --filter @consola/host bundle
  *
- * - `dist/consola-host.mjs`: the host, one ESM file from the bin (`src/main.ts`), which listens for
- *   SIGTERM and SIGINT before it loads the program (`AGENTS.md`, "Signals").
- * - `dist/claude-history-worker.mjs`: Claude's history worker (`@consola/harness-claude`'s
+ * It writes the session host's bundle, `dist/session/`, the folder whose two files the template
+ * copies into `/opt/consola`:
+ *
+ * - `consola-host.mjs`: the session host, one ESM file from its own entry (`src/session/main.ts`),
+ *   which listens for SIGTERM and SIGINT before it loads the program (`AGENTS.md`, "Signals").
+ * - `claude-history-worker.mjs`: Claude's history worker (`@consola/harness-claude`'s
  *   `src/server/claude-history-worker.ts`), which Claude's adapter runs as a process of its own,
  *   from beside the file it runs in (`./claude-history-worker.mjs`), to read a Claude conversation
  *   it resumes.
+ * - `consola-host.meta.json`: esbuild's metafile, what went into each (`bundle.test.ts` reads it).
+ *
+ * Of the host's own code it holds the shared core (`src/core/`, `src/runtime/`, `src/adapters/`)
+ * and the session program (`src/session/`), and nothing else: no machine program (`src/machine/`,
+ * which has an entry and a bundle of its own), no test kit (`src/testing/`) and no test. The build
+ * fails on any other file of the host's `src/` in what it built, naming it (`SESSION_HOST_CODE`).
+ * It writes nothing until every check has passed, and a refused build leaves no `dist/session/`.
  *
  * Each holds everything it runs but Node's own modules, so the two run from a folder of their own
  * (`/opt/consola` in the template), with these exceptions:
@@ -25,7 +35,7 @@
  * - The Cursor SDK (`@cursor/sdk`), which is never in the bundle. Nothing the host bundles reaches
  *   Cursor's harness since the orchestration names no harness (42.14): the host's own driver list
  *   never names Cursor. The build refuses any import of `@consola/harness-cursor` (`refuseCursor`)
- *   and fails should `@cursor/sdk` still appear in what it wrote.
+ *   and fails should `@cursor/sdk` still appear in what it built.
  *
  * The Claude Agent SDK's JavaScript (`@anthropic-ai/claude-agent-sdk`, which `@consola/harness-claude`
  * depends on) is bundled, at the version the lockfile resolves: neither file is published, and they
@@ -33,15 +43,17 @@
  * executables never are: the workspace never installs them (`pnpm-workspace.yaml`'s overrides),
  * and the adapter runs the template's own `claude`.
  */
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as esbuild from 'esbuild';
 
 const PACKAGE = join(import.meta.dirname, '..');
-const DIST = join(PACKAGE, 'dist');
+/** The session host's bundle: the folder the template's two files come from. */
+const DIST = join(PACKAGE, 'dist', 'session');
 /** Each file written, by name, from its entry. */
 const ENTRIES: Readonly<Record<string, string>> = {
-  'consola-host': join(PACKAGE, 'src', 'main.ts'),
+  // The session host's own entry: no other program's is in this bundle.
+  'consola-host': join(PACKAGE, 'src', 'session', 'main.ts'),
   // Claude's worker, a file of its package (not an entry point: nothing imports it).
   'claude-history-worker': join(
     PACKAGE,
@@ -60,6 +72,14 @@ const RUN_TIME_PACKAGES = ['@ff-labs/fff-node', 'ffi-rs'];
 
 /** What the bundle may never hold. */
 const CURSOR_SDK = '@cursor/sdk';
+
+/**
+ * The folders of the host's own `src/` the session host is built from, as the metafile names them:
+ * the shared core and the session program. Any other file of `src/` (the machine program's, the
+ * test kit's, a test) means something reaches it, and the build fails.
+ */
+const SESSION_HOST_CODE = ['src/core/', 'src/runtime/', 'src/adapters/', 'src/session/'];
+const TEST_FILE = /\.test\.ts$/;
 
 /** Cursor's harness, which no harness of the host's is: nothing bundled may import it. */
 const CURSOR_HARNESS = /^@consola\/harness-cursor(?:\/.*)?$/;
@@ -95,9 +115,15 @@ const BANNER = [
   'const __dirname = __consolaDirname(__filename);',
 ].join('\n');
 
+// A build refused below leaves no bundle behind, not even an earlier one: the template stages
+// only what this run checked.
+rmSync(DIST, { recursive: true, force: true });
+
 const built = await esbuild.build({
   // Paths in the metafile are the package's, wherever the script runs from.
   absWorkingDir: PACKAGE,
+  // Nothing is written until every check below has passed.
+  write: false,
   entryPoints: ENTRIES,
   outdir: DIST,
   outExtension: { '.js': '.mjs' },
@@ -113,15 +139,32 @@ const built = await esbuild.build({
   logLevel: 'warning',
   metafile: true,
 });
-writeFileSync(METAFILE, JSON.stringify(built.metafile));
 
-for (const name of Object.keys(ENTRIES)) {
-  const file = join(DIST, `${name}.mjs`);
-  if (readFileSync(file, 'utf8').includes(CURSOR_SDK)) {
+// Of the host's own code, the shared core and the session program alone.
+const strays = Object.keys(built.metafile.inputs).filter(
+  (input) =>
+    input.startsWith('src/') &&
+    (!SESSION_HOST_CODE.some((folder) => input.startsWith(folder)) || TEST_FILE.test(input)),
+);
+if (strays.length > 0) {
+  throw new Error(
+    `The session host's bundle holds code that is neither the session program's nor the shared core's (${strays.join(', ')}): find what reaches it, and cut it.`,
+  );
+}
+
+for (const output of built.outputFiles) {
+  if (output.text.includes(CURSOR_SDK)) {
     throw new Error(
-      `${relative(PACKAGE, file)} names ${CURSOR_SDK}, which is never bundled: find what reaches it, and cut it.`,
+      `${relative(PACKAGE, output.path)} names ${CURSOR_SDK}, which is never bundled: find what reaches it, and cut it.`,
     );
   }
-  const megabytes = (statSync(file).size / 1024 / 1024).toFixed(1);
-  process.stdout.write(`Wrote ${relative(PACKAGE, file)} (${megabytes} MB).\n`);
 }
+
+// Every check passed: the bundle is written, then its metafile.
+mkdirSync(DIST, { recursive: true });
+for (const output of built.outputFiles) {
+  writeFileSync(output.path, output.contents);
+  const megabytes = (output.contents.byteLength / 1024 / 1024).toFixed(1);
+  process.stdout.write(`Wrote ${relative(PACKAGE, output.path)} (${megabytes} MB).\n`);
+}
+writeFileSync(METAFILE, JSON.stringify(built.metafile));

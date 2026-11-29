@@ -6,8 +6,9 @@
  *   pnpm --filter @consola/host template:build
  *
  * It stages the template's folder in `dist/sandbox-template/` (a Dockerfile's folder is the
- * context its COPY reads): its Dockerfile and start script, the two files `scripts/bundle.ts`
- * writes, and t3's patch to `@ff-labs/fff-node` from the repository's `patches/`, which the
+ * context its COPY reads): its Dockerfile and start script, the session host's bundle that
+ * `scripts/bundle.ts` writes (`dist/session/`'s two files, built from the session host's own
+ * entry), and t3's patch to `@ff-labs/fff-node` from the repository's `patches/`, which the
  * Dockerfile applies as pnpm does. Then it builds it there with `@consola/sandbox/e2b`'s builder,
  * under the name the runner creates sandboxes from (`@consola/runner-protocol`'s
  * `SESSION_TEMPLATE`, or the one `CONSOLA_SESSION_TEMPLATE` names, `readSessionTemplate`). The
@@ -21,8 +22,8 @@ import { buildE2BTemplate } from '@consola/sandbox/e2b';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const TEMPLATE = join(PACKAGE, 'sandbox-template');
-const BUNDLE = join(PACKAGE, 'dist', 'consola-host.mjs');
-const HISTORY_WORKER = join(PACKAGE, 'dist', 'claude-history-worker.mjs');
+const BUNDLE = join(PACKAGE, 'dist', 'session', 'consola-host.mjs');
+const HISTORY_WORKER = join(PACKAGE, 'dist', 'session', 'claude-history-worker.mjs');
 const FFF_NODE_PATCH = join(PACKAGE, '..', '..', 'patches', '@ff-labs__fff-node@0.11.0.patch');
 const STAGE = join(PACKAGE, 'dist', 'sandbox-template');
 const SANDBOX_ENV = join(PACKAGE, '..', 'sandbox', '.env');

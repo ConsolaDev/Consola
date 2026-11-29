@@ -9,15 +9,18 @@
  *     [--agent-run <JSON file>]
  *
  * It prints JSON lines on stdout and nothing else (`HostLine`,
- * `session/adapters/stdoutEvents.ts`): the runner (`@consola/runner`) starts it in a sandbox and
+ * `adapters/stdoutEvents.ts`): the runner (`@consola/runner`) starts it in a sandbox and
  * reads them. t3's logs and every error go to stderr. It exits 0 after
  * `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the session has stopped; 1, with
  * a message on stderr and nothing on stdout, when it cannot start.
  *
- * This is the session host's wiring, where the shared core and the session program (`session/`)
- * meet: `runSession` takes the runtime as a parameter, and `main`
- * (which the bin, `main.ts`, calls) passes the production one. A test entry (`testing/replaySession.ts`) runs the same
- * command over a replaying runtime; nothing here can reach a test seam.
+ * This is the session host's wiring, where the shared core (`src/core/`, `src/runtime/`,
+ * `src/adapters/`) and the session program's rings (`core/`, `runtime/` and `adapters/` beside it)
+ * meet. It is the session program's alone: the session host's entry (`main.ts`, the package's bin
+ * and the bundle's entry, `scripts/bundle.ts`) loads it, and no ring reaches it. `runSession`
+ * takes the runtime as a parameter, and `main` (which the entry calls) passes the production one.
+ * A test entry (`src/testing/replaySession.ts`) runs the same command over a replaying runtime;
+ * nothing here can reach a test seam.
  */
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,24 +39,24 @@ import * as Logger from 'effect/Logger';
 import * as Schema from 'effect/Schema';
 import { readAgentRun } from '@consola/runner-protocol';
 import type { AgentRun } from '@consola/runner-protocol';
-import { makeDevAccess } from './session/adapters/devPass.ts';
-import type { DevAccess } from './session/adapters/devPass.ts';
-import { PassKeyInvalid, parsePassKey } from './session/adapters/passVerifier.ts';
-import { listenSessionHost } from './session/adapters/sessionServer.ts';
-import type { HostListening } from './adapters/rpcServer.ts';
+import { makeDevAccess } from './adapters/devPass.ts';
+import type { DevAccess } from './adapters/devPass.ts';
+import { PassKeyInvalid, parsePassKey } from './adapters/passVerifier.ts';
+import { listenSessionHost } from './adapters/sessionServer.ts';
+import type { HostListening } from '../adapters/rpcServer.ts';
 import {
   currentStatus,
   reportAgentRun,
   reportSession,
   writeHostLine,
-} from './session/adapters/stdoutEvents.ts';
-import { isLoopback } from './session/core/bind.ts';
-import { isIdle } from './session/core/idle.ts';
-import type { SessionHostSpec } from './session/core/sessionHostSpec.ts';
-import type { SessionSpec } from './core/sessionSpec.ts';
-import { openSession } from './session/runtime/agentRunSession.ts';
-import type { SessionHandle } from './session/runtime/agentRunSession.ts';
-import * as ThreadRuntime from './runtime/threadRuntime.ts';
+} from './adapters/stdoutEvents.ts';
+import { isLoopback } from './core/bind.ts';
+import { isIdle } from './core/idle.ts';
+import type { SessionHostSpec } from './core/sessionHostSpec.ts';
+import type { SessionSpec } from '../core/sessionSpec.ts';
+import { openSession } from './runtime/agentRunSession.ts';
+import type { SessionHandle } from './runtime/agentRunSession.ts';
+import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 
 export const DEFAULT_PORT = 7420;
 /** Only this machine, unless the caller asks for more: the host never binds wider by itself. */
@@ -414,7 +417,7 @@ export const runSession = (
     }
     const reporting = yield* reportSession(handle, writeHostLine, said).pipe(Effect.forkScoped);
     // An agent run: its report as it changes, and its prompt, which the host sends itself (past
-    // the client command policy, `core/commandPolicy.ts`, which governs RPC clients alone).
+    // the client command policy, `src/core/commandPolicy.ts`, which governs RPC clients alone).
     const reportingRun =
       agentRun === null
         ? null

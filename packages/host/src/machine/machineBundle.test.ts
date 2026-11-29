@@ -131,7 +131,6 @@ describe('the machine host bundle', () => {
     expect(inputs.some((input) => input.endsWith('src/machine/main.ts'))).toBe(true);
     for (const refused of [
       'src/session/',
-      'src/bin.ts',
       'packages/runner/',
       'packages/sandbox/',
       'e2b',

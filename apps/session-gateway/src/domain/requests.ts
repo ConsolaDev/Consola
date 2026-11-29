@@ -1,6 +1,7 @@
 /**
  * What a request to a session's address is, as the session's host serves it
- * (`packages/host/src/adapters/hostHttp.ts`, `socketTickets.ts`): t3's client reads the
+ * (`packages/host/src/adapters/hostHttp.ts`, and the socket's tickets in
+ * `packages/host/src/session/adapters/socketTickets.ts`): t3's client reads the
  * environment's descriptor with no credential, asks for a socket ticket with the pass as its
  * bearer token, opens the socket with that ticket in its URL, and reads its session and the
  * thread with the pass again. Every other request the host answers takes the pass too.

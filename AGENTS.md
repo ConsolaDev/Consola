@@ -587,14 +587,17 @@ itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler buil
 `packages/conversation-ui/AGENTS.md` says more. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
-Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
-forks:
-`packages/host` (`@consola/host`, AGPL), one package with two programs over a shared core (the
-thread runtime, the harnesses it registers, the guards, the RPC server; 42.17, CON-185): the
-session host, which runs one session and serves t3's RPC behind a session pass, and the machine
-host (`consola-machine-host`, 42.19), many sessions on a Mac over one composition, its record t3's
-SQLite file in Consola's state folder, served on a Unix socket only the person's user can open
-(`0600`), which desktop main will start and relay (CON-205). The Consola packages it imports are
+Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on what
+came out of t3:
+`packages/host` (`@consola/host`, AGPL), on the forks alone at run time (its tests also use t3's
+`@t3tools/client-runtime`, a devDependency), one package with two programs over a shared core
+(the thread runtime, the harnesses it registers, the guards, the RPC server; 42.17,
+CON-185): the session host (`src/session/`, with an entry and a bundle of its own, 42.18,
+CON-186), which runs one session and serves t3's RPC behind a session pass, and the machine
+host (`src/machine/`, `consola-machine-host`, 42.19, CON-187), many sessions on a Mac over one
+composition, its record t3's SQLite file in Consola's state folder, served on a Unix socket only
+the person's user can open (`0600`), which desktop main will start and relay (CON-205). The
+Consola packages it imports are
 `@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core`,
 `@consola/orchestration` and the harnesses it registers that have left the copy
 (`@consola/harness-acp-registry`,
@@ -604,11 +607,15 @@ imports nothing of the copy itself but t3's client in its tests, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which no app mounts any more: `cloud-web` draws a cloud
 session with `conversation-ui` since 42.31 (CON-199), and `agent-ui` goes in 42.55 (CON-223).
-Beside them,
+It is still on the copy as well: beside the forks `@consola/conversation`,
+`@consola/harness-core` and `@consola/harness-claude`, it depends on t3's
+`@t3tools/contracts`, `@t3tools/shared`, `@t3tools/client-runtime` and its two
+secret-provider packages. Beside them,
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
 it dials the cloud app's runner socket and starts each session in a sandbox through
 `@consola/sandbox` (on E2B, from the `consola-session` template in
-`packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
+`packages/host/sandbox-template/`, which runs the session host from its bundle, never
+published),
 speaking `@consola/runner-protocol` (the only two Consola packages it imports). It imports
 nothing from the copy and loads no agent code: no t3 code, agent SDK, orchestration, harness,
 conversation package or host, which its boundary test and a test of the modules it loads keep
