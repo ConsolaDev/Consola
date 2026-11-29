@@ -1,0 +1,31 @@
+{
+  // The browser's program: what a page loads, its browser tests and the dev page. Over the
+  // vendored base, as `@consola/conversation-client` checks itself, since this package reads that
+  // one's source by path under the same strictness. The Node side is `tsconfig.node.json`.
+  "extends": "../../vendor/t3code/tsconfig.base.json",
+  "compilerOptions": {
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "lib": ["ESNext", "ESNext.Disposable", "DOM", "DOM.Iterable"],
+    "types": [],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnosticSeverity": {
+          "globalDate": "off",
+          "globalConsole": "off",
+          "globalRandom": "off",
+          "globalTimers": "off",
+          "globalFetch": "off"
+        }
+      }
+    ]
+  },
+  "include": ["src", "dev"],
+  "exclude": [
+    "src/testing/hostSession.ts",
+    "src/testing/sendFixtureMessage.ts",
+    "src/boundary.test.ts"
+  ]
+}
