@@ -31,9 +31,9 @@
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
+    "@consola/harness-acp": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@t3tools/contracts": "workspace:*",
-    "@t3tools/provider-acp": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },

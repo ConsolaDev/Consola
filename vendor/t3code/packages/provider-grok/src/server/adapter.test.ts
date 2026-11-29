@@ -25,7 +25,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";

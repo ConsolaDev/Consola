@@ -24,9 +24,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
-import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import { parseSessionModeState } from "@t3tools/provider-acp/server/runtimeModel";
-import { acpProviderOptionDescriptors } from "@t3tools/provider-acp/server/sessionConfig";
+import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
+import { parseSessionModeState } from "@consola/harness-acp/server/runtimeModel";
+import { acpProviderOptionDescriptors } from "@consola/harness-acp/server/sessionConfig";
 import {
   DeferringFailedCheck,
   makeManagedServerProvider,
