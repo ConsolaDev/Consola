@@ -12,8 +12,10 @@ browser cannot load. It connects to one session's host over the transport the
 app hands in, signs in with a pass, keeps the connection up (reconnects with
 backoff, probes a live socket instead of replacing it), follows the session's
 thread from the last sequence it applied, sends the thread's commands with a
-`commandId` and resends a message by it after a lost socket, and holds the
-presentation helpers and the MCP app host a view draws with. The desktop's
+`commandId` and resends a message by it after a lost socket, reads a session
+that has ended from the record Consola keeps of it (and switches a live one to
+it), and holds the presentation helpers and the MCP app host a view draws
+with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
 `conversation-ui` (42.28).
 
@@ -47,8 +49,13 @@ There is no root export; import the narrowest subpath, as in t3.
   (`hostWire.ts`: `ConversationRpcGroup`, `HostConfig`, the ticket's shapes).
 - `./state/thread`: `followThread`, a thread followed on every session from
   its last sequence; `./state/thread-stream`, t3's reducer of a thread's
-  stream (`applyThreadStreamItem`), which a stored record can be read with
-  too (42.27).
+  stream (`applyThreadStreamItem`), which a stored record is folded with
+  too.
+- `./state/conversation`: a conversation from either source, the host or its
+  stored record (`openLiveConversation`, `openStoredConversation`, below), the
+  port it reads the record through (`ConversationRecordSource`, answering
+  `ConversationRecordAnswer`), its errors (`ConversationRecordReadError`,
+  `ConversationEndedError`) and `foldConversationRecord`.
 - `./operations`: the thread's commands (`startThreadTurn`,
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
   `resendAfterSocketLoss`.
@@ -122,6 +129,67 @@ its thread's live methods and no reads besides (no `getThreadProjection`), so a
 command that looks at the thread first takes the projection the client
 follows.
 
+## A live session, then its record
+
+A cloud session is live while its sandbox runs, and readable afterwards from
+the record cloud-api keeps (`packages/conversation/AGENTS.md` and
+`apps/cloud-api/AGENTS.md`, "An ended session's record"). A view should not
+care which, so `state/conversation.ts` (42.27, CON-195) gives it one
+`Conversation` either way: a `state` (`ConversationState`) whose `stream` is
+the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
+
+- **Two ways in.** `openLiveConversation(threadId, { source })` follows the
+  session on the supervisor's sessions (`followThread`), and the projection is
+  the host's. `openStoredConversation(threadId, { source, endedAt })` has no
+  host and no pass: it reads the record alone.
+- **The record comes through a port.** `source.read` is the app's own call to
+  the record route (cloud-web's typed client for `getCloudSessionRecord`),
+  answering `ConversationRecordAnswer`, which is the route's
+  `CloudSessionRecord` (`none`, `copying`, `sealed`, `unreadable`) with the
+  record left unread (`record: unknown`). So the client never names
+  cloud-api, and the app hands its typed client's answer in as it is: a change
+  to the route's answer the port does not take fails the app's typecheck. A
+  read that gets no answer fails with `ConversationRecordReadError`, in the
+  app's words; a defect is shown as the client's own sentence, never its text.
+- **When it is read.** Never while the session runs. The app says when the
+  session ended (`ended(endedAt)`, from the end its session poll reads); from
+  then on the conversation takes no command, its supervisor disconnects (there
+  is no host left, and no pass is asked for), and the record is read at once,
+  then every `interval` (5 s, `RECORD_READ_INTERVAL`) while it answers `none`
+  or `copying`, until `grace` (5 minutes, `RECORD_READ_GRACE`) after the end.
+  Either can stay so for good (no batch was ever kept, or the runner never
+  said `hello` again), so past the grace the reads stop and the record is
+  `never-kept`; a read that keeps failing then is `unavailable`. A conversation
+  opened long after its end therefore reads once. `readRecordNow` (a person's
+  Retry) reads again. A `sealed` or `unreadable` answer never changes, and is
+  read once.
+- **The switch.** A sealed record is read with `conversation`'s
+  `readConversationRecord` (which never throws), checked to be this thread's,
+  and folded as the stream a client joining at the thread's creation would
+  have read (`conversationRecordStream`), with the reducer the live stream is
+  folded with (`foldConversationRecord`). It replaces what was seen live once
+  it holds at least as much (its last sequence is at least the live one's),
+  which a whole record of a session followed to its end always does, with the
+  same projection (`conversation.test.ts`). A record's events are always its
+  thread's first, so a cut-off record that holds less leaves what was seen in
+  place (`projectionFrom` says which is shown). A fold that throws on what the
+  host wrote makes the record `unreadable`, never the page.
+- **Never an empty conversation.** `record` says where the record stands:
+  `not-read` (live), `waiting` (its last answer, and the last read's error),
+  `never-kept` (`none` or `copying` past the grace), `unavailable`,
+  `unreadable` (by `consola`, the route's reason, or by the `reader`, which
+  names the field), or `sealed`, with `cutOff` (`copy-fell-behind`,
+  `too-large`, `unfinished`, or null for a whole record), `sealedBy`,
+  `refusal`, its times, the app documents it names, and the ones left out
+  (`droppedAppDocuments`, each `by` the `sealer`, at its place among the
+  documents the copy named, or this client's `reader`, at its place in the
+  record). The words a page shows for each are the app's (CON-200).
+- **No command once ended.** `command(effect)` runs one of `./operations`'
+  commands on the session's host while the conversation is `live`, and
+  otherwise fails with `ConversationEndedError` ("This session has ended: its
+  conversation can be read, but it takes no more messages.") and sends
+  nothing. Views send every command through it.
+
 ## Where each file came from
 
 From `client-runtime` at t3's c1bc3845, edited where they reached what the
@@ -157,11 +225,13 @@ fork drops or what a browser bundle may not hold:
   `connection/host.ts` (the WebSocket driver, from t3's resolver's bearer
   path), `connection/errors.ts` (the few t3's errors the path names),
   `rpc/hostWire.ts`, `state/thread.ts` (the follower, from t3's
-  `state/threads.ts`' `followThread`), `state/threadPullRequestLink.ts` (a
+  `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
+  session, then its record; Consola's own, 42.27), `state/threadPullRequestLink.ts` (a
   link update keyed without t3's source-control registry),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, the same),
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
-  host's replay session, below), `rpc/hostWire.test.ts` (the host's own
+  host's replay session, below), `state/conversation.test.ts` (a stored
+  record's every state, on the test clock), `rpc/hostWire.test.ts` (the host's own
   answers read with `hostWire.ts`'s schemas), `i18n.test.ts`,
   `boundary.test.ts`. The cut-down files keep t3's tests for what they keep
   (`connection/supervisor.test.ts`, `rpc/session.test.ts`,
@@ -249,7 +319,22 @@ signs in with the pass it prints, probes the session, sends the fixture's
 message, follows the thread to its end, then drops the socket (the thread says
 `reconnecting`) and follows the thread on the next one from its last sequence;
 a second case signs in with a wrong pass, sees the connection blocked, and
-connects once a retry brings the right one. `rpc/hostWire.test.ts` asks a
+connects once a retry brings the right one. A third follows a session live
+to its end (`openLiveConversation`), stops its host, which keeps the session's
+thread as an ended session's whole record as it stops (`startReplayHost`'s
+`keepRecord`: `CONSOLA_TEST_RECORD_FILE`, read by the host's
+`testing/replaySession.ts`, the record made by its `testing/conversationRecord.ts`'
+`keptRecord`), says the session ended, sees a message refused, and reads the
+record through a played route (`copying` until the host has kept it, then
+`sealed`): once the conversation has switched, its projection is the one seen
+live, in the wire's JSON and at the same sequence, and so is a conversation
+opened from the record alone. Until the session host prints its record
+(42.23, CON-191), that record is the host's stored events sealed by the test,
+as the host's own record tests make it. `state/conversation.test.ts` plays the
+route on Effect's test clock: the reads while a record is not sealed, the stop
+past the grace, a failed and a dying read, Consola's and the reader's
+refusals, every cut-off reason, a record cut off before any event, and the app
+documents its sealer and its reader left out. `rpc/hostWire.test.ts` asks a
 replay host for its descriptor, a ticket (with its pass and with a wrong one),
 its config and its probe, and decodes each answer with `hostWire.ts`'s
 schemas, so the wire the client declares for itself cannot drift from the
