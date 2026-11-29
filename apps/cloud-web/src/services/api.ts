@@ -20,6 +20,8 @@ import type {
   WorkspacesState,
 } from '../domain/workspace';
 
+import { reportRemoved } from './removal';
+
 /*
  * Every call here answers in domain types, and in each only a 401 means signed out: a failed
  * fetch, a status or a body the call does not expect, or a body that is not JSON is
@@ -198,6 +200,7 @@ export async function loadConnections(
         (code === 'no_active_workspace' || code === 'workspace_switched')) ||
       (response.status === 403 && code === 'not_a_member')
     ) {
+      if (response.status === 403) reportRemoved(workspace.id);
       return { kind: 'switched' };
     }
     if (response.status !== 200 || !isConnections(data)) return UNAVAILABLE;
@@ -281,6 +284,7 @@ export async function loadGitHubChoice(
         (code === 'no_active_workspace' || code === 'workspace_switched')) ||
       (response.status === 403 && code === 'not_a_member')
     ) {
+      if (response.status === 403) reportRemoved(workspace.id);
       return { kind: 'switched' };
     }
     const candidates = data?.candidates;

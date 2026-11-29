@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MyInvitation } from '../domain/invites';
 import type { Me, MeState } from '../domain/me';
 import { messageForSignInError } from '../domain/messages';
+import { removalOf } from '../domain/removal';
 import type { MyWorkspace, WorkspacesState } from '../domain/workspace';
-import { loadMe, loadWorkspaces } from '../services/api';
+import { loadMe, loadWorkspaces, switchWorkspace } from '../services/api';
+import { loadMyInvitations } from '../services/invites';
+import { onRemoved } from '../services/removal';
 import { takeSignInErrorCode } from '../services/signInRedirect';
 import { currentInviteToken, onInviteChange } from '../services/inviteAddress';
 import { currentSlackLinkToken, onSlackLinkChange } from '../services/slackAddress';
+import { InvitesCard } from './InvitesCard';
 import { CreateWorkspaceCard } from './CreateWorkspaceCard';
 import { Dashboard } from './Dashboard';
 import { Footer } from './Footer';
@@ -17,7 +22,7 @@ import { SlackLinkPage } from './SlackLinkPage';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 /** What the page shows: who is signed in, and the workspaces they are in. */
-type Page = { me: MeState; workspaces: WorkspacesState };
+type Page = { me: MeState; workspaces: WorkspacesState; invites: MyInvitation[] | null };
 
 export function App() {
   const [error] = useState(() => messageForSignInError(takeSignInErrorCode()));
@@ -32,9 +37,40 @@ export function App() {
 
   const load = useCallback(async () => {
     const asked = ++latest.current;
-    const [me, workspaces] = await Promise.all([loadMe(), loadWorkspaces()]);
-    if (asked === latest.current) setPage({ me, workspaces });
+    const [me, workspaces, invites] = await Promise.all([
+      loadMe(),
+      loadWorkspaces(),
+      loadMyInvitations(),
+    ]);
+    if (asked === latest.current) setPage({ me, workspaces, invites });
   }, []);
+
+  // A workspace that answers "not a member" is one the person was removed from: say so, and
+  // move to another workspace they are in, or to the create page.
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const [removedNotice, setRemovedNotice] = useState<string | null>(null);
+  useEffect(
+    () =>
+      onRemoved((removedId) => {
+        const current = pageRef.current;
+        if (current?.me.kind !== 'signed-in') return;
+        const removal = removalOf({
+          removedId,
+          active: current.me.me.workspace,
+          workspaces: current.workspaces.kind === 'listed' ? current.workspaces.workspaces : null,
+        });
+        if (removal === null) return;
+        setRemovedNotice(removal.notice);
+        void (async () => {
+          if (removal.moveTo !== null) await switchWorkspace(removal.moveTo);
+          // The workspace list no longer holds the removed one: read it all again.
+          await load();
+          if (removal.moveTo === null) setCreating(true);
+        })();
+      }),
+    [load],
+  );
 
   useEffect(() => {
     void load();
@@ -50,6 +86,15 @@ export function App() {
     await load();
     setCreating(false);
   }, [load]);
+
+  const notice = removedNotice && (
+    <p className="removed-notice" role="status">
+      {removedNotice}
+      <button type="button" className="link-button" onClick={() => setRemovedNotice(null)}>
+        Dismiss
+      </button>
+    </p>
+  );
 
   // An invite's page stays narrow and signs in back to itself.
   if (invite !== null) {
@@ -77,6 +122,7 @@ export function App() {
             signInError={error}
             onSwitched={load}
             onCreate={() => setCreating(true)}
+            invites={page?.invites ?? null}
           />
         </main>
         <Footer />
@@ -87,18 +133,23 @@ export function App() {
   // The dashboard has the whole window; sign-in, the create form and the notices stay narrow.
   if (page?.me.kind === 'signed-in' && page.me.me.workspace && !creating) {
     return (
-      <Dashboard
-        me={page.me.me}
-        workspace={page.me.me.workspace}
-        workspaces={page.workspaces.kind === 'listed' ? page.workspaces.workspaces : null}
-        onSwitched={load}
-        onCreate={() => setCreating(true)}
-      />
+      <>
+        {notice}
+        <Dashboard
+          me={page.me.me}
+          workspace={page.me.me.workspace}
+          workspaces={page.workspaces.kind === 'listed' ? page.workspaces.workspaces : null}
+          onSwitched={load}
+          onCreate={() => setCreating(true)}
+          invites={page.invites}
+        />
+      </>
     );
   }
 
   return (
     <div className="page">
+      {notice}
       <main className="main">
         {page &&
           (page.me.kind === 'signed-in' ? (
@@ -109,6 +160,7 @@ export function App() {
               onCancel={() => setCreating(false)}
               onCreated={afterCreate}
               onSwitched={load}
+              invites={page.invites}
             />
           ) : page.me.kind === 'signed-out' ? (
             <SignInCard error={error} />
@@ -139,6 +191,7 @@ function SignedIn({
   onCancel,
   onCreated,
   onSwitched,
+  invites,
 }: {
   me: Me;
   workspaces: MyWorkspace[] | null;
@@ -146,6 +199,7 @@ function SignedIn({
   onCancel: () => void;
   onCreated: () => Promise<void>;
   onSwitched: () => Promise<void>;
+  invites: MyInvitation[] | null;
 }) {
   const hasWorkspaces = me.workspace !== null || (workspaces?.length ?? 0) > 0;
 
@@ -163,12 +217,14 @@ function SignedIn({
               workspaces={workspaces}
               onSwitched={onSwitched}
               onCreate={onCreate}
+              invites={invites}
             />
           </>
         )}
         <SignOutButton className="link-button" />
       </header>
       {!me.workspace && <ProfileCard me={me} hasWorkspaces={hasWorkspaces} />}
+      <InvitesCard invites={invites} reload={onSwitched} />
       <CreateWorkspaceCard
         first={!hasWorkspaces}
         onCreated={onCreated}

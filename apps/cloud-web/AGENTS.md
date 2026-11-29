@@ -236,7 +236,11 @@ another tab can switch the session's to another one.
   else a service does not expect, a 400 `invalid_request` (the header
   missing) or a proxy's error page included, and a call that never arrives,
   is `unavailable`. These are `domain/refusal.ts`'s `Refusal`, said by
-  `messageForRefusal`, which every page of a workspace's uses.
+  `messageForRefusal`, which every page of a workspace's uses. A 403
+  `not_a_member` is also reported (`services/removal.ts`: `reportRemoved`, from
+  `workspaceCalls` and `loadConnections`), and `App` answers it with
+  `domain/removal.ts`'s `removalOf`: "You’re no longer in <workspace>.", then a
+  switch to another workspace the person is in, or the create page.
 - **A workspace is whole from the moment it is made.** The API makes its
   first team with it, so no page waits for a workspace being set up, and no
   answer means "not yet".

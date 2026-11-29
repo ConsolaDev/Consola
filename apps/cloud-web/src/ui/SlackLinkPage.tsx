@@ -22,6 +22,7 @@ import { switchWorkspace } from '../services/api';
 import { slackService } from '../services/slack';
 import { leaveSlackLink } from '../services/slackAddress';
 import { BrandMark } from './BrandMark';
+import type { MyInvitation } from '../domain/invites';
 import { ServiceMark } from './serviceMarks';
 import { SignInCard } from './SignInCard';
 import { SignOutButton } from './SignOutButton';
@@ -47,6 +48,7 @@ export function SlackLinkPage({
   signInError,
   onSwitched,
   onCreate,
+  invites,
 }: {
   token: string;
   me: MeState | null;
@@ -55,6 +57,7 @@ export function SlackLinkPage({
   /** Loads who is signed in and their workspaces again, after a switch. */
   onSwitched: () => Promise<void>;
   onCreate: () => void;
+  invites: MyInvitation[] | null;
 }) {
   const [read, setRead] = useState<LinkRequestAnswer | null>(null);
   const [linked, setLinked] = useState(false);
@@ -113,6 +116,7 @@ export function SlackLinkPage({
             workspaces={workspaces}
             onSwitched={onSwitched}
             onCreate={onCreate}
+            invites={invites}
           />
           <SignOutButton className="link-button" />
         </header>

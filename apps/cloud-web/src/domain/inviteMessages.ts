@@ -49,3 +49,20 @@ export function closedWords(
       : `Ask ${senderName} for a new one.`;
   return `${CLOSED[state]} ${ask}`;
 }
+
+/** The workspace menu's label over the person's invites, and the card's heading. */
+export const INVITES_LABEL = 'Invites';
+export const INVITES_HEADING = 'You’ve been invited';
+export const JOIN = 'Join';
+
+/** One invite in a list: who invited the person, and to what part. */
+export function inviteRowWords(senderName: string | null, role: InvitationPreview['role']): string {
+  return `${senderName ?? 'Someone'} invited you as ${WITH_ARTICLE[role]}`;
+}
+
+/** The sentence when an invite from the person's list could not be answered. */
+export function inviteListFailure(kind: 'closed' | 'not-found' | 'other'): string {
+  return kind === 'other'
+    ? 'Consola Cloud isn’t answering. Try again.'
+    : 'This invite isn’t open any more.';
+}
