@@ -67,11 +67,15 @@ const withReplay = <A, E>(
         const spec = sessionSpec('tool_call_denied_write', cwd, variant.modelSelection);
         const handle = yield* runtime.open(spec);
         const runTurn = Effect.gen(function* () {
-          yield* handle.dispatch(sendMessage(spec, text, variant.modelSelection)).pipe(Effect.forkScoped);
+          yield* handle
+            .dispatch(sendMessage(spec, text, variant.modelSelection))
+            .pipe(Effect.forkScoped);
           const waiting = yield* waitForSnapshot(handle, (current) =>
             current.runtimeRequests.some((request) => request.status === 'pending'),
           );
-          const request = waiting.runtimeRequests.find((candidate) => candidate.status === 'pending');
+          const request = waiting.runtimeRequests.find(
+            (candidate) => candidate.status === 'pending',
+          );
           if (request === undefined) return yield* Effect.die(new Error('no request'));
           yield* handle.dispatch({
             type: 'runtime-request.respond',
@@ -137,7 +141,11 @@ describe('printRecord', () => {
             projection: projectThreadProjectionForWire(handle.snapshot()),
           };
           const out = collector();
-          const record = yield* printRecord({ handle, sessionId: spec.sessionId, write: out.write });
+          const record = yield* printRecord({
+            handle,
+            sessionId: spec.sessionId,
+            write: out.write,
+          });
 
           const through = yield* runTurn;
           const after = yield* handle.events(joinedAt).pipe(
@@ -146,11 +154,14 @@ describe('printRecord', () => {
           );
           const live = foldThreadStream([
             joined,
-            ...Array.from(after, ({ sequence, event }): OrchestrationV2ThreadStreamItem => ({
-              kind: 'event',
-              sequence,
-              event,
-            })),
+            ...Array.from(
+              after,
+              ({ sequence, event }): OrchestrationV2ThreadStreamItem => ({
+                kind: 'event',
+                sequence,
+                event,
+              }),
+            ),
           ]);
           yield* record.done;
 
@@ -187,7 +198,9 @@ describe('printRecord', () => {
           yield* printRecord({ handle, sessionId: spec.sessionId, write: out.write }).pipe(
             Effect.andThen(
               Effect.gen(function* () {
-                while (copiedFrom(out.texts).events.length < 2) yield* Effect.sleep(Duration.millis(10));
+                while (copiedFrom(out.texts).events.length < 2) {
+                  yield* Effect.sleep(Duration.millis(10));
+                }
               }),
             ),
             Effect.scoped,
@@ -216,7 +229,7 @@ describe('printRecord', () => {
             sessionId: spec.sessionId,
             write: out.write,
             // Room for the head and the first few events, not the whole turn.
-            limits: { lineMaxBytes: 4 * 1024 * 1024, recordMaxBytes: 4_000 },
+            limits: { lineMaxBytes: 4 * 1024 * 1024, recordMaxBytes: 4000 },
           });
           yield* record.done;
           const copied = copiedFrom(out.texts);
@@ -228,9 +241,9 @@ describe('printRecord', () => {
           expect(copied.events.map((event) => (event as { sequence: number }).sequence)).toEqual(
             stored.slice(0, copied.events.length).map((event) => event.sequence),
           );
-          expect(out.texts.reduce((sum, text) => sum + Buffer.byteLength(text) - 1, 0)).toBeLessThan(
-            4_000 + 200,
-          );
+          expect(
+            out.texts.reduce((sum, text) => sum + Buffer.byteLength(text) - 1, 0),
+          ).toBeLessThan(4000 + 200);
           expect(sealedProjection(copied).cutOff).toBe('too-large');
 
           // A line over the line's cap ends it the same way.

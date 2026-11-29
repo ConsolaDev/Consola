@@ -172,14 +172,19 @@ export const sealedPrintedRecord = (
   readonly projection: OrchestrationV2ThreadProjection | null;
 } => {
   if (printed.head === null) throw new Error('the host printed no record head');
-  const cutOff = cutOffForHostCopy(printed.done, { events: printed.events.length, appDocuments: 0 });
+  const cutOff = cutOffForHostCopy(printed.done, {
+    events: printed.events.length,
+    appDocuments: 0,
+  });
   const seal = sealConversationRecord({
     head: printed.head,
     events: printed.events,
     end: conversationRecordEnd({ endedAt: DateTime.formatIso(DateTime.nowUnsafe()), cutOff }),
   });
   if (!seal.ok) throw new Error(`the seal refuses the record: ${seal.reason}`);
-  const read = readConversationRecord(JSON.parse(JSON.stringify(seal.value.record)));
+  // Carried and kept as JSON text, as the runner sends it and the cell serves it.
+  const carried = JSON.stringify(seal.value.record);
+  const read = readConversationRecord(JSON.parse(carried));
   if (!read.ok) throw new Error(`the reader refuses the record: ${read.reason}`);
   return { cutOff, projection: foldThreadStream(conversationRecordStream(read.value)) };
 };

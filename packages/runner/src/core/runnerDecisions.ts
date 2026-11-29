@@ -74,6 +74,14 @@ export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
  */
 export const SESSION_START_ARGV: readonly string[] = ['consola-session-start'];
 
+/**
+ * The command that asks a session's host to finish before its sandbox is stopped: the template's
+ * finish script (`packages/host/sandbox-template/consola-session-finish`), which sends the host
+ * SIGTERM, so it prints its record's `record-done` as it stops, and exits 0 once it has. A template
+ * made before it has no such script (exit 127), and a sandbox whose host is not running answers 1.
+ */
+export const SESSION_FINISH_ARGV: readonly string[] = ['consola-session-finish'];
+
 /** The variable holding the API key each harness signs in with, and only that one. */
 export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
   claude: 'ANTHROPIC_API_KEY',

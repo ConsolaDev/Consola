@@ -20,7 +20,13 @@ describe('the record copy', () => {
       expect(next.print).toBe(true);
       copy = next.copy;
     }
-    expect(copy).toEqual({ bytes: 250, events: 3, appDocuments: 0, lastSequence: 5, stopped: null });
+    expect(copy).toEqual({
+      bytes: 250,
+      events: 3,
+      appDocuments: 0,
+      lastSequence: 5,
+      stopped: null,
+    });
     expect(copyDone(copy, 5)).toEqual({ copy: 'whole', events: 3, appDocuments: 0 });
     // A stored event not printed yet: the copy is behind.
     expect(copyDone(copy, 6)).toEqual({ copy: 'fell-behind', events: 3, appDocuments: 0 });

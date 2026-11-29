@@ -9,7 +9,10 @@
  * could not keep up with the thread (`fell-behind`). So the events it printed are always the first
  * of the thread's, and `record-done` says whether that is all of them.
  */
-import { CONVERSATION_RECORD_LINE_MAX_BYTES, CONVERSATION_RECORD_MAX_BYTES } from '@consola/runner-protocol';
+import {
+  CONVERSATION_RECORD_LINE_MAX_BYTES,
+  CONVERSATION_RECORD_MAX_BYTES,
+} from '@consola/runner-protocol';
 import type { HostRecordDone } from '@consola/runner-protocol';
 
 /** Why a copy stopped before the session did. */
@@ -88,7 +91,6 @@ export const fellBehind = (copy: RecordCopy): RecordCopy =>
  * stored sequence), and `fell-behind` when some were still to print.
  */
 export function copyDone(copy: RecordCopy, storedThrough: number): HostRecordDone {
-  const outcome =
-    copy.stopped ?? (copy.lastSequence >= storedThrough ? 'whole' : 'fell-behind');
+  const outcome = copy.stopped ?? (copy.lastSequence >= storedThrough ? 'whole' : 'fell-behind');
   return { copy: outcome, events: copy.events, appDocuments: copy.appDocuments };
 }

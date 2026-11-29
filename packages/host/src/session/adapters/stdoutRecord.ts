@@ -24,7 +24,13 @@ import * as Fiber from 'effect/Fiber';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
-import { admitEvent, copyDone, fellBehind, RECORD_LIMITS, startedCopy } from '../core/recordCopy.ts';
+import {
+  admitEvent,
+  copyDone,
+  fellBehind,
+  RECORD_LIMITS,
+  startedCopy,
+} from '../core/recordCopy.ts';
 import type { RecordCopy, RecordLimits } from '../core/recordCopy.ts';
 import { encodeHostLine } from './stdoutEvents.ts';
 
@@ -110,7 +116,11 @@ export const printRecord = (options: {
           type: 'record-event',
           event: encodeConversationRecordEvent(stored),
         });
-        const next = admitEvent(copy, { sequence: stored.sequence, lineBytes: lineBytes(text) }, limits);
+        const next = admitEvent(
+          copy,
+          { sequence: stored.sequence, lineBytes: lineBytes(text) },
+          limits,
+        );
         copy = next.copy;
         if (!next.print) {
           yield* Effect.logWarning(
@@ -148,10 +158,16 @@ export const printRecord = (options: {
       doneAsked = true;
       const storedThrough = handle.snapshotSequence();
       const caughtUp = () =>
-        followed || (copy !== null && (copy.stopped !== null || copy.lastSequence >= storedThrough));
+        followed ||
+        (copy !== null && (copy.stopped !== null || copy.lastSequence >= storedThrough));
       yield* Effect.gen(function* () {
         while (!caughtUp()) yield* Effect.sleep(CATCH_UP_POLL);
-      }).pipe(Effect.timeoutOrElse({ duration: options.catchUp ?? RECORD_CATCH_UP, orElse: () => Effect.void }));
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: options.catchUp ?? RECORD_CATCH_UP,
+          orElse: () => Effect.void,
+        }),
+      );
       yield* Fiber.interrupt(following);
       const printed: RecordCopy | null = copy;
       if (printed === null) return;
