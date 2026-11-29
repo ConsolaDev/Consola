@@ -475,8 +475,8 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
     // an allowed one, or an SDK.
     ['server/AntigravityAcpSupport.ts', '@t3tools/contracts', false],
     ['server/AntigravityDriver.ts', '@t3tools/shared/HostProcess', false],
-    ['server/AntigravityInstallation.ts', 't3/provider/ModelManifest.ts', false],
-    ['server/AntigravityInstallation.ts', 't3/config.ts', false],
+    ['server/AntigravityInstallation.ts', '@consola/orchestration/provider/ModelManifest.ts', false],
+    ['server/AntigravityInstallation.ts', '@consola/orchestration/config.ts', false],
     [
       'server/AntigravityAcpSupport.ts',
       '../../../../vendor/t3code/apps/server/src/mcp/McpToolExposure.ts',
@@ -523,7 +523,7 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
     ['testing/acp-mock-agent.ts', '@consola/acp-protocol/agent', true],
     ['testing/acp-mock-agent.ts', '@effect/platform-node/NodeRuntime', true],
     ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
-    ['server/AntigravityDriver.test.ts', 't3/provider/ProviderHostLive.ts', false],
+    ['server/AntigravityDriver.test.ts', '@consola/orchestration/provider/ProviderHostLive.ts', false],
     ['server/AntigravityProvider.test.ts', '@t3tools/contracts', false],
     ['server/AntigravityDriver.test.ts', '@consola/harness-testing/src/TestProviderHost.ts', false],
     ['server/AntigravityDriver.test.ts', 'jose', false],

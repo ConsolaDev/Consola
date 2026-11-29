@@ -7,8 +7,8 @@ import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import type * as McpInvocationContext from 't3/mcp/McpInvocationContext.ts';
-import * as McpSessionRegistry from 't3/mcp/McpSessionRegistry.ts';
+import type * as McpInvocationContext from '@consola/orchestration/mcp/McpInvocationContext.ts';
+import * as McpSessionRegistry from '@consola/orchestration/mcp/McpSessionRegistry.ts';
 
 /** The path the host serves an agent run's tools at, on its own port (`adapters/mcpHttp.ts`). */
 export const MCP_PATH = '/mcp';

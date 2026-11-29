@@ -262,10 +262,9 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Typecheck
         run: pnpm run typecheck:vendor
-      # The lifted t3 server files (vendor/t3code/apps/server, named t3 as
-      # upstream names it) hold their own tests. The packages that re-export
-      # them run a slice of those same tests, so `test:vendor` leaves them out
-      # and every copied test runs once.
+      # The lifted t3 server files left for packages/orchestration
+      # (@consola/orchestration, 42.14), which the `package` job checks like
+      # every other workspace package.
       - name: Test
         run: pnpm run test:vendor
 

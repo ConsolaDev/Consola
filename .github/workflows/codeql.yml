@@ -53,8 +53,9 @@ jobs:
           # packages/harness-cursor,
           # packages/harness-fx, packages/harness-grok, packages/harness-kiro,
           # packages/harness-muse, packages/harness-opencode, packages/harness-pi,
-          # packages/harness-testing) are left out with it until 42.52 (Linear
-          # CON-220) brings the forks under CodeQL, Biome and Oxlint.
+          # packages/harness-testing, packages/orchestration) are left out with it
+          # until 42.52 (Linear CON-220) brings the forks under CodeQL, Biome and
+          # Oxlint.
           config: |
             paths-ignore:
               - vendor/**
@@ -76,6 +77,7 @@ jobs:
               - packages/harness-opencode/**
               - packages/harness-pi/**
               - packages/harness-testing/**
+              - packages/orchestration/**
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

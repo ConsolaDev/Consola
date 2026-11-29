@@ -25,7 +25,8 @@ const NODE_BUILTINS = 'node:*';
 /**
  * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
  * package's `testing` entry (`@consola/harness-claude/testing`), and any `testkit` module of the
- * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
+ * orchestration (`@consola/orchestration/orchestration-v2/testkit/…`, `….testkit.ts`, and its
+ * `testing` entry). Replays and fakes are for tests
  * only. A kit is known by those names alone: a package that exports one under another name (a
  * harness's `fixtures` entry, say) extends `matches`'s `TEST_KITS` case in the same change.
  * Codex's app-server replay was one too until it left the copy with its package: as
@@ -144,6 +145,15 @@ const HARNESS_ENTRIES = HARNESSES.flatMap((name) =>
   ).map((entry) => (entry === '.' ? name : `${name}/${entry.slice(2)}`)),
 );
 
+/**
+ * t3's orchestration, forked out of its lifted server (`packages/orchestration/AGENTS.md`): every
+ * module by its path (`@consola/orchestration/orchestration-v2/Orchestrator.ts`), as the host
+ * named the lifted files (`t3/<path>`) before it. Node code, so the rings that run t3's runtime may
+ * name it, never `core`; its test kits (`testkit/`, `….testkit.ts`, its `testing` entry) stay
+ * `TEST_KITS`.
+ */
+const ORCHESTRATION = '@consola/orchestration/*';
+
 const LAYERS: Layer[] = [
   {
     // Pure decisions. The vendored contracts are types and schemas, so they may be named
@@ -168,6 +178,7 @@ const LAYERS: Layer[] = [
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
       ...HARNESS_ENTRIES,
+      ORCHESTRATION,
     ],
   },
   {
@@ -180,6 +191,7 @@ const LAYERS: Layer[] = [
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
       ...HARNESS_ENTRIES,
+      ORCHESTRATION,
     ],
   },
   {
@@ -196,6 +208,7 @@ const LAYERS: Layer[] = [
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
       ...HARNESS_ENTRIES,
+      ORCHESTRATION,
       ...HARNESS_TESTING_ENTRIES,
     ],
   },
@@ -219,6 +232,7 @@ const LAYERS: Layer[] = [
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
       ...HARNESS_ENTRIES,
+      ORCHESTRATION,
     ],
   },
 ];
@@ -483,7 +497,9 @@ function violationsOf(file: string, source: string): string[] {
     }
     if (
       NEVER.some((pattern) => matches(pattern, specifier)) &&
-      !consolaAllowedIn(file).includes(specifier)
+      !consolaAllowedIn(file).some((entry) =>
+        entry.endsWith('/*') ? specifier.startsWith(entry.slice(0, -1)) : entry === specifier,
+      )
     ) {
       return true;
     }
@@ -566,14 +582,16 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@t3tools/contracts', true],
     ['runtime/x.ts', 'effect', true],
     ['runtime/x.ts', '@consola/harness-claude/server', true],
-    ['runtime/x.ts', 't3/orchestration-v2/Orchestrator.ts', true],
+    ['runtime/x.ts', '@consola/orchestration/orchestration-v2/Orchestrator.ts', true],
+    ['core/x.ts', '@consola/orchestration/orchestration-v2/Orchestrator.ts', false],
+    ['runtime/x.ts', '@consola/orchestration', false],
     ['runtime/x.ts', 'node:path', true],
     ['runtime/x.ts', './drivers.ts', true],
     ['runtime/x.ts', '@consola/harness-testing/replayWorkspace', false],
     ['runtime/x.ts', '@consola/harness-claude/testing', false],
-    ['runtime/x.ts', '@t3tools/server-orchestration/testing', false],
-    ['runtime/x.ts', 't3/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
-    ['runtime/x.ts', 't3/mcp/McpSessionRegistry.testkit.ts', false],
+    ['runtime/x.ts', '@consola/orchestration/testing', false],
+    ['runtime/x.ts', '@consola/orchestration/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
+    ['runtime/x.ts', '@consola/orchestration/mcp/McpSessionRegistry.testkit.ts', false],
     // The protocol clients forked out of the copy are Consola packages, which no ring names: the
     // harnesses that speak them will import them, not the host.
     ['runtime/x.ts', '@consola/codex-protocol/client', false],

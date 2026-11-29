@@ -40,6 +40,7 @@ export default defineConfig({
     'packages/harness-opencode/**',
     'packages/harness-pi/**',
     'packages/harness-testing/**',
+    'packages/orchestration/**',
     // Generated and compared byte for byte.
     'apps/cloud-web/src/domain/apiContract.ts',
     'apps/session-gateway/src/adapters/api/apiContract.ts',

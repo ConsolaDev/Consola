@@ -59,24 +59,24 @@ import * as Socket from 'effect/socket/Socket';
 import {
   coalesceLiveUpdatedEvents,
   coalesceThreadLiveStream,
-} from 't3/orchestration-v2/ThreadLiveEventCoalescer.ts';
-import { withCreationProvenance } from 't3/orchestration-v2/ThreadManagementService.ts';
-import { userFacingDispatchErrorMessage } from 't3/orchestration-v2/UserFacingErrors.ts';
+} from '@consola/orchestration/orchestration-v2/ThreadLiveEventCoalescer.ts';
+import { withCreationProvenance } from '@consola/orchestration/orchestration-v2/ThreadManagementService.ts';
+import { userFacingDispatchErrorMessage } from '@consola/orchestration/orchestration-v2/UserFacingErrors.ts';
 import {
   decideThreadResume,
   THREAD_RESUME_MAX_REPLAY_EVENTS,
   threadReplayEncodedBytes,
-} from 't3/orchestration-v2/ThreadStream.ts';
+} from '@consola/orchestration/orchestration-v2/ThreadStream.ts';
 import {
   makeLiveBodyDeduper,
   projectThreadProjectionForWire,
   threadStreamEventItem,
-} from 't3/orchestration-v2/WireProjection.ts';
-import { rpcInitialItems } from 't3/rpcInitialItems.ts';
-import { redactServerSettingsForClient } from 't3/serverSettings.ts';
-import type { SettingsClient } from 't3/serverSettings.ts';
-import { withSocketHeartbeat } from 't3/socketHeartbeat.ts';
-import { withOutputWindow } from 't3/terminal/OutputProtocol.ts';
+} from '@consola/orchestration/orchestration-v2/WireProjection.ts';
+import { rpcInitialItems } from '@consola/orchestration/rpcInitialItems.ts';
+import { redactServerSettingsForClient } from '@consola/orchestration/serverSettings.ts';
+import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
+import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
+import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
 import { isLoopback } from '../core/bind.ts';
 import type { PassLifetime } from '../core/pass.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
@@ -208,8 +208,8 @@ const TICKET_REFUSED_REASON = 'A valid socket ticket is required.';
 const PASS_EXPIRED_REASON = 'The session pass has expired.';
 
 /**
- * The version of the t3 server whose code this host runs: `vendor/t3code/apps/server/package.json`
- * `version` (`rpcServer.test.ts` checks they agree).
+ * The version of the t3 server whose code this host runs, which `@consola/orchestration` keeps as
+ * its own: `packages/orchestration/package.json` `version` (`rpcServer.test.ts` checks they agree).
  */
 export const T3_SERVER_VERSION = '0.1.13';
 

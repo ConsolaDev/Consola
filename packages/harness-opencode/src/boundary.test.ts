@@ -438,7 +438,7 @@ describe("the package is OpenCode's harness, over harness-core and the wire", ()
     // Never another workspace package, a path inside an allowed one, t3's copy or another SDK.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/serverSettings', false],
-    ['server/driver.ts', 't3/provider/builtInDrivers.ts', false],
+    ['server/driver.ts', '@consola/orchestration/provider/builtInDrivers.ts', false],
     ['server/driver.ts', '@consola/harness-pi/server', false],
     ['server/driver.ts', '@consola/harness-acp', false],
     ['server/driver.ts', '@consola/host', false],
