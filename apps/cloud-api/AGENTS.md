@@ -639,7 +639,8 @@ may do none of it. The last owner can neither be demoted, removed nor leave
   and `POST /api/me/workspace/leave`. Nobody removes themselves: they leave.
   Removal and leaving end the person's cloud sessions in the workspace too
   (`company`'s `cloudSessions`), and a removal stands when those cannot be
-  ended, to be retried.
+  ended: the failure is logged and not retried, so the sessions may keep
+  running until they end on their own.
 - **The writes lock, then judge.** `MembershipWrites` locks the workspace's
   owner rows, the target's and the asker's (`FOR UPDATE … ORDER BY id`, in id
   order so two changes never wait on each other in a circle), then judges the
@@ -674,8 +675,9 @@ The use cases are `accounts/application/invitations.ts`, the store
   SHA-256 is stored, so the link cannot be read back: a new one is made by
   resending or `POST …/link`, and the earlier one stops working. The link is
   `<PUBLIC_URL>/#/invite/<token>`. The preview `GET /api/invitations/{token}`
-  is open (no session, no header, in the company suite's `OPEN_ROUTES`): the
-  token is the secret, and it shows a masked address (`maskEmail`) and never
+  is open (a session is optional and no header is taken; it is in the company
+  suite's `OPEN_ROUTES`): with a session, the answer also says whether the
+  invite is for the person signed in (`forYou`). The token is the secret, and it shows a masked address (`maskEmail`) and never
   the invite's id. The token travels in that URL's path, so it appears in the
   access logs of any proxy in front of the API.
 - **States.** The API says `pending`, `accepted`, `declined`, `revoked`,
@@ -695,9 +697,10 @@ The use cases are `accounts/application/invitations.ts`, the store
   `GET /api/me/invitations` lists the pending invites to the person's
   verified address, leaving out expired ones and ones whose sender cannot
   grant.
-- **Limits and the send log.** At most 50 emails per sender (across
-  workspaces), 50 per workspace and 3 per address in a workspace in 24 hours,
-  and 200 pending invites per workspace, each 429 `invite_limit`. An address is
+- **Limits and the send log.** With a mailer, at most 50 emails per sender
+  (across workspaces), 50 per workspace and 3 per address in a workspace in 24
+  hours; without one nothing is sent and only the limit of 200 pending invites
+  per workspace holds. Each is 429 `invite_limit`. An address is
   at most 254 characters. A send is reserved inside the transaction of the
   change (`emailsLeft`) under `pg_advisory_xact_lock`, the sender's and then
   the workspace's, always in that order, and logged there; revoked invites
