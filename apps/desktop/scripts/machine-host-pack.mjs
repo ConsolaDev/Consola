@@ -60,7 +60,7 @@ const CLAUDE_CODE_IN_SDK = /(?:^|\/)@anthropic-ai\/claude-agent-sdk\/cli\.js$/;
 const NEVER_SHIPPED = "which Consola never ships: the SDK runs the person's own claude.";
 
 /** The Mach-O CPU types of the architectures a Mac build packs, by electron-builder's names. */
-const CPU_TYPES = { arm64: 0x0100000c, x64: 0x01000007 };
+const CPU_TYPES = { arm64: 0x01_00_00_0c, x64: 0x01_00_00_07 };
 const CPU_NAMES = new Map([
   ...Object.entries(CPU_TYPES).map(([name, type]) => [type, name]),
   [7, 'i386'],
@@ -142,13 +142,13 @@ export function machOCpuTypes(head) {
   const big = head.readUInt32BE(0);
   const little = head.readUInt32LE(0);
   // MH_MAGIC and MH_MAGIC_64, in the file's own byte order.
-  if (little === 0xfeedface || little === 0xfeedfacf) return [head.readUInt32LE(4)];
-  if (big === 0xfeedface || big === 0xfeedfacf) return [head.readUInt32BE(4)];
+  if (little === 0xfe_ed_fa_ce || little === 0xfe_ed_fa_cf) return [head.readUInt32LE(4)];
+  if (big === 0xfe_ed_fa_ce || big === 0xfe_ed_fa_cf) return [head.readUInt32BE(4)];
   // FAT_MAGIC and FAT_MAGIC_64, always big-endian. A Java class file shares FAT_MAGIC, and its
   // version (45 or more) sits where a universal file's count of slices does.
-  if (big === 0xcafebabe || big === 0xcafebabf) {
+  if (big === 0xca_fe_ba_be || big === 0xca_fe_ba_bf) {
     const count = head.readUInt32BE(4);
-    const size = big === 0xcafebabe ? 20 : 32;
+    const size = big === 0xca_fe_ba_be ? 20 : 32;
     if (count === 0 || count >= 45 || head.length < 8 + count * size) return undefined;
     return Array.from({ length: count }, (_, slice) => head.readUInt32BE(8 + slice * size));
   }

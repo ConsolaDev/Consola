@@ -27,13 +27,13 @@ const PACKAGES = [SDK, '@ff-labs/fff-node', 'ffi-rs', '@ff-labs/fff-bin-darwin-a
 const ARM64 = { arch: 'arm64', packages: PACKAGES };
 
 /** Mach-O CPU types. */
-const CPU_ARM64 = 0x0100000c;
-const CPU_X64 = 0x01000007;
+const CPU_ARM64 = 0x01_00_00_0c;
+const CPU_X64 = 0x01_00_00_07;
 
 /** A thin 64-bit Mach-O header for `cpu`, little-endian as both Macs write it. */
 const thin = (cpu: number): Buffer => {
   const head = Buffer.alloc(32);
-  head.writeUInt32LE(0xfeedfacf, 0);
+  head.writeUInt32LE(0xfe_ed_fa_cf, 0);
   head.writeUInt32LE(cpu, 4);
   return head;
 };
@@ -41,7 +41,7 @@ const thin = (cpu: number): Buffer => {
 /** A universal (fat) Mach-O header with one slice per CPU. */
 const universal = (...cpus: number[]): Buffer => {
   const head = Buffer.alloc(8 + cpus.length * 20);
-  head.writeUInt32BE(0xcafebabe, 0);
+  head.writeUInt32BE(0xca_fe_ba_be, 0);
   head.writeUInt32BE(cpus.length, 4);
   cpus.forEach((cpu, slice) => head.writeUInt32BE(cpu, 8 + slice * 20));
   return head;
@@ -198,7 +198,7 @@ describe('the packed app check', () => {
     expect(machOCpuTypes(thin(CPU_ARM64))).toEqual([CPU_ARM64]);
     expect(machOCpuTypes(universal(CPU_X64, CPU_ARM64))).toEqual([CPU_X64, CPU_ARM64]);
     const bigEndian = Buffer.alloc(8);
-    bigEndian.writeUInt32BE(0xfeedface, 0);
+    bigEndian.writeUInt32BE(0xfe_ed_fa_ce, 0);
     bigEndian.writeUInt32BE(18, 4);
     expect(machOCpuTypes(bigEndian)).toEqual([18]);
     expect(machOCpuTypes(Buffer.from('{"name":"ffi-rs"}'))).toBeUndefined();

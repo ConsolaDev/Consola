@@ -284,12 +284,11 @@ describe('the machine host stage', () => {
     }
     // The SDK's own Claude Code executable is skipped only because the overrides drop it.
     const noOverrides = workspace();
-    write(
-      lockfile(noOverrides),
-      LOCKFILE.replace(/^overrides:\n(?: {2}.*\n)*\n/m, ''),
-    );
+    write(lockfile(noOverrides), LOCKFILE.replace(/^overrides:\n(?: {2}.*\n)*\n/m, ''));
     expect(() => stage(noOverrides, DARWIN_ARM64)).toThrow(
-      new RegExp(`^${SDK}-darwin-arm64@0\\.3\\.0, an optional dependency of ${SDK}, is neither installed`),
+      new RegExp(
+        `^${SDK}-darwin-arm64@0\\.3\\.0, an optional dependency of ${SDK}, is neither installed`,
+      ),
     );
   });
 
