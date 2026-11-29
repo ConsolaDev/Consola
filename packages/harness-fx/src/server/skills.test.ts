@@ -63,7 +63,11 @@ describe('discoverFxSkills', () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-fx-skills-home-' });
+      // The real path: macOS keeps temporary folders behind a link (/var is /private/var), and fx
+      // reads its skills by their real paths.
+      const home = yield* fileSystem.realPath(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-fx-skills-home-' }),
+      );
       const workspace = path.join(home, 'app');
       const writeSkillFile = (folder: string, contents: string) =>
         fileSystem
@@ -168,7 +172,11 @@ describe('discoverFxSkills', () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-fx-skills-home-' });
+      // The real path: macOS keeps temporary folders behind a link (/var is /private/var), and fx
+      // reads its skills by their real paths.
+      const home = yield* fileSystem.realPath(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-fx-skills-home-' }),
+      );
       for (const [root, name] of [
         ['dotfiles/fx-skills', 'managed'],
         ['.claude/skills', 'compat'],

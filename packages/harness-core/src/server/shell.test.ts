@@ -116,7 +116,9 @@ describe('readEnvironmentFromLoginShell', () => {
     },
   );
 
-  it.runIf(NodeFS.existsSync('/bin/bash'))(
+  // It runs a copy of the system's printenv from a folder of its own, which macOS kills (the copy
+  // keeps the system's signature, and macOS lets only the original run).
+  it.runIf(process.platform === 'linux' && NodeFS.existsSync('/bin/bash'))(
     'captures values when the profile replaces PATH and a DEBUG trap echoes commands',
     () => {
       const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), 'consola-bash-env-'));

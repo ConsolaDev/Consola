@@ -123,8 +123,10 @@ it.layer(NetService.layer)('NetService', (it) => {
       ),
     );
 
+    // Linux refuses a wildcard bind on a port a LAN address holds; macOS allows it, so there the
+    // port is free for the wildcard host and is kept.
     for (const host of ['0.0.0.0', '']) {
-      it.effect.skipIf(ownIpv4 === undefined)(
+      it.effect.skipIf(ownIpv4 === undefined || process.platform !== 'linux')(
         `findAvailablePort skips a port a LAN listener holds for wildcard host "${host}"`,
         () =>
           Effect.acquireUseRelease(
