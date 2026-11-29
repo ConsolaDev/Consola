@@ -1,0 +1,428 @@
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
+import type { Socket } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { probe } from '../../application/probe.js';
+import type { ProbeAnswer } from '../../application/probe.js';
+import { LIMITS } from '../../domain/limits.js';
+import { Refused } from '../../domain/refused.js';
+import { canonicalToolsJson } from '../../domain/tools.js';
+import { UPSTREAM_WORDS, UpstreamFailed, tooLargeWords } from '../../domain/words.js';
+import { STUB_REFUSAL_BODY, STUB_TOOLS, startStubMcpServer } from '../../testing/stubMcpServer.js';
+import type { StubMcpServer, StubOptions } from '../../testing/stubMcpServer.js';
+import { guardedFetch } from '../net/guardedFetch.js';
+import type { GuardOptions, Lookup } from '../net/guardedFetch.js';
+import { openUpstream } from './upstream.js';
+
+/**
+ * The relay's MCP client against stub servers on loopback, through the guard: no test reaches the
+ * network. A name the tests resolve goes through the guard's fake lookup, whose answers are held to
+ * the guard's rules.
+ */
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+const NAME = 'catalog-portal.sprocket.example';
+
+const closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  await Promise.all(closers.splice(0).map((close) => close()));
+});
+
+const guard = (options: Partial<GuardOptions> = {}) =>
+  guardedFetch({
+    allowLoopback: true,
+    maxBytes: LIMITS.messageBytes,
+    timeoutMs: LIMITS.callMs,
+    ...options,
+  });
+
+async function stub(options: StubOptions = {}): Promise<StubMcpServer> {
+  const server = await startStubMcpServer(options);
+  closers.push(() => server.close());
+  return server;
+}
+
+const probeOf = (
+  url: string,
+  options: { headers?: Record<string, string>; guard?: typeof fetch; signal?: AbortSignal } = {},
+): Promise<ProbeAnswer> =>
+  probe(
+    openUpstream(options.guard ?? guard()),
+    sha256,
+    { url, headers: options.headers ?? {} },
+    options.signal,
+  );
+
+/** An HTTP server on loopback that answers as `handle` says: no MCP server at all. */
+async function startPlain(
+  handle: (request: IncomingMessage, response: ServerResponse, body: string) => void,
+): Promise<string> {
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => handle(request, response, Buffer.concat(chunks).toString('utf8')));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  closers.push(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return `http://127.0.0.1:${address.port}/mcp`;
+}
+
+type RpcMessage = { id?: number; method: string; params?: { protocolVersion?: string } };
+
+/**
+ * A server on loopback that speaks only MCP's handshake, by hand (`initialize` in JSON, then a 202
+ * for `notifications/initialized`), and leaves every other request to `answer`: for answers the
+ * SDK's own server never sends.
+ */
+function startHandshaking(
+  answer: (message: RpcMessage, response: ServerResponse) => void,
+  offersTools = true,
+): Promise<string> {
+  return startPlain((_request, response, body) => {
+    const message = JSON.parse(body) as RpcMessage;
+    if (message.method === 'notifications/initialized') {
+      response.writeHead(202).end();
+    } else if (message.method === 'initialize') {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: message.id,
+          result: {
+            protocolVersion: message.params?.protocolVersion,
+            capabilities: offersTools ? { tools: {} } : { resources: {} },
+            serverInfo: { name: 'sprocket-by-hand', version: '0.0.0' },
+          },
+        }),
+      );
+    } else {
+      answer(message, response);
+    }
+  });
+}
+
+/** A TCP server on loopback that takes connections and never answers. */
+async function startSilent(): Promise<string> {
+  const sockets = new Set<Socket>();
+  const server = createTcpServer((socket) => {
+    sockets.add(socket);
+    socket.on('error', () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  closers.push(async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return `http://127.0.0.1:${address.port}/mcp`;
+}
+
+/** A port on loopback where nothing listens. */
+async function closedPort(): Promise<number> {
+  const server = createTcpServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return address.port;
+}
+
+const lookingUp = (answer: Awaited<ReturnType<Lookup>>): Lookup & { asked: string[] } => {
+  const asked: string[] = [];
+  return Object.assign(
+    async (host: string) => {
+      asked.push(host);
+      return answer;
+    },
+    { asked },
+  );
+};
+
+const failureOf = async (work: Promise<unknown>): Promise<UpstreamFailed> => {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof UpstreamFailed) return error;
+    throw error;
+  }
+  throw new Error('expected a failure');
+};
+
+describe('the probe', () => {
+  it('lists a stub’s tools with which are read-only', async () => {
+    const server = await stub();
+    const answer = await probeOf(server.url);
+    if (answer.kind !== 'tools') throw new Error(`expected tools, got ${JSON.stringify(answer)}`);
+    expect(answer.tools.map(({ name, readOnly }) => [name, readOnly])).toEqual([
+      ['list_issues', true],
+      ['get_issue', true],
+      ['save_comment', false],
+      ['delete_issue', false],
+    ]);
+    expect(answer.tools[0]).toEqual({
+      name: 'list_issues',
+      title: 'List issues',
+      description: 'Lists the issues of `catalog-portal`.',
+      inputSchema: STUB_TOOLS.list_issues.inputSchema,
+      readOnly: true,
+    });
+    expect(answer.tools[1]).not.toHaveProperty('title');
+    expect(answer.toolsHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('hashes the same list the same whatever its order', async () => {
+    const forwards = await stub({
+      tools: ['list_issues', 'get_issue', 'save_comment', 'delete_issue'],
+    });
+    const backwards = await stub({
+      tools: ['delete_issue', 'save_comment', 'get_issue', 'list_issues'],
+    });
+    const one = await probeOf(forwards.url);
+    const other = await probeOf(backwards.url);
+    if (one.kind !== 'tools' || other.kind !== 'tools') throw new Error('expected tools');
+    expect(one.toolsHash).toBe(other.toolsHash);
+    const fewer = await probeOf((await stub({ tools: ['list_issues'] })).url);
+    if (fewer.kind !== 'tools') throw new Error('expected tools');
+    expect(fewer.toolsHash).not.toBe(one.toolsHash);
+  });
+
+  it('hashes the tools as the SDK reads them, so a field it drops changes nothing', async () => {
+    const plain = await stub({ listed: [STUB_TOOLS.get_issue] });
+    const extra = await stub({
+      listed: [
+        {
+          ...STUB_TOOLS.get_issue,
+          'x-sprocket-extra': 'dropped',
+          annotations: { readOnlyHint: true, 'x-sprocket-hint': true },
+        },
+      ],
+    });
+    const one = await probeOf(plain.url);
+    const other = await probeOf(extra.url);
+    if (one.kind !== 'tools' || other.kind !== 'tools') throw new Error('expected tools');
+    expect(other.toolsHash).toBe(one.toolsHash);
+    expect(one.toolsHash).toBe(sha256(canonicalToolsJson([STUB_TOOLS.get_issue])));
+  });
+
+  it('reads every page of a list', async () => {
+    const server = await stub({ pageSize: 1 });
+    const answer = await probeOf(server.url);
+    if (answer.kind !== 'tools') throw new Error('expected tools');
+    expect(answer.tools).toHaveLength(4);
+    expect(server.requests.filter((request) => request.rpc === 'tools/list')).toHaveLength(4);
+  });
+
+  it('says too_large for 1001 tools, and for one tool with a 3 MiB description', async () => {
+    const many = await stub({ hugeList: { count: 1001 }, pageSize: 400 });
+    expect(await probeOf(many.url)).toEqual({
+      kind: 'too_large',
+      message: tooLargeWords('too_many'),
+    });
+    // It stops at the page that passes the limit, and asks for none past it.
+    expect(many.requests.filter((request) => request.rpc === 'tools/list')).toHaveLength(3);
+    const long = await stub({ hugeList: { descriptionBytes: 3 * 1024 * 1024 } });
+    expect(await probeOf(long.url)).toEqual({
+      kind: 'too_large',
+      message: tooLargeWords('description'),
+    });
+  });
+
+  it('says too_large for an answer that declares a size past the relay’s cap', async () => {
+    // The SDK's server sends its whole answer at once, with its length.
+    const server = await stub({ hugeList: { descriptionBytes: 5 * 1024 * 1024 } });
+    expect(await probeOf(server.url)).toEqual({
+      kind: 'too_large',
+      message: new Refused('too_large').message,
+    });
+  });
+
+  it.each([
+    ['an event stream', 'text/event-stream', 'data: '],
+    ['JSON', 'application/json', ''],
+  ])('says too_large, at once, for %s that streams past the relay’s cap', async (_, type, lead) => {
+    const url = await startHandshaking((message, response) => {
+      // No length declared: the answer is cut as it is read, and never ends by itself.
+      response.writeHead(200, { 'content-type': type });
+      response.write(
+        `${lead}{"jsonrpc":"2.0","id":${message.id},"result":{"tools":[{"name":"get_issue","inputSchema":{"type":"object"},"description":"`,
+      );
+      const chunk = 'd'.repeat(64 * 1024);
+      for (let sent = 0; sent < 5 * 1024 * 1024; sent += chunk.length) response.write(chunk);
+    });
+    const started = Date.now();
+    expect(await probeOf(url)).toEqual({
+      kind: 'too_large',
+      message: new Refused('too_large').message,
+    });
+    // As the answer passes the cap: not when the list's time runs out.
+    expect(Date.now() - started).toBeLessThan(LIMITS.connectMs / 2);
+  });
+
+  it('answers no tools for a server that offers none, and asks it for none', async () => {
+    const asked: string[] = [];
+    const url = await startHandshaking((message, response) => {
+      asked.push(message.method);
+      response.writeHead(500).end();
+    }, false);
+    expect(await probeOf(url)).toEqual({
+      kind: 'tools',
+      tools: [],
+      toolsHash: sha256('[]'),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it('says unreachable for a refused connection', async () => {
+    expect(await probeOf(`http://127.0.0.1:${await closedPort()}/mcp`)).toEqual({
+      kind: 'unreachable',
+      message: UPSTREAM_WORDS.connectionRefused,
+    });
+  });
+
+  it('says unreachable, in time, for a server that does not answer', async () => {
+    const url = await startSilent();
+    expect(await probeOf(url, { guard: guard({ timeoutMs: 300 }) })).toEqual({
+      kind: 'unreachable',
+      message: UPSTREAM_WORDS.timeout,
+    });
+    const started = Date.now();
+    expect(await probeOf(url, { signal: AbortSignal.timeout(300) })).toEqual({
+      kind: 'unreachable',
+      message: UPSTREAM_WORDS.timeout,
+    });
+    expect(Date.now() - started).toBeLessThan(LIMITS.connectMs / 2);
+  });
+
+  it('says refused for a key the server refuses, and quotes nothing it sent', async () => {
+    const key = { header: 'authorization', value: 'Bearer sprocket-key' };
+    const server = await stub({ key });
+    const refused = await probeOf(server.url, { headers: { authorization: 'Bearer wrong' } });
+    expect(refused).toEqual({ kind: 'refused', message: UPSTREAM_WORDS.keyRefused(401) });
+    expect(JSON.stringify(refused)).not.toContain('sprocket-stub-refusal');
+    expect(JSON.stringify(refused)).not.toContain(STUB_REFUSAL_BODY);
+
+    const before = server.requests.length;
+    const answer = await probeOf(server.url, { headers: { authorization: key.value } });
+    expect(answer.kind).toBe('tools');
+    const sent = server.requests.slice(before);
+    expect(sent.map((request) => request.method)).toContain('DELETE');
+    for (const request of sent) expect(request.headers.authorization).toBe(key.value);
+  });
+
+  it('says not_mcp for a server that answers HTML', async () => {
+    const page = '<html><body>sprocket-secret-page</body></html>';
+    const ok = await startPlain((_, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' }).end(page);
+    });
+    const missing = await startPlain((_, response) => {
+      response.writeHead(404, { 'content-type': 'text/html' }).end(page);
+    });
+    const first = await probeOf(ok);
+    expect(first).toEqual({ kind: 'not_mcp', message: UPSTREAM_WORDS.notMcpContent });
+    const second = await probeOf(missing);
+    expect(second).toEqual({ kind: 'not_mcp', message: UPSTREAM_WORDS.notMcpStatus(404) });
+    expect(JSON.stringify([first, second])).not.toContain('sprocket-secret-page');
+  });
+
+  it.each([
+    ['as JSON', 'application/json', '{"jsonrpc":"2.0","sprocket":"not an answer"}'],
+    ['as an event stream', 'text/event-stream', 'data: {"sprocket":"not json-rpc"}\n\n'],
+  ])('says not_mcp for a server whose answer %s is no JSON-RPC', async (_, type, wrong) => {
+    const url = await startHandshaking((_message, response) => {
+      response.writeHead(200, { 'content-type': type });
+      // An event stream is left open, as a server that has more to say would.
+      if (type === 'application/json') response.end(wrong);
+      else response.write(wrong);
+    });
+    const started = Date.now();
+    expect(await probeOf(url)).toEqual({ kind: 'not_mcp', message: UPSTREAM_WORDS.notMcp });
+    expect(Date.now() - started).toBeLessThan(LIMITS.connectMs / 2);
+  });
+});
+
+describe('the upstream', () => {
+  it('connects only through the guard: a name it puts on a private address is refused', async () => {
+    const lookup = lookingUp([{ address: '10.0.0.5', family: 4 }]);
+    const answer = await probeOf(`https://${NAME}/mcp`, { guard: guard({ lookup }) });
+    expect(answer).toEqual({
+      kind: 'unreachable',
+      message: new Refused('private_address').message,
+    });
+    expect(lookup.asked).toContain(NAME);
+  });
+
+  it('follows no redirect, even within the server’s origin', async () => {
+    // The stub serves MCP at the path it redirects to, so a client that followed it would list.
+    const server = await stub({ redirectTo: '/elsewhere' });
+    expect(await probeOf(server.url)).toEqual({
+      kind: 'unreachable',
+      message: new Refused('redirect').message,
+    });
+    expect(server.requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      'POST /mcp',
+    ]);
+  });
+
+  it('opens no stream the probe would wait on, and ends the server’s session', async () => {
+    const server = await stub();
+    expect((await probeOf(server.url)).kind).toBe('tools');
+    expect(server.requests.map((request) => `${request.method} ${request.rpc ?? '-'}`)).toEqual([
+      'POST initialize',
+      'POST notifications/initialized',
+      'POST tools/list',
+      'DELETE -',
+    ]);
+    expect(server.ended).toHaveLength(1);
+  });
+
+  it('calls a tool with its arguments and gives back its result', async () => {
+    const server = await stub();
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} });
+    closers.push(() => upstream.close());
+    const result = await upstream.call('get_issue', { id: 'CAT-1' }, new AbortController().signal);
+    expect(result).toEqual({ content: [{ type: 'text', text: 'get_issue done' }] });
+    expect(server.calls).toEqual([{ name: 'get_issue', arguments: { id: 'CAT-1' } }]);
+  });
+
+  it('gives back a tool’s own error as its result', async () => {
+    const server = await stub({
+      onCall: () => ({ content: [{ type: 'text', text: 'No issue CAT-9.' }], isError: true }),
+    });
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} });
+    closers.push(() => upstream.close());
+    const result = await upstream.call('get_issue', { id: 'CAT-9' }, new AbortController().signal);
+    expect(result.isError).toBe(true);
+  });
+
+  it('says server_error for an MCP error to a call, with the server’s words kept apart', async () => {
+    const server = await stub({
+      onCall: () => {
+        throw Object.assign(new Error('Unknown issue CAT-9 in sprocket.'), { code: -32_602 });
+      },
+    });
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} });
+    closers.push(() => upstream.close());
+    const failure = await failureOf(
+      upstream.call('get_issue', { id: 'CAT-9' }, new AbortController().signal),
+    );
+    expect([failure.kind, failure.message]).toEqual(['server_error', UPSTREAM_WORDS.callRefused]);
+    expect(failure.serverSaid).toBe('Unknown issue CAT-9 in sprocket.');
+  });
+
+  it('leaves a call the caller stops to the caller', async () => {
+    const server = await stub({ onCall: () => new Promise(() => undefined) });
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} });
+    closers.push(() => upstream.close());
+    const stop = new AbortController();
+    const call = upstream.call('list_issues', {}, stop.signal);
+    stop.abort(new Error('The agent stopped the call.'));
+    await expect(call).rejects.toThrow('The agent stopped the call.');
+  });
+});

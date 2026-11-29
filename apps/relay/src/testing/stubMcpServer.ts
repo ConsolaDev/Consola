@@ -1,0 +1,257 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+  isInitializeRequest,
+} from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+
+/**
+ * A stand-in for a customer's MCP server, on loopback, for the tests alone: the SDK's own
+ * `McpServer` over Streamable HTTP, one session per `initialize`, answering a fixed set of tools.
+ * Everything it does is set by its options, never by the environment.
+ *
+ * `McpServer`'s own `registerTool` takes zod schemas, which the relay does not depend on, so the
+ * server under it answers `tools/list` and `tools/call` with definitions written as JSON: what a
+ * server sends is then exactly what a test wrote.
+ */
+
+/** The fixed set: two read-only tools and two writes, as Linear names them. */
+export const STUB_TOOLS = {
+  list_issues: {
+    name: 'list_issues',
+    title: 'List issues',
+    description: 'Lists the issues of `catalog-portal`.',
+    inputSchema: {
+      type: 'object',
+      properties: { team: { type: 'string' }, limit: { type: 'number' } },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  get_issue: {
+    name: 'get_issue',
+    description: 'Gets one issue of `catalog-portal`.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    annotations: { readOnlyHint: true },
+  },
+  save_comment: {
+    name: 'save_comment',
+    title: 'Save a comment',
+    description: 'Comments on an issue of `catalog-portal`.',
+    inputSchema: {
+      type: 'object',
+      properties: { issueId: { type: 'string' }, body: { type: 'string' } },
+      required: ['issueId', 'body'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  // No hint at all: a write, as MCP reads a tool that says nothing.
+  delete_issue: {
+    name: 'delete_issue',
+    description: 'Deletes an issue of `catalog-portal`.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+} satisfies Record<string, Tool>;
+
+export type StubToolName = keyof typeof STUB_TOOLS;
+
+/** The fixed set's names, in the order it lists them. */
+export const STUB_TOOL_NAMES: readonly StubToolName[] = [
+  'list_issues',
+  'get_issue',
+  'save_comment',
+  'delete_issue',
+];
+
+export type StubCall = { name: string; arguments: object };
+
+export type StubOptions = {
+  /** Which of the fixed tools it lists, in this order: all four when left out. */
+  tools?: readonly StubToolName[];
+  /**
+   * Lists exactly these definitions, as written, in place of the fixed set (`tools` and
+   * `hugeList` then do nothing): for a definition no fixed tool has.
+   */
+  listed?: readonly object[];
+  /** Hears each call; what it returns is the call's result (a line naming the tool, if nothing). */
+  onCall?: (call: StubCall) => CallToolResult | undefined | Promise<CallToolResult | undefined>;
+  /**
+   * Answers every request to any other path with a 307 to this one (a path on the stub, so the
+   * redirect stays within its origin, or an address). It serves MCP at that path too, so a client
+   * that follows the redirect would be served.
+   */
+  redirectTo?: string;
+  /**
+   * A list larger than the relay takes: `count` tools in all (the chosen ones, then `extra_5`,
+   * `extra_6`…), or a first tool whose description is `descriptionBytes` long.
+   */
+  hugeList?: { count?: number; descriptionBytes?: number };
+  /** Lists the tools on pages of this many. */
+  pageSize?: number;
+  /** Answers with JSON in place of an event stream. */
+  json?: boolean;
+  /** Answers 401, with a body, to any request whose `header` is not `value`. */
+  key?: { header: string; value: string };
+};
+
+/** One request the stub received: its method, path, headers, and its JSON-RPC method if any. */
+export type StubRequest = {
+  method: string;
+  path: string;
+  headers: IncomingHttpHeaders;
+  rpc: string | null;
+};
+
+export type StubMcpServer = {
+  /** Its MCP address: `http://127.0.0.1:<port>/mcp`. */
+  url: string;
+  origin: string;
+  requests: StubRequest[];
+  calls: StubCall[];
+  /** The sessions it ended because a client asked (`DELETE`). */
+  ended: string[];
+  close(): Promise<void>;
+};
+
+/** What a 401 says: words a test can look for, to see they reach no one. */
+export const STUB_REFUSAL_BODY = 'sprocket-stub-refusal: invalid_token for catalog-portal';
+
+function definitions(options: StubOptions): object[] {
+  if (options.listed !== undefined) return [...options.listed];
+  const chosen: object[] = (options.tools ?? STUB_TOOL_NAMES).map((name) => ({
+    ...STUB_TOOLS[name],
+  }));
+  const huge = options.hugeList;
+  if (huge?.descriptionBytes !== undefined && chosen[0] !== undefined) {
+    chosen[0] = { ...chosen[0], description: 'd'.repeat(huge.descriptionBytes) };
+  }
+  for (let index = chosen.length; index < (huge?.count ?? 0); index += 1) {
+    chosen.push({
+      name: `extra_${index + 1}`,
+      description: 'One more tool of `catalog-portal`.',
+      inputSchema: { type: 'object' },
+      annotations: { readOnlyHint: true },
+    });
+  }
+  return chosen;
+}
+
+/** A request's body as text. */
+function readText(request: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    request.on('error', reject);
+  });
+}
+
+const rpcMethodOf = (body: unknown): string | null =>
+  typeof body === 'object' && body !== null && 'method' in body && typeof body.method === 'string'
+    ? body.method
+    : null;
+
+/** Starts a stub MCP server on `127.0.0.1`, on a port of its own. */
+export async function startStubMcpServer(options: StubOptions = {}): Promise<StubMcpServer> {
+  const requests: StubRequest[] = [];
+  const calls: StubCall[] = [];
+  const ended: string[] = [];
+  const sessions = new Map<string, StreamableHTTPServerTransport>();
+  const listed = definitions(options);
+
+  const serverFor = (): McpServer => {
+    const mcp = new McpServer(
+      { name: 'sprocket-stub', version: '0.0.0' },
+      { capabilities: { tools: { listChanged: true } } },
+    );
+    mcp.server.setRequestHandler(ListToolsRequestSchema, (request) => {
+      const start = Number(request.params?.cursor ?? 0);
+      const size = options.pageSize ?? Math.max(listed.length, 1);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a test wrote is sent unchecked, as a server the relay cannot trust would send it
+      const page = listed.slice(start, start + size) as Tool[];
+      const next = start + size < listed.length ? String(start + size) : undefined;
+      return next === undefined ? { tools: page } : { tools: page, nextCursor: next };
+    });
+    mcp.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const call = { name: request.params.name, arguments: request.params.arguments ?? {} };
+      calls.push(call);
+      const answer = await options.onCall?.(call);
+      return answer ?? { content: [{ type: 'text', text: `${call.name} done` }] };
+    });
+    return mcp;
+  };
+
+  const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    const text = request.method === 'POST' ? await readText(request) : '';
+    let body: unknown;
+    try {
+      body = text === '' ? undefined : JSON.parse(text);
+    } catch {
+      body = undefined;
+    }
+    const path = request.url ?? '/';
+    requests.push({
+      method: request.method ?? 'GET',
+      path,
+      headers: request.headers,
+      rpc: rpcMethodOf(body),
+    });
+    if (options.redirectTo !== undefined && path !== options.redirectTo) {
+      response.writeHead(307, { location: options.redirectTo }).end();
+      return;
+    }
+    if (options.key !== undefined && request.headers[options.key.header] !== options.key.value) {
+      response.writeHead(401, { 'content-type': 'text/plain' }).end(STUB_REFUSAL_BODY);
+      return;
+    }
+    const id = request.headers['mcp-session-id'];
+    let transport = typeof id === 'string' ? sessions.get(id) : undefined;
+    if (transport === undefined) {
+      if (typeof id === 'string' || !isInitializeRequest(body)) {
+        response.writeHead(typeof id === 'string' ? 404 : 400).end();
+        return;
+      }
+      const opened = new StreamableHTTPServerTransport({
+        sessionIdGenerator: randomUUID,
+        enableJsonResponse: options.json ?? false,
+        onsessioninitialized: (session) => {
+          sessions.set(session, opened);
+        },
+        onsessionclosed: (session) => {
+          ended.push(session);
+          sessions.delete(session);
+        },
+      });
+      await serverFor().connect(opened);
+      transport = opened;
+    }
+    await transport.handleRequest(request, response, body);
+  };
+
+  const server = createServer((request, response) => {
+    handle(request, response).catch(() => {
+      if (!response.headersSent) response.writeHead(500);
+      response.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('The stub has no port.');
+  const origin = `http://127.0.0.1:${address.port}`;
+  return {
+    url: `${origin}/mcp`,
+    origin,
+    requests,
+    calls,
+    ended,
+    async close() {
+      await Promise.all([...sessions.values()].map((transport) => transport.close()));
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
