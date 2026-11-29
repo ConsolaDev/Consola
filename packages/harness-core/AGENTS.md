@@ -278,7 +278,9 @@ copy (`@consola/harness-acp` and the four ACP harnesses on it,
 t3's lifted server) and `@consola/agent-ui`'s copy of t3's chat. Each depends on it
 (`"@consola/harness-core": "workspace:*"`).
 
-A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
+A browser reaches it through `@consola/conversation-client` (42.24, whose
+boundary test admits its root, `client`, `modelShortName` and `shared/`
+entries alone), `client-runtime`, `shared` and `agent-ui`'s
 copy of t3's chat, which read its root and `shared/` entry points, and through
 each harness's `client` subpath, which reads `client`: all of it the contract
 side ("Two sides", above).

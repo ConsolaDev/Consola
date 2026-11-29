@@ -78,7 +78,9 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
 (`@consola/runner-protocol`, MIT), `packages/conversation`
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
-copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
+copy), `packages/conversation-client` (`@consola/conversation-client`, MIT, a
+conversation's headless client, forked out of t3's `client-runtime`),
+`packages/harness-core` (`@consola/harness-core`, MIT, what every
 harness builds on, forked out of t3's copy), `packages/harness-opencode` and
 `packages/harness-pi` (`@consola/harness-opencode` and `@consola/harness-pi`,
 MIT, OpenCode's and Pi's harnesses, forked out of t3's copy),
@@ -521,7 +523,16 @@ browser-safe `client` entry (Claude's label and settings form) and a replay kit 
 imports no workspace package but `harness-core` and `conversation`, and no file of the lifted
 server (its `boundary.test.ts`); the lifted server imports it, and the orchestrator's replay
 scenarios stay with the orchestration. The SDK is an ordinary dependency of it: the session host's
-bundle holds its JavaScript, never its native executables, and no browser bundle holds it. A fork keeps
+bundle holds its JavaScript, never its native executables, and no browser bundle holds it. And
+`packages/conversation-client` (`@consola/conversation-client`, MIT, t3's `LICENSE`), the
+headless client (42.24): a fork of `client-runtime`'s thread path (sign-in with a pass,
+reconnect, resume from the last sequence, resend by `commandId`, the presentation helpers and
+the MCP app host), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
+which goes with it (42.55). It loads in a browser, importing no workspace package but
+`conversation`, `harness-core`'s contract side and each harness's `client` and `settings`,
+and reaching the machine only through the socket and HTTP client the app hands in (its
+`boundary.test.ts`); `conversation-ui` (42.28) draws over it, and `agent-ui` does not move
+onto it. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the

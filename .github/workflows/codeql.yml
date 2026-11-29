@@ -47,7 +47,8 @@ jobs:
           # (vendor/t3code/UPSTREAM.md), as Biome already treats it. Its
           # alerts are triaged in Linear CON-97, not by this gate. The packages
           # forked out of it (packages/acp-protocol, packages/codex-protocol,
-          # packages/conversation, packages/harness-acp,
+          # packages/conversation, packages/conversation-client,
+          # packages/harness-acp,
           # packages/harness-acp-registry, packages/harness-antigravity,
           # packages/harness-claude, packages/harness-codex, packages/harness-core,
           # packages/harness-cursor,
@@ -62,6 +63,7 @@ jobs:
               - packages/acp-protocol/**
               - packages/codex-protocol/**
               - packages/conversation/**
+              - packages/conversation-client/**
               - packages/harness-acp/**
               - packages/harness-acp-registry/**
               - packages/harness-antigravity/**
