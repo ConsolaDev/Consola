@@ -33,7 +33,13 @@ const deploy: Automation = (() => {
   return found;
 })();
 
-const platform: Team = { id: 'team-platform', name: 'Platform', first: false, memberIds: ['fay'] };
+const platform: Team = {
+  id: 'team-platform',
+  name: 'Platform',
+  first: false,
+  memberIds: ['fay'],
+  invitationIds: [],
+};
 
 const waiting: ApprovalRun = {
   kind: 'automation',

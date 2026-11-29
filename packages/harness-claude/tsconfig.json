@@ -1,0 +1,12 @@
+{
+  // t3's compiler options, then t3's Effect language service rules again from this folder
+  // (tsconfig.effect.json, a copy of vendor/t3code's): their overrides for tests and test kits
+  // match paths from the file that declares them, which vendor/t3code's own copy cannot reach.
+  // The `lib` is t3's server's, where these files came from.
+  "extends": ["../../vendor/t3code/tsconfig.base.json", "./tsconfig.effect.json"],
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ESNext", "esnext.disposable"]
+  },
+  "include": ["src", "vite.config.ts"]
+}

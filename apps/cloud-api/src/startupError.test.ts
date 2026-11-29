@@ -19,6 +19,7 @@ const config: CloudConfig = {
   runner: null,
   gateway: null,
   relay: null,
+  email: null,
   connectionSecretsKey: 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=',
   slackPublicUrl: 'http://localhost:5175',
   sandboxHosts: { suffixes: ['e2b.app'], local: false },
@@ -98,6 +99,13 @@ describe('describeStartupFailure', () => {
     expect(describeStartupFailure(failure, withRunner)).toBe(
       'refused <hidden> with {"d":"<hidden>"} sealed by <hidden>',
     );
+  });
+
+  it("never shows the email's API key", () => {
+    const resendApiKey = 're_sprocket_secret_key_0123456789';
+    const withEmail = { ...config, email: { resendApiKey, from: 'invites@sprocket.example' } };
+    const failure = new Error(`resend refused ${resendApiKey}`);
+    expect(describeStartupFailure(failure, withEmail)).toBe('resend refused <hidden>');
   });
 
   it("never shows the gateway's secret", () => {

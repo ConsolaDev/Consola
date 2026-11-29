@@ -3,8 +3,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-
-import * as HostProcess from "./HostProcess.ts";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 
 /**
  * One comma-separated list, such as `tanstack_source,github_app_client_id=Iv23…`. A bare name

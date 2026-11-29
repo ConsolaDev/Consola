@@ -1,0 +1,501 @@
+import { describe, expect, it } from 'vitest';
+import {
+  accessOf,
+  changesOf,
+  checkMcpDraft,
+  draftOf,
+  editChanges,
+  grantsChanged,
+  headerChoiceOf,
+  MCP_LIST_START,
+  mcpConnectionChecked,
+  mcpFormProblems,
+  mcpReadAnswered,
+  mcpReadAsked,
+  mcpDialogClosed,
+  mcpDialogKey,
+  newMcpDraft,
+  openMcpDialog,
+  suggestMcpName,
+  withAccess,
+  withHeaderChoice,
+  withOwner,
+} from './mcpConnections';
+import type { McpConnection, McpDraft, McpList, McpRead } from './mcpConnections';
+import {
+  healthWords,
+  messagesForMcpAnswer,
+  toolsSummary,
+  MCP_ASK_HINT,
+  MCP_HEALTHS,
+} from './mcpConnectionMessages';
+
+const PLACES = ['settings', 'settings-no-relay', 'member', 'factory'] as const;
+
+const draft: McpDraft = {
+  name: 'tracker',
+  displayName: 'Tracker',
+  url: 'https://mcp.sprocket.example/mcp',
+  header: '',
+  scheme: 'bearer',
+  apiKey: 'sk-sprocket-1',
+  owner: { kind: 'workspace' },
+  grants: [],
+};
+
+describe('checkMcpDraft', () => {
+  it('accepts a clean draft', () => {
+    expect(checkMcpDraft(draft, false)).toEqual({});
+  });
+
+  it('refuses http, a header Consola sets, and an empty key on a new connection', () => {
+    const problems = checkMcpDraft(
+      { ...draft, url: 'http://mcp.sprocket.example/mcp', header: 'Cookie', apiKey: '' },
+      false,
+    );
+    expect(problems.url).toBe('Use an `https` address.');
+    expect(problems.header).toContain('`cookie`');
+    expect(problems.apiKey).toBe('Enter the API key.');
+  });
+
+  it('lets the API decide about loopback addresses', () => {
+    expect(
+      checkMcpDraft({ ...draft, url: 'http://127.0.0.1:3300/mcp' }, false).url,
+    ).toBeUndefined();
+    expect(
+      checkMcpDraft({ ...draft, url: 'http://localhost:3300/mcp' }, false).url,
+    ).toBeUndefined();
+  });
+
+  it('refuses a user, an IP literal and a long address', () => {
+    expect(
+      checkMcpDraft({ ...draft, url: 'https://me:pw@mcp.sprocket.example' }, false).url,
+    ).toContain('user');
+    expect(checkMcpDraft({ ...draft, url: 'https://10.0.0.5/mcp' }, false).url).toContain(
+      'host name',
+    );
+    expect(
+      checkMcpDraft({ ...draft, url: `https://mcp.sprocket.example/${'a'.repeat(2048)}` }, false)
+        .url,
+    ).toContain('2048');
+    expect(checkMcpDraft({ ...draft, url: 'nope' }, false).url).toContain('address');
+  });
+
+  it('checks the name', () => {
+    expect(checkMcpDraft({ ...draft, name: 'Tracker!' }, false).name).toContain('lowercase');
+    expect(checkMcpDraft({ ...draft, name: 'consola' }, false).name).toContain('`consola`');
+  });
+
+  it('checks the key: a line break, its length, and empty only when editing', () => {
+    expect(checkMcpDraft({ ...draft, apiKey: 'a\nb' }, false).apiKey).toContain('line break');
+    expect(checkMcpDraft({ ...draft, apiKey: 'a'.repeat(4097) }, false).apiKey).toContain('4096');
+    expect(checkMcpDraft({ ...draft, apiKey: '' }, true)).toEqual({});
+  });
+
+  it('asks for a display name', () => {
+    expect(checkMcpDraft({ ...draft, displayName: '  ' }, false).displayName).toBe(
+      'Give the connection a name.',
+    );
+  });
+
+  it('does not check the name when editing, which cannot change it', () => {
+    expect(checkMcpDraft({ ...draft, name: '' }, true).name).toBeUndefined();
+  });
+});
+
+describe('the words', () => {
+  it('summarises tools', () => {
+    expect(toolsSummary([])).toBe('No tools');
+    expect(toolsSummary([{ name: 'a', readOnly: true }])).toBe('1 tool (1 read)');
+    expect(toolsSummary([{ name: 'a', readOnly: false }])).toBe('1 tool (1 write)');
+    const names = [
+      ...Array.from({ length: 8 }, (_, i) => ({ name: `r${i}`, readOnly: true })),
+      ...Array.from({ length: 4 }, (_, i) => ({ name: `w${i}`, readOnly: false })),
+    ];
+    expect(toolsSummary(names)).toBe('12 tools (8 read, 4 write)');
+  });
+
+  it('says every health, in a sentence, in every place', () => {
+    for (const health of MCP_HEALTHS) {
+      for (const place of PLACES) expect(healthWords(health, place)).toMatch(/\.$/);
+    }
+  });
+
+  it('names all three causes of a refusal and what to check', () => {
+    const words = healthWords('refused', 'settings');
+    expect(words).toContain('refused the connection');
+    expect(words).toContain('does not speak MCP at this address');
+    expect(words).toContain('answered with too much to read');
+    expect(words).toContain('address and key');
+  });
+
+  it('offers Check only where the reader has one', () => {
+    for (const health of ['unchecked', 'unreachable', 'refused'] as const) {
+      expect(healthWords(health, 'settings')).toMatch(/press Check/i);
+      for (const place of ['settings-no-relay', 'member', 'factory'] as const) {
+        expect(healthWords(health, place)).not.toMatch(/press Check/i);
+      }
+    }
+    expect(healthWords('unchecked', 'settings-no-relay')).toContain('no relay');
+    expect(healthWords('unreachable', 'settings-no-relay')).toContain('Edit');
+  });
+
+  it('tells a member to ask, and the factory page to go to Settings', () => {
+    for (const health of ['unchecked', 'unreachable', 'refused', 'needs_reconnect'] as const) {
+      expect(healthWords(health, 'member')).toContain('Ask an owner or admin');
+      expect(healthWords(health, 'member')).not.toMatch(/Edit|Check/);
+      expect(healthWords(health, 'factory')).toContain('Settings › Connections');
+    }
+    expect(healthWords('needs_reconnect', 'settings')).toContain('Edit the connection');
+  });
+
+  it('says a connected server the same everywhere', () => {
+    const [first, ...rest] = PLACES.map((place) => healthWords('ok', place));
+    for (const words of rest) expect(words).toBe(first);
+  });
+
+  it('words each error answer', () => {
+    expect(messagesForMcpAnswer({ kind: 'not-allowed' })).toContain('owners and admins');
+    expect(messagesForMcpAnswer({ kind: 'relay-not-configured' })).toContain('relay');
+    expect(messagesForMcpAnswer({ kind: 'relay-unavailable' })).toContain('Try again');
+    expect(messagesForMcpAnswer({ kind: 'not-configured' })).toContain('CONNECTION_SECRETS_KEY');
+    expect(messagesForMcpAnswer({ kind: 'name-taken' })).toContain('name');
+    expect(messagesForMcpAnswer({ kind: 'not-found' })).toContain('gone');
+    expect(messagesForMcpAnswer({ kind: 'switched' })).toContain('Reload');
+    expect(MCP_ASK_HINT).toBe('Ask an owner or admin to connect a server.');
+  });
+});
+
+describe('changesOf', () => {
+  const connection: McpConnection = {
+    connectionId: 'c-1',
+    name: 'tracker',
+    displayName: 'Tracker',
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    owner: { kind: 'workspace' },
+    health: 'ok',
+    tools: null,
+    grants: [],
+  };
+  const form: McpDraft = { ...draft, apiKey: '' };
+
+  it('is empty for an unchanged form', () => {
+    expect(changesOf(connection, form)).toEqual({});
+  });
+
+  it('names only what changed', () => {
+    expect(changesOf(connection, { ...form, displayName: 'Tickets' })).toEqual({
+      displayName: 'Tickets',
+    });
+    expect(changesOf(connection, { ...form, header: 'X-Api-Key' })).toEqual({
+      header: 'x-api-key',
+    });
+    expect(changesOf(connection, { ...form, apiKey: 'sk-new' })).toEqual({ apiKey: 'sk-new' });
+    expect(
+      changesOf({ ...connection, header: 'x-api-key' }, { ...form, header: 'x-api-key' }),
+    ).toEqual({});
+  });
+});
+
+describe('the dialog’s form', () => {
+  const connection: McpConnection = {
+    connectionId: 'c-1',
+    name: 'tracker',
+    displayName: 'Tracker',
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    owner: { kind: 'workspace' },
+    health: 'ok',
+    tools: null,
+    grants: [{ factoryId: 'f-desk', access: 'read' }],
+  };
+
+  it('starts a workspace connection granted to none, and a factory’s own with read', () => {
+    expect(newMcpDraft({ kind: 'workspace' })).toMatchObject({
+      name: '',
+      apiKey: '',
+      header: '',
+      scheme: 'bearer',
+      owner: { kind: 'workspace' },
+      grants: [],
+    });
+    expect(newMcpDraft({ kind: 'factory', factoryId: 'f-desk' }).grants).toEqual([
+      { factoryId: 'f-desk', access: 'read' },
+    ]);
+  });
+
+  it('starts an edit from the connection, with no key, and changes nothing by itself', () => {
+    const form = draftOf(connection);
+    expect(form).toMatchObject({ name: 'tracker', apiKey: '', header: '' });
+    expect(form.grants).toEqual(connection.grants);
+    expect(form.grants).not.toBe(connection.grants);
+    expect(changesOf(connection, form)).toEqual({});
+    const raw = { ...connection, header: 'x-api-key', scheme: 'raw' as const };
+    expect(changesOf(raw, draftOf(raw))).toEqual({});
+    const rawAuthorization = { ...connection, scheme: 'raw' as const };
+    expect(draftOf(rawAuthorization).header).toBe('authorization');
+    expect(changesOf(rawAuthorization, draftOf(rawAuthorization))).toEqual({});
+  });
+
+  it('suggests a name for files from the name shown', () => {
+    expect(suggestMcpName('Linear')).toBe('linear');
+    expect(suggestMcpName('  Sprocket Tracker (EU) ')).toBe('sprocket-tracker-eu');
+    expect(suggestMcpName('Café Ops')).toBe('cafe-ops');
+    expect(suggestMcpName('42 Docs')).toBe('docs');
+    expect(suggestMcpName('Consola')).toBe('');
+    expect(suggestMcpName('')).toBe('');
+    expect(suggestMcpName('a'.repeat(80))).toHaveLength(64);
+  });
+
+  it('reads and sets how the key is sent', () => {
+    const form = newMcpDraft({ kind: 'workspace' });
+    expect(headerChoiceOf(form)).toBe('bearer');
+    const other = withHeaderChoice(form, 'other');
+    expect(other).toMatchObject({ header: '', scheme: 'raw' });
+    expect(headerChoiceOf(other)).toBe('other');
+    expect(headerChoiceOf({ ...form, header: 'x-api-key' })).toBe('other');
+    expect(withHeaderChoice({ ...other, header: 'x-api-key' }, 'bearer')).toMatchObject({
+      header: '',
+      scheme: 'bearer',
+    });
+    expect(withHeaderChoice({ ...other, header: 'x-api-key' }, 'other').header).toBe('x-api-key');
+  });
+
+  it('asks for the header’s name when the key goes in another', () => {
+    const form = { ...newMcpDraft({ kind: 'workspace' }), ...draft };
+    expect(mcpFormProblems(withHeaderChoice(form, 'other'), false).header).toContain('header');
+    expect(
+      mcpFormProblems({ ...withHeaderChoice(form, 'other'), header: 'x-api-key' }, false),
+    ).toEqual({});
+    expect(mcpFormProblems(form, false)).toEqual({});
+  });
+
+  it('changes the owner with its grants', () => {
+    const form = withAccess(newMcpDraft({ kind: 'workspace' }), 'f-desk', 'write');
+    expect(form.grants).toEqual([{ factoryId: 'f-desk', access: 'write' }]);
+    const own = withOwner(form, { kind: 'factory', factoryId: 'f-call' });
+    expect(own.grants).toEqual([{ factoryId: 'f-call', access: 'read' }]);
+    expect(withOwner(own, { kind: 'workspace' }).grants).toEqual([]);
+  });
+
+  it('grants, changes and takes back a factory’s access', () => {
+    let form = newMcpDraft({ kind: 'workspace' });
+    form = withAccess(form, 'f-desk', 'read');
+    form = withAccess(form, 'f-call', 'write');
+    expect(accessOf(form.grants, 'f-desk')).toBe('read');
+    expect(accessOf(form.grants, 'f-none')).toBeNull();
+    form = withAccess(form, 'f-desk', 'write');
+    expect(form.grants).toEqual([
+      { factoryId: 'f-desk', access: 'write' },
+      { factoryId: 'f-call', access: 'write' },
+    ]);
+    form = withAccess(form, 'f-call', null);
+    expect(form.grants).toEqual([{ factoryId: 'f-desk', access: 'write' }]);
+  });
+
+  it('tells grants that changed from grants in another order', () => {
+    const a = [
+      { factoryId: 'f-desk', access: 'read' as const },
+      { factoryId: 'f-call', access: 'write' as const },
+    ];
+    expect(grantsChanged(a, [...a].reverse())).toBe(false);
+    expect(grantsChanged(a, a.slice(1))).toBe(true);
+    expect(grantsChanged(a, [{ ...a[0], access: 'write' }, a[1]])).toBe(true);
+  });
+
+  it('says whether an edit would change anything', () => {
+    const form = draftOf(connection);
+    expect(editChanges(connection, form)).toBe(false);
+    expect(editChanges(connection, { ...form, apiKey: 'sk-new' })).toBe(true);
+    expect(editChanges(connection, withAccess(form, 'f-desk', 'write'))).toBe(true);
+  });
+});
+
+describe('the list a page shows', () => {
+  const tracker: McpConnection = {
+    connectionId: 'c-1',
+    name: 'tracker',
+    displayName: 'Tracker',
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    owner: { kind: 'workspace' },
+    health: 'unchecked',
+    tools: null,
+    grants: [],
+  };
+  const docs: McpConnection = {
+    ...tracker,
+    connectionId: 'c-2',
+    name: 'docs',
+    displayName: 'Docs',
+  };
+  const factories = [{ id: 'f-desk', name: 'Support Desk' }];
+  const listed = (...connections: McpConnection[]): McpRead => ({
+    answer: {
+      kind: 'loaded',
+      connections: { canManage: true, relayConfigured: true, connections },
+    },
+    factories,
+  });
+  const unavailable: McpRead = { answer: { kind: 'unavailable' }, factories: null };
+  const rows = (list: McpList) =>
+    list.shown?.answer.kind === 'loaded'
+      ? list.shown.answer.connections.connections.map((c) => `${c.displayName}:${c.health}`)
+      : list.shown?.answer.kind;
+
+  /** The list once a first read answered `read`. */
+  function loadedWith(read: McpRead): McpList {
+    const first = mcpReadAsked(MCP_LIST_START);
+    return mcpReadAnswered(first.list, first.asked, read, false);
+  }
+
+  it('shows only the latest read asked', () => {
+    let list = loadedWith(listed(tracker));
+    const a = mcpReadAsked(list);
+    const b = mcpReadAsked(a.list);
+    list = mcpReadAnswered(b.list, b.asked, listed(tracker, docs), true);
+    list = mcpReadAnswered(list, a.asked, listed(), true);
+    expect(rows(list)).toEqual(['Tracker:unchecked', 'Docs:unchecked']);
+  });
+
+  it('keeps an edit and a check that cross: a read in flight never undoes the check', () => {
+    // An edit was saved (its read is in flight), then Check answered before that read did.
+    let list = loadedWith(listed(tracker, docs));
+    const afterEdit = mcpReadAsked(list);
+    const checked = mcpConnectionChecked(afterEdit.list, { ...tracker, health: 'ok' });
+    expect(rows(checked.list)).toEqual(['Tracker:ok', 'Docs:unchecked']);
+    expect(checked.asked).not.toBe(afterEdit.asked);
+    // The edit's read, sent before the check, answers with the edit and the old health: dropped.
+    list = mcpReadAnswered(
+      checked.list,
+      afterEdit.asked,
+      listed(tracker, { ...docs, displayName: 'Manuals' }),
+      true,
+    );
+    expect(rows(list)).toEqual(['Tracker:ok', 'Docs:unchecked']);
+    // The read the check asked for shows both.
+    list = mcpReadAnswered(
+      list,
+      checked.asked,
+      listed({ ...tracker, health: 'ok' }, { ...docs, displayName: 'Manuals' }),
+      true,
+    );
+    expect(rows(list)).toEqual(['Tracker:ok', 'Manuals:unchecked']);
+  });
+
+  it('keeps the list a quiet read could not refresh, and says it may be out of date', () => {
+    const shown = loadedWith(listed(tracker));
+    const quiet = mcpReadAsked(shown);
+    const list = mcpReadAnswered(quiet.list, quiet.asked, unavailable, true);
+    expect(rows(list)).toEqual(['Tracker:unchecked']);
+    expect(list.shown?.stale).toBe(true);
+    const again = mcpReadAsked(list);
+    const fresh = mcpReadAnswered(again.list, again.asked, listed(tracker, docs), true);
+    expect(fresh.shown?.stale).toBe(false);
+    expect(rows(fresh)).toEqual(['Tracker:unchecked', 'Docs:unchecked']);
+  });
+
+  it('shows what a read the person asked for answered, and any refusal but a moment’s outage', () => {
+    const shown = loadedWith(listed(tracker));
+    const loud = mcpReadAsked(shown);
+    expect(rows(mcpReadAnswered(loud.list, loud.asked, unavailable, false))).toBe('unavailable');
+    const quiet = mcpReadAsked(shown);
+    expect(
+      rows(
+        mcpReadAnswered(
+          quiet.list,
+          quiet.asked,
+          { answer: { kind: 'switched' }, factories: null },
+          true,
+        ),
+      ),
+    ).toBe('switched');
+  });
+
+  it('keeps the factories’ names when a quiet read could not read them again', () => {
+    const shown = loadedWith(listed(tracker));
+    const quiet = mcpReadAsked(shown);
+    const list = mcpReadAnswered(
+      quiet.list,
+      quiet.asked,
+      { ...listed(tracker), factories: null },
+      true,
+    );
+    expect(list.shown?.factories).toEqual(factories);
+  });
+});
+
+describe('mcpDialogKey', () => {
+  it('mounts a fresh dialog for each Add and each connection edited', () => {
+    expect(mcpDialogKey({ kind: 'add' })).toBe('add');
+    expect(mcpDialogKey({ kind: 'add', owner: { kind: 'factory', factoryId: 'f-1' } })).toBe(
+      'add:f-1',
+    );
+    expect(mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-1' } })).toBe('edit:c-1');
+    expect(mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-2' } })).not.toBe(
+      mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-1' } }),
+    );
+  });
+});
+
+/**
+ * A native `<dialog>` as the HTML standard has it: `close()` of an open dialog queues its `close`
+ * event as a task, so the event arrives after the script that closed it, and whatever that script
+ * did next, has run.
+ */
+function fakeDialog() {
+  const tasks: Array<() => void> = [];
+  const dialog = {
+    open: false,
+    onclose: (): void => undefined,
+    showModal() {
+      dialog.open = true;
+    },
+    close() {
+      if (!dialog.open) return;
+      dialog.open = false;
+      tasks.push(() => dialog.onclose());
+    },
+    /** Runs the queued tasks, as the browser does once the script ends. */
+    settle() {
+      for (let task = tasks.shift(); task; task = tasks.shift()) task();
+    },
+  };
+  return dialog;
+}
+
+describe('the MCP dialog opening and closing', () => {
+  // The page's state, as Connections and a factory's section keep it, with the dialog's `close`
+  // event wired as `McpConnectionDialog` wires it.
+  function mounted() {
+    const page = { open: true };
+    const dialog = fakeDialog();
+    dialog.onclose = () => {
+      if (mcpDialogClosed(dialog)) page.open = false;
+    };
+    return { page, dialog };
+  }
+
+  it('stays open when its effect runs, is cleaned up and runs again, as StrictMode does', () => {
+    const { page, dialog } = mounted();
+    const cleanup = openMcpDialog(dialog);
+    cleanup();
+    openMcpDialog(dialog);
+    dialog.settle();
+    expect(dialog.open).toBe(true);
+    expect(page.open).toBe(true);
+  });
+
+  it('closes the page state when the browser closes it, as a second Escape mid-save does', () => {
+    const { page, dialog } = mounted();
+    openMcpDialog(dialog);
+    dialog.settle();
+    dialog.close();
+    dialog.settle();
+    expect(page.open).toBe(false);
+  });
+});

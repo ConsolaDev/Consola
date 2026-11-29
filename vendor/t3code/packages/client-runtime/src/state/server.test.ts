@@ -1,10 +1,7 @@
 import {
   ServerSelfUpdateError,
-  type ProviderInstallState,
-  type ProviderSetupInput,
   ServerObservability,
   EnvironmentThemeId,
-  UsageLimitSourceId,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -13,6 +10,11 @@ import {
   WS_METHODS,
   CALM_HOST_PRESSURE,
 } from "@t3tools/contracts";
+import {
+  type ProviderInstallState,
+  type ProviderSetupInput,
+  UsageLimitSourceId,
+} from "@consola/harness-core";
 import {
   EnvironmentId,
   ProviderDriverKind,

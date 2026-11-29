@@ -6,7 +6,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
 import { skippedV2Migrations } from "../persistence/Migrations.ts";
 import { reconciledV2PreviewHistory } from "../persistence/reconcileV2PreviewMigration.ts";
-import type * as ProcessRunner from "../processRunner.ts";
+import type * as ProcessRunner from "@consola/harness-core/server/processRunner";
 import {
   pinnedRuntimeCommand,
   PinnedRuntimeInstallError,

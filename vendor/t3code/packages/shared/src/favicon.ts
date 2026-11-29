@@ -1,4 +1,4 @@
-import { isPublicFaviconHost } from "./hostClassification.ts";
+import { isPublicFaviconHost } from "@consola/harness-core/shared/hostClassification";
 
 function faviconUrlForPage(rawUrl: string | null | undefined, _size = 32): string | null {
   if (!rawUrl || rawUrl.length > 4096) return null;

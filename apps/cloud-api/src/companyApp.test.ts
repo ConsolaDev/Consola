@@ -29,6 +29,7 @@ import {
   deleteTeamMember,
   getCloudSession,
   getCloudSessionOptions,
+  getCloudSessionRecord,
   getFactory,
   getFactoryVersion,
   getRun,
@@ -363,12 +364,15 @@ describe('the caller check', () => {
  * here, each is refused before it is read); GitHub's callback, a redirect that reads the session
  * itself and says in the redirect that there is none; Slack's OAuth callback, a redirect whose
  * signed state says who started it; a factory's Slack events, signed instead (with Slack off, as
- * here, each is refused); and the runner's socket, behind the
- * runner's secret instead, which a bare request does not carry. Nothing else is open, but Better
- * Auth's own routes (`/api/auth/*`), where signing in happens.
+ * here, each is refused); the runner's socket, behind the runner's secret instead, which a bare
+ * request does not carry; and an invite link's preview, which shows what the invite is to whoever
+ * holds the link (no invite has the token here). Nothing else is open, but Better Auth's own
+ * routes (`/api/auth/*`), where signing in happens.
  */
 const OPEN_ROUTES: Record<string, number> = {
   'GET /api/health': 200,
+  // An invite's holder sees what it is before signing in; the token is the secret.
+  'GET /api/invitations/:token': 404,
   [`POST ${GITHUB_WEBHOOK_PATH}`]: 503,
   'GET /api/github/callback': 302,
   'GET /api/slack/oauth/callback': 302,
@@ -560,7 +564,13 @@ describe("a workspace's rows", () => {
   });
 });
 
-type TeamBody = { id: string; name: string; first: boolean; memberIds: string[] };
+type TeamBody = {
+  id: string;
+  name: string;
+  first: boolean;
+  memberIds: string[];
+  invitationIds: string[];
+};
 
 async function teamsSeenBy(who: Member) {
   const answer = await ask(listTeams, '/api/teams', who);
@@ -609,6 +619,7 @@ describe('teams', () => {
           name: FIRST_TEAM_NAME,
           first: true,
           memberIds: [owner.personId],
+          invitationIds: [],
         },
       ],
       canManage: true,
@@ -637,6 +648,7 @@ describe('teams', () => {
       name: 'Platform',
       first: false,
       memberIds: [],
+      invitationIds: [],
     });
 
     const renamed = await ask(patchTeam, `/api/teams/${platform.id}`, admin, {
@@ -2080,6 +2092,100 @@ describe('a runner and its passes', () => {
 
     expect(logs()).not.toContain(RUNNER_SECRET);
     expect(logs()).not.toContain(String(passJwk.d));
+    socket.terminate();
+    runner.api.closeRunnerSockets();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("keeps a session's record as its runner copies it out, and serves it to whoever sees the session", async () => {
+    const logs = captureLogs();
+    const person = await harness.member('member');
+    const other = await harness.member('member', { workspace: person.workspaceId });
+    const runner = await harness.restart(runnerFor(person.workspaceId));
+    await harness.db.company.insert(cloudSessions).values(held('session-1', 'running', person));
+    const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
+      const started = serve({ fetch: runner.app.fetch, hostname: '127.0.0.1', port: 0 }, () =>
+        resolve(started),
+      );
+      runner.api.injectWebSocket(started);
+    });
+    const port = (server.address() as AddressInfo).port;
+    const received: CellMessage[] = [];
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, {
+      headers: { authorization: `Bearer ${RUNNER_SECRET}` },
+    });
+    socket.on('message', (data) => {
+      const read = readCellMessage(JSON.parse(String(data)));
+      if (read.ok) received.push(read.value);
+    });
+    await new Promise((resolve) => socket.once('open', resolve));
+    const send = (message: unknown) => socket.send(JSON.stringify(message));
+    send({
+      type: 'hello',
+      runnerId: 'runner-1',
+      repositories: ['sprocket/catalog-portal'],
+      harnesses: ['claude'],
+      runningSessionIds: ['session-1'],
+      endedSessions: [],
+    });
+    const record = async (who: Member) => {
+      const response = await runner.app.request('/api/cloud-sessions/session-1/record', {
+        headers: who.headers,
+      });
+      return { status: response.status, body: await answerOf(getCloudSessionRecord, response) };
+    };
+    await waitFor(async () =>
+      expect(await record(person)).toEqual({ status: 200, body: { state: 'none' } }),
+    );
+
+    const head = {
+      format: 'consola.conversation-record',
+      version: 1,
+      threadId: 'session-1',
+      startedAt: '2026-11-28T10:00:00.000Z',
+    };
+    const event = { type: 'message', text: 'what-the-conversation-said' };
+    send({
+      type: 'record.batch',
+      sessionId: 'session-1',
+      sequence: 0,
+      part: { head, events: [event], appDocuments: [] },
+    });
+    await waitFor(() =>
+      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 0 }),
+    );
+    expect(await record(person)).toEqual({ status: 200, body: { state: 'copying' } });
+    send({ type: 'session.update', sessionId: 'session-1', status: 'stopped' });
+    send({
+      type: 'record.seal',
+      sessionId: 'session-1',
+      sequence: 1,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+    await waitFor(() =>
+      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 1 }),
+    );
+    expect(await record(person)).toEqual({
+      status: 200,
+      body: {
+        state: 'sealed',
+        sealedBy: 'runner',
+        refusal: null,
+        record: {
+          ...head,
+          events: [event],
+          appDocuments: [],
+          endedAt: '2026-11-28T10:15:00.000Z',
+          cutOff: null,
+        },
+        droppedAppDocuments: [],
+      },
+    });
+    // Another person's session is no record of theirs, as it is no session of theirs.
+    expect(await record(other)).toEqual({ status: 404, body: { error: 'not_found' } });
+
+    expect(logs()).not.toContain('what-the-conversation-said');
+    expect(logs()).not.toContain(RUNNER_SECRET);
     socket.terminate();
     runner.api.closeRunnerSockets();
     await new Promise<void>((resolve) => server.close(() => resolve()));

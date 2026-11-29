@@ -420,6 +420,8 @@ Two variables in `.env`, both or neither:
 | --- | --- |
 | `GATEWAY_SECRET` | What the gateway presents to the API's gateway routes, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The gateway's `GATEWAY_SECRET` holds the same value; it also signs each session's address. |
 | `SESSION_GATEWAY_URL` | Where a session is reached on the gateway, with `{session}` as the first label of its host: `http://{session}.sessions.localhost:3200` here, which every browser sends to this machine with no DNS. |
+| `RESEND_API_KEY` | Resend's API key, which sends the invitations' email. Set it with `EMAIL_FROM`, both or neither; with neither, no email is sent. |
+| `EMAIL_FROM` | The sender of those emails, an address Resend has verified: `Consola <invites@example.com>`. |
 
 With both, a pass's `hostUrl` and every session's answer name its gateway
 address (`http://<id>-<tag>.sessions.localhost:3200`), and

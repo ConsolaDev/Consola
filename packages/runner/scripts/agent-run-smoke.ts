@@ -260,7 +260,8 @@ server.on('connection', (connection) => {
       });
       return;
     }
-    if (message.sessionId !== sessionId) return;
+    // A record's batch or seal: this script plays a cell that keeps no record.
+    if (message.type !== 'session.update' || message.sessionId !== sessionId) return;
     printUpdate(message);
     if (message.status === 'running' && message.hostUrl !== undefined) {
       const first = hostUrl === null;

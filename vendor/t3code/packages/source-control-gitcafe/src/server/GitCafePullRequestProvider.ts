@@ -2,7 +2,7 @@ import { SourceControlProviderKind } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { randomUuidV4 } from "@consola/harness-core/server/randomUuid";
 import {
   resolvePullRequestAuthorFilter,
   type PullRequestCapabilities,

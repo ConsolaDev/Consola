@@ -1,13 +1,15 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type UsageBucket,
-  type UsageProviderKind,
-  type UsageSource,
-  type UsageSourceFingerprint,
   type UsageSummary,
-  type UsageTokenTotals,
 } from "@t3tools/contracts";
 import { type EnvironmentId } from "@consola/conversation";
+import type {
+  UsageProviderKind,
+  UsageSource,
+  UsageSourceFingerprint,
+  UsageTokenTotals,
+} from "@consola/harness-core";
 
 export interface EnvironmentUsage {
   readonly environmentId: EnvironmentId;

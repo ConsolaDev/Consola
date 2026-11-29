@@ -1,10 +1,12 @@
 import {
   isSecretReference,
   secretReferencesInSettings,
-  secretSettingsFields,
-  type SecretReference,
   type ServerSettings,
 } from "@t3tools/contracts";
+import {
+  secretSettingsFields,
+  type SecretReference,
+} from "@consola/harness-core";
 import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 

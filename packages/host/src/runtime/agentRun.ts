@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import type { AgentRun, AgentRunAgent } from '@consola/runner-protocol';
 import { CommandId, MessageId, ThreadId } from '@consola/conversation';
-import type { ServerProvider } from '@t3tools/contracts';
+import type { ServerProvider } from '@consola/harness-core';
 import type {
   ModelSelection,
   OrchestrationV2Command,

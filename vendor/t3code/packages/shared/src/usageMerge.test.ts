@@ -3,9 +3,9 @@ import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type UsageBucket,
   type UsageDay,
-  type UsageProviderKind,
   UsageSummary,
 } from "@t3tools/contracts";
+import { type UsageProviderKind } from "@consola/harness-core";
 import { type EnvironmentId } from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";

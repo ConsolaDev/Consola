@@ -2,7 +2,6 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   ClientSettingsSchema,
   type ClientSettingsPatch,
-  globalIdleCompaction,
   idleCompactionPatch,
   isNullableProjectSettingsOverride,
   readsIdleCompactionModes,
@@ -13,6 +12,9 @@ import {
   type T3ProjectFile,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import {
+  globalIdleCompaction,
+} from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ProjectId,

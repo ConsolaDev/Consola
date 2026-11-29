@@ -2,7 +2,7 @@ import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import type {
   PullRequestReviewGuideAttention,
   PullRequestReviewGuideStop,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ArrowRightIcon,
   ChevronDownIcon,

@@ -560,6 +560,19 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       }),
     }).pipe(Effect.asVoid);
 
+  // An agent that exits both closes its stdout and fails the next write to its stdin, and which
+  // the connection sees first is a race. Either way the end is named by the process's exit when
+  // it is known within a grace period (on the live clock: a test clock would hold it forever),
+  // so a pending request fails with the exit and its stderr, not with the pipe it found closed.
+  const exitedOr = (fallback: AcpError.AcpError): Effect.Effect<AcpError.AcpError> =>
+    options.terminationError === undefined
+      ? Effect.succeed(fallback)
+      : options.terminationError.pipe(
+          Effect.timeoutOption("250 millis"),
+          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+          Effect.map(Option.getOrElse((): AcpError.AcpError => fallback)),
+        );
+
   const handleTermination = (classify: () => Effect.Effect<AcpError.AcpError>) =>
     Ref.modify(terminationHandled, (handled) => {
       if (handled) {
@@ -889,17 +902,9 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
             });
         return handleTermination(() => Effect.succeed(normalized));
       },
+      // Stdout can close without the process exiting: then the end is the stream's.
       onSuccess: () =>
-        handleTermination(() => {
-          const ended = new AcpError.AcpInputStreamEndedError({});
-          if (!options.terminationError) return Effect.succeed(ended);
-          // Stdout can close without process exit; use a live-clock diagnostic grace period.
-          return options.terminationError.pipe(
-            Effect.timeoutOption("250 millis"),
-            Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-            Effect.map(Option.getOrElse(() => ended)),
-          );
-        }),
+        handleTermination(() => exitedOr(new AcpError.AcpInputStreamEndedError({}))),
     }),
     Effect.forkScoped,
   );
@@ -974,7 +979,8 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
             Effect.andThen(
               Cause.hasInterruptsOnly(cause)
                 ? Effect.void
-                : handleTermination(() => Effect.succeed(error)),
+                : // A write fails when the agent has exited (its stdin is closed).
+                  handleTermination(() => exitedOr(error)),
             ),
           );
         },

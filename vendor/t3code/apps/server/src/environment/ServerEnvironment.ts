@@ -4,7 +4,8 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@consola/conversation";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { ServerEnvironmentIdentity } from "@consola/harness-core/server/ServerEnvironment";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -23,7 +24,7 @@ import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
-import * as ProcessRunner from "../processRunner.ts";
+import * as ProcessRunner from "@consola/harness-core/server/processRunner";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -52,12 +53,8 @@ export class ServerEnvironment extends Context.Service<
   }
 >()("t3/environment/ServerEnvironment") {}
 
-export class ServerEnvironmentIdentity extends Context.Service<
-  ServerEnvironmentIdentity,
-  {
-    readonly getEnvironmentId: Effect.Effect<EnvironmentId>;
-  }
->()("t3/environment/ServerEnvironment/ServerEnvironmentIdentity") {}
+// The identity's port is harness-core's: Codex's sign-in reads it. This file fills it (`layerIdentity`).
+export { ServerEnvironmentIdentity };
 
 function platformOs(platform: NodeJS.Platform): ExecutionEnvironmentDescriptor["platform"]["os"] {
   switch (platform) {

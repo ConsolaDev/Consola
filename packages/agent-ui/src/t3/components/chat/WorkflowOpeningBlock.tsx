@@ -9,7 +9,7 @@ import {
   type RuntimeSubagent,
   type WorkflowOpening,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@consola/harness-core";
 import type {
   EnvironmentId,
   ProviderDriverKind,

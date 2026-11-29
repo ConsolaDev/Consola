@@ -1,0 +1,49 @@
+{
+  "name": "@consola/harness-grok",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Grok harness: its driver and run adapter over the shared ACP adapter, which run `grok agent stdio`, xAI's extensions to the protocol, its status, usage and usage-limit probes, its skills and text generation, and a client subpath for its label, icon and settings form. A fork of t3code's provider-grok.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    },
+    "./server/usage": {
+      "types": "./src/server/usage.ts",
+      "import": "./src/server/usage.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/acp-protocol": "workspace:*",
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-acp": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}

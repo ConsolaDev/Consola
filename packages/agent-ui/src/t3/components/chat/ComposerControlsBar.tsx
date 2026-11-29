@@ -11,7 +11,7 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
-import { type ServerProvider } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ModelSelection,

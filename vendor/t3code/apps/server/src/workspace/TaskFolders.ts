@@ -1,6 +1,5 @@
 import {
   GitCommandError,
-  isRuntimeModeAbove,
   managedPolicyDeniedMessage,
   managedRuntimeModeDenial,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
@@ -13,6 +12,7 @@ import {
   type WorktreeLayoutCommandKind,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
 import {
   linkOriginIsFenced,
   type OrchestrationV2LinkOrigin,
@@ -24,9 +24,9 @@ import {
 } from "@consola/conversation";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@t3tools/shared/git";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

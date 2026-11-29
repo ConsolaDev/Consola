@@ -3,26 +3,23 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandId, MessageId, ThreadId } from '@consola/conversation';
-import type { ServerProvider } from '@t3tools/contracts';
+import type { ServerProvider } from '@consola/harness-core';
 import type {
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
-import { ClaudeOrchestratorReplayHarness } from '@t3tools/provider-claude/testing';
-import type { AnyProviderDriver, ProviderInstance } from '@t3tools/provider-core/server/driver';
-import type { ThreadTitleGenerationInput } from '@t3tools/provider-core/server/textGeneration';
-import { checkpointWorkspace } from '@t3tools/provider-testing/replayWorkspace';
+import { ClaudeReplayHarness } from '@consola/harness-claude/testing';
+import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
+import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
+import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
 import {
   ORCHESTRATOR_REPLAY_FIXTURES,
   ProviderReplayFixtures,
 } from '@t3tools/server-orchestration/testing';
-import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
-import * as ProviderAdapterRegistry from 't3/orchestration-v2/ProviderAdapterRegistry.ts';
 import { materializeReplayTranscriptRuntimeInstructions } from 't3/orchestration-v2/testkit/ReplayRuntimeInstructions.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { hostDriverFor } from '../runtime/drivers.ts';
@@ -69,15 +66,16 @@ const asInstalled = (provider: ServerProvider): ServerProvider => ({
 });
 
 export type ReplayTranscript = Effect.Success<
-  ReturnType<typeof ClaudeOrchestratorReplayHarness.decodeTranscript>
+  ReturnType<typeof ClaudeReplayHarness.decodeTranscript>
 >;
 
 /** The host's own Claude driver: t3's, guarded by `withoutCliCredentialsDriver`. */
 const hostClaudeDriver = hostDriverFor('claude');
 
 /**
- * The host's Claude driver with its orchestration adapter replaced by t3's Claude replay adapter,
- * the way t3's replay harness substitutes it, and a fixed thread title in place of the CLI's. The
+ * The host's Claude driver with its orchestration adapter replaced by Claude's replay adapter
+ * (`@consola/harness-claude/testing`), on the host's own provider host, the way t3's replay harness
+ * substitutes it, and a fixed thread title in place of the CLI's. The
  * `claude` on the PATH is the machine's fake, so its snapshot is made to read as installed.
  *
  * Each title t3 asks this instance for is pushed to `titleRequests` (its model selection): a
@@ -97,12 +95,7 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   titleRequests: ModelSelection[],
 ) {
   const instance = yield* created;
-  const replay = yield* Layer.build(
-    ClaudeOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(transcript),
-  ).pipe(Effect.orDie);
-  const adapter = yield* Context.get(replay, ProviderAdapterRegistry.ProviderAdapterRegistryV2)
-    .get(instance.instanceId)
-    .pipe(Effect.orDie);
+  const adapter = yield* ClaudeReplayHarness.makeAdapter(transcript).pipe(Effect.orDie);
   return {
     ...instance,
     snapshot: {
@@ -146,7 +139,7 @@ export const loadReplay = Effect.fn('loadReplay')(function* (name: string) {
   const recorded = yield* ProviderReplayFixtures.readReplayFixtureTranscript(
     variant.transcriptFile,
   );
-  const transcript = yield* ClaudeOrchestratorReplayHarness.decodeTranscript(
+  const transcript = yield* ClaudeReplayHarness.decodeTranscript(
     materializeReplayTranscriptRuntimeInstructions(recorded, {
       driver: variant.driver,
       model: variant.modelSelection.model,

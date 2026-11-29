@@ -24,9 +24,9 @@ It holds two kinds of data, in two parts of the app (below):
 - **company content**: what a workspace makes and keeps, under the Warp model
   (decided 2026-11-22: Consola hosts the runners and keeps what a workspace
   makes): its teams, factories with their files, runs and the answers to
-  them, cloud sessions, GitHub installations, the tokens minted for them and
-  GitHub's events, and each factory's Slack app with the Slack accounts people
-  linked.
+  them, cloud sessions and the records of their conversations, GitHub
+  installations, the tokens minted for them and GitHub's events, and each
+  factory's Slack app with the Slack accounts people linked.
 
 Until 2026-11-26 these were two apps, `cloud-global` and a regional cell,
 joined by an outbox, a cell token and an event relay. They were merged
@@ -65,8 +65,9 @@ src/
   builds the one HTTP app and hands it to each part, wires the membership port
   (`MembershipReader`, which `company` declares and `accounts` implements) and
   the session reader (`whoIsAsking`, from accounts' `currentSession`), and
-  hands accounts' workspace store the hook that makes a workspace's first team
-  (`openWorkspace`, below, "A workspace is born whole");
+  hands accounts' stores the hooks that keep company's teams true to who is,
+  or will be, in a workspace (`openWorkspace` and the others, below, "A
+  workspace is born whole" and "Members");
 - inside each part, the layer rules hold (below, "The layers");
 - of the workspace's packages, only `@consola/runner-protocol` and
   `@consola/factory-spec` may be imported, and only from `company` and from
@@ -155,7 +156,11 @@ Each part is built in rings, and imports point inward only.
   (`defaultActiveWorkspace`), who may change how a workspace looks
   (`mayManageWorkspace`) and the icons it may wear (`WORKSPACE_ICONS`,
   `checkWorkspaceIcon` in `workspaceIcon.ts`), and `Workspace`, `MyWorkspace`,
-  `Person` and `SignedIn`. It is plain TypeScript, with no I/O and no package.
+  `Person` and `SignedIn`; and what people in a workspace may do
+  (`memberRules.ts`: `mayInviteAs`, `mayManage`, `memberActions`,
+  `wouldLeaveNoOwner`) and what an invite is (`invitation.ts`: states, limits,
+  `judgeAcceptance`; `invitationEmail.ts`: the email's words). It is plain
+  TypeScript, with no I/O and no package.
 - `accounts/application/` holds the use cases (`createWorkspace`,
   `listMyWorkspaces`, `setActiveWorkspace`, `setWorkspaceIcon`,
   `listActiveWorkspaceMembers`, `workspaceForNewSession`, `mayCreateAccount`,
@@ -170,6 +175,8 @@ Each part is built in rings, and imports point inward only.
     `company`'s `MembershipReader` and imports nothing from `company`;
   - `auth/` is Better Auth (`betterAuth.ts`). Its hooks call use cases and run
     no query of their own;
+  - `tokens/` makes an invite's token and its hash (`inviteTokens.ts`), and
+    `email/` is the Resend mailer (`resendMailer.ts`), which imports no SDK;
   - `http/` is accounts' routes: `contract.ts` declares them, and `app.ts`
     registers them (`ACCOUNT_ROUTES`, `registerAccountRoutes`). Each route asks
     a use case and maps its answer to a status and a body.
@@ -179,7 +186,9 @@ Each part is built in rings, and imports point inward only.
 - `company/domain/` holds the rules and the types they speak of: who is asking
   (`caller.ts`: `admitCaller`, `Caller`), teams (`team.ts`), factories
   (`factory.ts`) and their templates (`factoryTemplates.ts`), runs (`run.ts`,
-  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`),
+  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`) and
+  their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
+  `sealedRecordTag`),
   agent runs (`agentRun.ts`) and their follow-ups (`followUp.ts`:
   `followUpBody`, `followUpReach`; `hostAddress.ts`: `hostAddressAllowed`,
   the session host addresses the app calls), and GitHub: who may connect it,
@@ -203,15 +212,18 @@ Each part is built in rings, and imports point inward only.
   runs' in `runs.ts`; `seedDemoRuns` and `seedCodeReviewTeam`; the agent runs'
   `startAgentRunsFor` and `startAgentRun` in `agentRuns.ts`; the cloud
   sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
-  `stopSession`, `applyRunnerUpdate` and `issuePass`; an agent run's
+  `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
+  `receiveRecordMessage`, `sealUnclaimedRecords` and `getSessionRecord`, in
+  `sessionRecords.ts`; an agent run's
   `sendFollowUp`, in `followUps.ts`; a runner's `runnerConnected`, in
   `runners.ts`; and GitHub's `listConnections`,
   `startGitHubInstall`, `finishGitHubInstall`, `readGitHubChoice`,
   `connectChosenInstallation`, `disconnectGitHub`, `receiveGitHubWebhook` and
   `mintGitHubToken`. `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
-  `RunStore`, the `CloudSessionStore`, the `RunnerChannel`, the `PassSigner`,
-  the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
+  `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
+  `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerChannel`, the
+  `PassSigner`, the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
   `FollowUpPorts`; `gitHubPorts.ts` holds GitHub's:
   the GitHub App, the Connect state's signer and the choice's
   (`InstallChoiceSigner`), the webhook signatures, the
@@ -266,8 +278,9 @@ Each part is built in rings, and imports point inward only.
   - `clock/` is the machine's clock, the `Clock`;
   - `runner/` is the `RunnerChannel`, how the app reaches a workspace's
     runner: the runner's socket, a route of its own on `@hono/node-ws`
-    (`runnerSocket.ts`), which calls `runnerConnected` and
-    `applyRunnerUpdate` itself. With no runner configured, its channel is
+    (`runnerSocket.ts`), which calls `runnerConnected`, `applyRunnerUpdate`,
+    `receiveRecordMessage` and `sealUnclaimedRecords` itself. With no runner
+    configured, its channel is
     `noRunner`, which answers that none is connected;
   - `host/` is the `HostChannel`, how the app reaches a running session's
     host, over `fetch`, at the address its runner reported, with the headers
@@ -313,7 +326,11 @@ Each part is built in rings, and imports point inward only.
   the creation transaction is handed from accounts to company:
   `workspaceOpening`, which `compose.ts` hands accounts' stores, is the
   `onCreated` hook that runs `company`'s `openWorkspace` on accounts'
-  transaction, with the one cast of the transaction, commented there.
+  transaction, with the one cast of the transaction (`inCompany`), commented
+  there. `membershipChanges` hands accounts' member and invite stores the
+  other four (below, "Members"). `compose.ts` spreads the ring's hooks into the
+  stores when the app is built, so a test that spies on a hook sets it before
+  the app is built (`restart({})`).
 - `src/main.ts` loads the environment (`.env`, for any variable the shell
   leaves unset), opens and migrates the database, calls `composeApi` and
   serves. It calls `injectWebSocket(server)` for the runner's socket, and on
@@ -381,21 +398,33 @@ Each part is built in rings, and imports point inward only.
   the two parts' `adapters/persistence` and `shared/`, and no HTTP, auth or
   token library. `testing/` is imported only by tests.
 - No file, tests included, imports another app or a workspace package
-  (`@consola/*`, or `consola`, the desktop), with two exceptions, the shared
+  (`@consola/*`, `consola`, the desktop, or a copied t3code package,
+  `@t3tools/*` and `t3`), with two exceptions, the shared
   packages, which `company` alone may import, from any layer, `domain` and
   `application` included, and the ring's own tests too. Only an entry point
   counts: a path inside one is refused.
   - `@consola/runner-protocol` (`packages/runner-protocol`, MIT), what the app
     and its runners say to each other: the messages over a runner's socket,
-    the readers of a repository and a harness, the session pass's claims, and
-    a follow-up for an agent run's host.
-    The protocol calls the app's side of the socket the cell. It does no I/O,
-    which its own boundary test proves. Before changing it, read
+    the readers of a repository and a harness, the session pass's claims, a
+    follow-up for an agent run's host, and the frame of an ended session's
+    record with the rules that copy it out (below, "An ended session's
+    record"). The protocol calls the app's side of the socket the cell. It
+    does no I/O, which its own boundary test proves. Before changing it, read
     `packages/runner-protocol/AGENTS.md`.
   - `@consola/factory-spec` (`packages/factory-spec`, MIT), the factory files'
     schema and parser every runner shares, with which `company` checks the
     files it stores (below, "Factories"). It parses texts it is handed and
     does no I/O.
+- **No conversation package, ever.** No file, tests included, imports a
+  package that reads or drives a conversation's items, by any spelling, a
+  path into its folder included, and none is a dependency of the app or of a
+  workspace package it depends on (`CONVERSATION_PACKAGES` in
+  `src/boundary.test.ts`: `@consola/conversation` and `conversation-*`,
+  `orchestration`, every `harness-*`, the agent CLIs' protocols, `agent-ui`,
+  and the copied t3code packages, `@t3tools/*` and anything under
+  `vendor/t3code/`, until CON-224 removes them). The app keeps a session's record as opaque JSON and reads only
+  its frame, with `@consola/runner-protocol`, so a new kind of item needs no
+  deploy of the app (below, "An ended session's record").
 - Test code is exempt from the layer rules, because it wires real pieces
   together the way `compose.ts` does. Test code is a test (`*.test.ts`) or a
   test's helpers (`*.test-helpers.ts`, beside the module they help test, such
@@ -477,9 +506,11 @@ header. The workspace is the session's active one, and the role is read from
   (`GET /api/runner`, behind the runner's secret) and the session gateway's
   routes (`GET /api/gateway/sessions/{sessionId}/route` and
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
-  session gateway") and the relay's (`POST /api/relay/resolve` and
-  `POST /api/relay/calls`, behind the relay's secret, below, "The relay")
-  take no `requireCaller` and no `x-consola-workspace`,
+  session gateway"), the relay's (`POST /api/relay/resolve` and
+  `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
+  and an invite's preview (`GET /api/invitations/{token}`, the token is the
+  secret, below, "Invites") take no `requireCaller` and no
+  `x-consola-workspace`,
   since no page calls them through the client. A new one needs a reason as
   good, and the company suite's "every route" test has to name it
   (`OPEN_ROUTES`).
@@ -517,7 +548,14 @@ and they are accounts':
   (`listActiveWorkspaceMembers`). Every member may list them: company data
   names people by id only (rule 2, above), so this is how the web app puts a
   name to them (8.2, Teams). No workspace open is 409 `no_active_workspace`;
-  one the person is not in is 403 `not_a_member`;
+  one the person is not in is 403 `not_a_member`. The answer also says what
+  the caller may do (`canInvite`, `inviteRoles`, and per member `actions`), so
+  the web app never reads a role (below, "Members");
+- `PATCH /api/me/workspace/members/{personId}`, `DELETE` the same path and
+  `POST /api/me/workspace/leave`: a member's role, their removal and leaving
+  (below, "Members");
+- the invites' routes, `/api/me/workspace/invitations…`, `/api/invitations/…`
+  and `/api/me/invitations…` (below, "Invites");
 - `GET /api/workspaces`: the person's workspaces, in the order they joined.
   Every workspace an answer names carries its `icon` and `canManage`, whether
   the person may change it (`mayManageWorkspace`), so the web app shows its
@@ -545,11 +583,13 @@ session's `active_organization_id`), and every route it brings is closed:
   clients never have two to choose from.
 
 A member's role is one of `WORKSPACE_ROLES` (`owner`, `admin`, `member`, in
-`shared/`), and the stores read back only a listed one (`roleOf`). Membership
-comes only from making a workspace for now, as its `owner` (`CREATOR_ROLE`):
-signing in joins nothing. Invites, roles and removal (project 3) are routes of
-Consola's own too, on Better Auth's `member` and `invitation` tables, and keep
-the workspace's teams true to `member` in the same transaction (below). Better
+`shared/`), and the stores read back only a listed one (`roleOf`). A
+person is in a workspace by making it, as its `owner` (`CREATOR_ROLE`), or by
+accepting an invite ("Invites"): signing in joins nothing. Roles, removal,
+leaving and invites are routes of Consola's own too, on Better Auth's
+`member` and `invitation` tables, and keep the workspace's teams true to
+`member` in the same transaction (below, "Members"). One row per person and
+workspace (`member_organization_user_unique`). Better
 Auth's `delete-user` route stays off (its default): deleting an account would
 take its `member` rows with it, past that hook, so turning it on means taking
 the person out of every team first. A new session starts in the workspace
@@ -600,12 +640,123 @@ accounts' route list, so a new route is added there on purpose.
   `MembershipReader` whether they are in the workspace (409
   `not_a_workspace_member` if not). `team_member` keeps its foreign key to
   `team`.
-- **Adding and removing members** have no routes yet. When project 3 adds
-  them, each uses the same kind of hook, in the same transaction as its change
-  to `member`: adding a member puts them in the workspace's first team, and
-  removing one takes them out of every team. A role change keeps the teams a
-  member is in, so a person taken out of the first team is not put back by
-  one.
+- **Adding and removing members** use the same kind of hook, in the same
+  transaction as their change to `member` (below, "Members"): joining puts
+  the person in the workspace's first team, and leaving takes them out of
+  every team. A role change keeps the teams a member is in, so a person taken
+  out of the first team is not put back by one.
+
+## Members
+
+Accounts' stores call the ring's hooks inside the transaction that changes
+`member` or `invitation`, each on accounts' own transaction, which `company`'s
+functions use as theirs (`inCompany`, `src/persistence/database.ts`). A hook
+that throws undoes the whole change.
+
+- `onCreated` (`WorkspaceStore.create`): `openWorkspace`, the workspace is
+  born whole (above).
+- `onLeft` (`MembershipWrites`, a removal or someone leaving; the same transaction also cancels the pending invites to their address in that workspace, calling `onInvitationClosed` for each, so an invite made in the gap before they joined cannot bring them back): `leaveWorkspace`
+  takes the person out of every team there and drops their Slack links there.
+- `onInvited` (`InvitationStore.create`): `holdInvitationTeams` holds the
+  teams the invite joins them to (`invitation_team`, company's table, with its
+  `workspace_id`). A team the workspace does not have makes the hook answer so,
+  and the invite is rolled back (400 `team_unknown`).
+- `onJoined` (`InvitationStore.accept`): `joinWorkspace` first clears any
+  place or link left from an earlier stay, then puts the person in the first
+  team and in every team the invite held, and lets go of the holds.
+- `onInvitationClosed` (revoke, decline, and an accept by someone who is a
+  member already): `dropInvitationTeams` lets go of the holds, so no team
+  shows an invite nobody can accept.
+
+The rules are `domain/memberRules.ts`, and the answers carry them so a page
+shows controls by what the API says: an owner may give or invite as any role,
+an admin as `admin` or `member` and may act on anyone but an owner, a member
+may do none of it. The last owner can neither be demoted, removed nor leave
+(409 `last_owner`).
+
+- **The routes** are `PATCH` and `DELETE /api/me/workspace/members/{personId}`
+  and `POST /api/me/workspace/leave`. Nobody removes themselves: they leave.
+  Removal and leaving end the person's cloud sessions in the workspace too
+  (`company`'s `cloudSessions`), and a removal stands when those cannot be
+  ended: the failure is logged and not retried, so the sessions may keep
+  running until they end on their own.
+- **The writes lock, then judge.** `MembershipWrites` locks the workspace's
+  owner rows, the target's and the asker's (`FOR UPDATE … ORDER BY id`, in id
+  order so two changes never wait on each other in a circle), then judges the
+  last-owner rule and the permission again on the locked rows, never on what
+  the use case read before: a change that waited reads the rows as the other
+  left them. Accepting locks the invitation row and share-locks the sender's
+  and the person's `member` rows in the same id order.
+- **Accounts routes that act on the active workspace** check
+  `x-consola-workspace` as company's do (409 `workspace_switched`;
+  `WORKSPACE_HEADER` lives in `src/shared/`). The ones that cannot, because
+  the person is not in the workspace yet, say so (accepting and declining an
+  invite, `GET /api/me/invitations`).
+- **Concurrency is tested on PGlite**, which runs one transaction at a time,
+  so the locks are right by reading, not by a test of two connections. A
+  real-Postgres two-connection test is not part of the suite yet.
+
+## Invites
+
+An invite is a Better Auth `invitation` row (`email`, `role`, `status`,
+`expires_at`, `inviter_id`) with this app's own columns beside it: the token's
+hash, the last email's status and `invitation_send`, the log of emails sent.
+The use cases are `accounts/application/invitations.ts`, the store
+`adapters/persistence/invitationStore.ts`.
+
+- **Who may.** An owner invites as any role, an admin as `admin` or `member`,
+  a member not at all (`mayInviteAs`; 403 `not_allowed`). Resending, making a
+  new link and revoking are `mayManageInvitation`: an owner for any invite, an
+  admin for any but an owner's. The list (`GET …/invitations`, owners and
+  admins) says `canManage` per invite. An invite may name teams (`teamIds`, at
+  most 50) the person joins with it.
+- **The token.** 32 random bytes, base64url (`inviteTokens.ts`); only its
+  SHA-256 is stored, so the link cannot be read back: a new one is made by
+  resending or `POST …/link`, and the earlier one stops working. The link is
+  `<PUBLIC_URL>/#/invite/<token>`. The preview `GET /api/invitations/{token}`
+  is open (a session is optional and no header is taken; it is in the company
+  suite's `OPEN_ROUTES`): with a session, the answer also says whether the
+  invite is for the person signed in (`forYou`). The token is the secret, and it shows a masked address (`maskEmail`) and never
+  the invite's id. The token travels in that URL's path, so it appears in the
+  access logs of any proxy in front of the API.
+- **States.** The API says `pending`, `accepted`, `declined`, `revoked`,
+  `expired` or `sender_cannot_grant`; the database keeps Better Auth's
+  `pending`, `accepted`, `rejected` and `canceled`. `invitationState` reads
+  the stored status first, then the expiry (seven days from the send), then
+  whether the sender is still in the workspace with a role that may invite as
+  the invite's: otherwise `sender_cannot_grant`, until someone resends it.
+- **Accepting**, by link or by id (`POST /api/invitations/{token}/accept`,
+  `POST /api/me/invitations/{invitationId}/accept`), judges in this order
+  (`judgeAcceptance`): the person's address is verified and is the invited one,
+  whatever its case (403 `invitation_for_another_email`); they are a member
+  already and the invite is pending or accepted (the same answer as a first
+  accept, 200: a pending one is used up); any other state is 410
+  `invitation_closed`, with its state, as it is for a person who is not a member
+  and whose invite is not pending (one who accepted and was removed since stays
+  out on the same link); then they join, with the
+  invite's role, and their session opens the workspace. The sender's standing
+  is the fourth check, inside the state. Declining takes the first and third.
+  `GET /api/me/invitations` lists the pending invites to the person's
+  verified address, leaving out expired ones and ones whose sender cannot
+  grant.
+- **Limits and the send log.** With a mailer, at most 50 emails per sender
+  (across workspaces), 50 per workspace and 3 per address in a workspace in 24
+  hours; without one nothing is sent and only the limit of 200 pending invites
+  per workspace holds. Each is 429 `invite_limit`. An address is
+  at most 254 characters. A send is reserved inside the transaction of the
+  change (`emailsLeft`) under `pg_advisory_xact_lock`, the sender's and then
+  the workspace's, always in that order, and logged there; revoked invites
+  count, and a failed send counts too, so inviting again and again never sends
+  more. A resend gives the person as its sender and an expired invite a new
+  week.
+- **The mailer.** `RESEND_API_KEY` and `EMAIL_FROM`, both or neither
+  (`config.ts` refuses one without the other). With both, `composeApi` builds
+  the Resend mailer, which sends with `fetch`, times out and answers only
+  `sent` or `failed`, and logs nothing of the message. With neither, no email
+  goes: an invite is made, its link handed back, and its `emailStatus` is
+  `off`. A new link (`…/link`) also sets `off`, since nobody was emailed it.
+  No test reaches Resend: the suites hand `composeApi` a recording fake.
+  Names in the subject are cut to 40 characters (`invitationEmail.ts`).
 
 ## Regions
 
@@ -970,9 +1121,8 @@ all under `company/`.
   `person_id`, `added_at`). A team member's row points at its team through
   both ids, so a place is always in a team of its own workspace. `person_id`
   is the person's id, with no foreign key (rule 2): only a member of the
-  workspace is put in one of its teams (below), and once project 3 adds
-  removal, a member who leaves the workspace leaves every team in the same
-  transaction ("A workspace is born whole").
+  workspace is put in one of its teams (below), and a member who leaves
+  or is removed leaves every team in the same transaction ("Members").
 - **The first team.** Every workspace has exactly one (`team_first_unique`),
   called `FIRST_TEAM_NAME` (`General`) until someone renames it. It is made
   with the workspace, in the same transaction, by `openWorkspace`, with the
@@ -1241,6 +1391,8 @@ runner through the `RunnerChannel` port.
   caller's own sessions, newest first; an agent run is a run, listed with
   the runs, below "Agent runs"),
   `GET /api/cloud-sessions/{sessionId}` (`getCloudSession`),
+  `GET /api/cloud-sessions/{sessionId}/record` (`getCloudSessionRecord`,
+  below, "An ended session's record"),
   `POST /api/cloud-sessions/{sessionId}/stop` (`postCloudSessionStop`, 202)
   and `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
   below, "Passes"). They answer codes: `no_runner` (503),
@@ -1637,8 +1789,25 @@ calls this side of the socket the cell.
   (the protocol's `RUNNER_SOCKET_FRAME_LIMIT_BYTES`, 4 MiB, ws's
   `maxPayload`); a larger one closes the socket with 1009 before it is read. A
   frame that is not text, not JSON or not a message `readRunnerMessage` reads
-  is logged with the reader's reason alone, never the frame, and dropped, and
-  the socket stays open.
+  is logged with the reader's reason alone, never the frame, and dropped,
+  unanswered, and the socket stays open: a message the reader refuses names no
+  session the app can trust. A record's `record.batch` and `record.seal` go to
+  `receiveRecordMessage`, and its answer back on the socket they came on
+  (below, "An ended session's record"). At most `RUNNER_QUEUED_MAX_BYTES`
+  (48 MiB) of the runner's frames wait to be handled, counted as they came,
+  before they are parsed, across all its sockets (the secret admits one
+  runner, so every socket is its): a socket that closes leaves its frames in
+  the queue, still counted, while the runner's next socket sends what was not
+  answered again. The frame that would pass it closes the socket it came on
+  with `RUNNER_SOCKET_CLOSE.backlogged` (4001), logged, and nothing that socket
+  sends after is read, while what was queued before is handled as ever. The cap
+  is three times the 16 MiB a runner keeps of its records out unanswered on a
+  connection (`RECORD_IN_FLIGHT_MAX_BYTES`, `packages/runner/AGENTS.md`,
+  "Copying a session's record out"), and the two move together: room for a
+  window still waiting, the one message a round a runner probes with while its
+  answers are overdue, and the next window after a reconnect while the last
+  one's frames still wait. So an honest one never reaches it; one that does
+  dials again and sends what was not answered.
 - **One runner per workspace.** The runner serves `RUNNER_WORKSPACE_ID`,
   whatever its `hello` calls it. Every socket's messages are handled one at a
   time, in one queue, in the order the app read them, whichever socket they
@@ -1664,11 +1833,124 @@ calls this side of the socket the cell.
   `runner_restarted`; and every listed id the app holds as ended, does not
   know, or holds as another runner's, gets a `session.stop`. An id in both
   lists is ended, and so is stopped (ended wins); an id listed twice counts
-  once. Rows of another runner or workspace are never changed.
+  once. Rows of another runner or workspace are never changed. Then, still
+  judging it, `sealUnclaimedRecords` seals the records no runner will seal
+  (below, "An ended session's record"); a list of them that cannot be read
+  closes the socket with 1011 too.
+- **A record's messages** are taken under the rule an update is: dropped,
+  logged by their type alone and unanswered, before the socket's `hello` and
+  on a socket another `hello` replaced, since the runner sends them again on
+  the socket that serves it.
 - **The channel.** `startSession` sends `session.start` with the pass key's
   public half, and `stopSession` a `session.stop`, only on the open socket of
   the runner named, for its workspace; otherwise each rejects, and the use
   cases already answer that.
+
+## An ended session's record
+
+A cloud session's conversation lives in its sandbox's memory, and the sandbox
+stops after ten idle minutes. Its runner copies the session's record out as it
+runs, in numbered batches, and seals it when the session ends; the app keeps
+it and serves it back, so a page can show a conversation whose sandbox has
+stopped (CON-200). The messages, the caps and the rule each message is judged
+by are `@consola/runner-protocol`'s (`packages/runner-protocol/AGENTS.md`,
+"Copying a record out"), which is authoritative: this is the cell's side of
+it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
+`company/application/sessionRecords.ts`, the store in
+`company/adapters/persistence/conversationRecords.ts`.
+
+- **Opaque.** The app reads a record's frame with the protocol alone
+  (`readRunnerMessage`, `judgeConversationRecordMessage`,
+  `sealConversationRecordParts`) and never opens an event, so a new kind of
+  item needs no deploy of the app, and it imports no conversation package
+  (above, "The dependency rule"). Nothing logs what a record holds: a line
+  names ids, numbers and the protocol's reasons, which name fields.
+- **The tables**, each with its `workspace_id`: `conversation_record`, one row
+  per session, made with its first batch and gone with the session (a foreign
+  key to `cloud_session`, cascading), holding the copy (`held`, `bytes`,
+  `sealed`) and, once sealed, who sealed it (`sealed_by`: `runner` or
+  `consola`), why the app refused the copy if it did (`refusal`), and the
+  record as the JSON text its sealer wrote (`record`, with the app documents
+  it leaves out in `dropped_app_documents`), or why its parts could not be put
+  together (`unreadable`); and `conversation_record_batch`, the part each batch
+  carried, as JSON text, until the seal. Text, never `json` or `jsonb`, which
+  refuse the `\u0000` escape an event can hold. Check constraints hold the
+  rules on the row as a backstop.
+- **Whose.** A message counts only for a session the app holds as that
+  runner's, in its workspace (`belongsToRunner`), as an update does; any other
+  is answered `record.refused`, and no copy is touched. A session's status
+  does not matter: its record is sealed after it ends.
+- **Each message** (`receiveRecordMessage`) is judged by
+  `judgeConversationRecordMessage` against the copy the app holds
+  (`EMPTY_CONVERSATION_RECORD_COPY` before the first batch), handed the batch
+  it holds at that number only for an unsealed copy below `held`:
+  - `keep`: a batch is kept with the copy that holds it in one transaction, a
+    compare-and-set on the copy it was judged against, then acknowledged. A
+    seal puts the record together (`sealConversationRecordParts`), keeps it
+    with the sealed copy and drops the batches, in one transaction, then
+    acknowledges it, so a later message below its last is acknowledged without
+    being compared. A record whose parts cannot be put together is sealed
+    `unreadable` all the same, and its seal refused: the app could never keep
+    it. The app documents the record leaves out are logged, by place and
+    reason, and kept with it;
+  - `repeat`: the ack of the last message held; `ahead`, a gap: a
+    `record.resend` from the next it takes, never a refusal;
+  - `refuse`: what the copy holds is sealed at once (`sealWith`: `too-large`
+    for the cap, `unfinished` otherwise) with the app's own end
+    (`consolaEnd`: when the session ended, or now while it runs) and the
+    reason kept as `refusal`, then `record.refused` is answered. The copy
+    comes back sealed, so what was still in flight is acked below its last
+    and refused past it, never sealed again.
+
+  An answer is sent only once what it answers is kept. A write that finds the
+  copy moved, or a store that fails, answers nothing: the runner sends the
+  message again.
+- **The size cap** is the protocol's `CONVERSATION_RECORD_MAX_BYTES` (32 MiB,
+  its batches together, as `conversationRecordBatchBytes` counts them), which
+  the judge applies: the batch that would pass it is refused with its reason,
+  and the record sealed `too-large` with what it held.
+- **No runner will seal it** (`sealUnclaimedRecords`): as a runner's `hello`
+  is judged, and only then, every record the app holds unsealed of that
+  runner's sessions, in its workspace, that the `hello` lists in neither
+  `runningSessionIds` nor `copyingSessionIds` is sealed `unfinished`, with
+  the app's own end. One it cannot seal now is logged and left for the next
+  `hello`, so one record never keeps a runner from being judged. Never at a
+  session's end, which would seal a record its runner is still copying and
+  refuse the runner's own seal.
+- **The route** (`GET /api/cloud-sessions/{sessionId}/record`,
+  `getCloudSessionRecord`, `getSessionRecord`), behind `requireCaller`, for a
+  session the caller sees (`isSeenBy`: their own, or an agent run of the
+  workspace), else 404 `not_found`. It answers `CloudSessionRecord`, by its
+  `state`: `none` (no part of one held: nothing copied yet, or nothing ever
+  will be), `copying` (not sealed yet), `sealed` (the `record` as its sealer
+  wrote it, opaque in the contract, which a reader of items opens with
+  `@consola/conversation`'s envelope; `sealedBy`, `refusal` and
+  `droppedAppDocuments`; the record's own `cutOff` says whether it is whole)
+  or `unreadable` (its `reason`). A sealed or unreadable record never changes.
+  - **The record is never parsed.** The store reads a record's facts
+    (`recordOf`) apart from its text (`recordTextOf`), and the route splices
+    that text, as the sealer wrote it, into the answer after the facts
+    (`sealedRecordBody`): parsing and writing back up to 32 MiB would hold the
+    one event loop, the runner's socket included, for every read. The answer
+    is built as text, so it is the route's one cast past `app.openapi`'s typed
+    answers (with the 304's, whose body is `null`); the HTTP suites read it
+    back with the contract's schema.
+  - **A sealed answer is kept by the browser.** It carries an `ETag`
+    (`sealedRecordTag`: `SEALED_RECORD_ANSWER_VERSION`, moved whenever the
+    answer's shape changes, and the messages the copy holds, which a sealed
+    copy never changes) and `Cache-Control: private, immutable`; a read that
+    names the tag (`If-None-Match`, weakly, `*` included) is 304 with no body,
+    and the record is not read at all. Every other state carries neither.
+  - **`none` and `copying` can be for good**: no batch ever kept, or a runner
+    that never says `hello` again, or restarts under another `--runner-id`
+    (`listUnsealed` reads by the runner's id). A reader polls them while the
+    session runs and for a grace period after it ends (a few minutes), then
+    stops and says the record was never kept (CON-195, CON-200).
+- **Tests.** `application/sessionRecords.test.ts` holds the rules on the real
+  store, the cap with full-size batches included; `conversationRecords.test.ts`
+  the store's compare-and-sets; `runnerSocket.test.ts` the socket's answers and
+  its `hello`; `adapters/http/cloudSessions.test.ts` and `companyApp.test.ts`
+  the route, the latter end to end through a runner's socket.
 
 ## The session gateway
 
@@ -2023,7 +2305,9 @@ holds the runner's secret or the pass key.
 
 PGlite runs one transaction at a time, so a test of what concurrent
 transactions do proves something only on a real Postgres. A compare-and-set
-is therefore also tested directly, on the store.
+is therefore also tested directly, on the store, and the locks of members and
+invites ("Members") are right by reading: a real-Postgres two-connection test
+is not part of the suite yet.
 
 ## Generated files
 
@@ -2045,6 +2329,13 @@ is therefore also tested directly, on the store.
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started
   again at `0000_init` when the apps merged, so a database from before it is
   not migrated: delete `.data` and start fresh (`README.md`).
+- `database.test.ts` holds `ONLY_IN_THE_CHAIN`: the indexes only the
+  migrations make, which the comparison with a database made from the schema
+  leaves out, each with its reason (`member_organization_user_unique`, which
+  Better Auth's generator cannot write as a composite index, and
+  `invitation_pending_email_unique`, a partial index). A new one is added
+  there with its reason, and the test fails if one named there is not in the
+  chain.
 - For a required column on a table that has rows, drizzle-kit writes
   `ADD COLUMN … NOT NULL`, which fails on those rows: edit the generated SQL to
   add the column, fill it and then require it, and test it from a database

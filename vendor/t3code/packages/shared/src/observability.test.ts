@@ -17,10 +17,8 @@ import * as Tracer from "effect/Tracer";
 import type { OtlpTracer } from "effect/observability";
 
 import {
-  causeErrorTag,
   compactTraceAttributes,
   decodeOtlpTraceRecords,
-  errorTag,
   makeLocalFileTracer,
   makeTraceSink,
   type EffectTraceRecord,
@@ -29,6 +27,10 @@ import {
   truncateTraceAttributes,
   processServiceInstanceId,
 } from "./observability.ts";
+import {
+  causeErrorTag,
+  errorTag,
+} from "@consola/harness-core/shared/observability";
 
 describe("processServiceInstanceId", () => {
   it("stays the same for the process unless the operator set one", () => {

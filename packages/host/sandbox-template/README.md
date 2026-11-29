@@ -21,9 +21,10 @@ neither is ever published, shared or released (root `AGENTS.md`, "Licensing").
 | `@ff-labs/fff-node`, with `@ff-labs/fff-bin-linux-x64-gnu` | 0.11.0 | npm, in `/opt/consola/node_modules`, with t3's patch |
 | `ffi-rs`, with `@yuuang/ffi-rs-linux-x64-gnu` | 1.3.2 | npm, in `/opt/consola/node_modules` |
 
-- **The host**, `/opt/consola/consola-host.mjs`, and t3's Claude history
-  worker beside it, `/opt/consola/claude-history-worker.mjs`, which t3's Claude
-  adapter runs as a process of its own to read a conversation it resumes. Both
+- **The host**, `/opt/consola/consola-host.mjs`, and Claude's history worker
+  beside it, `/opt/consola/claude-history-worker.mjs` (from
+  `@consola/harness-claude`), which Claude's adapter runs as a process of its
+  own to read a conversation it resumes. Both
   are ESM files from `pnpm --filter @consola/host bundle` (`scripts/bundle.ts`),
   each holding all it runs but Node's own modules and two packages t3 requires
   at run time from beside it: `@ff-labs/fff-node` (t3's workspace file search,

@@ -1,6 +1,4 @@
 import {
-  BackgroundActivityProfile,
-  BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
   HostPressureLevel,
   OrchestratorMcpEnvironmentTarget,
@@ -8,6 +6,10 @@ import {
   ServerSettings,
   ServerSettingsPatch,
 } from "@t3tools/contracts";
+import {
+  BackgroundActivityProfile,
+  BackgroundActivityProfileSelection,
+} from "@consola/harness-core";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";

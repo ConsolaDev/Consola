@@ -1,9 +1,9 @@
 import {
   type AuthMcpApprovalDecision,
   type AuthMcpApprovalDetails,
-  isRuntimeModeAbove,
   parseMcpApprovalCode,
 } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
 import { type AuthMcpClientAccess } from "@consola/conversation";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 

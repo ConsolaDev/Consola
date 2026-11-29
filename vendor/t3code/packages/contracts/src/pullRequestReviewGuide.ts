@@ -1,57 +1,6 @@
 import * as Schema from "effect/Schema";
-import {
-  IsoDateTime,
-  ModelSelection,
-  PositiveInt,
-  TrimmedNonEmptyString,
-} from "@consola/conversation";
-
-export const PullRequestReviewGuideAttention = Schema.Struct({
-  kind: Schema.Literals(["tradeoff", "contract", "product", "risk", "accessibility"]),
-  note: TrimmedNonEmptyString,
-});
-export type PullRequestReviewGuideAttention = typeof PullRequestReviewGuideAttention.Type;
-
-export const PullRequestReviewGuideExcerpt = Schema.Struct({
-  path: TrimmedNonEmptyString,
-  side: Schema.Literals(["new", "old"]),
-  start: PositiveInt,
-  end: PositiveInt,
-  caption: Schema.String,
-});
-export type PullRequestReviewGuideExcerpt = typeof PullRequestReviewGuideExcerpt.Type;
-
-export const PullRequestReviewGuideNote = Schema.Struct({
-  path: TrimmedNonEmptyString,
-  line: PositiveInt,
-  title: TrimmedNonEmptyString,
-  body: Schema.String,
-});
-export type PullRequestReviewGuideNote = typeof PullRequestReviewGuideNote.Type;
-
-export const PullRequestReviewGuideStop = Schema.Struct({
-  title: TrimmedNonEmptyString,
-  summary: Schema.String,
-  attention: Schema.NullOr(PullRequestReviewGuideAttention),
-  excerpts: Schema.Array(PullRequestReviewGuideExcerpt),
-  files: Schema.Array(
-    Schema.Struct({
-      path: TrimmedNonEmptyString,
-      note: Schema.optionalKey(Schema.String),
-    }),
-  ),
-  notes: Schema.Array(PullRequestReviewGuideNote),
-  questions: Schema.Array(TrimmedNonEmptyString),
-});
-export type PullRequestReviewGuideStop = typeof PullRequestReviewGuideStop.Type;
-
-export const PullRequestReviewGuide = Schema.Struct({
-  headSha: TrimmedNonEmptyString,
-  generatedAt: IsoDateTime,
-  modelSelection: ModelSelection,
-  stops: Schema.Array(PullRequestReviewGuideStop),
-});
-export type PullRequestReviewGuide = typeof PullRequestReviewGuide.Type;
+import { IsoDateTime, TrimmedNonEmptyString } from "@consola/conversation";
+import { PullRequestReviewGuide } from "@consola/harness-core";
 
 export const PullRequestReviewGuideRun = Schema.Union([
   Schema.TaggedStruct("Running", {

@@ -22,7 +22,7 @@ import * as Effect from "effect/Effect";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import * as NetService from "@t3tools/shared/Net";
+import * as NetService from "@consola/harness-core/server/Net";
 
 import { loopbackBindAddress } from "../auth/utils.ts";
 

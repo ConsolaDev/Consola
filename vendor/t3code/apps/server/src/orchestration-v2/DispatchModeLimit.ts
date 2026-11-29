@@ -1,4 +1,4 @@
-import { isRuntimeModeAbove } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
 import {
   type OrchestrationV2DomainEvent,
   type ProviderInteractionMode,

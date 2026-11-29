@@ -70,7 +70,8 @@ overrides:
   # t3's @effect/vitest patch imports vite-plus/test in place of vitest.
   '@effect/vitest>vitest': '-'
   # OpenCode 2's client, protocol and schema pin an exact Effect, and their
-  # schemas fail to decode under a second copy of it.
+  # schemas fail to decode under a second copy of it. @consola/harness-opencode,
+  # t3's provider-opencode forked out of the copy, installs them.
   '@opencode/client>effect': 4.1.6
   '@opencode/protocol>effect': 4.1.6
   '@opencode/schema>effect': 4.1.6

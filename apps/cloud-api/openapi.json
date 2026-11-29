@@ -246,7 +246,39 @@
         ],
         "description": "An icon from the desktop app’s set, or null to take the icon off."
       },
-      "WorkspaceMember": {
+      "MembersList": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedMember"
+            }
+          },
+          "canInvite": {
+            "type": "boolean"
+          },
+          "inviteRoles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "owner",
+                "admin",
+                "member"
+              ]
+            }
+          }
+        },
+        "required": [
+          "members",
+          "canInvite",
+          "inviteRoles"
+        ],
+        "additionalProperties": false,
+        "description": "The members, with their roles and what the person may do with each, and whether and as which roles they may invite."
+      },
+      "ListedMember": {
         "type": "object",
         "properties": {
           "id": {
@@ -275,6 +307,34 @@
               "admin",
               "member"
             ]
+          },
+          "actions": {
+            "type": "object",
+            "properties": {
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "admin",
+                    "member"
+                  ]
+                }
+              },
+              "remove": {
+                "type": "boolean"
+              },
+              "leave": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "roles",
+              "remove",
+              "leave"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -282,10 +342,493 @@
           "name",
           "email",
           "image",
-          "role"
+          "role",
+          "actions"
         ],
         "additionalProperties": false,
-        "description": "A member of a workspace, as its other members see them."
+        "description": "A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave."
+      },
+      "MemberRoleChange": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "description": "The role the member is to have."
+      },
+      "LeftWorkspace": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "workspace"
+        ],
+        "additionalProperties": false,
+        "description": "The workspace the person’s session opens now, or null when they are in none."
+      },
+      "InvitationsList": {
+        "type": "object",
+        "properties": {
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedInvitation"
+            }
+          }
+        },
+        "required": [
+          "invitations"
+        ],
+        "additionalProperties": false
+      },
+      "ListedInvitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "description": "The address invited, trimmed and lowercase."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "revoked",
+              "expired",
+              "sender_cannot_grant"
+            ],
+            "description": "Where the invite stands: `expired` past its expiry, `sender_cannot_grant` once its sender is out of the workspace or no longer holds a role that may invite as `role` (a resend makes the presser its sender)."
+          },
+          "senderName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who sent it last: who made it, or who last resent it or made a new link."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When it expires, as an ISO time."
+          },
+          "emailStatus": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "failed",
+              "off"
+            ],
+            "description": "How the email with its current link went: `sent`, `failed`, or `off` when no email carries it (no email is configured, a resend went without one, or a new link was made)."
+          },
+          "canManage": {
+            "type": "boolean",
+            "description": "Whether the person may resend it, make a new link for it, or revoke it: an owner any, an admin any but an owner’s."
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "state",
+          "senderName",
+          "expiresAt",
+          "emailStatus",
+          "canManage"
+        ],
+        "additionalProperties": false,
+        "description": "A pending invite, as an owner or admin sees it."
+      },
+      "InviteSent": {
+        "type": "object",
+        "properties": {
+          "invitation": {
+            "$ref": "#/components/schemas/ListedInvitation"
+          },
+          "link": {
+            "type": "string",
+            "description": "The link that opens the invite, holding its token: the only place the token is. A new one stops the earlier link working."
+          },
+          "email": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "failed",
+              "off"
+            ],
+            "description": "How its email went: `sent`, `failed` (the invite stands; hand the link on), or `off` when no email is configured."
+          }
+        },
+        "required": [
+          "invitation",
+          "link",
+          "email"
+        ],
+        "additionalProperties": false,
+        "description": "An invite made or sent again, with its link."
+      },
+      "AlreadyInvited": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "already_invited"
+            ]
+          },
+          "invitation": {
+            "$ref": "#/components/schemas/ListedInvitation"
+          }
+        },
+        "required": [
+          "error",
+          "invitation"
+        ],
+        "additionalProperties": false,
+        "description": "The address has a pending invite already (expired or not): it is this one."
+      },
+      "InviteRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          },
+          "teamIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "default": []
+          }
+        },
+        "required": [
+          "email",
+          "role"
+        ],
+        "description": "An address (at most 254 characters once trimmed), the role to join as (at most the inviter’s own; an admin never invites an owner), and the teams of the workspace to join, each held once however often it is named."
+      },
+      "InviteLinked": {
+        "type": "object",
+        "properties": {
+          "invitation": {
+            "$ref": "#/components/schemas/ListedInvitation"
+          },
+          "link": {
+            "type": "string",
+            "description": "The link that opens the invite, holding its token: the only place the token is. A new one stops the earlier link working."
+          }
+        },
+        "required": [
+          "invitation",
+          "link"
+        ],
+        "additionalProperties": false,
+        "description": "An invite with a new link, which no email carried."
+      },
+      "InvitationPreview": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "revoked",
+              "expired",
+              "sender_cannot_grant"
+            ],
+            "description": "Where the invite stands: only a `pending` one can be accepted. `sender_cannot_grant` once its sender is out of the workspace or no longer holds a role that may invite as `role`, until someone resends it."
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/InvitedWorkspace"
+          },
+          "senderName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          },
+          "invitedEmail": {
+            "type": "string",
+            "description": "The address invited, masked: its first character, then `…@` and its domain."
+          },
+          "forYou": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the invite is for the person signed in (their address, verified, whatever its case); null with nobody signed in."
+          }
+        },
+        "required": [
+          "state",
+          "workspace",
+          "senderName",
+          "role",
+          "invitedEmail",
+          "forYou"
+        ],
+        "additionalProperties": false,
+        "description": "What an invite link is, to whoever holds it."
+      },
+      "InvitedWorkspace": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "layout",
+                  "briefcase",
+                  "home",
+                  "code",
+                  "terminal",
+                  "rocket",
+                  "flask",
+                  "lightbulb",
+                  "palette",
+                  "book",
+                  "graduation-cap",
+                  "globe",
+                  "heart",
+                  "star",
+                  "zap",
+                  "coffee",
+                  "music",
+                  "gamepad",
+                  "camera",
+                  "compass",
+                  "mountain",
+                  "leaf",
+                  "sun",
+                  "moon",
+                  "emoji-rocket",
+                  "emoji-sparkles",
+                  "emoji-lightning",
+                  "emoji-fire",
+                  "emoji-target",
+                  "emoji-brain",
+                  "emoji-bulb",
+                  "emoji-tools",
+                  "emoji-laptop",
+                  "emoji-robot",
+                  "emoji-flask",
+                  "emoji-palette",
+                  "emoji-books",
+                  "emoji-note",
+                  "emoji-briefcase",
+                  "emoji-house",
+                  "emoji-coffee",
+                  "emoji-seedling",
+                  "emoji-tree",
+                  "emoji-mountain",
+                  "emoji-ocean",
+                  "emoji-sun",
+                  "emoji-moon",
+                  "emoji-globe",
+                  "emoji-star",
+                  "emoji-heart",
+                  "emoji-music",
+                  "emoji-gamepad",
+                  "emoji-cat",
+                  "emoji-dog",
+                  "emoji-fox",
+                  "emoji-unicorn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "icon"
+        ],
+        "additionalProperties": false,
+        "description": "The workspace an invite is to, as the person invited sees it before joining."
+      },
+      "InvitationAccepted": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "$ref": "#/components/schemas/MyWorkspace"
+          }
+        },
+        "required": [
+          "workspace"
+        ],
+        "additionalProperties": false,
+        "description": "The workspace the person joined, now their session’s active one."
+      },
+      "InvitationForAnotherEmail": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invitation_for_another_email"
+            ]
+          },
+          "invitedEmail": {
+            "type": "string",
+            "description": "The address invited, masked."
+          }
+        },
+        "required": [
+          "error",
+          "invitedEmail"
+        ],
+        "additionalProperties": false,
+        "description": "The invite is for another address than the person’s, or their address is not verified."
+      },
+      "InvitationClosed": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invitation_closed"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "declined",
+              "revoked",
+              "expired",
+              "sender_cannot_grant"
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "state"
+        ],
+        "additionalProperties": false,
+        "description": "The invite can no longer be answered, and this is where it stands."
+      },
+      "MyInvitationsList": {
+        "type": "object",
+        "properties": {
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyInvitation"
+            }
+          }
+        },
+        "required": [
+          "invitations"
+        ],
+        "additionalProperties": false
+      },
+      "MyInvitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/InvitedWorkspace"
+          },
+          "senderName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When it expires, as an ISO time."
+          }
+        },
+        "required": [
+          "id",
+          "workspace",
+          "senderName",
+          "role",
+          "expiresAt"
+        ],
+        "additionalProperties": false,
+        "description": "An invite the person may accept now."
       },
       "InvalidWorkspace": {
         "type": "object",
@@ -371,13 +914,21 @@
               "type": "string"
             },
             "description": "Its members’ ids, in the order they joined it: only people who are members of the workspace now."
+          },
+          "invitationIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The pending invites that put the person they invite in it, by id, in the order they were made: for owners and admins; empty for a member."
           }
         },
         "required": [
           "id",
           "name",
           "first",
-          "memberIds"
+          "memberIds",
+          "invitationIds"
         ],
         "additionalProperties": false
       },
@@ -2524,6 +3075,129 @@
         "additionalProperties": false,
         "description": "Exactly these two fields: a body naming anything else, a workspace above all, is refused."
       },
+      "CloudSessionRecord": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": false,
+            "description": "Consola holds no part of a record for the session: none was copied out yet, or none ever will be (its runner copies none, or never connects again). It may stay so for good."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "copying"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": false,
+            "description": "The runner is copying the record out, and has not sealed it yet. It may stay so for good, should its runner never connect again under the same id."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "sealed"
+                ]
+              },
+              "sealedBy": {
+                "type": "string",
+                "enum": [
+                  "runner",
+                  "consola"
+                ],
+                "description": "`runner`: its runner sealed it. `consola`: Consola sealed it itself, for a copy it refused (`refusal`) or one no runner will seal (its runner restarted, or gave the copy up), with what it held."
+              },
+              "refusal": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why Consola refused the copy and sealed it, such as the size cap; null when it refused nothing."
+              },
+              "record": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "The record, as its sealer wrote it: `@consola/runner-protocol`'s frame (`format`, `version`, `threadId`, `startedAt`, `events`, `appDocuments`, `endedAt`, `cutOff`), whose `events` only a reader of a conversation's items opens (`@consola/conversation`'s envelope). Its `cutOff` says whether it is whole. Consola never opens it."
+              },
+              "droppedAppDocuments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DroppedAppDocument"
+                }
+              }
+            },
+            "required": [
+              "state",
+              "sealedBy",
+              "refusal",
+              "record",
+              "droppedAppDocuments"
+            ],
+            "additionalProperties": false,
+            "description": "The whole record, sealed."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unreadable"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why: names the field, never what it held."
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "description": "Sealed, but its parts could not be put together into a record."
+          }
+        ],
+        "description": "An ended session's record, as its runner copied it out of the sandbox: none, being copied, sealed, or unreadable."
+      },
+      "DroppedAppDocument": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "Its place among the documents the record's batches named, from 0."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why: names the field, never what it held."
+          }
+        },
+        "required": [
+          "index",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "description": "An MCP app document the record leaves out, as its reader would: its tool shows as a plain row."
+      },
       "CloudSessionPass": {
         "type": "object",
         "properties": {
@@ -4474,7 +5148,7 @@
     "/api/me/workspace/icon": {
       "put": {
         "summary": "Set or clear my active workspace's icon",
-        "description": "Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region.",
+        "description": "Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4497,7 +5171,7 @@
             }
           },
           "400": {
-            "description": "The icon is not one of the set, or the body is not what the route takes.",
+            "description": "The icon is not one of the set, the body is not what the route takes, or there is no `x-consola-workspace` header.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4616,23 +5290,42 @@
             }
           },
           "409": {
-            "description": "The session has no active workspace.",
+            "description": "The session has no active workspace, or the page shows another one than the session’s (another tab switched it).",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "no_active_workspace"
-                      ]
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -4668,23 +5361,11 @@
         "description": "Every member of the workspace may list them. A person is named by the id the rest of the API knows them by (`id`), so the web app can put a name to the ids other answers hold.",
         "responses": {
           "200": {
-            "description": "The members, with their roles.",
+            "description": "The members, and what the person may do with each.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "members": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/WorkspaceMember"
-                      }
-                    }
-                  },
-                  "required": [
-                    "members"
-                  ],
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/MembersList"
                 }
               }
             }
@@ -4751,6 +5432,2157 @@
                     "error"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/workspace/members/{personId}": {
+      "patch": {
+        "summary": "Give a member of my active workspace another role",
+        "description": "An owner may give anyone any role; an admin may give anyone but an owner the admin or member role; a member may change no role. The last owner keeps theirs. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The member's id."
+            },
+            "required": true,
+            "description": "The member's id.",
+            "name": "personId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRoleChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The members, with the change made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembersList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not what the route takes, or there is no `x-consola-workspace` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), may not give the member that role (`not_allowed`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no member with that id, whether or not they are in another.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "member_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the change would leave the workspace with no owner (`last_owner`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "last_owner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a member from my active workspace",
+        "description": "An owner may remove anyone else, an admin anyone else but an owner, and a member no one; nobody removes themselves (they leave instead), and the last owner stays. The member is taken out of every team of the workspace and their Slack links there go, and their cloud sessions there end. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The member's id."
+            },
+            "required": true,
+            "description": "The member's id.",
+            "name": "personId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The members left.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembersList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "There is no `x-consola-workspace` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), may not remove that member, themselves included (`not_allowed`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no member with that id, whether or not they are in another.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "member_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the change would leave the workspace with no owner (`last_owner`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "last_owner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/workspace/leave": {
+      "post": {
+        "summary": "Leave my active workspace",
+        "description": "Anyone may leave but the last owner. The person is taken out of every team of the workspace and their Slack links there go, and their cloud sessions there end. Their session then opens the workspace a new session would, or none. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "responses": {
+          "200": {
+            "description": "The person is out of the workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeftWorkspace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "There is no `x-consola-workspace` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the person is the workspace’s last owner (`last_owner`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "last_owner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/workspace/invitations": {
+      "get": {
+        "summary": "My active workspace's pending invites, newest first",
+        "description": "Owners and admins may list them; expired ones are listed too. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "responses": {
+          "200": {
+            "description": "The pending invites, each with where it stands and what the person may do with it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationsList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "There is no `x-consola-workspace` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), or may not see them (a member) (`not_allowed`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, or the page shows another one than the session’s (another tab switched it).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Invite someone to my active workspace",
+        "description": "An owner may invite as any role, an admin as an admin or a member, and a member not at all. The invite lasts a week, and its email is sent when email is configured. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The invite, with its link and how its email went.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The address is not one (`email_invalid`), a team is not one of the workspace’s (`team_unknown`), or the body is not what the route takes or there is no `x-consola-workspace` header (`invalid_request`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "email_invalid"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "team_unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), or may not invite as that role (`not_allowed`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, the page shows another one than the session’s (another tab switched it), someone with that address is a member (`already_member`), or the address has a pending invite (`already_invited`, with it).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "already_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlreadyInvited"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 to one address in a workspace, revoked invites included), or the workspace has 200 pending invites.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invite_limit"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/workspace/invitations/{invitationId}/resend": {
+      "post": {
+        "summary": "Send a pending invite again",
+        "description": "A new link (the earlier one stops working), a new week, and the person as its sender, then its email when email is configured. An expired invite is pending again once resent, so the workspace’s pending limit counts for it. An owner may resend any invite, an admin any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The invite's id."
+            },
+            "required": true,
+            "description": "The invite's id.",
+            "name": "invitationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invite, with its new link and how its email went.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "There is no `x-consola-workspace` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), or may not resend it (`not_allowed`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no pending invite with that id, whether or not another workspace does.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, or the page shows another one than the session’s (another tab switched it).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 to one address in a workspace, revoked invites included), or the workspace has 200 pending invites.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invite_limit"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/workspace/invitations/{invitationId}/link": {
+      "post": {
+        "summary": "Make a new link for a pending invite",
+        "description": "For the person to hand on themselves: the earlier link stops working and they are its sender, but its expiry stays and no email is sent, so its `emailStatus` is `off` from then on. An expired invite gets none: it is resent instead. An owner may for any invite, an admin for any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The invite's id."
+            },
+            "required": true,
+            "description": "The invite's id.",
+            "name": "invitationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invite, with its new link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteLinked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "There is no `x-consola-workspace` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), or may not make a link for it (`not_allowed`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no pending invite with that id, whether or not another workspace does.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the invite has expired (`invitation_expired`: resend it instead), and nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invitation_expired"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/workspace/invitations/{invitationId}": {
+      "delete": {
+        "summary": "Revoke a pending invite",
+        "description": "Its link stops working, and the teams it held let go of it. An owner may revoke any invite, an admin any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The invite's id."
+            },
+            "required": true,
+            "description": "The invite's id.",
+            "name": "invitationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The invite is revoked."
+          },
+          "400": {
+            "description": "There is no `x-consola-workspace` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not in the workspace (`not_a_member`), or may not revoke it (`not_allowed`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no pending invite with that id, whether or not another workspace does.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no active workspace, or the page shows another one than the session’s (another tab switched it).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invitations/{token}": {
+      "get": {
+        "summary": "What an invite link is",
+        "description": "Needs no session, so the link’s holder sees what it is before signing in: the token is the secret. With a session, `forYou` says whether it is for the person signed in.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The token the invite’s link holds."
+            },
+            "required": true,
+            "description": "The token the invite’s link holds.",
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invite, wherever it stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invite has that token: none ever did, or a new link replaced it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invitations/{token}/accept": {
+      "post": {
+        "summary": "Accept an invite, by its link",
+        "description": "The person joins its workspace with its role, in its first team and the teams it holds, and their session opens it. Accepting again answers the same. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The token the invite’s link holds."
+            },
+            "required": true,
+            "description": "The token the invite’s link holds.",
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person is in the workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvitationForAnotherEmail"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invite has that token: none ever did, or a new link replaced it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The invite is no longer pending, and nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationClosed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invitations/{token}/decline": {
+      "post": {
+        "summary": "Decline an invite, by its link",
+        "description": "The invite is closed, and the teams it held let go of it. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The token the invite’s link holds."
+            },
+            "required": true,
+            "description": "The token the invite’s link holds.",
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The invite is declined."
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvitationForAnotherEmail"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invite has that token: none ever did, or a new link replaced it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The invite is no longer pending, and nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationClosed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/invitations": {
+      "get": {
+        "summary": "The invites I may accept, newest first",
+        "description": "The pending invites to the person’s address, in every workspace; none while it is not verified. An expired invite, and one whose sender may no longer grant its role, are left out.",
+        "responses": {
+          "200": {
+            "description": "The invites.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyInvitationsList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/invitations/{invitationId}/accept": {
+      "post": {
+        "summary": "Accept one of my invites",
+        "description": "As accepting by the link does. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The invite's id."
+            },
+            "required": true,
+            "description": "The invite's id.",
+            "name": "invitationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person is in the workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvitationForAnotherEmail"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invite has that id, in any workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The invite is no longer pending, and nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationClosed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/invitations/{invitationId}/decline": {
+      "post": {
+        "summary": "Decline one of my invites",
+        "description": "As declining by the link does. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The invite's id."
+            },
+            "required": true,
+            "description": "The invite's id.",
+            "name": "invitationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The invite is declined."
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvitationForAnotherEmail"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invite has that id, in any workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invitation_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The invite is no longer pending, and nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationClosed"
                 }
               }
             }
@@ -8632,6 +11464,200 @@
                 "schema": {
                   "$ref": "#/components/schemas/CloudSession"
                 }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller sees no such session: none, another person's or another workspace's, as if it did not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-sessions/{sessionId}/record": {
+      "get": {
+        "summary": "The record of one of the caller's own cloud sessions, or of one of the workspace's agent runs",
+        "description": "What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. A `sealed` or `unreadable` record never changes. `none` and `copying` may: read again while the session runs, and for a grace period after it ends (a few minutes), then stop, since either can stay so for good (a runner that never connects again). A `sealed` answer has an `ETag` and is `Cache-Control: private, immutable`, so a read that names it (`If-None-Match`) is 304, with no body.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session's record, as Consola holds it.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "A sealed record's tag, which a later read names in `If-None-Match`."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, immutable"
+                  ]
+                },
+                "description": "A sealed record never changes; it is kept by the browser alone."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudSessionRecord"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The sealed record the request names by its tag (`If-None-Match`) is unchanged, as a sealed record always is: no body.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "A sealed record's tag, which a later read names in `If-None-Match`."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, immutable"
+                  ]
+                },
+                "description": "A sealed record never changes; it is kept by the browser alone."
               }
             }
           },

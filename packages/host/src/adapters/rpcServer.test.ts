@@ -68,6 +68,12 @@ import {
 } from '../testing/replay.ts';
 import { signCellPass } from '../testing/cellPass.ts';
 import {
+  foldThreadStream,
+  projectionJson,
+  quietSequence,
+  storedProjection,
+} from '../testing/conversationRecord.ts';
+import {
   askHostTicket,
   connectHost,
   connectT3Client,
@@ -1358,6 +1364,39 @@ describe("the shell and a cold thread: what t3's client reads once connected", (
             _tag: 'EnvironmentAuthInvalidError',
             reason: 'invalid_credential',
           });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe("an ended session's record: what is kept reads back as the live session showed it", () => {
+  it(
+    "folds a replayed session as t3's client watched it over the socket, and from its record, to one projection",
+    () =>
+      withServedReplay('simple', ({ spec, handle, prompt, connect }) =>
+        Effect.gen(function* () {
+          // Live: t3's client, subscribed as the session starts, as a browser watching it is.
+          const client = yield* connect();
+          const items = yield* subscribe(client, spec);
+          const live: StreamItem[] = [yield* take(items)];
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](prompt);
+          yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+          const through = yield* quietSequence(handle);
+          live.push(
+            ...(yield* takeUntil(items, (item) => isEvent(item) && item.sequence >= through)),
+          );
+
+          // Stored: every event of the thread, kept as a record in JSON and read back.
+          const stored = yield* storedProjection(handle, spec.sessionId, through);
+
+          expect(
+            stored?.turnItems.some(
+              (item) =>
+                item.type === 'assistant_message' && item.text.includes('fixture simple ok'),
+            ),
+          ).toBe(true);
+          expect(projectionJson(stored)).toEqual(projectionJson(foldThreadStream(live)));
         }),
       ),
     REPLAY_TIMEOUT_MS,

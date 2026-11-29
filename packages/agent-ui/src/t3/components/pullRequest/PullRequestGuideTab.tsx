@@ -1,4 +1,5 @@
-import type { PullRequestRef, PullRequestReviewGuideStop } from "@t3tools/contracts";
+import type { PullRequestRef } from "@t3tools/contracts";
+import type { PullRequestReviewGuideStop } from "@consola/harness-core";
 import type { EnvironmentId } from "@consola/conversation";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ScrollTextIcon, TriangleAlertIcon } from "lucide-react";

@@ -2,8 +2,10 @@
  * The runner's sessions: each `session.start` the cell sends becomes a sandbox, made through
  * `@consola/sandbox`'s interface from the `consola-session` template, whose start script clones
  * the repository and runs the session's host, `consola-host session` (`AGENTS.md`). What the
- * session's host prints on stdout becomes the cell's `session.update`s (`runnerDecisions.ts`);
- * how its command ends becomes the session's end, said once. Every sandbox is stopped: on the
+ * session's host prints on stdout becomes the cell's `session.update`s (`runnerDecisions.ts`),
+ * but its record's lines, which go to that session's own copy (`recordCopies.ts`), sealed once
+ * the command's lines are all read; how its command ends becomes the session's end, said once.
+ * Every sandbox is stopped: on the
  * cell's stop, after the host's `exit` line and a grace, at the lifetime cap (a stop's length
  * before it), when the command ends, as soon as the session's end is said while its command runs
  * on (a failed clone), and when the runner stops (`stopAll`). And its provider stops it should
@@ -50,6 +52,8 @@ import {
   updateForLine,
 } from '../core/runnerDecisions.ts';
 import type { RunnerOffer, SandboxSecrets } from '../core/runnerDecisions.ts';
+import { isRecordLine } from '../core/recordCopies.ts';
+import type { RecordCopier } from './recordCopies.ts';
 
 /**
  * How long after the host's `exit` line the runner stops the sandbox itself, should the host not
@@ -120,6 +124,11 @@ export type SandboxSessionsOptions = {
   readonly leaseRenewEvery?: Duration.Input;
   /** Where every update goes: the cell's socket. Each is scrubbed of the secrets first. */
   readonly report: (update: SessionUpdate) => Effect.Effect<void>;
+  /**
+   * Where a session's record lines go, to its own copy (`recordCopies.ts`), and its end, once
+   * every line is read, which seals it.
+   */
+  readonly records: Pick<RecordCopier, 'take' | 'end'>;
   /** A line for the runner's own log. Scrubbed of the secrets, and never the environment. */
   readonly log: (message: string) => Effect.Effect<void>;
 };
@@ -189,6 +198,8 @@ type Held = {
   title: string | null;
   /** An agent run's last report, said again with the session's state after each `hello`. */
   agentRun: AgentRunReport | null;
+  /** Its record's copy was told the session ended: no line reaches it after. */
+  recordEnded: boolean;
 };
 
 const COULD_NOT_RUN = 'The runner could not run the session.';
@@ -399,9 +410,26 @@ export const makeSandboxSessions = (
         });
       });
 
+    /**
+     * Tells the session's record copy its session ended, once: every line is read by then, so the
+     * copy is sealed. Its end is the runner's, never a line's.
+     */
+    const endRecord = (session: Held): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (session.recordEnded) return Effect.void;
+        session.recordEnded = true;
+        return options.records.end(session.start.sessionId);
+      });
+
     const onLine = (session: Held, sandbox: Sandbox, text: string): Effect.Effect<void> =>
       Effect.suspend(() => {
         const read = readSessionLine(text);
+        // A record's line goes to this sandbox's own session's copy, whatever it says.
+        if (read.kind === 'host' && isRecordLine(read.line)) {
+          return session.recordEnded
+            ? Effect.void
+            : options.records.take(session.start.sessionId, read.line);
+        }
         // The start script prints it before the host runs, never after the host said `ready`.
         if (read.kind === 'clone-failed' && session.ready) {
           return log(
@@ -613,6 +641,7 @@ export const makeSandboxSessions = (
         session.ending = true;
         Queue.endUnsafe(chunks);
         yield* Fiber.join(reading);
+        yield* endRecord(session);
         const reason = outcome.stop;
         if (reason?.kind === 'failed') return yield* failedWith(session, reason.error);
         yield* send(
@@ -638,6 +667,7 @@ export const makeSandboxSessions = (
             // An end is always said, and the sandbox's stop always asked for, whatever happened
             // above (unless it was asked for already).
             yield* failedWith(session, COULD_NOT_RUN);
+            yield* endRecord(session);
             yield* stopSandbox(session);
             held.delete(sessionId);
             yield* log(`session ${sessionId}: ended`);
@@ -699,6 +729,7 @@ export const makeSandboxSessions = (
           hostHeaders: {},
           title: null,
           agentRun: null,
+          recordEnded: false,
         };
         held.set(start.sessionId, session);
         yield* log(

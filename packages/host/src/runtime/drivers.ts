@@ -2,20 +2,20 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
-} from '@t3tools/contracts';
+} from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import type { ModelSelection } from '@consola/conversation';
-import { AcpRegistryDriver } from '@t3tools/provider-acp-registry/server';
-import type { AcpRegistryDriverEnv } from '@t3tools/provider-acp-registry/server';
-import { ClaudeDriver } from '@t3tools/provider-claude/server';
-import type { ClaudeDriverEnv } from '@t3tools/provider-claude/server';
-import { CodexDriver } from '@t3tools/provider-codex/server';
-import type { CodexDriverEnv } from '@t3tools/provider-codex/server';
-import type { AnyProviderDriver } from '@t3tools/provider-core/server/driver';
-import { OpenCodeDriver } from '@t3tools/provider-opencode/server';
-import type { OpenCodeDriverEnv } from '@t3tools/provider-opencode/server';
-import { PiDriver } from '@t3tools/provider-pi/server';
-import type { PiDriverEnv } from '@t3tools/provider-pi/server';
+import { AcpRegistryDriver } from '@consola/harness-acp-registry/server';
+import type { AcpRegistryDriverEnv } from '@consola/harness-acp-registry/server';
+import { ClaudeDriver } from '@consola/harness-claude/server';
+import type { ClaudeDriverEnv } from '@consola/harness-claude/server';
+import { CodexDriver } from '@consola/harness-codex/server';
+import type { CodexDriverEnv } from '@consola/harness-codex/server';
+import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
+import { OpenCodeDriver } from '@consola/harness-opencode/server';
+import type { OpenCodeDriverEnv } from '@consola/harness-opencode/server';
+import { PiDriver } from '@consola/harness-pi/server';
+import type { PiDriverEnv } from '@consola/harness-pi/server';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { withoutCliCredentialsDriver } from './credentials.ts';
 

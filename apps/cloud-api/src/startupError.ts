@@ -41,6 +41,7 @@ function secretsOf(config: CloudConfig): string[] {
   }
   if (config.gateway) secrets.push(config.gateway.secret);
   if (config.relay) secrets.push(config.relay.secret);
+  if (config.email) secrets.push(config.email.resendApiKey);
   if (config.runner) {
     secrets.push(config.runner.secret, config.runner.sessionSecretsKey);
     // The pass key's private part, however the rest of the key is written out.

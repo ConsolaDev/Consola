@@ -253,7 +253,7 @@ describe('the host bundle', () => {
     expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
   }, BUILD_TIMEOUT_MS);
 
-  it("is the host and t3's history worker, each one ESM file that imports nothing but Node, with no Cursor SDK and none of the runner's code", () => {
+  it("is the host and t3's history worker, each one ESM file that imports nothing but Node, with no Cursor SDK, no keyring and none of the runner's code", () => {
     const meta = JSON.parse(readFileSync(METAFILE, 'utf8')) as Metafile;
     expect(Object.keys(meta.outputs).sort()).toEqual([
       'dist/claude-history-worker.mjs',
@@ -269,12 +269,19 @@ describe('the host bundle', () => {
         expect(allowed, `${output}: ${kind} ${path}`).toBe(true);
       }
     }
-    // No module of t3's Cursor provider that loads its SDK, and no SDK; Claude's SDK is in it.
+    // No module of Cursor's harness that loads its SDK, and no SDK; Claude's SDK is in it.
     const inputs = Object.keys(meta.inputs);
     expect(
-      inputs.filter((input) => /@cursor\/sdk|provider-cursor\/src\/server/.test(input)),
+      inputs.filter((input) => /@cursor\/sdk|harness-cursor\/src\/server/.test(input)),
     ).toEqual([]);
     expect(inputs.some((input) => input.includes('@anthropic-ai/claude-agent-sdk/'))).toBe(true);
+    // Its JavaScript, never its native Claude Code executables (`claude-agent-sdk-<platform>…`,
+    // whatever platforms the SDK names next): the template runs its own `claude`.
+    expect(inputs.filter((input) => input.includes('@anthropic-ai/claude-agent-sdk-'))).toEqual([]);
+    // No keyring: Antigravity's usage reader (`@consola/harness-antigravity`, which t3's list of
+    // drivers names though the host registers no Antigravity) reads Antigravity's own SQLite
+    // files, and t3 dropped the reader that needed `@napi-rs/keyring` before the last copy.
+    expect(inputs.filter((input) => input.includes('@napi-rs/keyring'))).toEqual([]);
     // None of the runner's code: the runner is a package of its own (`@consola/runner`), and
     // neither its sandboxes' interface nor E2B's SDK, which only it uses, is in the sandbox.
     expect(
@@ -513,13 +520,13 @@ describe('the consola-session template', () => {
 
   it('pins a Claude Code no older than the one the bundled Agent SDK names, nor than any model t3 offers needs', () => {
     const claudeCode = /@anthropic-ai\/claude-code@(\d+\.\d+\.\d+)\s/.exec(dockerfile())?.[1];
-    const server = join(PACKAGE, 'node_modules', 't3');
+    const claude = join(PACKAGE, 'node_modules', '@consola', 'harness-claude');
     const sdk = JSON.parse(
       readFileSync(
         join(
           dirname(
             realpathSync(
-              createRequire(join(server, 'package.json')).resolve('@anthropic-ai/claude-agent-sdk'),
+              createRequire(join(claude, 'package.json')).resolve('@anthropic-ai/claude-agent-sdk'),
             ),
           ),
           'package.json',
@@ -534,7 +541,17 @@ describe('the consola-session template', () => {
       if (typeof claudeCode?.minVersion === 'string') minimums.push(claudeCode.minVersion);
       for (const each of Object.values(value)) visit(each);
     };
-    visit(JSON.parse(readFileSync(join(server, 'src', 'provider', 'model-manifest.json'), 'utf8')));
+    // The model manifest every harness reads its models from (harness-core's).
+    const manifest = join(
+      PACKAGE,
+      'node_modules',
+      '@consola',
+      'harness-core',
+      'src',
+      'server',
+      'model-manifest.json',
+    );
+    visit(JSON.parse(readFileSync(manifest, 'utf8')));
     expect(minimums.length).toBeGreaterThan(0);
     const parts = (version: string) => version.split('.').map(Number);
     const atLeast = (version: string, floor: string) => {

@@ -11,7 +11,7 @@ import {
   type ProviderOptionDescriptor,
   type ServerProvider,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
@@ -30,10 +30,10 @@ import {
   type RunId,
   type ThreadId,
 } from "@consola/conversation";
+import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   backgroundWorkHoldsCompletion,
-  derivePendingBackgroundWork,
-} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
@@ -41,7 +41,7 @@ import {
   getProviderOptionStatedValue,
   resolveSelectableModel,
   withLegacyUltracodeEffort,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import { unsentManualContinuationSource } from "@consola/conversation/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";

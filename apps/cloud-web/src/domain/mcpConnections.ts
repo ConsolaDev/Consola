@@ -1,0 +1,397 @@
+import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
+import type { components } from './apiContract';
+import type { Refusal } from './refusal';
+
+/**
+ * MCP connections as the web app sees them (CON-228): the remote servers an owner or admin
+ * connects by address and API key, for the workspace or for one factory. The API is the authority
+ * on every rule here and never answers a key. The page keeps its own copy of the draft's rules, to
+ * say what is wrong before sending, and leaves the API to decide what it cannot know (whether a
+ * loopback address is allowed on this server).
+ */
+
+export type McpConnection = components['schemas']['McpConnection'];
+export type McpConnections = components['schemas']['McpConnections'];
+export type FactoryMcpConnections = components['schemas']['FactoryMcpConnections'];
+export type McpGrant = components['schemas']['McpGrant'];
+export type McpOwner = components['schemas']['McpOwner'];
+
+/** Whose a connection is: the whole workspace, or one factory. */
+export type Owner = McpOwner;
+export type McpHealth = McpConnection['health'];
+export type McpAccess = McpGrant['access'];
+export type McpScheme = McpConnection['scheme'];
+export type McpTools = NonNullable<McpConnection['tools']>;
+
+/** What the Add and Edit dialog holds. A blank `header` means the API's default. */
+export type McpDraft = {
+  name: string;
+  displayName: string;
+  url: string;
+  header: string;
+  scheme: McpScheme;
+  apiKey: string;
+  owner: Owner;
+  grants: Array<{ factoryId: string; access: McpAccess }>;
+};
+
+/** What an edit may change. Anything left out, or a key left empty, stays as it is. */
+export type McpChange = Partial<
+  Pick<McpDraft, 'displayName' | 'url' | 'header' | 'scheme' | 'apiKey'>
+>;
+
+export type McpProblems = Partial<Record<keyof McpDraft | 'form', string>>;
+
+/** Every way a call for connections comes to nothing but the caller's refusals. */
+export type McpFailure =
+  | Refusal
+  | { kind: 'not-allowed' }
+  | { kind: 'not-found' }
+  | { kind: 'not-configured' }
+  | { kind: 'relay-not-configured' }
+  | { kind: 'relay-unavailable' }
+  | { kind: 'name-taken' };
+
+const MAX_URL_CHARS = 2048;
+const MAX_KEY_CHARS = 4096;
+const MAX_DISPLAY_NAME_CHARS = 100;
+const HEADER_PATTERN = /^[a-z0-9-]{1,64}$/;
+const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
+const OWN_HEADERS = new Set([
+  'host',
+  'content-length',
+  'cookie',
+  'connection',
+  'transfer-encoding',
+  'mcp-session-id',
+  'mcp-protocol-version',
+]);
+
+function urlProblem(url: string): string | null {
+  if (url.length > MAX_URL_CHARS) return `Use an address of at most ${MAX_URL_CHARS} characters.`;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return 'Enter the server’s address, like `https://mcp.example.com/mcp`.';
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return 'Leave the user and password out of the address; the key goes in its own field.';
+  }
+  const host = parsed.hostname;
+  const loopback = LOOPBACK_HOSTS.has(host);
+  if (parsed.protocol === 'http:') return loopback ? null : 'Use an `https` address.';
+  if (parsed.protocol !== 'https:') return 'Use an `https` address.';
+  if ((host.startsWith('[') || IPV4_PATTERN.test(host)) && !loopback) {
+    return 'Use the server’s host name, not an IP address.';
+  }
+  return null;
+}
+
+function headerProblem(header: string): string | null {
+  const lower = header.toLowerCase();
+  if (!HEADER_PATTERN.test(lower)) {
+    return 'Use letters, digits and dashes only, at most 64 characters.';
+  }
+  if (OWN_HEADERS.has(lower) || lower.startsWith('proxy-')) {
+    return `Consola sets \`${lower}\` itself: name another header.`;
+  }
+  return null;
+}
+
+/**
+ * What is wrong with a draft, by field, as the API's rules would say. A connection's name stays
+ * once added, so an edit does not check it, and an edit's key may be empty: it keeps the key.
+ */
+export function checkMcpDraft(draft: McpDraft, editing: boolean): McpProblems {
+  const problems: McpProblems = {};
+  if (!editing) {
+    if (!MCP_SERVER_NAME_PATTERN.test(draft.name)) {
+      problems.name =
+        'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
+    } else if (draft.name === 'consola') {
+      problems.name = '`consola` is Consola’s own tools; name this server something else.';
+    }
+  }
+  const display = draft.displayName.trim();
+  if (display === '') problems.displayName = 'Give the connection a name.';
+  else if (display.length > MAX_DISPLAY_NAME_CHARS) {
+    problems.displayName = `Use a name of at most ${MAX_DISPLAY_NAME_CHARS} characters.`;
+  }
+  const url = urlProblem(draft.url);
+  if (url !== null) problems.url = url;
+  if (draft.header.trim() !== '') {
+    const header = headerProblem(draft.header.trim());
+    if (header !== null) problems.header = header;
+  }
+  if (draft.apiKey === '') {
+    if (!editing) problems.apiKey = 'Enter the API key.';
+  } else if (/[\r\n]/.test(draft.apiKey)) {
+    problems.apiKey = 'A key is one line: remove the line break.';
+  } else if (draft.apiKey.length > MAX_KEY_CHARS) {
+    problems.apiKey = `Use a key of at most ${MAX_KEY_CHARS} characters.`;
+  }
+  return problems;
+}
+
+/**
+ * What an edit changes: the draft's fields that differ from the connection, and a key only when
+ * one was typed. A blank header means the API's default, `authorization`. An empty change is
+ * sent as nothing, so the page cannot make the API check the server again by accident.
+ */
+export function changesOf(connection: McpConnection, draft: McpDraft): McpChange {
+  const change: McpChange = {};
+  if (draft.displayName.trim() !== connection.displayName) {
+    change.displayName = draft.displayName.trim();
+  }
+  if (draft.url !== connection.url) change.url = draft.url;
+  const header = draft.header.trim().toLowerCase() || 'authorization';
+  if (header !== connection.header) change.header = header;
+  if (draft.scheme !== connection.scheme) change.scheme = draft.scheme;
+  if (draft.apiKey !== '') change.apiKey = draft.apiKey;
+  return change;
+}
+
+/** A factory as the pages name it: its id and its name. */
+export type FactoryName = { id: string; name: string };
+
+/** A new connection's form: nothing typed, the key in `Authorization: Bearer`, read for its own. */
+export function newMcpDraft(owner: Owner): McpDraft {
+  return {
+    name: '',
+    displayName: '',
+    url: '',
+    header: '',
+    scheme: 'bearer',
+    apiKey: '',
+    owner,
+    grants: owner.kind === 'factory' ? [{ factoryId: owner.factoryId, access: 'read' }] : [],
+  };
+}
+
+/**
+ * The form an edit starts from: the connection as it is, with no key (an empty key keeps it) and
+ * the default header left blank, so `changesOf` finds nothing until the person changes something.
+ */
+export function draftOf(connection: McpConnection): McpDraft {
+  const bearer = connection.header === 'authorization' && connection.scheme === 'bearer';
+  return {
+    name: connection.name,
+    displayName: connection.displayName,
+    url: connection.url,
+    header: bearer ? '' : connection.header,
+    scheme: connection.scheme,
+    apiKey: '',
+    owner: connection.owner,
+    grants: connection.grants.map((grant) => ({ ...grant })),
+  };
+}
+
+const NAME_MAX = 64;
+
+/**
+ * A name for files, from the name shown: lowercase words joined by dashes, starting with a letter,
+ * at most 64 characters, as `MCP_SERVER_NAME_PATTERN` takes it; nothing when there is none to make
+ * (or only `consola`, which is Consola's own).
+ */
+export function suggestMcpName(displayName: string): string {
+  const name = displayName
+    .toLowerCase()
+    .normalize('NFKD')
+    .replaceAll(/\p{M}/gu, '')
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== '')
+    .join('-')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, NAME_MAX)
+    .replace(/-+$/, '');
+  return name === 'consola' ? '' : name;
+}
+
+/** How the key is sent: `Authorization: Bearer <key>`, or in another header. */
+export type HeaderChoice = 'bearer' | 'other';
+
+export function headerChoiceOf(draft: Pick<McpDraft, 'header' | 'scheme'>): HeaderChoice {
+  const header = draft.header.trim().toLowerCase();
+  return (header === '' || header === 'authorization') && draft.scheme === 'bearer'
+    ? 'bearer'
+    : 'other';
+}
+
+/**
+ * The form with the key sent another way. Bearer is the API's default header; another header
+ * carries the key as it is, under the name the person types (kept when it is already that).
+ */
+export function withHeaderChoice(draft: McpDraft, choice: HeaderChoice): McpDraft {
+  if (choice === 'bearer') return { ...draft, header: '', scheme: 'bearer' };
+  if (headerChoiceOf(draft) === 'other') return draft;
+  return { ...draft, header: '', scheme: 'raw' };
+}
+
+/**
+ * What the dialog says is wrong before sending: the API's rules (`checkMcpDraft`), and a header
+ * to name when the key goes in another one.
+ */
+export function mcpFormProblems(draft: McpDraft, editing: boolean): McpProblems {
+  const problems = checkMcpDraft(draft, editing);
+  if (headerChoiceOf(draft) === 'other' && draft.header.trim() === '' && !problems.header) {
+    problems.header = 'Name the header the key goes in, like `x-api-key`.';
+  }
+  return problems;
+}
+
+/** The form with another owner: a workspace connection is granted to none, a factory's own reads. */
+export function withOwner(draft: McpDraft, owner: Owner): McpDraft {
+  if (owner.kind === 'workspace') return { ...draft, owner, grants: [] };
+  return { ...draft, owner, grants: [{ factoryId: owner.factoryId, access: 'read' }] };
+}
+
+/** The access a factory has in `grants`, or null when it has none. */
+export function accessOf(grants: McpDraft['grants'], factoryId: string): McpAccess | null {
+  return grants.find((grant) => grant.factoryId === factoryId)?.access ?? null;
+}
+
+/** The form with a factory's access set, in its place, or taken back (`null`). */
+export function withAccess(draft: McpDraft, factoryId: string, access: McpAccess | null): McpDraft {
+  const held = draft.grants.some((grant) => grant.factoryId === factoryId);
+  const grants =
+    access === null
+      ? draft.grants.filter((grant) => grant.factoryId !== factoryId)
+      : held
+        ? draft.grants.map((grant) =>
+            grant.factoryId === factoryId ? { factoryId, access } : grant,
+          )
+        : [...draft.grants, { factoryId, access }];
+  return { ...draft, grants };
+}
+
+/** Whether two sets of grants differ, whatever their order. */
+export function grantsChanged(before: McpDraft['grants'], after: McpDraft['grants']): boolean {
+  if (before.length !== after.length) return true;
+  return before.some((grant) => accessOf(after, grant.factoryId) !== grant.access);
+}
+
+/** Whether saving the edit form would change the connection or who may use it. */
+export function editChanges(connection: McpConnection, draft: McpDraft): boolean {
+  return (
+    Object.keys(changesOf(connection, draft)).length > 0 ||
+    grantsChanged(connection.grants, draft.grants)
+  );
+}
+
+/** What a read of Settings › Connections' MCP part answers: the connections, and the factories. */
+export type McpRead = {
+  answer:
+    | { kind: 'loaded'; connections: McpConnections }
+    | Exclude<McpFailure, { kind: 'name-taken' }>;
+  /** The factories the person sees, which name connections and grants; null when not read. */
+  factories: FactoryName[] | null;
+};
+
+/**
+ * What the page shows: the last read it showed, `stale` when a later quiet read did not answer and
+ * the list stayed, and the number of the latest read asked, the only one whose answer is shown.
+ */
+export type McpList = {
+  shown: (McpRead & { stale: boolean }) | null;
+  asked: number;
+};
+
+export const MCP_LIST_START: McpList = { shown: null, asked: 0 };
+
+/** A read just asked: the list that waits for it, and its number, to answer it with. */
+export type McpReadAsked = { list: McpList; asked: number };
+
+/** A read is asked: from now on only its answer is shown, and any read asked before is dropped. */
+export function mcpReadAsked(list: McpList): McpReadAsked {
+  const asked = list.asked + 1;
+  return { list: { ...list, asked }, asked };
+}
+
+/**
+ * A read answered. It is shown only when it is the latest asked. A quiet read (the page's own,
+ * after a change) that found Consola Cloud not answering keeps the list shown, marked `stale`,
+ * and the factories' names it could not read again, so a moment's outage never empties the page;
+ * a read the person asked for shows what it found.
+ */
+export function mcpReadAnswered(
+  list: McpList,
+  asked: number,
+  read: McpRead,
+  quiet: boolean,
+): McpList {
+  if (asked !== list.asked) return list;
+  const { shown } = list;
+  if (quiet && shown?.answer.kind === 'loaded') {
+    if (read.answer.kind === 'unavailable') return { ...list, shown: { ...shown, stale: true } };
+    if (read.answer.kind === 'loaded' && read.factories === null) {
+      return { ...list, shown: { ...read, factories: shown.factories, stale: false } };
+    }
+  }
+  return { ...list, shown: { ...read, stale: false } };
+}
+
+/**
+ * A connection a Check answered, put in its place at once. A read in flight may have been
+ * answered before the check, so it is dropped, and the caller runs the read asked here, which
+ * shows the check and anything changed meanwhile (an edit just saved).
+ */
+export function mcpConnectionChecked(list: McpList, connection: McpConnection): McpReadAsked {
+  const { shown } = list;
+  const patched: McpList =
+    shown?.answer.kind === 'loaded'
+      ? {
+          ...list,
+          shown: {
+            ...shown,
+            answer: {
+              kind: 'loaded',
+              connections: {
+                ...shown.answer.connections,
+                connections: shown.answer.connections.connections.map((c) =>
+                  c.connectionId === connection.connectionId ? connection : c,
+                ),
+              },
+            },
+          },
+        }
+      : list;
+  return mcpReadAsked(patched);
+}
+
+/**
+ * The key a dialog is mounted under: a connection's own for Edit, `add` (or the owner it adds
+ * for) for Add, so a new open always mounts a fresh dialog and never reuses a closed one's state.
+ */
+export function mcpDialogKey(
+  mode:
+    | { kind: 'add'; owner?: { kind: 'workspace' } | { kind: 'factory'; factoryId: string } }
+    | { kind: 'edit'; connection: { connectionId: string } },
+): string {
+  if (mode.kind === 'edit') return `edit:${mode.connection.connectionId}`;
+  return mode.owner?.kind === 'factory' ? `add:${mode.owner.factoryId}` : 'add';
+}
+
+/** What the MCP dialog needs of its native `<dialog>`. */
+export type ModalDialog = { readonly open: boolean; showModal(): void; close(): void };
+
+/**
+ * Opens the dialog, modal, as it mounts, and answers what closes it as it unmounts: the setup and
+ * the cleanup of the dialog's effect.
+ */
+export function openMcpDialog(dialog: ModalDialog): () => void {
+  if (!dialog.open) dialog.showModal();
+  return () => dialog.close();
+}
+
+/**
+ * Whether the dialog's `close` event closes the page's state: only while the dialog is still
+ * closed as the event arrives. `close()` queues the event, so the one its own cleanup sends, when
+ * React runs the effect, cleans it up and runs it again (StrictMode, in development, and a hot
+ * reload), arrives once `openMcpDialog` has opened it again, and must not unmount it. One the
+ * browser sends (a second Escape mid-save) arrives with the dialog closed.
+ */
+export function mcpDialogClosed(dialog: { readonly open: boolean }): boolean {
+  return !dialog.open;
+}

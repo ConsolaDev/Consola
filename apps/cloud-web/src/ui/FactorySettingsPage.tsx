@@ -14,6 +14,7 @@ import type { FactoryFormMessages } from '../domain/factoryMessages';
 import type { Team } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { factoriesService } from '../services/factories';
+import { FactoryMcpSection } from './FactoryMcpSection';
 import { FactorySlackSection } from './FactorySlackSection';
 import { SourceChoice } from './SourceChoice';
 
@@ -25,7 +26,7 @@ import { SourceChoice } from './SourceChoice';
  *
  * Every change reads the list again (`onChanged`), so the sidebar and this page show what the
  * API holds. Under it, the factory's Slack app (`FactorySlackSection`), which only owners and
- * admins set up.
+ * admins set up, and its MCP servers (`FactoryMcpSection`), with what its agents' files ask of them.
  */
 export function FactorySettingsPage({
   factory,
@@ -64,6 +65,7 @@ export function FactorySettingsPage({
         </div>
       </section>
       <FactorySlackSection key={factory.id} factory={factory} workspace={workspace} />
+      <FactoryMcpSection key={`mcp-${factory.id}`} factory={factory} workspace={workspace} />
     </>
   );
 }

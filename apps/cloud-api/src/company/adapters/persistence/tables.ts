@@ -26,6 +26,8 @@ import {
 import type { CellFailureCode, CloudSessionStatus } from '../../domain/cloudSession.js';
 import type { FactorySource } from '../../domain/factory.js';
 import type { Sealed } from '../../domain/slack.js';
+import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
+import type { RecordSealer } from '../../domain/sessionRecord.js';
 import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
 import type { ApprovalDecision } from '../../domain/runApproval.js';
 import { PHASES, RUN_KINDS, RUN_STATUSES, RUN_TRIGGERS, WAITING_ON } from '../../domain/run.js';
@@ -81,6 +83,30 @@ export const teamMembers = pgTable(
     // Named here, since the names drizzle makes up are past Postgres's 63 characters.
     foreignKey({
       name: 'team_member_team_fk',
+      columns: [table.workspaceId, table.teamId],
+      foreignColumns: [teams.workspaceId, teams.teamId],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * The teams an invitation holds a place in for its invitee, by id: a row becomes a `team_member`
+ * row when the invitation is accepted. `invitation_id` is accounts' invitation, so no foreign key
+ * reaches it (rule 2); the team is pointed at through both ids, so a held place is always in a
+ * team of its own workspace, and deleting the team takes the hold too.
+ */
+export const invitationTeams = pgTable(
+  'invitation_team',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    invitationId: text('invitation_id').notNull(),
+    teamId: text('team_id').notNull(),
+    heldAt: timestamp('held_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.invitationId, table.teamId] }),
+    foreignKey({
+      name: 'invitation_team_team_fk',
       columns: [table.workspaceId, table.teamId],
       foreignColumns: [teams.workspaceId, teams.teamId],
     }).onDelete('cascade'),
@@ -327,5 +353,74 @@ export const cloudSessions = pgTable(
   (table) => [
     index('cloud_session_owner').on(table.workspaceId, table.personId, table.createdAt),
     index('cloud_session_workspace').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+/**
+ * What the app holds of each cloud session's record as its runner copies it out
+ * (`domain/sessionRecord.ts`; `packages/runner-protocol/AGENTS.md`, "Copying a record out"), one
+ * row per session, made with its first batch and gone with the session. `held`, `bytes` and
+ * `sealed` are the copy the next message is judged against (`ConversationRecordCopy`). Once it is
+ * sealed: who sealed it (`sealed_by`), why the app refused it if it did (`refusal`), and the record
+ * as the JSON text its sealer wrote (`record`, with the app documents it leaves out in
+ * `dropped_app_documents`), or why its parts could not be put together (`unreadable`). Text, never
+ * `json` or `jsonb`, which refuse the `\u0000` escape an event can hold; the app never opens it.
+ */
+export const conversationRecords = pgTable(
+  'conversation_record',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').primaryKey(),
+    held: integer('held').notNull(),
+    bytes: integer('bytes').notNull(),
+    sealed: boolean('sealed').notNull().default(false),
+    sealedBy: text('sealed_by').$type<RecordSealer>(),
+    refusal: text('refusal'),
+    record: text('record'),
+    droppedAppDocuments: text('dropped_app_documents'),
+    unreadable: text('unreadable'),
+  },
+  (table) => [
+    // What a batch's row points at, so a batch is always of a record of its own workspace.
+    unique('conversation_record_workspace_session_unique').on(table.workspaceId, table.sessionId),
+    foreignKey({
+      name: 'conversation_record_session_fk',
+      columns: [table.sessionId],
+      foreignColumns: [cloudSessions.id],
+    }).onDelete('cascade'),
+    // A runner's `hello` looks for the records no runner will seal.
+    index('conversation_record_unsealed_idx').on(table.workspaceId).where(sql`not ${table.sealed}`),
+    check('conversation_record_copy_check', sql`${table.held} >= 1 and ${table.bytes} >= 0`),
+    check(
+      'conversation_record_sealed_by_check',
+      sql`${table.sealed} = (${table.sealedBy} is not null) and (${table.sealedBy} is null or ${oneOf(table.sealedBy, RECORD_SEALERS)}) and (${table.refusal} is null or ${table.sealedBy} = 'consola')`,
+    ),
+    check(
+      'conversation_record_outcome_check',
+      sql`(${table.sealed} or (${table.record} is null and ${table.unreadable} is null)) and (not ${table.sealed} or ((${table.record} is null) <> (${table.unreadable} is null))) and ((${table.record} is null) = (${table.droppedAppDocuments} is null))`,
+    ),
+  ],
+);
+
+/**
+ * The part each batch of an unsealed record carried (`ConversationRecordPart`), as the JSON text
+ * the runner's batch was read into, kept until the record is sealed and put together, which drops
+ * them: a repeat to a sealed record is acknowledged without being compared.
+ */
+export const conversationRecordBatches = pgTable(
+  'conversation_record_batch',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    sequence: integer('sequence').notNull(),
+    part: text('part').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.sequence] }),
+    foreignKey({
+      name: 'conversation_record_batch_record_fk',
+      columns: [table.workspaceId, table.sessionId],
+      foreignColumns: [conversationRecords.workspaceId, conversationRecords.sessionId],
+    }).onDelete('cascade'),
   ],
 );

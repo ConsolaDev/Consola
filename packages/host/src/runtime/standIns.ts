@@ -1,6 +1,6 @@
 import { TerminalNotRunningError } from '@t3tools/contracts';
 import { EnvironmentId } from '@consola/conversation';
-import * as McpProviderSessions from '@t3tools/provider-core/server/McpProviderSessions';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -9,7 +9,7 @@ import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
 import * as ServerSecretStore from 't3/auth/ServerSecretStore.ts';
 import * as McpSessionRegistry from 't3/mcp/McpSessionRegistry.ts';
-import * as CodexInstallation from 't3/provider/CodexInstallation.ts';
+import { CodexInstallation } from '@consola/harness-codex/server';
 import * as TerminalManager from 't3/terminal/Manager.ts';
 
 /**

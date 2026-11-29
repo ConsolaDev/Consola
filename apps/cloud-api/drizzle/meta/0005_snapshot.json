@@ -1,5 +1,5 @@
 {
-  "id": "c76397ba-041c-40c4-ab67-075f0da7cc41",
+  "id": "92d4b338-bb66-425f-97d8-daf969365783",
   "prevId": "4fa83294-1a4e-4ecf-8c26-e2bb31134d41",
   "version": "7",
   "dialect": "postgresql",
@@ -777,6 +777,178 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.conversation_record_batch": {
+      "name": "conversation_record_batch",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "part": {
+          "name": "part",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "conversation_record_batch_record_fk": {
+          "name": "conversation_record_batch_record_fk",
+          "tableFrom": "conversation_record_batch",
+          "tableTo": "conversation_record",
+          "columnsFrom": ["workspace_id", "session_id"],
+          "columnsTo": ["workspace_id", "session_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "conversation_record_batch_session_id_sequence_pk": {
+          "name": "conversation_record_batch_session_id_sequence_pk",
+          "columns": ["session_id", "sequence"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.conversation_record": {
+      "name": "conversation_record",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "held": {
+          "name": "held",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sealed": {
+          "name": "sealed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "sealed_by": {
+          "name": "sealed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refusal": {
+          "name": "refusal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "record": {
+          "name": "record",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dropped_app_documents": {
+          "name": "dropped_app_documents",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unreadable": {
+          "name": "unreadable",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "conversation_record_unsealed_idx": {
+          "name": "conversation_record_unsealed_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "not \"conversation_record\".\"sealed\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "conversation_record_session_fk": {
+          "name": "conversation_record_session_fk",
+          "tableFrom": "conversation_record",
+          "tableTo": "cloud_session",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "conversation_record_workspace_session_unique": {
+          "name": "conversation_record_workspace_session_unique",
+          "nullsNotDistinct": false,
+          "columns": ["workspace_id", "session_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "conversation_record_copy_check": {
+          "name": "conversation_record_copy_check",
+          "value": "\"conversation_record\".\"held\" >= 1 and \"conversation_record\".\"bytes\" >= 0"
+        },
+        "conversation_record_sealed_by_check": {
+          "name": "conversation_record_sealed_by_check",
+          "value": "\"conversation_record\".\"sealed\" = (\"conversation_record\".\"sealed_by\" is not null) and (\"conversation_record\".\"sealed_by\" is null or \"conversation_record\".\"sealed_by\" in ('runner', 'consola')) and (\"conversation_record\".\"refusal\" is null or \"conversation_record\".\"sealed_by\" = 'consola')"
+        },
+        "conversation_record_outcome_check": {
+          "name": "conversation_record_outcome_check",
+          "value": "(\"conversation_record\".\"sealed\" or (\"conversation_record\".\"record\" is null and \"conversation_record\".\"unreadable\" is null)) and (not \"conversation_record\".\"sealed\" or ((\"conversation_record\".\"record\" is null) <> (\"conversation_record\".\"unreadable\" is null))) and ((\"conversation_record\".\"record\" is null) = (\"conversation_record\".\"dropped_app_documents\" is null))"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.factory": {
@@ -2762,7 +2934,7 @@
           "name": "tool",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "started_at": {
           "name": "started_at",
@@ -2839,80 +3011,6 @@
         "mcp_call_pk": {
           "name": "mcp_call_pk",
           "columns": ["workspace_id", "call_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.relay_token": {
-      "name": "relay_token",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "servers": {
-          "name": "servers",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "relay_token_hash": {
-          "name": "relay_token_hash",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "relay_token_session_fk": {
-          "name": "relay_token_session_fk",
-          "tableFrom": "relay_token",
-          "tableTo": "cloud_session",
-          "columnsFrom": ["session_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "relay_token_pk": {
-          "name": "relay_token_pk",
-          "columns": ["workspace_id", "session_id"]
         }
       },
       "uniqueConstraints": {},

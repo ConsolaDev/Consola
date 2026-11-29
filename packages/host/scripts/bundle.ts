@@ -7,9 +7,10 @@
  *
  * - `dist/consola-host.mjs`: the host, one ESM file from the bin (`src/main.ts`), which listens for
  *   SIGTERM and SIGINT before it loads the program (`AGENTS.md`, "Signals").
- * - `dist/claude-history-worker.mjs`: t3's Claude history worker (`t3/claude-history-worker.ts`),
- *   which t3's Claude adapter runs as a process of its own, from beside the file it runs in
- *   (`./claude-history-worker.mjs`), to read a Claude conversation it resumes.
+ * - `dist/claude-history-worker.mjs`: Claude's history worker (`@consola/harness-claude`'s
+ *   `src/server/claude-history-worker.ts`), which Claude's adapter runs as a process of its own,
+ *   from beside the file it runs in (`./claude-history-worker.mjs`), to read a Claude conversation
+ *   it resumes.
  *
  * Each holds everything it runs but Node's own modules, so the two run from a folder of their own
  * (`/opt/consola` in the template), with these exceptions:
@@ -22,13 +23,15 @@
  * - `ws`'s optional `bufferutil` and `utf-8-validate`, required inside a `try`, which the
  *   template leaves out. `bundle.test.ts` fails on a run-time require it does not name.
  * - The Cursor SDK (`@cursor/sdk`), which is never in the bundle: t3's orchestration reaches
- *   `@t3tools/provider-cursor/server*` statically (`AGENTS.md`, "The Cursor SDK is in the
+ *   Cursor's harness, `@consola/harness-cursor/server*`, statically (`AGENTS.md`, "The Cursor SDK is in the
  *   runtime's module graph"), so those modules are stubbed (`CURSOR_STUBS`), and the build fails
  *   should `@cursor/sdk` still appear in what it wrote.
  *
- * The Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) is bundled, at the version the lockfile
- * resolves: neither file is published, and they live only in Consola's private template
- * (`AGENTS.md`, "Licensing").
+ * The Claude Agent SDK's JavaScript (`@anthropic-ai/claude-agent-sdk`, which `@consola/harness-claude`
+ * depends on) is bundled, at the version the lockfile resolves: neither file is published, and they
+ * live only in Consola's private template (`AGENTS.md`, "Licensing"). Its native Claude Code
+ * executables never are: the workspace never installs them (`pnpm-workspace.yaml`'s overrides),
+ * and the adapter runs the template's own `claude`.
  */
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -39,8 +42,16 @@ const DIST = join(PACKAGE, 'dist');
 /** Each file written, by name, from its entry. */
 const ENTRIES: Readonly<Record<string, string>> = {
   'consola-host': join(PACKAGE, 'src', 'main.ts'),
-  // The `t3` package is t3's server, lifted (`vendor/t3code/apps/server`).
-  'claude-history-worker': join(PACKAGE, 'node_modules', 't3', 'src', 'claude-history-worker.ts'),
+  // Claude's worker, a file of its package (not an entry point: nothing imports it).
+  'claude-history-worker': join(
+    PACKAGE,
+    'node_modules',
+    '@consola',
+    'harness-claude',
+    'src',
+    'server',
+    'claude-history-worker.ts',
+  ),
 };
 /** What esbuild says went into each file, and what each imports (`bundle.test.ts` reads it). */
 const METAFILE = join(DIST, 'consola-host.meta.json');
@@ -50,16 +61,16 @@ const RUN_TIME_PACKAGES = ['@ff-labs/fff-node', 'ffi-rs'];
 /** What the bundle may never hold. */
 const CURSOR_SDK = '@cursor/sdk';
 
-/** The modules of t3's Cursor provider that load its SDK, each stubbed. */
-const CURSOR_SERVER = /^@t3tools\/provider-cursor\/server(?:\/.*)?$/;
+/** The modules of Cursor's harness (`@consola/harness-cursor`) that load its SDK, each stubbed. */
+const CURSOR_SERVER = /^@consola\/harness-cursor\/server(?:\/.*)?$/;
 
 /** What calling into a stub says: Cursor is no harness of the host's. */
 const NOT_BUNDLED = `const notBundled = (what) => () => {
-  throw new Error(\`\${what}: t3's Cursor provider is not in the Consola host's bundle.\`);
+  throw new Error(\`\${what}: Cursor's harness is not in the Consola host's bundle.\`);
 };`;
 
 /**
- * A stand-in for each module of `@t3tools/provider-cursor/server*` the host's graph imports, with
+ * A stand-in for each module of `@consola/harness-cursor/server*` the host's graph imports, with
  * the exports its importers read as their modules load, and nothing that reaches the SDK:
  *
  * - `server`: `CursorDriver`, which t3's `builtInDrivers.ts` lists, and whose kind and metadata
@@ -72,10 +83,10 @@ const NOT_BUNDLED = `const notBundled = (what) => () => {
  * - `server/CursorAgentSdkProcessRunner`: its `layer`, merged there too, which provides nothing:
  *   only Cursor's adapter, never created, reads its runner.
  *
- * Any other path is a build failure, so a re-sync that reaches another of them is noticed here.
+ * Any other path is a build failure, so a change that reaches another of them is noticed here.
  */
 const CURSOR_STUBS: Readonly<Record<string, string>> = {
-  '@t3tools/provider-cursor/server': `${NOT_BUNDLED}
+  '@consola/harness-cursor/server': `${NOT_BUNDLED}
 export const CursorDriver = {
   driverKind: 'cursor',
   metadata: { displayName: 'Cursor', supportsMultipleInstances: true },
@@ -85,15 +96,15 @@ export const CursorDriver = {
   defaultConfig: notBundled('CursorDriver.defaultConfig'),
   create: notBundled('CursorDriver.create'),
 };`,
-  '@t3tools/provider-cursor/server/CursorSdk': `${NOT_BUNDLED}
+  '@consola/harness-cursor/server/CursorSdk': `${NOT_BUNDLED}
 import * as Context from 'effect/Context';
 import * as Layer from 'effect/Layer';
-export class CursorSdk extends Context.Service()('@t3tools/provider-cursor/server/CursorSdk') {}
+export class CursorSdk extends Context.Service()('@consola/harness-cursor/server/CursorSdk') {}
 export const layer = Layer.succeed(CursorSdk, {
   load: notBundled('CursorSdk.load'),
   loadSqlite: notBundled('CursorSdk.loadSqlite'),
 });`,
-  '@t3tools/provider-cursor/server/CursorAgentSdkProcessRunner': `import * as Layer from 'effect/Layer';
+  '@consola/harness-cursor/server/CursorAgentSdkProcessRunner': `import * as Layer from 'effect/Layer';
 export const layer = () => Layer.empty;`,
 };
 

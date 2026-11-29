@@ -111,7 +111,19 @@ const titleLines = (lines: readonly HostLine[]) =>
 
 describe('the host lines', () => {
   it('are one JSON object per line, of the types the runner reads', () => {
-    expect(HOST_LINE_TYPES).toEqual(['ready', 'dev-pass', 'title', 'status', 'exit', 'agent-run']);
+    // The record's lines are the protocol's already; the host prints them from 42.23 (CON-191).
+    expect(HOST_LINE_TYPES).toEqual([
+      'ready',
+      'dev-pass',
+      'title',
+      'status',
+      'exit',
+      'agent-run',
+      'record-head',
+      'record-event',
+      'record-app-document',
+      'record-done',
+    ]);
     expect(encodeHostLine({ type: 'ready', port: 7420 })).toBe('{"type":"ready","port":7420}\n');
     expect(encodeHostLine({ type: 'title', title: 'Tidy the "Acme" docs\n' })).toBe(
       '{"type":"title","title":"Tidy the \\"Acme\\" docs\\n"}\n',

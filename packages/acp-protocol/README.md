@@ -82,10 +82,12 @@ object that declares properties but omits `additionalProperties` stays closed (`
    (`AGENT_METHODS`, `CLIENT_METHODS`); `rpc.ts` says which of them the client sends and
    answers, and `compat.ts` what importers see.
 5. Check this package and everything that imports it:
-   `pnpm --filter @consola/acp-protocol typecheck`, `… test`, then `pnpm run typecheck:vendor`
-   and `pnpm run test:vendor` (`provider-acp`, `provider-acp-registry`, `provider-fx`,
-   `provider-grok`, `provider-kiro` and the lifted server's Antigravity files, until they are
-   forked too).
+   `pnpm --filter @consola/acp-protocol typecheck`, `… test`, then
+   `pnpm --filter @consola/harness-acp typecheck` and `… test` (the shared ACP adapter, forked
+   out of t3's `provider-acp`), the same for the four ACP harnesses on it
+   (`@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry`), then
+   `pnpm run typecheck:vendor` and `pnpm run test:vendor` (the lifted server's Antigravity
+   files, until they are forked too).
 6. Run `generate:check`, and commit the script, this README and `src/_generated` together.
 
 ## What changed from t3's copy
@@ -103,7 +105,15 @@ the 4.1.2 t3 last generated with:
 - The headers name the package and the release; t3 had pruned them by hand.
 
 Its service keys and span names start with `@consola/acp-protocol/` (effect-tsgo's
-`deterministicKeys` rule); its code is otherwise t3's.
+`deterministicKeys` rule); its code is otherwise t3's, but for one change since the fork
+(42.13, Linear CON-181), in `protocol.ts`: a write to the agent that fails ends the connection
+with the agent's exit (`terminationError`, as `client.ts` gives it from the process) when that
+comes within 250 ms on the live clock, the grace the end of the agent's stdout already had
+(`exitedOr`), and with the write's own `AcpTransportError` only after it. An agent that dies
+before it reads its first request (Antigravity's linux-arm64 runtime on a kernel with 16 KiB
+pages) fails that write, and its exit and stderr were lost: the pending request failed with
+"Failed to write an outgoing ACP message" (`protocol.test.ts`, "names the agent's exit when a
+write fails…").
 
 ## Checks
 

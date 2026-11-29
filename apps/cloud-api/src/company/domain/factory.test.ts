@@ -253,6 +253,7 @@ const team = (id: string, memberIds: string[]): Team => ({
   name: id,
   first: false,
   memberIds,
+  invitationIds: [],
 });
 
 const factory = (id: string, teamId: string): Factory => ({

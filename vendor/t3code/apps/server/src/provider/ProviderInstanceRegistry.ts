@@ -1,15 +1,17 @@
 import {
   providerInstanceConfigEnabledFlag,
+  secretReferencesInSettings,
+  type SettingsSecretSlot,
+  withSettingsSecrets,
+} from "@t3tools/contracts";
+import {
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   type ProviderInstanceEnvironment,
   type ResolvedProviderInstanceEnvironment,
   type SecretReference,
-  secretReferencesInSettings,
   type ServerProvider,
-  type SettingsSecretSlot,
-  withSettingsSecrets,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProviderInstanceId,
   type ProviderDriverKind,
@@ -31,7 +33,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 
 import { buildUnavailableProviderSnapshot } from "./unavailableProviderSnapshot.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
-import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { AnyProviderDriver, ProviderInstance } from "@consola/harness-core/server/driver";
 
 export class ProviderInstanceRegistry extends Context.Service<
   ProviderInstanceRegistry,

@@ -4,9 +4,9 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Context from "effect/Context";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as PosixProcessTree from "@consola/harness-core/server/posixProcessTree";
+import { ProviderProcesses } from "@consola/harness-core/server/ProviderProcesses";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -37,10 +37,9 @@ const readRecord = (recordPath: string) => {
   }
 };
 
-export const ProviderProcesses = Context.Reference<{
-  readonly register?: (pid: number) => () => void;
-  readonly hasOtherLiveOwner: boolean;
-}>("t3/process/ProviderProcesses", { defaultValue: () => ({ hasOtherLiveOwner: false }) });
+// The reference every harness reads (`@consola/harness-core/server/ProviderProcesses`); this
+// module provides it.
+export { ProviderProcesses };
 
 const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
@@ -51,10 +50,10 @@ const make = Effect.gen(function* () {
   const directory = NodePath.join(stateDir, "provider-processes");
   const hostname = NodeOS.hostname();
   const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  const controller = AcpSessionRuntime.makePosixProcessTreeController(platform);
+  const controller = PosixProcessTree.makePosixProcessTreeController(platform);
   const identity = (pid: number) => {
     const observed = controller.identity(pid);
-    if (observed === undefined || AcpSessionRuntime.posixProcessIsZombie(observed))
+    if (observed === undefined || PosixProcessTree.posixProcessIsZombie(observed))
       return undefined;
     return { ...observed, startTime: `${boot}:${observed.startTime}` };
   };

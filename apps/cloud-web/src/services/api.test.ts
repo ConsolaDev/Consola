@@ -218,7 +218,7 @@ describe('createWorkspace', () => {
 describe('setWorkspaceIcon', () => {
   it('puts the icon as JSON with the person’s cookie', async () => {
     const api = reply(200, { ...acme, icon: 'leaf' });
-    await setWorkspaceIcon('leaf', api);
+    await setWorkspaceIcon('leaf', acme, api);
     expect(api.calls).toEqual([
       {
         method: 'PUT',
@@ -231,29 +231,34 @@ describe('setWorkspaceIcon', () => {
   });
 
   it('is changed with the workspace on 200, null taking the icon off', async () => {
-    expect(await setWorkspaceIcon(null, reply(200, acme))).toEqual({
+    expect(await setWorkspaceIcon(null, acme, reply(200, acme))).toEqual({
       kind: 'changed',
       workspace: acme,
     });
   });
 
   it('is not allowed for a member, and signed out on 401', async () => {
-    expect(await setWorkspaceIcon('leaf', reply(403, { error: 'not_allowed' }))).toEqual({
+    expect(await setWorkspaceIcon('leaf', acme, reply(403, { error: 'not_allowed' }))).toEqual({
       kind: 'not-allowed',
     });
-    expect(await setWorkspaceIcon('leaf', reply(401, { error: 'signed_out' }))).toEqual({
+    expect(await setWorkspaceIcon('leaf', acme, reply(401, { error: 'signed_out' }))).toEqual({
       kind: 'signed-out',
     });
   });
 
   it('is unavailable on any other answer', async () => {
+    for (const api of [reply(400, { error: 'icon_unknown' }), reply(500, '<html>boom</html>')]) {
+      expect(await setWorkspaceIcon('leaf', acme, api)).toEqual({ kind: 'unavailable' });
+    }
+  });
+
+  it('is switched when the session’s workspace is not the page’s, or the person left it', async () => {
     for (const api of [
-      reply(400, { error: 'icon_unknown' }),
-      reply(403, { error: 'not_a_member' }),
+      reply(409, { error: 'workspace_switched' }),
       reply(409, { error: 'no_active_workspace' }),
-      reply(500, '<html>boom</html>'),
+      reply(403, { error: 'not_a_member' }),
     ]) {
-      expect(await setWorkspaceIcon('leaf', api)).toEqual({ kind: 'unavailable' });
+      expect(await setWorkspaceIcon('leaf', acme, api)).toEqual({ kind: 'switched' });
     }
   });
 });

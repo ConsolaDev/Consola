@@ -1,9 +1,11 @@
 import {
-  SecretReference,
   type SecretProviderConfig,
-  type SecretProviderId,
   type SecretProviderKind,
 } from "@t3tools/contracts";
+import {
+  SecretReference,
+  type SecretProviderId,
+} from "@consola/harness-core";
 import { type EnvironmentId } from "@consola/conversation";
 import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-definitions/registry";
 import { invalidSecretReferenceText } from "@t3tools/client-runtime/secret-request";

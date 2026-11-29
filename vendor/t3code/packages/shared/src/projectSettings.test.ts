@@ -5,7 +5,7 @@ import {
   ProviderInstanceId,
 } from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
-import { createModelSelection } from "./model.ts";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import {
   clearProjectSettingsOverrides,
   hasProjectSettingsOverrides,

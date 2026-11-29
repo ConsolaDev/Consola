@@ -1,9 +1,9 @@
+import { type UsageLimitSourceConfig } from "@t3tools/contracts";
 import {
   UsageLimitSourceError,
   type ProviderConsumeResetCreditResult,
   type UsageLimitSourceAccount,
-  type UsageLimitSourceConfig,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
@@ -18,11 +18,10 @@ import {
   GROK_USAGE_URL,
   GrokUsageResponse,
   grokUsageResponseToLimits,
-} from "@t3tools/provider-grok/server";
-import { codexPlanLabel } from "../provider/CodexProvider.ts";
-import { codexRateLimitsToLimits } from "../provider/codexUsageLimits.ts";
-import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
-import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
+} from "@consola/harness-grok/server";
+import { codexPlanLabel, codexRateLimitsToLimits } from "@consola/harness-codex/server";
+import { claudeUsageResponseToLimits } from "@consola/harness-claude/server";
+import { makeUnavailableUsageLimits } from "@consola/harness-core/server/usageLimits";
 
 /** A hub with its management key already read from wherever the setting keeps it. */
 export interface CliproxyHub {

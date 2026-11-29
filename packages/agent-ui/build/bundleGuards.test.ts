@@ -1,18 +1,23 @@
 // @effect-diagnostics nodeBuiltinImport:off - A build test: it writes a fixture and builds it.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite-plus';
 import { afterAll, describe, expect, it } from 'vite-plus/test';
 import {
   copiedNoticesFor,
   ENTRY_MARK,
+  HARNESS_CLIENT_ENTRIES,
+  harnessImportAllowed,
   isCopiedT3Package,
   noticesFor,
   packageDirOf,
+  refusedHarnessFile,
+  clientFilesIn,
   renderNotices,
   sameTextAs,
+  serverSdkGuard,
 } from './bundleGuards.ts';
 import { problemsIn } from './checkNotices.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
@@ -140,6 +145,250 @@ describe('serverSdkGuard, in the package build', () => {
     await refusedNaming(entry, worker, '@cursor/sdk');
   });
 
+  // Every entry of a harness package but its client side (harness-core's contract side, any other
+  // harness's `client` and `settings`): its `server` entries, and the others, a test kit included.
+  for (const source of [
+    '@consola/harness-core/server/HostProcess',
+    '@consola/harness-core/server/shell',
+    '@consola/harness-cursor/server',
+    '@consola/harness-muse/testing',
+    '@consola/harness-opencode/server',
+    '@consola/harness-opencode/server/OpenCodeRuntime',
+    '@consola/harness-opencode/testing',
+    '@consola/harness-pi/server/usage',
+    '@consola/harness-testing/fakeCli',
+    '@consola/harness-testing/TestProviderHost',
+    '@consola/harness-testing/symlinks',
+  ]) {
+    it(`fails a build whose file imports a harness's Node side (${source})`, {
+      timeout: BUILD_TIMEOUT,
+    }, async () => {
+      const entry = join(root, `import-${source.replaceAll(/\W/g, '-')}.ts`);
+      writeFileSync(entry, `import * as node from '${source}';\nexport default node;\n`);
+      await refusedNaming(entry, entry, source);
+    });
+  }
+
+  // The same files reached by a path, which no package name shows: refused as the build loads them.
+  const packages = fileURLToPath(new URL('../../', import.meta.url));
+  for (const [spelling, file] of [
+    ['an absolute path', join(packages, 'harness-pi', 'src', 'server', 'usage.ts')],
+    ['an absolute path', join(packages, 'harness-opencode', 'src', 'testing.ts')],
+    ['a relative path', join(packages, 'harness-core', 'src', 'server', 'HostProcess.ts')],
+    ['an absolute path', join(packages, 'harness-testing', 'src', 'replayGate.ts')],
+    // A sibling of a client file that no client file reaches: Cursor's usage limits read its usage
+    // windows, which its client re-exports, but are its Node side.
+    ['an absolute path', join(packages, 'harness-cursor', 'src', 'server', 'usageLimits.ts')],
+    // A sibling of Claude's client files that no client entry reaches.
+    ['a relative path', join(packages, 'harness-claude', 'src', 'server.ts')],
+  ] as const) {
+    it(`fails a build whose file imports a harness's Node side by ${spelling} (${file})`, {
+      timeout: BUILD_TIMEOUT,
+    }, async () => {
+      const entry = join(root, `path-${file.replaceAll(/\W/g, '-')}.ts`);
+      // From where the build sees the entry: the temporary folder's real path (macOS's `/var` is
+      // `/private/var`).
+      const specifier =
+        spelling === 'a relative path'
+          ? relative(realpathSync(root), file).split(sep).join('/')
+          : file;
+      writeFileSync(entry, `import * as node from '${specifier}';\nexport default node;\n`);
+      await refusedNaming(entry, entry, file);
+    });
+  }
+
+  it("lets a build reach, by a path too, a file a client entry reaches (Cursor's usage windows)", {
+    timeout: BUILD_TIMEOUT,
+  }, async () => {
+    const file = join(packages, 'harness-cursor', 'src', 'usageWindows.ts');
+    const entry = join(root, 'path-to-usage-windows.ts');
+    writeFileSync(entry, `export { CURSOR_USAGE_WINDOWS } from '${file}';\n`);
+    expect(writtenText(await buildAsThePackage(entry))).toContain('Cursor Models');
+  });
+
+  it("counts as a harness's client files its client entries' targets and what they import", () => {
+    const dir = join(root, 'harness-sprocket');
+    const files = {
+      'package.json': JSON.stringify({
+        name: '@consola/harness-sprocket',
+        exports: {
+          './client': { types: './src/client.ts', import: './src/client.ts' },
+          './settings': './src/settings.ts',
+          './server': { import: './src/server.ts' },
+        },
+      }),
+      'src/client.ts': [
+        "export { WINDOWS } from './windows.ts';",
+        "import { Settings } from './settings.ts';",
+        "import type { OnlyAType } from './server/types.ts';",
+        "export const later = () => import('./lazy');",
+        "export * from './missing.ts';",
+      ].join('\n'),
+      'src/windows.ts': "import { deep } from './nested/deep.ts';\nexport const WINDOWS = [deep];",
+      'src/nested/deep.ts': 'export const deep = 1;',
+      'src/lazy.ts': 'export const lazy = 1;',
+      'src/settings.ts': [
+        "export type { Other } from './server/other.ts';",
+        "import '../outside.ts';",
+        'export const Settings = 1;',
+      ].join('\n'),
+      'src/server.ts': "export * from './server/types.ts';",
+      'src/server/types.ts': 'export type OnlyAType = 1;',
+      'src/server/other.ts': 'export type Other = 1;',
+      'src/unreached.ts': 'export const unreached = 1;',
+    } satisfies Record<string, string>;
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(dir, file, '..'), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
+    // A sibling a client file re-exports or loads is in; a type-only import, the Node side, a
+    // file nothing reaches, an import that leaves `src/` and one that names no file are not.
+    expect([...clientFilesIn(dir)].sort()).toEqual([
+      'client',
+      'lazy',
+      'nested/deep',
+      'settings',
+      'windows',
+    ]);
+  });
+
+  it("lets a browser import harness-core's contract side and a harness's client entries alone", () => {
+    expect(HARNESS_CLIENT_ENTRIES).toEqual(['client', 'settings']);
+    for (const source of [
+      '@consola/harness-core',
+      '@consola/harness-core/client',
+      '@consola/harness-core/modelShortName',
+      '@consola/harness-core/shared/model',
+      '@consola/harness-codex/client',
+      '@consola/harness-codex/settings',
+      '@consola/harness-opencode/client',
+      '@consola/harness-opencode/settings',
+      '@consola/harness-pi/client',
+      '@consola/harness-pi/settings',
+      '@consola/harness-claude/client',
+      '@consola/harness-claude/settings',
+      '@consola/harness-grok/client',
+      '@consola/harness-acp-registry/settings',
+      '@consola/conversation/mcpApp',
+      // The headless client (42.24) is no harness package: a browser may hold it whole.
+      '@consola/conversation-client/connection',
+      '@consola/conversation-client/work-log/presentation',
+      'effect/Schema',
+    ]) {
+      expect(harnessImportAllowed(source), source).toBe(true);
+    }
+    for (const source of [
+      '@consola/harness-core/server/driver',
+      '@consola/harness-core/shared/',
+      '@consola/harness-core/settings',
+      '@consola/harness-codex/server',
+      '@consola/harness-codex/testing',
+      '@consola/harness-opencode',
+      '@consola/harness-opencode/testing',
+      '@consola/harness-opencode/server/v2/OpenCode2Client',
+      '@consola/harness-pi/server',
+      '@consola/harness-pi/src/client.ts',
+      '@consola/harness-grok/server/usage',
+      '@consola/harness-kiro/testing',
+      '@consola/harness-claude/server',
+      '@consola/harness-claude/testing',
+      '@consola/harness-claude/claudeCompaction',
+      '@consola/harness-acp-registry/server/AcpRegistrySupport',
+      '@consola/harness-acp/server/adapter',
+      '@consola/harness-testing/replayWorkspace',
+      '@consola/harness-testing/gitRepositoryEnv',
+      // The test kit has no client side: a client-named entry of it would be Node code too.
+      '@consola/harness-testing/client',
+      '@consola/harness-testing/settings',
+      '@consola/harness-acp/client/x',
+    ]) {
+      expect(harnessImportAllowed(source), source).toBe(false);
+    }
+  });
+
+  it("refuses a harness's file by where it is: a file of a client entry is the only one let in", () => {
+    const at = (name: string, ...file: string[]) => join(packages, name, 'src', ...file);
+    for (const id of [
+      at('harness-core', 'client.ts'),
+      at('harness-core', 'shared', 'model.ts'),
+      at('harness-codex', 'client.ts'),
+      at('harness-codex', 'settings.ts'),
+      at('harness-opencode', 'client.ts'),
+      `${at('harness-opencode', 'settings.ts')}?v=1`,
+      at('harness-pi', 'client.ts'),
+      at('harness-pi', 'settings.ts'),
+      at('harness-fx', 'client.ts'),
+      at('harness-acp-registry', 'settings.ts'),
+      // Cursor's client re-exports its usage windows, a file of their own.
+      at('harness-cursor', 'client.ts'),
+      at('harness-cursor', 'usageWindows.ts'),
+      at('harness-cursor', 'settings.ts'),
+      at('harness-muse', 'client.ts'),
+      // Claude's client reads its compaction words, a file of their own.
+      at('harness-claude', 'client.ts'),
+      at('harness-claude', 'claudeCompaction.ts'),
+      at('harness-claude', 'settings.ts'),
+      join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
+      join(packages, 'conversation-client', 'src', 'connection', 'supervisor.ts'),
+      join(packages, 'conversation-client', 'src', 'providerClients.ts'),
+      join(packages, 'harness-pi', 'package.json'),
+      '\0virtual:module',
+    ]) {
+      expect(refusedHarnessFile(id), id).toBe(false);
+    }
+    for (const id of [
+      at('harness-core', 'server', 'HostProcess.ts'),
+      at('harness-core', 'testing', 'gitEnv.ts'),
+      at('harness-core', 'model.test.ts'),
+      at('harness-codex', 'server', 'CodexAdapterV2.ts'),
+      at('harness-codex', 'testing.ts'),
+      at('harness-opencode', 'server.ts'),
+      at('harness-opencode', 'testing.ts'),
+      at('harness-opencode', 'server', 'v2', 'adapter.ts'),
+      at('harness-pi', 'server', 'usage.ts'),
+      at('harness-grok', 'server', 'xaiAcpExtension.ts'),
+      at('harness-kiro', 'testing.ts'),
+      at('harness-acp', 'server', 'adapter.ts'),
+      at('harness-cursor', 'server', 'sdk.ts'),
+      at('harness-cursor', 'server', 'usageLimits.ts'),
+      at('harness-cursor', 'server.ts'),
+      at('harness-cursor', 'testing.ts'),
+      at('harness-muse', 'server', 'adapter.ts'),
+      at('harness-claude', 'server.ts'),
+      at('harness-claude', 'testing.ts'),
+      at('harness-claude', 'server', 'ClaudeAdapterV2.ts'),
+      at('harness-claude', 'server', 'ClaudeAdapterV2.testkit.ts'),
+      at('harness-claude', 'boundary.test.ts'),
+      at('harness-testing', 'fakeCli.ts'),
+      at('harness-testing', 'client.ts'),
+      at('harness-testing', 'symlinks.ts'),
+    ]) {
+      expect(refusedHarnessFile(id), id).toBe(true);
+    }
+  });
+
+  it("lets every harness's contract side through, and refuses its Node side, as it resolves", () => {
+    const resolveId = serverSdkGuard().resolveId as (source: string, importer?: string) => null;
+    for (const source of [
+      '@consola/harness-core',
+      '@consola/harness-core/client',
+      '@consola/harness-core/shared/model',
+      '@consola/harness-cursor/client',
+      '@consola/harness-cursor/settings',
+      '@consola/harness-muse/client',
+    ]) {
+      expect(resolveId(source), source).toBeNull();
+    }
+    for (const source of [
+      '@consola/harness-core/server',
+      '@consola/harness-cursor/server/CursorSdk',
+      '@consola/harness-cursor/testing',
+      '@consola/harness-muse/server/usage',
+    ]) {
+      expect(() => resolveId(source, 'entry.ts'), source).toThrow(`entry.ts imports ${source}`);
+    }
+  });
+
   it('lets a build with no such import through', { timeout: BUILD_TIMEOUT }, async () => {
     const entry = join(root, 'fine.ts');
     writeFileSync(entry, "export const fine = '@cursor/sdk-is-only-text';\n");
@@ -197,9 +446,29 @@ describe('third-party notices', () => {
 
   it("gives a fork of t3code's code its own entry, under t3's notice", () => {
     const packages = fileURLToPath(new URL('../../', import.meta.url));
-    const [conversation] = noticesFor([join(packages, 'conversation')]);
+    const [conversation, harnessCore, harnessOpenCode, harnessPi] = noticesFor([
+      join(packages, 'conversation'),
+      join(packages, 'harness-core'),
+      join(packages, 'harness-opencode'),
+      join(packages, 'harness-pi'),
+    ]);
     expect([conversation?.name, conversation?.license, conversation?.text]).toEqual([
       '@consola/conversation',
+      'MIT',
+      T3_LICENSE,
+    ]);
+    expect([harnessCore?.name, harnessCore?.license, harnessCore?.text]).toEqual([
+      '@consola/harness-core',
+      'MIT',
+      T3_LICENSE,
+    ]);
+    expect([harnessOpenCode?.name, harnessOpenCode?.license, harnessOpenCode?.text]).toEqual([
+      '@consola/harness-opencode',
+      'MIT',
+      T3_LICENSE,
+    ]);
+    expect([harnessPi?.name, harnessPi?.license, harnessPi?.text]).toEqual([
+      '@consola/harness-pi',
       'MIT',
       T3_LICENSE,
     ]);

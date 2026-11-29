@@ -5,7 +5,7 @@ import {
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
   UsageProviderKind,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,

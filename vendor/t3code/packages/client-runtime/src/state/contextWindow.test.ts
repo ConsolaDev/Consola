@@ -1,8 +1,8 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -12,7 +12,7 @@ import {
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   formatClaudeResumeCompactionQuestion,
-} from "@t3tools/shared/claudeCompaction";
+} from "@consola/harness-claude/client";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

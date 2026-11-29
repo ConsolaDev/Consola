@@ -19,6 +19,9 @@
  *   sharing a secret never take the socket from each other in a loop (`replaced`).
  * - A frame from the cell over `CELL_FRAME_LIMIT_BYTES` closes the socket (1009); one that is not
  *   a message `readCellMessage` reads is logged with the reader's reason and dropped.
+ * - Sessions' records (`recordCopies.ts`): `hello` lists the sessions still copying
+ *   (`copyingSessionIds`), and every record message the cell has not acknowledged goes again right
+ *   after it, in order; a message goes only on a socket that said `hello` (`sendRecord`).
  */
 import { RUNNER_SOCKET_FRAME_LIMIT_BYTES, readCellMessage } from '@consola/runner-protocol';
 import type { CellMessage, RunnerHello, SessionUpdate } from '@consola/runner-protocol';
@@ -39,6 +42,7 @@ import {
   reconnectDelayMs,
 } from '../core/runnerDecisions.ts';
 import type { HeartbeatTiming, RunnerOffer } from '../core/runnerDecisions.ts';
+import type { RecordsOnSocket } from './recordCopies.ts';
 import type { LiveSessions } from './sandboxSessions.ts';
 
 /** The socket's frame limit (the protocol's, which the cell keeps too), for what the runner reads and sends. */
@@ -76,11 +80,22 @@ export type CellHandlers = {
   readonly live: () => LiveSessions;
   /** A message from the cell, in the order the cell sent them. */
   readonly onMessage: (message: CellMessage) => Effect.Effect<void>;
+  /**
+   * The runner's record copies (`recordCopies.ts`): `hello` lists the sessions still copying
+   * (`copyingSessionIds`), and is followed by every message the cell has not acknowledged.
+   * Absent, `hello` names no copying session, as a runner that copies no records says it.
+   */
+  readonly records?: RecordsOnSocket;
 };
 
 export type CellSocket = {
   /** Says `update` to the cell now, if a `hello` went on the open socket (see above). */
   readonly send: (update: SessionUpdate) => Effect.Effect<void>;
+  /**
+   * Sends a record's message (its JSON) now, if a `hello` went on the open socket: false
+   * otherwise, and the copies send it again after the next `hello`.
+   */
+  readonly sendRecord: (text: string) => boolean;
   /** Starts dialling, in the background, until `close` or a replacement. */
   readonly connect: (handlers: CellHandlers) => Effect.Effect<void>;
   /** Done once another socket of this runner replaced this one (close 4000); dialling has stopped. */
@@ -156,6 +171,8 @@ export const makeCellSocket = (options: CellSocketOptions): Effect.Effect<CellSo
     let connections = 0;
     let closing = false;
     let loop: Fiber.Fiber<void> | null = null;
+    /** The record copies heard of the current connection's `hello`, and not of its close yet. */
+    let recordsGreeted = false;
 
     const sayHello = Effect.fn('CellSocket.sayHello')(function* (
       open: Open,
@@ -175,6 +192,11 @@ export const makeCellSocket = (options: CellSocketOptions): Effect.Effect<CellSo
           harnesses: [...options.offer.harnesses],
           runningSessionIds: live.sessionIds.filter((sessionId) => !ended.has(sessionId)),
           endedSessions,
+          // Read in the same step: a session whose record is still copying is listed here
+          // from its head on, so before it leaves `runningSessionIds`.
+          ...(handlers.records === undefined
+            ? {}
+            : { copyingSessionIds: [...handlers.records.copyingSessionIds()] }),
         };
         // Within the cell's frame limit: past it, the ends go without their messages (the cell
         // then records `runner_failed` for a failure), rather than the cell closing the socket.
@@ -190,12 +212,30 @@ export const makeCellSocket = (options: CellSocketOptions): Effect.Effect<CellSo
         }
         ends.sent([...ended], open.id, ping(open, nowMs));
         open.helloSent = true;
-        return { running: hello.runningSessionIds.length, ended: endedSessions.length };
+        return {
+          running: hello.runningSessionIds.length,
+          ended: endedSessions.length,
+          copying: hello.copyingSessionIds?.length ?? 0,
+        };
       });
       yield* options.log(
-        `connected to the cell: ${said.running} sessions running, ${said.ended} ended while away`,
+        `connected to the cell: ${said.running} sessions running, ${said.ended} ended while away, ${said.copying} records copying`,
       );
+      // Then every record's message the cell has not acknowledged, in order. One a session's
+      // copy built meanwhile is held until now, and goes with them.
+      if (handlers.records !== undefined) {
+        recordsGreeted = true;
+        yield* handlers.records.greeted;
+      }
     });
+
+    /** The connection the copies were greeted on is gone: their time connected stops. */
+    const recordsClosed = (handlers: CellHandlers): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (!recordsGreeted || handlers.records === undefined) return Effect.void;
+        recordsGreeted = false;
+        return handlers.records.closed;
+      });
 
     const onFrame = (text: string | null, handlers: CellHandlers): Effect.Effect<void> => {
       if (text === null) return options.log('a binary frame from the cell, dropped');
@@ -279,6 +319,7 @@ export const makeCellSocket = (options: CellSocketOptions): Effect.Effect<CellSo
             const nowMs = yield* Clock.currentTimeMillis;
             if (current?.id === id) current = null;
             ends.closed(id);
+            yield* recordsClosed(handlers);
             return {
               code: event.code,
               reason: event.reason,
@@ -311,7 +352,7 @@ export const makeCellSocket = (options: CellSocketOptions): Effect.Effect<CellSo
                   dropped: null,
                 };
                 return lost;
-              }),
+              }).pipe(Effect.tap(() => recordsClosed(handlers))),
             ),
           );
           if (closing) break;
@@ -354,6 +395,12 @@ export const makeCellSocket = (options: CellSocketOptions): Effect.Effect<CellSo
           );
         }
       }),
+      sendRecord: (text) => {
+        const open = current;
+        if (open?.helloSent !== true || open.ws.readyState !== WebSocket.OPEN) return false;
+        open.ws.send(text);
+        return true;
+      },
       connect: Effect.fn('CellSocket.connect')(function* (handlers: CellHandlers) {
         if (loop !== null || closing) return;
         loop = yield* dialling(handlers).pipe(Effect.forkDetach);
