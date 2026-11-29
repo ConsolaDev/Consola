@@ -333,7 +333,10 @@ settings), adding it to its own calls to a host (a follow-up). The gateway is
 a fourth caller that is no person: it presents `GATEWAY_SECRET` to the API's
 gateway routes (`GET /api/gateway/sessions/{sessionId}/route`, a running
 session's host and its headers; `POST /api/gateway/sockets/check`, which
-sockets may stay open, answered from `member` live), checks every request's
+sockets may stay open, answered from `member` live;
+`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`, an ended
+session's saved MCP app document, the copy the runner carried out with its
+record, which the gateway checks against its hash), checks every request's
 pass itself, offline, with the public half of the pass key, forwards the
 bytes with the sandbox's headers added, and closes within seconds a socket
 whose session ended or whose person lost access. Its core uses web-standard

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   CONVERSATION_RECORD_BATCH_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
@@ -15,9 +16,10 @@ import { createConversationRecordStore } from '../adapters/persistence/conversat
 import { answeredRecord } from '../adapters/persistence/conversationRecords.test-helpers.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
-import { conversationRecords } from '../adapters/persistence/tables.js';
+import { cloudSessions, conversationRecords } from '../adapters/persistence/tables.js';
 import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
 import type { CloudSessionStore, ConversationRecordStore, RecordCopyPorts } from './ports.js';
+import { gatewayAppDocument } from './gateway.js';
 import { callerAs } from './membership.test-helpers.js';
 import {
   getSessionRecord,
@@ -47,6 +49,7 @@ beforeEach(async () => {
     records,
     clock: { nowSeconds: () => NOW },
     report: (line) => lines.push(line),
+    sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
   };
 });
 afterEach(async () => {
@@ -344,15 +347,17 @@ describe('receiveRecordMessage', () => {
     const spoilt = { attachmentId: 'a-2', sha256: 'not-a-digest-the-agent-wrote', bytes: 10 };
     await receive(batch('s-1', 0, [], [kept, spoilt, { ...kept }]));
     await receive(seal('s-1', 1));
+    // None came with its bytes (`a record's MCP app documents`, below, keeps one that did).
     expect(await answered('s-1')).toMatchObject({
       state: 'sealed',
-      record: { appDocuments: [kept] },
+      record: { appDocuments: [] },
       droppedAppDocuments: [
+        { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
         { index: 1, reason: expect.stringMatching(/sha256/) },
         { index: 2, reason: expect.any(String) },
       ],
     });
-    expect(lines.join('\n')).toMatch(/left 2 app document\(s\) out of session s-1's record/);
+    expect(lines.join('\n')).toMatch(/left 3 app document\(s\) out of session s-1's record/);
     expect(lines.join('\n')).not.toContain('not-a-digest-the-agent-wrote');
   });
 
@@ -364,6 +369,115 @@ describe('receiveRecordMessage', () => {
     const sealed = await answered('s-1');
     if (sealed.state !== 'sealed') throw new Error(`the record is ${sealed.state}`);
     expect(sealed.record?.events).toEqual(events);
+  });
+});
+
+describe("a record's MCP app documents", () => {
+  const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+  // HTML holds what a text column cannot: the app keeps a document as bytes.
+  const HTML = '<!doctype html><p>Sprocket\u0000’s catalog</p>';
+  const entry = (attachmentId: string, text = HTML, over: Record<string, unknown> = {}) => ({
+    attachmentId,
+    sha256: sha256(text),
+    bytes: Buffer.byteLength(text, 'utf8'),
+    csp: { connectDomains: ['https://catalog-portal.sprocket.test'] },
+    ...over,
+  });
+  const chunks = (text: string, size = 10) =>
+    Array.from({ length: Math.ceil(text.length / size) }, (_, index) => ({
+      sha256: sha256(text),
+      index,
+      text: text.slice(index * size, (index + 1) * size),
+    }));
+  /** A batch whose part carries chunks too, read back as the cell reads it. */
+  const withChunks = (sequence: number, appDocuments: unknown[], appDocumentChunks: unknown[]) => {
+    const part = {
+      ...(sequence === 0 ? { head: head('s-1') } : {}),
+      events: [{ n: sequence }],
+      appDocuments,
+      appDocumentChunks,
+    };
+    const read = readRunnerMessage(
+      JSON.parse(JSON.stringify({ type: 'record.batch', sessionId: 's-1', sequence, part })),
+    );
+    if (!read.ok || read.value.type !== 'record.batch') throw new Error('not a batch');
+    return read.value;
+  };
+
+  it('keeps each document whose bytes came whole and as its entry says, beside the record, for the gateway', async () => {
+    await holds('s-1', 'stopped');
+    const kept = entry('s-1-html-1');
+    const twin = entry('s-1-html-2');
+    const wrong = entry('s-1-html-3', '<p>scrubbed</p>');
+    const missing = entry('s-1-html-4', '<p>never sent</p>');
+    const all = chunks(HTML);
+    // Chunks across batches; the twin names the same bytes; the wrong one's bytes changed on the way.
+    await receive(withChunks(0, [kept], all.slice(0, 2)));
+    await receive(
+      withChunks(
+        1,
+        [twin, wrong, missing],
+        [
+          ...all.slice(2),
+          ...chunks('<p>REDACTED</p>').map((chunk) => ({ ...chunk, sha256: wrong.sha256 })),
+        ],
+      ),
+    );
+    expect(await receive(seal('s-1', 2))).toEqual({
+      type: 'record.ack',
+      sessionId: 's-1',
+      sequence: 2,
+    });
+    const answer = await answered('s-1');
+    expect(answer).toMatchObject({
+      state: 'sealed',
+      record: { appDocuments: [kept, twin], cutOff: null },
+      droppedAppDocuments: [
+        {
+          index: 2,
+          reason: '`appDocuments[2]` has bytes beside the record whose digest is not `sha256`',
+        },
+        { index: 3, reason: '`appDocuments[3]` has no bytes beside the record' },
+      ],
+    });
+    // The record names the documents, never holds them.
+    expect(JSON.stringify(answer)).not.toContain('catalog</p>');
+    for (const id of ['s-1-html-1', 's-1-html-2']) {
+      expect(await gatewayAppDocument({ records }, 's-1', id)).toEqual({
+        kind: 'ok',
+        document: { ...entry(id), text: HTML },
+      });
+    }
+    for (const id of ['s-1-html-3', 's-1-html-4', 's-1-html-9']) {
+      expect(await gatewayAppDocument({ records }, 's-1', id)).toEqual({ kind: 'not_found' });
+    }
+    expect(await gatewayAppDocument({ records }, 's-2', 's-1-html-1')).toEqual({
+      kind: 'not_found',
+    });
+    expect(lines).toEqual([
+      expect.stringContaining("The cell left 2 app document(s) out of session s-1's record"),
+    ]);
+  });
+
+  it('keeps a policy-less document with no policy, and the documents go with the session', async () => {
+    await holds('s-1', 'stopped');
+    const plain = entry('s-1-html-1', HTML, { csp: undefined });
+    await receive(withChunks(0, [JSON.parse(JSON.stringify(plain))], chunks(HTML)));
+    await receive(seal('s-1', 1));
+    const served = await gatewayAppDocument({ records }, 's-1', 's-1-html-1');
+    expect(served).toEqual({
+      kind: 'ok',
+      document: {
+        attachmentId: 's-1-html-1',
+        sha256: sha256(HTML),
+        bytes: plain.bytes,
+        text: HTML,
+      },
+    });
+    await db.delete(cloudSessions).where(eq(cloudSessions.id, 's-1'));
+    expect(await gatewayAppDocument({ records }, 's-1', 's-1-html-1')).toEqual({
+      kind: 'not_found',
+    });
   });
 });
 

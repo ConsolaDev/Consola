@@ -1,5 +1,6 @@
 import { conversationRecordEnd, RECORD_REFUSAL_REASON_MAX } from '@consola/runner-protocol';
 import type {
+  ConversationRecordAppDocument,
   ConversationRecordCopy,
   ConversationRecordEnd,
   ConversationRecordJson,
@@ -30,6 +31,12 @@ export type HeldCopy = {
   readonly copy: ConversationRecordCopy;
 };
 
+/**
+ * An MCP app document a sealed record keeps beside it: its entry, as the record names it, and its
+ * bytes, checked against the entry's length and hash before they were kept.
+ */
+export type KeptAppDocument = ConversationRecordAppDocument & { readonly content: Uint8Array };
+
 /** What sealing a copy made: the record, or why its parts could not be put together. */
 export type SealedOutcome =
   | {
@@ -37,6 +44,8 @@ export type SealedOutcome =
       readonly record: ConversationRecordJson;
       /** The app documents the record leaves out, by their place among its documents. */
       readonly droppedAppDocuments: readonly DroppedAppDocument[];
+      /** The documents the record keeps, with their bytes, kept beside it. */
+      readonly documents: readonly KeptAppDocument[];
     }
   | { readonly kind: 'unreadable'; readonly reason: string };
 
