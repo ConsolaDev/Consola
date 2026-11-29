@@ -195,6 +195,11 @@ fork drops or what a browser bundle may not hold:
   credential stores, the platform's caches and persistence, the shell and
   sidebar state (thread lists, search, sort, families, triage, inbox),
   `composerThreadItems.ts` (it ranks other threads from the sidebar's shells),
+  `state/contextWindow.ts` (the context meter and compaction offers: it reads
+  `@t3tools/contracts`' server settings, which the client does not import),
+  `textPaste.ts` (a big paste becomes a text attachment, and the host stores
+  no attachments), `modelTraits.ts` (the model picker's reasoning controls,
+  written in t3's translated strings, which the client leaves out),
   `work-log/embeddedScripts.ts` (a bash parser and a diff library), the
   viewed-image asset (the host serves no asset route), `clock.ts` (a React
   render clock), and the pull request, issue, review and source-control
