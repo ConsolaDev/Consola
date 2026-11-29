@@ -1,14 +1,20 @@
 // @effect-diagnostics nodeBuiltinImport:off - It starts the tests' host processes on a machine of its own.
 // @effect-diagnostics globalTimers:off - A Vitest global setup, outside any Effect runtime.
 /**
- * The browser tests' host (Vitest `globalSetup`, run in Node before any browser starts):
+ * The browser tests' hosts (Vitest `globalSetup`, run in Node before any browser starts), each
  * `@consola/host`'s own test entry, `consola-host session --dev` replaying t3's recorded Claude
- * `simple` fixture (`src/testing/replaySession.ts`), with its first message already sent
- * (`sendFixtureMessage.ts`), so the fixture's answer is in the thread before a page follows it.
- * With `--dev` the host prints a pass of its own, good for twelve hours, which the page signs in
+ * `simple` fixture (`src/testing/replaySession.ts`):
+ *
+ * - the timeline's, with its first message already sent (`sendFixtureMessage.ts`), so the
+ *   fixture's answer is in the thread before a page follows it (`HOST_SESSION_KEY`);
+ * - the composer's, whose thread has no message yet: the page's composer sends the fixture's
+ *   message, whose text and model `sendFixtureMessage.ts --describe` prints
+ *   (`COMPOSER_HOST_KEY`).
+ *
+ * With `--dev` a host prints a pass of its own, good for twelve hours, which the page signs in
  * with.
  *
- * Both processes run on a machine of their own, as the host's tests do (`@consola/host`'s
+ * Every process runs on a machine of its own, as the host's tests do (`@consola/host`'s
  * `AGENTS.md`, "Tests"): a temporary home, no CLI or API-key variable, and a `PATH` of fake
  * `claude`, `codex`, `opencode` and `pi`. A fake records its call and exits 1; teardown fails the
  * run unless every call saw this machine's home and no config folder, so no CLI of the
@@ -30,8 +36,8 @@ import {
 } from '@consola/host/src/testing/machine.ts';
 import type { TestProject } from 'vite-plus/test/node';
 
-import { HOST_SESSION_KEY } from './hostSessionKey.ts';
-import type { ProvidedHost } from './hostSessionKey.ts';
+import { COMPOSER_HOST_KEY, HOST_SESSION_KEY } from './hostSessionKey.ts';
+import type { ProvidedComposerHost, ProvidedHost } from './hostSessionKey.ts';
 
 const HOST_SRC = join(
   dirname(createRequire(import.meta.url).resolve('@consola/host/package.json')),
@@ -40,9 +46,10 @@ const HOST_SRC = join(
 const REPLAY_ENTRY = join(HOST_SRC, 'testing', 'replaySession.ts');
 const SEND_ENTRY = fileURLToPath(new URL('./sendFixtureMessage.ts', import.meta.url));
 const SESSION_ID = 'session-sprocket-conversation-ui';
+const COMPOSER_SESSION_ID = 'session-sprocket-conversation-ui-composer';
 const START_TIMEOUT_MS = 60_000;
 
-let host: ChildProcess | undefined;
+const hosts: ChildProcess[] = [];
 
 /** What the host prints on a line: its kind, and the port or pass it names. */
 interface PrintedLine {
@@ -84,19 +91,8 @@ const waitFor = <A>(promise: Promise<A>, what: string, output: () => string): Pr
     );
   });
 
-export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const root = mkdtempSync(join(tmpdir(), 'consola-conversation-ui-host-'));
-  const home = join(root, 'home');
-  const bin = join(root, 'bin');
-  const record = join(root, 'cli-calls.tsv');
-  for (const dir of [home, bin]) mkdirSync(dir, { recursive: true });
-  writeFileSync(record, '');
-  writeFakeClis(bin, record);
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const name of cliVariablesIn(env)) delete env[name];
-  Object.assign(env, homeVariables(home), { PATH: pathWith(bin) });
-  cleanUp = () => rmSync(root, { recursive: true, force: true });
-
+/** Starts a replay host for `sessionId`, and answers once it printed its port and its pass. */
+async function startHost(env: NodeJS.ProcessEnv, sessionId: string): Promise<ProvidedHost> {
   let stderr = '';
   const child = spawn(
     process.execPath,
@@ -107,7 +103,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
       'session',
       '--dev',
       '--session-id',
-      SESSION_ID,
+      sessionId,
       '--harness',
       'claude',
       '--port',
@@ -115,7 +111,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
     ],
     { env, stdio: ['ignore', 'pipe', 'pipe'] },
   );
-  host = child;
+  hosts.push(child);
   child.stderr?.setEncoding('utf8');
   child.stderr?.on('data', (chunk: string) => {
     stderr += chunk;
@@ -139,40 +135,97 @@ export default async function setup(project: TestProject): Promise<() => Promise
     child.once('exit', (code) => reject(new Error(`The host exited (${code}).\n${stderr}`)));
   });
   const { port, pass } = await waitFor(started, 'The host', () => stderr);
+  return { httpBaseUrl: `http://127.0.0.1:${port}`, pass, sessionId };
+}
 
-  // The fixture's first message, sent as t3's chat sends it, before any page follows the thread.
-  let senderOutput = '';
-  const sender = spawn(process.execPath, [SEND_ENTRY, String(port), pass, SESSION_ID], {
+/** Runs `sendFixtureMessage.ts` with `args`, and answers what it printed. */
+async function runSender(env: NodeJS.ProcessEnv, args: readonly string[]): Promise<string> {
+  let stdout = '';
+  let stderr = '';
+  const sender = spawn(process.execPath, [SEND_ENTRY, ...args], {
     env,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  sender.stdout?.setEncoding('utf8');
+  sender.stdout?.on('data', (chunk: string) => {
+    stdout += chunk;
   });
   sender.stderr?.setEncoding('utf8');
   sender.stderr?.on('data', (chunk: string) => {
-    senderOutput += chunk;
+    stderr += chunk;
   });
-  const sent = new Promise<void>((resolve, reject) =>
+  const done = new Promise<string>((resolve, reject) =>
     sender.once('exit', (code) =>
       code === 0
-        ? resolve()
-        : reject(new Error(`Sending the fixture's message failed (${code}).\n${senderOutput}`)),
+        ? resolve(stdout)
+        : reject(new Error(`The fixture's sender failed (${code}).\n${stderr}`)),
     ),
   );
-  await waitFor(sent, "Sending the fixture's message", () => senderOutput);
+  return waitFor(done, "The fixture's sender", () => stderr);
+}
 
-  const provided: ProvidedHost = {
-    httpBaseUrl: `http://127.0.0.1:${port}`,
-    pass,
-    sessionId: SESSION_ID,
-  };
-  (project.provide as (key: string, value: ProvidedHost) => void)(HOST_SESSION_KEY, provided);
+/** The fixture's message as `--describe` printed it. */
+function readDescription(printed: string): Pick<ProvidedComposerHost, 'text' | 'modelSelection'> {
+  const parsed: unknown = JSON.parse(printed.trim());
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'text' in parsed &&
+    typeof parsed.text === 'string' &&
+    'modelSelection' in parsed &&
+    typeof parsed.modelSelection === 'object' &&
+    parsed.modelSelection !== null &&
+    'instanceId' in parsed.modelSelection &&
+    typeof parsed.modelSelection.instanceId === 'string' &&
+    'model' in parsed.modelSelection &&
+    typeof parsed.modelSelection.model === 'string'
+  ) {
+    return {
+      text: parsed.text,
+      modelSelection: {
+        instanceId: parsed.modelSelection.instanceId,
+        model: parsed.modelSelection.model,
+      },
+    };
+  }
+  throw new Error(`The fixture's description is unreadable: ${printed}`);
+}
+
+export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+  const root = mkdtempSync(join(tmpdir(), 'consola-conversation-ui-host-'));
+  const home = join(root, 'home');
+  const bin = join(root, 'bin');
+  const record = join(root, 'cli-calls.tsv');
+  for (const dir of [home, bin]) mkdirSync(dir, { recursive: true });
+  writeFileSync(record, '');
+  writeFakeClis(bin, record);
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of cliVariablesIn(env)) delete env[name];
+  Object.assign(env, homeVariables(home), { PATH: pathWith(bin) });
+  cleanUp = () => rmSync(root, { recursive: true, force: true });
+
+  const [timelineHost, composerHost, description] = await Promise.all([
+    startHost(env, SESSION_ID),
+    startHost(env, COMPOSER_SESSION_ID),
+    runSender(env, ['--describe']).then(readDescription),
+  ]);
+  // The fixture's first message, sent as t3's chat sends it, before any page follows the thread.
+  const port = new URL(timelineHost.httpBaseUrl).port;
+  await runSender(env, [port, timelineHost.pass, timelineHost.sessionId]);
+
+  const provide = project.provide as (key: string, value: unknown) => void;
+  provide(HOST_SESSION_KEY, timelineHost);
+  provide(COMPOSER_HOST_KEY, { ...composerHost, ...description } satisfies ProvidedComposerHost);
 
   return async () => {
-    const running = host;
-    if (running !== undefined && running.exitCode === null && running.signalCode === null) {
-      const exited = new Promise<void>((resolve) => running.once('exit', () => resolve()));
-      running.kill('SIGTERM');
-      await exited;
-    }
+    await Promise.all(
+      hosts.map(async (running) => {
+        if (running.exitCode !== null || running.signalCode !== null) return;
+        const exited = new Promise<void>((resolve) => running.once('exit', () => resolve()));
+        running.kill('SIGTERM');
+        await exited;
+      }),
+    );
     const calls = readCalls(record);
     cleanUp?.();
     for (const call of calls) {
