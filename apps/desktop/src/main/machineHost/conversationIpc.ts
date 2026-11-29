@@ -22,7 +22,7 @@ import { FolderAnswerStore } from './FolderAnswerStore';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
 import { machineHostFolders, machineHostProgram } from './hostProgram';
 import { MachineHostProcess } from './MachineHostProcess';
-import { machineHostCalls } from './machineHostClient';
+import { loadRunnerProtocol, machineHostCalls } from './machineHostClient';
 import { openRelay } from './relay';
 import type { RelayPort } from './relay';
 
@@ -114,6 +114,11 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     env: getLoginEnv,
     logFile: path.join(app.getPath('logs'), 'machine-host.log'),
   });
+  // `@consola/runner-protocol` (ESM) is loaded now, never as main's modules load: should
+  // `require` fail on it inside `app.asar`, only conversations stop, and say why.
+  void loadRunnerProtocol().catch((error: unknown) =>
+    console.error(`[conversations] ${error instanceof Error ? error.message : String(error)}`),
+  );
   const answers = new FolderAnswerStore(
     new JsonStateFile<FolderAnswersStateFile>(path.join(userData, 'folder-answers.json')),
   );

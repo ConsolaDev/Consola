@@ -1,6 +1,5 @@
 import { request } from 'node:http';
-import { readMachineRefusal } from '@consola/runner-protocol';
-import type { FolderAnswer, FolderQuestion } from '@consola/runner-protocol';
+import type { FolderAnswer, FolderQuestion, readMachineRefusal } from '@consola/runner-protocol';
 
 /**
  * Main's calls to the machine host, over its Unix socket (`@consola/host`'s
@@ -10,6 +9,11 @@ import type { FolderAnswer, FolderQuestion } from '@consola/runner-protocol';
  * An open names its harness record whole, `binaryPath` included, and the host runs that binary
  * as the person. So the request is built by main from main's records (`ConversationService`),
  * never from what a window sends.
+ *
+ * `@consola/runner-protocol` is ESM, which main's CommonJS loads with `require`, from inside
+ * `app.asar` once packaged. So it is loaded only when the first call needs it
+ * (`loadRunnerProtocol`), never as main's modules load: should it fail, only conversations stop,
+ * in words, and every other IPC handler is there.
  */
 
 /** The host's routes (`@consola/host`'s `machine/core/requests.ts`; pinned by this module's test). */
@@ -154,8 +158,31 @@ export function readSessionView(value: unknown): MachineSessionView | null {
   return { sessionId, harnessId, instanceId, cwd };
 }
 
+/** What main reads of `@consola/runner-protocol`: the host's refusal. */
+export interface RunnerProtocol {
+  readMachineRefusal: typeof readMachineRefusal;
+}
+
+let runnerProtocol: Promise<RunnerProtocol> | undefined;
+
+/**
+ * `@consola/runner-protocol`, loaded once, on first use; rejects with `MachineHostCallFailed` in
+ * words when it cannot be.
+ */
+export function loadRunnerProtocol(): Promise<RunnerProtocol> {
+  runnerProtocol ??= import('@consola/runner-protocol').then(
+    ({ readMachineRefusal: read }) => ({ readMachineRefusal: read }),
+    (error: unknown) => {
+      throw new MachineHostCallFailed(
+        `Conversations are off: main could not load @consola/runner-protocol (${error instanceof Error ? error.message : String(error)}).`,
+      );
+    },
+  );
+  return runnerProtocol;
+}
+
 /** Reads what the host answered an open: the session, its question, or its refusal in words. */
-export function readOpenAnswer(answer: Answer): MachineOpenAnswer {
+export function readOpenAnswer(answer: Answer, protocol: RunnerProtocol): MachineOpenAnswer {
   const body = json(answer.body);
   if (answer.status === 201) {
     const session = readSessionView(body);
@@ -165,7 +192,7 @@ export function readOpenAnswer(answer: Answer): MachineOpenAnswer {
     return { status: 'opened', session };
   }
   if (answer.status >= 400 && answer.status < 500) {
-    const refusal = readMachineRefusal(body);
+    const refusal = protocol.readMachineRefusal(body);
     if (!refusal.ok) {
       throw new MachineHostCallFailed(
         `The machine host refused the open unreadably (${answer.status}).`,
@@ -187,8 +214,11 @@ export async function openMachineSession(
   socketPath: string,
   open: MachineOpenRequest,
 ): Promise<MachineOpenAnswer> {
+  // Before the open is sent: a host's answer main cannot read opens nothing.
+  const protocol = await loadRunnerProtocol();
   return readOpenAnswer(
     await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open, OPEN_TIMEOUT_MS),
+    protocol,
   );
 }
 
