@@ -1,11 +1,13 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ConversationComposer, ConversationTimeline } from '@consola/conversation-ui';
-import type { ConversationComposerProps } from '@consola/conversation-ui';
+import type { ConversationAppHost, ConversationComposerProps } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import type { CloudSessionPass } from '../domain/cloudSession';
 import { chatRetryingWords, MODEL_PICKER_LABEL } from '../domain/cloudSessionMessages';
 import { CONVERSATION_IMAGE_ORIGINS, shownModel } from '../domain/sessionChat';
 import type { ChatConnection, ModelChoice } from '../domain/sessionChat';
+import { pageOrigin } from '../services/address';
+import { cloudSessionsService } from '../services/cloudSessions';
 import { openSessionChat } from '../services/sessionChat';
 import type { SessionChat as Chat } from '../services/sessionChat';
 import { useComposerDraft } from './composerDrafts';
@@ -49,13 +51,44 @@ export function SessionChat({
 
   return (
     <div className="session-chat-frame">
-      {chat && <ChatView key={sessionId} chat={chat} sessionId={sessionId} />}
+      {chat && (
+        <ChatView key={sessionId} chat={chat} sessionId={sessionId} workspace={connect.workspace} />
+      )}
     </div>
   );
 }
 
-function ChatView({ chat, sessionId }: { chat: Chat; sessionId: string }) {
+/**
+ * Where the conversation's MCP apps are drawn from (42.45, CON-213): a document an ended
+ * session's record keeps, at the address the API gives for it (the session gateway's app origin
+ * for the session, with a grant of a minute), asked anew each time a frame opens, and the app's
+ * commands run through the chat's conversation, so an ended one runs none. A live session's
+ * documents are in its sandbox alone until its record is sealed, so its apps are plain rows.
+ */
+function appHostOf(
+  chat: Chat,
+  workspace: ChatConnect['workspace'],
+  sessionId: string,
+): ConversationAppHost {
+  return {
+    documentUrl: (app) =>
+      cloudSessionsService.appDocumentAddress(workspace, sessionId, app.attachmentId),
+    run: chat.runAppCommand,
+    pageOrigin: pageOrigin(),
+  };
+}
+
+function ChatView({
+  chat,
+  sessionId,
+  workspace,
+}: {
+  chat: Chat;
+  sessionId: string;
+  workspace: ChatConnect['workspace'];
+}) {
   const view = useSyncExternalStore(chat.subscribe, chat.view);
+  const appHost = useMemo(() => appHostOf(chat, workspace, sessionId), [chat, workspace, sessionId]);
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const [picked, setPicked] = useState<string | null>(null);
   const { conversation, models } = view;
@@ -74,6 +107,7 @@ function ChatView({ chat, sessionId }: { chat: Chat; sessionId: string }) {
           status={conversation?.thread ?? 'loading'}
           error={null}
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
+          appHost={appHost}
         />
       </div>
       {conversation && (

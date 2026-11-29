@@ -16,6 +16,11 @@ import type {
 } from '@consola/conversation-client/connection';
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import { composerCommand } from '@consola/conversation-client/operations';
+import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
+import type {
+  McpAppCommand,
+  McpAppCommandAnswers,
+} from '@consola/conversation-client/state/mcp-apps';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { HOST_WS_METHODS, subscribe } from '@consola/conversation-client/rpc';
 import type { HostConfigStreamEvent } from '@consola/conversation-client/rpc';
@@ -85,6 +90,13 @@ export type SessionChat = {
   readonly subscribe: (onChange: () => void) => () => void;
   /** The composer's runner: one of its commands, run on the host through the conversation. */
   readonly runCommand: (command: ComposerCommand) => Promise<{ readonly sequence: number }>;
+  /**
+   * An MCP app's runner (42.45, CON-213): one of an app's commands, run on the host through the
+   * conversation as the composer's are, so an ended conversation runs none.
+   */
+  readonly runAppCommand: <C extends McpAppCommand>(
+    command: C,
+  ) => Promise<McpAppCommandAnswers[C['type']]>;
   /** The selection for a model the picker offers, by its slug; undefined for one it does not. */
   readonly modelSelection: (slug: string) => ModelSelection | undefined;
   /** Tries to connect again now: the person's Try again, for a connection that is blocked. */
@@ -354,6 +366,10 @@ export function openSessionChat(
       closed
         ? Promise.reject(new Error('The chat was closed.'))
         : conversation.then((live) => runtime.runPromise(live.command(composerCommand(command)))),
+    runAppCommand: (command) =>
+      closed
+        ? Promise.reject(new Error('The chat was closed.'))
+        : conversation.then((live) => runtime.runPromise(live.command(mcpAppCommand(command)))),
     modelSelection(slug) {
       const current = thread();
       if (current === undefined) return undefined;

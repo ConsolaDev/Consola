@@ -7,6 +7,14 @@
  * (`takeSignInErrorCode`, and a page sent back with a result of its own).
  */
 
+/**
+ * The page's own origin, which an MCP app's frame reads as its host's, and which a frame's
+ * address may never be (`ConversationAppHost.pageOrigin`).
+ */
+export function pageOrigin(): string {
+  return window.location.origin;
+}
+
 /** The address's hash, as the page holds it now. */
 export function currentHash(): string {
   return window.location.hash;

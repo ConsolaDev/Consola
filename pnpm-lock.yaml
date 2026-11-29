@@ -720,6 +720,9 @@ importers:
       openapi-typescript:
         specifier: ^7.13.0
         version: 7.13.0(typescript@5.9.3)
+      playwright:
+        specifier: 1.62.1
+        version: 1.62.1
       tsx:
         specifier: ^4.23.15
         version: 4.23.15

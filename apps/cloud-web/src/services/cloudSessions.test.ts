@@ -466,3 +466,40 @@ describe('issuePass', () => {
     }
   });
 });
+
+describe('appDocumentAddress', () => {
+  const ADDRESS = 'POST /api/cloud-sessions/cs-1/app-documents/mcp-app%2F1/address';
+  const url =
+    'http://cs-1-0123456789abcdef0123.apps.localhost:3200/mcp-app%2F1?grant=g.h.i';
+
+  it("asks anew for the document's address, in the page's workspace, and answers it", async () => {
+    const { service, seen } = harness({ [ADDRESS]: { status: 200, body: { url, expiresAt: 1060 } } });
+    expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBe(url);
+    expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBe(url);
+    expect(seen.map((each) => [each.method, each.workspace])).toEqual([
+      ['POST', ACME.id],
+      ['POST', ACME.id],
+    ]);
+  });
+
+  it('answers none for a document not kept, a deployment that serves none, or anything else', async () => {
+    for (const answer of [
+      { status: 404, body: { error: 'not_found' } },
+      { status: 503, body: { error: 'no_app_origin' } },
+      { status: 401, body: { error: 'signed_out' } },
+      { status: 200, body: { url: 'javascript:alert(1)', expiresAt: 1060 } },
+      { status: 200, body: { url: 7420, expiresAt: 1060 } },
+      { status: 200, body: { expiresAt: 1060 } },
+    ]) {
+      const { service } = harness({ [ADDRESS]: answer });
+      expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBeUndefined();
+    }
+    const away = createCloudSessionsService({
+      baseUrl: 'http://web.test',
+      fetch: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    expect(await away.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBeUndefined();
+  });
+});
