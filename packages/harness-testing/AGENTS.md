@@ -61,19 +61,22 @@ The last two are copies of `shared`'s `testing/gitRepositoryEnv.ts` and
 `testing/symlinks.ts`, which stay in `shared` while the copy still reads them:
 `gitRepositoryEnv` through the setup file t3's root test config runs
 (`shared/src/testing/gitEnv.ts`), `symlinks` in vendored tests (Codex's
-`CodexHomeLayout.test.ts`, Cursor's `adapter.test.ts` and `skills.test.ts`,
-`ssh`'s and `source-control-github`'s). A forked package's tests take them from
+`CodexHomeLayout.test.ts`, `ssh`'s and `source-control-github`'s). A forked
+package's tests take them from
 here, never from `shared`, and never make another copy: a fork that brings such
 a test points its import at `@consola/harness-testing/symlinks` or
-`@consola/harness-testing/gitRepositoryEnv`. (harness-core keeps its own copies
+`@consola/harness-testing/gitRepositoryEnv`, as Cursor's `adapter.test.ts` and
+`skills.test.ts` do (`symlinks`), and Muse's and Cursor's setup files
+(`gitEnv.ts`, `gitRepositoryEnv`), since 42.10. (harness-core keeps its own copies
 in `src/testing/`: it cannot import this package, which imports it.)
 
 Who uses it: the provider packages' tests and the lifted server's test kits and
-tests under `vendor/t3code` (which move with each harness as it forks), and
-`@consola/host`'s `src/testing/replay.ts` (`checkpointWorkspace`). Later
-harnesses' tests run on it: `harness-acp` (42.7) and the ACP harnesses (42.8)
-on `TestProviderHost` and `fakeCli`, `harness-opencode`, `harness-pi` (42.9),
-`harness-muse` and `harness-cursor` (42.10) on `TestProviderHost`, and
+tests under `vendor/t3code` (which move with each harness as it forks), the
+tests of `harness-muse` and `harness-cursor` (42.10, on `TestProviderHost`,
+Muse's on `fakeCli` too), and `@consola/host`'s `src/testing/replay.ts`
+(`checkpointWorkspace`). Later harnesses' tests run on it: `harness-acp` (42.7)
+and the ACP harnesses (42.8) on `TestProviderHost` and `fakeCli`,
+`harness-opencode`, `harness-pi` (42.9) on `TestProviderHost`, and
 `harness-claude` and `harness-codex` (42.11, 42.12) on the replay files, through
 their replay fixtures and test kits.
 

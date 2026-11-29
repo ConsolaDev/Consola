@@ -143,10 +143,13 @@ stay until 42.51 (CON-219).
   - left in `shared`, each for the one harness that uses it to take:
     `claudeCompaction`, `codexAuthHandoff`, `generatedImageMarkdown`,
     `providerAuthReturnUrl` (Claude's and Codex's), `mcpResponsePayloads`
-    (ACP's), `orchestrationTiming` (Muse's), `usageLimits`'
-    `CURSOR_USAGE_WINDOWS` (Cursor's), and the test kits `testing/symlinks`
-    and `testing/gitRepositoryEnv`, which are `harness-testing`'s (42.6,
-    CON-174).
+    (ACP's), and the test kits `testing/symlinks` and
+    `testing/gitRepositoryEnv`, which are `harness-testing`'s (42.6,
+    CON-174). Muse and Cursor took theirs as they forked (42.10, CON-178):
+    `orchestrationTiming`'s `formatDuration` is `harness-muse`'s
+    (`shared` keeps `deriveSubagentElapsedMs`, which t3's views read), and
+    `usageLimits`' `CURSOR_USAGE_WINDOWS` is on `harness-cursor`'s client side,
+    which `shared` imports.
 - **`src/testing/`**: copies of `shared`'s test setup files, which t3's root
   test config ran for `provider-core` (`longTempDir.ts`, `providerEnv.ts`,
   `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which tests
@@ -172,8 +175,9 @@ Every harness and everything that reads a harness's shapes imports it: the
 copied provider packages and lifted server under `vendor/t3code` (and
 `contracts` and `shared` themselves, for what left them),
 `client-runtime`, `@consola/host`, `@consola/harness-testing` (whose test
-provider host is this package's `ProviderHost`) and `@consola/agent-ui`'s copy
-of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
+provider host is this package's `ProviderHost`), the harnesses forked so far
+(`@consola/harness-muse` and `@consola/harness-cursor`, 42.10) and
+`@consola/agent-ui`'s copy of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
 
 A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
 copy of t3's chat, which read its root and `shared/` entry points, and through

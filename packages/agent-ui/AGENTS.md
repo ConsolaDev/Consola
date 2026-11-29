@@ -617,9 +617,13 @@ what "What is page-global" lists. The output must contain no `@cursor/sdk` and n
 `@anthropic-ai/claude-agent-sdk`: the build fails on any import of either, subpaths included,
 and names the importing file (`serverSdkGuard`, `build/bundleGuards.ts`), and CI greps `dist/`
 for both as a second check. Either would mean server code reached the browser bundle. It
-refuses `@consola/harness-core/server/…` too, naming the file the same way: a harness's Node
-side, while the browser reads only harness-core's contract side (its root, `client` and
-`shared/` entry points, held to no I/O by its boundary test). The guard
+refuses a harness package's Node side too, naming the file the same way:
+`@consola/harness-<name>/server/…` and `@consola/harness-<name>/testing` (harness-core's
+`server/` entry points; Cursor's and Muse Code's server and test entries), while the browser
+reads only their contract side (harness-core's root, `client` and `shared/` entry points, a
+harness's `client` and `settings`, held to no I/O by their boundary tests). t3's chat reaches
+Cursor's and Muse Code's `client` through `client-runtime`'s provider registry, and Cursor's
+usage windows through `shared`'s usage limits. The guard
 is a top-level plugin (`enforce: 'pre'`) for the library and in `worker.plugins` for t3's
 workers: a plugin in `build.rolldownOptions.plugins` runs after Vite's resolver, which answers
 an installed package first, so it is never asked. `build/bundleGuards.test.ts` builds fixtures
@@ -633,8 +637,8 @@ instead of repeated):
 - one entry per package: from `node_modules`, Tailwind (whose preflight and theme the
   stylesheet holds), t3code's copied `@t3tools/*` packages (`vendor/t3code`, under t3's
   `LICENSE`), and the repository's own packages the bundle reaches by their real path,
-  forked out of that copy (`@consola/conversation` and `@consola/harness-core`, each under the
-  t3 `LICENSE` it ships;
+  forked out of that copy (`@consola/conversation`, `@consola/harness-core`,
+  `@consola/harness-cursor` and `@consola/harness-muse`, each under the t3 `LICENSE` it ships;
   `packageDirOf`). The text is the package's own `LICENSE`, `COPYING` or `NOTICE` files and
   `LICENSES/` folder; for a package that ships none (four today), its licence's SPDX text with
   the copyright line its readme or `author` names (`build/spdxTexts.ts`, MIT and ISC only);
