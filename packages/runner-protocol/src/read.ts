@@ -50,11 +50,11 @@ export function utf8Length(text: string): number {
     const code = text.charCodeAt(index);
     if (code < 0x80) {
       bytes += 1;
-    } else if (code < 0x800) {
+    } else if (code < 0x8_00) {
       bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+    } else if (code >= 0xd8_00 && code <= 0xdb_ff && index + 1 < text.length) {
       const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
+      if (next >= 0xdc_00 && next <= 0xdf_ff) {
         bytes += 4;
         index += 1;
       } else {

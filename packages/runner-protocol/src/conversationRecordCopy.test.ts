@@ -54,7 +54,7 @@ const batch1 = batch(1, { events: [event(5), event(6)], appDocuments: [document(
 const batch2 = batch(2, { events: [event(9)], appDocuments: [] });
 
 /** A copy that took `messages` in order, each kept. */
-function copyOf(...messages: (RecordBatch | RecordSeal)[]): ConversationRecordCopy {
+function copyOf(...messages: Array<RecordBatch | RecordSeal>): ConversationRecordCopy {
   let copy = EMPTY_CONVERSATION_RECORD_COPY;
   for (const message of messages) {
     const step = judgeConversationRecordMessage(copy, message, null);
@@ -337,7 +337,7 @@ describe('a record copied from a host to the cell', () => {
 
     // The runner: a batch of the head and the first event, one of the rest, then the seal.
     let done: HostLine | undefined;
-    const parts: { events: unknown[]; appDocuments: unknown[]; head?: typeof head }[] = [
+    const parts: Array<{ events: unknown[]; appDocuments: unknown[]; head?: typeof head }> = [
       { events: [], appDocuments: [] },
       { events: [], appDocuments: [] },
     ];
@@ -358,7 +358,7 @@ describe('a record copied from a host to the cell', () => {
 
     // The cell: each message read and judged, the second batch sent twice, as after a reconnect.
     let copy = EMPTY_CONVERSATION_RECORD_COPY;
-    const kept: (RecordBatch | RecordSeal)[] = [];
+    const kept: Array<RecordBatch | RecordSeal> = [];
     for (const message of [sent[0], sent[1], sent[1], sent[2]]) {
       const read = readRunnerMessage(wire(message));
       if (!read.ok) throw new Error(read.reason);
