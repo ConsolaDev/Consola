@@ -12,7 +12,7 @@ import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as TestClock from 'effect/testing/TestClock';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { UNSENT_KEEP_MS, UPLOAD_IDLE_MS } from '../core/attachmentUpload.ts';
+import { SWEEP_EVERY_MS, UNSENT_KEEP_MS, UPLOAD_IDLE_MS } from '../core/attachmentUpload.ts';
 import { makeAttachmentUploads, withStoredAttachments } from './attachmentUploads.ts';
 
 const THREAD = ThreadId.make('sprocket-session');
@@ -57,6 +57,18 @@ const attachmentsDir = () => {
 
 const run = <A, E>(effect: Effect.Effect<A, E, import('effect/Scope').Scope>) =>
   Effect.runPromise(Effect.scoped(effect));
+
+/** Waits, on the live clock, for a sweep the test clock woke to finish deleting what it drops. */
+const filesBecome = (dir: string, names: readonly string[]) =>
+  TestClock.withLive(
+    Effect.gen(function* () {
+      for (let tries = 0; tries < 200; tries += 1) {
+        if (JSON.stringify(readdirSync(dir).sort()) === JSON.stringify([...names].sort())) return;
+        yield* Effect.sleep(Duration.millis(10));
+      }
+      expect(readdirSync(dir).sort()).toEqual([...names].sort());
+    }),
+  );
 
 const message = (attachments: unknown[]): OrchestrationV2Command =>
   ({
@@ -259,15 +271,67 @@ describe('AttachmentUploads', () => {
       }).pipe(Effect.provide(TestClock.layer())),
     ));
 
-  it('leaves no partial file once the host stops', async () => {
+  it('drops what went quiet on its own timer, and a message never names one unsent for its hour', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const uploads = yield* makeAttachmentUploads(dir);
+        const stored = yield* uploads.receive(chunkOf(png(100), 0, 100));
+        if (stored.status !== 'stored') throw new Error('not stored');
+        yield* uploads.receive(chunkOf(png(300), 0, 50, { uploadId: OTHER_UPLOAD }));
+        // No chunk and no message: the timer drops the quiet upload, then the unsent one.
+        yield* TestClock.adjust(Duration.millis(UPLOAD_IDLE_MS + SWEEP_EVERY_MS + 1));
+        yield* filesBecome(dir, [`${stored.attachment.id}.png`]);
+        yield* TestClock.adjust(Duration.millis(UNSENT_KEEP_MS));
+        yield* filesBecome(dir, []);
+        expect(yield* withStoredAttachments(uploads, message([stored.attachment]))).toMatchObject({
+          ok: false,
+        });
+      }).pipe(Effect.provide(TestClock.layer())),
+    ));
+
+  it('sweeps before a message names an upload, whenever the timer last ran', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        // A timer that never fires: only the message's own sweep runs.
+        const uploads = yield* makeAttachmentUploads(dir, Duration.infinity);
+        const stored = yield* uploads.receive(chunkOf(png(100), 0, 100));
+        if (stored.status !== 'stored') throw new Error('not stored');
+        yield* TestClock.adjust(Duration.millis(UNSENT_KEEP_MS + 1));
+        expect(readdirSync(dir)).toEqual([`${stored.attachment.id}.png`]);
+        expect(yield* withStoredAttachments(uploads, message([stored.attachment]))).toMatchObject({
+          ok: false,
+        });
+        expect(readdirSync(dir)).toEqual([]);
+      }).pipe(Effect.provide(TestClock.layer())),
+    ));
+
+  it('leaves no partial file and no unsent one once the session closes, and keeps what was sent', async () => {
     const dir = attachmentsDir();
+    let sentName = '';
     await run(
       Effect.gen(function* () {
         const uploads = yield* makeAttachmentUploads(dir);
-        yield* uploads.receive(chunkOf(png(100), 0, 50));
-        expect(readdirSync(dir)).toEqual([`upload-${UPLOAD}.part`]);
+        const sent = yield* uploads.receive(chunkOf(png(100), 0, 100));
+        const unsent = yield* uploads.receive(chunkOf(png(120), 0, 120, { uploadId: OTHER_UPLOAD }));
+        if (sent.status !== 'stored' || unsent.status !== 'stored') throw new Error('not stored');
+        yield* uploads.sent([sent.attachment]);
+        sentName = `${sent.attachment.id}.png`;
+        yield* uploads.receive(
+          chunkOf(png(100), 0, 50, { uploadId: '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d' }),
+        );
+        expect(readdirSync(dir)).toHaveLength(3);
       }),
     );
+    expect(readdirSync(dir)).toEqual([sentName]);
+  });
+
+  it('takes no chunk once its session has closed', async () => {
+    const dir = attachmentsDir();
+    const uploads = await run(makeAttachmentUploads(dir));
+    const exit = await Effect.runPromise(Effect.exit(uploads.receive(chunkOf(png(100), 0, 50))));
+    expect(Exit.isFailure(exit)).toBe(true);
     expect(readdirSync(dir)).toEqual([]);
   });
 });

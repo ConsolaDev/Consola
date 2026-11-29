@@ -14,6 +14,7 @@ import {
   resolveAttachmentPath,
 } from '@consola/orchestration/attachmentStore.ts';
 import * as Clock from 'effect/Clock';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Semaphore from 'effect/Semaphore';
 import type * as Scope from 'effect/Scope';
@@ -24,6 +25,7 @@ import {
   factsOf,
   IMAGE_SIGNATURE_BYTES,
   storedMimeType,
+  SWEEP_EVERY_MS,
   UNSENT_KEEP_MS,
   UPLOAD_IDLE_MS,
 } from '../core/attachmentUpload.ts';
@@ -40,8 +42,9 @@ import type { UploadFacts } from '../core/attachmentUpload.ts';
  * nothing already there, a link included, is written through), and renamed into place once whole,
  * under a new id of the thread's (`createAttachmentId`). What it holds lives in memory: a host that
  * restarts forgets its uploads, and a message naming one is refused, to be attached again.
- * Partial files a stopped host left are swept by the orchestration as it starts
- * (`sweepStalePendingAttachments`, every `.part` file an hour old).
+ * Closing the session drops what no message named; partial files a host killed outright left are
+ * swept by the orchestration as it starts (`sweepStalePendingAttachments`, every `.part` file an
+ * hour old).
  */
 export type AttachmentUploads = {
   /** Takes one chunk of an upload, as `decideChunk` decides. */
@@ -87,10 +90,14 @@ const failed = (message: string) => new AttachmentUploadError({ reason: 'failed'
 const fsTry = <A>(what: string, run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: () => failed(`The host could not ${what}.`) });
 
+const SWEEP_EVERY = Duration.millis(SWEEP_EVERY_MS);
+
 const forget = (path: string) => Effect.promise(() => rm(path, { force: true }).catch(() => {}));
 
 export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(function* (
   attachmentsDir: string,
+  /** How often what went quiet is dropped on a timer (`SWEEP_EVERY_MS`; a test may wait longer). */
+  sweepEvery: Duration.Duration = SWEEP_EVERY,
 ): Effect.fn.Return<AttachmentUploads, never, Scope.Scope> {
   const uploads = new Map<string, Receiving | Stored>();
   const byAttachmentId = new Map<string, Stored>();
@@ -110,7 +117,10 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
     }
   });
 
-  /** Drops what went quiet: an upload with no chunk for ten minutes, an unsent one for an hour. */
+  /**
+   * Drops what went quiet: an upload with no chunk for ten minutes, an unsent one for an hour.
+   * Run under the lock, on a timer and before every chunk and every message.
+   */
   const sweep = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     for (const [uploadId, upload] of [...uploads]) {
@@ -250,15 +260,24 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
     }
   });
 
-  // Uploads under way when the session closes leave no partial file, and no chunk is taken after
-  // it; stored ones stay, as the thread may name them.
+  // What went quiet goes on a timer too, so a session nobody writes to keeps no bytes past their
+  // time; a chunk and a message sweep first besides, so neither ever sees one.
+  yield* Effect.sleep(sweepEvery).pipe(
+    Effect.andThen(lock.withPermits(1)(sweep)),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+
+  // When the session closes, uploads under way and stored ones no message named leave no file
+  // (nothing could name them now: the store goes with the session), and no chunk is taken after.
+  // What a message named stays, as the thread names it.
   let closed = false;
   yield* Effect.addFinalizer(() =>
     lock.withPermits(1)(
       Effect.gen(function* () {
         closed = true;
         yield* Effect.forEach(
-          [...uploads].filter(([, upload]) => upload.phase === 'receiving'),
+          [...uploads].filter(([, upload]) => upload.phase === 'receiving' || !upload.sent),
           ([uploadId, upload]) => drop(uploadId, upload),
           { discard: true },
         );
@@ -275,11 +294,16 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
       ),
     resolve: (threadId, named) =>
       lock.withPermits(1)(
-        Effect.sync(() =>
-          decideNamedAttachments(named, (id) => {
-            const stored = byAttachmentId.get(id);
-            return stored?.facts.threadId === threadId ? stored.attachment : undefined;
-          }),
+        // Swept first: an upload unsent for its hour is gone, whenever the sweep last ran.
+        sweep.pipe(
+          Effect.andThen(
+            Effect.sync(() =>
+              decideNamedAttachments(named, (id) => {
+                const stored = byAttachmentId.get(id);
+                return stored?.facts.threadId === threadId ? stored.attachment : undefined;
+              }),
+            ),
+          ),
         ),
       ),
     sent: (attachments) =>

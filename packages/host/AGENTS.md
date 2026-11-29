@@ -770,9 +770,12 @@ The bytes are the person's and untrusted:
   while no more than one other message's worth is held unsent (a send that
   failed part-way); nothing deletes an unsent upload but its hour. An upload with no chunk for
   `UPLOAD_IDLE_MS` (10 minutes), and a stored one no message names within
-  `UNSENT_KEEP_MS` (an hour), are dropped and their bytes deleted. Partial
-  files a stopped host left are the orchestration's start-up sweep's
-  (`sweepStalePendingAttachments`: every `.part` an hour old).
+  `UNSENT_KEEP_MS` (an hour), are dropped and their bytes deleted: by a timer
+  every `SWEEP_EVERY_MS` (a minute), so a quiet session keeps nothing past its
+  time, and before every chunk and every message, so a message never names
+  one past its hour. Partial files a host killed outright left are the
+  orchestration's start-up sweep's (`sweepStalePendingAttachments`: every
+  `.part` an hour old).
 - **What a message may name.** `ThreadHandle.dispatch` checks every
   attachment a `message.dispatch` names, and every one a
   `runtime-request.respond` carries (`attachmentsByQuestionId`), against what
@@ -792,7 +795,8 @@ The bytes are the person's and untrusted:
   its attachments are kept for as long as the host runs.
 - **Per session.** Each session has a store of its own, opened in the
   session's scope (`openSessionIn`): closing the session drops its partial
-  files, and it takes no chunk after. On the machine host every session
+  files and the uploads no message named (nothing could name them now), and
+  it takes no chunk after. On the machine host every session
   shares the composition's attachments folder, and the limits above hold per
   session (eight sessions may each have 256 MiB unsent); a session's message
   names only what its own store holds, and a chunk for another session's
@@ -807,7 +811,8 @@ what the host stored, an attachment named twice or a thousand times),
 resend answered, an SVG refused as an image with nothing left and stored as
 unchecked bytes as a file, a link at the part's place
 never written through, an answer's attachments judged across its questions,
-the sweeps on the test clock, no part file once the host stops),
+the sweeps on the test clock, on their timer and before a message, nothing
+unsent once the session closes and no chunk after),
 `threadRuntime.test.ts` a message naming an uploaded image, which reaches the
 thread as the host stored it and is kept so by the ended session's record,
 and one naming an id the host never stored, refused, and

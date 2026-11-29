@@ -39,6 +39,9 @@ export const UPLOAD_IDLE_MS = 10 * 60 * 1000;
 /** A stored attachment that no message names within this long is dropped, and its file deleted. */
 export const UNSENT_KEEP_MS = 60 * 60 * 1000;
 
+/** How often a session's store drops what went quiet, besides before every chunk and message. */
+export const SWEEP_EVERY_MS = 60 * 1000;
+
 /** What an upload says it is, which every one of its chunks repeats. */
 export type UploadFacts = Pick<
   AttachmentUploadChunk,
