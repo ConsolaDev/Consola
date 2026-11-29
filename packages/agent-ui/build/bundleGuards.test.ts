@@ -157,7 +157,7 @@ describe('serverSdkGuard, in the package build', () => {
   }
 
   it("lets every harness's contract side through, and refuses its Node side, as it resolves", () => {
-    const resolveId = serverSdkGuard().resolveId as (source: string, importer?: string) => unknown;
+    const resolveId = serverSdkGuard().resolveId as (source: string, importer?: string) => null;
     for (const source of [
       '@consola/harness-core',
       '@consola/harness-core/client',
