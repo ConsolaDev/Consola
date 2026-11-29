@@ -2575,6 +2575,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cloud-sessions/{sessionId}/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The record of one of the caller's own cloud sessions, or of one of the workspace's agent runs
+         * @description What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. A `sealed` or `unreadable` record never changes. `none` and `copying` may: read again while the session runs, and for a grace period after it ends (a few minutes), then stop, since either can stay so for good (a runner that never connects again). A `sealed` answer has an `ETag` and is `Cache-Control: private, immutable`, so a read that names it (`If-None-Match`) is 304, with no body.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The session's record, as Consola holds it. */
+                200: {
+                    headers: {
+                        /** @description A sealed record's tag, which a later read names in `If-None-Match`. */
+                        ETag?: string;
+                        /** @description A sealed record never changes; it is kept by the browser alone. */
+                        "Cache-Control"?: "private, immutable";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CloudSessionRecord"];
+                    };
+                };
+                /** @description The sealed record the request names by its tag (`If-None-Match`) is unchanged, as a sealed record always is: no body. */
+                304: {
+                    headers: {
+                        /** @description A sealed record's tag, which a later read names in `If-None-Match`. */
+                        ETag?: string;
+                        /** @description A sealed record never changes; it is kept by the browser alone. */
+                        "Cache-Control"?: "private, immutable";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The caller sees no such session: none, another person's or another workspace's, as if it did not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cloud-sessions/{sessionId}/stop": {
         parameters: {
             query?: never;
@@ -6343,6 +6462,41 @@ export interface components {
              * @enum {string}
              */
             harness: "claude" | "codex";
+        };
+        /** @description An ended session's record, as its runner copied it out of the sandbox: none, being copied, sealed, or unreadable. */
+        CloudSessionRecord: {
+            /** @enum {string} */
+            state: "none";
+        } | {
+            /** @enum {string} */
+            state: "copying";
+        } | {
+            /** @enum {string} */
+            state: "sealed";
+            /**
+             * @description `runner`: its runner sealed it. `consola`: Consola sealed it itself, for a copy it refused (`refusal`) or one no runner will seal (its runner restarted, or gave the copy up), with what it held.
+             * @enum {string}
+             */
+            sealedBy: "runner" | "consola";
+            /** @description Why Consola refused the copy and sealed it, such as the size cap; null when it refused nothing. */
+            refusal: string | null;
+            /** @description The record, as its sealer wrote it: `@consola/runner-protocol`'s frame (`format`, `version`, `threadId`, `startedAt`, `events`, `appDocuments`, `endedAt`, `cutOff`), whose `events` only a reader of a conversation's items opens (`@consola/conversation`'s envelope). Its `cutOff` says whether it is whole. Consola never opens it. */
+            record: {
+                [key: string]: unknown;
+            };
+            droppedAppDocuments: components["schemas"]["DroppedAppDocument"][];
+        } | {
+            /** @enum {string} */
+            state: "unreadable";
+            /** @description Why: names the field, never what it held. */
+            reason: string;
+        };
+        /** @description An MCP app document the record leaves out, as its reader would: its tool shows as a plain row. */
+        DroppedAppDocument: {
+            /** @description Its place among the documents the record's batches named, from 0. */
+            index: number;
+            /** @description Why: names the field, never what it held. */
+            reason: string;
         };
         CloudSessionPass: {
             /** @description The session pass, a compact JWS signed with Consola's own pass key, which the session's host checks. */

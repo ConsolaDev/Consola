@@ -1,6 +1,7 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type {
   CloudSessionPorts,
+  ConversationRecordStore,
   FactoryStore,
   MembershipReader,
   RunStore,
@@ -14,6 +15,7 @@ import {
   deleteTeamMember,
   getCloudSession,
   getCloudSessionOptions,
+  getCloudSessionRecord,
   getFactory,
   getFactoryVersion,
   getRun,
@@ -59,6 +61,7 @@ export const COMPANY_ROUTES = [
   postCloudSession,
   listCloudSessions,
   getCloudSession,
+  getCloudSessionRecord,
   postCloudSessionStop,
   postCloudSessionPass,
 ];
@@ -73,6 +76,8 @@ export type CompanyRouteDeps = {
   factories: FactoryStore;
   runs: RunStore;
   cloudSessions: CloudSessionPorts;
+  /** Each cloud session's record, as its runner copied it out. */
+  records: ConversationRecordStore;
 };
 
 /**
@@ -92,11 +97,11 @@ export type CompanyRouteDeps = {
  * shape after the caller, and before the route's use case.
  */
 export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps): void {
-  const { whoIsAsking, membership, teams, factories, runs, cloudSessions } = deps;
+  const { whoIsAsking, membership, teams, factories, runs, cloudSessions, records } = deps;
   const caller = requireCaller({ whoIsAsking, membership });
 
   teamRoutes(app, { caller, teams, membership });
   factoryRoutes(app, { caller, teams, factories });
   runRoutes(app, { caller, teams, factories, runs });
-  cloudSessionRoutes(app, { caller, ports: cloudSessions });
+  cloudSessionRoutes(app, { caller, ports: cloudSessions, records });
 }
