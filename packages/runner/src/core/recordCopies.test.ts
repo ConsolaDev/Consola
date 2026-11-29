@@ -18,6 +18,7 @@ import type {
 import { describe, expect, it } from 'vite-plus/test';
 import { isRecordLine, RECORD_COPY_LIMITS, RecordCopies } from './recordCopies.ts';
 import type { RecordCopyLimits, RecordLine, RecordStep } from './recordCopies.ts';
+import { utf8Length } from './runnerDecisions.ts';
 
 const SESSION = 'session-sprocket-1';
 const OTHER = 'session-sprocket-2';
@@ -479,7 +480,7 @@ describe('RecordCopies', () => {
     expect(copies.holds(SESSION)).toBe(false);
   });
 
-  it('sends every unacknowledged message again when its answer is overdue, waiting longer each time it is', () => {
+  it('probes a copy whose ack is overdue with its newest message out, alone, waiting longer each time', () => {
     const copies = connected({ batchWaitMs: 0, overdueMs: 1000, overdueMaxMs: 3000 });
     copies.take(SESSION, headLine(), 0);
     expect(numbersIn(copies.tick(0))).toEqual([0]);
@@ -487,18 +488,55 @@ describe('RecordCopies', () => {
     expect(numbersIn(copies.tick(1))).toEqual([1]);
     const at = (ms: number) => numbersIn(copies.tick(ms));
     expect(at(999)).toEqual([]);
-    expect(at(1000)).toEqual([0, 1]);
+    // The probe: the newest alone. The other is still out, and each is counted once.
+    const out = copies.inFlight;
+    expect(at(1000)).toEqual([1]);
+    expect(copies.inFlight).toBe(out);
     // Twice as long: two seconds.
     expect(at(2999)).toEqual([]);
-    expect(at(3000)).toEqual([0, 1]);
+    expect(at(3000)).toEqual([1]);
     // Capped: three seconds at most.
     expect(at(5999)).toEqual([]);
-    expect(at(6000)).toEqual([0, 1]);
-    expect(at(9000)).toEqual([0, 1]);
-    // An ack that moves the copy starts the wait over, from the next message's last send.
-    copies.answer(ack(0), 9000);
-    expect(at(9999)).toEqual([]);
-    expect(at(10_000)).toEqual([1]);
+    expect(at(6000)).toEqual([1]);
+    expect(at(9000)).toEqual([1]);
+    // An ack that moves the copy starts the wait over, from the ack.
+    copies.answer(ack(0), 9500);
+    expect(at(10_499)).toEqual([]);
+    expect(at(10_500)).toEqual([1]);
+  });
+
+  it('sends again what the cell answers a probe it lacks, from a number it asked before too', () => {
+    const copies = connected({ batchWaitMs: 0, overdueMs: 1000 });
+    copies.take(SESSION, headLine(), 0);
+    for (let n = 1; n <= 3; n += 1) {
+      copies.take(SESSION, eventLine(event(n)), 0);
+      copies.tick(0);
+    }
+    copies.answer(ack(0), 10);
+    // A gap at 1, sent again; and that resend lost too (the store still failing): the cell's
+    // later resends from 1 are ignored, as each message it read past the gap asks once.
+    expect(numbersIn(copies.answer(resend(1), 20))).toEqual([1, 2]);
+    expect(copies.answer(resend(1), 30).send).toEqual([]);
+    // A resend the runner ignored is no ack: the probe counts from the resend's send. It is the
+    // newest, whose answer says what the cell lacks, and is acted on.
+    expect(copies.tick(1019).send).toEqual([]);
+    expect(numbersIn(copies.tick(1020))).toEqual([2]);
+    expect(numbersIn(copies.answer(resend(1), 1040))).toEqual([1, 2]);
+    copies.answer(ack(2), 1050);
+    expect(copies.inFlight).toBe(0);
+  });
+
+  it('probes one copy at a time, the oldest first, until the cell answers about it', () => {
+    const copies = connected({ batchWaitMs: 0, overdueMs: 1000, overdueMaxMs: 1000 });
+    copies.take(SESSION, headLine(SESSION), 0);
+    copies.take(OTHER, headLine(OTHER), 0);
+    copies.tick(0);
+    // Both overdue: only the oldest copy is probed, again and again while the cell says nothing.
+    expect(sentIn(copies.tick(1000))).toEqual([expect.objectContaining({ sessionId: SESSION })]);
+    expect(sentIn(copies.tick(2000))).toEqual([expect.objectContaining({ sessionId: SESSION })]);
+    // The cell answers about it: the other's turn.
+    copies.answer(ack(0, SESSION), 2100);
+    expect(sentIn(copies.tick(2100))).toEqual([expect.objectContaining({ sessionId: OTHER })]);
   });
 
   it('gives a copy up once its oldest message has gone unacknowledged for an hour of time connected, and only connected', () => {
@@ -634,7 +672,7 @@ describe('RecordCopies on a connection: the budget out, and resending', () => {
     expect(copies.heldBytes).toBe(0);
   });
 
-  it("sends a copy's message again once the cell has said nothing for the overdue wait since its last answer", () => {
+  it("counts a copy's overdue wait from the cell's last answer about it, never about another copy", () => {
     const copies = new RecordCopies({
       limits: { batchWaitMs: 0, overdueMs: 1000, overdueMaxMs: 1000 },
     });
@@ -643,25 +681,33 @@ describe('RecordCopies on a connection: the budget out, and resending', () => {
     backlog(copies, OTHER, 1, 0);
     // Out in that order: this session's 0 and 1, then the other's 0.
     copies.answer(ack(0), 900);
-    expect(copies.tick(1800).send).toEqual([]);
-    copies.answer(ack(1), 1800);
-    // The other's message went before the cell's last answer: its wait counts from that answer.
-    expect(copies.tick(2799).send).toEqual([]);
-    expect(sentIn(copies.tick(2800))).toEqual([
+    expect(copies.tick(999).send).toEqual([]);
+    // The cell answered this session's copy, not the other's, whose message may have been lost
+    // (a store that failed, say): it goes again, alone, though the cell keeps answering this one.
+    expect(sentIn(copies.tick(1000))).toEqual([
       expect.objectContaining({ sessionId: OTHER, sequence: 0 }),
     ]);
+    expect(copies.answer(ack(1), 1800)).toEqual({ send: [], log: [] });
+    expect(copies.tick(1999).send).toEqual([]);
+    expect(sentIn(copies.tick(2000))).toEqual([
+      expect.objectContaining({ sessionId: OTHER, sequence: 0 }),
+    ]);
+    // Never this session's again: the cell answered it.
+    expect(copies.tick(2799).send).toEqual([]);
   });
 
-  it('sends again at once a message the cell read past and never answered', () => {
-    const copies = connected({ batchWaitMs: 0 });
+  it('sends nothing again for a message the cell read past and never answered, but probes it once its ack is overdue', () => {
+    const copies = connected({ batchWaitMs: 0, overdueMs: 1000 });
     backlog(copies, SESSION, 1, 0);
     backlog(copies, OTHER, 1, 0);
-    // The cell answers the other session's message, read after this one's: this one was lost
-    // (its store failed, say), and goes again with no wait.
-    const step = copies.answer(ackOf(OTHER, 0), 10);
-    expect(sentIn(step)).toEqual([expect.objectContaining({ sessionId: SESSION, sequence: 0 })]);
-    // Not a message read before the answered one: an answer to it does not send the other again.
-    expect(copies.answer(ack(0), 20).send).toEqual([]);
+    // The cell answers the other session's messages, read after this one's. This one may have
+    // been lost, or may still wait in the cell's queue behind a message it sent again: the answer
+    // cannot tell, so nothing goes at once.
+    expect(copies.answer(ackOf(OTHER, 0), 10)).toEqual({ send: [], log: [] });
+    expect(copies.tick(999).send).toEqual([]);
+    expect(sentIn(copies.tick(1000))).toEqual([
+      expect.objectContaining({ sessionId: SESSION, sequence: 0 }),
+    ]);
   });
 
   it('sends a message larger than the budget alone, once nothing else is out', () => {
@@ -770,5 +816,299 @@ describe("RecordCopies and the runner's secrets", () => {
     expect(step.send).toEqual([]);
     expect(step.log.join('\n')).toContain('threadId');
     expect(copies.copyingSessionIds()).toEqual([]);
+  });
+});
+
+describe("RecordCopies against a cell that reads all of a runner's sockets in one queue", {
+  timeout: 30_000,
+}, () => {
+  /**
+   * cloud-api's `RUNNER_QUEUED_MAX_BYTES`: the most of one runner's frames that wait in the cell's
+   * queue, across all its sockets, three times the runner's budget out on a connection. Past it
+   * the cell closes the socket (4001).
+   */
+  const CELL_QUEUED_MAX_BYTES = 3 * RECORD_COPY_LIMITS.inFlightMaxBytes;
+  const MIB = 1024 * 1024;
+  const HELLO_BYTES = 4096;
+  const TICK = 250;
+  const SESSIONS = ['session-sprocket-1', 'session-sprocket-2', 'session-sprocket-3'];
+  /** An event of 200 KiB: a batch holds about twenty. */
+  const large = (n: number) => eventLine(event(n, 'x'.repeat(200 * 1024)));
+
+  type Answer = RecordAck | RecordResend | RecordRefusal;
+
+  /**
+   * The cell as cloud-api runs it: every frame of every socket of the runner in one queue, handled
+   * in the order it came at `bytesPerMs`, each record message judged by the protocol's judge over
+   * the copy it holds, and answered on the socket it came on. What waits is counted across the
+   * sockets. `stalled` holds the queue still (a store that hangs); `storesFail` keeps nothing and
+   * answers nothing (its database down).
+   */
+  class QueueCell {
+    private readonly records = new Map<string, { copy: ConversationRecordCopy; kept: Message[] }>();
+    private readonly queue: Array<{ socket: number; text: string | null; bytes: number }> = [];
+    private credit = 0;
+    queuedBytes = 0;
+    maxQueuedBytes = 0;
+    stalled: (nowMs: number) => boolean = () => false;
+    storesFail: (nowMs: number, message: Message) => boolean = () => false;
+
+    private readonly bytesPerMs: number;
+
+    constructor(bytesPerMs: number) {
+      this.bytesPerMs = bytesPerMs;
+    }
+
+    /** A frame the runner sent on `socket`: a record message's JSON, or null for its hello. */
+    enqueue(socket: number, text: string | null): void {
+      const bytes = text === null ? HELLO_BYTES : utf8Length(text);
+      this.queue.push({ socket, text, bytes });
+      this.queuedBytes += bytes;
+      this.maxQueuedBytes = Math.max(this.maxQueuedBytes, this.queuedBytes);
+    }
+
+    work(ms: number, nowMs: number): Array<{ socket: number; answer: Answer }> {
+      if (this.stalled(nowMs)) return [];
+      this.credit += ms * this.bytesPerMs;
+      const answers: Array<{ socket: number; answer: Answer }> = [];
+      for (let frame = this.queue[0]; frame !== undefined; frame = this.queue[0]) {
+        if (frame.bytes > this.credit) break;
+        this.queue.shift();
+        this.credit -= frame.bytes;
+        this.queuedBytes -= frame.bytes;
+        const answer = frame.text === null ? null : this.judge(frame.text, nowMs);
+        if (answer !== null) answers.push({ socket: frame.socket, answer });
+      }
+      if (this.queue.length === 0) this.credit = 0;
+      return answers;
+    }
+
+    private judge(text: string, nowMs: number): Answer | null {
+      const [message] = sentIn({ send: [text], log: [] });
+      if (message === undefined) throw new Error('no message');
+      const record = this.records.get(message.sessionId) ?? {
+        copy: EMPTY_CONVERSATION_RECORD_COPY,
+        kept: [],
+      };
+      this.records.set(message.sessionId, record);
+      // A database that is down keeps nothing and answers nothing: the cell cannot read the copy.
+      if (this.storesFail(nowMs, message)) return null;
+      const held =
+        !record.copy.sealed && message.sequence < record.copy.held
+          ? (record.kept[message.sequence] ?? null)
+          : null;
+      const step = judgeConversationRecordMessage(record.copy, message, held);
+      if (step.kind === 'keep') record.kept.push(message);
+      if (step.kind !== 'repeat' && step.kind !== 'ahead') record.copy = step.copy;
+      return step.answer;
+    }
+
+    /** How many events the record holds, once it is sealed whole; null before. */
+    eventsSealed(sessionId: string): number | null {
+      const record = this.records.get(sessionId);
+      const seal = record?.kept.find((message) => message.type === 'record.seal');
+      if (record === undefined || seal?.type !== 'record.seal') return null;
+      const parts = record.kept.flatMap((message) =>
+        message.type === 'record.batch' ? [message.part] : [],
+      );
+      const sealed = sealConversationRecordParts({ parts, end: seal.end });
+      if (!sealed.ok || sealed.value.record.cutOff !== null) return null;
+      return sealed.value.record.events.length;
+    }
+  }
+
+  type Runner = {
+    print(sessionId: string, line: RecordLine): void;
+    end(sessionId: string): void;
+    connect(): void;
+    drop(): void;
+  };
+
+  /**
+   * Runs the copies against `cell` from 0 to `untilMs`, a tick every 250 ms: `at` does what
+   * happens at each moment (lines printed, sessions ended, the socket dropped or dialled again),
+   * then time moves the copies and the cell answers what it handled. Answers that come for a
+   * socket that closed are lost, as they are on a real socket. Answers how many messages the
+   * runner sent, and how many of those were sent again.
+   */
+  const simulate = (
+    cell: QueueCell,
+    untilMs: number,
+    at: (runner: Runner, nowMs: number) => void,
+  ) => {
+    const copies = new RecordCopies();
+    let socket = 0;
+    let open = false;
+    let now = 0;
+    let sends = 0;
+    const messages = new Set<string>();
+    const send = (step: RecordStep) => {
+      expect(step.log).toEqual([]);
+      if (step.send.length > 0) expect(open).toBe(true);
+      for (const text of step.send) {
+        sends += 1;
+        // Which message, by how its JSON starts (its type, session and number): reading
+        // megabytes again here would only slow the test down. The cell reads each one whole.
+        messages.add(text.slice(0, text.indexOf(',', text.indexOf('"sequence":'))));
+        cell.enqueue(socket, text);
+      }
+    };
+    const runner: Runner = {
+      print: (sessionId, line) => send(copies.take(sessionId, line, now)),
+      end: (sessionId) => send(copies.end(sessionId, ENDED_AT, now)),
+      connect: () => {
+        socket += 1;
+        open = true;
+        cell.enqueue(socket, null);
+        send(copies.greeted(now));
+      },
+      drop: () => {
+        open = false;
+        copies.closed(now);
+      },
+    };
+    for (now = 0; now <= untilMs; now += TICK) {
+      at(runner, now);
+      send(copies.tick(now));
+      for (const { socket: on, answer } of cell.work(TICK, now)) {
+        if (open && on === socket) send(copies.answer(answer, now));
+      }
+    }
+    expect(copies.heldBytes).toBe(0);
+    return { sent: messages.size, again: sends - messages.size };
+  };
+
+  /** Each session prints its head, `events` events of 200 KiB and its last word. */
+  const printAll = (runner: Runner, events: number) => {
+    for (const sessionId of SESSIONS) {
+      runner.print(sessionId, headLine(sessionId));
+      for (let n = 1; n <= events; n += 1) runner.print(sessionId, large(n));
+      runner.print(sessionId, doneLine('whole', events));
+    }
+  };
+  const endAll = (runner: Runner) => {
+    for (const sessionId of SESSIONS) runner.end(sessionId);
+  };
+
+  it('keeps the cap three times the budget, as cloud-api has it', () => {
+    expect(CELL_QUEUED_MAX_BYTES).toBe(48 * MIB);
+  });
+
+  it.each([
+    ['half a minute', 31_000],
+    ['four minutes', 240_000],
+    ['twenty minutes', 1_200_000],
+  ])(
+    'copies a full window through a queue that does not move for %s: one probe a round, never the window',
+    (_what, stallMs) => {
+      const cell = new QueueCell(4 * 1024);
+      cell.stalled = (nowMs) => nowMs >= 1000 && nowMs < 1000 + stallMs;
+      const { sent, again } = simulate(cell, stallMs + 60_000, (runner, nowMs) => {
+        if (nowMs === 0) runner.connect();
+        // Over a window of batches, each about 4 MiB, out before the queue stops.
+        if (nowMs === 1000) printAll(runner, 40);
+        // The sessions end once it moves again, so the newest out stays a batch of 4 MiB.
+        if (nowMs === stallMs + 2000) endAll(runner);
+      });
+      // While it does not move, one copy is probed, at 30 s, 90 s, 210 s, 450 s, then every five
+      // minutes; once it moves, each other copy whose ack is overdue is probed once, in turn.
+      let rounds = 0;
+      for (let probeAt = 30_000, wait = 60_000; probeAt < stallMs; probeAt += wait) {
+        rounds += 1;
+        if (rounds > 1) wait = Math.min(wait * 2, RECORD_COPY_LIMITS.overdueMaxMs);
+      }
+      expect(again).toBeLessThanOrEqual(rounds + SESSIONS.length - 1);
+      expect(cell.maxQueuedBytes).toBeLessThanOrEqual(
+        RECORD_COPY_LIMITS.inFlightMaxBytes + rounds * RECORD_COPY_LIMITS.batchMaxBytes + MIB,
+      );
+      expect(cell.maxQueuedBytes).toBeLessThanOrEqual(CELL_QUEUED_MAX_BYTES);
+      for (const sessionId of SESSIONS) expect(cell.eventsSealed(sessionId)).toBe(40);
+      expect(sent).toBeGreaterThan(SESSIONS.length * 2);
+    },
+  );
+
+  it('copies a full window through a stalled queue the socket drops and dials again in, within the cap', () => {
+    const cell = new QueueCell(4 * 1024);
+    cell.stalled = (nowMs) => nowMs >= 1000 && nowMs < 121_000;
+    simulate(cell, 300_000, (runner, nowMs) => {
+      if (nowMs === 0) runner.connect();
+      if (nowMs === 1000) printAll(runner, 40);
+      // The socket drops while the queue holds its frames, which stay there, counted, and the
+      // next one sends the window again.
+      if (nowMs === 40_000) runner.drop();
+      if (nowMs === 41_000) runner.connect();
+      if (nowMs === 125_000) endAll(runner);
+    });
+    expect(cell.maxQueuedBytes).toBeGreaterThan(2 * RECORD_COPY_LIMITS.inFlightMaxBytes - 2 * MIB);
+    expect(cell.maxQueuedBytes).toBeLessThanOrEqual(CELL_QUEUED_MAX_BYTES);
+    for (const sessionId of SESSIONS) expect(cell.eventsSealed(sessionId)).toBe(40);
+  });
+
+  it.each([
+    ['at 1 MiB/s', 1024],
+    ['at 256 KiB/s', 256],
+  ])(
+    "drains a disconnect's backlog of more than the cap through a slow cell %s",
+    (_what, bytesPerMs) => {
+      const cell = new QueueCell(bytesPerMs);
+      const { again } = simulate(cell, 900_000, (runner, nowMs) => {
+        if (nowMs === 1000) printAll(runner, 84);
+        if (nowMs === 2000) endAll(runner);
+        if (nowMs === 60_000) runner.connect();
+      });
+      expect(cell.maxQueuedBytes).toBeLessThanOrEqual(
+        RECORD_COPY_LIMITS.inFlightMaxBytes + again * RECORD_COPY_LIMITS.batchMaxBytes + MIB,
+      );
+      expect(cell.maxQueuedBytes).toBeLessThanOrEqual(CELL_QUEUED_MAX_BYTES);
+      for (const sessionId of SESSIONS) expect(cell.eventsSealed(sessionId)).toBe(84);
+    },
+  );
+
+  /** Three sessions print an event a second, one for three minutes, the others for ten seconds. */
+  const steady = (runner: Runner, nowMs: number) => {
+    if (nowMs === 0) {
+      runner.connect();
+      for (const sessionId of SESSIONS) runner.print(sessionId, headLine(sessionId));
+    }
+    const second = nowMs / 1000;
+    if (!Number.isInteger(second) || second < 1) return;
+    for (const [index, sessionId] of SESSIONS.entries()) {
+      const last = index === 0 ? 180 : 10;
+      if (second <= last) runner.print(sessionId, eventLine(event(second)));
+      if (second === last) {
+        runner.print(sessionId, doneLine('whole', last));
+        runner.end(sessionId);
+      }
+    }
+  };
+
+  it('copies every record whole through a store that failed once, sending again only what it lost', () => {
+    const cell = new QueueCell(16 * 1024);
+    let failed = false;
+    cell.storesFail = (_nowMs, message) => {
+      if (failed || message.sessionId !== SESSIONS[0] || message.sequence !== 5) return false;
+      failed = true;
+      return true;
+    };
+    const { sent, again } = simulate(cell, 300_000, steady);
+    expect(failed).toBe(true);
+    // The gap's resend: what was out of that copy past it, a second's batch or two.
+    expect(again).toBeLessThanOrEqual(3);
+    expect(sent).toBeGreaterThan(90);
+    expect(cell.eventsSealed(SESSIONS[0] ?? '')).toBe(180);
+    expect(cell.eventsSealed(SESSIONS[1] ?? '')).toBe(10);
+    expect(cell.eventsSealed(SESSIONS[2] ?? '')).toBe(10);
+  });
+
+  it('copies every record whole through two minutes of a database that is down, soon after it is back', () => {
+    const cell = new QueueCell(16 * 1024);
+    cell.storesFail = (nowMs) => nowMs >= 5000 && nowMs < 125_000;
+    // Three probes go while it is down, at 36 s, 96 s and 216 s; the copies that stopped during
+    // it follow, one after another, once one is answered.
+    simulate(cell, 240_000, steady);
+    expect(cell.maxQueuedBytes).toBeLessThanOrEqual(RECORD_COPY_LIMITS.inFlightMaxBytes);
+    expect(cell.eventsSealed(SESSIONS[0] ?? '')).toBe(180);
+    expect(cell.eventsSealed(SESSIONS[1] ?? '')).toBe(10);
+    expect(cell.eventsSealed(SESSIONS[2] ?? '')).toBe(10);
   });
 });

@@ -5,10 +5,10 @@
  * `record-event`, `record-app-document`, `record-done`); the runner gathers what each line adds
  * into numbered batches (`record.batch`), each under the socket's frame limit, and seals the
  * record when the session ends (`record.seal`, its end the runner's to write). It holds every
- * message the cell has not acknowledged, and sends it again after each `hello`, when the cell asks
- * (`record.resend`), when the cell answered a message sent after it but not it, and when an answer
- * is overdue, until it is acknowledged (`record.ack`), the cell refuses the record
- * (`record.refused`), or the copy is given up.
+ * message the cell has not acknowledged, and sends it again after each `hello` and when the cell
+ * asks (`record.resend`), and sends one of a copy's again as a probe when its answer is overdue,
+ * until it is acknowledged (`record.ack`), the cell refuses the record (`record.refused`), or the
+ * copy is given up.
  *
  * At most `inFlightMaxBytes` of messages are out on a connection and not yet answered: the cell
  * reads every runner's messages in one queue, so a backlog (a long disconnect, a cell that is
@@ -56,12 +56,20 @@ import { JsonScrubber, utf8Length } from './runnerDecisions.ts';
 export const RECORD_BATCH_WAIT_MS = 1000;
 
 /**
- * How long the cell may go without answering any record message on a connection before the
- * runner sends a copy's unanswered messages again (a cell whose store fails answers nothing). It
- * counts from the later of the oldest message's last send and the cell's last answer, so a cell
- * that answers, however slowly, is never resent to. Each overdue resend of a copy in a row doubles
- * the wait, up to `RECORD_ANSWER_OVERDUE_MAX_MS`, so a cell whose database is down is not sent the
- * same megabytes every half-minute; an ack that moves the copy starts it over.
+ * How long the cell may go without acknowledging a copy on a connection before the runner probes
+ * it (a cell whose store fails answers nothing): it sends the newest of the copy's messages out
+ * again, alone. The rest stay out, since a cell that was only slow still holds them in its queue
+ * and answers them as it reaches them, so the probe costs one message, never the window. And the
+ * cell's answer to the probe says what it holds: it acknowledges a message it holds (a repeat),
+ * and answers one past the first it lacks with a `record.resend` from there, which the runner
+ * acts on even when it asked from that number before, so what a cell lost goes again at once, in
+ * order, within the budget. The wait counts from the latest of the copy's oldest message's last
+ * send, the last probe, and the cell's last ack of the copy (never another copy's answers, nor a
+ * resend the runner ignored). Each probe of a copy in a row doubles the wait, up to
+ * `RECORD_ANSWER_OVERDUE_MAX_MS`, so a cell whose database is down is not sent the same message
+ * every half-minute; an ack that moves the copy starts it over. One copy is probed at a time on a
+ * connection, the oldest first, until the cell answers about it: a queue that does not move gets
+ * one probe a round, never one per copy.
  */
 export const RECORD_ANSWER_OVERDUE_MS = 30_000;
 export const RECORD_ANSWER_OVERDUE_MAX_MS = 5 * 60_000;
@@ -69,9 +77,12 @@ export const RECORD_ANSWER_OVERDUE_MAX_MS = 5 * 60_000;
 /**
  * The most of the records' messages out on one connection and not yet answered, in bytes: 16
  * MiB. More waits, and goes as answers come. The cell reads every message of its runners in one
- * queue, and keeps at most 32 MiB of one socket's in it (`apps/cloud-api`, "The runner's socket"),
- * so a runner within this never trips that, and a backlog never pushes hundreds of megabytes
- * through the cell at once. A message larger than the budget goes when nothing else is out.
+ * queue, and keeps at most three times this of one runner's in it, across all its sockets
+ * (`RUNNER_QUEUED_MAX_BYTES`, 48 MiB, `apps/cloud-api`, "The runner's socket"): room for a window
+ * still queued, the oldest messages sent again as probes, and after a reconnect the next window
+ * while the last one's frames still wait there. So a runner within this never trips it, and a
+ * backlog never pushes hundreds of megabytes through the cell at once. A message larger than the
+ * budget goes when nothing else is out.
  */
 export const RECORD_IN_FLIGHT_MAX_BYTES = 16 * 1024 * 1024;
 
@@ -145,8 +156,6 @@ type HeldMessage = {
   readonly builtAt: number;
   /** Out on the current connection and not answered yet: it counts against the budget. */
   inFlight: boolean;
-  /** Its last send's place among every send of the runner's (`RecordCopies.sends`). */
-  sendNumber: number;
 };
 
 type ItemKind = 'events' | 'appDocuments';
@@ -191,6 +200,10 @@ type Copy = {
   oldestConnectedMs: number;
   /** The overdue resends in a row of the oldest held message, which double the next wait. */
   overdueResends: number;
+  /** When the cell last acknowledged any of this copy on the current connection, or null. */
+  lastAckAt: number | null;
+  /** When the copy was last probed on the current connection, or null. */
+  probedAt: number | null;
   /** The number the cell last asked a resend from, until an ack moves past it. */
   lastResendFrom: number | null;
 };
@@ -245,15 +258,8 @@ export class RecordCopies {
   private totalBytes = 0;
   /** What is out on the current connection and not answered yet, in bytes. */
   private inFlightBytes = 0;
-  /** How many messages went, ever: each send's number is the next. */
-  private sends = 0;
-  /**
-   * The cell answers a socket's messages in the order it read them: every send numbered below
-   * this was read by the cell before a message it answered, so one still unanswered was lost.
-   */
-  private answeredBelow = 0;
-  /** When the cell last answered any record message on this connection, or null. */
-  private lastAnswerAt: number | null = null;
+  /** The session whose copy was probed and has had no answer since, or null: one at a time. */
+  private probing: string | null = null;
 
   /**
    * `secrets` are every secret the runner holds (`secretValuesOf`): what a record line carries is
@@ -385,24 +391,23 @@ export class RecordCopies {
   /** The cell's answer to one of a copy's messages. */
   answer(message: RecordAck | RecordResend | RecordRefusal, nowMs: number): RecordStep {
     const steps = new Steps();
-    // The cell answered: it is reading this connection's messages, whichever copy this is.
-    this.lastAnswerAt = nowMs;
     const copy = this.copies.get(message.sessionId);
+    if (message.sessionId === this.probing) this.probing = null;
     if (copy !== undefined && !copy.dropped) {
       switch (message.type) {
         case 'record.ack':
+          // The cell holds what it acknowledged: its overdue wait counts from now.
+          copy.lastAckAt = nowMs;
           this.acknowledged(copy, message.sequence, nowMs, steps);
           break;
         case 'record.resend':
           this.resendFrom(copy, message.sequence, steps);
           break;
         case 'record.refused':
-          this.answered(copy, (held) => held.sequence === message.sequence);
           this.drop(copy, `the cell refused it at ${message.sequence} (${message.reason})`, steps);
           break;
       }
     }
-    this.releaseLost();
     this.pump(nowMs, steps);
     return steps.result();
   }
@@ -414,10 +419,12 @@ export class RecordCopies {
   greeted(nowMs: number): RecordStep {
     const steps = new Steps();
     this.connectedSince = nowMs;
-    this.lastAnswerAt = null;
     this.inFlightBytes = 0;
+    this.probing = null;
     for (const copy of this.copies.values()) {
       copy.lastResendFrom = null;
+      copy.lastAckAt = null;
+      copy.probedAt = null;
       for (const message of copy.held) message.inFlight = false;
     }
     this.pump(nowMs, steps);
@@ -431,18 +438,20 @@ export class RecordCopies {
       if (since !== null && copy.held.length > 0) {
         copy.oldestConnectedMs += nowMs - Math.max(since, copy.oldestSince);
       }
+      copy.lastAckAt = null;
+      copy.probedAt = null;
       for (const message of copy.held) message.inFlight = false;
     }
     this.inFlightBytes = 0;
-    this.lastAnswerAt = null;
+    this.probing = null;
     this.connectedSince = null;
   }
 
   /**
    * What time alone moves: each batch whose first line has waited `batchWaitMs` is built; while
    * connected, a copy whose oldest message went unacknowledged for `giveUpMs` connected is given
-   * up, and one whose oldest message is out with no answer from the cell for the overdue wait is
-   * sent again; then what the budget allows goes.
+   * up, and one whose oldest message is out with no ack of the copy for the overdue wait is
+   * probed (`RECORD_ANSWER_OVERDUE_MS`), one copy at a time; then what the budget allows goes.
    */
   tick(nowMs: number): RecordStep {
     const steps = new Steps();
@@ -463,15 +472,17 @@ export class RecordCopies {
         continue;
       }
       if (!oldest.inFlight || oldest.lastSentAt === null) continue;
-      const since = Math.max(oldest.lastSentAt, this.lastAnswerAt ?? Number.NEGATIVE_INFINITY);
+      if (this.probing !== null && this.probing !== copy.sessionId) continue;
+      const since = Math.max(
+        oldest.lastSentAt,
+        copy.lastAckAt ?? Number.NEGATIVE_INFINITY,
+        copy.probedAt ?? Number.NEGATIVE_INFINITY,
+      );
       const wait = Math.min(
         this.limits.overdueMs * 2 ** copy.overdueResends,
         this.limits.overdueMaxMs,
       );
-      if (nowMs - since >= wait) {
-        copy.overdueResends += 1;
-        this.release(copy, () => true);
-      }
+      if (nowMs - since >= wait) this.probe(copy, nowMs, steps);
     }
     this.pump(nowMs, steps);
     return steps.result();
@@ -496,6 +507,8 @@ export class RecordCopies {
       oldestSince: nowMs,
       oldestConnectedMs: 0,
       overdueResends: 0,
+      lastAckAt: null,
+      probedAt: null,
       lastResendFrom: null,
     };
   }
@@ -508,6 +521,7 @@ export class RecordCopies {
 
   /** Forgets `copy`, and what it held. */
   private forget(copy: Copy): void {
+    if (this.probing === copy.sessionId) this.probing = null;
     this.release(copy, () => true);
     this.grow(copy, -copy.bytes);
     this.copies.delete(copy.sessionId);
@@ -660,7 +674,6 @@ export class RecordCopies {
       lastSentAt: null,
       builtAt: nowMs,
       inFlight: false,
-      sendNumber: -1,
     });
     this.grow(copy, bytes);
     copy.built += 1;
@@ -689,23 +702,51 @@ export class RecordCopies {
         if (message === undefined || message.inFlight) continue;
         const out = this.inFlightBytes;
         if (out > 0 && out + message.bytes > this.limits.inFlightMaxBytes) return;
-        if (index === 0 && message.sends >= this.limits.sendsMax) {
-          this.drop(
-            copy,
-            `its message ${message.sequence} went ${message.sends} times unacknowledged`,
-            steps,
-          );
-          break;
-        }
-        this.sends += 1;
-        message.sends += 1;
-        message.lastSentAt = nowMs;
-        message.inFlight = true;
-        message.sendNumber = this.sends;
-        this.inFlightBytes += message.bytes;
-        steps.send.push(message.text);
+        if (index === 0 && !this.mayResend(copy, message, steps)) break;
+        this.transmit(message, nowMs, steps);
       }
     }
+  }
+
+  /**
+   * Whether `message` of `copy` may go again: not once it went `sendsMax` times, when the copy is
+   * given up instead.
+   */
+  private mayResend(copy: Copy, message: HeldMessage, steps: Steps): boolean {
+    if (message.sends < this.limits.sendsMax) return true;
+    this.drop(
+      copy,
+      `its message ${message.sequence} went ${message.sends} times unacknowledged`,
+      steps,
+    );
+    return false;
+  }
+
+  /**
+   * Probes `copy`: its newest message out goes again, alone, counted once against the budget as
+   * it already is, so nothing else takes its place. The cell answers it with an ack of what it
+   * holds, or a `record.resend` from the first message it lacks, which the runner then acts on,
+   * whatever it asked before (`RECORD_ANSWER_OVERDUE_MS`).
+   */
+  private probe(copy: Copy, nowMs: number, steps: Steps): void {
+    const newest = copy.held.findLast((message) => message.inFlight);
+    if (newest === undefined || !this.mayResend(copy, newest, steps)) return;
+    copy.overdueResends += 1;
+    copy.probedAt = nowMs;
+    copy.lastResendFrom = null;
+    this.probing = copy.sessionId;
+    this.transmit(newest, nowMs, steps);
+  }
+
+  /** Sends `message` now: out on this connection, counted once against the budget. */
+  private transmit(message: HeldMessage, nowMs: number, steps: Steps): void {
+    message.sends += 1;
+    message.lastSentAt = nowMs;
+    if (!message.inFlight) {
+      message.inFlight = true;
+      this.inFlightBytes += message.bytes;
+    }
+    steps.send.push(message.text);
   }
 
   /** `copy`'s messages out that `which` names are out no more: they go again as the budget allows. */
@@ -718,31 +759,6 @@ export class RecordCopies {
     }
   }
 
-  /**
-   * The cell answered one of `copy`'s messages out that `which` names. The earliest sent of them
-   * is the least the answer can be for, since the cell reads a copy's messages in the order they
-   * went: every send before it was read before it.
-   */
-  private answered(copy: Copy, which: (message: HeldMessage) => boolean): void {
-    let earliest = Number.POSITIVE_INFINITY;
-    for (const message of copy.held) {
-      if (message.inFlight && which(message)) earliest = Math.min(earliest, message.sendNumber);
-    }
-    if (earliest !== Number.POSITIVE_INFINITY) {
-      this.answeredBelow = Math.max(this.answeredBelow, earliest);
-    }
-  }
-
-  /**
-   * Every message out that went before one the cell answered, and is unanswered, was read and
-   * never answered (a store that failed, a copy that moved): it is out no more, and goes again.
-   */
-  private releaseLost(): void {
-    for (const copy of this.copies.values()) {
-      this.release(copy, (message) => message.sendNumber < this.answeredBelow);
-    }
-  }
-
   /** The cell holds every message up to `sequence`: those are let go, and a sealed copy is done. */
   private acknowledged(copy: Copy, sequence: number, nowMs: number, steps: Steps): void {
     if (sequence >= copy.built) {
@@ -751,7 +767,6 @@ export class RecordCopies {
       );
       return;
     }
-    this.answered(copy, (message) => message.sequence <= sequence);
     const before = copy.held[0]?.sequence;
     const kept: HeldMessage[] = [];
     for (const message of copy.held) {
@@ -782,8 +797,6 @@ export class RecordCopies {
       );
       return;
     }
-    // It answers a message past the gap.
-    this.answered(copy, (message) => message.sequence > sequence);
     copy.lastResendFrom = sequence;
     this.release(copy, (message) => message.sequence >= sequence);
   }
@@ -795,6 +808,7 @@ export class RecordCopies {
    * lines start nothing.
    */
   private drop(copy: Copy, why: string, steps: Steps): void {
+    if (this.probing === copy.sessionId) this.probing = null;
     this.release(copy, () => true);
     this.grow(copy, -copy.bytes);
     copy.dropped = true;

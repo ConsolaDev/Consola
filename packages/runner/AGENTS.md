@@ -234,6 +234,11 @@ left unsealed only for that runner's id ("Copying a session's record out",
   64 KiB (`MAX_OTHER_LINE_BYTES`), each counted in bytes of UTF-8 as the pipe
   carries them, never in UTF-16 code units; a longer one is dropped whole (a
   record line dropped so is one the copy did not take, and its seal says so).
+  A line is kept in the pieces it came in and joined once, at its newline, and
+  its kind is decided once its first 16 characters have come, so a long line
+  in small chunks costs its length, never its square: a record line of
+  megabytes read again at every 512 B chunk held the runner for seconds,
+  past every session's pong.
   The lines are untrusted: the agent in the sandbox can print on the host's
   stdout, so any line may be its own. Each stream is read for its own
   sandbox's session alone, and a line moves nothing but that session. Only
@@ -426,23 +431,37 @@ runner's life).
   wait, the copies oldest first and each copy's in order, and go as the cell's
   answers free the budget (a message larger than it goes alone, once nothing
   else is out). The cell reads every runner's messages in one queue and closes
-  a socket that has more than 32 MiB of frames waiting there
-  (`apps/cloud-api/AGENTS.md`, "The runner's socket"), so a backlog after a long
-  disconnect, or a cell that is slow, drains as the cell answers and never
-  lands in its queue whole. A close frees the budget: the next `hello` starts
-  it again.
+  the socket whose frame would take what waits there of the runner, across
+  all its sockets, past `RUNNER_QUEUED_MAX_BYTES` (48 MiB, three times this
+  budget; `apps/cloud-api/AGENTS.md`, "The runner's socket"), so a backlog
+  after a long disconnect, or a cell that is slow, drains as the cell answers
+  and never lands in its queue whole. The two numbers move together: three
+  windows leave room for one still waiting in the queue, the probes sent while
+  its answers are overdue (below), and, after the socket drops and comes back,
+  the next window while the last one's frames still wait there. A close frees
+  the budget: the next `hello` starts it again.
 - **Sent again**, in order and within the budget: after each `hello` (all that
-  is held); on a `record.resend`, from its number, once per gap (a resend from
-  the number the cell last asked one from is ignored until an ack moves past
-  it); at once, a message the cell read and never answered, which shows when it
-  answers a message sent after it (the cell answers a socket's messages in the
-  order it read them: a store that failed, a copy that moved); and when an
-  answer is overdue: the cell has said nothing on this connection for
-  `RECORD_ANSWER_OVERDUE_MS` (30 s) since the later of the oldest message's last
-  send and its last answer, the wait doubling with each overdue resend of the
-  copy in a row up to `RECORD_ANSWER_OVERDUE_MAX_MS` (5 min), and starting over
-  once an ack moves the copy. A cell that answers, however slowly, is never
-  sent the remainder again. A `record.refused` drops the copy.
+  is held); and on a `record.resend`, from its number, once per gap (a resend
+  from the number the cell last asked one from is ignored until an ack moves
+  past it). An answer never says that an earlier message was lost: the cell
+  answers in the order it read, but a message sent again may still wait there
+  as it was first sent, so nothing is sent again because a later one was
+  answered.
+- **Probed when its ack is overdue.** A copy the cell has not acknowledged for
+  `RECORD_ANSWER_OVERDUE_MS` (30 s), since the latest of its oldest message's
+  last send, its last probe and the cell's last ack of it (never another
+  copy's answers, nor a resend the runner ignored), sends its newest message
+  out again, alone, and nothing else: the rest stay out, since a cell that was
+  only slow still holds them in its queue. The cell's answer says what it
+  holds: an ack of a message it holds, or a `record.resend` from the first it
+  lacks, which the runner acts on even from a number it asked from before, so
+  what a cell lost (a store that failed, a database that was down) goes again
+  at once. Each probe of a copy in a row doubles the wait, up to
+  `RECORD_ANSWER_OVERDUE_MAX_MS` (5 min), starting over once an ack moves the
+  copy. One copy is probed at a time on a connection, the oldest first, until
+  the cell answers about it, so a queue that does not move gets one message a
+  round, never one per copy, and never the window. A `record.refused` drops the
+  copy.
 - **Given up** (dropped, logged with the session's id) at the first of: its
   oldest unacknowledged message unacknowledged for
   `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time connected (a `hello` to the
@@ -471,6 +490,21 @@ runner's life).
   the record reads `copying` at the cell. And the holds' cap goes oldest first:
   while the cell is away, a flood of new copies (many sessions printing large
   records at once) can push out honest older ones.
+
+  An honest runner stays within the cell's 48 MiB unless its queue stops
+  moving for a long while: a queue that does not move at all gets a window and
+  a probe of up to 4 MiB a round (at 30 s, 90 s, 210 s, 450 s, then every five
+  minutes), which pass it after about half an hour; and each time the socket
+  drops and comes back during it adds the next window, so a second time passes
+  it. Past it the cell closes
+  the socket (4001), and the runner dials again and sends what was not
+  answered, so nothing is lost; but while the queue still holds that much,
+  each new socket's first frames close it again, until the queue moves.
+  `core/recordCopies.test.ts` plays the copies against such a cell
+  ("against a cell that reads all of a runner's sockets in one queue": a
+  stall of half a minute, four and twenty minutes, one with a reconnect in
+  it, a backlog through a slow cell, a store that failed once and a database
+  down for two minutes).
 
   **A stop on E2B seals `unfinished`.** The runner stops a session's sandbox
   with the provider's stop (`stopSandbox`, `sandbox.stop()`), and on E2B that
@@ -510,7 +544,10 @@ CLI or an agent: a local sandbox runs the stand-in host.
 session's record lines reach its own copy alone, scrubbed, and its end seals
 it), `cellSocket.test.ts` the socket against a `ws` server (`copyingSessionIds`
 and the resends after `hello`), and `core/recordCopies.test.ts` the copies'
-rules, against the protocol's own judge as the cell keeps it.
+rules, against the protocol's own judge as the cell keeps it, and against a
+cell that reads all of the runner's sockets in one queue and counts what
+waits there (stalls, a reconnect, a backlog, failed stores), never past its
+48 MiB.
 `@consola/cloud-session-e2e` runs the same runner against the built cloud app,
 end to end, its sandboxes running the real host, and the stand-in with
 `--record` for the case that reads a sealed record back from the app
