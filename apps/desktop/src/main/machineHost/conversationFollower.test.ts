@@ -481,7 +481,11 @@ describe('main follows a conversation on the machine host (replayed)', () => {
     async () => {
       const conversation = await openConversation('simple', 'full-access');
       // Followed from its opening, before any turn: ready, and nothing to name yet.
-      await waitFor('the first facts', () => conversation.facts.length, (count) => count > 0);
+      await waitFor(
+        'the first facts',
+        () => conversation.facts.length,
+        (count) => count > 0,
+      );
       expect(conversation.facts[0]).toMatchObject({ status: 'ready', hasRuns: false });
       expect(conversation.attention()).toBe('ready');
 
@@ -492,7 +496,11 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       await waitFor('the turn to finish', conversation.attention, (now) => now === 'done');
       expect(conversation.attentions).toContain('working');
       // Nobody looked: a finished turn waits as done, and nothing rang (no question was asked).
-      await waitFor('the push', () => conversation.attentions, (seen) => seen.includes('done'));
+      await waitFor(
+        'the push',
+        () => conversation.attentions,
+        (seen) => seen.includes('done'),
+      );
       expect(conversation.notified).toEqual([]);
       expect(conversation.ledger.get(conversation.session().id)?.lastActiveAt).toBeGreaterThan(1);
 
@@ -513,7 +521,11 @@ describe('main follows a conversation on the machine host (replayed)', () => {
     'wakes a snooze on the approval the turn waits for, rings for it, and works on once answered',
     async () => {
       const conversation = await openConversation('tool_call_denied_write', 'default');
-      await waitFor('the first facts', () => conversation.facts.length, (count) => count > 0);
+      await waitFor(
+        'the first facts',
+        () => conversation.facts.length,
+        (count) => count > 0,
+      );
       const sessionId = conversation.session().id;
       const snoozed = conversation.snoozer.snooze(
         'ws-sprocket',
@@ -533,14 +545,14 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       conversation.snoozer.snooze('ws-sprocket', [sessionId], Date.now() + 24 * HOUR, {
         by: 'person',
       });
-      await waitFor(
-        'the approval',
-        conversation.attention,
-        (now) => now === 'needs-attention',
-      );
+      await waitFor('the approval', conversation.attention, (now) => now === 'needs-attention');
       expect(conversation.ledger.get(sessionId)?.wakeCause).toBe('question');
       // Main's push is coalesced; the OS notification follows the derived attention.
-      await waitFor('the notification', () => conversation.notified, (rung) => rung.length > 0);
+      await waitFor(
+        'the notification',
+        () => conversation.notified,
+        (rung) => rung.length > 0,
+      );
       expect(conversation.notified).toEqual([sessionId]);
 
       await conversation.decline();
@@ -554,7 +566,11 @@ describe('main follows a conversation on the machine host (replayed)', () => {
     'records a turn that failed on a usage limit, with the reset the harness’s CLI answers',
     async () => {
       const conversation = await openConversation('usage_limit', 'full-access');
-      await waitFor('the first facts', () => conversation.facts.length, (count) => count > 0);
+      await waitFor(
+        'the first facts',
+        () => conversation.facts.length,
+        (count) => count > 0,
+      );
       await conversation.send(conversation.text);
 
       const sessionId = conversation.session().id;

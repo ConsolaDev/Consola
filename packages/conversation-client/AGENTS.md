@@ -21,6 +21,9 @@ with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
 `@consola/conversation-ui` (42.28, `packages/conversation-ui`), which is handed the
 projection this package follows (`ConversationThreadState`) and opens no connection itself.
+Desktop main follows each conversation open on the machine host over it too, headless, in Node,
+on a `MessagePort` of its own (42.38, `apps/desktop/src/main/machineHost/follower/`, bundled
+for main's CommonJS), for attention, snoozes, usage limits and names; it sends nothing.
 `@consola/cloud-session-e2e` drives a cloud session end to end through it as a
 page does (the built cloud app's pass and record routes, the session gateway, a
 runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change

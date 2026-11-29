@@ -1390,8 +1390,7 @@ export function setupIpcHandlers(): boolean {
       personActed: (instanceId) => snoozer?.personActed(instanceId),
     },
     namer: {
-      conversationChanged: (sessionId, facts) =>
-        sessionNamer.conversationChanged(sessionId, facts),
+      conversationChanged: (sessionId, facts) => sessionNamer.conversationChanged(sessionId, facts),
     },
   });
   const attentionSessions = new SessionSource({

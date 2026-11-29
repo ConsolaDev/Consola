@@ -13,12 +13,18 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * the person says yes, a message typed into the composer is answered, and switching to another
  * session and back neither ends the conversation nor starts a terminal: the pane draws it again
  * as it was, and the other session's draft is where it was left.
+ *
+ * Main follows the conversation itself (42.38, CON-206): once its turn is over the session reads
+ * as finished rather than exited, and a session still called "New Session" takes the title the
+ * host generated for its thread.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
 /** The `simple` fixture's message and the answer it records (t3's `SIMPLE_PROMPT`). */
 const MESSAGE = 'Respond with the following text: fixture simple ok';
 const ANSWER = 'fixture simple ok';
+/** The title the replay's host generates for the thread (`@consola/host`'s `replayTitleOn`). */
+const TITLE = 'Sprocket replay title on harness-sprocket, 1';
 
 /** A `claude` that says its version, as the host's probes ask, and fails anything else. */
 const FAKE_CLAUDE = [
@@ -64,7 +70,8 @@ test('a new session is a conversation on the machine host, which runs on while i
         const create = (name: string, index: number) =>
           window.workspaceAPI.createSession(workspace.id, {
             name,
-            nameIsUserSet: true,
+            // The first awaits a name, which main gives it from its thread.
+            nameIsUserSet: name !== 'New Session',
             workspaceId: workspace.id,
             instanceId: `conversation-${index}`,
             harnessId: 'sprocket',
@@ -72,7 +79,7 @@ test('a new session is a conversation on the machine host, which runs on while i
             model: 'claude-sonnet-4-6',
             scopeId: workspace.scopes[0].id,
           });
-        const first = await create('Catalog conversation', 0);
+        const first = await create('New Session', 0);
         const second = await create('Catalog follow-up', 1);
         return { first: first!, second: second! };
       },
@@ -86,7 +93,7 @@ test('a new session is a conversation on the machine host, which runs on while i
       .getByRole('navigation', { name: 'Workspaces', exact: true })
       .getByRole('button', { name: /Sprocket/ })
       .click();
-    await sessionRow(page, 'Catalog conversation').click();
+    await sessionRow(page, 'New Session').click();
 
     // The host asks about the folder first; the person says yes.
     const question = pane(page).getByRole('region', { name: /Load this folder/ });
@@ -105,6 +112,20 @@ test('a new session is a conversation on the machine host, which runs on while i
     await expect(answer).toHaveText(ANSWER, { timeout: 90_000 });
     await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
 
+    // Main followed the turn: the session is named from its thread, and reads as finished (seen
+    // or not, as the test window's focus has it), never as exited.
+    await expect(sessionRow(page, TITLE)).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(
+            async (id) => (await window.attentionAPI.getSnapshot()).attention[id],
+            made.first.id,
+          ),
+        { timeout: 30_000 },
+      )
+      .toMatch(/^(ready|done)$/);
+
     // Away to the other session, in the same folder: its answer is kept, so it opens at once.
     await sessionRow(page, 'Catalog follow-up').click();
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
@@ -113,7 +134,7 @@ test('a new session is a conversation on the machine host, which runs on while i
 
     // And back: the conversation is as it was, drawn at once from what the window held, and
     // still takes messages.
-    await sessionRow(page, 'Catalog conversation').click();
+    await sessionRow(page, TITLE).click();
     await expect(answer).toHaveText(ANSWER, { timeout: 5000 });
     await expect(pane(page).locator('.cui-composer textarea')).toBeVisible();
     await sessionRow(page, 'Catalog follow-up').click();

@@ -151,14 +151,30 @@ test('a window reaches its session on the machine host through a port main relay
         }),
       }),
     ]);
+    const windowFrame = JSON.stringify({ _tag: 'Request', id: '1', tag: 'sprocket.catalog' });
+    const frames = () =>
+      (fs.existsSync(path.join(stateDir, 'frames.jsonl')) ? lines('frames.jsonl') : []) as {
+        session: string;
+        frame: string;
+      }[];
     await expect
-      .poll(() => (fs.existsSync(path.join(stateDir, 'frames.jsonl')) ? lines('frames.jsonl') : []))
-      .toEqual([
-        {
-          session: made.conversation.hostId,
-          frame: JSON.stringify({ _tag: 'Request', id: '1', tag: 'sprocket.catalog' }),
-        },
-      ]);
+      .poll(() => frames().filter((entry) => entry.frame === windowFrame))
+      .toEqual([{ session: made.conversation.hostId, frame: windowFrame }]);
+    // Main follows the open conversation itself too, on a socket of its own to the same session
+    // (42.38): it only subscribes, and asks the host to do nothing.
+    await expect
+      .poll(() => frames().some((entry) => entry.frame.includes('subscribeServerConfig')))
+      .toBe(true);
+    for (const entry of frames()) {
+      expect(entry.session).toBe(made.conversation.hostId);
+      if (entry.frame === windowFrame) continue;
+      // Requests only to read; the rest is the RPC protocol's own (an interrupt, an ack).
+      const frame = JSON.parse(entry.frame) as { _tag?: string; tag?: string };
+      if (frame._tag !== 'Request') continue;
+      expect(frame.tag).toMatch(
+        /^(subscribeServerConfig|orchestration\.subscribeThread|server\.probe)$/,
+      );
+    }
 
     // A terminal session, whose pane runs its terminal, is never opened on the host (CON-204).
     await openSession(app, page, 'Sprocket', made.terminal);

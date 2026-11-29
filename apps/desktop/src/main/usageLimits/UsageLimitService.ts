@@ -112,7 +112,8 @@ export class UsageLimitService {
 
   public state(): UsageLimitsState {
     const sessions: UsageLimitsState['sessions'] = {};
-    for (const [sessionId, { conversationId: _c, newStop: _n, runId: _r, ...limit }] of this.sessions) {
+    for (const [sessionId, { conversationId: _c, newStop: _n, runId: _r, ...limit }] of this
+      .sessions) {
       sessions[sessionId] = limit;
     }
     return { sessions, harnesses: Object.fromEntries(this.harnesses) };

@@ -15,9 +15,6 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": [
-    "src/main/machineHost/*.test.ts",
-    "src/main/machineHost/follower/**/*.ts"
-  ],
+  "include": ["src/main/machineHost/*.test.ts", "src/main/machineHost/follower/**/*.ts"],
   "exclude": ["node_modules"]
 }

@@ -17,9 +17,5 @@
   // The machine host's tests, and main's conversation follower (bundled on its own,
   // `scripts/bundle-follower.mjs`), read the host's and the conversation packages' TypeScript
   // source, which this CommonJS resolution cannot: `tsconfig.machine-tests.json` checks them.
-  "exclude": [
-    "node_modules",
-    "src/main/machineHost/*.test.ts",
-    "src/main/machineHost/follower/**"
-  ]
+  "exclude": ["node_modules", "src/main/machineHost/*.test.ts", "src/main/machineHost/follower/**"]
 }
