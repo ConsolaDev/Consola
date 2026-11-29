@@ -299,3 +299,115 @@ it.effect(
       );
     }),
 );
+
+// A thread's own title model (`ThreadTitleModel`) keeps to its instance: another instance may be
+// another account's, maybe another vendor's.
+it.effect.each(["not installed", "model cannot generate text"] as const)(
+  "a title kept to its instance never falls back to another one: %s",
+  (primaryState) =>
+    Effect.gen(function* () {
+      const primary = ProviderInstanceId.make("codex");
+      const other = ProviderInstanceId.make("claude_work");
+      const selection = { instanceId: primary, model: "chat-model" };
+      const calls: ModelSelection[] = [];
+      const instances: ProviderInstance[] = [primary, other].map((instanceId) => {
+        const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
+        const snapshot: ServerProvider = {
+          instanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated" },
+          version: null,
+          checkedAt: "1970-01-01T00:00:00Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+          ...(primaryState === "not installed" && instanceId === primary
+            ? { installed: false, status: "error", auth: { status: "unknown" } }
+            : {}),
+          ...(primaryState === "model cannot generate text" && instanceId === primary
+            ? {
+                models: [
+                  {
+                    slug: selection.model,
+                    name: selection.model,
+                    isCustom: false,
+                    supportsTextGeneration: false,
+                    capabilities: null,
+                  },
+                ],
+              }
+            : {}),
+        };
+        return {
+          instanceId,
+          driverKind: driver,
+          continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+          displayName: undefined,
+          enabled: true,
+          snapshot: { getSnapshot: Effect.succeed(snapshot) } as ProviderInstance["snapshot"],
+          orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+          textGeneration: TextGeneration.TextGeneration.of({
+            generateCommitMessage: () => Effect.die("unused"),
+            generatePrContent: () => Effect.die("unused"),
+            generateBranchName: () => Effect.die("unused"),
+            generateReviewGuide: () => Effect.die("unused"),
+            generateTranscriptionPostProcessing: () => Effect.die("unused"),
+            generateThreadTitle: (input) =>
+              Effect.sync(() => {
+                // The harness is asked for a title, never told how it was routed.
+                expect(input).not.toHaveProperty("instanceOnly");
+                calls.push(input.modelSelection);
+                return { title: "Generated title" };
+              }),
+          }),
+        };
+      });
+      const service = yield* TextGeneration.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+              listInstances: Effect.succeed(instances),
+              getInstance: (id) =>
+                Effect.succeed(instances.find((instance) => instance.instanceId === id)),
+            }),
+            ServerSettings.layerTest({
+              providerInstances: {
+                [other]: { driver: ProviderDriverKind.make("claudeAgent"), config: {} },
+              },
+            }),
+            Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
+            Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+              resolveLink: () => Effect.die("unused"),
+            }),
+            ProviderInstallationGate.layer,
+          ),
+        ),
+      );
+      const title = (instanceOnly: boolean) =>
+        service.generateThreadTitle({
+          cwd: "/tmp",
+          message: "hello",
+          linkedContext: "",
+          modelSelection: selection,
+          instanceOnly,
+        });
+      // Routed as t3 routes it, the title goes to the other instance.
+      yield* title(false);
+      expect(calls.map((call) => call.instanceId)).toEqual([other]);
+      calls.length = 0;
+      // Kept to its instance: that instance's text model, where it can run one, else the
+      // instance as asked.
+      yield* title(true);
+      expect(calls).toEqual([
+        primaryState === "model cannot generate text"
+          ? {
+              instanceId: primary,
+              model: DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("codex")],
+            }
+          : selection,
+      ]);
+    }),
+);
