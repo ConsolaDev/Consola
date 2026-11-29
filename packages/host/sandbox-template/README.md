@@ -117,7 +117,7 @@ canary passes on the new version.
    repository also has `GH_TOKEN`, the git token, which `gh` reads as it is.
 
 Stdout is the runner's: the script prints nothing else there. Its tests are
-`src/bundle.test.ts`.
+`src/session/bundle.test.ts`.
 
 ## Building it
 
