@@ -268,7 +268,7 @@ import {
 } from './shared.ts';
 import type { OrchestratorReplayFixture } from './shared.ts';
 
-export const ORCHESTRATOR_REPLAY_FIXTURES: ReadonlyArray<OrchestratorReplayFixture> = [
+export const ORCHESTRATOR_REPLAY_FIXTURES: readonly OrchestratorReplayFixture[] = [
   {
     name: 'claude_background_subagent_after_root',
     buildInput: claudeBackgroundSubagentAfterRootInput,

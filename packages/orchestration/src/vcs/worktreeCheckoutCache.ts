@@ -116,12 +116,7 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
   let generation = 0;
   const { cacheDir, execute } = input;
 
-  const git = (
-    operation: string,
-    cwd: string,
-    args: ReadonlyArray<string>,
-    env?: NodeJS.ProcessEnv,
-  ) =>
+  const git = (operation: string, cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv) =>
     execute({
       operation: `WorktreeCheckoutCache.git.${operation}`,
       cwd,
@@ -278,7 +273,7 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
     );
 
   // Untraced: one stat per tracked file, already covered by the caller's span.
-  const statEntries = Effect.fnUntraced(function* (root: string, paths: ReadonlyArray<string>) {
+  const statEntries = Effect.fnUntraced(function* (root: string, paths: readonly string[]) {
     return yield* Effect.tryPromise({
       try: async () => {
         const stats: Array<IndexEntryStat | undefined> = [];
@@ -331,7 +326,7 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
   // Untraced: one stat per folder, already covered by the caller's span.
   const directoryTimes = Effect.fnUntraced(function* (
     root: string,
-    directories: ReadonlyArray<string>,
+    directories: readonly string[],
   ) {
     return yield* Effect.tryPromise({
       try: () =>
@@ -352,7 +347,7 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
   const recordDirectories = Effect.fn('WorktreeCheckoutCache.recordDirectories')(function* (
     entryDirectory: string,
     recorded: {
-      readonly paths: ReadonlyArray<string>;
+      readonly paths: readonly string[];
       readonly stats: ReadonlyArray<IndexEntryStat | undefined>;
     },
   ) {
@@ -414,10 +409,10 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
     ]);
     if (stdout === null) return null;
     const fields = stdout.split('\0');
-    const added: Array<string> = [];
-    const deleted: Array<string> = [];
+    const added: string[] = [];
+    const deleted: string[] = [];
     // Added or changed: what `read-tree -m -u` writes itself.
-    const written: Array<string> = [];
+    const written: string[] = [];
     let count = 0;
     let attributes = false;
     for (let index = 0; index + 1 < fields.length; index += 2) {
@@ -441,7 +436,7 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
     // An index of the tree lets `check-attr` read its `.gitattributes` on any Git version.
     const index = path.join(bucket, `.attributes-${NodeCrypto.randomUUID()}`);
     const env = { GIT_INDEX_FILE: index };
-    const run = (args: ReadonlyArray<string>, stdin?: string) =>
+    const run = (args: readonly string[], stdin?: string) =>
       execute({
         operation: 'WorktreeCheckoutCache.git.filters',
         cwd,
@@ -466,7 +461,7 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
   // Attributes come from the cloned `.gitattributes` files, which the move leaves unchanged.
   const writesWithFilter = Effect.fn('WorktreeCheckoutCache.writesWithFilter')(function* (
     cwd: string,
-    files: ReadonlyArray<string>,
+    files: readonly string[],
   ) {
     if (files.length === 0) return false;
     const output = yield* execute({
@@ -742,7 +737,7 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
     const stagingFiles = path.join(staging, 'files');
     const stagingIndex = path.join(staging, 'index');
     yield* fileSystem.makeDirectory(staging);
-    const withIndex = (args: ReadonlyArray<string>) =>
+    const withIndex = (args: readonly string[]) =>
       git('build', worktreePath, [...CACHE_INDEX_CONFIG, `--work-tree=${stagingFiles}`, ...args], {
         GIT_INDEX_FILE: stagingIndex,
       });

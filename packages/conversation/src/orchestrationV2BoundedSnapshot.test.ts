@@ -53,7 +53,7 @@ function row(
 
 function projection(input: {
   readonly visible: ReadonlyArray<Omit<OrchestrationV2ProjectedTurnItem, 'position'>>;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly turnItems: readonly OrchestrationV2TurnItem[];
 }): OrchestrationV2ThreadProjection {
   return {
     thread: { id: CHILD },

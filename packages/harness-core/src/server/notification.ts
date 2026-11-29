@@ -56,7 +56,7 @@ function outcomeVerb(kind: BackgroundWork['kind'], outcome: NotificationOutcome)
   }
 }
 
-function combinedOutcome(outcomes: ReadonlyArray<NotificationOutcome>): NotificationOutcome {
+function combinedOutcome(outcomes: readonly NotificationOutcome[]): NotificationOutcome {
   if (outcomes.includes('failed')) return 'failed';
   if (outcomes.includes('cancelled')) return 'cancelled';
   if (outcomes.length > 0 && outcomes.every((outcome) => outcome === 'completed')) {
@@ -93,13 +93,13 @@ function groupVerb(group: (typeof OUTCOME_GROUPS)[number], count: number): strin
   }
 }
 
-function joinNames(names: ReadonlyArray<string>): string {
+function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
 function reportsSummary(
-  reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
+  reports: readonly [BackgroundWorkReport, ...(readonly BackgroundWorkReport[])],
 ): string {
   const [first] = reports;
   if (reports.length === 1) {
@@ -134,7 +134,7 @@ function reportsSummary(
 }
 
 function reportsSource(
-  reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
+  reports: readonly [BackgroundWorkReport, ...(readonly BackgroundWorkReport[])],
 ): OrchestrationV2NotificationSource {
   const [first, ...rest] = reports;
   if (rest.some((report) => report.kind !== first.kind)) return { kind: 'background_task' };
@@ -151,13 +151,13 @@ function reportsSource(
 }
 
 export function backgroundWorkNotification(
-  reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
+  reports: readonly [BackgroundWorkReport, ...(readonly BackgroundWorkReport[])],
 ): OrchestrationV2Notification;
 export function backgroundWorkNotification(
-  reports: ReadonlyArray<BackgroundWorkReport>,
+  reports: readonly BackgroundWorkReport[],
 ): OrchestrationV2Notification | null;
 export function backgroundWorkNotification(
-  reports: ReadonlyArray<BackgroundWorkReport>,
+  reports: readonly BackgroundWorkReport[],
 ): OrchestrationV2Notification | null {
   const [first, ...rest] = reports;
   if (first === undefined) return null;
@@ -190,7 +190,7 @@ function delegatedTaskReport(
 
 function delegatedCompletionNotification(
   completion: NonNullable<OrchestrationV2ConversationMessage['delegatedCompletion']>,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+  tasks: readonly OrchestrationV2Subagent[],
 ): OrchestrationV2Notification {
   const taskIds = completion.taskIds;
   const reports = taskIds.map((taskId) =>
@@ -229,7 +229,7 @@ function delegatedCompletionNotification(
 export function notificationTurnItem(
   item: OrchestrationV2TurnItem,
   message: Pick<OrchestrationV2ConversationMessage, 'notification' | 'delegatedCompletion'>,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+  tasks: readonly OrchestrationV2Subagent[],
 ): OrchestrationV2TurnItem {
   if (item.type !== 'user_message') return item;
   const notification =

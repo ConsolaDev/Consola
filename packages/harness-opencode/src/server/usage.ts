@@ -86,7 +86,10 @@ function parseOpenCodeMessage(
 }
 
 export interface OpenCodeUsageReadResult {
-  readonly files: readonly { readonly path: string; readonly records: readonly UsageRecord[] }[];
+  readonly files: ReadonlyArray<{
+    readonly path: string;
+    readonly records: readonly UsageRecord[];
+  }>;
   readonly missing: boolean;
   readonly error: boolean;
 }
@@ -130,7 +133,7 @@ export const readOpenCodeUsage = Effect.fn('readOpenCodeUsage')(function* (
 ): Effect.fn.Return<OpenCodeUsageReadResult, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const files: { path: string; records: UsageRecord[] }[] = [];
+  const files: Array<{ path: string; records: UsageRecord[] }> = [];
   const seen = new Set<string>();
   let found = false;
   let error = false;

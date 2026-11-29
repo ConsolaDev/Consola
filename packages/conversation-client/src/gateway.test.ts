@@ -99,7 +99,7 @@ const startCloudSession = Effect.fn('startCloudSession')(function* (sessionId: s
     (started) => Effect.promise(() => started.stop()),
   );
   api.routes.set(sessionId, { hostUrl: host.httpBaseUrl, headers: {} });
-  const logged: Array<string> = [];
+  const logged: string[] = [];
   const gateway = yield* Effect.acquireRelease(
     Effect.promise(() =>
       startGateway(loadConfig(gatewayEnvironment(api.apiUrl, publicKey)), {
@@ -176,13 +176,13 @@ describe.runIf(LOCALHOST_RESOLVES)('a conversation through the session gateway',
         const sessionId = 'session-sprocket-gateway';
         const cloud = yield* startCloudSession(sessionId);
         const { text, variant } = yield* loadReplay('simple');
-        const issued = yield* Ref.make<Array<string>>([]);
+        const issued = yield* Ref.make<string[]>([]);
         const pass = cloud.signPass.pipe(
           Effect.tap((signed) => Ref.update(issued, (passes) => [...passes, signed])),
         );
-        const logs: Array<string> = [];
-        const states: Array<SupervisorConnectionState> = [];
-        const threadStates: Array<ConversationThreadState> = [];
+        const logs: string[] = [];
+        const states: SupervisorConnectionState[] = [];
+        const threadStates: ConversationThreadState[] = [];
 
         const client = EnvironmentSupervisor.layer(
           new HostConnectionTarget({

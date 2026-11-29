@@ -35,9 +35,9 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
         const transport = yield* CodexProtocol.makeCodexAppServerPatchedProtocol({ stdio });
 
         const notificationDeferred =
-          yield* Deferred.make<ReadonlyArray<CodexProtocol.CodexAppServerIncomingNotification>>();
+          yield* Deferred.make<readonly CodexProtocol.CodexAppServerIncomingNotification[]>();
         const requestDeferred =
-          yield* Deferred.make<ReadonlyArray<CodexProtocol.CodexAppServerIncomingRequest>>();
+          yield* Deferred.make<readonly CodexProtocol.CodexAppServerIncomingRequest[]>();
 
         yield* transport.incomingNotifications.pipe(
           Stream.take(1),
@@ -192,7 +192,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
   it.effect(
     'correlates concurrent request spans through responses, failures and interruption',
     () => {
-      const spans: Array<Tracer.NativeSpan> = [];
+      const spans: Tracer.NativeSpan[] = [];
       const tracer = Tracer.make({
         span: (options) => {
           const span = new Tracer.NativeSpan(options);
@@ -283,8 +283,8 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
     (chunkSize) =>
       Effect.gen(function* () {
         const { stdio, input } = yield* makeInMemoryStdio();
-        const notifications: Array<CodexProtocol.CodexAppServerIncomingNotification> = [];
-        const rawLines: Array<unknown> = [];
+        const notifications: CodexProtocol.CodexAppServerIncomingNotification[] = [];
+        const rawLines: unknown[] = [];
         const termination = yield* Deferred.make<CodexError.CodexAppServerError>();
         yield* CodexProtocol.makeCodexAppServerPatchedProtocol({
           stdio,
@@ -329,8 +329,8 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
     (framing) =>
       Effect.gen(function* () {
         const { stdio, input, output } = yield* makeInMemoryStdio();
-        const notifications: Array<CodexProtocol.CodexAppServerIncomingNotification> = [];
-        const logged: Array<unknown> = [];
+        const notifications: CodexProtocol.CodexAppServerIncomingNotification[] = [];
+        const logged: unknown[] = [];
         const termination = yield* Deferred.make<CodexError.CodexAppServerError>();
         let reachedEnd = false;
         const transport = yield* CodexProtocol.makeCodexAppServerPatchedProtocol({
@@ -522,7 +522,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
         const secret = 'codex-handler-secret-sentinel';
         const defect = Object.assign(new Error(secret), { name: secret });
         const { stdio, input, output } = yield* makeInMemoryStdio();
-        const logged: Array<string> = [];
+        const logged: string[] = [];
         yield* CodexProtocol.makeCodexAppServerPatchedProtocol({
           stdio,
           onRequest: () => {
@@ -799,7 +799,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
     Effect.gen(function* () {
       const secret = 'codex-wire-secret-sentinel';
       const { stdio, input } = yield* makeInMemoryStdio();
-      const events: Array<CodexProtocol.CodexAppServerProtocolLogEvent> = [];
+      const events: CodexProtocol.CodexAppServerProtocolLogEvent[] = [];
       const termination = yield* Deferred.make<CodexError.CodexAppServerError>();
       yield* CodexProtocol.makeCodexAppServerPatchedProtocol({
         stdio,

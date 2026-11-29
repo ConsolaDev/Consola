@@ -4,7 +4,7 @@ const MAX_ERROR_TRACE_NODES = 128;
 
 export function findErrorTraceId(error: unknown): string | null {
   const seen = new Set<object>();
-  const pending: Array<unknown> = [error];
+  const pending: unknown[] = [error];
   let inspectedNodeCount = 0;
 
   while (pending.length > 0 && inspectedNodeCount < MAX_ERROR_TRACE_NODES) {

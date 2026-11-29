@@ -18,7 +18,7 @@ const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.
 nodeServicesIt('ACP native logging', (it) => {
   it.effect('records bounded request diagnostics without raw payloads', () =>
     Effect.gen(function* () {
-      const records: Array<unknown> = [];
+      const records: unknown[] = [];
       const nativeEventLogger: ProviderEventLoggers.EventNdjsonLogger = {
         filePath: '/tmp/provider-native.ndjson',
         write: (event) => Effect.sync(() => void records.push(event)),

@@ -62,7 +62,7 @@ type Step =
   | { readonly at: number; readonly final: string }
   | { readonly id: string; readonly at: number; readonly text: string; readonly shows: string }
   // Held snapshots due by `idle` ms, delivered whole.
-  | { readonly idle: number; readonly shows: ReadonlyArray<string> }
+  | { readonly idle: number; readonly shows: readonly string[] }
   | { readonly dueAt: number | null };
 
 const createdAt = DateTime.makeUnsafe(0);
@@ -88,7 +88,7 @@ const snapshot = (id: string, text: string, streaming: boolean) =>
 const shown = (event: ProviderAdapter.ProviderAdapterV2Event | null) =>
   event?.type === 'message.updated' ? event.message.text : null;
 
-it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: ReadonlyArray<Step> }>([
+it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonly Step[] }>([
   {
     name: 'an unfinished code fence',
     steps: [

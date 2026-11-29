@@ -532,7 +532,7 @@ describe("a conversation with a session's host", () => {
         const sessionId = 'session-sprocket-renewed-pass';
         const host = yield* startReplayHost(sessionId);
         const passes = yield* Ref.make(['not-the-pass', host.pass]);
-        const states: Array<string> = [];
+        const states: string[] = [];
 
         yield* Effect.gen(function* () {
           const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;

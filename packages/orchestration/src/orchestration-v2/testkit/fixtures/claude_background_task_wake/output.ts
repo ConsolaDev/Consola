@@ -23,7 +23,7 @@ const WAKE_SUMMARY = 'Background command "Background sleep test" completed (exit
 function runAssistantTexts(
   projection: OrchestrationV2ThreadProjection,
   runId: string | undefined,
-): ReadonlyArray<string> {
+): readonly string[] {
   return projection.turnItems.flatMap((item) =>
     item.runId === runId && item.type === 'assistant_message' ? [item.text.trim()] : [],
   );

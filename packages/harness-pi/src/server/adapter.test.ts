@@ -119,7 +119,7 @@ const UNCAPTURED_TURN_TREE = {
 function uncapturedTurns(
   providerThreadId: ProviderThreadId,
   window = { startedAt: 150, completedAt: 200 },
-): ReadonlyArray<OrchestrationV2ProviderTurn> {
+): readonly OrchestrationV2ProviderTurn[] {
   const turn = (
     ordinal: number,
     nativeTurnRef: OrchestrationV2ProviderTurn['nativeTurnRef'],
@@ -183,11 +183,11 @@ interface FakePi {
     type: 'switch_session' | 'new_session' | 'fork' | 'prompt' | 'abort',
   ) => void;
   readonly deferNextModelSelection: () => void;
-  readonly queueModels: (models: ReadonlyArray<unknown>) => void;
+  readonly queueModels: (models: readonly unknown[]) => void;
   readonly vetoNextNewSession: () => void;
-  readonly allRequests: () => ReadonlyArray<PiRpcRecord>;
-  readonly promptThinkingLevels: ReadonlyArray<string>;
-  readonly promptModels: ReadonlyArray<string>;
+  readonly allRequests: () => readonly PiRpcRecord[];
+  readonly promptThinkingLevels: readonly string[];
+  readonly promptModels: readonly string[];
   /** Simulates a native extension changing Pi's active selection. */
   readonly changeNatively: (change: {
     readonly model?: string;
@@ -203,12 +203,12 @@ interface FakePi {
   /** Pi before 0.84.4 answers clear_queue as an unknown command. */
   readonly setClearQueue: (
     result:
-      | { readonly steering: ReadonlyArray<string>; readonly followUp: ReadonlyArray<string> }
+      | { readonly steering: readonly string[]; readonly followUp: readonly string[] }
       | 'unknown_command',
   ) => void;
   readonly closeStdout: Effect.Effect<void>;
   readonly lastSpawn: () => {
-    readonly args: ReadonlyArray<string>;
+    readonly args: readonly string[];
     readonly env: NonNullable<ChildProcess.CommandOptions['env']>;
   };
 }
@@ -236,13 +236,13 @@ const makeFakePiWithResponses = Effect.fnUntraced(function* (
 ) {
   const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
   const requests = yield* Queue.unbounded<PiRpcRecord>();
-  const entriesQueue: Array<unknown> = [];
+  const entriesQueue: unknown[] = [];
   let sessionEntries: ReadonlyArray<ReturnType<typeof sessionMessage>> | undefined;
   let forkFile: string | undefined;
-  const messagesQueue: Array<unknown> = [];
+  const messagesQueue: unknown[] = [];
   const stateQueue: Array<Record<string, unknown>> = [];
-  const statsQueue: Array<unknown> = [];
-  const allRequests: Array<PiRpcRecord> = [];
+  const statsQueue: unknown[] = [];
+  const allRequests: PiRpcRecord[] = [];
   let deferState = false;
   let deferredStateStarted: Deferred.Deferred<void> | undefined;
   let deferredStateRequest: PiRpcRecord | undefined;
@@ -254,14 +254,14 @@ const makeFakePiWithResponses = Effect.fnUntraced(function* (
   let deferredLifecycle: string | undefined;
   let sessionFile = FAKE_SESSION_FILE;
   let sessionGeneration = 0;
-  let models: ReadonlyArray<unknown> = [];
+  let models: readonly unknown[] = [];
   let isStreaming: boolean | null = null;
   let isCompacting = false;
   let clearQueue: Parameters<FakePi['setClearQueue']>[0] = { steering: [], followUp: [] };
   let stdinBuffer = '';
   let thinkingLevel = 'high';
-  const promptThinkingLevels: Array<string> = [];
-  const promptModels: Array<string> = [];
+  const promptThinkingLevels: string[] = [];
+  const promptModels: string[] = [];
   const promptServiceTiers: Array<string | null> = [];
   let serviceTier: string | null = null;
   let promptDisposition = true;
@@ -654,7 +654,7 @@ const startTurn = Effect.fnUntraced(function* (
   runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
   providerThread: OrchestrationV2ProviderThread,
   model = 'default',
-  attachments: ReadonlyArray<ChatAttachment> = [],
+  attachments: readonly ChatAttachment[] = [],
   text = 'Hello pi',
   selection?: ModelSelection,
   runOrdinal = 1,
@@ -1152,7 +1152,7 @@ describe('PiAdapterV2', () => {
         modelSelection: modelSelection('default'),
         runtimePolicy,
       });
-      const attachments: ReadonlyArray<ChatAttachment> = [
+      const attachments: readonly ChatAttachment[] = [
         {
           id: ChatAttachmentId.make('available'),
           type: 'file',
@@ -3234,7 +3234,7 @@ describe('PiAdapterV2', () => {
       const unrelatedFile = `${dir}/unrelated.jsonl`;
       const currentFile = `${dir}/current.jsonl`;
       const header = { type: 'session', version: 3 };
-      const writeSession = (file: string, entries: ReadonlyArray<unknown>) =>
+      const writeSession = (file: string, entries: readonly unknown[]) =>
         fs.writeFileString(
           file,
           [header, ...entries].map((entry) => encodeJsonLine(entry)).join('\n') + '\n',
@@ -3295,7 +3295,7 @@ describe('PiAdapterV2', () => {
         modelSelection: modelSelection('default'),
         runtimePolicy,
       });
-      const forkAtFirst = (turns: ReadonlyArray<OrchestrationV2ProviderTurn>) =>
+      const forkAtFirst = (turns: readonly OrchestrationV2ProviderTurn[]) =>
         runtime.forkThread({
           sourceProviderThread: source,
           sourceProviderTurns: turns,
@@ -3909,7 +3909,7 @@ describe('PiAdapterV2', () => {
             result: { content: [{ type: 'text', text: 'after' }] },
           });
           const statuses = new Map<string, string>();
-          const pending: Array<boolean> = [];
+          const pending: boolean[] = [];
           while (true) {
             const event = yield* takeEvent(
               (event) =>
@@ -4162,7 +4162,7 @@ describe('PiAdapterV2', () => {
       const settle = Effect.fnUntraced(function* (
         text: string,
         runOrdinal: number,
-        ...listings: ReadonlyArray<unknown>
+        ...listings: readonly unknown[]
       ) {
         yield* startTurn(runtime, providerThread, 'default', [], text, undefined, runOrdinal);
         yield* fake.takeRequest('prompt');
@@ -4540,7 +4540,7 @@ describe('PiAdapterV2', () => {
         startedAt: null,
         completedAt: null,
       });
-      const rollBackToFirst = (turns: ReadonlyArray<OrchestrationV2ProviderTurn>) =>
+      const rollBackToFirst = (turns: readonly OrchestrationV2ProviderTurn[]) =>
         runtime.rollbackThread({
           providerThread,
           target: {
@@ -4595,8 +4595,8 @@ describe('PiAdapterV2', () => {
         180,
       );
       type Entry = { readonly id: string; readonly parentId: string | null; readonly type: string };
-      const sessions = new Map<string, ReadonlyArray<Entry>>();
-      const write = (file: string, entries: ReadonlyArray<Entry>) =>
+      const sessions = new Map<string, readonly Entry[]>();
+      const write = (file: string, entries: readonly Entry[]) =>
         fs
           .writeFileString(
             file,
@@ -4652,7 +4652,7 @@ describe('PiAdapterV2', () => {
             case 'fork': {
               let parentId = entries.find(({ id }) => id === request.entryId)?.parentId;
               assert.isDefined(parentId);
-              const path: Array<Entry> = [];
+              const path: Entry[] = [];
               while (parentId !== null) {
                 const entry = entries.find(({ id }) => id === parentId);
                 assert.isDefined(entry);
@@ -4660,7 +4660,7 @@ describe('PiAdapterV2', () => {
                 parentId = entry.parentId;
               }
               // Like Pi, drop labels from the path and re-add them with new ids at the leaf.
-              const branch: Array<Entry> = [];
+              const branch: Entry[] = [];
               for (const entry of path.filter(({ type }) => type !== 'label'))
                 branch.push({ ...entry, parentId: branch.at(-1)?.id ?? null });
               for (const entry of path.filter(({ type }) => type === 'label'))
@@ -4759,7 +4759,7 @@ describe('PiAdapterV2', () => {
         modelSelection: modelSelection('default'),
         runtimePolicy,
       });
-      const rollBackToFirst = (turns: ReadonlyArray<OrchestrationV2ProviderTurn>) =>
+      const rollBackToFirst = (turns: readonly OrchestrationV2ProviderTurn[]) =>
         runtime.rollbackThread({
           providerThread,
           target: {
@@ -5392,7 +5392,7 @@ describe('PiAdapterV2', () => {
             ...(legacy ? {} : { structuredContent: { exit_code: exitCode } }),
           },
         });
-        const chunks: Array<string> = [];
+        const chunks: string[] = [];
         let completed: ProviderAdapter.ProviderAdapterV2Event;
         while (true) {
           completed = yield* takeEvent(
@@ -6869,7 +6869,7 @@ describe('PiAdapterV2', () => {
       yield* text({ type: 'text_end', contentIndex: 0, content: 'Answer' });
       yield* fake.emit({ type: 'message_end', message: { role: 'assistant' } });
       yield* fake.emit({ type: 'agent_settled' });
-      const texts: Array<string> = [];
+      const texts: string[] = [];
       while (true) {
         const event = yield* takeEvent(
           (event) => event.type === 'message.updated' || event.type === 'turn.terminal',
@@ -6924,7 +6924,7 @@ describe('PiAdapterV2', () => {
           .filter((type) => type === 'clear_queue' || type === 'abort'),
         ['clear_queue', 'abort'],
       );
-      const emitted: Array<string> = [];
+      const emitted: string[] = [];
       yield* takeEvent((event) => {
         if (event.type === 'turn_item.updated' && event.turnItem.type === 'system_notice')
           emitted.push(event.turnItem.message);
@@ -6932,7 +6932,7 @@ describe('PiAdapterV2', () => {
           event.type === 'provider_session.updated' && event.providerSession.status === 'stopped'
         );
       });
-      assert.deepEqual<ReadonlyArray<string>>(emitted, notices);
+      assert.deepEqual<readonly string[]>(emitted, notices);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -7637,7 +7637,7 @@ describe('PiAdapterV2', () => {
 
 describe('PiRpc framing', () => {
   it.effect('reassembles records and warns when dropping oversized records', () => {
-    const warnings: Array<ReadonlyArray<unknown>> = [];
+    const warnings: Array<readonly unknown[]> = [];
     const warned = Deferred.makeUnsafe<void>();
     const logCapture = Logger.make<unknown, void>(({ logLevel, message }) => {
       if (logLevel === 'Warn' && Array.isArray(message)) {

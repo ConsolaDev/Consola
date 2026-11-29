@@ -293,7 +293,7 @@ interface SharedPrLookupGitReads {
   queriedProvider: boolean;
   readonly cwd: string;
   readonly epoch: number;
-  remotes: ReadonlyArray<string> | undefined;
+  remotes: readonly string[] | undefined;
   readonly configValues: Map<string, RememberedPrLookupValue>;
   readonly remoteUrls: Map<string, RememberedPrLookupValue>;
 }
@@ -303,7 +303,7 @@ const prLookupGitReads = Context.Reference<SharedPrLookupGitReads | null>(
   { defaultValue: () => null },
 );
 
-function parseRemoteNames(stdout: string): ReadonlyArray<string> {
+function parseRemoteNames(stdout: string): readonly string[] {
   return stdout
     .split('\n')
     .map(trimAsciiWhitespace)
@@ -350,7 +350,7 @@ interface PullRequestHeadRemoteInfo {
 interface BranchHeadContext {
   localBranch: string;
   headBranch: string;
-  headSelectors: ReadonlyArray<string>;
+  headSelectors: readonly string[];
   preferredHeadSelector: string;
   remoteName: string | null;
   headRemoteUrlKey: string | null;
@@ -728,7 +728,7 @@ function publishedRemoteName(branchRemote: string | null): string | null {
 
 function headBranchProbe(
   provider: SourceControlProvider.SourceControlProvider['Service'],
-  headSelectors: ReadonlyArray<string>,
+  headSelectors: readonly string[],
   state: 'open' | 'all',
   ownerHeadSelector?: string,
 ) {
@@ -3993,7 +3993,7 @@ export const make = Effect.gen(function* () {
         );
         const { commitSha: headCommit } = yield* gitCore.resolveCommit({ cwd, revision: 'HEAD' });
         // A head that was ever published loses nothing when reset, even if a fetch already moved its upstream.
-        const gitLines = (args: ReadonlyArray<string>) =>
+        const gitLines = (args: readonly string[]) =>
           gitCore
             .execute({
               operation: 'GitManager.preparePullRequestThread.publishedHead',

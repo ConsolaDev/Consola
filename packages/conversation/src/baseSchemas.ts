@@ -217,7 +217,7 @@ export const ForwardCompatibleUnion = <
   >;
 };
 export type ForwardCompatibleUnion<
-  Members extends ReadonlyArray<Schema.Top>,
+  Members extends readonly Schema.Top[],
   Tag extends string,
 > = Schema.Codec<
   Members[number]['Type'] | UnknownUnionMember<Tag>,
@@ -272,7 +272,7 @@ const knownTags = (
   const tags = new Set<string>();
   for (const member of members) {
     const field = (member.fields as Record<string, unknown>)[tag] as
-      | { readonly literal?: unknown; readonly literals?: ReadonlyArray<unknown> }
+      | { readonly literal?: unknown; readonly literals?: readonly unknown[] }
       | undefined;
     for (const literal of field?.literals ?? [field?.literal]) {
       if (typeof literal !== 'string') {

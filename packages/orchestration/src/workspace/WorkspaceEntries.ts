@@ -345,7 +345,7 @@ export const make = Effect.gen(function* () {
   const findNestedWorktreeFiles = Effect.fn('WorkspaceEntries.findNestedWorktreeFiles')(function* (
     cwd: string,
     query: string,
-    indexed: ReadonlyArray<ProjectEntry>,
+    indexed: readonly ProjectEntry[],
   ) {
     const relativePath = query.trim().replaceAll('\\', '/');
     if (
@@ -362,7 +362,7 @@ export const make = Effect.gen(function* () {
     ) {
       return [];
     }
-    const listWorktrees = (args: ReadonlyArray<string>) =>
+    const listWorktrees = (args: readonly string[]) =>
       vcsProcess
         .run({
           operation: 'WorkspaceEntries.listWorktrees',
@@ -466,7 +466,7 @@ export const make = Effect.gen(function* () {
             }
             const children = await NodeFSP.readdir(directory, { withFileTypes: true });
             // Reject canonical ancestors so "Expand all folders" cannot follow a cycle.
-            let visitedFolders: Promise<ReadonlyArray<string>> | undefined;
+            let visitedFolders: Promise<readonly string[]> | undefined;
             const loadVisitedFolders = () =>
               (visitedFolders ??= (async () => {
                 const folders = [root];
@@ -508,7 +508,7 @@ export const make = Effect.gen(function* () {
                 )),
               );
             }
-            const nestedGitRoots: Array<string> = [];
+            const nestedGitRoots: string[] = [];
             const segments = target.relativePath.split('/').filter(Boolean);
             for (let index = 1; index <= segments.length; index += 1) {
               const candidate = segments.slice(0, index).join('/');
@@ -539,7 +539,7 @@ export const make = Effect.gen(function* () {
         let gitPrefix = '';
         // stdin avoids argument limits; ignore classification is optional without git/repositories.
         // ./ avoids leading : pathspec magic; check-ignore rejects --literal-pathspecs.
-        const checkIgnore = (paths: ReadonlyArray<string>) =>
+        const checkIgnore = (paths: readonly string[]) =>
           vcsProcess
             .run({
               operation: 'WorkspaceEntries.list',

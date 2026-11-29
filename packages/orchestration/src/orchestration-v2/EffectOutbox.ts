@@ -227,14 +227,14 @@ export interface EffectOutboxV2Shape {
   readonly notifyAvailable: (count?: number) => Effect.Effect<void>;
   /** Persist rows only. Notify workers after the surrounding transaction commits. */
   readonly enqueue: (
-    effects: ReadonlyArray<PendingOrchestrationEffectV2>,
+    effects: readonly PendingOrchestrationEffectV2[],
   ) => Effect.Effect<void, EffectOutboxError>;
   readonly get: (
     effectId: string,
   ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
+  ) => Effect.Effect<readonly OrchestrationEffectV2[], EffectOutboxError>;
   /** A message's first steer effect: it records which runs were queued before the message. */
   readonly firstSteer: (
     threadId: ThreadId,
@@ -244,8 +244,8 @@ export interface EffectOutboxV2Shape {
     readonly threadId: ThreadId;
     readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2['type']>;
     readonly reason: string;
-  }) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
-  readonly signalCancellations: (effectIds: ReadonlyArray<string>) => Effect.Effect<void>;
+  }) => Effect.Effect<readonly string[], EffectOutboxError>;
+  readonly signalCancellations: (effectIds: readonly string[]) => Effect.Effect<void>;
   readonly awaitCancellation: (effectId: string) => Effect.Effect<void>;
   readonly clearCancellation: (effectId: string) => Effect.Effect<void>;
   /** Resolves once the effect is neither pending nor running, or right away when it does not exist. */
@@ -332,7 +332,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
     const available = yield* Queue.dropping<void>(64);
     const cancellationSignals = new Map<string, Deferred.Deferred<void>>();
     const settledSignals = new Map<string, Deferred.Deferred<void>>();
-    const signalSettled = (effectIds: ReadonlyArray<string>) =>
+    const signalSettled = (effectIds: readonly string[]) =>
       Effect.forEach(
         effectIds,
         (effectId) => {
@@ -412,7 +412,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       return created;
     };
 
-    const decodeRows = (operation: string, rows: ReadonlyArray<EffectRow>) =>
+    const decodeRows = (operation: string, rows: readonly EffectRow[]) =>
       Effect.forEach(rows, rowToEffect).pipe(
         Effect.mapError((cause) => new EffectOutboxError({ operation, cause })),
       );

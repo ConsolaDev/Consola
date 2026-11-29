@@ -107,7 +107,7 @@ export const make = Effect.gen(function* () {
         NodeSqliteClient.readOnly,
         Effect.orElseSucceed(() => []),
       );
-      const projectWorktrees = new Map<string, ReadonlyArray<string>>();
+      const projectWorktrees = new Map<string, readonly string[]>();
       const isProjectWorktree = Effect.fnUntraced(function* (
         projectId: string,
         worktreePath: string,
@@ -119,7 +119,7 @@ export const make = Effect.gen(function* () {
           listed = yield* git.listWorktreePaths(project.workspaceRoot).pipe(
             Effect.flatMap((paths) => Effect.forEach(paths, resolveRoot)),
             Effect.map((paths) => paths.filter((listedPath) => listedPath !== null)),
-            Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            Effect.orElseSucceed((): readonly string[] => []),
           );
           projectWorktrees.set(projectId, listed);
         }

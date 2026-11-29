@@ -76,12 +76,12 @@ export const buildInitialCursorProviderSnapshot = Effect.fn(
 
 function getCursorFallbackModels(
   cursorSettings: Pick<CursorSettings, 'customModels'>,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   return providerModelsFromSettings([], cursorSettings.customModels, EMPTY_CAPABILITIES);
 }
 
 function toTitleCaseWords(value: string): string {
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   for (const part of value.split(/[\s_-]+/g)) {
     if (part.length > 0) {
       parts.push(part.charAt(0).toUpperCase() + part.slice(1).toLowerCase());
@@ -98,7 +98,7 @@ function cursorSdkDefaultParameterValue(model: SDKModel, parameterId: string): s
 
 export function buildCursorCapabilitiesFromSdkModel(model: SDKModel): ModelCapabilities {
   const seen = new Set<string>();
-  const optionDescriptors: Array<ProviderOptionDescriptor> = [];
+  const optionDescriptors: ProviderOptionDescriptor[] = [];
   const parameters = (model.parameters ?? [])
     .map((parameter, index) => ({ parameter, index }))
     .toSorted(
@@ -164,8 +164,8 @@ export function buildCursorCapabilitiesFromSdkModel(model: SDKModel): ModelCapab
 }
 
 export function buildCursorDiscoveredModelsFromSdk(
-  models: ReadonlyArray<SDKModel>,
-): ReadonlyArray<ServerProviderModel> {
+  models: readonly SDKModel[],
+): readonly ServerProviderModel[] {
   const seen = new Set<string>();
   return models.flatMap((model) => {
     const slug = model.id.trim();
@@ -211,7 +211,7 @@ interface CursorProviderProbeResult {
 }
 
 function joinProviderMessages(...messages: ReadonlyArray<string | undefined>): string | undefined {
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   for (const message of messages) {
     const trimmed = message?.trim();
     if (trimmed) {
@@ -225,7 +225,7 @@ export function buildCursorProviderSnapshot(input: {
   readonly checkedAt: string;
   readonly cursorSettings: CursorSettings;
   readonly parsed: CursorProviderProbeResult;
-  readonly discoveredModels?: ReadonlyArray<ServerProviderModel>;
+  readonly discoveredModels?: readonly ServerProviderModel[];
   readonly discoveryWarning?: string;
 }): ServerProviderDraft {
   const message = joinProviderMessages(input.parsed.message, input.discoveryWarning);

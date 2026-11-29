@@ -948,7 +948,7 @@ describe('AcpRuntimeModel', () => {
     if (event?._tag !== 'ToolCallUpdated') {
       throw new Error('expected a ToolCallUpdated event');
     }
-    const content = event.toolCall.data.content as ReadonlyArray<EffectAcpSchema.ToolCallContent>;
+    const content = event.toolCall.data.content as readonly EffectAcpSchema.ToolCallContent[];
     expect(content).toHaveLength(3);
     expect(content[0]).toEqual({
       type: 'diff',
@@ -991,7 +991,7 @@ describe('AcpRuntimeModel', () => {
     }
 
     expect(event.toolCall.detail).toBe('ok');
-    const content = event.toolCall.data.content as ReadonlyArray<EffectAcpSchema.ToolCallContent>;
+    const content = event.toolCall.data.content as readonly EffectAcpSchema.ToolCallContent[];
     const textEntry = content[0];
     if (textEntry?.type !== 'content' || textEntry.content.type !== 'text') {
       throw new Error('expected a bounded text entry');
@@ -1055,7 +1055,7 @@ describe('AcpRuntimeModel', () => {
       let previous: AcpToolCallState | undefined;
       let lastEmittedDetailLength: number | undefined;
       let skippedSinceEmit = 0;
-      const emissions: Array<boolean> = [];
+      const emissions: boolean[] = [];
 
       for (let i = 1; i <= 12; i += 1) {
         const next = commandCall('x'.repeat(i));
@@ -1080,7 +1080,7 @@ describe('AcpRuntimeModel', () => {
     it('coalesces small deltas but forces an emission after the coalesce limit', () => {
       let lastEmittedDetailLength: number | undefined = 0;
       let skippedSinceEmit = 0;
-      const emissions: Array<boolean> = [];
+      const emissions: boolean[] = [];
       let previous: AcpToolCallState | undefined;
 
       for (let i = 1; i <= 12; i += 1) {
@@ -1349,7 +1349,7 @@ describe('AcpRuntimeModel', () => {
       compactionId: 'compact-1',
       content: { type: 'text', text: 'Draft summary' },
     });
-    const finish = (summary?: ReadonlyArray<EffectAcpSchema.ContentBlock> | null) =>
+    const finish = (summary?: readonly EffectAcpSchema.ContentBlock[] | null) =>
       mergeToolCallState(
         draft,
         toolCall({

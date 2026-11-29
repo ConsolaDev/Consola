@@ -69,7 +69,7 @@ export type ConversationRecordAnswer =
       /** The record as its sealer wrote it, parsed from JSON and not read yet: the client reads it. */
       readonly record: unknown;
       /** The MCP app documents the seal left out, by their place among those the copy named. */
-      readonly droppedAppDocuments: ReadonlyArray<DroppedAppDocument>;
+      readonly droppedAppDocuments: readonly DroppedAppDocument[];
     }
   | { readonly state: 'unreadable'; readonly reason: string };
 
@@ -168,8 +168,8 @@ export type ConversationRecordState =
       readonly startedAt: string;
       readonly endedAt: string;
       /** The MCP app documents the record names, kept beside it by their hash. */
-      readonly appDocuments: ReadonlyArray<ConversationRecordAppDocument>;
-      readonly droppedAppDocuments: ReadonlyArray<ConversationDroppedAppDocument>;
+      readonly appDocuments: readonly ConversationRecordAppDocument[];
+      readonly droppedAppDocuments: readonly ConversationDroppedAppDocument[];
     };
 
 /**

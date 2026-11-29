@@ -255,7 +255,7 @@ describe('ThreadLiveEventCoalescer', () => {
     const survivors = coalesceLiveUpdatedEvents(events);
     expect(survivors).toEqual(events);
 
-    const latestStates = (input: ReadonlyArray<ThreadEvent>) =>
+    const latestStates = (input: readonly ThreadEvent[]) =>
       Object.fromEntries(
         input.map(({ event }) => [
           `${event.type}:${'id' in event.payload ? event.payload.id : ''}`,
@@ -363,7 +363,7 @@ describe('ThreadLiveEventCoalescer', () => {
           visibleTurnItems: [],
           updatedAt: now,
         } satisfies OrchestrationV2ThreadProjection;
-        const apply = (inputs: ReadonlyArray<ThreadEvent>, partialTimeline: boolean) => {
+        const apply = (inputs: readonly ThreadEvent[], partialTimeline: boolean) => {
           let projection: OrchestrationV2ThreadProjection = emptyProjection;
           let latestLocalTurnOrdinal = 0;
           for (const { event } of inputs) {
@@ -443,7 +443,7 @@ describe('ThreadLiveEventCoalescer', () => {
         const coalescer = yield* makeThreadLiveEventCoalescer();
         const first = [makeStreamingMessage(1, { text: 'é' }), makeTextItem(2, { text: 'é' })];
         const latest = [makeStreamingMessage(3, { text: 'éé' }), makeTextItem(4, { text: 'éé' })];
-        const serializedBytes = (events: ReadonlyArray<ThreadEvent>) =>
+        const serializedBytes = (events: readonly ThreadEvent[]) =>
           events.reduce((sum, event) => sum + Buffer.byteLength(encodeEvent(event)), 0);
         yield* coalescer.offerAll(first);
         yield* TestClock.adjust('40 millis');

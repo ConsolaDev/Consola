@@ -92,7 +92,7 @@ const busyTurnPrefix = (providerThreadId: ProviderThreadId) => `${providerThread
 const busyTurnKey = (providerThreadId: ProviderThreadId, runOrdinal: number) =>
   `${busyTurnPrefix(providerThreadId)}${runOrdinal}`;
 interface OwnBusyTurns {
-  readonly providerThreadIds: ReadonlyArray<ProviderThreadId>;
+  readonly providerThreadIds: readonly ProviderThreadId[];
   readonly throughRunOrdinal: number;
 }
 const isOwnBusyTurn = (turnKey: string, own: OwnBusyTurns) =>
@@ -290,7 +290,7 @@ export interface ProviderSessionManagerV2Shape {
    */
   readonly releaseUnlessBusy: (input: {
     readonly providerSessionId: ProviderSessionId;
-    readonly ownProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+    readonly ownProviderThreadIds: readonly ProviderThreadId[];
     readonly throughRunOrdinal: number;
     /** Keeps the session when it succeeds with true, checked atomically with the removal. */
     readonly keepIf?: Effect.Effect<boolean>;
@@ -304,7 +304,7 @@ export interface ProviderSessionManagerV2Shape {
   readonly otherWorkingThreads: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly threadId: ThreadId;
-  }) => Effect.Effect<ReadonlyArray<ThreadId>>;
+  }) => Effect.Effect<readonly ThreadId[]>;
   /**
    * Forgets that the thread has this provider thread loaded, so its next resume reaches the
    * adapter. Leaves the attachment, idle unload and MCP credential alone, unlike detach.
@@ -908,7 +908,7 @@ export const layerWithOptions = (
             ? 'Provider session failed before this runtime request was resolved.'
             : 'Provider session was closed before this runtime request was resolved.';
 
-        const events: Array<OrchestrationV2DomainEvent> = [];
+        const events: OrchestrationV2DomainEvent[] = [];
         for (const threadId of releasedThreadIds(input)) {
           const projection = yield* projectionStore.getThreadRecords(
             threadId,
@@ -1160,7 +1160,7 @@ export const layerWithOptions = (
           for (const item of pending) {
             const now = yield* DateTime.now;
             const node = nodes.find((candidate) => candidate.id === item.nodeId);
-            const events: Array<OrchestrationV2DomainEvent> = [];
+            const events: OrchestrationV2DomainEvent[] = [];
             if (node !== undefined && isOrchestrationV2WorkActive(node.status)) {
               events.push({
                 id: yield* idAllocator.allocate.event({ threadId, providerSessionId }),
@@ -1316,7 +1316,7 @@ export const layerWithOptions = (
                 : [{ providerThreadId, work }];
             }),
           ];
-          const workByRun = new Map<RunId, { run: OrchestrationV2Run; work: Array<Work> }>();
+          const workByRun = new Map<RunId, { run: OrchestrationV2Run; work: Work[] }>();
           for (const { providerThreadId, work } of lost) {
             const run = latestStartedRun(runs, providerThreadId);
             if (run === undefined) continue;
@@ -1326,8 +1326,8 @@ export const layerWithOptions = (
           }
           if (workByRun.size === 0) return;
           const now = yield* DateTime.now;
-          const events: Array<OrchestrationV2DomainEvent> = [];
-          const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+          const events: OrchestrationV2DomainEvent[] = [];
+          const effects: EffectOutbox.PendingOrchestrationEffectV2[] = [];
           for (const { run, work } of workByRun.values()) {
             events.push({
               id: yield* idAllocator.allocate.event({ threadId, providerSessionId }),
@@ -1360,7 +1360,7 @@ export const layerWithOptions = (
       );
 
       const writeReleasedBackgroundWorkEvents = (
-        released: ReadonlyArray<ReleasedProviderThread>,
+        released: readonly ReleasedProviderThread[],
         releasedAt: DateTime.Utc,
       ) =>
         Effect.forEach(
@@ -1378,7 +1378,7 @@ export const layerWithOptions = (
         readonly entry: LiveSessionEntry;
         readonly reason: ProviderSessionReleaseReason;
         readonly detail?: string;
-        readonly releasedProviderThreads: ReadonlyArray<ReleasedProviderThread>;
+        readonly releasedProviderThreads: readonly ReleasedProviderThread[];
         readonly releasedAt: DateTime.Utc;
         readonly detachedThreadId?: ThreadId;
         readonly replaced: boolean;
@@ -3600,7 +3600,7 @@ export const layerWithOptions = (
           function* (input) {
             const key = sessionKey(input.providerSessionId);
             const currentEntry = (yield* Ref.get(sessions)).get(key);
-            let detachedProviderThreads: ReadonlyArray<OrchestrationV2ProviderThread> = [];
+            let detachedProviderThreads: readonly OrchestrationV2ProviderThread[] = [];
             if (currentEntry?.supportsMultipleProviderThreads === true) {
               const projection = yield* Effect.option(
                 projectionStore.getThreadRecords(input.threadId, [

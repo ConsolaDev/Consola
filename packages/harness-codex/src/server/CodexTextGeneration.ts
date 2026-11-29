@@ -53,12 +53,12 @@ const CodexMcpServers = Schema.fromJsonString(
 const decodeCodexMcpServers = Schema.decodeEffect(CodexMcpServers);
 
 // mcp_servers={} merges instead of replacing; disable named entries and quote dotted names.
-const codexMcpServersOff = (names: ReadonlyArray<string>): string | null =>
+const codexMcpServersOff = (names: readonly string[]): string | null =>
   names.length === 0
     ? null
     : `mcp_servers={${names.map((name) => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`;
 // Codex splits -c keys at the first "=" and on every dot, so only those names take a dotted flag.
-const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
+const codexMcpServerOffFlags = (names: readonly string[]) =>
   names
     .filter((name) => !name.includes('.') && !name.includes('='))
     .flatMap((name) => ['--config', `mcp_servers.${name}.enabled=false`]);
@@ -66,7 +66,7 @@ const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 export const makeCodexTextGeneration = Effect.fn('makeCodexTextGeneration')(function* (
   codexConfig: CodexSettings,
   environment?: NodeJS.ProcessEnv,
-  getModels: Effect.Effect<ReadonlyArray<ServerProviderModel>> = Effect.succeed([]),
+  getModels: Effect.Effect<readonly ServerProviderModel[]> = Effect.succeed([]),
   resolveRuntime?: Effect.Effect<
     import('./CodexManagedRuntime.ts').CodexEffectiveRuntime,
     import('@consola/harness-core').ProviderSetupError,
@@ -169,7 +169,7 @@ export const makeCodexTextGeneration = Effect.fn('makeCodexTextGeneration')(func
       readonly binary: string;
       readonly cwd: string;
       readonly env: NodeJS.ProcessEnv;
-      readonly launchArgs: ReadonlyArray<string>;
+      readonly launchArgs: readonly string[];
     }) {
       const spawnCommand = yield* resolveSpawnCommand(
         input.binary,
@@ -215,11 +215,11 @@ export const makeCodexTextGeneration = Effect.fn('makeCodexTextGeneration')(func
         onNone: () =>
           Effect.logWarning('codex mcp list failed; text generation keeps its MCP servers', {
             reason: 'timeout',
-          }).pipe(Effect.as<ReadonlyArray<string>>([])),
+          }).pipe(Effect.as<readonly string[]>([])),
         onSome: (names) => Effect.succeed(names),
       }),
     ),
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    Effect.orElseSucceed((): readonly string[] => []),
   );
 
   const runCodexJson = Effect.fn('runCodexJson')(function* <S extends Schema.Top>({

@@ -132,7 +132,7 @@ const IOS_TCC_SERVICES: Record<string, string> = {
   faceid: 'faceid',
 };
 
-const ANDROID_PERMISSIONS: Record<string, ReadonlyArray<string>> = {
+const ANDROID_PERMISSIONS: Record<string, readonly string[]> = {
   camera: ['android.permission.CAMERA'],
   microphone: ['android.permission.RECORD_AUDIO'],
   photos: ['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE'],
@@ -193,7 +193,7 @@ export const runDeviceAction = Effect.fn('DeviceActions.run')(function* (
   return yield* runAndroid(ready.run, input);
 });
 
-const simctl = (run: Runner, udid: string, args: ReadonlyArray<string>, operation: string) =>
+const simctl = (run: Runner, udid: string, args: readonly string[], operation: string) =>
   run('xcrun', ['simctl', ...args.slice(0, 1), udid, ...args.slice(1)]).pipe(
     Effect.flatMap(ok(operation)),
   );
@@ -201,7 +201,7 @@ const simctl = (run: Runner, udid: string, args: ReadonlyArray<string>, operatio
 const axSettings = Effect.fn('DeviceActions.axSettings')(function* (
   ready: DeviceHostReady,
   udid: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
 ) {
   const helper = ready.helpers.serveSimAxSettings;
   if (!helper) {
@@ -337,7 +337,7 @@ const serveSimPermissions = Effect.fn('DeviceActions.serveSimPermissions')(funct
     .pipe(Effect.flatMap(ok('permission')));
 });
 
-const adb = (run: Runner, serial: string, args: ReadonlyArray<string>, operation: string) =>
+const adb = (run: Runner, serial: string, args: readonly string[], operation: string) =>
   run('adb', ['-s', serial, ...args]).pipe(Effect.flatMap(ok(operation)));
 
 // adb shell joins arguments without escaping before the device's shell parses them.
@@ -349,7 +349,7 @@ const runAndroid = Effect.fn('DeviceActions.runAndroid')(function* (
   input: DeviceActionInput,
 ) {
   const serial = input.deviceId;
-  const shell = (args: ReadonlyArray<string>, operation: string) =>
+  const shell = (args: readonly string[], operation: string) =>
     adb(run, serial, ['shell', ...args.map(androidShellWord)], operation);
   switch (input.type) {
     case 'setAppearance':
@@ -537,7 +537,7 @@ const isColorFilter = (value: unknown): value is DeviceSettings['colorFilter'] &
   value === 'blue-yellow';
 
 const readAndroid = Effect.fn('DeviceActions.readAndroid')(function* (run: Runner, serial: string) {
-  const shell = (args: ReadonlyArray<string>) =>
+  const shell = (args: readonly string[]) =>
     quiet(
       adb(run, serial, ['shell', ...args], args[0] ?? 'shell').pipe(Effect.map((s) => s.trim())),
     );

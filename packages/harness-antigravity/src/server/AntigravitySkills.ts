@@ -208,8 +208,8 @@ const readSkillFrontmatter = Effect.fn('readAntigravitySkill')(function* (
 });
 
 interface SkillEntryFilter {
-  readonly includeGroups: ReadonlyArray<ReadonlyArray<string>>;
-  readonly excludeNames: ReadonlyArray<string>;
+  readonly includeGroups: ReadonlyArray<readonly string[]>;
+  readonly excludeNames: readonly string[];
 }
 
 const EMPTY_SKILL_FILTER: SkillEntryFilter = {
@@ -251,7 +251,7 @@ export const discoverAntigravitySkills = Effect.fn('discoverAntigravitySkills')(
   /** The instance's GEMINI_HOME, where agy loads plugins from. */
   readonly profileDirectory: string;
 }): Effect.fn.Return<
-  ReadonlyArray<ServerProviderSkill>,
+  readonly ServerProviderSkill[],
   AntigravitySkillsProbeError,
   FileSystem.FileSystem | Path.Path
 > {
@@ -440,7 +440,7 @@ export const discoverAntigravitySkills = Effect.fn('discoverAntigravitySkills')(
   const readPluginSkillPaths = Effect.fn('readAntigravityPluginSkillPaths')(function* (
     pluginDirectory: string,
   ): Effect.fn.Return<
-    ReadonlyArray<string> | undefined,
+    readonly string[] | undefined,
     AntigravitySkillsProbeError,
     FileSystem.FileSystem
   > {

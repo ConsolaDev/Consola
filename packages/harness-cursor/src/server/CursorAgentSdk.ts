@@ -66,7 +66,7 @@ export function isCursorUsageLimitError(cause: unknown): boolean {
  * Names of the inline MCP servers a Cursor team policy rejected. The SDK refuses the whole run
  * with an InlineMcpServersBlockedError, which it wraps in an UnknownAgentError.
  */
-export function blockedInlineMcpServers(cause: unknown): ReadonlyArray<string> {
+export function blockedInlineMcpServers(cause: unknown): readonly string[] {
   const seen = new Set<unknown>();
   let current = isCursorAgentSdkRunnerError(cause) ? cause.cause : cause;
   while (typeof current === 'object' && current !== null && !seen.has(current)) {
@@ -172,7 +172,7 @@ export interface CursorAgentSdkSession {
   readonly send: <Error>(
     input: CursorAgentSdkSendInput<Error>,
   ) => Effect.Effect<CursorAgentSdkRun, CursorAgentSdkRunnerError>;
-  readonly listMessages: Effect.Effect<ReadonlyArray<AgentMessage>, CursorAgentSdkRunnerError>;
+  readonly listMessages: Effect.Effect<readonly AgentMessage[], CursorAgentSdkRunnerError>;
   /** Context fill at the latest checkpoint, if Cursor saved one. Absent on test doubles. */
   readonly readContextUsage?: Effect.Effect<
     CursorContextUsage | undefined,
@@ -233,14 +233,14 @@ export interface CursorAgentSdkLoggedAgentOptions {
     readonly enableAgentRetries?: boolean;
     readonly hasCustomTools?: boolean;
   };
-  readonly agents?: ReadonlyArray<string>;
+  readonly agents?: readonly string[];
 }
 
 export interface CursorAgentSdkLoggedSendOptions {
   readonly model?: SendOptions['model'];
   readonly mode?: SendOptions['mode'];
   readonly hasMcpServers?: boolean;
-  readonly mcpServerNames?: ReadonlyArray<string>;
+  readonly mcpServerNames?: readonly string[];
   readonly local?: {
     readonly force?: boolean;
     readonly hasCustomTools?: boolean;
@@ -359,7 +359,7 @@ export type CursorAgentSdkProtocolLogEvent =
       readonly payload: {
         readonly type: 'agent.messages';
         readonly agentId: string;
-        readonly messages: ReadonlyArray<AgentMessage>;
+        readonly messages: readonly AgentMessage[];
       };
     }
   | {
@@ -780,7 +780,7 @@ export const makeCursorAgentSdkRunner = Effect.fn('makeCursorAgentSdkRunner')(fu
           }
 
           let callbacksReady = false;
-          const pendingUpdates: Array<InteractionUpdate> = [];
+          const pendingUpdates: InteractionUpdate[] = [];
           let callbackFailure: { readonly cause: unknown } | undefined;
           let callbackChain = Promise.resolve();
           let runId = '';
@@ -1062,7 +1062,7 @@ export const makeCursorAgentSdkRunner = Effect.fn('makeCursorAgentSdkRunner')(fu
               Effect.tryPromise({
                 try: async () => {
                   const { store, checkpointStore } = await storeView();
-                  const runs: Array<RunRecord> = [];
+                  const runs: RunRecord[] = [];
                   let cursor: string | undefined;
                   do {
                     const page = await store.listRuns(

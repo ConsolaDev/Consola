@@ -82,7 +82,7 @@ export const isLocalSshDeviceHost = Effect.fn('isLocalSshDeviceHost')(function* 
 
 /** Drops SSH hosts that resolve to this machine; other host kinds pass through. */
 export const remoteSshDeviceHosts = Effect.fn('remoteSshDeviceHosts')(
-  <Host extends DeviceHostConfig>(hosts: ReadonlyArray<Host>) =>
+  <Host extends DeviceHostConfig>(hosts: readonly Host[]) =>
     Effect.filter(
       hosts,
       (host) =>

@@ -155,8 +155,8 @@ type CarriedText = {
  * bodies, read in one left-to-right scan as the shell does. A `#` opens a comment only where an
  * unquoted, unescaped separator comes before it. An unclosed quote carries the rest of the script.
  */
-function carriedText(script: string): ReadonlyArray<CarriedText> {
-  const pieces: Array<CarriedText> = [];
+function carriedText(script: string): readonly CarriedText[] {
+  const pieces: CarriedText[] = [];
   let wordStart = true;
   let index = 0;
   const carry = (end: number, kind: CarriedText['kind']) => {
@@ -208,9 +208,9 @@ const shellCode = (script: string) =>
   );
 
 /** A script split at the command separators in its code, leaving carried text intact. */
-function shellSegments(script: string): ReadonlyArray<string> {
+function shellSegments(script: string): readonly string[] {
   const masked = replaceCarriedText(script, ({ start, end }) => '_'.repeat(end - start));
-  const segments: Array<string> = [];
+  const segments: string[] = [];
   let start = 0;
   for (const separator of masked.matchAll(COMMAND_SEPARATORS)) {
     segments.push(script.slice(start, separator.index));
@@ -456,7 +456,7 @@ export const make = Effect.gen(function* () {
   // Pause per project and host because credentials are project-specific; leave paused PRs due until reset.
   const pausedUntil = new Map<string, number>();
 
-  const isDue = (key: string, entries: ReadonlyArray<LinkEntry>, nowMs: number): boolean => {
+  const isDue = (key: string, entries: readonly LinkEntry[], nowMs: number): boolean => {
     if ((failedReads.get(key)?.retryAtMs ?? 0) > nowMs) return false;
     if (requested.has(key)) return true;
     const active = entries.filter((entry) => isUnsettled(entry.thread));
@@ -494,7 +494,7 @@ export const make = Effect.gen(function* () {
     const nowMs = DateTime.toEpochMillis(now);
     const nowIso = DateTime.formatIso(now);
 
-    const groups = new Map<string, Array<LinkEntry>>();
+    const groups = new Map<string, LinkEntry[]>();
     for (const thread of threads) {
       for (const link of visibleThreadPullRequests(thread.pullRequests ?? [])) {
         // Reads depend on the project's checkout and credentials, including their failures.
@@ -587,7 +587,7 @@ export const make = Effect.gen(function* () {
       }
     }, Effect.withSpan('PullRequestSyncReactor.syncEntry'));
 
-    const syncGroup = Effect.fnUntraced(function* (key: string, entries: ReadonlyArray<LinkEntry>) {
+    const syncGroup = Effect.fnUntraced(function* (key: string, entries: readonly LinkEntry[]) {
       const first = entries[0]!;
       const ref = referenceOf(first);
       const refreshRequested = requested.has(key);
@@ -705,7 +705,7 @@ export const make = Effect.gen(function* () {
     }, Effect.withSpan('PullRequestSyncReactor.syncGroup'));
 
     const skips = new Map<string, { count: number; readonly key: string }>();
-    const readGroup = (key: string, entries: ReadonlyArray<LinkEntry>, pauseKey: string) =>
+    const readGroup = (key: string, entries: readonly LinkEntry[], pauseKey: string) =>
       syncGroup(key, entries).pipe(
         Effect.catchCause((cause) => {
           if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
@@ -739,7 +739,7 @@ export const make = Effect.gen(function* () {
     // pauses set during the sweep apply at once.
     const readIfDue = (
       key: string,
-      entries: ReadonlyArray<LinkEntry>,
+      entries: readonly LinkEntry[],
       pauseKey: string,
       reads: Semaphore.Semaphore,
     ) =>
@@ -821,7 +821,7 @@ export const make = Effect.gen(function* () {
   // A thread's sibling syncs and relinks must not re-read a pull request its project's host
   // could not find; the slow cadence and explicit refreshes still do.
   const requestUnsyncedLinks = Effect.fnUntraced(
-    function* (threadId: ThreadId, links: ReadonlyArray<ThreadPullRequestLink>) {
+    function* (threadId: ThreadId, links: readonly ThreadPullRequestLink[]) {
       const unsynced = links.filter((link) => link.snapshot === null);
       if (unsynced.length === 0) return;
       const [thread] =

@@ -73,13 +73,13 @@ export interface TaskFolderPlan {
   readonly projectIsRepository: boolean;
   readonly anchor: string;
   /** The tracked Git folders that get a worktree. */
-  readonly repositories: ReadonlyArray<ProjectTrackedFolder>;
+  readonly repositories: readonly ProjectTrackedFolder[];
   /** Every tracked Git folder. None is linked into a plain project folder: a link is the original. */
-  readonly trackedRepositories: ReadonlyArray<string>;
+  readonly trackedRepositories: readonly string[];
 }
 
 interface TaskFolderRemoval {
-  readonly removed: ReadonlyArray<string>;
+  readonly removed: readonly string[];
   readonly kept: ReadonlyArray<{ readonly path: string; readonly reason: string }>;
 }
 
@@ -283,7 +283,7 @@ const failureDetail = (cause: unknown) =>
       : String(cause);
 
 /** The deepest folder that holds every one of `folders`, or null when they share none. */
-export const commonAncestor = (path: Path.Path, folders: ReadonlyArray<string>) => {
+export const commonAncestor = (path: Path.Path, folders: readonly string[]) => {
   let ancestor = folders[0]!;
   for (const folder of folders.slice(1)) {
     while (!isWithinRoot(path, folder, ancestor)) {
@@ -303,7 +303,7 @@ export const commonAncestor = (path: Path.Path, folders: ReadonlyArray<string>) 
 export const layoutAnchor = (
   path: Path.Path,
   projectRoot: string,
-  repositories: ReadonlyArray<string>,
+  repositories: readonly string[],
 ) => {
   let anchor = projectRoot;
   const unreachable: string[] = [];
@@ -353,7 +353,7 @@ const make = Effect.gen(function* () {
   });
   const trackedFolders = (project: {
     readonly workspaceRoot: string;
-    readonly trackedFolders: ReadonlyArray<ProjectTrackedFolder>;
+    readonly trackedFolders: readonly ProjectTrackedFolder[];
   }) =>
     projectFolders(project).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -448,7 +448,7 @@ const make = Effect.gen(function* () {
     taskFolder: Pick<TaskFolder, 'root' | 'projectRoot' | 'projectPath'>,
     branch: string,
     baseBranch: string | undefined,
-    repositories: ReadonlyArray<string>,
+    repositories: readonly string[],
     /**
      * What the caller does once the command's turn has come, before the check below. It answers
      * with what to note when the command is cleared to start, or null when the command is no
@@ -613,7 +613,7 @@ const make = Effect.gen(function* () {
       tracked.map((folder) => folder.path),
     );
     const reachable = tracked.filter((folder) => !unreachable.includes(folder.path));
-    let repositories: ReadonlyArray<ProjectTrackedFolder>;
+    let repositories: readonly ProjectTrackedFolder[];
     if (input.repositories === undefined) {
       repositories = reachable.length <= TASK_FOLDER_DEFAULT_REPOSITORIES_MAX ? reachable : [];
     } else {
@@ -659,7 +659,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const branchNames = (cwds: ReadonlyArray<string>) =>
+  const branchNames = (cwds: readonly string[]) =>
     Effect.forEach(cwds, (cwd) => git.listLocalBranchNames(cwd), {
       concurrency: REPOSITORY_CONCURRENCY,
     });
@@ -672,7 +672,7 @@ const make = Effect.gen(function* () {
   const freeBranchName = (
     operation: TaskFolderError['operation'],
     branch: string,
-    names: ReadonlyArray<ReadonlyArray<string>>,
+    names: ReadonlyArray<readonly string[]>,
   ) => {
     for (let attempt = 1; attempt <= BRANCH_NAME_ATTEMPTS; attempt++) {
       const candidate = attempt === 1 ? branch : `${branch}-${attempt}`;
@@ -731,7 +731,7 @@ const make = Effect.gen(function* () {
   const linkFolder: (
     source: string,
     target: string,
-    trackedRepositories: ReadonlyArray<string>,
+    trackedRepositories: readonly string[],
     skip?: string,
   ) => Effect.Effect<void, PlatformError.PlatformError> = Effect.fnUntraced(
     function* (source, target, trackedRepositories, skip) {

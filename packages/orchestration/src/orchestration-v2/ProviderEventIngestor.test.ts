@@ -122,8 +122,8 @@ const constraintFailure = new EventSink.EventSinkWriteError({
 
 /** The ingestor's next sink writes of `events` fail with `errors`, in order; the rest go through. */
 const layerFailingWrites = (
-  errors: ReadonlyArray<EventSink.EventSinkWriteError>,
-  matches: (events: ReadonlyArray<OrchestrationV2DomainEvent>) => boolean = () => true,
+  errors: readonly EventSink.EventSinkWriteError[],
+  matches: (events: readonly OrchestrationV2DomainEvent[]) => boolean = () => true,
 ) =>
   makeLayerTest(
     Layer.effect(
@@ -132,7 +132,7 @@ const layerFailingWrites = (
         const eventSink = yield* EventSink.EventSinkV2;
         const pending = [...errors];
         const failNext = <A, R>(
-          events: ReadonlyArray<OrchestrationV2DomainEvent>,
+          events: readonly OrchestrationV2DomainEvent[],
           write: Effect.Effect<A, EventSink.EventSinkV2Error, R>,
         ) => Effect.suspend(() => (matches(events) ? (pending.shift() ?? write) : write));
         return EventSink.EventSinkV2.of({
@@ -355,7 +355,7 @@ it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the sn
 );
 
 it.effect('records accepted billed turn usage once without billing the context window', () => {
-  const recorded: Array<ProviderUsageAnalytics.ProviderTurnReport> = [];
+  const recorded: ProviderUsageAnalytics.ProviderTurnReport[] = [];
   const layerAnalytics = Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
     runStarted: () => Effect.void,
     turnCompleted: (report) =>
@@ -701,7 +701,7 @@ layer('ProviderEventIngestorV2', (it) => {
         const providerTurnId = ProviderTurnId.make(`provider-turn:rewound:${input.ordinal}`);
         const completedAt = input.status === 'running' ? null : now;
         const eventId = () => idAllocator.allocate.event({ threadId });
-        const events: Array<OrchestrationV2DomainEvent> = [
+        const events: OrchestrationV2DomainEvent[] = [
           {
             id: yield* eventId(),
             type: 'run.created',
@@ -1310,7 +1310,7 @@ layer('ProviderEventIngestorV2', (it) => {
           };
           return { key: spec.key, request, node, item };
         });
-        const seedEvents: Array<OrchestrationV2DomainEvent> = [threadEvent];
+        const seedEvents: OrchestrationV2DomainEvent[] = [threadEvent];
         for (const fixture of fixtures) {
           for (const payload of [
             { type: 'runtime-request.updated' as const, payload: fixture.request },
@@ -1479,7 +1479,7 @@ layer('ProviderEventIngestorV2', (it) => {
           requestId: request.id,
           questions: [],
         };
-        const seedEvents: Array<OrchestrationV2DomainEvent> = [threadEvent];
+        const seedEvents: OrchestrationV2DomainEvent[] = [threadEvent];
         for (const payload of [
           { type: 'runtime-request.updated' as const, payload: request },
           { type: 'node.updated' as const, payload: node },
@@ -1530,7 +1530,7 @@ layer('ProviderEventIngestorV2', (it) => {
           .pipe(Effect.forkScoped);
         yield* Deferred.await(normalized);
         const answers = { decision: 'Use the existing workspace' };
-        const responseEvents: Array<OrchestrationV2DomainEvent> = [];
+        const responseEvents: OrchestrationV2DomainEvent[] = [];
         for (const payload of [
           {
             type: 'runtime-request.updated' as const,
@@ -1924,7 +1924,7 @@ layer('ProviderEventIngestorV2', (it) => {
         threadId: rootEvent.threadId,
       });
 
-      const failedSpans: Array<string> = [];
+      const failedSpans: string[] = [];
       const tracer = Tracer.make({
         span(options) {
           const span = new Tracer.NativeSpan(options);

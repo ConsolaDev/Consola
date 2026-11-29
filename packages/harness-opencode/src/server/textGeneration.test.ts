@@ -28,7 +28,7 @@ const runtimeMock = {
   state: {
     startCalls: [] as string[],
     promptUrls: [] as string[],
-    promptParts: [] as ReadonlyArray<unknown>[],
+    promptParts: [] as Array<readonly unknown[]>,
     promptInputs: [] as Array<Parameters<OpencodeClient['session']['prompt']>[0]>,
     authHeaders: [] as Array<string | null>,
     closeCalls: [] as string[],
@@ -36,7 +36,7 @@ const runtimeMock = {
     sessionCalls: [] as string[],
     onSessionCreate: undefined as ((signal?: AbortSignal) => Promise<never>) | undefined,
     onPrompt: undefined as
-      | ((signal?: AbortSignal) => Promise<{ data: { parts: ReadonlyArray<unknown> } }>)
+      | ((signal?: AbortSignal) => Promise<{ data: { parts: readonly unknown[] } }>)
       | undefined,
     onAbort: undefined as ((signal?: AbortSignal) => Promise<never>) | undefined,
     connectionError: undefined as Error | undefined,
@@ -44,7 +44,7 @@ const runtimeMock = {
     sessionResult: undefined as { data?: { id: string } } | undefined,
     promptRequestError: undefined as unknown,
     promptResult: undefined as
-      | { data?: { info?: { error?: unknown }; parts?: Array<unknown> } }
+      | { data?: { info?: { error?: unknown }; parts?: unknown[] } }
       | undefined,
   },
   reset() {
@@ -341,7 +341,7 @@ it.layer(layerOpenCodeTextGenerationTest)('OpenCodeTextGeneration', (it) => {
         const signal = yield* Deferred.await(started);
 
         const otherStarted = yield* Deferred.make<AbortSignal | undefined>();
-        const otherReply = Promise.withResolvers<{ data: { parts: ReadonlyArray<unknown> } }>();
+        const otherReply = Promise.withResolvers<{ data: { parts: readonly unknown[] } }>();
         runtimeMock.state.sessionResult = { data: { id: 'other-session' } };
         runtimeMock.state.onPrompt = (otherSignal) => {
           Deferred.doneUnsafe(otherStarted, Effect.succeed(otherSignal));

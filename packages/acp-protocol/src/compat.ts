@@ -46,7 +46,7 @@ export type CreateElicitationRequest = V2.CreateElicitationRequest;
 export type CreateElicitationResponse = V2.CreateElicitationResponse;
 export type ElicitationContentValue = V2.ElicitationContentValue;
 export type ForkSessionRequest = Omit<V2.ForkSessionRequest, 'mcpServers'> & {
-  readonly mcpServers?: ReadonlyArray<McpServer>;
+  readonly mcpServers?: readonly McpServer[];
 };
 export type ListSessionsRequest = V2.ListSessionsRequest;
 export type ListSessionsResponse = V2.ListSessionsResponse;
@@ -116,7 +116,7 @@ interface AuthMethodBase {
 export type AuthMethod =
   | (AuthMethodBase & {
       readonly type: 'terminal';
-      readonly args?: ReadonlyArray<string>;
+      readonly args?: readonly string[];
       readonly env?: Readonly<Record<string, string>>;
     })
   | (AuthMethodBase & {
@@ -129,7 +129,7 @@ export type AuthMethod =
 export type InitializeResponse = {
   readonly protocolVersion: number;
   readonly agentCapabilities?: AgentCapabilities;
-  readonly authMethods?: ReadonlyArray<AuthMethod>;
+  readonly authMethods?: readonly AuthMethod[];
   readonly agentInfo?: V2.Implementation | null;
   readonly _meta?: Meta;
 };
@@ -142,17 +142,17 @@ export type McpServer =
   | {
       readonly name: string;
       readonly command: string;
-      readonly args?: ReadonlyArray<string>;
-      readonly env?: ReadonlyArray<V2.EnvVariable>;
+      readonly args?: readonly string[];
+      readonly env?: readonly V2.EnvVariable[];
       readonly _meta?: Meta;
     }
   | V2.McpServer;
 
 export type NewSessionRequest = Omit<V2.NewSessionRequest, 'mcpServers'> & {
-  readonly mcpServers: ReadonlyArray<McpServer>;
+  readonly mcpServers: readonly McpServer[];
 };
 export type ResumeSessionRequest = Omit<V2.ResumeSessionRequest, 'mcpServers'> & {
-  readonly mcpServers?: ReadonlyArray<McpServer>;
+  readonly mcpServers?: readonly McpServer[];
 };
 export type LoadSessionRequest = Omit<ResumeSessionRequest, 'replayFrom'>;
 
@@ -165,7 +165,7 @@ export interface SessionMode {
 
 export interface SessionModeState {
   readonly currentModeId: string;
-  readonly availableModes: ReadonlyArray<SessionMode>;
+  readonly availableModes: readonly SessionMode[];
   readonly _meta?: Meta;
 }
 
@@ -173,14 +173,14 @@ export interface NewSessionResponse {
   readonly models?: SessionModelState | null;
   readonly sessionId: string;
   readonly modes?: SessionModeState | null;
-  readonly configOptions?: ReadonlyArray<SessionConfigOption> | null;
+  readonly configOptions?: readonly SessionConfigOption[] | null;
   readonly _meta?: Meta;
 }
 
 export interface LoadSessionResponse {
   readonly models?: SessionModelState | null;
   readonly modes?: SessionModeState | null;
-  readonly configOptions?: ReadonlyArray<SessionConfigOption> | null;
+  readonly configOptions?: readonly SessionConfigOption[] | null;
   readonly _meta?: Meta;
 }
 
@@ -189,11 +189,11 @@ export interface ForkSessionResponse extends NewSessionResponse {}
 
 export type SessionConfigSelectOption = V2.SessionConfigSelectOption;
 export type SessionConfigSelectOptions =
-  | ReadonlyArray<SessionConfigSelectOption>
+  | readonly SessionConfigSelectOption[]
   | ReadonlyArray<{
       readonly groupId: string;
       readonly name: string;
-      readonly options: ReadonlyArray<SessionConfigSelectOption>;
+      readonly options: readonly SessionConfigSelectOption[];
       readonly _meta?: Meta;
     }>;
 
@@ -232,7 +232,7 @@ export type SetSessionConfigOptionRequest =
     };
 
 export interface SetSessionConfigOptionResponse {
-  readonly configOptions: ReadonlyArray<SessionConfigOption>;
+  readonly configOptions: readonly SessionConfigOption[];
   readonly _meta?: Meta;
 }
 
@@ -241,7 +241,7 @@ export interface SetSessionModeResponse {
 }
 
 export type PromptRequest = Omit<V2.PromptRequest, 'prompt'> & {
-  readonly prompt: ReadonlyArray<ContentBlock>;
+  readonly prompt: readonly ContentBlock[];
 };
 export interface PromptResponse {
   readonly stopReason: StopReason;
@@ -261,7 +261,7 @@ export type ToolCallContent =
     }
   | {
       readonly type: 'diff';
-      readonly changes: ReadonlyArray<V2.DiffChange>;
+      readonly changes: readonly V2.DiffChange[];
       readonly patch?: V2.DiffPatch | null;
       readonly _meta?: Meta;
     }
@@ -278,8 +278,8 @@ export interface ToolCallUpdate {
   readonly title?: string | null;
   readonly kind?: ToolKind | null;
   readonly status?: ToolCallStatus | null;
-  readonly content?: ReadonlyArray<ToolCallContent> | null;
-  readonly locations?: ReadonlyArray<ToolCallLocation> | null;
+  readonly content?: readonly ToolCallContent[] | null;
+  readonly locations?: readonly ToolCallLocation[] | null;
   readonly rawInput?: unknown;
   readonly rawOutput?: unknown;
   readonly _meta?: Meta;
@@ -293,7 +293,7 @@ type MessageChunkUpdate = {
 
 type MessageUpdate = {
   readonly messageId: string;
-  readonly content?: ReadonlyArray<ContentBlock> | null;
+  readonly content?: readonly ContentBlock[] | null;
   readonly _meta?: Meta;
 };
 
@@ -336,7 +336,7 @@ export type SessionUpdate =
   | Extract<V2.SessionUpdate, { readonly sessionUpdate: 'plan_removed' }>
   | {
       readonly sessionUpdate: 'available_commands_update';
-      readonly availableCommands: ReadonlyArray<AvailableCommand>;
+      readonly availableCommands: readonly AvailableCommand[];
       readonly _meta?: Meta;
     }
   | Extract<V2.SessionUpdate, { readonly sessionUpdate: 'session_info_update' }>
@@ -345,7 +345,7 @@ export type SessionUpdate =
       readonly sessionUpdate: 'compaction_update';
       readonly compactionId: string;
       readonly status: string;
-      readonly summary?: ReadonlyArray<ContentBlock> | null;
+      readonly summary?: readonly ContentBlock[] | null;
       readonly error?: string | null;
       readonly _meta?: Meta;
     }
@@ -357,10 +357,10 @@ export type SessionUpdate =
     }
   | {
       readonly sessionUpdate: 'config_option_update';
-      readonly configOptions: ReadonlyArray<SessionConfigOption>;
+      readonly configOptions: readonly SessionConfigOption[];
       readonly _meta?: Meta;
     }
-  | { readonly sessionUpdate: 'plan'; readonly entries: ReadonlyArray<V2.PlanEntry> }
+  | { readonly sessionUpdate: 'plan'; readonly entries: readonly V2.PlanEntry[] }
   | { readonly sessionUpdate: 'current_mode_update'; readonly currentModeId: string }
   | {
       readonly sessionUpdate: 'notice';
@@ -387,7 +387,7 @@ export type RequestPermissionRequest = {
   readonly description?: string | null;
   readonly subject?: V2.RequestPermissionSubject | null;
   readonly toolCall: ToolCallUpdate;
-  readonly options: ReadonlyArray<V2.PermissionOption>;
+  readonly options: readonly V2.PermissionOption[];
   readonly _meta?: Meta;
 };
 export type RequestPermissionResponse = V2.RequestPermissionResponse;
@@ -410,8 +410,8 @@ export interface WriteTextFileResponse {}
 export interface CreateTerminalRequest {
   readonly sessionId: string;
   readonly command: string;
-  readonly args?: ReadonlyArray<string>;
-  readonly env?: ReadonlyArray<V2.EnvVariable>;
+  readonly args?: readonly string[];
+  readonly env?: readonly V2.EnvVariable[];
   readonly cwd?: string | null;
   readonly outputByteLimit?: number | null;
 }

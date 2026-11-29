@@ -294,10 +294,10 @@ describe('CursorAgentSdkProcessRunner', () => {
         Effect.gen(function* () {
           const scriptPath = yield* writeFakeWorker;
           const executable = yield* HostProcess.ExecutablePath;
-          const registeredPids: Array<number> = [];
-          const unregisteredPids: Array<number> = [];
-          const stoppedUnits: Array<string> = [];
-          const protocolEvents: Array<string> = [];
+          const registeredPids: number[] = [];
+          const unregisteredPids: number[] = [];
+          const stoppedUnits: string[] = [];
+          const protocolEvents: string[] = [];
 
           const runner = yield* CursorAgentSdkProcessRunner.makeCursorAgentSdkProcessRunner({
             resolveLaunch: Effect.succeed({
@@ -342,9 +342,9 @@ describe('CursorAgentSdkProcessRunner', () => {
           assert.lengthOf(registeredPids, 1);
           assert.deepEqual(unregisteredPids, []);
 
-          const receivedDeltas: Array<string> = [];
+          const receivedDeltas: string[] = [];
           const firstDeltaGate = yield* Deferred.make<void>();
-          const startupPhases: Array<string> = [];
+          const startupPhases: string[] = [];
           const run = yield* session.send({
             message: 'hi',
             onStartupPhase: (phase) => Effect.sync(() => startupPhases.push(phase)),
@@ -671,7 +671,7 @@ describe('CursorAgentSdkProcessRunner', () => {
         Effect.gen(function* () {
           const scriptPath = yield* writeFakeWorker;
           const executable = yield* HostProcess.ExecutablePath;
-          const registeredPids: Array<number> = [];
+          const registeredPids: number[] = [];
 
           const runner = yield* CursorAgentSdkProcessRunner.makeCursorAgentSdkProcessRunner({
             resolveLaunch: Effect.succeed({
@@ -725,7 +725,7 @@ describe('CursorAgentSdkProcessRunner', () => {
             protocolLoggerFor: () => undefined,
           });
 
-          const events: Array<object> = [];
+          const events: object[] = [];
           const startedFirst = yield* Deferred.make<() => void>();
           const bothEnded = yield* Deferred.make<void>();
           let endedCount = 0;

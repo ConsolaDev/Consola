@@ -169,7 +169,7 @@ describe('materializePiConsolaMcpExtension', () => {
       const fs = yield* NodeFS.FileSystem;
       const path = yield* NodePath.Path;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-pi-atomic-' });
-      const anomalies: Array<string> = [];
+      const anomalies: string[] = [];
       const stopAfter = 120;
       const writer = yield* Effect.forkChild(
         Effect.gen(function* () {

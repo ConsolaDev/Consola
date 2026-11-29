@@ -64,7 +64,7 @@ function thinkingCapabilities(config: ThinkingConfig | null | undefined) {
   return createModelCapabilities({ optionDescriptors: [descriptor] });
 }
 
-function selectOptionValues(config: ThinkingConfig): ReadonlyArray<string> {
+function selectOptionValues(config: ThinkingConfig): readonly string[] {
   return config.options.flatMap((entry) =>
     'value' in entry ? [entry.value] : entry.options.map((option) => option.value),
   );
@@ -96,7 +96,7 @@ export function buildAntigravityModelsFromSession(
     readonly defaultModel?: string | undefined;
     readonly authoritative?: boolean;
   },
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   const config = setup.configOptions?.find(
     (option) => option.id === 'model' || option.category === 'model',
   );
@@ -150,8 +150,8 @@ export function buildAntigravityModelsFromSession(
 }
 
 function nativeCommands(
-  commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
-): ReadonlyArray<ServerProviderSlashCommand> {
+  commands: readonly EffectAcpSchema.AvailableCommand[],
+): readonly ServerProviderSlashCommand[] {
   const seen = new Set<string>();
   return commands.flatMap((command): ServerProviderSlashCommand[] => {
     if (!command.name.trim() || seen.has(command.name)) return [];
@@ -205,8 +205,8 @@ interface AntigravityProviderOptions {
   readonly maintenanceCapabilities?: ProviderMaintenanceCapabilities;
   readonly auth?: { readonly type: string; readonly label: string };
   /** Modes the last session advertised, saved because initialize alone does not report them. */
-  readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
-  readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
+  readonly rememberedRuntimeModes?: readonly RuntimeMode[];
+  readonly rememberRuntimeModes?: (modes: readonly RuntimeMode[]) => Effect.Effect<void>;
 }
 
 const RUNTIME_MODES_WITHOUT_AUTO = [
@@ -218,7 +218,7 @@ const RUNTIME_MODES_WITHOUT_AUTO = [
 /** Auto is offered only where the session advertises agy's own Auto; elsewhere it runs Supervised. */
 function antigravityRuntimeModes(
   sessionSetupResult: AcpSessionRuntime.AcpSessionRuntimeStartResult['sessionSetupResult'],
-): ReadonlyArray<RuntimeMode> {
+): readonly RuntimeMode[] {
   return parseSessionModeState(sessionSetupResult)?.availableModes.some(
     (mode) => mode.id === 'auto',
   )
@@ -275,7 +275,7 @@ export const makeAntigravityProvider = Effect.fn('makeAntigravityProvider')(func
   const thinkingLevels = new Map<string, ThinkingConfig | null>();
   let defaultModelSlug: string | undefined;
   const observeThinkingLevels = (
-    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+    configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
     authoritative: boolean,
   ) => {
     const model = configOptions?.find(
@@ -293,8 +293,8 @@ export const makeAntigravityProvider = Effect.fn('makeAntigravityProvider')(func
     }
   };
   const rememberRuntimeModes = Effect.fn('AntigravityProvider.rememberRuntimeModes')(function* (
-    previous: ReadonlyArray<RuntimeMode> | undefined,
-    next: ReadonlyArray<RuntimeMode>,
+    previous: readonly RuntimeMode[] | undefined,
+    next: readonly RuntimeMode[],
   ) {
     if (options.rememberRuntimeModes && previous?.join() !== next.join()) {
       yield* options.rememberRuntimeModes(next);
@@ -474,7 +474,7 @@ export const makeAntigravityProvider = Effect.fn('makeAntigravityProvider')(func
   });
 
   const onConfigOptionsUpdated = Effect.fn('AntigravityProvider.onConfigOptionsUpdated')(function* (
-    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+    configOptions: readonly EffectAcpSchema.SessionConfigOption[],
     update?: { readonly fromCatalogProbe?: boolean },
   ) {
     // Only catalog probes report a model's default level; live sessions carry per-thread overrides.
@@ -493,7 +493,7 @@ export const makeAntigravityProvider = Effect.fn('makeAntigravityProvider')(func
   });
 
   const onAvailableCommands = Effect.fn('AntigravityProvider.onAvailableCommands')(function* (
-    commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
+    commands: readonly EffectAcpSchema.AvailableCommand[],
     cwd?: string,
   ) {
     if (!settings.enabled) return;

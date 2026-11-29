@@ -171,7 +171,7 @@ process.once('SIGINT', () => {
   process.exit(0);
 });
 
-function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
+function configOptions(): readonly AcpSchema.SessionConfigOption[] {
   if (process.env.CONSOLA_ACP_OMIT_MODEL_OPTIONS === '1') {
     return [];
   }
@@ -220,7 +220,7 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
     ];
   }
   if (parameterizedModelPicker) {
-    const baseOptions: Array<AcpSchema.SessionConfigOption> = [
+    const baseOptions: AcpSchema.SessionConfigOption[] = [
       {
         configId: 'mode',
         name: 'Mode',
@@ -377,7 +377,7 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
   ];
 }
 
-function modelConfigOptionsFor(modelId: string): ReadonlyArray<AcpSchema.SessionConfigOption> {
+function modelConfigOptionsFor(modelId: string): readonly AcpSchema.SessionConfigOption[] {
   const previousModelId = currentModelId;
   try {
     currentModelId = modelId;
@@ -392,7 +392,7 @@ function modelConfigOptionsFor(modelId: string): ReadonlyArray<AcpSchema.Session
 function availableModels(): ReadonlyArray<{
   readonly value: string;
   readonly name: string;
-  readonly configOptions: ReadonlyArray<AcpSchema.SessionConfigOption>;
+  readonly configOptions: readonly AcpSchema.SessionConfigOption[];
 }> {
   return [
     { value: 'default', name: 'Auto' },
@@ -409,9 +409,9 @@ function availableModels(): ReadonlyArray<{
 const antigravityModels = [
   { modelId: 'gemini-test-low', name: 'Gemini Test Low' },
   { modelId: 'gemini-test-high', name: 'Gemini Test High' },
-] satisfies ReadonlyArray<AcpCompat.ModelInfo>;
+] satisfies readonly AcpCompat.ModelInfo[];
 
-const availableModes: ReadonlyArray<AcpCompat.SessionMode> = antigravityProfile
+const availableModes: readonly AcpCompat.SessionMode[] = antigravityProfile
   ? [
       { id: 'default', name: 'Default' },
       { id: 'auto_edit', name: 'Auto edit' },
@@ -449,7 +449,7 @@ function modeState(): AcpCompat.SessionModeState {
 }
 
 // Grok ACP advertises versioned model ids, never the CLI product name.
-const grokAcpModels: ReadonlyArray<AcpCompat.ModelInfo> = [
+const grokAcpModels: readonly AcpCompat.ModelInfo[] = [
   {
     modelId: 'grok-4.6',
     name: 'Grok 4.6',
@@ -1259,7 +1259,7 @@ const program = Effect.gen(function* () {
             output: { data: Buffer.from('child').toString('base64') },
           },
         });
-        const updates: ReadonlyArray<AcpSchema.SessionUpdate> = [
+        const updates: readonly AcpSchema.SessionUpdate[] = [
           {
             sessionUpdate: 'user_message_chunk',
             messageId: 'user-1',
@@ -1933,7 +1933,7 @@ const program = Effect.gen(function* () {
           },
         });
 
-        const permissionOptions: Array<AcpSchema.PermissionOption> = [
+        const permissionOptions: AcpSchema.PermissionOption[] = [
           { optionId: permissionOptionIds.allowOnce, name: 'Allow once', kind: 'allow_once' },
           {
             optionId: permissionOptionIds.allowAlways,

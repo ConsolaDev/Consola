@@ -37,7 +37,7 @@ const catalog: ModelCatalog.ProviderCatalog = {
   ],
 };
 
-const draft = (version: string | null, models: ReadonlyArray<ServerProviderModel> = []) => ({
+const draft = (version: string | null, models: readonly ServerProviderModel[] = []) => ({
   enabled: true,
   installed: true,
   version,

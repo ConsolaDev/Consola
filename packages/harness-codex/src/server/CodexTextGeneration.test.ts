@@ -49,7 +49,7 @@ interface FakeCodexInput {
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
   requiredCwd?: string;
   requireInstructions?: string;
-  requireMcpServersOff?: ReadonlyArray<string>;
+  requireMcpServersOff?: readonly string[];
   requireOriginator?: string;
 }
 
@@ -197,9 +197,9 @@ function withFakeCodexEnv<A, E, R>(
   input: FakeCodexInput & {
     launchArgs?: string;
     environment?: NodeJS.ProcessEnv;
-    models?: ReadonlyArray<string>;
+    models?: readonly string[];
     defaultModel?: string;
-    customModels?: ReadonlyArray<string>;
+    customModels?: readonly string[];
     managedRuntime?: boolean;
   },
   effectFn: (textGeneration: ProviderTextGeneration) => Effect.Effect<A, E, R>,

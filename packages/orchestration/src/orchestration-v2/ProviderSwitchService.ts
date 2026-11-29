@@ -18,7 +18,7 @@ import type { ProviderSessionTransition } from './ProviderSessionTransitionPolic
 
 export interface ProviderSwitchPlanV2 {
   readonly instanceChanged: boolean;
-  readonly releaseProviderSessionIds: ReadonlyArray<ProviderSessionId>;
+  readonly releaseProviderSessionIds: readonly ProviderSessionId[];
   readonly transition: ProviderSessionTransition;
 }
 

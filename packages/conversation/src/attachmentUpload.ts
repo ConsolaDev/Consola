@@ -222,7 +222,7 @@ export type MessageAttachmentFacts = Pick<AttachmentFacts, 'type' | 'mimeType' |
  * names, as it stored them: a harness reads every image of a message into memory at once.
  */
 export function messageAttachmentLimitRefusal(
-  attachments: ReadonlyArray<MessageAttachmentFacts>,
+  attachments: readonly MessageAttachmentFacts[],
 ): string | undefined {
   if (attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
     return getProviderAttachmentLimitError(attachments);
@@ -241,9 +241,7 @@ export function messageAttachmentLimitRefusal(
  * be attached (`attachmentRefusal`), then what may not go together
  * (`messageAttachmentLimitRefusal`).
  */
-export function attachmentsRefusal(
-  attachments: ReadonlyArray<AttachmentFacts>,
-): string | undefined {
+export function attachmentsRefusal(attachments: readonly AttachmentFacts[]): string | undefined {
   for (const attachment of attachments) {
     const refusal = attachmentRefusal(attachment);
     if (refusal !== undefined) return refusal;

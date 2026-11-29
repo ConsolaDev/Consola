@@ -26,23 +26,16 @@ export type ApplyOrchestrationV2ProjectionEventOptions = {
 
 // Only this exact pair differs at one index. Both keys are weak so hints
 // neither retain streaming history nor apply to replacement snapshots.
-const arrayReplacements = new WeakMap<
-  ReadonlyArray<unknown>,
-  WeakMap<ReadonlyArray<unknown>, number>
->();
+const arrayReplacements = new WeakMap<readonly unknown[], WeakMap<readonly unknown[], number>>();
 
 export function getProjectionArrayReplacementIndex(
-  previous: ReadonlyArray<unknown>,
-  next: ReadonlyArray<unknown>,
+  previous: readonly unknown[],
+  next: readonly unknown[],
 ): number | undefined {
   return arrayReplacements.get(previous)?.get(next);
 }
 
-function replaceProjectionArrayItem<T>(
-  items: ReadonlyArray<T>,
-  index: number,
-  item: T,
-): ReadonlyArray<T> {
+function replaceProjectionArrayItem<T>(items: readonly T[], index: number, item: T): readonly T[] {
   const next = items.slice();
   next[index] = item;
   let replacements = arrayReplacements.get(items);
@@ -55,9 +48,9 @@ function replaceProjectionArrayItem<T>(
 }
 
 function upsertEntity<T extends { readonly id: unknown }>(
-  items: ReadonlyArray<T>,
+  items: readonly T[],
   item: T,
-): ReadonlyArray<T> {
+): readonly T[] {
   const index = items.findIndex((candidate) => candidate.id === item.id);
   if (index === -1) return [...items, item];
   const next = [...items];

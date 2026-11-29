@@ -45,7 +45,7 @@ const isMcpElicitationMetadata = Schema.is(McpElicitationMetadata);
 
 export function describeMcpElicitation(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
-): { readonly appName: string; readonly options: ReadonlyArray<ProviderApprovalOption> } {
+): { readonly appName: string; readonly options: readonly ProviderApprovalOption[] } {
   const metadata = isMcpElicitationMetadata(payload._meta) ? payload._meta : undefined;
   const appName =
     metadata?.app_name ??

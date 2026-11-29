@@ -133,9 +133,9 @@ export function selectInheritedBackgroundTurnItems(input: {
   readonly threadId: ThreadId;
   readonly currentProviderThreadId: ProviderThreadId;
   readonly currentRunOrdinal: number;
-  readonly runs: ReadonlyArray<OrchestrationV2Run>;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
-}): ReadonlyArray<InheritedBackgroundTurnItemRoute> {
+  readonly runs: readonly OrchestrationV2Run[];
+  readonly turnItems: readonly OrchestrationV2TurnItem[];
+}): readonly InheritedBackgroundTurnItemRoute[] {
   const settledPriorRunIds = new Set(
     input.runs
       .filter(
@@ -175,9 +175,9 @@ type OpenRunOwnedSubagentProjection = {
 };
 
 export type UnsettledWork = {
-  readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
-  readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly subagents: readonly OrchestrationV2Subagent[];
+  readonly nodes: readonly OrchestrationV2ExecutionNode[];
+  readonly turnItems: readonly OrchestrationV2TurnItem[];
 };
 
 type RunOwnedSubagentTerminalStatus = Extract<
@@ -241,10 +241,10 @@ export const cascadeTerminalizeRunOwnedSubagents = Effect.fn(
   readonly completedAt: DateTime.Utc;
   readonly allocateEventId: () => Effect.Effect<EventId, IdAllocator.IdAllocatorV2AllocationError>;
 }): Effect.fn.Return<
-  ReadonlyArray<OrchestrationV2DomainEvent>,
+  readonly OrchestrationV2DomainEvent[],
   IdAllocator.IdAllocatorV2AllocationError
 > {
-  const events: Array<OrchestrationV2DomainEvent> = [];
+  const events: OrchestrationV2DomainEvent[] = [];
   // Prefer lifetime linkage over currently-open rows: subagent/turn-item
   // snapshots may terminalize before the linked child-thread node settles.
   const childThreadIds = new Set(input.open.linkedChildThreadIds);
@@ -357,7 +357,7 @@ const interruptLostToolCalls = Effect.fn('RunExecutionService.interruptLostToolC
       IdAllocator.IdAllocatorV2AllocationError
     >;
   }) {
-    const events: Array<OrchestrationV2DomainEvent> = [];
+    const events: OrchestrationV2DomainEvent[] = [];
     for (const toolCall of input.toolCalls) {
       events.push({
         id: yield* input.allocateEventId(),
@@ -387,10 +387,10 @@ function finalProviderThreadStatus(
 
 export function makeProviderEventRoutingState(input: {
   readonly identity: ProviderEventRouteIdentity;
-  readonly inheritedBackgroundTurnItems?: ReadonlyArray<InheritedBackgroundTurnItemRoute>;
+  readonly inheritedBackgroundTurnItems?: readonly InheritedBackgroundTurnItemRoute[];
   readonly providerTurnId: ProviderTurnId | null;
-  readonly relatedThreadIds?: ReadonlyArray<ThreadId>;
-  readonly relatedProviderThreadIds?: ReadonlyArray<ProviderThreadId>;
+  readonly relatedThreadIds?: readonly ThreadId[];
+  readonly relatedProviderThreadIds?: readonly ProviderThreadId[];
 }): ProviderEventRoutingState {
   return {
     ownedThreadIds: new Set([input.identity.threadId, ...(input.relatedThreadIds ?? [])]),
@@ -655,11 +655,11 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly nativeThreadHasTurns?: boolean;
   readonly resume?: boolean;
   readonly loadInheritedBackgroundTurnItems?: () => Effect.Effect<
-    ReadonlyArray<InheritedBackgroundTurnItemRoute>,
+    readonly InheritedBackgroundTurnItemRoute[],
     unknown
   >;
-  readonly relatedThreadIds?: ReadonlyArray<ThreadId>;
-  readonly relatedProviderThreadIds?: ReadonlyArray<ProviderThreadId>;
+  readonly relatedThreadIds?: readonly ThreadId[];
+  readonly relatedProviderThreadIds?: readonly ProviderThreadId[];
   readonly shouldStartProviderTurn?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly shouldFinalizeRun?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;
@@ -667,7 +667,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly hasWorkspaceMoved?: () => Effect.Effect<boolean, never>;
   /** Restores inline context handoffs if the provider drops this turn's prompt before persisting it. */
   readonly loadDroppedInlineHandoffs?: () => Effect.Effect<
-    ReadonlyArray<OrchestrationV2ContextHandoff>,
+    readonly OrchestrationV2ContextHandoff[],
     never
   >;
   /**
@@ -676,7 +676,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
    */
   readonly loadUnsettledWork?: (
     threadId: ThreadId,
-    nodeIds: ReadonlyArray<NodeId>,
+    nodeIds: readonly NodeId[],
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
   /**
    * Runs the turn in a fresh native session when its start found the native session gone,
@@ -758,8 +758,8 @@ export const layer: Layer.Layer<
         // Root turn snapshot written with the run when Consola ends the run itself.
         readonly abandonedProviderTurn?: OrchestrationV2ProviderTurn;
         // Stored root tool calls still open when the provider runtime was lost; nothing else ends them.
-        readonly lostToolCalls?: ReadonlyArray<OrchestrationV2TurnItem>;
-        readonly restoredHandoffs?: ReadonlyArray<OrchestrationV2ContextHandoff>;
+        readonly lostToolCalls?: readonly OrchestrationV2TurnItem[];
+        readonly restoredHandoffs?: readonly OrchestrationV2ContextHandoff[];
         readonly terminal: ProviderTerminalEvent;
         readonly completedAt?: DateTime.Utc;
         readonly failureItemPersisted: boolean;

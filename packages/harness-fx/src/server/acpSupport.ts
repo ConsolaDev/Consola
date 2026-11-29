@@ -52,7 +52,7 @@ export const FX_EFFORT_OPTION_DESCRIPTOR: ProviderOptionDescriptor = {
 export const FX_SUPPORTED_RUNTIME_MODES = [
   'approval-required',
   'auto',
-] as const satisfies ReadonlyArray<RuntimeMode>;
+] as const satisfies readonly RuntimeMode[];
 /** fx 0.0.14+; fx 0.0.13 has no such mode. */
 export const FX_FULL_ACCESS_MODE_ID = 'full-access';
 /** fx 0.0.13 answers a cancelled prompt with `stopReason: cancelled`. */
@@ -155,7 +155,7 @@ export function fxPermissionDisposition(
  * `code` is also accepted as a request because the shared plan restore
  * passes a session's saved mode id back.
  */
-function fxModeId(requested: string, advertised: ReadonlyArray<string>): string | undefined {
+function fxModeId(requested: string, advertised: readonly string[]): string | undefined {
   const candidates =
     requested === 'ask' || requested === FX_FULL_ACCESS_MODE_ID
       ? [requested]
@@ -234,7 +234,7 @@ export interface FxModelChoice {
 export const fxModelSlug = (backend: string, model: string) => `${backend}:${model}`;
 
 /** A slug without a known backend is a model id for the session's current backend. */
-function parseFxModelSlug(slug: string, backends: ReadonlyArray<string>): FxModelChoice {
+function parseFxModelSlug(slug: string, backends: readonly string[]): FxModelChoice {
   const separator = slug.indexOf(':');
   const backend = separator > 0 ? slug.slice(0, separator) : undefined;
   return backend !== undefined && backends.includes(backend)
@@ -243,7 +243,7 @@ function parseFxModelSlug(slug: string, backends: ReadonlyArray<string>): FxMode
 }
 
 const selectOption = (
-  options: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  options: readonly EffectAcpSchema.SessionConfigOption[],
   id: string,
 ): Extract<EffectAcpSchema.SessionConfigOption, { type: 'select' }> | undefined => {
   const option = options.find((entry) => entry.id === id);

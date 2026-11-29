@@ -152,8 +152,8 @@ export function claudeResetCreditsToContract(
     const kind = grantKind(grant);
     byKind.set(kind, [...(byKind.get(kind) ?? []), grant]);
   }
-  const options = (Object.keys(RESET_KINDS) as Array<ResetKind>).flatMap(
-    (kind): Array<ServerProviderResetCreditOption> => {
+  const options = (Object.keys(RESET_KINDS) as ResetKind[]).flatMap(
+    (kind): ServerProviderResetCreditOption[] => {
       const grants = byKind.get(kind);
       const target = grants?.[0];
       if (!grants || !target) return [];

@@ -54,7 +54,7 @@ interface PromptContext {
 
 const makeFixture = Effect.fn('makeAntigravityTextGenerationFixture')(function* (
   options: {
-    readonly outputs?: ReadonlyArray<string>;
+    readonly outputs?: readonly string[];
     readonly prompt?: (context: PromptContext) => Effect.Effect<AcpSchema.PromptResponse, AcpError>;
     readonly startError?: AcpError;
     readonly rejectAdmission?: boolean;
@@ -79,14 +79,14 @@ const makeFixture = Effect.fn('makeAntigravityTextGenerationFixture')(function* 
   yield* fs.writeFileString(path.join(conversations, 'user-session.db'), 'keep native history');
   const enteredPrompt = yield* Deferred.make<void>();
   const state = {
-    workspaces: [] as Array<string>,
-    closed: [] as Array<string>,
+    workspaces: [] as string[],
+    closed: [] as string[],
     prompts: [] as Array<Parameters<TextRuntime['prompt']>[0]>,
-    selectedModels: [] as Array<string>,
-    selectedModes: [] as Array<string>,
-    promptThinkingLevels: [] as Array<string>,
-    thinkingUpdates: [] as Array<string>,
-    nativeFilesAtClose: [] as Array<boolean>,
+    selectedModels: [] as string[],
+    selectedModes: [] as string[],
+    promptThinkingLevels: [] as string[],
+    thinkingUpdates: [] as string[],
+    nativeFilesAtClose: [] as boolean[],
     cancellations: 0,
     stop: undefined as Effect.Effect<void> | undefined,
   };
@@ -169,7 +169,7 @@ const makeFixture = Effect.fn('makeAntigravityTextGenerationFixture')(function* 
             return {};
           }),
         getConfigOptions: Effect.sync(() => {
-          const config: Array<AcpSchema.SessionConfigOption> = [
+          const config: AcpSchema.SessionConfigOption[] = [
             {
               id: 'model',
               name: 'Model',

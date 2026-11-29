@@ -33,7 +33,7 @@ export interface ClaudeCatalogModel {
 }
 
 export interface ClaudeModelCatalog {
-  readonly models: ReadonlyArray<ClaudeCatalogModel>;
+  readonly models: readonly ClaudeCatalogModel[];
 }
 
 function tryResolveClaudeModelCatalog(
@@ -41,7 +41,7 @@ function tryResolveClaudeModelCatalog(
 ): ClaudeModelCatalog | null {
   if (!resolved) return null;
 
-  const models: Array<ClaudeCatalogModel> = [];
+  const models: ClaudeCatalogModel[] = [];
   for (const entry of resolved.models) {
     const profile = decodeClaudeProfileAdapter(entry.profileAdapter ?? {});
     const adapter = decodeClaudeModelAdapter(entry.adapter ?? {});
@@ -120,7 +120,7 @@ export const BUNDLED_CLAUDE_MODEL_CATALOG = resolveClaudeModelCatalog(undefined)
 
 export function scopeClaudeModelCatalog(
   catalog: ClaudeModelCatalog,
-  customModels: ReadonlyArray<CustomModelSetting>,
+  customModels: readonly CustomModelSetting[],
 ): ClaudeModelCatalog {
   const customEntries = readCustomModelEntries(customModels);
   if (customEntries.length === 0) return catalog;
@@ -139,7 +139,7 @@ export function scopeClaudeModelCatalog(
     };
   });
   const builtInSlugs = new Set(builtInModels.map((entry) => entry.model.slug));
-  const customCatalogModels: Array<ClaudeCatalogModel> = [];
+  const customCatalogModels: ClaudeCatalogModel[] = [];
   for (const entry of customEntries) {
     if (!entry.capabilities || builtInSlugs.has(entry.slug)) continue;
     customCatalogModels.push({
@@ -171,9 +171,9 @@ function stripClaudeContextWindowSuffix(value: string): string {
 
 export function claudeReportedModels(
   catalog: ClaudeModelCatalog,
-  customModels: ReadonlyArray<CustomModelSetting>,
-  reported: ReadonlyArray<ClaudeModelInfo> | undefined,
-): { models: ReadonlyArray<ServerProviderModel>; hasNonCatalogModels: boolean } {
+  customModels: readonly CustomModelSetting[],
+  reported: readonly ClaudeModelInfo[] | undefined,
+): { models: readonly ServerProviderModel[]; hasNonCatalogModels: boolean } {
   if (!reported?.length) return { models: [], hasNonCatalogModels: false };
   const catalogIds = new Set(
     catalog.models
@@ -187,7 +187,7 @@ export function claudeReportedModels(
   );
   const known = new Set([...catalogIds, ...customIds]);
   let hasNonCatalogModels = false;
-  const models: Array<ServerProviderModel> = [];
+  const models: ServerProviderModel[] = [];
   for (const info of reported) {
     const slug = info.value.trim();
     // `default` is Claude Code's pointer at its own default model, not a model.
@@ -337,7 +337,7 @@ export function resolveClaudeModelsForVersion(
 export function resolveClaudeUpdateRequiredModels(
   catalog: ClaudeModelCatalog,
   version: string | null | undefined,
-): ReadonlyArray<ServerProviderUpdateRequiredModel> {
+): readonly ServerProviderUpdateRequiredModel[] {
   if (!version) return [];
   return catalog.models.flatMap(({ model, compatibility }) => {
     const minVersion = compatibility.minVersion;
@@ -481,9 +481,9 @@ function resolveClaudeModelMaxEffortLevels(
  */
 export function capClaudeCatalogEffort(
   catalog: ClaudeModelCatalog,
-  models: ReadonlyArray<ServerProviderModel>,
-  sources: ReadonlyArray<ClaudeEffortCapSource>,
-): ReadonlyArray<ServerProviderModel> {
+  models: readonly ServerProviderModel[],
+  sources: readonly ClaudeEffortCapSource[],
+): readonly ServerProviderModel[] {
   if (sources.length === 0) return models;
   const resolvedSources = sources.map((source) => ({
     maxEffortLevel: source.maxEffortLevel,
@@ -548,7 +548,7 @@ export function resolveClaudeCatalogEffort(
 ): string | undefined {
   if (!resolveClaudeCatalogModel(catalog, model)) {
     const effort = raw?.trim();
-    return effort && (CLAUDE_EFFORT_LEVELS as ReadonlyArray<string>).includes(effort)
+    return effort && (CLAUDE_EFFORT_LEVELS as readonly string[]).includes(effort)
       ? effort
       : undefined;
   }

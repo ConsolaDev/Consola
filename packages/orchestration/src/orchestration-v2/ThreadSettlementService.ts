@@ -126,8 +126,8 @@ function linkTerminalAtMs(link: SettlementPullRequestLink): number {
 
 /** Exclude links added after merge or close; they record completed work rather than outcomes this thread awaits. */
 function settlementPullRequestLinks(
-  links: ReadonlyArray<SettlementPullRequestLink>,
-): ReadonlyArray<SettlementPullRequestLink> {
+  links: readonly SettlementPullRequestLink[],
+): readonly SettlementPullRequestLink[] {
   return visibleThreadPullRequests(links).filter((link) => {
     if (link.snapshot === null || link.snapshot.state === 'open') return true;
     const linkedAtMs = Date.parse(link.linkedAt);

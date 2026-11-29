@@ -67,7 +67,7 @@ const isJsonObject = (value: string): boolean => {
  */
 export function claudeLaunchArgPathsInFolder(
   launchArgs: string | undefined,
-): ReadonlyArray<ClaudeLaunchArgPath> {
+): readonly ClaudeLaunchArgPath[] {
   const accepted = (value: string, expandsHome: boolean) =>
     value.trim() !== '' && (value.startsWith('/') || (expandsHome && isHome(value)));
   const found: ClaudeLaunchArgPath[] = [];

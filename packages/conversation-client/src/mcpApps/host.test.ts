@@ -158,7 +158,7 @@ describe('makeMcpAppHost', () => {
     await flush();
 
     const notified = sent.find((m) => m.method === 'ui/notifications/tool-result')?.params as {
-      content: ReadonlyArray<unknown>;
+      content: readonly unknown[];
       structuredContent: unknown;
     };
     expect(notified.structuredContent).toEqual({ chart: 'sales' });
@@ -166,7 +166,7 @@ describe('makeMcpAppHost', () => {
     expect(notified.content).not.toContainEqual(expect.objectContaining({ type: 'image' }));
 
     const answered = sent.find((m) => m.id === 2)?.result as {
-      content: ReadonlyArray<unknown>;
+      content: readonly unknown[];
       structuredContent: unknown;
     };
     expect(answered.structuredContent).toEqual({ rendered: true });
@@ -204,7 +204,7 @@ describe('makeMcpAppHost', () => {
   });
 
   it("accepts ui/message as one text block or the SDK's block array", async () => {
-    const messages: Array<string> = [];
+    const messages: string[] = [];
     const { host, sent } = setup({ sendMessage: async (text) => void messages.push(text) });
     host.receive({
       jsonrpc: '2.0',
@@ -370,7 +370,7 @@ describe('makeMcpAppHost', () => {
   });
 
   it('forwards model context and download requests, and declares both', async () => {
-    const contexts: Array<unknown> = [];
+    const contexts: unknown[] = [];
     const downloads: Array<ReadonlyArray<{ readonly name: string }>> = [];
     const { host, sent } = setup({
       updateModelContext: async (update) => void contexts.push(update),

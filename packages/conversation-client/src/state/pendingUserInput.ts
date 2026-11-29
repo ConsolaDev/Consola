@@ -9,13 +9,13 @@ export interface PendingUserInputQuestion {
 }
 
 export interface PendingUserInputDraftAnswer {
-  readonly selectedOptionValues?: ReadonlyArray<string>;
+  readonly selectedOptionValues?: readonly string[];
   readonly customAnswer?: string;
   readonly attachmentCount?: number;
   readonly attachmentsBlocked?: boolean;
 }
 
-export type PendingUserInputAnswer = string | ReadonlyArray<string>;
+export type PendingUserInputAnswer = string | readonly string[];
 
 function normalizeDraftAnswer(value: string | undefined): string | null {
   if (typeof value !== 'string') return null;
@@ -42,8 +42,8 @@ function resolvePendingUserInputOptionValue(
 /** The draft's selections that name an offered option, deduplicated, in selection order. */
 export function normalizeSelectedOptionValues(
   question: PendingUserInputQuestion,
-  value: ReadonlyArray<string> | undefined,
-): ReadonlyArray<string> {
+  value: readonly string[] | undefined,
+): readonly string[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -165,7 +165,7 @@ export function togglePendingUserInputOptionSelection(
  * An optional single choice left unselected is skipped: it gets no entry.
  */
 export function buildPendingUserInputAnswers(
-  questions: ReadonlyArray<PendingUserInputQuestion>,
+  questions: readonly PendingUserInputQuestion[],
   draftAnswers: Record<string, PendingUserInputDraftAnswer>,
 ): Record<string, PendingUserInputAnswer> | null {
   const entries: Array<[string, PendingUserInputAnswer]> = [];

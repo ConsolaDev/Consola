@@ -46,7 +46,7 @@ function processHandle(stdout: string, code: number, answered: Effect.Effect<voi
 // fields Consola reads plus a few it ignores.
 const status = (auth: string, fields: Record<string, unknown> = {}) =>
   JSON.stringify({ kind: 'status', model: 'default', auth, auth_refreshable: false, ...fields });
-const models = (ids: ReadonlyArray<string>) =>
+const models = (ids: readonly string[]) =>
   JSON.stringify({ kind: 'models', count: ids.length, private_models_hidden: false, ids });
 const GATEWAY_MODELS = models(['anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5.5']);
 const SIGNED_OUT_LISTING = JSON.stringify({
@@ -69,7 +69,7 @@ interface Invocation {
  */
 const check = (
   outputs: Record<string, string>,
-  profileProviders: ReadonlyArray<string> = [],
+  profileProviders: readonly string[] = [],
   versionDelay: Duration.Input = 0,
   versionSpawned?: Deferred.Deferred<void>,
   profileInFxHome = false,
@@ -86,7 +86,7 @@ const check = (
         providers: Object.fromEntries(profileProviders.map((id) => [id, { protocol: 'x' }])),
       }),
     );
-    const invoked: Array<Invocation> = [];
+    const invoked: Invocation[] = [];
     const spawner = ChildProcessSpawner.make((command) => {
       const standard = ChildProcess.isStandardCommand(command) ? command : undefined;
       const args = standard?.args.join(' ') ?? '';

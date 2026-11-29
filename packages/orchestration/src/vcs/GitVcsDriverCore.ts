@@ -222,8 +222,8 @@ interface GitRepositoryPaths {
 
 interface GitRefsSnapshot {
   readonly defaultBranch: string | null;
-  readonly localBranches: ReadonlyArray<VcsRef>;
-  readonly remoteBranches: ReadonlyArray<VcsRef>;
+  readonly localBranches: readonly VcsRef[];
+  readonly remoteBranches: readonly VcsRef[];
   readonly hasPrimaryRemote: boolean;
   readonly worktreeStamp: string | null;
 }
@@ -310,10 +310,7 @@ function parsePorcelainPath(record: string): string | null {
   return filePath.length > 0 ? filePath : null;
 }
 
-function filterBranchesForListQuery(
-  refs: ReadonlyArray<VcsRef>,
-  query?: string,
-): ReadonlyArray<VcsRef> {
+function filterBranchesForListQuery(refs: readonly VcsRef[], query?: string): readonly VcsRef[] {
   if (!query) {
     return refs;
   }
@@ -323,11 +320,11 @@ function filterBranchesForListQuery(
 }
 
 function paginateBranches(input: {
-  refs: ReadonlyArray<VcsRef>;
+  refs: readonly VcsRef[];
   cursor?: number | undefined;
   limit?: number | undefined;
 }): {
-  refs: ReadonlyArray<VcsRef>;
+  refs: readonly VcsRef[];
   nextCursor: number | null;
   totalCount: number;
 } {
@@ -440,7 +437,7 @@ function parseRemoteFetchUrls(stdout: string): Map<string, string> {
 
 function parseUpstreamRefWithRemoteNames(
   upstreamRef: string,
-  remoteNames: ReadonlyArray<string>,
+  remoteNames: readonly string[],
 ): { upstreamRef: string; remoteName: string; branchName: string } | null {
   const parsed = parseRemoteRefWithRemoteNames(upstreamRef, remoteNames);
   if (!parsed) {
@@ -997,7 +994,7 @@ const collectOutput = Effect.fnUntraced(function* (
 ): Effect.fn.Return<{ readonly text: string; readonly truncated: boolean }, GitCommandError> {
   const lineDecoder = keepLineCallbacksAfterTruncation && onLine ? new TextDecoder() : null;
   const lineStreamDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
-  const chunks: Array<Uint8Array> = [];
+  const chunks: Uint8Array[] = [];
   let bytes = 0;
   let lineBuffer = '';
   let truncated = false;
@@ -1128,7 +1125,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     readonly name: string;
     readonly command: string;
     /** The points of a push that start it, read so that a doubt counts as one: empty for none. */
-    readonly pushEvents: ReadonlyArray<string>;
+    readonly pushEvents: readonly string[];
   }
 
   /**
@@ -1151,7 +1148,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       exitCode: listed.exitCode,
     });
     if (listed.exitCode !== 0 || listed.stdoutTruncated) return yield* unreadable;
-    const sections = new Map<string, { command: string; events: Array<string>; off: boolean }>();
+    const sections = new Map<string, { command: string; events: string[]; off: boolean }>();
     // One `key\nvalue` per record, or the key alone for a valueless one. A key holds no newline.
     for (const record of listed.stdout.split('\0')) {
       if (record === '') continue;
@@ -1170,7 +1167,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       else if (value === '') section.events = [];
       else section.events.push(value ?? PUSH_HOOK_NAMES[0]);
     }
-    const hooks: Array<ConfiguredHook> = [];
+    const hooks: ConfiguredHook[] = [];
     for (const [name, section] of sections) {
       // `hook.<event>.enabled` alone is Git 2.55's switch for an event, not a hook.
       if (section.command === '' && section.events.length === 0) continue;
@@ -1361,7 +1358,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
   const hookLimits = Effect.fnUntraced(function* (input: GitVcsDriver.ExecuteGitInput) {
     const policy = yield* GitVcsDriver.RepositoryHooks;
     if (policy._tag === 'all') return undefined;
-    const none = (configured: ReadonlyArray<ConfiguredHook>) => ({
+    const none = (configured: readonly ConfiguredHook[]) => ({
       hooksPath: '/dev/null',
       off: configured.map((hook) => hook.name),
     });
@@ -1834,7 +1831,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
 
     const remoteNames = yield* runGitStdout('GitVcsDriver.listRemoteNames', cwd, ['remote']).pipe(
       Effect.map(parseRemoteNames),
-      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      Effect.orElseSucceed((): readonly string[] => []),
     );
     return (
       parseUpstreamRefWithRemoteNames(upstreamRef, remoteNames) ??
@@ -2433,7 +2430,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
   const resolveDefaultBranchName = (
     cwd: string,
     remoteName: string,
-    gitDirArgs: ReadonlyArray<string> = [],
+    gitDirArgs: readonly string[] = [],
   ): Effect.Effect<string | null, GitCommandError> =>
     executeGit(
       'GitVcsDriver.resolveDefaultBranchName',
@@ -2482,8 +2479,8 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
 
   const listRemoteNames = (
     cwd: string,
-    gitDirArgs: ReadonlyArray<string> = [],
-  ): Effect.Effect<ReadonlyArray<string>, GitCommandError> =>
+    gitDirArgs: readonly string[] = [],
+  ): Effect.Effect<readonly string[], GitCommandError> =>
     runGitStdout('GitVcsDriver.listRemoteNames', cwd, [...gitDirArgs, 'remote']).pipe(
       Effect.map(parseRemoteNamesInGitOrder),
     );
@@ -2516,7 +2513,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
   });
 
   const resolvePrimaryDefaultBranchName = Effect.fn('GitVcsDriver.resolvePrimaryDefaultBranchName')(
-    function* (cwd: string, gitDirArgs: ReadonlyArray<string> = []) {
+    function* (cwd: string, gitDirArgs: readonly string[] = []) {
       const originDefault = yield* resolveDefaultBranchName(cwd, 'origin', gitDirArgs);
       if (originDefault !== null) return originDefault;
       const remoteNames = yield* listRemoteNames(cwd, gitDirArgs);
@@ -2880,8 +2877,8 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       }
       const remotesDirectory = path.join(gitCommonDir, 'refs', 'remotes');
       const directories = [path.join(gitCommonDir, 'refs', 'heads'), remotesDirectory];
-      const looseNames: Array<string> = [];
-      const remoteHeads: Array<string> = [];
+      const looseNames: string[] = [];
+      const remoteHeads: string[] = [];
       for (let index = 0; index < directories.length; index++) {
         const directory = directories[index]!;
         const entries = yield* fileSystem
@@ -4885,7 +4882,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
 
   const prepareReviewIndex = Effect.fn('prepareReviewIndex')(function* (
     cwd: string,
-    untrackedPaths: ReadonlyArray<string>,
+    untrackedPaths: readonly string[],
     allowPartial: boolean,
     knownIndexPath: string | undefined,
     isolated: boolean,
@@ -5027,7 +5024,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
 
   const prepareUntrackedReviewIndexOrReason = Effect.fn('prepareUntrackedReviewIndex')(function* (
     cwd: string,
-    pathArgs: ReadonlyArray<string>,
+    pathArgs: readonly string[],
     onlyPath: string | undefined,
     allowPartial: boolean,
     knownIndexPath?: string,
@@ -5102,7 +5099,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
   });
   const prepareUntrackedReviewIndex = (
     cwd: string,
-    pathArgs: ReadonlyArray<string>,
+    pathArgs: readonly string[],
     onlyPath?: string,
   ) =>
     prepareUntrackedReviewIndexOrReason(cwd, pathArgs, onlyPath, true).pipe(
@@ -5158,7 +5155,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     cwd: string,
     branch: string | null,
     options?: {
-      readonly untrackedRoots: ReadonlyArray<string>;
+      readonly untrackedRoots: readonly string[];
       readonly headOid: string | null;
       readonly indexPath?: string;
     },
@@ -5437,7 +5434,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
   type ReviewTrackedDiff = {
     readonly stdout: string;
     readonly stdoutTruncated: boolean;
-    readonly files: ReadonlyArray<ReviewDiffFileStat>;
+    readonly files: readonly ReviewDiffFileStat[];
   };
   // A trackedOnly read, kept by its completionToken so the complete read that follows it adds
   // only the untracked files. Taken once, so a later complete read always reads fresh.
@@ -5522,7 +5519,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     }
 
     const cwd = repository.worktreeRoot;
-    const hashDiff = (diff: string, files: ReadonlyArray<ReviewDiffFileStat>) =>
+    const hashDiff = (diff: string, files: readonly ReviewDiffFileStat[]) =>
       digest.digest(Digest.sha256, new TextEncoder().encode(JSON.stringify([diff, files]))).pipe(
         Effect.map(Hex.encode),
         Effect.mapError(
@@ -6379,7 +6376,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       // names a branch with no ref yet, so the ref must exist before it is listed.
       const currentBranchUnlisted =
         currentBranch !== null && !snapshot.localBranches.some((ref) => ref.name === currentBranch);
-      const unlistedCurrentBranch: ReadonlyArray<VcsRef> =
+      const unlistedCurrentBranch: readonly VcsRef[] =
         currentBranchUnlisted &&
         (yield* branchExists(input.cwd, currentBranch).pipe(Effect.orElseSucceed(() => false)))
           ? [
@@ -7733,7 +7730,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       '--format=%(refname:lstrip=2)',
     ]).pipe(
       Effect.map((stdout) => {
-        const branchNames: Array<string> = [];
+        const branchNames: string[] = [];
         for (const line of stdout.split('\n')) {
           const branchName = trimAsciiWhitespace(line);
           if (branchName.length > 0) {

@@ -34,7 +34,7 @@ type AcpSchemaIssueKind = typeof AcpSchemaIssueKind.Type;
 
 interface AcpSchemaIssueDiagnostics {
   readonly issueCount: number;
-  readonly issueKinds: ReadonlyArray<AcpSchemaIssueKind>;
+  readonly issueKinds: readonly AcpSchemaIssueKind[];
   readonly maximumPathDepth: number;
 }
 
@@ -46,7 +46,7 @@ const summaryPathSegment = (segment: PropertyKey): string =>
     ? String(segment)
     : '*';
 
-const summaryPath = (path: ReadonlyArray<PropertyKey>): string => {
+const summaryPath = (path: readonly PropertyKey[]): string => {
   if (path.length === 0) return 'payload';
   const shown = path.slice(0, MAX_SUMMARY_PATH_SEGMENTS).map(summaryPathSegment).join('.');
   return path.length > MAX_SUMMARY_PATH_SEGMENTS ? `${shown}…` : shown;
@@ -75,7 +75,7 @@ const isCatchAllMember = (issue: SchemaIssue.Issue) =>
  */
 const schemaIssueSummary = (root: SchemaIssue.Issue): string => {
   const entries = new Set<string>();
-  const visit = (issue: SchemaIssue.Issue, path: ReadonlyArray<PropertyKey>): void => {
+  const visit = (issue: SchemaIssue.Issue, path: readonly PropertyKey[]): void => {
     switch (issue._tag) {
       case 'Filter':
       case 'Encoding':
@@ -140,7 +140,7 @@ export interface AcpRequestDiagnostics {
   readonly operation?: AcpRequestOperation;
   readonly cause?: unknown;
   readonly issueCount?: number;
-  readonly issueKinds?: ReadonlyArray<AcpSchemaIssueKind>;
+  readonly issueKinds?: readonly AcpSchemaIssueKind[];
   readonly maximumPathDepth?: number;
 }
 

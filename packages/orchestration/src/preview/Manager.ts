@@ -64,7 +64,7 @@ export class PreviewManager extends Context.Service<
     readonly close: (input: PreviewCloseInput) => Effect.Effect<void, PreviewError>;
     /** Runs before closed events publish, while clients still own their page surfaces. */
     readonly registerBeforeClose: (
-      handler: (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>,
+      handler: (snapshots: readonly PreviewSessionSnapshot[]) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
     readonly list: (input: PreviewListInput) => Effect.Effect<PreviewListResult>;
     readonly events: Stream.Stream<PreviewEvent>;
@@ -96,7 +96,7 @@ const compositeKey = (threadId: string, tabId: string): string => `${threadId}\u
 const sessionsForThread = (
   state: ManagerState,
   threadId: string,
-): ReadonlyArray<PreviewSessionState> => {
+): readonly PreviewSessionState[] => {
   const out: PreviewSessionState[] = [];
   for (const session of state.sessions.values()) {
     if (session.threadId === threadId) out.push(session);
@@ -135,7 +135,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
   const events: Stream.Stream<PreviewEvent> = Stream.fromPubSub(eventsPubSub);
   const beforeClose = new Set<
-    (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>
+    (snapshots: readonly PreviewSessionSnapshot[]) => Effect.Effect<void>
   >();
   const registerBeforeClose: PreviewManager['Service']['registerBeforeClose'] = (handler) =>
     Effect.acquireRelease(

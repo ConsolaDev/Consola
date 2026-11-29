@@ -205,7 +205,7 @@ const makeStrictNdJsonRpcParser = () => {
   const codec = RpcSerialization.jsonRpc().makeUnsafe();
   const decoder = new TextDecoder();
   let buffer = '';
-  const decodeLine = (line: string): ReadonlyArray<AcpDecodedWireMessage> =>
+  const decodeLine = (line: string): readonly AcpDecodedWireMessage[] =>
     codec.decode(line).map((message) => ({
       message: normalizeAcpJsonRpcError(
         message as RpcMessage.FromClientEncoded | RpcMessage.FromServerEncoded,
@@ -214,7 +214,7 @@ const makeStrictNdJsonRpcParser = () => {
     }));
   return {
     // Every message in a batch line is charged the whole line.
-    decode: (bytes: Uint8Array | string): ReadonlyArray<AcpDecodedWireMessage> => {
+    decode: (bytes: Uint8Array | string): readonly AcpDecodedWireMessage[] => {
       const chunk = typeof bytes === 'string' ? bytes : decoder.decode(bytes, { stream: true });
       const lastNewline = chunk.lastIndexOf('\n');
       // Splitting the whole buffer per chunk is quadratic for multi-megabyte lines.
@@ -227,7 +227,7 @@ const makeStrictNdJsonRpcParser = () => {
       return lines.flatMap((line) => (line.trim() === '' ? [] : decodeLine(line)));
     },
     // A truncated final line is left to the exit status, which explains a crash better.
-    end: (): ReadonlyArray<AcpDecodedWireMessage> => {
+    end: (): readonly AcpDecodedWireMessage[] => {
       const line = buffer + decoder.decode();
       buffer = '';
       try {

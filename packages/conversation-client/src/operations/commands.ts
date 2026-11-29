@@ -95,7 +95,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
      * What the message carries: attachments the host already stores, and files to upload, which
      * go up first (`uploadMessageAttachments`) and are named by what the host stored.
      */
-    readonly attachments: ReadonlyArray<MessageAttachment>;
+    readonly attachments: readonly MessageAttachment[];
     readonly context?: import('@consola/conversation').OrchestrationMessageContext;
     readonly idleCompaction?: import('@consola/conversation').OrchestrationV2IdleCompaction;
   };
@@ -381,7 +381,7 @@ export const uploadAttachment = Effect.fn('EnvironmentCommands.uploadAttachment'
  * is sent, when one of them may not be attached; otherwise each to upload uploaded in turn.
  */
 export const uploadMessageAttachments = Effect.fn('EnvironmentCommands.uploadMessageAttachments')(
-  function* (threadId: ThreadId, attachments: ReadonlyArray<MessageAttachment>) {
+  function* (threadId: ThreadId, attachments: readonly MessageAttachment[]) {
     const refusal = attachmentsRefusal(
       attachments.map((attachment) => ({
         type: attachment.type === 'image' ? 'image' : 'file',

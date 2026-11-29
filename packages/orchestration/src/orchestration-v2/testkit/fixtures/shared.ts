@@ -176,7 +176,7 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: 'message';
       readonly text: string;
-      readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly attachments?: readonly ChatAttachment[];
     }
   | {
       /** Forks the thread at a run into a second thread, then sends `text` there. */
@@ -187,7 +187,7 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: 'queue_message';
       readonly text: string;
-      readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly attachments?: readonly ChatAttachment[];
       readonly createdBy?: Extract<
         OrchestrationV2Command,
         { readonly type: 'message.dispatch' }
@@ -224,13 +224,13 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: 'steer';
       readonly text: string;
-      readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly attachments?: readonly ChatAttachment[];
       readonly targetRunIndex: number;
     }
   | {
       readonly type: 'restart';
       readonly text: string;
-      readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly attachments?: readonly ChatAttachment[];
       readonly targetRunIndex: number;
     }
   | {
@@ -285,7 +285,7 @@ export interface OrchestratorFixtureInput {
   readonly runtimeMode?: RuntimeMode;
   /** Files committed before replay, keyed by relative path; seed the same files when recording so workspace reads match. */
   readonly workspaceFiles?: Readonly<Record<string, string>>;
-  readonly steps: ReadonlyArray<OrchestratorFixtureInputStep>;
+  readonly steps: readonly OrchestratorFixtureInputStep[];
 }
 
 export interface ProviderOrchestratorReplayVariant {
@@ -296,7 +296,7 @@ export interface ProviderOrchestratorReplayVariant {
   readonly modelSelection: ModelSelection;
   readonly runtimePolicyOverride?: RuntimePolicyV2Override;
   readonly runContinuationWorker?: boolean;
-  readonly expectedAbsentWorkspacePaths?: ReadonlyArray<string>;
+  readonly expectedAbsentWorkspacePaths?: readonly string[];
   readonly assertOutput: (
     result: OrchestratorV2ScenarioResult,
     transcript: ProviderReplayTranscript,
@@ -306,13 +306,13 @@ export interface ProviderOrchestratorReplayVariant {
 export interface OrchestratorReplayFixture {
   readonly name: string;
   readonly buildInput: () => OrchestratorFixtureInput;
-  readonly providers: ReadonlyArray<ProviderOrchestratorReplayVariant>;
+  readonly providers: readonly ProviderOrchestratorReplayVariant[];
 }
 
 export interface MaterializedOrchestratorFixtureInput {
-  readonly commands: ReadonlyArray<OrchestrationV2Command>;
-  readonly steps: ReadonlyArray<OrchestratorV2ScenarioStep>;
-  readonly projectionThreadIds: ReadonlyArray<ThreadId>;
+  readonly commands: readonly OrchestrationV2Command[];
+  readonly steps: readonly OrchestratorV2ScenarioStep[];
+  readonly projectionThreadIds: readonly ThreadId[];
 }
 
 export interface FixtureIds {
@@ -458,7 +458,7 @@ function dispatchMessageCommand(input: {
   readonly modelSelection: ModelSelection;
   readonly messageId: MessageId;
   readonly text: string;
-  readonly attachments?: ReadonlyArray<ChatAttachment>;
+  readonly attachments?: readonly ChatAttachment[];
   readonly createdBy?: Extract<
     OrchestrationV2Command,
     { readonly type: 'message.dispatch' }
@@ -504,8 +504,8 @@ export function materializeFixtureInput(input: {
       projectId,
     });
     const ids = { threadId, projectId } satisfies FixtureIds;
-    const commands: Array<OrchestrationV2Command> = [];
-    const steps: Array<OrchestratorV2ScenarioStep> = [];
+    const commands: OrchestrationV2Command[] = [];
+    const steps: OrchestratorV2ScenarioStep[] = [];
     let messageIndex = 0;
     let runIndex = 0;
     let forkThreadId: ThreadId | undefined;
@@ -1009,7 +1009,7 @@ export function assertBaseProjection(input: {
   readonly transcript: ProviderReplayTranscript;
   readonly runCount: number;
   readonly providerTurnCountAtLeast?: number;
-  readonly runStatuses?: ReadonlyArray<OrchestrationV2RunStatus>;
+  readonly runStatuses?: readonly OrchestrationV2RunStatus[];
 }) {
   const projection = projectionFor(input.result, input.transcript.scenario);
 
@@ -1044,7 +1044,7 @@ export function assertBaseProjection(input: {
 
 export function assertRunOrdinals(
   projection: OrchestrationV2ThreadProjection,
-  expectedOrdinals: ReadonlyArray<number>,
+  expectedOrdinals: readonly number[],
 ) {
   assert.deepEqual(
     projection.runs.map((run) => run.ordinal),
@@ -1396,7 +1396,7 @@ export function assertReplayLabelPrefixCount(
 
 export function assertRuntimeRequestKinds(
   projection: OrchestrationV2ThreadProjection,
-  expectedKinds: ReadonlyArray<string>,
+  expectedKinds: readonly string[],
 ) {
   assert.deepEqual(
     projection.runtimeRequests.map((request) => request.kind),
@@ -1413,7 +1413,7 @@ export function assertAllRuntimeRequestsResolved(projection: OrchestrationV2Thre
 
 export function assertConversationMessageRoles(
   projection: OrchestrationV2ThreadProjection,
-  expectedRoles: ReadonlyArray<string>,
+  expectedRoles: readonly string[],
 ) {
   assert.deepEqual(
     projection.messages.map((message) => message.role),
@@ -1445,7 +1445,7 @@ export function assertNoAcpClientFileOrTerminalRequests(transcript: ProviderRepl
 
 export function assertUserMessagesInclude(
   projection: OrchestrationV2ThreadProjection,
-  expectedTexts: ReadonlyArray<string>,
+  expectedTexts: readonly string[],
 ) {
   for (const expectedText of expectedTexts) {
     assert.isTrue(
@@ -1459,7 +1459,7 @@ export function assertUserMessagesInclude(
 
 export function assertVisibleUserMessagesInclude(
   projection: OrchestrationV2ThreadProjection,
-  expectedTexts: ReadonlyArray<string>,
+  expectedTexts: readonly string[],
 ) {
   for (const expectedText of expectedTexts) {
     assert.isTrue(
@@ -1473,7 +1473,7 @@ export function assertVisibleUserMessagesInclude(
 
 export function assertVisibleUserMessagesExclude(
   projection: OrchestrationV2ThreadProjection,
-  rejectedTexts: ReadonlyArray<string>,
+  rejectedTexts: readonly string[],
 ) {
   for (const rejectedText of rejectedTexts) {
     assert.isFalse(
@@ -1487,7 +1487,7 @@ export function assertVisibleUserMessagesExclude(
 
 export function assertUserMessageInputIntents(
   projection: OrchestrationV2ThreadProjection,
-  expectedIntents: ReadonlyArray<OrchestrationV2UserMessageInputIntent>,
+  expectedIntents: readonly OrchestrationV2UserMessageInputIntent[],
 ) {
   assert.deepEqual(
     projection.turnItems

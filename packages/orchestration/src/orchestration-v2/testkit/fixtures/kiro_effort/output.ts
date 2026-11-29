@@ -22,13 +22,13 @@ interface Frame {
     readonly value?: unknown;
     readonly update?: {
       readonly sessionUpdate?: unknown;
-      readonly configOptions?: ReadonlyArray<ConfigOption>;
+      readonly configOptions?: readonly ConfigOption[];
     };
   };
-  readonly result?: { readonly configOptions?: ReadonlyArray<ConfigOption> };
+  readonly result?: { readonly configOptions?: readonly ConfigOption[] };
 }
 
-const effortOf = (configOptions: ReadonlyArray<ConfigOption> | undefined) =>
+const effortOf = (configOptions: readonly ConfigOption[] | undefined) =>
   configOptions?.find((option) => option.id === 'effortLevel')?.currentValue;
 
 /**

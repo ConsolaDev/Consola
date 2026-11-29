@@ -80,7 +80,7 @@ export type ThreadHistoryPrefix = {
 };
 
 export type SelectTimelinePageResult<Row extends HistoryRow = OrchestrationV2ProjectedTurnItem> = {
-  readonly items: ReadonlyArray<Row>;
+  readonly items: readonly Row[];
   readonly nextCursor: string | null;
   readonly hasMoreHistory: boolean;
   /**
@@ -126,7 +126,7 @@ export function projectedRowBoundedSnapshotEncodedBytes(
   return rowBytes;
 }
 
-function renumberPositions<Row extends HistoryRow>(items: ReadonlyArray<Row>): Row[] {
+function renumberPositions<Row extends HistoryRow>(items: readonly Row[]): Row[] {
   return items.map((row, position) => (row.position === position ? row : { ...row, position }));
 }
 
@@ -221,7 +221,7 @@ export function isFoldableWorkItem(item: HistoryRow['item']): boolean {
   );
 }
 
-export function deferWorkHistoryRows<Row extends HistoryRow>(items: ReadonlyArray<Row>): Row[] {
+export function deferWorkHistoryRows<Row extends HistoryRow>(items: readonly Row[]): Row[] {
   const blocked = new Set(
     items.flatMap(({ item }) =>
       item.runId != null &&
@@ -273,7 +273,7 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(items: ReadonlyArra
 }
 
 export function selectDeferredWorkPage<Row extends HistoryRow>(input: {
-  readonly items: ReadonlyArray<Row>;
+  readonly items: readonly Row[];
   readonly cursor: string;
   readonly throughEntryId?: string | undefined;
   readonly snapshotSequence: number;
@@ -306,7 +306,7 @@ export function selectDeferredWorkPage<Row extends HistoryRow>(input: {
 function threadHistoryTurnStarts(
   items: ReadonlyArray<HistoryRow['item']>,
   earlierRuns?: ReadonlySet<string>,
-): ReadonlyArray<boolean> {
+): readonly boolean[] {
   const startedRuns = new Set<string>(earlierRuns);
   return items.map((item) => {
     if (item.type !== 'user_message' && item.type !== 'notification') return false;
@@ -326,7 +326,7 @@ export function isThreadHistoryUserTurn(item: HistoryRow['item']): boolean {
  * Always admit at least one row so oversized items cannot deadlock paging.
  */
 function selectOlderTimelinePage<Row extends HistoryRow>(input: {
-  readonly items: ReadonlyArray<Row>;
+  readonly items: readonly Row[];
   readonly exclusiveEndIndex: number;
   readonly snapshotSequence: number;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
@@ -407,7 +407,7 @@ function selectOlderTimelinePage<Row extends HistoryRow>(input: {
 }
 
 export function selectRecentTimelineWindow(input: {
-  readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly items: readonly OrchestrationV2ProjectedTurnItem[];
   readonly snapshotSequence: number;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
   readonly rowEncodedBytes?: ((row: OrchestrationV2ProjectedTurnItem) => number) | undefined;
@@ -422,7 +422,7 @@ export function selectRecentTimelineWindow(input: {
 }
 
 export function findCursorEndIndex(
-  items: ReadonlyArray<HistoryRow>,
+  items: readonly HistoryRow[],
   cursor: ThreadHistoryCursorPayload,
 ): number {
   const byIdentity = items.findIndex(
@@ -446,7 +446,7 @@ export function findCursorEndIndex(
  * or they drop the target again.
  */
 export function olderHistoryPagePolicy<Row extends HistoryRow>(input: {
-  readonly items: ReadonlyArray<Row>;
+  readonly items: readonly Row[];
   readonly cursor: string;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
   readonly throughEntryId?: string | undefined;
@@ -479,7 +479,7 @@ export function olderHistoryPagePolicy<Row extends HistoryRow>(input: {
 }
 
 export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
-  readonly items: ReadonlyArray<Row>;
+  readonly items: readonly Row[];
   readonly cursor: string;
   readonly snapshotSequence: number;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
@@ -507,7 +507,7 @@ export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
  * legacy steer and hide it, so a page carries the requests its results need.
  */
 export function missingInterruptRequests<Row extends HistoryRow>(
-  items: ReadonlyArray<Row>,
+  items: readonly Row[],
   page: ReadonlyArray<Pick<HistoryRow, 'item' | 'sourceThreadId' | 'sourceItemId' | 'position'>>,
 ): Row[] {
   const runs = new Set<string>();
@@ -561,7 +561,7 @@ function isRetainedDependency(
 /** Retain small requests outside the visible window; later result pages still need them for attempt/run reducers. */
 function retainedInterruptRequestTurnItems(
   projection: OrchestrationV2ThreadProjection,
-  visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  visible: readonly OrchestrationV2ProjectedTurnItem[],
 ): OrchestrationV2TurnItem[] {
   const visibleLocalIds = new Set<string>();
   for (const row of visible) {
@@ -586,14 +586,14 @@ function retainedInterruptRequestTurnItems(
 
 function localTurnItemsForVisibleWindow(
   projection: OrchestrationV2ThreadProjection,
-  visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  visible: readonly OrchestrationV2ProjectedTurnItem[],
 ): OrchestrationV2TurnItem[] {
   return visible.filter((row) => isLocalProjectedRow(projection, row)).map((row) => row.item);
 }
 
 function messagesForBoundedProjection(
   projection: OrchestrationV2ThreadProjection,
-  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  turnItems: readonly OrchestrationV2TurnItem[],
 ): OrchestrationV2ThreadProjection['messages'] {
   const retainedMessageIds = new Set<string>();
   for (const item of turnItems) {
@@ -645,8 +645,8 @@ export function computeLatestLocalTurnOrdinal(
 }
 
 export function boundedTimelineEncodedBytes(input: {
-  readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly visibleTurnItems: readonly OrchestrationV2ProjectedTurnItem[];
+  readonly turnItems: readonly OrchestrationV2TurnItem[];
 }): number {
   let total = 0;
   for (const row of input.visibleTurnItems) {

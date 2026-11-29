@@ -34,7 +34,7 @@ export const fakePass = (input: {
  * the clock's now, and writes each one down in `issued`.
  */
 export const fakePassProvider = Effect.fn('fakePassProvider')(function* (
-  issued: Ref.Ref<Array<string>>,
+  issued: Ref.Ref<string[]>,
   lifetimeSeconds: number,
 ) {
   const now = yield* Clock.currentTimeMillis;

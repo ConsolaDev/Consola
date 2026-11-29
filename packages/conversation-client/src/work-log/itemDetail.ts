@@ -90,13 +90,13 @@ export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean
 
 export interface FileSearchResultGroup {
   readonly fileName: string;
-  readonly results: ReadonlyArray<OrchestrationV2FileSearchResult>;
+  readonly results: readonly OrchestrationV2FileSearchResult[];
 }
 
 /** Results under one heading per file, in first-seen order, the way `rg --heading` prints them. */
 export function groupFileSearchResults(
-  results: ReadonlyArray<OrchestrationV2FileSearchResult>,
-): ReadonlyArray<FileSearchResultGroup> {
+  results: readonly OrchestrationV2FileSearchResult[],
+): readonly FileSearchResultGroup[] {
   const groups = new Map<string, OrchestrationV2FileSearchResult[]>();
   for (const result of results) {
     const group = groups.get(result.fileName);
@@ -106,7 +106,7 @@ export function groupFileSearchResults(
   return Array.from(groups, ([fileName, grouped]) => ({ fileName, results: grouped }));
 }
 
-function fileSearchResultsText(results: ReadonlyArray<OrchestrationV2FileSearchResult>): string {
+function fileSearchResultsText(results: readonly OrchestrationV2FileSearchResult[]): string {
   const groups = groupFileSearchResults(results).map((group) => [
     group.fileName,
     ...group.results.flatMap((result) => {
@@ -153,7 +153,7 @@ export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null
 
 export function turnItemOutputImages(
   item: OrchestrationV2TurnItem,
-): ReadonlyArray<ToolOutputImageAsset> {
+): readonly ToolOutputImageAsset[] {
   if (item.type !== 'dynamic_tool' || item.outputOmitted === true) return [];
   return toolOutputImages(item.output).map((_, index) => ({
     _tag: 'tool-output-image',

@@ -18,7 +18,7 @@ export const ANTIGRAVITY_AUTH_METHODS = [
   { value: 'oauth-business', label: 'Gemini Enterprise' },
   { value: 'gemini-api-key', label: 'Gemini API key' },
   { value: 'agent-platform', label: 'Agent Platform (Vertex AI)' },
-] as const satisfies ReadonlyArray<ProviderSettingsFormOption>;
+] as const satisfies readonly ProviderSettingsFormOption[];
 export const AntigravityAuthMethod = Schema.Literals(
   ANTIGRAVITY_AUTH_METHODS.map((method) => method.value),
 );

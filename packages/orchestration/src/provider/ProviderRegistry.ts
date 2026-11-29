@@ -64,39 +64,37 @@ export type ProviderMaintenanceActionKind = 'update';
 export class ProviderRegistry extends Context.Service<
   ProviderRegistry,
   {
-    readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
+    readonly getProviders: Effect.Effect<readonly ServerProvider[]>;
 
-    readonly refresh: (
-      provider?: ProviderDriverKind,
-    ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+    readonly refresh: (provider?: ProviderDriverKind) => Effect.Effect<readonly ServerProvider[]>;
 
     /** Unknown instance ids return the cached list without error. */
     readonly refreshInstance: (
       instanceId: ProviderInstanceId,
-    ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+    ) => Effect.Effect<readonly ServerProvider[]>;
 
     /** Re-reads secret-backed environments first, so a fixed secret applies without a restart. */
     readonly reloadSecretsAndRefresh: (
       instanceId?: ProviderInstanceId,
-    ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+    ) => Effect.Effect<readonly ServerProvider[]>;
 
     /**
      * Rebuilds and re-checks enabled instances not yet found installed after the host environment
      * changed. Drivers copy the environment when built, so only a rebuild sees a later PATH.
      */
-    readonly rebuildMissingAndRefresh: Effect.Effect<ReadonlyArray<ServerProvider>>;
+    readonly rebuildMissingAndRefresh: Effect.Effect<readonly ServerProvider[]>;
 
     /** Rebuilds and refreshes only the instances that read a secret, with the value the caller just read. */
     readonly applySecretAndRefresh: (
       reference: SecretReference,
       value: string,
-    ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+    ) => Effect.Effect<readonly ServerProvider[]>;
 
     /** Only refreshed instances can verify an update; the published list still includes every row. */
     readonly refreshAfterUpdate: (
       provider: ProviderDriverKind,
       selectedInstanceId: ProviderInstanceId,
-    ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+    ) => Effect.Effect<readonly ServerProvider[]>;
 
     readonly refreshWorkspaceSnapshot: (input: {
       readonly instanceId: ProviderInstanceId;
@@ -104,7 +102,7 @@ export class ProviderRegistry extends Context.Service<
       /** Directory the driver scans; the snapshot stays keyed by `cwd`. Defaults to `cwd`. */
       readonly scanCwd?: string;
       readonly fresh?: boolean;
-    }) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+    }) => Effect.Effect<readonly ServerProvider[]>;
 
     /**
      * Modes the instance offers that cannot run in `scanCwd`. Empty for an unknown instance and
@@ -113,7 +111,7 @@ export class ProviderRegistry extends Context.Service<
     readonly runtimeModeLimits: (input: {
       readonly instanceId: ProviderInstanceId;
       readonly scanCwd: string;
-    }) => Effect.Effect<ReadonlyArray<ProviderRuntimeModeLimit>>;
+    }) => Effect.Effect<readonly ProviderRuntimeModeLimit[]>;
 
     /**
      * Drop Consola-owned model caches before an explicit model refresh. Pass the
@@ -146,15 +144,15 @@ export class ProviderRegistry extends Context.Service<
       readonly action: ProviderMaintenanceActionKind;
       readonly state: ServerProviderUpdateState | null;
       readonly targetVersion?: string | undefined;
-    }) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+    }) => Effect.Effect<readonly ServerProvider[]>;
 
-    readonly streamChanges: Stream.Stream<ReadonlyArray<ServerProvider>>;
+    readonly streamChanges: Stream.Stream<readonly ServerProvider[]>;
   }
 >()('@consola/orchestration/provider/ProviderRegistry') {}
 
 const loadProviders = (
-  providerSources: ReadonlyArray<ProviderSnapshotSource>,
-): Effect.Effect<ReadonlyArray<ServerProvider>> =>
+  providerSources: readonly ProviderSnapshotSource[],
+): Effect.Effect<readonly ServerProvider[]> =>
   Effect.forEach(
     providerSources,
     (providerSource) =>
@@ -438,8 +436,8 @@ export const mergeProviderSnapshot = (
 };
 
 const haveProvidersChanged = (
-  previousProviders: ReadonlyArray<ServerProvider>,
-  nextProviders: ReadonlyArray<ServerProvider>,
+  previousProviders: readonly ServerProvider[],
+  nextProviders: readonly ServerProvider[],
 ): boolean => !Equal.equals(previousProviders, nextProviders);
 
 const correlateSnapshotWithSource = (
@@ -490,7 +488,7 @@ export const layer = Layer.effect(
     const path = yield* Path.Path;
 
     const changesPubSub = yield* Effect.acquireRelease(
-      PubSub.unbounded<ReadonlyArray<ServerProvider>>(),
+      PubSub.unbounded<readonly ServerProvider[]>(),
       PubSub.shutdown,
     );
 
@@ -571,7 +569,7 @@ export const layer = Layer.effect(
         manifest.compatibility,
         ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
       );
-    const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>(
+    const providersRef = yield* Ref.make<readonly ServerProvider[]>(
       bootProviders.map((provider) => classifyCompatibility(provider, initialManifest)),
     );
     const workspaceRefreshesRef = yield* Ref.make<
@@ -630,7 +628,7 @@ export const layer = Layer.effect(
     });
 
     const upsertProviders = Effect.fn('upsertProviders')(function* (
-      nextProviders: ReadonlyArray<ServerProvider>,
+      nextProviders: readonly ServerProvider[],
       options?: {
         readonly publish?: boolean;
         readonly persist?: boolean;
@@ -783,7 +781,7 @@ export const layer = Layer.effect(
       );
     });
 
-    type RefreshAllCompletion = Deferred.Deferred<ReadonlyArray<ServerProvider>>;
+    type RefreshAllCompletion = Deferred.Deferred<readonly ServerProvider[]>;
     // A refresh is how a user asks Consola to see a CLI installed since launch; a burst shares one probe.
     // Drivers copy the environment when built, so instances still missing their CLI are rebuilt
     // on the new PATH. They cannot have live sessions, and installed ones keep theirs.
@@ -836,7 +834,7 @@ export const layer = Layer.effect(
           if (Option.isSome(inFlight)) {
             return [{ owner: false, completion: inFlight.value }, inFlight];
           }
-          const completion = Deferred.makeUnsafe<ReadonlyArray<ServerProvider>>();
+          const completion = Deferred.makeUnsafe<readonly ServerProvider[]>();
           return [{ owner: true, completion }, Option.some(completion)];
         },
       );
@@ -1213,7 +1211,7 @@ export const layer = Layer.effect(
     });
 
     const updateProviders = (
-      update: (providers: ReadonlyArray<ServerProvider>) => ReadonlyArray<ServerProvider>,
+      update: (providers: readonly ServerProvider[]) => readonly ServerProvider[],
     ) =>
       Ref.modify(providersRef, (currentProviders) => {
         const nextProviders = update(currentProviders);

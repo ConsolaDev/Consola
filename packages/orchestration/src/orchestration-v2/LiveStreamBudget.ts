@@ -102,7 +102,7 @@ export const makeLiveStreamBudget = Effect.fn('makeLiveStreamBudget')(function* 
 
   const replace = <A extends object>(
     previous: ReadonlyArray<RetainedLiveItem<unknown>>,
-    values: ReadonlyArray<A>,
+    values: readonly A[],
     payload: (value: A) => object = (value) => value,
   ) =>
     Effect.suspend(() => {

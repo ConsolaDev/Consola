@@ -19,7 +19,7 @@ const SPROCKET = ProviderDriverKind.make('sprocketAgent');
 const CURSOR = ProviderDriverKind.make('cursor');
 
 /** The one harness this host registers, a form of the shape a harness's client entry gives. */
-const CATALOG: ReadonlyArray<ProviderSettingsForm> = [
+const CATALOG: readonly ProviderSettingsForm[] = [
   {
     driverKind: SPROCKET,
     label: 'Sprocket',

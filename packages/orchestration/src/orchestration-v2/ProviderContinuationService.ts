@@ -15,7 +15,7 @@ import { isUndeliveredMailboxSteer } from './NotificationMailbox.ts';
 
 const CONTINUATION_MESSAGE_TEXT = 'Background task completed.';
 
-function delegatedCompletionText(taskIds: ReadonlyArray<string>): string {
+function delegatedCompletionText(taskIds: readonly string[]): string {
   const taskList = taskIds.join(', ');
   return taskIds.length === 1
     ? `Delegated task ${taskList} reached a terminal state. Use task_status with taskId ${taskList} to read the result.`

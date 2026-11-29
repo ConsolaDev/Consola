@@ -44,7 +44,7 @@ function base64DecodedLength(encoded: string): number {
 
 interface StripContext {
   readonly output: unknown;
-  served: ReadonlyArray<unknown> | undefined;
+  served: readonly unknown[] | undefined;
 }
 
 function isServed(context: StripContext, record: UnknownRecord): boolean {
@@ -64,7 +64,7 @@ function strip(
     return value;
   }
   if (Array.isArray(value)) {
-    let next: Array<unknown> | undefined;
+    let next: unknown[] | undefined;
     for (let index = 0; index < value.length; index += 1) {
       const entry = value[index];
       const stripped = strip(entry, undefined, context, depth + 1);

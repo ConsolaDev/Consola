@@ -18,10 +18,10 @@ const MAX_NAME_LENGTH = 256;
 const MAX_RESOURCE_URI_LENGTH = 4096;
 
 export interface McpAppCsp {
-  readonly connectDomains?: ReadonlyArray<string>;
-  readonly resourceDomains?: ReadonlyArray<string>;
-  readonly frameDomains?: ReadonlyArray<string>;
-  readonly baseUriDomains?: ReadonlyArray<string>;
+  readonly connectDomains?: readonly string[];
+  readonly resourceDomains?: readonly string[];
+  readonly frameDomains?: readonly string[];
+  readonly baseUriDomains?: readonly string[];
 }
 
 export interface McpAppPermissions {
@@ -44,7 +44,7 @@ export interface McpAppReference {
 // Accept only scheme-qualified origins with optional subdomain wildcards to prevent policy widening.
 const DOMAIN_PATTERN = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$/i;
 
-function readDomains(value: unknown): ReadonlyArray<string> | undefined {
+function readDomains(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const domains = value
     .filter(
@@ -60,10 +60,10 @@ function readDomains(value: unknown): ReadonlyArray<string> | undefined {
 export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
   if (!Predicate.isObject(value)) return undefined;
   const csp: {
-    connectDomains?: ReadonlyArray<string>;
-    resourceDomains?: ReadonlyArray<string>;
-    frameDomains?: ReadonlyArray<string>;
-    baseUriDomains?: ReadonlyArray<string>;
+    connectDomains?: readonly string[];
+    resourceDomains?: readonly string[];
+    frameDomains?: readonly string[];
+    baseUriDomains?: readonly string[];
   } = {};
   for (const key of [
     'connectDomains',
@@ -167,7 +167,7 @@ export function mcpAppToolCallableByApp(meta: unknown): boolean {
 /** Block undeclared origins, including self, which would expose T3's API. */
 export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string {
   const resources = csp?.resourceDomains?.join(' ') ?? '';
-  const list = (domains: ReadonlyArray<string> | undefined, fallback: string) =>
+  const list = (domains: readonly string[] | undefined, fallback: string) =>
     domains === undefined || domains.length === 0 ? fallback : domains.join(' ');
   return [
     "default-src 'none'",
@@ -345,7 +345,7 @@ export interface McpAppDocumentResponse {
 export function mcpAppDocumentResponse(input: {
   readonly html: string;
   readonly csp: McpAppCsp | undefined;
-  readonly frameAncestors?: ReadonlyArray<string>;
+  readonly frameAncestors?: readonly string[];
 }): McpAppDocumentResponse {
   const body = injectMcpAppDocumentBootstrap(
     injectMcpAppCookieBootstrap(injectMcpAppThemeBootstrap(input.html)),
@@ -368,7 +368,7 @@ export function mcpAppDocumentResponse(input: {
 }
 
 export function mcpAppAllowAttribute(permissions: McpAppPermissions | undefined): string {
-  const features: Array<string> = [];
+  const features: string[] = [];
   if (permissions?.camera) features.push('camera');
   if (permissions?.microphone) features.push('microphone');
   if (permissions?.geolocation) features.push('geolocation');

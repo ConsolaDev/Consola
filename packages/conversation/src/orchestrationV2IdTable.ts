@@ -53,7 +53,7 @@ function internRecordIds(container: JsonObject, ids: Array<string | number>): Js
 }
 
 // Mutates freshly parsed JSON in place; the client owns it and this avoids a copy.
-function expandRecordIds(container: JsonObject, ids: ReadonlyArray<unknown>): void {
+function expandRecordIds(container: JsonObject, ids: readonly unknown[]): void {
   const expandRecord = (record: JsonObject) => {
     for (const key in record) {
       const value = record[key];
@@ -103,7 +103,7 @@ export const withRecordIdTable = <S extends Schema.Top>(
       decode: SchemaGetter.transform((raw: unknown): Encoded => {
         if (!isObject(raw) || !Array.isArray(raw.ids)) return raw as Encoded;
         // Consumed on the parsed object itself, so decoding it again is a no-op.
-        const ids: ReadonlyArray<unknown> = raw.ids;
+        const ids: readonly unknown[] = raw.ids;
         delete raw.ids;
         const key = container(raw);
         const target = key === null ? raw : key === undefined ? undefined : raw[key];

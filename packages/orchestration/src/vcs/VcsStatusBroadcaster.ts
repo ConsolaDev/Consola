@@ -91,7 +91,7 @@ function diagnosticFailureOperation(value: unknown): string | undefined {
   return undefined;
 }
 
-function addUniqueDiagnosticValue(values: Array<string>, value: string | undefined): void {
+function addUniqueDiagnosticValue(values: string[], value: string | undefined): void {
   if (
     value !== undefined &&
     values.length < MAX_FAILURE_DIAGNOSTIC_VALUES &&
@@ -102,9 +102,9 @@ function addUniqueDiagnosticValue(values: Array<string>, value: string | undefin
 }
 
 function remoteRefreshFailureDiagnostics(cause: Cause.Cause<unknown>) {
-  const failureTags: Array<string> = [];
-  const failureOperations: Array<string> = [];
-  const defectTags: Array<string> = [];
+  const failureTags: string[] = [];
+  const failureOperations: string[] = [];
+  const defectTags: string[] = [];
   let failureCount = 0;
   let defectCount = 0;
   let interruptionCount = 0;
@@ -672,7 +672,7 @@ export const make = Effect.gen(function* () {
   const maybeAutoPull = Effect.fn('VcsStatusBroadcaster.maybeAutoPull')(function* (
     cwd: string,
     remoteRead: CachedRemoteStatus | null,
-    policyCwds: ReadonlyArray<string>,
+    policyCwds: readonly string[],
   ) {
     const remote = remoteRead?.value ?? null;
     let pullAttempted = false;
@@ -729,7 +729,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     options?: {
       readonly refreshUpstream?: boolean;
-      readonly policyCwds?: ReadonlyArray<string>;
+      readonly policyCwds?: readonly string[];
       /** Git inputs seen before this poller's last full local read. */
       readonly inputsAtLocalRead?: Ref.Ref<string | null>;
     },

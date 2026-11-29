@@ -171,8 +171,8 @@ describe('Claude Agent SDK replay fixtures', () => {
 
     const moveOpenToolBeforeRootResult = (
       move: boolean,
-      entries: ReadonlyArray<ProviderReplayEntry>,
-    ): ReadonlyArray<ProviderReplayEntry> => {
+      entries: readonly ProviderReplayEntry[],
+    ): readonly ProviderReplayEntry[] => {
       if (!move) return entries;
       const toolIndex = entries.findIndex(
         (entry) =>
@@ -301,7 +301,7 @@ describe('Claude Agent SDK replay fixtures', () => {
             ...transcript,
             entries: moveOpenToolBeforeRootResult(
               opens === 'before root settles',
-              transcript.entries.flatMap((entry): ReadonlyArray<ProviderReplayEntry> => {
+              transcript.entries.flatMap((entry): readonly ProviderReplayEntry[] => {
                 if (entry.type !== 'emit_inbound') return [entry];
                 const frame = entry.frame as Record<string, any>;
                 if (

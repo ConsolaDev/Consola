@@ -63,8 +63,8 @@ export interface ProjectUpdateInput extends ProjectUpdatePayload {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   /** Added to, and removed by path from, the list the project has when the update commits. */
-  readonly trackFolders?: ReadonlyArray<ProjectTrackedFolder> | undefined;
-  readonly untrackFolders?: ReadonlyArray<string> | undefined;
+  readonly trackFolders?: readonly ProjectTrackedFolder[] | undefined;
+  readonly untrackFolders?: readonly string[] | undefined;
 }
 
 export interface ProjectBootstrapInput extends ProjectCreateInput {}
@@ -178,15 +178,15 @@ export class ProjectService extends Context.Service<
       readonly cursor: number;
       readonly limit: number;
     }) => Effect.Effect<
-      { readonly projects: ReadonlyArray<Project>; readonly nextCursor: number | null },
+      { readonly projects: readonly Project[]; readonly nextCursor: number | null },
       ProjectOperationError
     >;
     readonly getShell: (
       projectId: ProjectId,
     ) => Effect.Effect<Option.Option<OrchestrationProjectShell>, ProjectOperationError>;
     readonly listShells: (options?: {
-      readonly projectIds?: ReadonlyArray<ProjectId>;
-    }) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, ProjectOperationError>;
+      readonly projectIds?: readonly ProjectId[];
+    }) => Effect.Effect<readonly OrchestrationProjectShell[], ProjectOperationError>;
   }
 >()('@consola/orchestration/project/ProjectService') {}
 
@@ -319,7 +319,7 @@ export const make = Effect.gen(function* () {
     });
   });
   // A folder may be missing from disk: it shows as missing until it is restored or removed.
-  const withDiscovered = (workspaceRoot: string, added: ReadonlyArray<ProjectTrackedFolder>) =>
+  const withDiscovered = (workspaceRoot: string, added: readonly ProjectTrackedFolder[]) =>
     projectFolders({ workspaceRoot, trackedFolders: added }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
@@ -328,15 +328,15 @@ export const make = Effect.gen(function* () {
   const normalizeTrackedFolders = Effect.fn('ProjectService.normalizeTrackedFolders')(function* (
     projectId: ProjectId,
     workspaceRoot: string,
-    folders: ReadonlyArray<ProjectTrackedFolder>,
-    known: ReadonlyArray<ProjectTrackedFolder> = [],
+    folders: readonly ProjectTrackedFolder[],
+    known: readonly ProjectTrackedFolder[] = [],
   ) {
     const invalid = (detail: string) => Effect.fail(new ProjectInvalidError({ projectId, detail }));
     const realPath = (target: string) =>
       fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
     // Compared by what a symlink points at, so an alias cannot pass for another folder.
     const realRoot = yield* realPath(workspaceRoot);
-    const normalized: Array<ProjectTrackedFolder> = [];
+    const normalized: ProjectTrackedFolder[] = [];
     const seen = new Set<string>();
     // The server finds the repositories inside the project folder itself; callers add the rest.
     for (const folder of folders.filter((entry) => entry.discovered !== true)) {
@@ -680,7 +680,7 @@ export const make = Effect.gen(function* () {
             root === current.workspaceRoot
           )
             return command;
-          const listed: ReadonlyArray<ProjectTrackedFolder> =
+          const listed: readonly ProjectTrackedFolder[] =
             input.trackedFolders ?? current.trackedFolders;
           const kept = listed.filter(
             (folder) => folder.discovered !== true && !untracked.has(path.resolve(folder.path)),

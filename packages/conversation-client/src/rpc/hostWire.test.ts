@@ -35,7 +35,7 @@ const decodeProbe = Schema.decodeUnknownSync(Schema.toCodecJson(WsServerProbeRpc
 interface RpcAnswer {
   readonly _tag: string;
   readonly requestId?: string;
-  readonly values?: ReadonlyArray<unknown>;
+  readonly values?: readonly unknown[];
   readonly exit?: { readonly _tag: string; readonly value?: unknown };
 }
 
@@ -46,8 +46,8 @@ interface RpcAnswer {
 function askOverSocket(
   socketUrl: string,
   requests: ReadonlyArray<{ readonly id: string; readonly tag: string; readonly payload: unknown }>,
-  until: (answers: ReadonlyArray<RpcAnswer>) => boolean,
-): Promise<ReadonlyArray<RpcAnswer>> {
+  until: (answers: readonly RpcAnswer[]) => boolean,
+): Promise<readonly RpcAnswer[]> {
   return new Promise((resolve, reject) => {
     const answers: RpcAnswer[] = [];
     const socket = new WebSocket(socketUrl);

@@ -58,7 +58,7 @@ import * as VcsProcess from './VcsProcess.ts';
 export interface ExecuteGitInput {
   readonly operation: string;
   readonly cwd: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly stdin?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly allowNonZeroExit?: boolean;
@@ -367,7 +367,7 @@ export interface PushHooks {
    * The files the digest covers: each hook file Git starts and, where that is the shim husky 9
    * and Vite+ install, the runner `h` beside it and the script of the hook's name one directory up.
    */
-  readonly files: ReadonlyArray<string>;
+  readonly files: readonly string[];
   /** The hooks Git's configuration defines for a push (`hook.<name>.command`), which Git 2.54 runs too. */
   readonly commands: ReadonlyArray<{ readonly name: string; readonly command: string }>;
   /**
@@ -623,7 +623,7 @@ const nowFreshness = Effect.fn('GitVcsDriver.nowFreshness')(function* () {
   };
 });
 
-function chunkPathsForGitCheckIgnore(relativePaths: ReadonlyArray<string>): string[][] {
+function chunkPathsForGitCheckIgnore(relativePaths: readonly string[]): string[][] {
   const chunks: string[][] = [];
   let chunk: string[] = [];
   let chunkBytes = 0;
@@ -683,7 +683,7 @@ function parseGitRemoteVerboseOutput(
 }
 
 // Trace output and deprecation warnings can precede Git's own message, so check every line.
-const hasStderrLine = (stderr: string, prefixes: ReadonlyArray<string>) =>
+const hasStderrLine = (stderr: string, prefixes: readonly string[]) =>
   stderr.split('\n').some((line) => prefixes.some((prefix) => line.startsWith(prefix)));
 
 /** Operation of the error raised when Git cannot say whether a cwd is a work tree. */
@@ -694,7 +694,7 @@ const gitCommand = Effect.fn('GitVcsDriver.gitCommand')(
     process: VcsProcess.VcsProcess['Service'],
     operation: string,
     cwd: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options?: {
       readonly stdin?: string;
       readonly onSpawn?: () => void;
@@ -750,7 +750,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
   const probeWorkTree = Effect.fn('GitVcsDriver.probeWorkTree')(function* (
     operation: string,
     cwd: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     maxOutputBytes: number,
   ) {
     const result = yield* gitCommand(vcsProcess, operation, cwd, args, {
@@ -1217,7 +1217,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
     );
 
   // Nested checkouts have their own checkpoints; unexcluded, the outer one records them as gitlinks.
-  const excludedPathspecs = (excludePaths: ReadonlyArray<string> | undefined) =>
+  const excludedPathspecs = (excludePaths: readonly string[] | undefined) =>
     (excludePaths ?? []).map((relativePath) => `:(exclude,literal)${relativePath}`);
 
   const checkpointIdentity: NodeJS.ProcessEnv = {
@@ -1709,7 +1709,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
           }
         }
 
-        const stageFiles = (exclusions: ReadonlyArray<string>, ignoreErrors = false) =>
+        const stageFiles = (exclusions: readonly string[], ignoreErrors = false) =>
           execute({
             operation,
             cwd: input.cwd,
@@ -1779,7 +1779,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                   GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
                   GIT_QUARANTINE_PATH: undefined,
                 };
-                const exclusions: Array<string> = [];
+                const exclusions: string[] = [];
                 for (const entry of candidates) {
                   const nestedCwd = path.join(input.cwd, entry);
                   if (
@@ -2619,7 +2619,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
         return null;
       }
 
-      const listLines = (args: ReadonlyArray<string>, stdin?: string, timeoutMs?: number) =>
+      const listLines = (args: readonly string[], stdin?: string, timeoutMs?: number) =>
         execute({
           operation,
           cwd: input.cwd,
@@ -2630,7 +2630,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
           maxOutputBytes: VcsDriver.CHECKPOINT_DIFF_MAX_OUTPUT_BYTES,
           outputMode: 'error',
         }).pipe(Effect.map((result) => result.stdout.split('\n').filter((line) => line !== '')));
-      const listPaths = (args: ReadonlyArray<string>, stdin?: string) =>
+      const listPaths = (args: readonly string[], stdin?: string) =>
         execute({
           operation,
           cwd: input.cwd,
@@ -2691,8 +2691,8 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
       // date and reads a timestamp before 1973 as now. Walking many reflogs at once slows down
       // quadratically with the refs passed: --all took 40 s in a repository with 29k refs.
       const walkReflogs = Effect.fn('GitVcsDriver.checkpoints.walkReflogs')(function* (
-        revisionArgs: ReadonlyArray<string>,
-        refs: ReadonlyArray<string>,
+        revisionArgs: readonly string[],
+        refs: readonly string[],
       ) {
         const lines = yield* listLines(
           [
@@ -2751,7 +2751,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
       // Older Git gets dense combined diffs, which miss a conflict resolved to one side's
       // version, so it also keeps every path more than one parent changed since the merge base.
       const remerge = yield* supportsRemergeDiff(input.cwd);
-      const listMergeSharedPaths = (args: ReadonlyArray<string>, stdin?: string) =>
+      const listMergeSharedPaths = (args: readonly string[], stdin?: string) =>
         listLines(['rev-list', '--merges', '--parents', ...args], stdin).pipe(
           Effect.flatMap((merges) =>
             Effect.forEach(
@@ -2760,7 +2760,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                 const parents = merge.split(' ').slice(1);
                 const [base] = yield* listLines(['merge-base', '--octopus', ...parents]).pipe(
                   // Unrelated histories have no merge base; the combined diff still applies.
-                  Effect.orElseSucceed((): ReadonlyArray<string> => []),
+                  Effect.orElseSucceed((): readonly string[] => []),
                 );
                 if (base === undefined) return [];
                 const changed = yield* Effect.forEach(
@@ -2780,7 +2780,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
           ),
           Effect.map((lists) => lists.flat()),
         );
-      const listCommitPaths = (args: ReadonlyArray<string>, stdin?: string) =>
+      const listCommitPaths = (args: readonly string[], stdin?: string) =>
         remerge
           ? listPaths(['log', ...args, '--format=', '--diff-merges=remerge'], stdin)
           : Effect.all(

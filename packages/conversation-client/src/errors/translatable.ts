@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
  * One or more `msg()` sentences shown together, joined by a space. Errors carry it beside
  * their English `message` so logs and English comparisons keep working.
  */
-export type MarkedText = ReadonlyArray<string>;
+export type MarkedText = readonly string[];
 export const MarkedText = Schema.Array(Schema.String);
 
 // `msg` formats its sentence in English as it marks it (`../i18n.ts`), so a marked sentence is

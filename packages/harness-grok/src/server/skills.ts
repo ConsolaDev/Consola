@@ -41,7 +41,7 @@ class GrokSkillsProbeError extends Schema.TaggedError<GrokSkillsProbeError>()(
   }
 }
 
-function decodeGrokInspectSkills(stdout: string): ReadonlyArray<ServerProviderSkill> | undefined {
+function decodeGrokInspectSkills(stdout: string): readonly ServerProviderSkill[] | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);

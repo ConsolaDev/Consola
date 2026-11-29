@@ -2,7 +2,7 @@ import type { ProviderInteractionMode } from '@consola/conversation';
 import type { McpToolExposureMode } from './mcpSession.ts';
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
-export const consolaOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
+export const consolaOrchestrationSections = (nativeSubagents = true): readonly string[] => [
   `## Consola orchestration
 
 Ordinary coding tasks need no Consola tools.

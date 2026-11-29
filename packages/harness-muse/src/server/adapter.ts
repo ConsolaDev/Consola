@@ -202,7 +202,7 @@ export interface MuseAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
   readonly settings: MuseSettings;
   readonly environment: NodeJS.ProcessEnv;
-  readonly modelCatalog?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
+  readonly modelCatalog?: Effect.Effect<readonly ServerProviderModel[]>;
   readonly createHost?: typeof createMuseSdkHost;
   readonly requestTimeoutMs?: number;
   readonly nativeEventLogger?: ProviderEventLoggers.EventNdjsonLogger;
@@ -225,7 +225,7 @@ interface ActiveTurn {
   readonly started: Map<string, DateTime.Utc>;
   readonly dirty: Set<string>;
   readonly settledRequests: Set<string>;
-  readonly retries: Array<MuseRetryRow>;
+  readonly retries: MuseRetryRow[];
   readonly done: Deferred.Deferred<void>;
   todoPlanId?: PlanId;
   nextOrdinal: number;
@@ -369,7 +369,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
       const observedChildren = new Map<string, ActiveTurn>();
       const childrenByItemId = new Map<string, ChildContext>();
       const agentTitles = new Map<string, string>();
-      const finishedBackground: Array<BackgroundWorkReport> = [];
+      const finishedBackground: BackgroundWorkReport[] = [];
       let wake:
         | { readonly nativeId: string; readonly events: Array<[string, unknown]> }
         | undefined;
@@ -1647,7 +1647,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           }
           case 'session/todoListChanged': {
             const todo = yield* decode(MuseTodoList, params);
-            const steps: ReadonlyArray<OrchestrationV2PlanStep> = todo.items
+            const steps: readonly OrchestrationV2PlanStep[] = todo.items
               .filter((item) => item.text.trim() && item.status !== 'cancelled')
               .map((item, index) => ({
                 id: `${turn.nativeId}:todo:${index}`,

@@ -611,7 +611,7 @@ it.effect('recovers terminal subagent results until their cross-thread transfer 
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const parent = yield* createThread('subagent-parent');
-    const children: Array<ThreadId> = [];
+    const children: ThreadId[] = [];
     for (const name of ['terminal', 'archived', 'deleted', 'running', 'held', 'queued']) {
       const child = yield* createThread(`subagent-${name}`, {
         lineage: { parentThreadId: parent, relationshipToParent: 'subagent', rootThreadId: parent },

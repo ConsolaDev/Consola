@@ -37,9 +37,9 @@ export interface ThreadFolder {
 }
 
 export interface ThreadWorkspace {
-  readonly folders: ReadonlyArray<ThreadFolder>;
+  readonly folders: readonly ThreadFolder[];
   /** Paths of the folders outside the thread's cwd, which an agent needs granted to reach. */
-  readonly extraRoots: ReadonlyArray<string>;
+  readonly extraRoots: readonly string[];
 }
 
 const EMPTY_WORKSPACE: ThreadWorkspace = { folders: [], extraRoots: [] };
@@ -65,8 +65,8 @@ export class WorkspaceFolders extends Context.Service<
       readonly projectId: ProjectId;
       readonly worktreePath: string | null;
       /** The thread's `forThread` folders; passed in so the project is walked once. */
-      readonly folders: ReadonlyArray<ThreadFolder>;
-    }) => Effect.Effect<ReadonlyArray<ThreadFolder>, WorkspaceFoldersError>;
+      readonly folders: readonly ThreadFolder[];
+    }) => Effect.Effect<readonly ThreadFolder[], WorkspaceFoldersError>;
     readonly list: (
       input: WorkspaceListFoldersInput,
     ) => Effect.Effect<WorkspaceListFoldersResult, WorkspaceFoldersError>;
@@ -106,7 +106,7 @@ const GIT_CONFIG_SECTION = /^\s*\[((?:"(?:\\.|[^"\\])*"|[^\]"])*)\]/s;
 const GIT_SUBMODULE_SECTION = /^submodule(?:\.([a-z0-9.-]*))?(?:\s+"((?:\\.|[^"\\])*)")?$/is;
 
 /** Submodule paths a `.gitmodules` file declares, relative to its folder with `/` separators. */
-export const parseGitmodulesPaths = (text: string): ReadonlyArray<string> => {
+export const parseGitmodulesPaths = (text: string): readonly string[] => {
   const lines = text.split(/\r?\n/);
   const paths = new Map<string, string>();
   let submoduleName: string | undefined;
@@ -186,7 +186,7 @@ const folderProbes = Effect.gen(function* () {
 
   const childFolders = (folder: string) =>
     fileSystem.readDirectory(folder).pipe(
-      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      Effect.orElseSucceed((): readonly string[] => []),
       Effect.map((names) =>
         names
           .filter((name) => !name.startsWith('.') && name !== 'node_modules')
@@ -325,7 +325,7 @@ const scanFolders = Effect.fn('WorkspaceFolders.scan')(function* (
  */
 export const discoverFolders = Effect.fn('WorkspaceFolders.discover')(function* (
   workspaceRoot: string,
-): Effect.fn.Return<ReadonlyArray<ProjectTrackedFolder>, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<readonly ProjectTrackedFolder[], never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { realPath, ownsHistory } = yield* folderProbes;
@@ -367,9 +367,9 @@ export const discoverFolders = Effect.fn('WorkspaceFolders.discover')(function* 
  * found ones give way when both do not fit.
  */
 export const mergeProjectFolders = (
-  discovered: ReadonlyArray<ProjectTrackedFolder>,
-  trackedFolders: ReadonlyArray<ProjectTrackedFolder>,
-): ReadonlyArray<ProjectTrackedFolder> => {
+  discovered: readonly ProjectTrackedFolder[],
+  trackedFolders: readonly ProjectTrackedFolder[],
+): readonly ProjectTrackedFolder[] => {
   const found = new Set(discovered.map((folder) => folder.path));
   const added = trackedFolders
     .filter((folder) => folder.discovered !== true && !found.has(folder.path))
@@ -383,19 +383,15 @@ export const mergeProjectFolders = (
  */
 export const projectFolders = Effect.fn('WorkspaceFolders.projectFolders')(function* (project: {
   readonly workspaceRoot: string;
-  readonly trackedFolders: ReadonlyArray<ProjectTrackedFolder>;
-}): Effect.fn.Return<
-  ReadonlyArray<ProjectTrackedFolder>,
-  never,
-  FileSystem.FileSystem | Path.Path
-> {
+  readonly trackedFolders: readonly ProjectTrackedFolder[];
+}): Effect.fn.Return<readonly ProjectTrackedFolder[], never, FileSystem.FileSystem | Path.Path> {
   return mergeProjectFolders(yield* discoverFolders(project.workspaceRoot), project.trackedFolders);
 });
 
 /** Whether two tracked lists name the same folders in the same order. */
 export const sameProjectFolders = (
-  left: ReadonlyArray<ProjectTrackedFolder>,
-  right: ReadonlyArray<ProjectTrackedFolder>,
+  left: readonly ProjectTrackedFolder[],
+  right: readonly ProjectTrackedFolder[],
 ) =>
   left.length === right.length &&
   left.every((folder, index) => {
@@ -432,11 +428,11 @@ const make = Effect.gen(function* () {
     return row.value;
   });
 
-  const classifyAll = (folders: ReadonlyArray<ProjectTrackedFolder>) =>
+  const classifyAll = (folders: readonly ProjectTrackedFolder[]) =>
     Effect.forEach(folders, classify, { concurrency: DETECTION_CONCURRENCY });
   const foldersOf = (project: {
     readonly workspaceRoot: string;
-    readonly trackedFolders: ReadonlyArray<ProjectTrackedFolder>;
+    readonly trackedFolders: readonly ProjectTrackedFolder[];
   }) =>
     projectFolders(project).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -449,7 +445,7 @@ const make = Effect.gen(function* () {
   const submodulesBelow = (
     root: { readonly path: string; readonly identity: string },
     budget: { left: number; readonly visited: Set<string> },
-  ): Effect.Effect<ReadonlyArray<ThreadFolder>> =>
+  ): Effect.Effect<readonly ThreadFolder[]> =>
     fileSystem.readFileString(path.join(root.path, '.gitmodules')).pipe(
       Effect.orElseSucceed(() => ''),
       Effect.flatMap((text) =>

@@ -13,7 +13,7 @@ describe('KeyedLock', () => {
   it.effect('runs one holder of a key at a time, waiters in the order they queued', () =>
     Effect.gen(function* () {
       const lock = yield* KeyedLock.make<string>();
-      const events = yield* Ref.make<ReadonlyArray<string>>([]);
+      const events = yield* Ref.make<readonly string[]>([]);
       const record = (event: string) => Ref.update(events, (current) => [...current, event]);
       const firstEntered = yield* Deferred.make<void>();
       const releaseFirst = yield* Deferred.make<void>();
@@ -97,7 +97,7 @@ describe('KeyedLock', () => {
   it.effect("runner keeps each key's effects in run order and never holds up another key", () =>
     Effect.gen(function* () {
       const runner = yield* KeyedLock.makeRunner<string>();
-      const events = yield* Ref.make<ReadonlyArray<string>>([]);
+      const events = yield* Ref.make<readonly string[]>([]);
       const record = (event: string) => Ref.update(events, (current) => [...current, event]);
       const release = yield* Deferred.make<void>();
       const otherRan = yield* Deferred.make<void>();

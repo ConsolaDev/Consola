@@ -16,12 +16,12 @@ import { readClaudeSettingsEnv } from './ClaudeSkills.ts';
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
-const ALL_SETTING_SOURCES: ReadonlyArray<ClaudeSettingSource> = ['user', 'project', 'local'];
+const ALL_SETTING_SOURCES: readonly ClaudeSettingSource[] = ['user', 'project', 'local'];
 
 /** The setting sources Claude Code loads for an instance: the ones it names, else all three. */
 export function claudeSettingSources(
   config: Pick<ClaudeSettings, 'settingSources'>,
-): ReadonlyArray<ClaudeSettingSource> {
+): readonly ClaudeSettingSource[] {
   return config.settingSources ?? ALL_SETTING_SOURCES;
 }
 
@@ -33,7 +33,7 @@ export function claudeSettingSources(
 export function claudeResolvedSettingSources(
   config: Pick<ClaudeSettings, 'settingSources'>,
   customHome: boolean,
-): Array<ClaudeSettingSource> {
+): ClaudeSettingSource[] {
   const loaded = claudeSettingSources(config);
   return ALL_SETTING_SOURCES.filter(
     (source) => loaded.includes(source) && !(customHome && source === 'user'),

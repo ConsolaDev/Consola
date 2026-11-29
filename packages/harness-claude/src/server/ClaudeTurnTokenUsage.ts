@@ -15,7 +15,7 @@ const BILLED_USAGE_FIELDS = [
   'output_tokens',
 ] as const;
 
-function addKnownCount(finalCount: unknown, earlierCounts: ReadonlyArray<unknown>): unknown {
+function addKnownCount(finalCount: unknown, earlierCounts: readonly unknown[]): unknown {
   const counts = [finalCount, ...earlierCounts]
     .map(finiteNonNegativeInteger)
     .filter((count) => count !== undefined);
@@ -25,7 +25,7 @@ function addKnownCount(finalCount: unknown, earlierCounts: ReadonlyArray<unknown
 // Steering aborts the current segment; each SDK result reports only that segment's usage.
 function withEarlierSegmentUsage(
   usage: Record<string, unknown>,
-  earlierSegmentUsage: ReadonlyArray<unknown>,
+  earlierSegmentUsage: readonly unknown[],
 ): Record<string, unknown> {
   if (earlierSegmentUsage.length === 0) return usage;
   const segments = earlierSegmentUsage.map((segment) => (segment ?? {}) as Record<string, unknown>);
@@ -142,7 +142,7 @@ export function normalizeClaudeTurnTokenUsage(
     | undefined,
   hasSubagents: boolean,
   terminalStatus: RuntimeTurnState,
-  earlierSegmentUsage: ReadonlyArray<unknown> = [],
+  earlierSegmentUsage: readonly unknown[] = [],
   observed: ClaudeTurnObservations = {},
 ): TurnTokenUsage {
   const observedFields = {

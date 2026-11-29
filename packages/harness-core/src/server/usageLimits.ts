@@ -19,7 +19,7 @@ export function clampPercent(value: number): number {
 
 function sortWindows(
   windows: Iterable<ServerProviderUsageWindow>,
-): ReadonlyArray<ServerProviderUsageWindow> {
+): readonly ServerProviderUsageWindow[] {
   return [...windows].toSorted(
     (left, right) =>
       WINDOW_KIND_ORDER[left.kind] - WINDOW_KIND_ORDER[right.kind] ||

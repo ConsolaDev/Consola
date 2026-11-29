@@ -274,10 +274,9 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
         );
         // Cursor caps a page at 1,000 events and takes about a second to answer one, so the pages
         // the first one's count implies are requested up to six ahead and consumed in page order.
-        const ahead: Fiber.Fiber<
-          Effect.Success<ReturnType<typeof readPage>>,
-          CursorAccountUsageInvalidError
-        >[] = [];
+        const ahead: Array<
+          Fiber.Fiber<Effect.Success<ReturnType<typeof readPage>>, CursorAccountUsageInvalidError>
+        > = [];
         for (let page = 1; ; page++) {
           while (ahead.length < Math.min(6, Math.ceil((total ?? 0) / pageSize) - page + 1)) {
             ahead.push(yield* Effect.forkScoped(readPage(page + ahead.length)));

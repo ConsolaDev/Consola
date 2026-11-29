@@ -372,7 +372,7 @@ export const make = Effect.gen(function* () {
   ) {
     const onProgress = options?.onProgress;
     // Git mixes progress and diagnostics on stderr; retain non-progress tail lines for failure details.
-    const stderrTail: Array<string> = [];
+    const stderrTail: string[] = [];
     let filterPercent: number | null = null;
     const onStderrLine = (line: string) => {
       const parsed = parseGitCloneProgressLine(line);
@@ -494,7 +494,7 @@ export const make = Effect.gen(function* () {
     const entries = yield* fileSystem.readDirectory(normalized).pipe(
       Effect.catchIf(
         (cause) => cause.reason._tag === 'NotFound',
-        () => Effect.succeed<ReadonlyArray<string>>([]),
+        () => Effect.succeed<readonly string[]>([]),
       ),
       Effect.mapError(
         (cause) =>

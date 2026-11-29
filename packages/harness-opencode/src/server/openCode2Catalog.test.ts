@@ -22,7 +22,7 @@ type Reply = string | { readonly status: number; readonly body: string };
 
 const layerServerReplying = (
   bodies: Readonly<Record<string, Reply | Effect.Effect<Reply>>>,
-  hanging: ReadonlyArray<string> = [],
+  hanging: readonly string[] = [],
 ) =>
   Layer.succeed(
     HttpClient.HttpClient,
@@ -50,7 +50,7 @@ const layerServerReplying = (
 
 const readCatalog = (
   bodies: Readonly<Record<string, Reply | Effect.Effect<Reply>>>,
-  hanging: ReadonlyArray<string> = [],
+  hanging: readonly string[] = [],
 ) =>
   Effect.gen(function* () {
     const opencode = yield* OpenCode2Client.OpenCode2Client;

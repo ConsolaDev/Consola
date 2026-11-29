@@ -231,7 +231,7 @@ describe('AcpRegistrySupport', () => {
   });
 
   it.effect('resolves a local command on the selected environment without the registry', () => {
-    const requests: Array<string> = [];
+    const requests: string[] = [];
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const cacheDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-acp-local-' });
@@ -478,7 +478,7 @@ describe('AcpRegistrySupport', () => {
         },
       },
     });
-    const requests: Array<string> = [];
+    const requests: string[] = [];
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -867,7 +867,7 @@ describe('AcpRegistrySupport', () => {
         },
       },
     });
-    const requests: Array<string> = [];
+    const requests: string[] = [];
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -1078,7 +1078,7 @@ describe('AcpRegistrySupport', () => {
           },
         },
       });
-      const requests: Array<string> = [];
+      const requests: string[] = [];
       return Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -1736,7 +1736,7 @@ describe('AcpRegistrySupport', () => {
         }),
         version,
       });
-      const requests: Array<string> = [];
+      const requests: string[] = [];
       return Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -1784,7 +1784,7 @@ describe('AcpRegistrySupport', () => {
         },
       },
     });
-    const requests: Array<string> = [];
+    const requests: string[] = [];
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const cacheDir = yield* fileSystem.makeTempDirectoryScoped({

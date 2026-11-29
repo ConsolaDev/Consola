@@ -142,7 +142,7 @@ export class AuthPairingLinkRepository extends Context.Service<
     ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
     readonly listActive: (
       input: ListActiveAuthPairingLinksInput,
-    ) => Effect.Effect<ReadonlyArray<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
+    ) => Effect.Effect<readonly AuthPairingLinkRecord[], AuthPairingLinkRepositoryError>;
     readonly revoke: (
       input: RevokeAuthPairingLinkInput,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
@@ -162,7 +162,7 @@ export class AuthPairingLinkRepository extends Context.Service<
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
     readonly revokeUnspentByProofKey: (
       input: RevokeUnspentByProofKeyInput,
-    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
+    ) => Effect.Effect<readonly string[], AuthPairingLinkRepositoryError>;
   }
 >()('@consola/orchestration/persistence/AuthPairingLinks/AuthPairingLinkRepository') {}
 

@@ -106,7 +106,7 @@ function writeExecutable(path: string) {
   NodeFS.chmodSync(path, 0o755);
 }
 
-function linkIntoPackage(tempDir: string, name: string, packageSegments: ReadonlyArray<string>) {
+function linkIntoPackage(tempDir: string, name: string, packageSegments: readonly string[]) {
   const target = NodePath.join(tempDir, ...packageSegments, 'bin', `${name}.js`);
   writeExecutable(target);
   const link = NodePath.join(tempDir, 'bin', name);
@@ -120,13 +120,13 @@ const noSpawn = ChildProcessSpawner.make(() =>
 );
 
 function stdoutSpawner(
-  onSpawn: (command: string, args: ReadonlyArray<string>) => string,
-  exitCodeOf: (args: ReadonlyArray<string>) => number = () => 0,
+  onSpawn: (command: string, args: readonly string[]) => string,
+  exitCodeOf: (args: readonly string[]) => number = () => 0,
 ) {
   return ChildProcessSpawner.make((command) => {
     const { command: executable, args } = command as unknown as {
       readonly command: string;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
     };
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
@@ -153,14 +153,14 @@ function miseSpawner(
   answers: {
     readonly which: string;
     readonly latest?: MiseLatestAnswer;
-    readonly installed: Record<string, ReadonlyArray<unknown>>;
+    readonly installed: Record<string, readonly unknown[]>;
   },
-  spawned: Array<ReadonlyArray<string>>,
+  spawned: Array<readonly string[]>,
 ) {
   return ChildProcessSpawner.make((command) => {
     const { command: executable, args } = command as unknown as {
       readonly command: string;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
     };
     spawned.push([executable, ...args]);
     const latest = answers.latest ?? '';
@@ -595,7 +595,7 @@ it.layer(
         const binaryPath = NodePath.join(tempDir, '.local/bin/native-package-tool');
         writeExecutable(binaryPath);
         const npmCacheDir = NodePath.join(tempDir, 't3-caches', 'npm');
-        const cacheDirs: Array<unknown> = [];
+        const cacheDirs: unknown[] = [];
         const viewStarted = yield* Deferred.make<void>();
         const spawner = ChildProcessSpawner.make((command) => {
           const { options } = command as unknown as {
@@ -1127,7 +1127,7 @@ it.layer(
   // report an update `choco upgrade` cannot install yet.
   it.effect('compares a Chocolatey Claude install against choco search', () =>
     Effect.gen(function* () {
-      const probes: Array<{ command: string; args: ReadonlyArray<string> }> = [];
+      const probes: Array<{ command: string; args: readonly string[] }> = [];
       const capabilities = yield* resolvePackageManagedProviderMaintenance(claudeUpdate, {
         binaryPath: 'claude',
         resolvedCommandPath: chocolateyShim,
@@ -1390,7 +1390,7 @@ it.layer(
       const tempDir = yield* makeTempDir('t3-nix-mise-shim');
       const mise = miseFixture(tempDir, { misePresent: false });
       const nixMise = '/nix/store/0c2kbzqz3m0m4hcx2g7hq1n5wfs9a6xd-mise-2026.1.0/bin/mise';
-      const spawned: Array<ReadonlyArray<string>> = [];
+      const spawned: Array<readonly string[]> = [];
 
       const capabilities = yield* resolvePackageManagedProviderMaintenance(
         {
@@ -1736,7 +1736,7 @@ it.layer(
           npmPackageName: '@example/other-tool',
           nativeUpdate: null,
         });
-        const spawned: Array<ReadonlyArray<string>> = [];
+        const spawned: Array<readonly string[]> = [];
         const latestVersion = yield* resolveProviderMaintenanceCapabilitiesEffect(
           packageToolUpdate,
           { binaryPath, env: { PATH: npmBinDir } },
@@ -2150,7 +2150,7 @@ it.layer(
   it.effect('shares installer lookups only for the same executable and update target', () =>
     Effect.gen(function* () {
       let lookups = 0;
-      const capabilities = (executable: string, args: ReadonlyArray<string>, version: string) =>
+      const capabilities = (executable: string, args: readonly string[], version: string) =>
         makeProviderMaintenanceCapabilities({
           provider: driver('packageTool'),
           packageName: '@example/package-tool',
@@ -2383,7 +2383,7 @@ it.layer(
           fixture.via === 'latest'
             ? mise.latestBinaryPath
             : linkShim(tempDir, mise.misePath, 'package-tool');
-        const spawned: Array<ReadonlyArray<string>> = [];
+        const spawned: Array<readonly string[]> = [];
 
         const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(miseToolUpdate, {
           binaryPath,
@@ -2600,7 +2600,7 @@ it.layer(
       Effect.gen(function* () {
         const tempDir = yield* makeTempDir('t3-mise-latest');
         const mise = miseFixture(tempDir);
-        const spawned: Array<ReadonlyArray<string>> = [];
+        const spawned: Array<readonly string[]> = [];
         const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(miseToolUpdate, {
           binaryPath: mise.latestBinaryPath,
           env: { PATH: mise.miseBinDir },

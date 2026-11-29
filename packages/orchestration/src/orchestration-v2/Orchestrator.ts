@@ -413,7 +413,7 @@ export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
-  readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+  readonly storedEvents: readonly OrchestrationV2StoredEvent[];
   /** The command id was already accepted; analytics skip it. */
   readonly replayed?: true;
 }
@@ -470,7 +470,7 @@ export interface OrchestratorV2Shape {
   readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, OrchestratorV2Error>;
   readonly getMessagesById: (
     threadId: ThreadId,
-    messageIds: ReadonlyArray<MessageId>,
+    messageIds: readonly MessageId[],
   ) => Effect.Effect<
     ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
     OrchestratorV2Error
@@ -485,12 +485,12 @@ export interface OrchestratorV2Shape {
   }) => Effect.Effect<OrchestrationV2TurnItem | null, OrchestratorV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
-    fields: ReadonlyArray<K>,
+    fields: readonly K[],
     filter?: ProjectionRecordFilter,
   ) => Effect.Effect<ProjectionRecords<K>, OrchestratorV2Error>;
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<ThreadId>, OrchestratorV2Error>;
+  ) => Effect.Effect<readonly ThreadId[], OrchestratorV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorV2Error>;
@@ -532,17 +532,17 @@ export interface OrchestratorV2Shape {
     options?: ShellSnapshotOptions,
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, OrchestratorV2Error>;
   readonly listActiveSubagentThreadIds: () => Effect.Effect<
-    ReadonlyArray<ThreadId>,
+    readonly ThreadId[],
     OrchestratorV2Error
   >;
   readonly countThreads: () => Effect.Effect<number, OrchestratorV2Error>;
   readonly listActiveShellIndex: () => Effect.Effect<
-    ReadonlyArray<ActiveShellIndexEntry>,
+    readonly ActiveShellIndexEntry[],
     OrchestratorV2Error
   >;
   readonly listActiveThreads: (
     projectId?: ProjectId,
-  ) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, OrchestratorV2Error>;
+  ) => Effect.Effect<readonly ActiveThreadListEntry[], OrchestratorV2Error>;
   readonly listOlderSettledThreads: (
     query: OlderSettledThreadsQuery,
   ) => Effect.Effect<OlderSettledThreadsListing, OrchestratorV2Error>;
@@ -560,10 +560,10 @@ export interface OrchestratorV2Shape {
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
-    threadIds: ReadonlyArray<ThreadId>,
+    threadIds: readonly ThreadId[],
   ) => Effect.Effect<Record<ThreadId, OrchestrationV2ThreadLinkMetadata>, OrchestratorV2Error>;
   readonly getThreadTitles: (
-    threadIds: ReadonlyArray<ThreadId>,
+    threadIds: readonly ThreadId[],
   ) => Effect.Effect<Record<ThreadId, string>, OrchestratorV2Error>;
   readonly getThreadEventSequence: (
     threadId: ThreadId,
@@ -975,8 +975,8 @@ function legacyPullRequestLink(
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 
 function delegatedCompletionWakeDetail(
-  taskIds: ReadonlyArray<string>,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+  taskIds: readonly string[],
+  tasks: readonly OrchestrationV2Subagent[],
 ): string {
   let remainingBytes = DELEGATED_RESULT_INLINE_BYTES;
   return taskIds
@@ -1157,7 +1157,7 @@ type MonitorPullRequestStamp = NonNullable<
 
 function monitorPullRequestStamps(
   source: OrchestrationV2Notification['source'] | undefined,
-): ReadonlyArray<MonitorPullRequestStamp> {
+): readonly MonitorPullRequestStamp[] {
   if (source?.kind !== 'monitor' || source.pullRequest === undefined) return [];
   return [source.pullRequest, ...(source.otherPullRequests ?? [])];
 }
@@ -1231,7 +1231,7 @@ function currentPullRequestWatchWake(
     sections.map(({ text, outcome, summary }) => ({
       text,
       notification: { source: { kind: 'monitor' }, outcome, summary },
-    })) as [PullRequestWatchWake, ...Array<PullRequestWatchWake>],
+    })) as [PullRequestWatchWake, ...PullRequestWatchWake[]],
   );
   return {
     ...message,
@@ -1294,7 +1294,7 @@ function queuedRunCancellationEvents(
   return events;
 }
 
-function latestStartedRun(runs: ReadonlyArray<OrchestrationV2Run>): OrchestrationV2Run | undefined {
+function latestStartedRun(runs: readonly OrchestrationV2Run[]): OrchestrationV2Run | undefined {
   return runs
     .filter((run) => run.status !== 'queued')
     .reduce<OrchestrationV2Run | undefined>(
@@ -1373,7 +1373,7 @@ function ranSince(run: OrchestrationV2Run, floor: OrchestrationV2Run): boolean {
 function reportRunsRead(
   controls: DelegatedChildControls,
   run: OrchestrationV2Run,
-  reportRuns: ReadonlyArray<OrchestrationV2Run>,
+  reportRuns: readonly OrchestrationV2Run[],
 ): boolean {
   const floor = controls.runsFloor;
   if (floor === undefined || run.status !== 'completed') return true;
@@ -1476,7 +1476,7 @@ function forkTransferSupersededEvent(
 
 function pendingMergeBackTransfersForThread(
   projection: Pick<OrchestrationV2ThreadProjection, 'contextTransfers' | 'thread'>,
-): ReadonlyArray<OrchestrationV2ContextTransfer> {
+): readonly OrchestrationV2ContextTransfer[] {
   return projection.contextTransfers.filter(
     (transfer) =>
       transfer.type === 'merge_back' &&
@@ -1486,7 +1486,7 @@ function pendingMergeBackTransfersForThread(
 }
 
 function latestContextTransfer(
-  transfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
+  transfers: readonly OrchestrationV2ContextTransfer[],
 ): OrchestrationV2ContextTransfer | undefined {
   return transfers.reduce<OrchestrationV2ContextTransfer | undefined>((latest, transfer) => {
     if (latest === undefined) {
@@ -1602,7 +1602,7 @@ function providerThreadPredatesBoundary(
 function sessionsReleasedByFreshContext(
   projection: Pick<OrchestrationV2ThreadProjection, 'providerSessions'>,
   activeProviderThread: OrchestrationV2ProviderThread | undefined,
-): ReadonlyArray<OrchestrationV2ProviderSession> {
+): readonly OrchestrationV2ProviderSession[] {
   const sessionId = activeProviderThread?.providerSessionId ?? null;
   return projection.providerSessions.filter(
     (session) =>
@@ -1616,8 +1616,8 @@ function sessionsReleasedByFreshContext(
 const FRESH_CONTEXT_DETACH_REASON = 'Started a fresh session.';
 
 function uniqueSessions(
-  sessions: ReadonlyArray<OrchestrationV2ProviderSession>,
-): ReadonlyArray<OrchestrationV2ProviderSession> {
+  sessions: readonly OrchestrationV2ProviderSession[],
+): readonly OrchestrationV2ProviderSession[] {
   return Array.from(new Map(sessions.map((session) => [session.id, session])).values());
 }
 
@@ -1627,7 +1627,7 @@ function rootProviderThreadsForProvider(
     'providerThreads' | 'thread' | 'runs' | 'turnItems'
   >,
   providerInstanceId: ModelSelection['instanceId'],
-): ReadonlyArray<OrchestrationV2ProviderThread> {
+): readonly OrchestrationV2ProviderThread[] {
   const boundary = contextBoundaryOrdinal(projection);
   return projection.providerThreads
     .filter(
@@ -1684,7 +1684,7 @@ const nativeSubagentRef = (subagent: OrchestrationV2Subagent): DyingNativeSubage
   providerInstanceId: subagent.providerInstanceId,
 });
 
-const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subagent>) =>
+const hasRunningDelegatedTasks = (subagents: readonly OrchestrationV2Subagent[]) =>
   subagents.some(
     (task) =>
       task.origin === 'app_owned' &&
@@ -1759,7 +1759,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const ensureGoalCommandSupported = Effect.fn('Orchestrator.ensureGoalCommandSupported')(
     function* (
       command: Pick<OrchestrationV2ServerCommand, 'commandId' | 'type'>,
-      message: { readonly text: string; readonly attachments: ReadonlyArray<ChatAttachment> },
+      message: { readonly text: string; readonly attachments: readonly ChatAttachment[] },
       providerInstanceId: ProviderInstanceId,
     ) {
       const goalCommand = parseGoalCommand(message);
@@ -1848,7 +1848,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     });
 
   const emit =
-    (events: Ref.Ref<Array<OrchestrationV2DomainEvent>>, command: OrchestrationV2ServerCommand) =>
+    (events: Ref.Ref<OrchestrationV2DomainEvent[]>, command: OrchestrationV2ServerCommand) =>
     <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, 'id'>) =>
       Effect.gen(function* () {
         const withId = yield* makeEvent(command, event);
@@ -1955,7 +1955,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const notificationTasks = (
     threadId: ThreadId,
     message: Pick<OrchestrationV2ConversationMessage, 'delegatedCompletion'>,
-    loaded: ReadonlyArray<OrchestrationV2Subagent>,
+    loaded: readonly OrchestrationV2Subagent[],
   ) =>
     message.delegatedCompletion === undefined
       ? Effect.succeed(loaded)
@@ -2001,7 +2001,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
             ProjectionStoreThreadNotFoundError: () => Effect.succeed({ contextTransfers: [] }),
           }),
         );
-      const sideChatIds: Array<ThreadId> = [];
+      const sideChatIds: ThreadId[] = [];
       for (const transfer of contextTransfers) {
         if (transfer.type !== 'fork' || transfer.sourceThreadId !== threadId) continue;
         const child = yield* projectionStore.findThread(transfer.targetThreadId);
@@ -2019,7 +2019,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
     Effect.fnUntraced(function* (
       threadId: ThreadId,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
       recent?: ProjectionRecordFilter['sinceLastCompaction'],
     ) {
       const pending = (yield* Ref.get(events)).filter((event) => event.threadId === threadId);
@@ -2065,7 +2065,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
     Effect.fnUntraced(function* (
       events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, 'id'>>,
-      effects: ReadonlyArray<PendingOrchestrationEffectV2> = [],
+      effects: readonly PendingOrchestrationEffectV2[] = [],
       options: { readonly updateDelegatedCompletionOnly?: boolean } = {},
     ) {
       const withIds = yield* Effect.forEach(events, (event) => makeSystemEvent(event));
@@ -2260,7 +2260,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     'Orchestrator.acceptDelegatedCompletionDelivery',
   )(function* (input: {
     readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
       'thread' | 'runs' | 'messages' | 'subagents'
@@ -2356,7 +2356,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const emitQueuedRunCancellation = Effect.fn('Orchestrator.emitQueuedRunCancellation')(
     function* (input: {
       readonly command: OrchestrationV2ServerCommand;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
       readonly projection: Pick<OrchestrationV2ThreadProjection, 'nodes' | 'attempts'>;
       readonly run: OrchestrationV2Run;
       readonly now: DateTime.Utc;
@@ -2536,7 +2536,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const cancelStaleQuestionWakes = Effect.fn('Orchestrator.cancelStaleQuestionWakes')(function* (
     projection: OrchestrationV2ThreadProjection,
   ) {
-    const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+    const events = yield* Ref.make<OrchestrationV2DomainEvent[]>([]);
     for (const run of projection.runs) {
       if (run.status !== 'queued') continue;
       const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
@@ -3630,7 +3630,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const requeueUnreadSteers = Effect.fn('Orchestrator.requeueUnreadSteers')(function* (
     threadId: ThreadId,
-    runIds?: ReadonlyArray<RunId>,
+    runIds?: readonly RunId[],
   ) {
     const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ['turnItems'], {
       turnItemTypes: ['user_message'],
@@ -3812,7 +3812,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
           | 'delegated_task.completion-delivery.dispose';
       }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const projection = yield* loadProjectionForCommand(command, ['subagents'], {
       subagentIds: [command.taskId],
@@ -4027,7 +4027,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     'Orchestrator.disposeDelegatedCompletionCohort',
   )(function* (input: {
     readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
       'runs' | 'subagents' | 'messages' | 'nodes' | 'attempts'
@@ -4038,7 +4038,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     readonly cancelQueuedDelivery?: boolean;
     // An interrupted or cancelled wake disposes only the results it carried. The cohort stays
     // open, and its delivery stays the wake's, so the wake's terminal reserves any sibling's result.
-    readonly interruptedWakeTaskIds?: ReadonlyArray<NodeId>;
+    readonly interruptedWakeTaskIds?: readonly NodeId[];
   }) {
     const parentRun = input.projection.runs.find((candidate) => candidate.id === input.parentRunId);
     if (parentRun === undefined) {
@@ -4131,7 +4131,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const disposeAllDelegatedCompletionCohorts = (input: {
     readonly command: OrchestrationV2Command;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
       'runs' | 'subagents' | 'messages' | 'nodes' | 'attempts'
@@ -4161,7 +4161,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchThreadCreate = Effect.fn('orchestrationV2.dispatch.threadCreate')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'thread.create' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     yield* Effect.annotateCurrentSpan({
       'orchestration_v2.command_id': command.commandId,
@@ -4263,7 +4263,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchThreadVisit = Effect.fn('orchestrationV2.dispatch.threadVisit')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'thread.visit' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const thread = yield* projectionStore
       .getThread(command.threadId)
@@ -4324,8 +4324,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2ServerCommand,
         { readonly type: 'thread.pull-request-watch.sync' }
       >,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const thread = yield* projectionStore
         .getThread(command.threadId)
@@ -4424,7 +4424,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     command: { readonly commandId: CommandId; readonly threadId: ThreadId },
     before: OrchestrationV2AppThread['guestShare'],
     after: OrchestrationV2AppThread['guestShare'],
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) => {
     const attachmentIds = releasedGuestAttachmentIds(before ?? null, after ?? null);
     return attachmentIds.length === 0
@@ -4442,8 +4442,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchGuestShare = Effect.fn('orchestrationV2.dispatch.guestShare')(function* (
     command: GuestShareCommand,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     const projection = yield* projectionStore
       .getThreadRecords(command.threadId, [])
@@ -4489,7 +4489,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
     guestMessageId: GuestMessageId,
     thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const now = yield* DateTime.now;
     const decided = decideGuestMessageSend({ thread, guestMessageId, now });
@@ -4548,8 +4548,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
           | 'provider.switch';
       }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     const thread = yield* projectionStore.getThread(command.threadId).pipe(
       Effect.mapError(
@@ -6005,8 +6005,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchProviderSessionDetach = Effect.fn('orchestrationV2.dispatch.providerSessionDetach')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'provider-session.detach' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const projection = yield* projectionStore
         .getThreadRecords(command.threadId, ['providerSessions'])
@@ -6062,7 +6062,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2ServerCommand,
       { readonly type: 'thread.project.adopt-folder' }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const reject = (cause: string) =>
       new OrchestratorDispatchError({
@@ -6108,7 +6108,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   // A turn keeps the modes it started with, so a thread lowered since can hold a broader one.
   // A turn that recorded none is taken as unrestricted.
   const turnStartedModes = (
-    attempts: ReadonlyArray<OrchestrationV2RunAttempt>,
+    attempts: readonly OrchestrationV2RunAttempt[],
     run: OrchestrationV2Run | undefined,
   ) =>
     attempts.find((attempt) => attempt.id === run?.activeAttemptId)?.startedModes ?? {
@@ -6159,7 +6159,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     'orchestrationV2.dispatch.refuseAboveRuntimeModeCeiling',
   )(function* (
     command: OrchestrationV2ServerCommand,
-    events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    events: readonly OrchestrationV2DomainEvent[],
   ) {
     if (runtimeModeCeiling === undefined) return;
     const runtimeModes = new Map<ThreadId, RuntimeMode>();
@@ -6182,7 +6182,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchThreadFork = Effect.fn('orchestrationV2.dispatch.threadFork')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'thread.fork' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     yield* Effect.annotateCurrentSpan({
       'orchestration_v2.command_id': command.commandId,
@@ -6315,7 +6315,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchThreadMergeBack = Effect.fn('orchestrationV2.dispatch.threadMergeBack')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'thread.merge_back' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     yield* Effect.annotateCurrentSpan({
       'orchestration_v2.command_id': command.commandId,
@@ -6537,8 +6537,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2Command,
       { readonly type: 'message.dispatch' | 'queued-message.promote-to-steer' }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
+    readonly effects: Ref.Ref<PendingOrchestrationEffectV2[]>;
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
       | 'runs'
@@ -6556,7 +6556,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     readonly targetRunId: OrchestrationV2Run['id'];
     readonly messageId: OrchestrationV2ConversationMessage['id'];
     readonly text: string;
-    readonly attachments: ReadonlyArray<ChatAttachment>;
+    readonly attachments: readonly ChatAttachment[];
     readonly context?: import('@consola/conversation').OrchestrationMessageContext | undefined;
     readonly createdBy: OrchestrationV2ConversationMessage['createdBy'];
     readonly creationSource: OrchestrationV2ConversationMessage['creationSource'];
@@ -7367,8 +7367,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchMessage = Effect.fn('Orchestrator.dispatchMessage')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     // A compacted thread reads every run, but attempts, nodes, messages, provider turns and prompts
     // only for its recent runs and the runs this command names. An idle compaction reads in full:
@@ -8695,7 +8695,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       ),
       ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
     ]);
-    const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
+    const sessionsToDetach: OrchestrationV2ProviderSession[] = [];
     for (const detaching of releasableSessions) {
       if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
         // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
@@ -10172,8 +10172,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchDelegatedTaskRequest = Effect.fn('orchestrationV2.dispatch.delegatedTaskRequest')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'delegated_task.request' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const parentProjection = yield* projectionStore
         .getRunProviderRecords(command.parentThreadId, command.parentRunId, command.parentNodeId)
@@ -10438,7 +10438,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const recordSubagentFollowup = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     if (!mayStartSubagentFollowup(command)) return;
     const pending = yield* Ref.get(events);
@@ -10675,7 +10675,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2InternalCommand,
       { readonly type: 'delegated_task.remote.request' }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const parentProjection = yield* projectionStore
       .getThreadRecords(command.parentThreadId, ['runs', 'providerTurns', 'attempts', 'subagents'])
@@ -10827,7 +10827,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2InternalCommand,
       { readonly type: 'delegated_task.remote.complete' }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     // Delivery planning reads only this task and the undelivered tasks of the queued delivery;
     // the task's own node and turn item are all it updates besides.
@@ -10987,7 +10987,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2InternalCommand,
       { readonly type: 'delegated_task.remote.stop' }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const { subagents } = yield* projectionStore
       .getThreadRecords(command.parentThreadId, ['subagents'])
@@ -11014,7 +11014,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   });
 
   const emitRemoteStopOwed = Effect.fn('orchestrationV2.dispatch.remoteStopOwed')(function* (
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     command: Extract<
       OrchestrationV2InternalCommand,
       { readonly type: 'delegated_task.remote.complete' | 'delegated_task.remote.stop' }
@@ -11051,7 +11051,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     'orchestrationV2.dispatch.delegatedTaskWakePolicy',
   )(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'delegated_task.wake-policy' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     // Delivery planning reads only this task and the undelivered tasks of the queued delivery.
     const parentProjection = yield* projectionStore
@@ -11160,7 +11160,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchCreatedThreadRecord = Effect.fn('orchestrationV2.dispatch.createdThreadRecord')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'thread.created.record' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     ) {
       const parentProjection = yield* projectionStore
         .getThreadRecords(
@@ -11270,7 +11270,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchSecretRequestRecord = Effect.fn('orchestrationV2.dispatch.secretRequestRecord')(
     function* (
       command: Extract<OrchestrationV2InternalCommand, { readonly type: 'secret_request.record' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     ) {
       const projection = yield* projectionStore
         .getRunCardRecords(command.threadId, command.runId, command.nodeId, 'secret_request')
@@ -11393,7 +11393,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2InternalCommand,
         { readonly type: 'feedback_request.record' }
       >,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     ) {
       const projection = yield* projectionStore
         .getThreadRecords(
@@ -11485,8 +11485,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchLinkRequestRecord = Effect.fn('orchestrationV2.dispatch.linkRequestRecord')(
     function* (
       command: Extract<OrchestrationV2InternalCommand, { readonly type: 'link_request.record' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const projection = yield* projectionStore
         .getRunCardRecords(command.threadId, command.runId, command.nodeId, 'link_request')
@@ -11681,7 +11681,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const closePendingLinkRequests = Effect.fn('orchestrationV2.closePendingLinkRequests')(
     function* (input: {
       readonly command: OrchestrationV2ServerCommand;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
       readonly threadId: ThreadId;
       readonly now: DateTime.Utc;
     }) {
@@ -11718,8 +11718,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchRuntimeRequestRespond = Effect.fn('Orchestrator.dispatchRuntimeRequestRespond')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'runtime-request.respond' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const context = yield* projectionStore
         .getRuntimeResponseContext(command.threadId, command.requestId)
@@ -12128,7 +12128,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2InternalCommand,
       { readonly type: 'runtime-request.delivery.fail' }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const thread = yield* projectionStore
       .getThread(command.threadId)
@@ -12178,8 +12178,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchThreadUserInputDismiss = Effect.fn('Orchestrator.dispatchThreadUserInputDismiss')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'thread.user-input.dismiss' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const request = yield* projectionStore
         .getRuntimeRequest(command.threadId, command.requestId)
@@ -12220,8 +12220,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     'Orchestrator.dispatchQueuedMessagePromoteToSteer',
   )(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'queued-message.promote-to-steer' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     const projection = yield* loadProjectionForCommand(
       command,
@@ -12496,7 +12496,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchQueuedRunReorder = Effect.fn('Orchestrator.dispatchQueuedRunReorder')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'queued-run.reorder' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const projection = yield* loadProjectionForCommand(command, ['runs', 'messages'], {
       messageRoles: ['user'],
@@ -12582,7 +12582,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchQueuedRunCancel = Effect.fn('Orchestrator.dispatchQueuedRunCancel')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'queued-run.cancel' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     // Settling disposes a cancelled wake's whole cohort, so a sibling's late result cannot unsettle it.
     disposes: 'wake' | 'cohort' = 'wake',
   ) {
@@ -12642,7 +12642,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchRunOutputSubmit = Effect.fn('Orchestrator.dispatchRunOutputSubmit')(function* (
     command: Extract<OrchestrationV2InternalCommand, { readonly type: 'run.output.submit' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const projection = yield* projectionStore
       .getThreadRecords(command.threadId, ['runs'])
@@ -12693,8 +12693,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchQueuedRunEdit = Effect.fn('Orchestrator.dispatchQueuedRunEdit')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'queued-run.edit' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     if (command.text.trim().length === 0) {
       return yield* new OrchestratorDispatchError({
@@ -12861,7 +12861,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const loadProjectionForCommand = <K extends ProjectionRecordField>(
     command: OrchestrationV2Command,
-    fields: ReadonlyArray<K>,
+    fields: readonly K[],
     filter?: ProjectionRecordFilter,
   ) =>
     projectionStore
@@ -12917,7 +12917,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchPreparedRunProgress = Effect.fn('Orchestrator.dispatchPreparedRunProgress')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'prepared-run.progress' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -12955,8 +12955,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchPreparedRunRelease = Effect.fn('Orchestrator.dispatchPreparedRunRelease')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'prepared-run.release' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -13044,7 +13044,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchPreparedRunFail = Effect.fn('Orchestrator.dispatchPreparedRunFail')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'prepared-run.fail' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const projection = yield* loadProjectionForCommand(
       command,
@@ -13141,7 +13141,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchPreparedRunRetry = Effect.fn('Orchestrator.dispatchPreparedRunRetry')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'prepared-run.retry' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const projection = yield* loadProjectionForCommand(
       command,
@@ -13239,8 +13239,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2ServerCommand,
         { readonly type: 'run.interrupt' | 'thread.background-work.settle' | 'thread.stop' }
       >;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly dying: ReadonlyArray<DyingNativeSubagent>;
+      readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
+      readonly dying: readonly DyingNativeSubagent[];
       readonly childThreadIds: Set<ThreadId>;
       readonly now: DateTime.Utc;
     }) {
@@ -13308,7 +13308,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2ServerCommand,
       { readonly type: 'run.interrupt' | 'thread.background-work.settle' }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
       'runs' | 'nodes' | 'subagents' | 'turnItems' | 'providerThreads'
@@ -13427,7 +13427,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2ServerCommand,
       { readonly type: 'run.interrupt' | 'thread.background-work.settle' }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     runId: RunId,
   ) {
     const isRequest = (
@@ -13466,8 +13466,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       | 'providerThreads'
     >;
     readonly providerTurn: OrchestrationV2ProviderTurn;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
+    readonly effects: Ref.Ref<PendingOrchestrationEffectV2[]>;
     readonly now: DateTime.Utc;
   }) {
     const attempt = input.projection.attempts.find(
@@ -13657,7 +13657,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2ServerCommand,
       { readonly type: 'run.interrupt' | 'thread.stop' }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
     readonly thread: OrchestrationV2AppThread;
     readonly run: OrchestrationV2Run;
     readonly now: DateTime.Utc;
@@ -13709,9 +13709,9 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2ServerCommand,
       { readonly type: 'run.interrupt' | 'thread.stop' }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
     readonly projection: Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs' | 'subagents'>;
-    readonly cohortRunIds: ReadonlyArray<RunId>;
+    readonly cohortRunIds: readonly RunId[];
     readonly now: DateTime.Utc;
   }) {
     const emitEvent = emit(input.events, input.command);
@@ -13856,7 +13856,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2InternalCommand,
         { readonly type: 'thread.interrupt.unresponsive' }
       >,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     ) {
       const { providerTurn } = yield* projectionStore
         .getProviderControlContext(command.threadId, {
@@ -13905,8 +13905,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2InternalCommand,
         { readonly type: 'thread.background-work.settle' }
       >,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const [projection, stopped] = yield* Effect.all([
         projectionStore.getThreadRecords(
@@ -14044,8 +14044,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchSubagentStop = Effect.fn('Orchestrator.dispatchSubagentStop')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'subagent.stop' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     const projection = yield* loadProjectionForCommand(command, [
       'runs',
@@ -14163,8 +14163,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchRunInterrupt = Effect.fn('Orchestrator.dispatchRunInterrupt')(function* (
     command: Extract<OrchestrationV2Command, { readonly type: 'run.interrupt' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     const projection = yield* loadProjectionForCommand(
       command,
@@ -14285,7 +14285,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       message: command.reason ?? RunExecutionService.USER_STOP_REASON,
     };
 
-    const otherProviderInterrupts: Array<PendingOrchestrationEffectV2> = [];
+    const otherProviderInterrupts: PendingOrchestrationEffectV2[] = [];
     if (hasBackgroundWork || command.holdQueue === true) {
       const runOrdinals = new Map(
         projection.runs.map((candidate) => [candidate.id, candidate.ordinal]),
@@ -14585,10 +14585,10 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       OrchestrationV2ServerCommand,
       { readonly type: 'run.interrupt' | 'thread.stop' | 'subagent.stop' }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
     readonly task: OrchestrationV2Subagent;
-    readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
-    readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly nodes: readonly OrchestrationV2ExecutionNode[];
+    readonly turnItems: readonly OrchestrationV2TurnItem[];
     readonly now: DateTime.Utc;
   }) {
     const { command, task, now } = input;
@@ -14627,7 +14627,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2ServerCommand,
         { readonly type: 'run.interrupt' | 'thread.stop' }
       >;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
       readonly projection: Pick<OrchestrationV2ThreadProjection, 'subagents' | 'turnItems'>;
     }) {
       const { command, events, projection } = input;
@@ -14637,7 +14637,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         ProjectionRecords<'runs' | 'providerThreads' | 'runtimeRequests' | 'turnItems'> | null
       >();
       const idleChildren = new Map<ThreadId, boolean>();
-      let nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
+      let nodes: readonly OrchestrationV2ExecutionNode[] | undefined;
       for (const recorded of projection.subagents) {
         const updated = pending.findLast(
           (event) => event.type === 'subagent.updated' && event.payload.id === recorded.id,
@@ -14721,8 +14721,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2Command,
         { readonly type: 'message.dispatch' | 'queued-message.promote-to-steer' }
       >;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+      readonly events: Ref.Ref<OrchestrationV2DomainEvent[]>;
+      readonly effects: Ref.Ref<PendingOrchestrationEffectV2[]>;
       readonly projection: Pick<OrchestrationV2ThreadProjection, 'runs' | 'messages'>;
       readonly queuedRunId: RunId;
       readonly targetRunId: RunId | undefined;
@@ -14750,8 +14750,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         });
       }
       if (targetRunId === undefined) return undefined;
-      const interruptEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-      const interruptEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+      const interruptEvents = yield* Ref.make<OrchestrationV2DomainEvent[]>([]);
+      const interruptEffects = yield* Ref.make<PendingOrchestrationEffectV2[]>([]);
       const interrupted = yield* Effect.exit(
         dispatchRunInterrupt(
           {
@@ -14786,8 +14786,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchThreadStop = Effect.fn('Orchestrator.dispatchThreadStop')(function* (
     command: Extract<OrchestrationV2ServerCommand, { readonly type: 'thread.stop' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+    effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
   ) {
     const projection = yield* projectionStore
       .getThreadRecords(command.threadId, ['runs', 'providerThreads', 'turnItems', 'subagents'], {
@@ -14826,8 +14826,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         ? latestRun
         : undefined);
     if (target !== undefined) {
-      const interruptEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-      const interruptEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+      const interruptEvents = yield* Ref.make<OrchestrationV2DomainEvent[]>([]);
+      const interruptEffects = yield* Ref.make<PendingOrchestrationEffectV2[]>([]);
       const interrupted = yield* Effect.exit(
         dispatchRunInterrupt(
           {
@@ -14907,8 +14907,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const dispatchCheckpointRollback = Effect.fn('Orchestrator.dispatchCheckpointRollback')(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: 'checkpoint.rollback' }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
+      effects: Ref.Ref<PendingOrchestrationEffectV2[]>,
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -15146,7 +15146,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         OrchestrationV2InternalCommand,
         { readonly type: 'checkpoint.rollback.fail' }
       >,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<OrchestrationV2DomainEvent[]>,
     ) {
       const thread = yield* projectionStore
         .getThread(command.threadId)
@@ -15203,7 +15203,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       );
 
   const childAwaitsRestartContinuation = (
-    runs: ReadonlyArray<OrchestrationV2Run>,
+    runs: readonly OrchestrationV2Run[],
     resultRun: OrchestrationV2Run,
     settledContinuationOf?: RunId,
   ) =>
@@ -15453,7 +15453,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   const readDelegatedChildControls = Effect.fn('Orchestrator.readDelegatedChildControls')(
     function* (
       childThreadId: ThreadId,
-      taskIds: ReadonlyArray<NodeId>,
+      taskIds: readonly NodeId[],
       options?: Parameters<typeof delegatedTaskProgress>[1],
     ) {
       // Progress tells a held wake from a held message the user wrote by the run's message.
@@ -16102,7 +16102,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchNotificationAccepted = Effect.fn('orchestrationV2.notificationAccepted')(function* (
     command: Extract<OrchestrationV2Command, { type: 'notification.delivery.accept' }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<OrchestrationV2DomainEvent[]>,
   ) {
     const projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     const now = yield* DateTime.now;
@@ -16137,11 +16137,11 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
 
   const dispatchOnce = Effect.fn('orchestrationV2.dispatch.once')(function* (
     command: OrchestrationV2ServerCommand,
-    sideChatIds: ReadonlyArray<ThreadId>,
+    sideChatIds: readonly ThreadId[],
   ): Effect.fn.Return<
     {
-      readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-      readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+      readonly events: readonly OrchestrationV2DomainEvent[];
+      readonly effects: readonly PendingOrchestrationEffectV2[];
       readonly cancelUnsettledEffects?: {
         readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2['type']>;
         readonly reason: string;
@@ -16156,8 +16156,8 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       'orchestration_v2.thread_id': commandThreadId(command),
     });
 
-    const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-    const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+    const events = yield* Ref.make<OrchestrationV2DomainEvent[]>([]);
+    const effects = yield* Ref.make<PendingOrchestrationEffectV2[]>([]);
     let cancelUnsettledEffects:
       | {
           readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2['type']>;
@@ -16652,7 +16652,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
     }
     const storedEvents = yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
       Stream.runCollect,
-      Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
+      Effect.map((events): readonly OrchestrationV2StoredEvent[] => Array.from(events)),
       Effect.mapError(
         (cause) =>
           new OrchestratorDispatchError({
@@ -16680,7 +16680,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
   /** `sideChatIds` are the live side chats a delete, archive, or unarchive cascades to, read under their locks. */
   const dispatchWithReceiptEffect = Effect.fn('orchestrationV2.dispatch.withReceipt')(function* (
     command: OrchestrationV2ServerCommand,
-    sideChatIds: ReadonlyArray<ThreadId> = [],
+    sideChatIds: readonly ThreadId[] = [],
     cancelledTask?: OrchestrationV2Subagent,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan({

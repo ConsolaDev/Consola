@@ -160,8 +160,8 @@ export const CursorDriver: ProviderDriver<
         },
       });
 
-    let catalogModels: ReadonlyArray<ServerProviderModel> = [];
-    let catalogSdkModels: ReadonlyArray<SDKModel> = [];
+    let catalogModels: readonly ServerProviderModel[] = [];
+    let catalogSdkModels: readonly SDKModel[] = [];
     const orchestrationAdapter = yield* makeCursorAdapterV2({
       instanceId,
       environment: processEnv,

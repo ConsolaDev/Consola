@@ -45,11 +45,11 @@ const noSpawner = ChildProcessSpawner.make(() =>
 );
 
 /** Answers every spawn with `onSpawn(command, args)` on stdout, like a stub `brew`. */
-function stdoutSpawner(onSpawn: (command: string, args: ReadonlyArray<string>) => string) {
+function stdoutSpawner(onSpawn: (command: string, args: readonly string[]) => string) {
   return ChildProcessSpawner.make((command) => {
     const { command: executable, args } = command as unknown as {
       readonly command: string;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
     };
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
@@ -126,7 +126,7 @@ it.layer(layerTest)('GrokDriver', (it) => {
 
   for (const testCase of homebrewCases) {
     it.effect.skipIf(windowsHost)(testCase.name, () => {
-      const brewArgs: Array<ReadonlyArray<string>> = [];
+      const brewArgs: Array<readonly string[]> = [];
       let prefix = '';
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

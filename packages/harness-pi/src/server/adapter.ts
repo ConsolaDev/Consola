@@ -393,7 +393,7 @@ interface ActivePiTurn {
   failure: ReturnType<typeof makeProviderFailure> | null;
   rejectedPromptFailure: ReturnType<typeof makeProviderFailure> | null;
   /** Steers Pi queued in send order; it reads them at a step boundary, after running tools return. */
-  readonly unreadSteers: Array<MessageId>;
+  readonly unreadSteers: MessageId[];
   stopTreeRefs?: PiTurnTreeRefs | null;
   /** The provider/model Pi reported on its latest assistant message. */
   reportedModel?: string;
@@ -403,7 +403,7 @@ interface PiTurnTreeRefs {
   /** Omitted keeps the synthetic ref; null means the turn left nothing on the active branch. */
   readonly nativeTurnRef: OrchestrationV2ProviderRef | null | undefined;
   readonly leafId: string | null;
-  readonly retainedNativeTurnIds: ReadonlyArray<string> | undefined;
+  readonly retainedNativeTurnIds: readonly string[] | undefined;
 }
 
 interface PendingPiPrompt {
@@ -424,15 +424,14 @@ interface PendingPiPrompt {
  * picks the select's last "Type something." line and answers the input dialog that follows.
  */
 interface PiCustomAnswerRoute {
-  readonly optionLines: ReadonlyArray<unknown>;
+  readonly optionLines: readonly unknown[];
   readonly sentinel: string;
   readonly followUpTitlePrefix: string;
 }
 
 function piApprovalRequestKind(title: string): 'command' | 'file-change' {
   const toolName = /^Allow (\S+)\?$/.exec(title)?.[1];
-  return toolName !== undefined &&
-    (PI_FILE_CHANGE_TOOLS as ReadonlyArray<string>).includes(toolName)
+  return toolName !== undefined && (PI_FILE_CHANGE_TOOLS as readonly string[]).includes(toolName)
     ? 'file-change'
     : 'command';
 }
@@ -460,7 +459,7 @@ const isLiveSessionOf = (state: PiThreadState, nativeId: string | null | undefin
 
 interface PiWake {
   readonly state: PiThreadState;
-  readonly events: Array<PiRpcRecord>;
+  readonly events: PiRpcRecord[];
 }
 
 export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
@@ -640,7 +639,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         }
       >();
       // The launch snapshot arrives before the tool result that names its run.
-      let latestAsyncSnapshotRuns: ReadonlyArray<unknown> = [];
+      let latestAsyncSnapshotRuns: readonly unknown[] = [];
       // Pi can settle immediately after dialog response; serialize so terminal cannot overtake request resolution.
       const sessionEventPermit = yield* Semaphore.make(1);
       let threadState: PiThreadState | null = null;
@@ -694,7 +693,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       // is resent every turn; Standard sends a clear only when an earlier tier may still be set.
       let serviceTierMayBeSet = false;
       let appliedSessionName: string | null = null;
-      const outOfTurnExtensionErrors: Array<PiRpcRecord> = [];
+      const outOfTurnExtensionErrors: PiRpcRecord[] = [];
       let lastKnownLeaf: string | null = null;
       // Failed get_entries leaves an untrustworthy turn boundary; re-sync the cursor on next capture.
       let leafCursorStale = false;
@@ -703,7 +702,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       let baselineThinking: string | null = null;
       let contextWindow: number | null = null;
       const modelContextWindows = new Map<string, number>();
-      let discoveredModels: ReadonlyArray<unknown> | null = null;
+      let discoveredModels: readonly unknown[] | null = null;
       let nextPromptId = 0;
       const pendingPromptResponses: Array<PiPromptSend & { readonly id: string }> = [];
       const pendingCompactResponses: Array<{
@@ -713,7 +712,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       // Pi rejects every prompt while it compacts, including compaction an
       // extension starts after the turn settled. Hold prompts until it ends.
       let nativeCompacting = false;
-      const heldPrompts: Array<PiPromptSend> = [];
+      const heldPrompts: PiPromptSend[] = [];
       // Prompts sent before the pump observed compaction_start are rejected
       // after it; they precede every prompt held since.
       let rejectedHeldCount = 0;
@@ -864,7 +863,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         Effect.fnUntraced(function* (
           state: PiThreadState,
           patch: Partial<OrchestrationV2ProviderThread>,
-          retainedNativeTurnIds?: ReadonlyArray<string>,
+          retainedNativeTurnIds?: readonly string[],
         ) {
           const updatedAt = yield* DateTime.now;
           state.providerThread = { ...state.providerThread, ...patch, updatedAt };
@@ -1811,7 +1810,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                 : [];
             }),
           ),
-          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+          Effect.orElseSucceed((): readonly string[] => []),
         );
         if (cleared.length === 0) return;
         yield* sessionEventPermit.withPermits(1)(
@@ -3410,7 +3409,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
 
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
-        attachments: ReadonlyArray<ChatAttachment>,
+        attachments: readonly ChatAttachment[],
       ) {
         const images: Array<{ type: 'image'; data: string; mimeType: string }> = [];
         const message = yield* providerMessageTextWithAttachmentPaths({
@@ -4552,11 +4551,11 @@ function walkPiBranch(
   stopAt: string | null,
 ): {
   readonly entryCount: number;
-  readonly userEntryIds: ReadonlyArray<string>;
+  readonly userEntryIds: readonly string[];
   readonly reachedStop: boolean;
 } | null {
   const visited = new Set<string>();
-  const userEntryIds: Array<string> = [];
+  const userEntryIds: string[] = [];
   let current = leafId;
   while (current !== null && current !== stopAt) {
     const entry = entries.get(current);
@@ -4615,8 +4614,8 @@ function piSameHistory(
   );
 }
 
-function piContentPath(listing: PiSessionListing, headId: string | null): Array<string> | null {
-  const path: Array<string> = [];
+function piContentPath(listing: PiSessionListing, headId: string | null): string[] | null {
+  const path: string[] = [];
   const visited = new Set<string>();
   for (let id = headId; id !== null; ) {
     const entry = listing.entries.get(id);
@@ -4651,7 +4650,7 @@ function piForkBoundary(input: {
   readonly target:
     | { readonly type: 'thread_start' }
     | { readonly type: 'provider_turn'; readonly providerTurn: OrchestrationV2ProviderTurn };
-  readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly providerThreadTurns: readonly OrchestrationV2ProviderTurn[];
   /** Only turns recorded in this session can bound a fork from it. */
   readonly sessionFile?: string | undefined;
 }): PiForkBoundary {
@@ -4836,7 +4835,7 @@ const rpivOptionLine = (option: unknown, index: number) =>
   `${index + 1}. ${rpivField(option, 'label')} — ${rpivField(option, 'description')}`;
 
 /** The extension folds option previews into the select title, the only place clients show them. */
-const rpivPreviewBlock = (options: ReadonlyArray<unknown>) => {
+const rpivPreviewBlock = (options: readonly unknown[]) => {
   const blocks = options.flatMap((option, index) => {
     const preview = rpivField(option, 'preview');
     return preview

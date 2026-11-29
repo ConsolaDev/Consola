@@ -156,7 +156,7 @@ function packageName(specifier: string): string {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
 }
 
-const listed = (patterns: ReadonlyArray<string>, name: string): boolean =>
+const listed = (patterns: readonly string[], name: string): boolean =>
   patterns.some((pattern) =>
     pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name,
   );
@@ -288,7 +288,7 @@ function resolveRelative(from: string, specifier: string): string | undefined {
  * `a → b → … imports <specifier>`: through its own files and every workspace package it imports,
  * each file once.
  */
-function refusedChainsFrom(starts: ReadonlyArray<string>): string[] {
+function refusedChainsFrom(starts: readonly string[]): string[] {
   const parent = new Map<string, string | null>();
   const queue: string[] = [];
   for (const start of starts) {

@@ -23,7 +23,7 @@ function makeFakeCodexAppServers() {
   const helpers: Array<{
     readonly codexHome: unknown;
     readonly crash: Effect.Effect<void>;
-    readonly requests: Array<unknown>;
+    readonly requests: unknown[];
     closed: boolean;
   }> = [];
   const spawner = ChildProcessSpawner.make((command) =>
@@ -37,7 +37,7 @@ function makeFakeCodexAppServers() {
       const helper = {
         codexHome: command._tag === 'StandardCommand' ? command.options.env?.CODEX_HOME : undefined,
         crash,
-        requests: [] as Array<unknown>,
+        requests: [] as unknown[],
         closed: false,
       };
       helpers.push(helper);
@@ -59,7 +59,7 @@ function makeFakeCodexAppServers() {
               const frame = JSON.parse(line) as {
                 readonly id?: number;
                 readonly method: string;
-                readonly params?: { readonly cwds: ReadonlyArray<string> };
+                readonly params?: { readonly cwds: readonly string[] };
               };
               if (frame.id === undefined) return Effect.void;
               if (frame.method === 'initialize') {

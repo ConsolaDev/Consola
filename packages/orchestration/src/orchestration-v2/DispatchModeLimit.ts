@@ -72,7 +72,7 @@ export interface RuntimeModeCeilingRefusal {
  */
 export const runtimeModeCeilingRefusal = (
   maxRuntimeMode: RuntimeMode,
-  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  events: readonly OrchestrationV2DomainEvent[],
   runtimeModes: ReadonlyMap<ThreadId, RuntimeMode>,
 ): RuntimeModeCeilingRefusal | undefined => {
   const planned = new Map(runtimeModes);
@@ -95,7 +95,7 @@ export const runtimeModeCeilingRefusal = (
 
 /** Threads whose committed mode `runtimeModeCeilingRefusal` needs: those a planned run belongs to. */
 export const threadsStartingWork = (
-  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  events: readonly OrchestrationV2DomainEvent[],
 ): ReadonlySet<ThreadId> => {
   const created = new Set<ThreadId>();
   const starting = new Set<ThreadId>();

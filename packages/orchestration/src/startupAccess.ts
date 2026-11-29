@@ -229,7 +229,7 @@ export const buildPairingUrl = (connectionString: string, token: string): string
 
 export const renderTerminalQrCode = (value: string, margin = 2): string => {
   const qrCode = QrCode.encodeText(value, QrCode.Ecc.MEDIUM);
-  const rows: Array<string> = [];
+  const rows: string[] = [];
   const isDark = (x: number, y: number): boolean =>
     x >= 0 && x < qrCode.size && y >= 0 && y < qrCode.size && qrCode.getModule(x, y);
 

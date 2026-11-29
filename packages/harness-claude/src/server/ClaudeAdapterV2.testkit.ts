@@ -1386,7 +1386,7 @@ class RecordingPromptQueue implements AsyncIterable<SDKUserMessage> {
 
 async function recordMessagesUntilTurnResult(input: {
   readonly iterator: AsyncIterator<SDKMessage>;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly scenario: string;
 }): Promise<boolean> {
   while (true) {
@@ -1411,7 +1411,7 @@ async function recordMessagesUntilTurnResult(input: {
 
 async function recordMessagesUntilTurnResultAndFinalize(input: {
   readonly iterator: AsyncIterator<SDKMessage>;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly scenario: string;
   readonly finalize: () => void;
 }): Promise<boolean> {
@@ -1424,7 +1424,7 @@ async function recordMessagesUntilTurnResultAndFinalize(input: {
 
 async function recordMessagesUntilTurnResultWithCursor(input: {
   readonly iterator: AsyncIterator<SDKMessage>;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly scenario: string;
 }): Promise<{
   readonly completed: boolean;
@@ -1469,7 +1469,7 @@ function requireAssistantCursor(input: {
 
 async function recordMessagesUntilTurnResults(input: {
   readonly iterator: AsyncIterator<SDKMessage>;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly scenario: string;
   readonly resultCount: number;
 }): Promise<boolean> {
@@ -1499,7 +1499,7 @@ async function recordMessagesUntilTurnResults(input: {
 
 async function recordMessagesUntilIteratorDone(input: {
   readonly iterator: AsyncIterator<SDKMessage>;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly scenario: string;
 }): Promise<void> {
   while (true) {
@@ -1547,7 +1547,7 @@ function sdkMessageHasRootToolUse(message: SDKMessage): boolean {
 
 async function recordMessagesUntilToolUse(input: {
   readonly iterator: AsyncIterator<SDKMessage>;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly scenario: string;
   readonly toolUseCount: number;
 }): Promise<void> {
@@ -1611,20 +1611,20 @@ async function openRecordingQuery(input: Parameters<typeof query>[0]) {
 
 async function recordClaudeStreamingQuery(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId: string;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly enablePermissionCallback?: boolean;
   readonly permissionDecision?: ProviderApprovalDecision;
-  readonly backgroundWakeCounts?: ReadonlyArray<number>;
+  readonly backgroundWakeCounts?: readonly number[];
   readonly offerNextPromptImmediately?: boolean;
 }): Promise<void> {
   const promptQueue = new RecordingPromptQueue();
@@ -1768,16 +1768,16 @@ async function recordClaudeStreamingQuery(input: {
 
 async function recordClaudeActiveSteeringQuery(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId: string;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly enablePermissionCallback?: boolean;
   readonly permissionDecision?: ProviderApprovalDecision;
@@ -1896,16 +1896,16 @@ async function recordClaudeActiveSteeringQuery(input: {
 
 async function recordClaudeRestartingQueries(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId: string;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
 }): Promise<void> {
   for (const [index, prompt] of input.prompts.entries()) {
@@ -1983,17 +1983,17 @@ async function recordClaudeRestartingQueries(input: {
 
 async function recordClaudeResumeAtCursorQuery(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId: string;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly metadata: Record<string, unknown>;
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
 }): Promise<void> {
   if (input.prompts.length !== 3) {
@@ -2143,21 +2143,21 @@ async function recordClaudeResumeAtCursorQuery(input: {
 
 async function recordClaudeForkSessionQuery(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId: string;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly metadata: Record<string, unknown>;
   readonly forkFromPromptIndex?: 1 | 2;
   readonly sourcePromptCount?: number;
-  readonly forkPromptGroups?: ReadonlyArray<ReadonlyArray<string>>;
+  readonly forkPromptGroups?: ReadonlyArray<readonly string[]>;
   readonly sourceContinuationPromptCount?: number;
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
 }): Promise<void> {
   if (input.prompts.length < 2) {
@@ -2263,7 +2263,7 @@ async function recordClaudeForkSessionQuery(input: {
     }
     input.metadata.sourceAssistantMessageUuids = sourceCursors;
     input.metadata.forkUpToMessageId = upToMessageId;
-    const forkedNativeSessionIds: Array<string> = [];
+    const forkedNativeSessionIds: string[] = [];
     let promptOrdinal = sourcePromptCount;
     for (const [groupIndex, forkPrompts] of forkPromptGroups.entries()) {
       const labelSuffix = forkPromptGroups.length === 1 ? '' : `:${groupIndex + 1}`;
@@ -2424,7 +2424,7 @@ async function recordInterruptedClaudeQuery(input: {
   readonly cwd: string;
   readonly sessionId: string;
   readonly resume: boolean;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly queryOpenLabel: string;
   readonly promptOfferLabel: string;
   readonly interruptLabel: string;
@@ -2433,8 +2433,8 @@ async function recordInterruptedClaudeQuery(input: {
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
 }): Promise<void> {
   const promptQueue = new RecordingPromptQueue();
@@ -2529,16 +2529,16 @@ async function recordInterruptedClaudeQuery(input: {
 
 async function recordClaudeInterruptQuery(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId: string;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly interruptAfter?: 'prompt_offer' | 'tool_use';
   readonly interruptAfterToolUses?: number;
@@ -2577,16 +2577,16 @@ async function recordClaudeInterruptQuery(input: {
 
 async function recordClaudeInterruptRestartQuery(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId: string;
-  readonly entries: Array<ProviderReplayEntry>;
+  readonly entries: ProviderReplayEntry[];
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly interruptAfter?: 'prompt_offer' | 'tool_use';
 }): Promise<void> {
@@ -2681,7 +2681,7 @@ async function recordClaudeInterruptRestartQuery(input: {
 
 export async function recordClaudeAgentSdkReplayTranscript(input: {
   readonly scenario: string;
-  readonly prompts: ReadonlyArray<string>;
+  readonly prompts: readonly string[];
   readonly modelSelection: ModelSelection;
   readonly cwd: string;
   readonly sessionId?: string;
@@ -2698,12 +2698,12 @@ export async function recordClaudeAgentSdkReplayTranscript(input: {
   readonly enableTools?: boolean;
   readonly tools?: ClaudeAdapterV2.ClaudeAgentSdkQueryTools;
   readonly permissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions['permissionMode'];
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly enablePermissionCallback?: boolean;
   readonly permissionDecision?: ProviderApprovalDecision;
-  readonly backgroundWakeCounts?: ReadonlyArray<number>;
+  readonly backgroundWakeCounts?: readonly number[];
   readonly offerNextPromptImmediately?: boolean;
   readonly interruptAfter?: 'prompt_offer' | 'tool_use';
   readonly interruptAfterToolUses?: number;
@@ -2714,7 +2714,7 @@ export async function recordClaudeAgentSdkReplayTranscript(input: {
     );
   }
 
-  const entries: Array<ProviderReplayEntry> = [];
+  const entries: ProviderReplayEntry[] = [];
   const sessionId = input.sessionId ?? (await Effect.runPromise(randomUuidV4));
   const queryMode = input.queryMode ?? 'streaming';
   const recordingMetadata: Record<string, unknown> = {};

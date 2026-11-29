@@ -88,9 +88,10 @@ export interface ProviderUsageScan {
   readonly hostId?: string;
   readonly status?: UsageSource['status'];
   readonly message?: string;
-  readonly files:
-    | readonly { readonly path: string; readonly records: readonly UsageRecord[] }[]
-    | null;
+  readonly files: ReadonlyArray<{
+    readonly path: string;
+    readonly records: readonly UsageRecord[];
+  }> | null;
   readonly refreshing?: true;
 }
 
@@ -138,5 +139,5 @@ export type ProviderUsageReader<Config, R> =
       /** Fails only when the whole usage read cannot go on; an unreadable source is a status. */
       readonly scan: (
         input: ProviderUsageScanInput<Config>,
-      ) => Effect.Effect<ReadonlyArray<ProviderUsageScan>, UsageReadError, R>;
+      ) => Effect.Effect<readonly ProviderUsageScan[], UsageReadError, R>;
     });

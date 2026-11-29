@@ -30,12 +30,12 @@ export function isFilesystemRoot(directory: string, path: Path.Path): boolean {
 export function managedWorktreesDirectories(
   settings: {
     readonly worktreesDirectory: string;
-    readonly previousWorktreesDirectories: ReadonlyArray<string>;
+    readonly previousWorktreesDirectories: readonly string[];
   },
   defaultDir: string,
   path: Path.Path,
   home: string,
-): ReadonlyArray<string> {
+): readonly string[] {
   const directories = new Set([defaultDir]);
   for (const setting of [settings.worktreesDirectory, ...settings.previousWorktreesDirectories]) {
     const directory = resolveWorktreesDirectory(setting, defaultDir, path, home);

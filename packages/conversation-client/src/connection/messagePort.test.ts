@@ -72,10 +72,10 @@ type PortEnd = InstanceType<typeof MessageChannel>['port2'];
  * `frameParts=1` sends it, each part a message of its own, as main relays them.
  */
 class FakeHost {
-  readonly received: Array<unknown> = [];
+  readonly received: unknown[] = [];
   /** Answers no ping: a host that sends a frame's parts sends nothing between them. */
   quiet = false;
-  readonly sentParts: Array<string> = [];
+  readonly sentParts: string[] = [];
   readonly closed: Promise<void>;
   readonly port: PortEnd;
   readonly config: HostConfig;
@@ -116,8 +116,8 @@ class FakeHost {
 
 /** The app's side: a new channel per attempt, its far end played by a `FakeHost`. */
 const makeChannels = (config: HostConfig = HOST_CONFIG) => {
-  const hosts: Array<FakeHost> = [];
-  const clientEnds: Array<PortEnd> = [];
+  const hosts: FakeHost[] = [];
+  const clientEnds: PortEnd[] = [];
   const port: MessagePortConnection.PortProvider = Effect.sync(() => {
     const channel = new MessageChannel();
     hosts.push(new FakeHost(channel.port2, config));

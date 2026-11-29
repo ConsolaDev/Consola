@@ -454,7 +454,7 @@ it.effect('sql: lists only active threads with pull request links, oldest first'
       pullRequests: [pullRequestLink(3), pullRequestLink(4)],
     });
 
-    const statements: Array<string> = [];
+    const statements: string[] = [];
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options);
@@ -512,7 +512,7 @@ it.effect('sql: pull request sweeps decode only threads written since the last r
       archivedAt: old,
       pullRequests: [pullRequestLink(3)],
     });
-    const byId = (threads: ReadonlyArray<ProjectionStore.ProjectionThreadPullRequests>) =>
+    const byId = (threads: readonly ProjectionStore.ProjectionThreadPullRequests[]) =>
       new Map(threads.map((thread) => [thread.id, thread]));
 
     const first = byId(yield* store.getThreadsWithPullRequests());
@@ -526,7 +526,7 @@ it.effect('sql: pull request sweeps decode only threads written since the last r
     yield* createThread('sweep-changed', {
       pullRequests: [pullRequestLink(2), pullRequestLink(4)],
     });
-    const sweepSpans: Array<Tracer.NativeSpan> = [];
+    const sweepSpans: Tracer.NativeSpan[] = [];
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options);

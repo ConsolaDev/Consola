@@ -126,7 +126,7 @@ const discoverSkillsInRoot = Effect.fn('discoverCursorSkillsInRoot')(function* (
   readonly scope: 'user' | 'project' | 'system';
   readonly budget: CursorSkillScanBudget;
   readonly scannedRoots: Set<string>;
-}): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
+}): Effect.fn.Return<readonly ServerProviderSkill[], never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const skills: ServerProviderSkill[] = [];

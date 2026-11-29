@@ -111,7 +111,7 @@ function isGenericErrorMessage(message: string): boolean {
   return GENERIC_ERROR_PREFIXES.some((prefix) => message.startsWith(prefix));
 }
 
-function collectErrorMessages(value: unknown, seen: Set<unknown>): ReadonlyArray<string> {
+function collectErrorMessages(value: unknown, seen: Set<unknown>): readonly string[] {
   if (value === undefined || value === null || seen.has(value)) {
     return [];
   }

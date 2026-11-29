@@ -40,7 +40,7 @@ const VENDOR_PREFIX = /^[A-Z][\w.&\- ]{0,24}: (?=\S)/;
 
 export function modelShortName(
   name: string,
-  nativeFamilies: ReadonlyArray<string>,
+  nativeFamilies: readonly string[],
 ): string | undefined {
   const unprefixed = name.replace(VENDOR_PREFIX, '');
   const short =
@@ -48,7 +48,7 @@ export function modelShortName(
   return short === name ? undefined : short;
 }
 
-function withoutFamily(name: string, nativeFamilies: ReadonlyArray<string>): string | undefined {
+function withoutFamily(name: string, nativeFamilies: readonly string[]): string | undefined {
   const prefix = FAMILY_PREFIXES.find((candidate) => name.startsWith(candidate));
   if (!prefix) return undefined;
   const rest = name.slice(prefix.length).trim();
@@ -59,7 +59,7 @@ function withoutFamily(name: string, nativeFamilies: ReadonlyArray<string>): str
   return /\s/.test(rest) ? rest : rest.replaceAll('-', ' ');
 }
 
-function nonVersionWords(text: string): ReadonlyArray<string> {
+function nonVersionWords(text: string): readonly string[] {
   return text
     .replace(/\(.*?\)/g, ' ')
     .split(/[\s-]+/)

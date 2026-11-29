@@ -243,7 +243,7 @@ export const make = Effect.gen(function* () {
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const projectFileLoader = yield* T3ProjectFileLoader.T3ProjectFileLoader;
 
-  const resolveIconHref = (href: string, sourceFile: string): ReadonlyArray<string> => {
+  const resolveIconHref = (href: string, sourceFile: string): readonly string[] => {
     // `data:`, `https:` and `//host` icons name no project file, and a long data URL fails `stat`.
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href.trim())) return [];
     // Browsers strip surrounding whitespace from URL attributes; file paths keep theirs.
@@ -261,7 +261,7 @@ export const make = Effect.gen(function* () {
 
   const findExistingFile = Effect.fn('ProjectFaviconResolver.findExistingFile')(function* (
     projectCwd: string,
-    relativeCandidates: ReadonlyArray<string>,
+    relativeCandidates: readonly string[],
     candidateScope: 'workspace' | 'filesystem',
   ): Effect.fn.Return<string | null, ProjectFaviconResolutionError> {
     for (const relativePath of relativeCandidates) {
@@ -368,7 +368,7 @@ export const make = Effect.gen(function* () {
   // Probe concurrently but join in list order so lower-ranked probes cannot delay a hit.
   // A failure surfaces only if no earlier probe found a file; scope exit interrupts remaining probes.
   const firstInOrder = Effect.fn('ProjectFaviconResolver.firstInOrder')(function* <A>(
-    items: ReadonlyArray<A>,
+    items: readonly A[],
     probe: (item: A) => Effect.Effect<string | null, ProjectFaviconResolutionError>,
   ) {
     const fibers = yield* Effect.forEach(items, (item) => Effect.forkScoped(probe(item)));

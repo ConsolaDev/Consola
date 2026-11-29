@@ -257,7 +257,7 @@ it.layer(NodeServices.layer)('writeFileStringAtomically', (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-atomic-write-' });
       const filePath = path.join(root, 'settings.json');
-      const events: Array<string> = [];
+      const events: string[] = [];
       const recording = FileSystem.make({
         ...fs,
         open: (openedPath, options) =>
@@ -389,7 +389,7 @@ it.layer(NodeServices.layer)('writeFileStringAtomically', (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-atomic-write-' });
       const filePath = path.join(root, 'settings.json');
-      const removeAttempts: Array<string> = [];
+      const removeAttempts: string[] = [];
       const unremovable = FileSystem.make({
         ...fs,
         remove: (removedPath) =>

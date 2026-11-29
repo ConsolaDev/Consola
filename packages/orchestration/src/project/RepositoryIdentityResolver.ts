@@ -347,7 +347,7 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
 ): Effect.fn.Return<RepositoryIdentity | null, never, ProcessRunner.ProcessRunner> {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const env = gitEnv(yield* HostProcess.Platform);
-  const runGit = (args: ReadonlyArray<string>) =>
+  const runGit = (args: readonly string[]) =>
     processRunner
       .run({
         command: 'git',

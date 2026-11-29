@@ -32,7 +32,7 @@ export const extractDroidElicitationForm: NonNullable<
 > = (request) => {
   if (request.mode !== 'form' || !isDroidForm(request.requestedSchema)) return undefined;
   const { properties, required } = request.requestedSchema;
-  const questions: Array<OrchestrationV2UserInputQuestion> = [];
+  const questions: OrchestrationV2UserInputQuestion[] = [];
   for (const [id, field] of Object.entries(properties)) {
     if (!/^question_[1-9]\d*$/.test(id)) continue;
     if (!isDroidQuestion(field) || !isDroidCompanion(properties[`${id}_other`])) return undefined;

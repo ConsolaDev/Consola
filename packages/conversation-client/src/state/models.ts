@@ -51,8 +51,8 @@ export type ThreadStructure = Omit<
   'thread' | 'turnItems' | 'visibleTurnItems' | 'updatedAt'
 > & {
   readonly thread: ThreadStructureThread;
-  readonly turnItems: ReadonlyArray<ThreadStructureTurnItem>;
-  readonly visibleTurnItems: ReadonlyArray<ThreadStructureVisibleTurnItem>;
+  readonly turnItems: readonly ThreadStructureTurnItem[];
+  readonly visibleTurnItems: readonly ThreadStructureVisibleTurnItem[];
 };
 
 export interface ThreadRunSummary {

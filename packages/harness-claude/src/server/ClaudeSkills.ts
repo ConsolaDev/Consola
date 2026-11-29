@@ -133,7 +133,7 @@ function claudeManagedSettingsPaths(
   path: Path.Path,
   platform: NodeJS.Platform,
   environment: NodeJS.ProcessEnv,
-): ReadonlyArray<string> {
+): readonly string[] {
   const managedDirectory = claudeManagedDirectory(path, platform, environment);
   const programData =
     platform === 'win32' ? windowsEnvironmentValue(environment, 'ProgramData') : undefined;
@@ -151,7 +151,7 @@ function claudeSettingsPaths(
   platform: NodeJS.Platform,
   environment: NodeJS.ProcessEnv,
   repositoryRoot?: string,
-): ReadonlyArray<string> {
+): readonly string[] {
   const root = repositoryRoot !== undefined && repositoryRoot !== cwd ? repositoryRoot : undefined;
   return [
     path.join(configDirPath, 'settings.json'),
@@ -406,14 +406,14 @@ const readPluginManifest = Effect.fn('readPluginManifest')(function* (pluginPath
 /** Declared skill folders that exist inside the install, through symlinks too, as the native loader requires. */
 const containedSkillDirectories = Effect.fn('containedSkillDirectories')(function* (
   installPath: string,
-  declared: ReadonlyArray<string>,
+  declared: readonly string[],
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const canonicalInstallPath = yield* fileSystem
     .realPath(installPath)
     .pipe(Effect.orElseSucceed(() => undefined));
-  const directories: Array<string> = [];
+  const directories: string[] = [];
   for (const relative of declared) {
     const directory = path.resolve(installPath, relative);
     if (!isInsideDirectory(path, installPath, directory) || canonicalInstallPath === undefined) {
@@ -437,7 +437,7 @@ const pluginSkillRoots = Effect.fn('pluginSkillRoots')(function* (
   scope: ClaudeSkillScope,
   prefix: string,
   manifest: typeof PluginManifest.Type | undefined,
-  entrySkills?: ReadonlyArray<string>,
+  entrySkills?: readonly string[],
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -452,7 +452,7 @@ const pluginSkillRoots = Effect.fn('pluginSkillRoots')(function* (
       prefix,
     }));
   }
-  const roots: Array<ClaudeSkillRoot> = [];
+  const roots: ClaudeSkillRoot[] = [];
   const hasDefaultDirectory = yield* fileSystem
     .exists(defaultDirectory)
     .pipe(Effect.orElseSucceed(() => false));
@@ -517,7 +517,7 @@ const expandInlinePluginDirectory = Effect.fn('expandInlinePluginDirectory')(fun
   }
   const children = yield* fileSystem
     .readDirectory(directory)
-    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    .pipe(Effect.orElseSucceed((): readonly string[] => []));
   return yield* Effect.filter(
     [...children].sort().map((child) => path.join(directory, child)),
     (child) => exists(path.join(child, '.claude-plugin', 'plugin.json')),
@@ -529,7 +529,7 @@ const expandInlinePluginDirectory = Effect.fn('expandInlinePluginDirectory')(fun
  * CLAUDE_CODE_PLUGIN_DIRS, and their plugin names.
  */
 const discoverInlinePluginSkillRoots = Effect.fn('discoverInlinePluginSkillRoots')(function* (
-  launchArgPluginDirectories: ReadonlyArray<string>,
+  launchArgPluginDirectories: readonly string[],
   environmentPluginDirectories: string | undefined,
   cwd: string | undefined,
   enabledPlugins: ReadonlyMap<string, boolean>,
@@ -538,7 +538,7 @@ const discoverInlinePluginSkillRoots = Effect.fn('discoverInlinePluginSkillRoots
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const platform = yield* HostProcess.Platform;
-  const roots: Array<ClaudeSkillRoot> = [];
+  const roots: ClaudeSkillRoot[] = [];
   const names = new Set<string>();
   const seen = new Set<string>();
   const directories = [
@@ -594,7 +594,7 @@ const discoverPluginSkillRoots = Effect.fn('discoverPluginSkillRoots')(function*
       Effect.flatMap(Schema.decodeUnknownEffect(InstalledPlugins)),
       Effect.orElseSucceed(() => undefined),
     );
-  const roots: Array<ClaudeSkillRoot> = [];
+  const roots: ClaudeSkillRoot[] = [];
   // An enabled inline plugin replaces installed and synced plugins of the same name.
   const claimedPluginNames = new Set(inlinePluginNames);
   // The CLI's process.cwd() resolves symlinks; registry projectPath values remain lexical.
@@ -612,7 +612,7 @@ const discoverPluginSkillRoots = Effect.fn('discoverPluginSkillRoots')(function*
       Effect.flatMap(Schema.decodeUnknownEffect(KnownMarketplaces)),
       Effect.orElseSucceed((): Record<string, unknown> => ({})),
     );
-  const marketplaceEntries = new Map<string, ReadonlyArray<unknown>>();
+  const marketplaceEntries = new Map<string, readonly unknown[]>();
   // Claude applies an entry's skills list only when the entry's source is the marketplace root.
   const readRootEntrySkills = Effect.fnUntraced(function* (marketplace: string, plugin: string) {
     if (!marketplaceEntries.has(marketplace)) {
@@ -811,7 +811,7 @@ export function customClaudeApiEndpointHost(baseUrl: string | undefined): string
 }
 
 // Claude's --add-dir is repeatable and variadic; parseCliArgs keeps only one value.
-export function claudeLaunchArgDirectories(launchArgs?: string): ReadonlyArray<string> {
+export function claudeLaunchArgDirectories(launchArgs?: string): readonly string[] {
   const directories: string[] = [];
   let collecting = false;
   for (const token of tokenizeCliArgs(launchArgs)) {
@@ -834,7 +834,7 @@ export function claudeLaunchArgDirectories(launchArgs?: string): ReadonlyArray<s
 export const claudeLaunchArgParseOptions = { valueFlags: ['append-system-prompt'] };
 
 // Claude's --plugin-dir is repeatable; parseCliArgs keeps only the last one.
-export function claudeLaunchArgPluginDirectories(launchArgs?: string): ReadonlyArray<string> {
+export function claudeLaunchArgPluginDirectories(launchArgs?: string): readonly string[] {
   const tokens = tokenizeCliArgs(launchArgs);
   const directories: string[] = [];
   for (let index = 0; index < tokens.length && tokens[index] !== '--'; index++) {
@@ -864,7 +864,7 @@ export const discoverClaudeSkills = Effect.fn('discoverClaudeSkills')(function* 
     Partial<Pick<ClaudeSettings, 'launchArgs' | 'settingSources'>>,
   sessionCwd?: string,
   environment?: NodeJS.ProcessEnv,
-): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<readonly ServerProviderSkill[], never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = environment ?? process.env;
@@ -898,7 +898,7 @@ export const discoverClaudeSkills = Effect.fn('discoverClaudeSkills')(function* 
     managedPluginNames,
   );
 
-  const roots: ReadonlyArray<ClaudeSkillRoot> = [
+  const roots: readonly ClaudeSkillRoot[] = [
     ...(managedDirectory
       ? [{ directory: path.join(managedDirectory, '.claude', 'skills'), scope: 'user' as const }]
       : []),
@@ -932,7 +932,7 @@ export const discoverClaudeSkills = Effect.fn('discoverClaudeSkills')(function* 
       ? [path.basename(root.directory)]
       : yield* fileSystem
           .readDirectory(root.directory)
-          .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+          .pipe(Effect.orElseSucceed((): readonly string[] => []));
 
     for (const entry of [...entries].sort()) {
       const skillPath = singleSkill

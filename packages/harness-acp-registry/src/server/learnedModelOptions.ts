@@ -23,7 +23,7 @@ import type { AcpRegistryLiveConfiguration } from './probe.ts';
 /** The options an ACP agent reports for one model only (thought_level, model_config), by model. */
 export type AcpRegistryLearnedModelOptions = ReadonlyMap<
   string,
-  ReadonlyArray<ProviderOptionDescriptor>
+  readonly ProviderOptionDescriptor[]
 >;
 
 const decodeStored = Schema.decodeUnknownEffect(
@@ -127,7 +127,7 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
       }),
     learn: (
       modelId: string,
-      options: ReadonlyArray<ProviderOptionDescriptor>,
+      options: readonly ProviderOptionDescriptor[],
       source: 'live' | 'discovered',
     ) =>
       update((current) => {
@@ -147,9 +147,7 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
 /** The model-specific options a session reported for its current model. */
 export function acpRegistryCurrentModelOptions(
   configuration: AcpRegistryLiveConfiguration,
-):
-  | { readonly modelId: string; readonly options: ReadonlyArray<ProviderOptionDescriptor> }
-  | undefined {
+): { readonly modelId: string; readonly options: readonly ProviderOptionDescriptor[] } | undefined {
   // An empty report without a model select is a placeholder, not a statement about the model.
   if (
     configuration.currentModelId === null ||
@@ -195,11 +193,11 @@ export function acpRegistryModelsToDiscover(input: {
   readonly provider: Pick<ServerProvider, 'instanceId' | 'models'>;
   readonly settings: Pick<ProviderHostSettings, 'favorites' | 'providerModelPreferences'>;
   readonly learned: AcpRegistryLearnedModelOptions;
-}): ReadonlyArray<string> {
+}): readonly string[] {
   const { provider, settings, learned } = input;
   const preferences = settings.providerModelPreferences?.[provider.instanceId];
   const hidden = new Set(preferences?.hiddenModels ?? []);
-  const rank = (slugs: ReadonlyArray<string>) =>
+  const rank = (slugs: readonly string[]) =>
     new Map(slugs.map((slug, index) => [slug, index] as const));
   const favoriteRank = rank(
     (settings.favorites ?? [])

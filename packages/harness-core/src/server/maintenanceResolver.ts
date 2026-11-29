@@ -88,7 +88,7 @@ export interface PackageManagedProviderMaintenanceDefinition {
   readonly provider: ProviderDriverKind;
   readonly npmPackageName: string;
   readonly nativeUpdate: {
-    readonly args: ReadonlyArray<string>;
+    readonly args: readonly string[];
     readonly isCommandPath?: (commandPath: string) => boolean;
     /** The updater cannot detect installs outside `isCommandPath`, so leave those manual-only. */
     readonly requiresCommandPath?: boolean;
@@ -132,7 +132,7 @@ export function makeProviderMaintenanceCapabilities(input: {
   readonly provider: ProviderDriverKind;
   readonly packageName: string | null;
   readonly updateExecutable: string | null;
-  readonly updateArgs: ReadonlyArray<string>;
+  readonly updateArgs: readonly string[];
   readonly updateLockKey: string | null;
   readonly updateCommand?: string;
   readonly platform?: NodeJS.Platform;
@@ -259,7 +259,7 @@ function isYarnGlobalCommandPath(commandPath: string): boolean {
  */
 function isMiseCommandPath(commandPath: string, env: NodeJS.ProcessEnv): boolean {
   const normalized = normalizeCommandPath(commandPath);
-  const dir = (root: string | undefined, ...segments: ReadonlyArray<string>) =>
+  const dir = (root: string | undefined, ...segments: readonly string[]) =>
     root ? [normalizeCommandPath(root).replace(/\/+$/, ''), ...segments].join('/') : undefined;
   // `MISE_DATA_DIR` and friends move mise's layout off its usual `/mise/` paths.
   const installRoots = [
@@ -412,9 +412,9 @@ export function parseHomebrewLatestVersion(
 
 const runProbe = Effect.fn('runProbe')(function* (
   command: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   env: NodeJS.ProcessEnv,
-  okExitCodes: ReadonlyArray<number> = [0],
+  okExitCodes: readonly number[] = [0],
   timeoutMs: number | null = PROBE_TIMEOUT_MS,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -1531,7 +1531,7 @@ function installerLatestVersionKey(capabilities: ProviderMaintenanceCapabilities
 
 export function latestProviderVersionCacheKeys(
   capabilities: ProviderMaintenanceCapabilities,
-): ReadonlyArray<string> {
+): readonly string[] {
   return [capabilities.packageName, installerLatestVersionKey(capabilities)].filter(
     (key) => key !== null,
   );

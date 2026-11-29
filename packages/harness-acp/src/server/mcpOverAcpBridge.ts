@@ -120,7 +120,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn('AcpMcpOverAcpBridge.make')(fun
   const sendNow = (
     connection: Connection,
     message: unknown,
-  ): Effect.Effect<ReadonlyArray<unknown>, AcpMcpOverAcpError> =>
+  ): Effect.Effect<readonly unknown[], AcpMcpOverAcpError> =>
     untilNegotiated(
       connection,
       Effect.gen(function* () {
@@ -171,7 +171,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn('AcpMcpOverAcpBridge.make')(fun
   const send = (
     connection: Connection,
     message: unknown,
-  ): Effect.Effect<ReadonlyArray<unknown>, AcpMcpOverAcpError> =>
+  ): Effect.Effect<readonly unknown[], AcpMcpOverAcpError> =>
     Effect.suspend(() =>
       Effect.raceFirst(
         sendNow(connection, message),

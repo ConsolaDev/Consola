@@ -269,7 +269,7 @@ export class TerminalManager extends Context.Service<
 interface TerminalSubprocessInspectResult {
   readonly hasRunningSubprocess: boolean;
   readonly childCommand: string | null;
-  readonly processIds: ReadonlyArray<number>;
+  readonly processIds: readonly number[];
 }
 
 interface TerminalSubprocessInspector {
@@ -594,7 +594,7 @@ function basenameForPlatform(command: string, platform: NodeJS.Platform): string
   return parts.at(-1) ?? command;
 }
 
-function joinWindowsPath(...parts: ReadonlyArray<string>): string {
+function joinWindowsPath(...parts: readonly string[]): string {
   return parts
     .map((part, index) => {
       if (index === 0) return part.replace(/[\\/]+$/g, '');
@@ -679,7 +679,7 @@ const withShellPreparationTimeout = <A, E, R>(
     }),
   );
 
-const probeShellExecutable = (paths: ReadonlyArray<string>) =>
+const probeShellExecutable = (paths: readonly string[]) =>
   Effect.promise(
     (signal) =>
       new Promise<string | undefined>((resolve) => {
@@ -784,7 +784,7 @@ function isRetryableShellSpawnError(error: PtyAdapter.PtySpawnError): boolean {
 }
 
 interface TerminalProcessTableSnapshot {
-  readonly childrenByParent: ReadonlyMap<number, ReadonlyArray<number>>;
+  readonly childrenByParent: ReadonlyMap<number, readonly number[]>;
   readonly commandById: ReadonlyMap<number, string>;
 }
 
@@ -820,7 +820,7 @@ function parsePosixProcessTable(stdout: string): TerminalProcessTableSnapshot {
 }
 
 function processTableSnapshotFromProcesses(
-  processes: ReadonlyArray<ResourceMonitorProcessTableEntry>,
+  processes: readonly ResourceMonitorProcessTableEntry[],
 ): TerminalProcessTableSnapshot {
   const childrenByParent = new Map<number, number[]>();
   const commandById = new Map<number, string>();
@@ -1799,7 +1799,7 @@ interface TerminalManagerOptions {
   managedBinaryToolsDir?: string;
   subprocessInspector?: TerminalSubprocessInspector;
   processTable?: Effect.Effect<
-    ReadonlyArray<ResourceMonitorProcessTableEntry>,
+    readonly ResourceMonitorProcessTableEntry[],
     TerminalSubprocessCheckError
   >;
   foregroundProcessGroup?: (terminalPid: number) => Effect.Effect<number | null>;
@@ -1809,7 +1809,7 @@ interface TerminalManagerOptions {
   registerTerminalProcesses?: (input: {
     readonly threadId: string;
     readonly terminalId: string;
-    readonly processIds: ReadonlyArray<number>;
+    readonly processIds: readonly number[];
   }) => Effect.Effect<void>;
   unregisterTerminal?: (input: {
     readonly threadId: string;
@@ -1843,7 +1843,7 @@ export interface TerminalProviderEnvironmentShape {
     readonly toolsDir: string;
     readonly platform: NodeJS.Platform;
     readonly architecture: string;
-  }) => Effect.Effect<ReadonlyArray<string>>;
+  }) => Effect.Effect<readonly string[]>;
 }
 
 export class TerminalProviderEnvironment extends Context.Reference<TerminalProviderEnvironmentShape>(
@@ -2643,7 +2643,7 @@ export const makeWithOptions = Effect.fn('TerminalManager.makeWithOptions')(func
     const threadParts = [encodedHistoryThreadPart(threadId), hashedHistoryThreadPart(threadId)];
     const entries = yield* fileSystem
       .readDirectory(logsDir, { recursive: false })
-      .pipe(Effect.orElseSucceed(() => [] as Array<string>));
+      .pipe(Effect.orElseSucceed(() => [] as string[]));
     yield* Effect.forEach(
       entries.filter(
         (name) =>
@@ -2892,7 +2892,7 @@ export const makeWithOptions = Effect.fn('TerminalManager.makeWithOptions')(func
   });
 
   const trySpawn = Effect.fn('terminal.trySpawn')(function* (
-    shellCandidates: ReadonlyArray<ShellCandidate>,
+    shellCandidates: readonly ShellCandidate[],
     spawnEnv: NodeJS.ProcessEnv,
     session: TerminalSessionState,
     index = 0,

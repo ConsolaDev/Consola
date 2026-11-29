@@ -100,7 +100,7 @@ it.layer(layerTest)('MuseDriver usage', (it) => {
     'keeps the newest complete account report across late reports and refresh without probing for usage',
     () =>
       Effect.gen(function* () {
-        const hosts: ReturnType<typeof nativeHost>[] = [];
+        const hosts: Array<ReturnType<typeof nativeHost>> = [];
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         using spawn = vi.spyOn(spawner, 'spawn').mockImplementation(() =>
           Effect.succeed(

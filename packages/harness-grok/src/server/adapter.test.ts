@@ -63,7 +63,7 @@ const ModelRequest = Schema.Struct({
 const decodeModelRequest = Schema.decodeUnknownSync(Schema.fromJsonString(ModelRequest));
 
 /** The model and effort writes Grok received, in wire order. */
-function modelWrites(requestLogPath: string): ReadonlyArray<string> {
+function modelWrites(requestLogPath: string): readonly string[] {
   return NodeFS.readFileSync(requestLogPath, 'utf8')
     .split('\n')
     .filter(
@@ -84,7 +84,7 @@ function modelWrites(requestLogPath: string): ReadonlyArray<string> {
  * step sent.
  */
 const writesPerSelection = (
-  selections: ReadonlyArray<ModelSelection>,
+  selections: readonly ModelSelection[],
   agentEnvironment: Readonly<Record<string, string>>,
 ) =>
   Effect.gen(function* () {
@@ -129,7 +129,7 @@ const writesPerSelection = (
     });
     const [first, ...rest] = selections;
     if (first === undefined) return [];
-    const writes: Array<ReadonlyArray<string>> = [];
+    const writes: Array<readonly string[]> = [];
     const step = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
         const before = modelWrites(requestLogPath).length;

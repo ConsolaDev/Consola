@@ -95,7 +95,7 @@ export const makeKimiPromptOutcomeWatch = Effect.fn('KimiTurnOutcome.make')(func
       const readAppended = Effect.scoped(
         Effect.gen(function* () {
           const file = yield* fileSystem.open(wire.value, { flag: 'r' });
-          const chunks: Array<Uint8Array> = [];
+          const chunks: Uint8Array[] = [];
           let position = offset;
           while (true) {
             const chunk = yield* file.readAlloc(READ_CHUNK_BYTES, { position });

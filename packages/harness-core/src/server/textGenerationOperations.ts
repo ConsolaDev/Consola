@@ -28,7 +28,7 @@ export interface Request<S extends Schema.Top> {
   readonly prompt: string;
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
-  readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly attachments?: readonly ChatAttachment[] | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
   readonly investigate?:
     | {

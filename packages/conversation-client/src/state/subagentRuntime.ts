@@ -70,10 +70,10 @@ export interface RuntimeSubagent {
   readonly phaseTitle: string | null;
   readonly attempt: number | null;
   readonly workflowName: string | null;
-  readonly phases: ReadonlyArray<SubagentWorkflowPhase>;
+  readonly phases: readonly SubagentWorkflowPhase[];
   readonly runHandles: SubagentRunHandles | null;
   readonly childThreadId: string | null;
-  readonly recentActivity: ReadonlyArray<SubagentActivityEntry>;
+  readonly recentActivity: readonly SubagentActivityEntry[];
   readonly firstSeenAt: string;
   readonly startedAt: string | null;
   readonly completedAt: string | null;
@@ -112,11 +112,11 @@ export interface SubagentWorkflowGroup {
   readonly phases: ReadonlyArray<{
     readonly index: number;
     readonly title: string;
-    readonly members: ReadonlyArray<RuntimeSubagent>;
+    readonly members: readonly RuntimeSubagent[];
     readonly state: 'pending' | 'running' | 'done';
     readonly settledCount: number;
   }>;
-  readonly unphasedMembers: ReadonlyArray<RuntimeSubagent>;
+  readonly unphasedMembers: readonly RuntimeSubagent[];
 }
 
 function workflowUsage(source: {
@@ -139,7 +139,7 @@ function isoFromEpochMillis(value: number | undefined): string | null {
 function workflowMembersToRuntime(
   coordinator: RuntimeSubagent,
   workflow: OrchestrationV2SubagentWorkflow,
-): ReadonlyArray<RuntimeSubagent> {
+): readonly RuntimeSubagent[] {
   return workflow.agents.map((agent) => {
     const status =
       (agent.state === 'queued' || agent.state === 'running') &&
@@ -227,7 +227,7 @@ export function projectedSubagentsToRuntime(
     readonly completedAt: DateTime.Utc | null;
     readonly updatedAt: DateTime.Utc;
   }>,
-): ReadonlyArray<RuntimeSubagent> {
+): readonly RuntimeSubagent[] {
   return subagents.flatMap((subagent) => {
     const updatedAt = DateTime.formatIso(subagent.updatedAt);
     const startedAt = subagent.startedAt === null ? null : DateTime.formatIso(subagent.startedAt);
@@ -271,9 +271,9 @@ export function projectedSubagentsToRuntime(
 }
 
 export function deriveWorkflowGroups(
-  agents: ReadonlyArray<RuntimeSubagent>,
+  agents: readonly RuntimeSubagent[],
   resolve: MFunctionType = mFallback,
-): ReadonlyArray<SubagentWorkflowGroup> {
+): readonly SubagentWorkflowGroup[] {
   const workflows = agents
     .filter((agent) => agent.kind === 'workflow')
     .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt) || a.id.localeCompare(b.id));
@@ -380,7 +380,7 @@ export function resolveWorkflowOpening(
       readonly text: string;
       readonly workflowScript?: boolean | undefined;
     }>;
-    readonly parentSubagents: ReadonlyArray<ProjectedSubagent> | null;
+    readonly parentSubagents: readonly ProjectedSubagent[] | null;
   },
   resolve: MFunctionType = mFallback,
 ): WorkflowOpening | null {

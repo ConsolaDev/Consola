@@ -100,7 +100,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
         });
 
         const notifications =
-          yield* Deferred.make<ReadonlyArray<AcpProtocol.AcpIncomingNotification>>();
+          yield* Deferred.make<readonly AcpProtocol.AcpIncomingNotification[]>();
         yield* transport.incoming.pipe(
           Stream.take(3),
           Stream.runCollect,
@@ -400,7 +400,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
   it.effect('hands a notification that fails to decode to its handler before the next one', () =>
     Effect.gen(function* () {
       const { stdio, input } = yield* makeInMemoryStdio();
-      const seen: Array<unknown> = [];
+      const seen: unknown[] = [];
       const done = yield* Deferred.make<void>();
       yield* AcpProtocol.makeAcpPatchedProtocol({
         stdio,
@@ -452,8 +452,8 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
     Effect.gen(function* () {
       const secret = 'acp-core-notification-secret-sentinel';
       const { stdio, input } = yield* makeInMemoryStdio();
-      const events: Array<AcpProtocol.AcpProtocolLogEvent> = [];
-      const warnings: Array<unknown> = [];
+      const events: AcpProtocol.AcpProtocolLogEvent[] = [];
+      const warnings: unknown[] = [];
       let terminated = false;
       let transformCalls = 0;
       const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
@@ -574,7 +574,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
   it.effect('logs outgoing notifications when logOutgoing is enabled', () =>
     Effect.gen(function* () {
       const { stdio } = yield* makeInMemoryStdio();
-      const events: Array<AcpProtocol.AcpProtocolLogEvent> = [];
+      const events: AcpProtocol.AcpProtocolLogEvent[] = [];
       const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
         stdio,
         serverRequestMethods: new Set(),
@@ -639,7 +639,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
     Effect.gen(function* () {
       const secret = 'acp-wire-secret-sentinel';
       const { stdio, input } = yield* makeInMemoryStdio();
-      const events: Array<AcpProtocol.AcpProtocolLogEvent> = [];
+      const events: AcpProtocol.AcpProtocolLogEvent[] = [];
       const termination = yield* Deferred.make<AcpError.AcpError>();
       yield* AcpProtocol.makeAcpPatchedProtocol({
         stdio,
@@ -1265,8 +1265,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
   it.effect('drops agent-internal JSON-RPC responses with non-numeric request ids', () =>
     Effect.gen(function* () {
       const { stdio, input } = yield* makeInMemoryStdio();
-      const notifications =
-        yield* Deferred.make<ReadonlyArray<AcpProtocol.AcpIncomingNotification>>();
+      const notifications = yield* Deferred.make<readonly AcpProtocol.AcpIncomingNotification[]>();
       const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
         stdio,
         serverRequestMethods: new Set(),

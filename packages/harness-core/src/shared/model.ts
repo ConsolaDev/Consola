@@ -11,7 +11,7 @@ import { ProviderDriverKind } from '@consola/conversation';
 import { copySorted } from './Array.ts';
 
 export function createModelCapabilities(input: {
-  optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
+  optionDescriptors: readonly ProviderOptionDescriptor[];
 }): ModelCapabilities {
   return {
     optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
@@ -92,11 +92,11 @@ export function modelSelectionCommandType(
 export interface SelectableModelOption {
   slug: string;
   name: string;
-  aliases?: ReadonlyArray<string> | undefined;
+  aliases?: readonly string[] | undefined;
 }
 
 function getRawSelectionValueById(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): string | boolean | undefined {
   const selection = selections?.find((candidate) => candidate.id === id);
@@ -104,14 +104,14 @@ function getRawSelectionValueById(
 }
 
 function getProviderOptionSelectionValue(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): string | boolean | undefined {
   return getRawSelectionValueById(selections, id);
 }
 
 function getProviderOptionStringSelectionValue(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): string | undefined {
   const value = getProviderOptionSelectionValue(selections, id);
@@ -119,7 +119,7 @@ function getProviderOptionStringSelectionValue(
 }
 
 function getProviderOptionBooleanSelectionValue(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): boolean | undefined {
   const value = getProviderOptionSelectionValue(selections, id);
@@ -191,8 +191,8 @@ export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelS
 /** Cursor ACP can default Fast to true; Consola requires a user selection. */
 export function withImplicitFastModeDefault(
   caps: ModelCapabilities,
-  modelOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
-): ReadonlyArray<ProviderOptionSelection> | undefined {
+  modelOptions: readonly ProviderOptionSelection[] | null | undefined,
+): readonly ProviderOptionSelection[] | undefined {
   const hasExplicitFastMode = modelOptions?.some((selection) => selection.id === 'fastMode');
   if (hasExplicitFastMode) {
     return modelOptions ?? undefined;
@@ -262,11 +262,11 @@ function withDescriptorCurrentValue(
 
 // Ultracode was a Claude effort level before it became its own toggle; that level ran at xhigh.
 export function withLegacyUltracodeEffort<
-  Selections extends ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  Selections extends readonly ProviderOptionSelection[] | null | undefined,
 >(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | null | undefined,
+  descriptors: readonly ProviderOptionDescriptor[] | null | undefined,
   selections: Selections,
-): Selections | Array<ProviderOptionSelection> {
+): Selections | ProviderOptionSelection[] {
   if (
     getRawSelectionValueById(selections, 'effort') !== 'ultracode' ||
     !descriptors?.some(
@@ -289,8 +289,8 @@ export function withLegacyUltracodeEffort<
 
 export function getProviderOptionDescriptors(input: {
   caps: ModelCapabilities;
-  selections?: ReadonlyArray<ProviderOptionSelection> | null | undefined;
-}): ReadonlyArray<ProviderOptionDescriptor> {
+  selections?: readonly ProviderOptionSelection[] | null | undefined;
+}): readonly ProviderOptionDescriptor[] {
   const { caps } = input;
   const baseDescriptors = (caps.optionDescriptors ?? []).map(cloneDescriptor);
   const selections = withLegacyUltracodeEffort(baseDescriptors, input.selections);
@@ -392,13 +392,13 @@ export function getProviderOptionCurrentLabel(
 }
 
 export function buildProviderOptionSelectionsFromDescriptors(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | null | undefined,
-): Array<ProviderOptionSelection> | undefined {
+  descriptors: readonly ProviderOptionDescriptor[] | null | undefined,
+): ProviderOptionSelection[] | undefined {
   if (!descriptors || descriptors.length === 0) {
     return undefined;
   }
 
-  const nextSelections: Array<ProviderOptionSelection> = [];
+  const nextSelections: ProviderOptionSelection[] = [];
 
   for (const descriptor of descriptors) {
     const value = getProviderOptionCurrentValue(descriptor);
@@ -411,9 +411,9 @@ export function buildProviderOptionSelectionsFromDescriptors(
 }
 
 export function buildExplicitProviderOptionSelectionsFromDescriptors(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | null | undefined,
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
-): Array<ProviderOptionSelection> | undefined {
+  descriptors: readonly ProviderOptionDescriptor[] | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
+): ProviderOptionSelection[] | undefined {
   if (!selections || selections.length === 0) {
     return undefined;
   }
@@ -486,7 +486,7 @@ export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelS
 export function resolveSelectableModel(
   provider: ProviderDriverKind,
   value: string | null | undefined,
-  options: ReadonlyArray<SelectableModelOption>,
+  options: readonly SelectableModelOption[],
 ): string | null {
   if (typeof value !== 'string') {
     return null;
@@ -530,15 +530,15 @@ function trimOrNull<T extends string>(value: T | null | undefined): T | null {
 }
 
 function cloneSelections(
-  selections: ReadonlyArray<ProviderOptionSelection>,
-): Array<ProviderOptionSelection> {
+  selections: readonly ProviderOptionSelection[],
+): ProviderOptionSelection[] {
   return selections.map(cloneSelection);
 }
 
 export function createModelSelection(
   instanceId: ProviderInstanceId,
   model: string,
-  options?: ReadonlyArray<ProviderOptionSelection> | null,
+  options?: readonly ProviderOptionSelection[] | null,
 ): ModelSelection {
   const selections = options ? cloneSelections(options) : [];
   const base: ModelSelection = {

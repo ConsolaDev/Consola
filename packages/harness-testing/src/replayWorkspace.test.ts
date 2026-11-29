@@ -9,7 +9,7 @@ import { vi } from 'vite-plus/test';
 
 import { checkpointWorkspace } from './replayWorkspace.ts';
 
-const git = (cwd: string, args: ReadonlyArray<string>) =>
+const git = (cwd: string, args: readonly string[]) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     return yield* spawner.string(ChildProcess.make('git', args, { cwd }));

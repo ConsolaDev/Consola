@@ -58,7 +58,7 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
 
   const recordFileRevisions = (
     key: string,
-    paths: ReadonlyArray<string>,
+    paths: readonly string[],
     answer: ProviderFileRevisions,
   ) =>
     Effect.map(Clock.currentTimeMillis, (at) => {
@@ -97,7 +97,7 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
       return revisions;
     });
 
-  const heldFileRevisionsFor = (key: string, paths: ReadonlyArray<string>, now: number) => {
+  const heldFileRevisionsFor = (key: string, paths: readonly string[], now: number) => {
     const held = heldFileRevisions.get(key);
     if (held === undefined) return null;
     heldFileRevisions.delete(key);
@@ -110,7 +110,7 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
   const fileRevisionsOf = (
     project: SupportedProject,
     ref: PullRequestRef,
-    paths: ReadonlyArray<string>,
+    paths: readonly string[],
     operation: string,
     freshness: 'held' | 'fresh' = 'held',
   ): Effect.Effect<ReadonlyMap<string, string> | null, PullRequestError> => {

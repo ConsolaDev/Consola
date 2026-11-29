@@ -52,7 +52,7 @@ export class DeviceToolchainInstallError extends Schema.TaggedError<DeviceToolch
 interface ToolSpec {
   readonly name: string;
   readonly version: string;
-  readonly entry: ReadonlyArray<string>;
+  readonly entry: readonly string[];
 }
 
 const HUB_SPEC: ToolSpec = {
@@ -227,7 +227,7 @@ export const isAgentDeviceInstalled = (baseDir: string) =>
 
 /** Entry of the first installed agent-device among `versions`; never installs. */
 export const installedAgentDeviceEntry = Effect.fn('DeviceToolchain.installedAgentDeviceEntry')(
-  function* (baseDir: string, versions: ReadonlyArray<string>) {
+  function* (baseDir: string, versions: readonly string[]) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     for (const version of versions) {

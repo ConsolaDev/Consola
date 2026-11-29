@@ -168,7 +168,7 @@ function trackProviderTurns(
     ),
   );
   const awaitTurns = Effect.fnUntraced(function* (
-    predicate: (turns: ReadonlyArray<OrchestrationV2ProviderTurn>) => boolean,
+    predicate: (turns: readonly OrchestrationV2ProviderTurn[]) => boolean,
   ) {
     const seen = () => [...turns.values()];
     if (!predicate(seen())) {
@@ -196,7 +196,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn('makeOpenCodeRuntimeHarness')(funct
   turnSettings: {
     readonly model?: string;
     readonly exitCode?: Effect.Effect<number>;
-    readonly options?: ReadonlyArray<ProviderOptionSelection>;
+    readonly options?: readonly ProviderOptionSelection[];
     readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy['interactionMode'];
     readonly attachments?: ProviderAdapter.ProviderAdapterV2TurnInput['message']['attachments'];
   } = {},
@@ -1693,8 +1693,8 @@ describe('OpenCodeAdapterV2', () => {
         const nativeEvents = asyncEventStream();
         const push = (event: unknown) => Effect.promise(() => nativeEvents.push(event));
         const root = 'ses_root';
-        const promptIds: Array<string> = [];
-        const aborted: Array<string> = [];
+        const promptIds: string[] = [];
+        const aborted: string[] = [];
         const nativeExit = yield* Deferred.make<number>();
         const routeStarted = promiseGate<void>();
         const routeFinished = promiseGate<void>();
@@ -1704,7 +1704,7 @@ describe('OpenCodeAdapterV2', () => {
         let submittedWhileAborting = false;
         const replies: unknown[] = [];
         let summaries = 0;
-        const offers: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
+        const offers: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
         const sessionScope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(sessionScope, Exit.void));
         const harness = yield* makeOpenCodeRuntimeHarness(
@@ -2826,7 +2826,7 @@ describe('OpenCodeAdapterV2', () => {
       const root = 'ses_root';
       const child = 'ses_child';
       let promptId = '';
-      const aborted: Array<string> = [];
+      const aborted: string[] = [];
       const harness = yield* makeOpenCodeRuntimeHarness('background-child', root, {
         event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
         session: {
@@ -3610,7 +3610,7 @@ describe('OpenCodeAdapterV2', () => {
   it.effect('compacts with the native summarize API and emits a completed compaction', () =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();
-      const summarizeCalls: Array<unknown> = [];
+      const summarizeCalls: unknown[] = [];
       let promptCalls = 0;
       const harness = yield* makeOpenCodeRuntimeHarness('compact', 'native-opencode-compact', {
         event: {
@@ -4249,7 +4249,7 @@ describe('OpenCodeAdapterV2', () => {
         type: 'session.status',
         properties: { sessionID: sessionId, status: { type: 'idle' } },
       };
-      const promptIds: Array<string> = [];
+      const promptIds: string[] = [];
       const terminal = yield* Deferred.make<void>();
       const statusRead = promiseGate<void>();
       const statusRechecked = promiseGate<void>();
@@ -4374,7 +4374,7 @@ describe('OpenCodeAdapterV2', () => {
       Effect.gen(function* () {
         const nativeEvents = asyncEventStream();
         const sessionId = 'native-steer-reply-lost';
-        const promptIds: Array<string> = [];
+        const promptIds: string[] = [];
         const harness = yield* makeOpenCodeRuntimeHarness(sessionId, sessionId, {
           event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
           session: {
@@ -4981,7 +4981,7 @@ describe('OpenCodeAdapterV2', () => {
   it.effect('logs bounded structural protocol diagnostics without native payload values', () =>
     Effect.gen(function* () {
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const records: Array<unknown> = [];
+      const records: unknown[] = [];
       const nativeEventLogger: ProviderEventLoggers.EventNdjsonLogger = {
         filePath: '/tmp/provider-native.ndjson',
         write: (event) => Effect.sync(() => void records.push(event)),
@@ -5021,7 +5021,7 @@ describe('OpenCodeAdapterV2', () => {
   it.effect('adopts the handed-over provider thread identity on session create', () =>
     Effect.gen(function* () {
       let createCount = 0;
-      const createInputs: Array<unknown> = [];
+      const createInputs: unknown[] = [];
       const fakeClient = {
         event: {
           subscribe: async (_input?: unknown, options?: { readonly signal?: AbortSignal }) => ({

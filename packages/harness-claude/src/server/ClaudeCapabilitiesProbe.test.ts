@@ -185,7 +185,7 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === 'win32')(
       assert.equal(no.length, 1);
       assert.equal(no[0]?.cwd, folder);
       // The SDK hands the CLI its `settingSources` as `--setting-sources=<sources>`.
-      const sourcesOf = (args: ReadonlyArray<string>) =>
+      const sourcesOf = (args: readonly string[]) =>
         args
           .find((arg) => arg.startsWith('--setting-sources='))
           ?.slice('--setting-sources='.length);

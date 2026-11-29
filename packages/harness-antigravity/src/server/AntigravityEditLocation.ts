@@ -118,7 +118,7 @@ function snippetHunks(
   })?.hunks;
 }
 
-const changedLines = (hunks: ReadonlyArray<StructuredPatchHunk>) =>
+const changedLines = (hunks: readonly StructuredPatchHunk[]) =>
   hunks.reduce(
     (total, hunk) =>
       total + hunk.lines.filter((line) => line.startsWith('+') || line.startsWith('-')).length,

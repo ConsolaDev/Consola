@@ -239,7 +239,7 @@ export const makeMuseTextGeneration = Effect.fn('makeMuseTextGeneration')(functi
   settings: MuseSettings,
   options: {
     readonly environment?: NodeJS.ProcessEnv;
-    readonly modelCatalog?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
+    readonly modelCatalog?: Effect.Effect<readonly ServerProviderModel[]>;
     readonly createHost?: typeof createMuseSdkHost;
   } = {},
 ) {

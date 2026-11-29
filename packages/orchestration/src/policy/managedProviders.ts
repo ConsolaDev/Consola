@@ -52,7 +52,7 @@ const PIN_BYPASS_FIELDS: ReadonlyMap<
  * is never hydrated: a policy written for a machine with more harnesses still applies here.
  */
 const knownDriversOf = (
-  catalog: ReadonlyArray<ProviderSettingsForm>,
+  catalog: readonly ProviderSettingsForm[],
 ): ReadonlyMap<ProviderDriverKind, KnownDriver> =>
   new Map(
     catalog.map((form) =>
@@ -61,7 +61,7 @@ const knownDriversOf = (
   );
 
 /** Each driver a policy may name, with the label users see. */
-export const knownDriverLabels = (catalog: ReadonlyArray<ProviderSettingsForm>) =>
+export const knownDriverLabels = (catalog: readonly ProviderSettingsForm[]) =>
   Array.from(knownDriversOf(catalog), ([driver, { label }]) => ({ driver, label }));
 
 const PINNED_CONFIG_FIELDS = ['binaryPath', 'launchArgs'] as const;
@@ -109,7 +109,7 @@ export interface ManagedProviders {
    * Per driver, the instance fields users cannot change, for clients. `environment` alone means
    * every variable.
    */
-  readonly lockedInstanceFields: Readonly<Record<string, ReadonlyArray<string>>>;
+  readonly lockedInstanceFields: Readonly<Record<string, readonly string[]>>;
 }
 
 export const unmanagedProviders: ManagedProviders = {
@@ -128,7 +128,7 @@ const labelFor = (
 export const disallowedDriverReason = (
   summary: ManagedPolicySummary | undefined,
   driver: ProviderDriverKind,
-  catalog: ReadonlyArray<ProviderSettingsForm>,
+  catalog: readonly ProviderSettingsForm[],
 ): string | undefined => {
   const allowed = summary?.limits?.providers?.allowedDrivers;
   return allowed === undefined || allowed.includes(driver)
@@ -178,7 +178,7 @@ export const providerHostEnvironment = (
 /** Each driver's home variable, and the settings that rewrite it at launch. */
 const HOME_VARIABLES: ReadonlyMap<
   ProviderDriverKind,
-  { readonly variable: string; readonly fields: ReadonlyArray<string> }
+  { readonly variable: string; readonly fields: readonly string[] }
 > = new Map([
   [ProviderDriverKind.make('claudeAgent'), { variable: 'CLAUDE_CONFIG_DIR', fields: ['homePath'] }],
   [
@@ -214,7 +214,7 @@ const sameVariable = (
     sameValue(left.value, right.value) &&
     left.sensitive === right.sensitive);
 
-const pinnedFields = (pin: ManagedProviderInstance): ReadonlyArray<PinnedConfigField> =>
+const pinnedFields = (pin: ManagedProviderInstance): readonly PinnedConfigField[] =>
   PINNED_CONFIG_FIELDS.filter((field) => pin[field] !== undefined);
 
 /**
@@ -224,8 +224,8 @@ const pinnedFields = (pin: ManagedProviderInstance): ReadonlyArray<PinnedConfigF
  */
 interface DriverRule {
   readonly pin: ManagedProviderInstance | undefined;
-  readonly config: ReadonlyArray<string>;
-  readonly fill: ReadonlyArray<PinnedConfigField>;
+  readonly config: readonly string[];
+  readonly fill: readonly PinnedConfigField[];
   readonly environment: 'all' | 'locked' | 'fill';
 }
 
@@ -292,13 +292,13 @@ export function makeManagedProviders(
   limits: ManagedProviderLimits,
   maxRuntimeMode: RuntimeMode | undefined,
   platform: NodeJS.Platform,
-  catalog: ReadonlyArray<ProviderSettingsForm>,
+  catalog: readonly ProviderSettingsForm[],
 ):
   | {
       readonly _tag: 'Valid';
       readonly providers: ManagedProviders;
       /** What the policy names of drivers the host did not register, each skipped, for a warning. */
-      readonly skipped: ReadonlyArray<string>;
+      readonly skipped: readonly string[];
     }
   | { readonly _tag: 'Invalid'; readonly reason: string } {
   const knownDrivers = knownDriversOf(catalog);
@@ -437,7 +437,7 @@ export function makeManagedProviders(
     | Locked
     | {
         readonly _tag: 'Kept';
-        readonly environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>;
+        readonly environment: readonly ProviderInstanceEnvironmentVariable[];
       } => {
     const pinned = rule.pin?.environment ?? [];
     const storedVariable = (name: string) =>
@@ -455,7 +455,7 @@ export function makeManagedProviders(
       }
       return { _tag: 'Kept', environment: stored?.environment ?? [] };
     }
-    let environment: ReadonlyArray<ProviderInstanceEnvironmentVariable> = next.environment ?? [];
+    let environment: readonly ProviderInstanceEnvironmentVariable[] = next.environment ?? [];
     for (const variable of pinned) {
       const sent = environment.find(
         (existing) => variableKey(existing.name) === variableKey(variable.name),

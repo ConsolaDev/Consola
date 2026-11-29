@@ -51,7 +51,7 @@ export function cliReleaseDownloadBaseUrl(
 }
 
 /** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
-export function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
+export function releaseAssetUrl(baseUrl: string, ...segments: readonly string[]): string {
   const url = new URL(baseUrl);
   url.pathname = [url.pathname.replace(/\/+$/, ''), ...segments.map(encodeURIComponent)].join('/');
   return url.toString();
@@ -78,11 +78,7 @@ export function parseChecksums(text: string): ReadonlyMap<string, string> {
 }
 
 export type CliReleaseChannel = 'stable' | 'nightly' | 'preview';
-export const CLI_RELEASE_CHANNELS: ReadonlyArray<CliReleaseChannel> = [
-  'stable',
-  'nightly',
-  'preview',
-];
+export const CLI_RELEASE_CHANNELS: readonly CliReleaseChannel[] = ['stable', 'nightly', 'preview'];
 
 export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   const channel = /^[^-+]+-(nightly|preview)\.\d{8}\.\d+$/.exec(version)?.[1];

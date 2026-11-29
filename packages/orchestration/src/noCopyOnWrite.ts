@@ -12,7 +12,7 @@ async function onBtrfs(target: string): Promise<boolean> {
   return stats?.type === BTRFS_SUPER_MAGIC;
 }
 
-const run = (command: string, args: ReadonlyArray<string>) =>
+const run = (command: string, args: readonly string[]) =>
   new Promise<string | undefined>((resolve) => {
     NodeChildProcess.execFile(command, args, (error, stdout) =>
       resolve(error === null ? stdout : undefined),

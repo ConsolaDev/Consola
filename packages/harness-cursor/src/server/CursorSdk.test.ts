@@ -174,7 +174,7 @@ describe('CursorSdk agent transport', () => {
       const environment = Object.fromEntries(
         Object.entries(env).map(([key, directory]) => [key, path.join(root, directory)]),
       );
-      const warnings: Array<unknown> = [];
+      const warnings: unknown[] = [];
       const captureWarnings = Logger.make(({ logLevel, message }) => {
         if (logLevel === 'Warn') warnings.push(message);
       });

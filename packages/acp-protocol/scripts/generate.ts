@@ -216,7 +216,7 @@ function collectSchemaEntries(
   return entries;
 }
 
-function isJsonArray(value: Schema.Json | undefined): value is ReadonlyArray<Schema.Json> {
+function isJsonArray(value: Schema.Json | undefined): value is readonly Schema.Json[] {
   return Array.isArray(value);
 }
 
@@ -548,7 +548,7 @@ const compareWithCommitted = Effect.fn('compareWithCommitted')(function* (
     [fresh.v1SchemaOutputPath, committed.v1SchemaOutputPath],
     [fresh.metaOutputPath, committed.metaOutputPath],
   ] as const;
-  const differing: Array<string> = [];
+  const differing: string[] = [];
   for (const [freshPath, committedPath] of pairs) {
     const [freshText, committedText] = yield* Effect.all([
       fs.readFileString(freshPath),

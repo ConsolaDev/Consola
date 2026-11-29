@@ -107,7 +107,7 @@ describe('tailClaudeTaskOutput', () => {
       const { root, tasks, file } = yield* makeTaskFile;
       yield* fileSystem.makeDirectory(tasks, { recursive: true });
       yield* fileSystem.writeFileString(file, 'one\n');
-      const chunks: Array<string> = [];
+      const chunks: string[] = [];
       const stop = yield* Deferred.make<void>();
       const first = yield* Deferred.make<void>();
       const fiber = yield* tailClaudeTaskOutput({

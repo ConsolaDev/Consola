@@ -21,7 +21,7 @@ export const supportsEnvChdir = (): Promise<boolean> =>
  */
 export function envTrampoline<Arg>(
   command: string,
-  args: ReadonlyArray<Arg>,
+  args: readonly Arg[],
   cwd: string | undefined,
 ): { readonly command: string; readonly args: Array<Arg | string> } | undefined {
   if (command === '' || command === '-' || command.includes('=')) return undefined;

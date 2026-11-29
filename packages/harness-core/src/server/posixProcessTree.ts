@@ -23,10 +23,10 @@ export interface PosixProcessIdentity {
 }
 
 export interface PosixProcessTreeController {
-  readonly childPidsOf: (pid: number) => ReadonlyArray<number>;
-  readonly childrenOf: (pid: number) => ReadonlyArray<PosixProcessIdentity>;
+  readonly childPidsOf: (pid: number) => readonly number[];
+  readonly childrenOf: (pid: number) => readonly PosixProcessIdentity[];
   readonly identity: (pid: number) => PosixProcessIdentity | undefined;
-  readonly snapshot: () => ReadonlyArray<PosixProcessIdentity>;
+  readonly snapshot: () => readonly PosixProcessIdentity[];
   readonly signalProcess: (pid: number, signal: NodeJS.Signals) => void;
 }
 
@@ -81,9 +81,9 @@ export function posixProcessIsZombie(process: PosixProcessIdentity): boolean {
   return process.state === 'Z';
 }
 
-function readLinuxChildPids(pid: number): ReadonlyArray<number> {
+function readLinuxChildPids(pid: number): readonly number[] {
   const childPids = new Set<number>();
-  let taskIds: ReadonlyArray<string> = [];
+  let taskIds: readonly string[] = [];
   try {
     taskIds = NodeFS.readdirSync(`/proc/${pid}/task`).filter((entry) =>
       /^[1-9][0-9]*$/.test(entry),

@@ -368,7 +368,7 @@ export function readToolOutputImage(block: unknown): ToolOutputImage | null {
   return typeof data === 'string' ? { ...image, data } : image;
 }
 
-function outputBlocks(value: unknown): ReadonlyArray<unknown> {
+function outputBlocks(value: unknown): readonly unknown[] {
   if (Array.isArray(value)) return value;
   if (Predicate.isObject(value) && Array.isArray(value.content)) return value.content;
   return [value];
@@ -379,7 +379,7 @@ export const MAX_TOOL_OUTPUT_IMAGES = 8;
 export const MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH =
   Math.ceil(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES / 3) * 4;
 
-export function toolOutputImageBlocks(value: unknown): ReadonlyArray<unknown> {
+export function toolOutputImageBlocks(value: unknown): readonly unknown[] {
   const blocks: unknown[] = [];
   for (const block of outputBlocks(value)) {
     if (readToolOutputImage(block) === null) continue;
@@ -390,7 +390,7 @@ export function toolOutputImageBlocks(value: unknown): ReadonlyArray<unknown> {
 }
 
 /** Order defines the shared tool-output-image asset index. */
-export function toolOutputImages(value: unknown): ReadonlyArray<ToolOutputImage> {
+export function toolOutputImages(value: unknown): readonly ToolOutputImage[] {
   return toolOutputImageBlocks(value).flatMap((block) => readToolOutputImage(block) ?? []);
 }
 

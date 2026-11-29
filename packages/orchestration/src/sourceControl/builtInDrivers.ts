@@ -19,7 +19,7 @@ export interface SourceControlDriverEntry {
 /** Every driver's instance, in registry order. Everything that reads a host reads it here. */
 export class SourceControlDrivers extends Context.Service<
   SourceControlDrivers,
-  ReadonlyArray<SourceControlDriverEntry>
+  readonly SourceControlDriverEntry[]
 >()('@consola/orchestration/sourceControl/builtInDrivers/SourceControlDrivers') {}
 
 /** Drivers offered only while their feature flag is on. */

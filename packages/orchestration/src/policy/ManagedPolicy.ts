@@ -139,7 +139,7 @@ export const fromDocument = Effect.fn('ManagedPolicy.fromDocument')(function* (
 // Copies only what clients may see; other limits can carry values that stay on the server.
 function summarizeLimits(
   document: ManagedPolicyDocument,
-  lockedInstanceFields: Readonly<Record<string, ReadonlyArray<string>>>,
+  lockedInstanceFields: Readonly<Record<string, readonly string[]>>,
 ): LimitsSummary {
   const {
     maxRuntimeMode,

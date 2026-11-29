@@ -128,7 +128,7 @@ export function normalizeBackgroundActivitySettings(
   }
 
   const resolved = resolveBackgroundActivitySettings(backgroundActivity);
-  const profiles: ReadonlyArray<BackgroundActivityProfile> = [
+  const profiles: readonly BackgroundActivityProfile[] = [
     getBackgroundActivityBaseProfile(backgroundActivity),
     'balanced',
     'performance',

@@ -26,7 +26,7 @@ export function isSummarizedToolValue(value: unknown): boolean {
 function textFromBlocks(
   value: unknown,
   depth: number,
-  imageBlocks: ReadonlyArray<unknown>,
+  imageBlocks: readonly unknown[],
 ): string | null {
   if (depth > MAX_TEXT_BLOCK_DEPTH) return null;
   if (typeof value === 'string') return value;

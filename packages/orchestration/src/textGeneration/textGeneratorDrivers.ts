@@ -28,7 +28,7 @@ export interface TextGeneratorDriver {
   readonly listModels: (
     connection: TextGeneratorConnection,
   ) => Effect.Effect<
-    ReadonlyArray<TextGeneratorModel>,
+    readonly TextGeneratorModel[],
     TextGeneratorRequestError,
     HttpClient.HttpClient
   >;

@@ -37,7 +37,7 @@ describe("a pass's lifetime", () => {
 describe('the pass keeper', () => {
   it.effect('asks the app once, reuses the pass, and renews it at its renewal time', () =>
     Effect.gen(function* () {
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       const keeper = yield* makePassKeeper(providerOf(issued, 300));
       const first = yield* keeper.current;
       expect(Redacted.value(yield* keeper.current)).toBe(Redacted.value(first));
@@ -59,7 +59,7 @@ describe('the pass keeper', () => {
 
   it.effect('asks again for a pass past its renewal time that was never renewed', () =>
     Effect.gen(function* () {
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       const keeper = yield* makePassKeeper(providerOf(issued, 8));
       yield* keeper.current;
       yield* TestClock.adjust('5 seconds');
@@ -71,7 +71,7 @@ describe('the pass keeper', () => {
 
   it.effect('asks once after a refusal, and gives up when the app hands back the same pass', () =>
     Effect.gen(function* () {
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       const keeper = yield* makePassKeeper(providerOf(issued, 300));
       const first = yield* keeper.current;
       const next = yield* keeper.afterRefusal(first);
@@ -104,7 +104,7 @@ describe('the pass keeper', () => {
 
   it.effect('renews no sooner than five seconds after its session opened', () =>
     Effect.gen(function* () {
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       // A pass of four seconds would be renewed after three.
       const keeper = yield* makePassKeeper(providerOf(issued, 4));
       const pass = yield* keeper.current;
@@ -119,7 +119,7 @@ describe('the pass keeper', () => {
 
   it.effect('tries a failed renewal again, and ends once the app answers', () =>
     Effect.gen(function* () {
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       const asks = yield* Ref.make(0);
       // The app fails the first renewal (the second time it is asked), then answers.
       const blip = Ref.updateAndGet(asks, (count) => count + 1).pipe(
@@ -129,7 +129,7 @@ describe('the pass keeper', () => {
             : providerOf(issued, 300),
         ),
       );
-      const logs: Array<unknown> = [];
+      const logs: unknown[] = [];
       yield* Effect.gen(function* () {
         const keeper = yield* makePassKeeper(blip);
         const pass = yield* keeper.current;
@@ -156,9 +156,9 @@ describe('the pass keeper', () => {
     'tries again with a doubling wait while time remains, then logs once without the pass',
     () =>
       Effect.gen(function* () {
-        const logs: Array<string> = [];
-        const issued = yield* Ref.make<Array<string>>([]);
-        const askedAt: Array<number> = [];
+        const logs: string[] = [];
+        const issued = yield* Ref.make<string[]>([]);
+        const askedAt: number[] = [];
         const failing = Effect.gen(function* () {
           if ((yield* Ref.get(issued)).length > 0) {
             askedAt.push((yield* Clock.currentTimeMillis) / 1000);

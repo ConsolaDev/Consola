@@ -241,7 +241,7 @@ type MonitorNotice = Pick<OrchestrationV2ConversationMessage, 'runId' | 'notific
  * that ended without completing, may have stopped or lost the work the task waits on.
  */
 export function monitorUpdateRunIds(
-  messages: ReadonlyArray<MonitorNotice>,
+  messages: readonly MonitorNotice[],
   runs: ReadonlyArray<Pick<OrchestrationV2Run, 'id' | 'status'>>,
 ) {
   const updateRunIds = new Set(
@@ -268,11 +268,11 @@ export function monitorUpdateRunIds(
  */
 export function delegatedTaskReportRuns(
   projection: {
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
-    readonly messages: ReadonlyArray<MonitorNotice>;
+    readonly runs: readonly OrchestrationV2Run[];
+    readonly messages: readonly MonitorNotice[];
   },
   run: OrchestrationV2Run,
-): ReadonlyArray<OrchestrationV2Run> {
+): readonly OrchestrationV2Run[] {
   if (run.status !== 'completed') return [];
   const monitorRuns = monitorUpdateRunIds(projection.messages, projection.runs);
   const earlier = projection.runs
@@ -298,7 +298,7 @@ export function delegatedTaskReportRuns(
  */
 export function subagentResultForRun(
   projection: Pick<OrchestrationV2ThreadProjection, 'messages' | 'turnItems' | 'providerTurns'> & {
-    readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+    readonly runs?: readonly OrchestrationV2Run[];
   },
   run: OrchestrationV2Run,
 ) {
@@ -470,7 +470,7 @@ export function delegatedTaskProgress(
 }
 
 function writtenIds(
-  emitted: ReadonlyArray<OrchestrationV2DomainEvent>,
+  emitted: readonly OrchestrationV2DomainEvent[],
   type: 'subagent.updated' | 'node.updated' | 'turn-item.updated' | 'provider-turn.updated',
 ): ReadonlySet<string> {
   return new Set(emitted.flatMap((event) => (event.type === type ? [event.payload.id] : [])));
@@ -484,7 +484,7 @@ export const endOrphanedNativeSubagent = Effect.fn('subagentProjection.endOrphan
     readonly completedAt?: DateTime.Utc;
     readonly result?: string | null;
     readonly now: DateTime.Utc;
-    readonly emitted: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly emitted: readonly OrchestrationV2DomainEvent[];
     readonly allocateEventId: () => Effect.Effect<EventId, E>;
   }) {
     const { now, status, subagentId, completedAt = now } = input;
@@ -501,7 +501,7 @@ export const endOrphanedNativeSubagent = Effect.fn('subagentProjection.endOrphan
       providerInstanceId: subagent.providerInstanceId,
       occurredAt: now,
     };
-    const events: Array<OrchestrationV2DomainEvent> = [];
+    const events: OrchestrationV2DomainEvent[] = [];
     if (
       isOrchestrationV2WorkActive(subagent.status) &&
       !writtenIds(input.emitted, 'subagent.updated').has(subagentId)
@@ -566,7 +566,7 @@ export const endRunlessRootTurns = Effect.fn('subagentProjection.endRunlessRootT
   readonly status: 'completed' | 'failed' | 'interrupted' | 'cancelled';
   readonly completedAt?: DateTime.Utc;
   readonly now: DateTime.Utc;
-  readonly emitted: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly emitted: readonly OrchestrationV2DomainEvent[];
   readonly allocateEventId: () => Effect.Effect<EventId, E>;
 }) {
   const { now, status, completedAt = now } = input;
@@ -578,7 +578,7 @@ export const endRunlessRootTurns = Effect.fn('subagentProjection.endRunlessRootT
     providerInstanceId: input.providerInstanceId,
     occurredAt: now,
   };
-  const events: Array<OrchestrationV2DomainEvent> = [];
+  const events: OrchestrationV2DomainEvent[] = [];
   for (const node of input.projection.nodes) {
     if (
       node.kind !== 'root_turn' ||

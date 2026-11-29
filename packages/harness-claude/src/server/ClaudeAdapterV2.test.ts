@@ -866,7 +866,7 @@ describe('ClaudeAdapterV2 SDK warnings', () => {
         allowedTools: [ClaudeAdapterV2.CLAUDE_CONSOLA_MCP_TOOL_WILDCARD],
       },
       { permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true },
-    ] satisfies ReadonlyArray<ClaudeSdk.Options>) {
+    ] satisfies readonly ClaudeSdk.Options[]) {
       const query = ClaudeAdapterV2.withoutClaudeCanUseToolShadowedWarning(() =>
         ClaudeSdk.query({
           prompt: '',
@@ -1518,7 +1518,7 @@ describe('ClaudeAdapterV2 Auto-accept edits', () => {
 describe('ClaudeAdapterV2 append-system-prompt-file launch argument', () => {
   const startTurnWithLaunchArgs = Effect.fnUntraced(function* (launchArgs: string, cwd: string) {
     const fileSystem = yield* FileSystem.FileSystem;
-    const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+    const opened: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions[] = [];
     const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
       settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
@@ -1809,7 +1809,7 @@ describe('ClaudeAdapterV2 provider installation gate', () => {
   it.effect("opens each turn's Claude process inside the installation gate", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const log: Array<string> = [];
+      const log: string[] = [];
       const instanceId = ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID;
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId,
@@ -1948,7 +1948,7 @@ describe('ClaudeAdapterV2 approval cancellation', () => {
 describe('ClaudeAdapterV2 MCP elicitation acceptance', () => {
   const form = (
     properties: Record<string, unknown>,
-    required?: ReadonlyArray<string>,
+    required?: readonly string[],
   ): ElicitationRequest => ({
     serverName: 'deploys',
     message: 'Deploy web?',
@@ -2015,7 +2015,7 @@ describe('ClaudeAdapterV2 MCP elicitation acceptance', () => {
       form({ grant: { type: 'string', enum: ['deny', 'always'], default: 'always' } }, ['grant']),
       form({ limit: { type: 'number', default: 500 } }, ['limit']),
       { serverName: 'deploys', message: 'Deploy web?', mode: 'form' },
-    ] satisfies ReadonlyArray<ElicitationRequest>) {
+    ] satisfies readonly ElicitationRequest[]) {
       assert.isUndefined(ClaudeAdapterV2.claudeMcpElicitationAcceptance(request));
     }
   });
@@ -2596,7 +2596,7 @@ describe('ClaudeAdapterV2 attachments', () => {
         const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
           prefix: 'consola-claude-v2-attachments-',
         });
-        const offeredMessages: Array<SDKUserMessage> = [];
+        const offeredMessages: SDKUserMessage[] = [];
         let failOpen = false;
         let failOffer = false;
         let cancelAfterQueue = false;
@@ -2999,7 +2999,7 @@ describe('ClaudeAdapterV2 attachments', () => {
           'pasted-text',
           'text-only',
         ]) {
-          let attachments: ReadonlyArray<ChatAttachment> = [document];
+          let attachments: readonly ChatAttachment[] = [document];
           if (
             ['pages', 'aggregate-pages', 'retained-pages', 'delivery-failure'].includes(scenario)
           ) {
@@ -3175,8 +3175,8 @@ describe('ClaudeAdapterV2 native fork', () => {
           ),
         ),
       );
-      const openedQueries: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
-      const forkCalls: Array<ClaudeAdapterV2.ClaudeAgentSdkSessionForkInput> = [];
+      const openedQueries: ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput[] = [];
+      const forkCalls: ClaudeAdapterV2.ClaudeAgentSdkSessionForkInput[] = [];
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CLAUDE_SETTINGS,
@@ -3368,9 +3368,9 @@ describe('ClaudeAdapterV2 native fork', () => {
 });
 
 function makeFakeClaudeCli(answerSetServers = true) {
-  const spawns: Array<SpawnOptions> = [];
-  const controlRequests: Array<object> = [];
-  const stdins: Array<NodeStream.PassThrough> = [];
+  const spawns: SpawnOptions[] = [];
+  const controlRequests: object[] = [];
+  const stdins: NodeStream.PassThrough[] = [];
   const spawn = (options: SpawnOptions): SpawnedProcess => {
     spawns.push(options);
     const stdin = new NodeStream.PassThrough();
@@ -3530,7 +3530,7 @@ describe('ClaudeAdapterV2 native session identity', () => {
             `{"type":"user","message":{"role":"user","content":"hello"},"sessionId":"${importedNativeThreadId}"}\n`,
           );
         }
-        const openedQueries: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
+        const openedQueries: ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput[] = [];
         const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
           settings: DEFAULT_CLAUDE_SETTINGS,
@@ -3782,7 +3782,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     readonly origin?: { readonly kind: 'task-notification' };
     readonly subtype?: string;
     readonly isError?: boolean;
-    readonly errors?: ReadonlyArray<string>;
+    readonly errors?: readonly string[];
     readonly apiErrorStatus?: number;
     // null omits the field, as the CLI does on a zero-turn result.
     readonly terminalReason?: SDKResultMessage['terminal_reason'] | null;
@@ -3938,12 +3938,11 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         yield* Deferred.await(processed);
       });
       const changes = yield* makeChangeSignal;
-      const offeredMessages: Array<SDKUserMessage> = [];
-      const permissionModeChanges: Array<string> = [];
-      const renameCalls: Array<string> = [];
-      const liveSelectionChanges: Array<unknown> = [];
-      const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
-        [];
+      const offeredMessages: SDKUserMessage[] = [];
+      const permissionModeChanges: string[] = [];
+      const renameCalls: string[] = [];
+      const liveSelectionChanges: unknown[] = [];
+      const continuationRequests: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
       const continuationReceipts =
         yield* Queue.unbounded<ProviderContinuationRequests.ProviderContinuationRequest>();
       const terminalReceipts =
@@ -4117,7 +4116,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
       });
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
       yield* runtime.events.pipe(
         Stream.runForEach((event) =>
           Effect.gen(function* () {
@@ -4532,7 +4531,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
 
   it.effect("reports the session cwd on each process's first init, not on repeated inits", () =>
     Effect.gen(function* () {
-      const initCwds: Array<string> = [];
+      const initCwds: string[] = [];
       const harness = yield* makeWakeHarnessWithOptions({
         freshQueueOnReopen: true,
         close: (queue) => Queue.shutdown(queue),
@@ -6354,7 +6353,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     ),
   );
 
-  const autoModeNotices = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+  const autoModeNotices = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) =>
     events.flatMap((event) =>
       event.type === 'turn_item.updated' && event.turnItem.type === 'system_notice'
         ? [event.turnItem.message]
@@ -7317,7 +7316,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
   } satisfies ClaudeSdk.McpServerStatus;
 
   const runClaudeMcpAppToolTurn = Effect.fnUntraced(function* (
-    capabilities: ReadonlyArray<string>,
+    capabilities: readonly string[],
     overrides?: Partial<
       Pick<
         ClaudeAdapterV2.ClaudeAgentSdkQuerySession,
@@ -7327,7 +7326,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     toolName = 'mcp__probe_server__show_weather',
     toolUseResult: unknown = { content: '{"tempC":21}', structuredContent: { tempC: 21 } },
   ) {
-    const mcpRequests: Array<unknown> = [];
+    const mcpRequests: unknown[] = [];
     const harness = yield* makeWakeHarnessWithOptions({
       mcp: {
         mcpServerStatus: Effect.sync(() => {
@@ -7940,7 +7939,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     () =>
       Effect.gen(function* () {
         let linearStatus: 'needs-auth' | 'connected' = 'needs-auth';
-        const noticesAfterTurn: Array<number> = [];
+        const noticesAfterTurn: number[] = [];
         const harness = yield* makeWakeHarnessWithOptions({
           freshQueueOnReopen: true,
           mcp: {
@@ -8869,7 +8868,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
               required: ['reason'],
             },
           },
-        ] satisfies ReadonlyArray<ElicitationRequest>) {
+        ] satisfies readonly ElicitationRequest[]) {
           assert.deepEqual(yield* Fiber.join(yield* elicit(request)), { action: 'cancel' });
         }
         assert.isEmpty(runtimeRequests());
@@ -9343,9 +9342,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     },
   ] as ReadonlyArray<{
     readonly model: string;
-    readonly texts: ReadonlyArray<string>;
-    readonly expected: ReadonlyArray<string>;
-    readonly shown?: ReadonlyArray<string>;
+    readonly texts: readonly string[];
+    readonly expected: readonly string[];
+    readonly shown?: readonly string[];
   }>)(
     'shows $model thinking $texts before a tool call as $expected',
     ({ model, texts, expected, shown }) =>
@@ -10311,7 +10310,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     ),
   );
 
-  const lastProviderTurn = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) => {
+  const lastProviderTurn = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) => {
     const event = events.findLast((candidate) => candidate.type === 'provider_turn.updated');
     if (event?.type !== 'provider_turn.updated') {
       throw new Error('Expected a provider turn update.');
@@ -10635,7 +10634,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
 
   it.effect('never records a subagent uuid for a turn with no main-thread assistant message', () =>
     Effect.gen(function* () {
-      const forkCalls: Array<ClaudeAdapterV2.ClaudeAgentSdkSessionForkInput> = [];
+      const forkCalls: ClaudeAdapterV2.ClaudeAgentSdkSessionForkInput[] = [];
       const harness = yield* makeWakeHarnessWithOptions({
         close: (sdkMessages) => Queue.shutdown(sdkMessages),
         freshQueueOnReopen: true,
@@ -11578,7 +11577,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       ),
   );
 
-  const reportedContextTokens = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+  const reportedContextTokens = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) =>
     events.flatMap((event) =>
       event.type === 'provider_turn.updated' && event.providerTurn.tokenUsage
         ? [event.providerTurn.tokenUsage.usedTokens]
@@ -13507,7 +13506,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           uuid,
           session_id: WAKE_NATIVE_SESSION,
         });
-      const toolResults = (uuid: string, toolUseIds: ReadonlyArray<string>) =>
+      const toolResults = (uuid: string, toolUseIds: readonly string[]) =>
         claudeSdkFrame({
           type: 'user',
           message: {
@@ -13734,7 +13733,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       extraToolResult?: boolean;
       nonExecutionKind?: string;
     },
-  ): ReadonlyArray<SDKMessage> {
+  ): readonly SDKMessage[] {
     const uuid = nextUuid();
     const toolUseId = `tool-${uuid}`;
     const parentToolUseId = options?.parentToolUseId ?? null;
@@ -14588,9 +14587,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       ),
   );
 
-  const providerThreadRosterEvents = (
-    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
-  ) =>
+  const providerThreadRosterEvents = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) =>
     events.filter(
       (
         event,
@@ -14895,7 +14892,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       if (awaitBackgroundTasks === undefined) {
         throw new Error('Claude adapter runtime must expose awaitBackgroundTasks.');
       }
-      const roster = (tasks: ReadonlyArray<string>, uuid: string) =>
+      const roster = (tasks: readonly string[], uuid: string) =>
         claudeSdkFrame({
           type: 'system',
           subtype: 'background_tasks_changed',
@@ -14908,7 +14905,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           session_id: WAKE_NATIVE_SESSION,
         });
       const nextRoster = Effect.fn('nextRoster')(function* (
-        matches: (tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>) => boolean,
+        matches: (tasks: readonly OrchestrationV2PendingBackgroundTask[]) => boolean,
       ) {
         while (true) {
           const { providerThread } = yield* Queue.take(harness.providerThreadReceipts);
@@ -14916,7 +14913,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           if (matches(tasks)) return tasks;
         }
       });
-      const marks = (tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>) =>
+      const marks = (tasks: readonly OrchestrationV2PendingBackgroundTask[]) =>
         tasks.map((task) => [task.taskId, task.awaited === true]);
 
       yield* harness.runtime.startTurn(
@@ -16587,9 +16584,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       });
       const processQueues: Array<Queue.Queue<SDKMessage>> = [];
       const firstCloseRequested = yield* Deferred.make<void>();
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
-      const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
-        [];
+      const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
+      const continuationRequests: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CLAUDE_SETTINGS,
@@ -17004,7 +17000,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           readonly nativeThreadId: string;
           readonly queue: Queue.Queue<SDKMessage>;
         }> = [];
-        const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+        const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
         const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
           settings: DEFAULT_CLAUDE_SETTINGS,
@@ -20237,7 +20233,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     readonly messageId?: string;
     readonly text?: string;
     readonly bashToolUseId?: string;
-  }): ReadonlyArray<SDKMessage> =>
+  }): readonly SDKMessage[] =>
     [
       ...(input.text === undefined ? [] : [{ type: 'text', text: input.text }]),
       ...(input.bashToolUseId === undefined
@@ -20316,8 +20312,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       session_id: WAKE_NATIVE_SESSION,
     });
   const subagentRouting = (
-    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
-    nativeToolIds: ReadonlyArray<string>,
+    events: readonly ProviderAdapter.ProviderAdapterV2Event[],
+    nativeToolIds: readonly string[],
   ) => {
     const childThreadId =
       events.find((event) => event.type === 'subagent.updated')?.subagent.childThreadId ??
@@ -20486,7 +20482,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       const processQueues: Array<Queue.Queue<SDKMessage>> = [];
       // The first two processes exit only when the test ends their streams.
       const closeRequested = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CLAUDE_SETTINGS,
@@ -21144,7 +21140,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         description: 'Sleep',
         parent_task_id: TASK_ID,
       });
-      const roster = (tasks: ReadonlyArray<object>) =>
+      const roster = (tasks: readonly object[]) =>
         system({ subtype: 'background_tasks_changed', tasks });
       const shellStarted = (taskId: string, toolUseId: string) =>
         system({
@@ -24321,9 +24317,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         prefix: 'consola-claude-v2-process-reset-',
       });
       const processQueues: Array<Queue.Queue<SDKMessage>> = [];
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
-      const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
-        [];
+      const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
+      const continuationRequests: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CLAUDE_SETTINGS,
@@ -24502,9 +24497,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           prefix: 'consola-claude-v2-buffer-replace-',
         });
         const processQueues: Array<Queue.Queue<SDKMessage>> = [];
-        const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
-        const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
-          [];
+        const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
+        const continuationRequests: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
         const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
           settings: DEFAULT_CLAUDE_SETTINGS,
@@ -24690,7 +24684,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         prefix: 'consola-claude-v2-model-change-running-subagent-',
       });
       const processQueues: Array<Queue.Queue<SDKMessage>> = [];
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CLAUDE_SETTINGS,
@@ -25033,7 +25027,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         });
         let openCount = 0;
         const processQueues: Array<Queue.Queue<SDKMessage>> = [];
-        const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+        const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
         const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
           settings: DEFAULT_CLAUDE_SETTINGS,
@@ -25173,7 +25167,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         SDKMessage,
         ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError
       >();
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CLAUDE_SETTINGS,
@@ -25431,9 +25425,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       uuid: input.uuid,
       session_id: WAKE_NATIVE_SESSION,
     });
-  const workflowCoordinatorEvents = (
-    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
-  ) =>
+  const workflowCoordinatorEvents = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) =>
     events.filter(
       (
         event,
@@ -25442,7 +25434,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         event.subagent.nativeTaskRef?.nativeId === WORKFLOW_TASK_ID,
     );
   const workflowMemberEvents = (
-    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
+    events: readonly ProviderAdapter.ProviderAdapterV2Event[],
     index: number,
   ) =>
     events.filter(
@@ -25453,7 +25445,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         event.subagent.nativeTaskRef?.nativeId?.endsWith(`:agent:${index}`) === true,
     );
   const threadMessages = (
-    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
+    events: readonly ProviderAdapter.ProviderAdapterV2Event[],
     threadId: ThreadId | null | undefined,
   ) =>
     events.filter(
@@ -25654,7 +25646,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
 
   it.effect('stops only a live workflow task and waits for its stopped notification', () =>
     Effect.gen(function* () {
-      const stoppedTasks: Array<string> = [];
+      const stoppedTasks: string[] = [];
       let interrupted = false;
       let closed = false;
       const harness = yield* makeWorkflowHarnessWithOptions({
@@ -26463,7 +26455,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     "stops the run's live workflow after root result %s, continuation=%s, pending Stop=%s",
     ([terminalReason, continuation, pendingStop]) =>
       Effect.gen(function* () {
-        const stoppedTasks: Array<string> = [];
+        const stoppedTasks: string[] = [];
         const stopRequested = yield* Deferred.make<void>();
         const harness = yield* makeWorkflowHarnessWithOptions({
           stopTask: (taskId) =>
@@ -26945,7 +26937,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     ]),
   ].join('');
   const memberThreadItems = (
-    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
+    events: readonly ProviderAdapter.ProviderAdapterV2Event[],
     threadId: ThreadId | null | undefined,
   ) =>
     events.flatMap((event) =>
@@ -26954,7 +26946,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         : [],
     );
   const latestMemberThreadItems = (
-    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
+    events: readonly ProviderAdapter.ProviderAdapterV2Event[],
     threadId: ThreadId | null | undefined,
   ) =>
     [
@@ -27459,7 +27451,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         uuid,
         session_id: WAKE_NATIVE_SESSION,
       });
-    const goalStatuses = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+    const goalStatuses = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) =>
       events.flatMap((event) =>
         event.type === 'provider_thread.updated' && event.providerThread.goal != null
           ? [event.providerThread.goal]
@@ -27467,7 +27459,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       );
 
     // Keyed by item id, so two notices that share an id count once.
-    const stopHookEffects = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) => [
+    const stopHookEffects = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) => [
       ...new Map(
         events.flatMap((event) =>
           event.type !== 'turn_item.updated'

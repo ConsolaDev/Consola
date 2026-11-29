@@ -26,7 +26,7 @@ const WINDOWS_SHELL_PROBE_DEADLINE = Duration.millis(WINDOWS_SHELL_PROBE_TIMEOUT
 
 type ExecFileSyncLike = (
   file: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   options: {
     encoding: 'utf8';
     timeout: number;
@@ -68,7 +68,7 @@ function escapeWindowsShellArg(arg: string): string {
 
 export interface ResolvedSpawnCommand {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly shell: boolean;
 }
 
@@ -172,7 +172,7 @@ export function listLoginShellCandidates(
   platform: NodeJS.Platform,
   shell: string | undefined,
   userShell = readUserLoginShell(),
-): ReadonlyArray<string> {
+): readonly string[] {
   const fallbackShell =
     platform === 'darwin' ? '/bin/zsh' : platform === 'linux' ? '/bin/bash' : undefined;
   const seen = new Set<string>();
@@ -244,10 +244,7 @@ const PRINTENV_CAPTURE_SYNTAX = new Map(
 // Network PATH entries must be probed inside the shell's deadline, away from the desktop thread.
 const PRINTENV_LOOKUP_COMMAND = `/bin/sh -c 'command -v printenv || { [ -n "$1" ] && PATH="$1" command -v printenv; } || printf %s /usr/bin/printenv' t3`;
 
-export function buildEnvironmentCaptureCommand(
-  shell: string,
-  names: ReadonlyArray<string>,
-): string {
+export function buildEnvironmentCaptureCommand(shell: string, names: readonly string[]): string {
   const executableName = NodePath.basename(shell).toLowerCase();
   const isNushell = executableName.startsWith('nu');
   const syntax = PRINTENV_CAPTURE_SYNTAX.get(executableName);
@@ -327,7 +324,7 @@ export function windowsEnvironmentValueCommand(name: string): string {
   );
 }
 
-function buildWindowsEnvironmentCaptureCommand(names: ReadonlyArray<string>): string {
+function buildWindowsEnvironmentCaptureCommand(names: readonly string[]): string {
   return [
     "$ErrorActionPreference = 'Stop'",
     // Redirected PowerShell output uses the console code page, which mangles non-ASCII paths.
@@ -368,7 +365,7 @@ function extractEnvironmentValue(output: string, name: string): string | undefin
 /** Reads the values `buildEnvironmentCaptureCommand` printed; unset or empty names are omitted. */
 export function extractEnvironmentValues(
   output: string,
-  names: ReadonlyArray<string>,
+  names: readonly string[],
 ): Partial<Record<string, string>> {
   const environment: Partial<Record<string, string>> = {};
   for (const name of names) {
@@ -382,7 +379,7 @@ export function extractEnvironmentValues(
 
 export type ShellEnvironmentReader = (
   shell: string,
-  names: ReadonlyArray<string>,
+  names: readonly string[],
   execFile?: ExecFileSyncLike,
 ) => Partial<Record<string, string>>;
 
@@ -409,7 +406,7 @@ export const readEnvironmentFromLoginShell: ShellEnvironmentReader = (
 };
 
 export type WindowsShellEnvironmentReader = (
-  names: ReadonlyArray<string>,
+  names: readonly string[],
   options?: WindowsEnvironmentProbeOptions,
 ) => Effect.Effect<Partial<Record<string, string>>>;
 
@@ -429,7 +426,7 @@ export const CommandAvailability = Context.Reference<CommandAvailabilityChecker>
 
 const execWindowsEnvironmentProbe = (
   file: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   options: { encoding: 'utf8'; timeout: number },
 ) =>
   Effect.callback<Option.Option<string>>((resume) => {
@@ -457,7 +454,7 @@ const execWindowsEnvironmentProbe = (
 
 export const readEnvironmentFromWindowsShell = Effect.fn('shell.readEnvironmentFromWindowsShell')(
   function* (
-    names: ReadonlyArray<string>,
+    names: readonly string[],
     options: WindowsEnvironmentProbeOptions = {},
     execFile: typeof execWindowsEnvironmentProbe = execWindowsEnvironmentProbe,
   ) {
@@ -547,7 +544,7 @@ function resolvePathEnvironmentVariable(env: NodeJS.ProcessEnv): string {
   return readEnvPath(env) ?? '';
 }
 
-function resolveWindowsPathExtensions(env: NodeJS.ProcessEnv): ReadonlyArray<string> {
+function resolveWindowsPathExtensions(env: NodeJS.ProcessEnv): readonly string[] {
   const rawValue =
     env.PATHEXT ??
     Object.entries(env).find(
@@ -568,9 +565,9 @@ function resolveWindowsPathExtensions(env: NodeJS.ProcessEnv): ReadonlyArray<str
 function resolveCommandCandidates(
   command: string,
   platform: NodeJS.Platform,
-  windowsPathExtensions: ReadonlyArray<string>,
+  windowsPathExtensions: readonly string[],
   extname: (path: string) => string,
-): ReadonlyArray<string> {
+): readonly string[] {
   if (platform !== 'win32') return [command];
   const extension = extname(command);
   const normalizedExtension = extension.toUpperCase();
@@ -763,7 +760,7 @@ function cacheCommandResolution(
 const isExecutableFile = Effect.fnUntraced(function* (
   filePath: string,
   platform: NodeJS.Platform,
-  windowsPathExtensions: ReadonlyArray<string>,
+  windowsPathExtensions: readonly string[],
 ): Effect.fn.Return<boolean, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -816,13 +813,13 @@ function pathSearchCwd(pathValue: string, platform: NodeJS.Platform): string | n
 // Called within the traced command resolvers.
 const findOnPath = Effect.fnUntraced(function* (
   pathValue: string,
-  commandCandidates: ReadonlyArray<string>,
+  commandCandidates: readonly string[],
   platform: NodeJS.Platform,
-  windowsPathExtensions: ReadonlyArray<string>,
+  windowsPathExtensions: readonly string[],
   isLast: (match: string) => boolean,
   // The caller's snapshot, so a cache key and the search it stores agree on the directory.
   cwd: string | null | undefined,
-): Effect.fn.Return<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<readonly string[], never, FileSystem.FileSystem | Path.Path> {
   const path = yield* Path.Path;
   const pathEntries = pathEntriesForPlatform(pathValue, platform);
 
@@ -1141,7 +1138,7 @@ const CONSOLE_FREE_GIT_READS = [
 export function runsGitWithoutConsole(
   platform: NodeJS.Platform,
   executable: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
 ): boolean {
   if (platform !== 'win32') return false;
   const { basename, dirname } = NodePath.win32;
@@ -1164,7 +1161,7 @@ export function runsGitWithoutConsole(
 
 export const resolveSpawnCommand = Effect.fnUntraced(function* (
   command: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   options: SpawnCommandOptions = {},
 ): Effect.fn.Return<ResolvedSpawnCommand> {
   const platform = yield* HostProcess.Platform;
@@ -1238,7 +1235,7 @@ export const isCommandAvailable = Effect.fn('shell.isCommandAvailable')(function
   return (yield* resolveCommandPath(command, options)) !== null;
 });
 
-function resolveKnownWindowsCliDirs(env: NodeJS.ProcessEnv): ReadonlyArray<string> {
+function resolveKnownWindowsCliDirs(env: NodeJS.ProcessEnv): readonly string[] {
   const appData = env.APPDATA?.trim();
   const localAppData = env.LOCALAPPDATA?.trim();
   const userProfile = env.USERPROFILE?.trim();

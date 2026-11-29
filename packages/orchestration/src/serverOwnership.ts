@@ -133,7 +133,7 @@ const olderBootServiceHome = Effect.fn('olderBootServiceHome')(
       yield* fs.readFileString(NodePath.join(runtimeDir, SERVICE_STATE_FILE)),
     );
     if (version === undefined) return undefined;
-    const run = (command: string, args: ReadonlyArray<string>) =>
+    const run = (command: string, args: readonly string[]) =>
       runner.run({ command, args, timeout: Duration.seconds(5), maxOutputBytes: 65_536 });
     let loaded: boolean;
     if (platform === 'darwin') {

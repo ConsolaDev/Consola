@@ -94,7 +94,7 @@ const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
 );
 
 /** Records each spawned command and answers only `--version`. */
-function recordingSpawner(launches: Array<string>) {
+function recordingSpawner(launches: string[]) {
   return ChildProcessSpawner.make((command) => {
     const standard = ChildProcess.isStandardCommand(command);
     if (standard) launches.push(command.command);
@@ -121,7 +121,7 @@ it.layer(layerTest)('KiroDriver binary path', (it) => {
   it.effect('probes a ~/ binary path from the home directory', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
-      const launches: Array<string> = [];
+      const launches: string[] = [];
       const instance = yield* KiroDriver.create({
         instanceId: ProviderInstanceId.make('kiro-home'),
         displayName: undefined,

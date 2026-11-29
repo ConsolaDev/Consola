@@ -54,7 +54,7 @@ const sessionEntry = (uuid: string, parentUuid: string | null, message: unknown)
 
 const writeClaudeSession = Effect.fnUntraced(function* (
   configDir: string,
-  entries: ReadonlyArray<unknown> = [
+  entries: readonly unknown[] = [
     sessionEntry('aaaaaaaa-0000-4000-8000-000000000001', null, { role: 'user', content: 'hello' }),
     sessionEntry('aaaaaaaa-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', {
       role: 'assistant',
@@ -268,7 +268,7 @@ it.effect('reopens a stalled MCP registration before delivering the resumed prom
     const registrationStarted = Promise.withResolvers<void>();
     const disposalStarted = Promise.withResolvers<void>();
     const finishDisposal = Promise.withResolvers<void>();
-    const prompts: AsyncIterable<ClaudeSdk.SDKUserMessage>[] = [];
+    const prompts: Array<AsyncIterable<ClaudeSdk.SDKUserMessage>> = [];
     const firstClose = vi.fn();
     const secondClose = vi.fn();
     const firstRegistration = vi.fn(() => {
@@ -498,7 +498,7 @@ it.effect('cancels a stalled registration without retrying or retaining its prom
 
 it.effect('reports MCP startup after the CLI boots, while it registers the servers', () =>
   Effect.gen(function* () {
-    const steps: Array<string> = [];
+    const steps: string[] = [];
     const querySpy = vi.spyOn(ClaudeSdk, 'query').mockImplementation(
       () =>
         ({
@@ -549,7 +549,7 @@ it.effect('retries a fresh session once after MCP registration times out', () =>
     yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
     const runner = yield* ClaudeAgentSdkQueryRunner;
     const { resume, ...options } = resumedMcpQueryInput.options;
-    const phases: Array<string> = [];
+    const phases: string[] = [];
     const opening = yield* runner
       .open({
         ...resumedMcpQueryInput,

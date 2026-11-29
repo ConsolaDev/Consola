@@ -199,7 +199,7 @@ describe.each([
     name: string;
     runId: VisibilityInput['items'][number]['runId'];
     nodeId: VisibilityInput['items'][number]['nodeId'];
-    requests: VisibilityInput['items'][number]['runId'][];
+    requests: Array<VisibilityInput['items'][number]['runId']>;
     visible: boolean;
   }>)('matches superseded roots and requests for $name results', (row) => {
     const item = { type: 'run_interrupt_result', runId: row.runId, nodeId: row.nodeId } as const;

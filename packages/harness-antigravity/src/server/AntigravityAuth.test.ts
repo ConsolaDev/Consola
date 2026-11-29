@@ -57,7 +57,7 @@ const phase = (auth: AntigravityAuth, value: ProviderAuthState['phase'], session
 const makeHarness = Effect.fn('makeAuthTestHarness')(function* (
   options: {
     readonly interactive?: boolean;
-    readonly authorizationUrls?: ReadonlyArray<string>;
+    readonly authorizationUrls?: readonly string[];
     readonly supportsLogout?: boolean;
     readonly beforeInitialize?: Effect.Effect<void>;
     readonly forwardCallback?: Effect.Effect<void, ProviderSetupError>;

@@ -167,7 +167,7 @@ function isOpenCodeTextPart(part: unknown): part is OpenCodeTextPart {
   );
 }
 
-function getOpenCodeTextResponse(parts: ReadonlyArray<unknown> | undefined): string {
+function getOpenCodeTextResponse(parts: readonly unknown[] | undefined): string {
   return (parts ?? [])
     .filter(isOpenCodeTextPart)
     .map((part) => part.text)

@@ -171,7 +171,7 @@ describe('parseCodexLine', () => {
       cache_write_input_tokens: 10,
       reasoning_output_tokens: 5,
     };
-    const fields = Object.keys(request) as (keyof typeof request)[];
+    const fields = Object.keys(request) as Array<keyof typeof request>;
     for (const field of fields) {
       const state = initialCodexScanState();
       parseCodexLine(turnContext, state);

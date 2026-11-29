@@ -65,7 +65,7 @@ export const ProviderCompatibilityPolicy = Policy.pipe(
 export type ProviderCompatibilityPolicy = typeof ProviderCompatibilityPolicy.Type;
 
 export function resolveProviderCompatibility(
-  policies: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
+  policies: readonly ProviderCompatibilityPolicy[] | undefined,
   driver: ProviderDriverKind,
   version: string | null,
   t3CodeVersion = packageJson.version,
@@ -108,8 +108,8 @@ export { brokenRuntimeError } from '@consola/harness-core/server/compatibility';
 
 export function applyProviderCompatibility(
   snapshot: ServerProvider,
-  policies: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
-  fallback: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
+  policies: readonly ProviderCompatibilityPolicy[] | undefined,
+  fallback: readonly ProviderCompatibilityPolicy[] | undefined,
 ): ServerProvider {
   const { compatibilityAdvisory: _previous, ...base } = snapshot;
   if (!snapshot.enabled || !snapshot.installed) return base;

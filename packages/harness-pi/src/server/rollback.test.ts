@@ -117,7 +117,7 @@ it.effect.each([
 
     const output = yield* Queue.unbounded<Uint8Array>();
     const switchApplied = yield* Deferred.make<void>();
-    const sessionRequests: { readonly type: string; readonly file: string }[] = [];
+    const sessionRequests: Array<{ readonly type: string; readonly file: string }> = [];
     let liveFile = currentFile;
     let pending = '';
     const encoder = new TextEncoder();

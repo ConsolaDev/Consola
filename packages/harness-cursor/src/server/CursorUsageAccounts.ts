@@ -46,7 +46,7 @@ export class CursorUsageAccounts extends Context.Service<
       readonly windowStartMs: number;
       readonly retentionCutoffMs: number;
       readonly awaitRefresh: boolean;
-    }) => Effect.Effect<ReadonlyArray<ProviderUsageScan>>;
+    }) => Effect.Effect<readonly ProviderUsageScan[]>;
     readonly awaitPersisted: Effect.Effect<void>;
   }
 >()('@consola/harness-cursor/server/CursorUsageAccounts') {}

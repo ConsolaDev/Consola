@@ -188,20 +188,20 @@ export class NativeTelemetryClient extends Context.Service<
     readonly snapshots: Stream.Stream<NativeTelemetrySnapshot, NativeTelemetryClientError>;
     readonly readHistory: (
       windowMs: number,
-    ) => Effect.Effect<ReadonlyArray<ResourceMonitorSnapshotEvent>, NativeTelemetryClientError>;
+    ) => Effect.Effect<readonly ResourceMonitorSnapshotEvent[], NativeTelemetryClientError>;
     readonly setExternalProcesses: (
-      processes: ReadonlyArray<ResourceMonitorExternalProcess>,
+      processes: readonly ResourceMonitorExternalProcess[],
     ) => Effect.Effect<void, NativeTelemetryClientError>;
     readonly setHostPowerState: (
       snapshot: HostPowerSnapshot,
     ) => Effect.Effect<void, NativeTelemetryClientError>;
     readonly sampleNow: Effect.Effect<NativeTelemetrySnapshot, NativeTelemetryClientError>;
     readonly processIdentities?: Effect.Effect<
-      ReadonlyArray<ResourceMonitorProcessTableEntry>,
+      readonly ResourceMonitorProcessTableEntry[],
       NativeTelemetryClientError
     >;
     readonly processTable: Effect.Effect<
-      ReadonlyArray<ResourceMonitorProcessTableEntry>,
+      readonly ResourceMonitorProcessTableEntry[],
       NativeTelemetryClientError
     >;
     /** macOS pressure level (1, 2 or 4), or null where the sidecar cannot read it. */
@@ -236,10 +236,10 @@ export interface CollectionControl {
 
 interface PendingHistoryRequest {
   readonly deferred: Deferred.Deferred<
-    ReadonlyArray<ResourceMonitorSnapshotEvent>,
+    readonly ResourceMonitorSnapshotEvent[],
     NativeTelemetryClientError
   >;
-  readonly snapshots: ReadonlyArray<ResourceMonitorSnapshotEvent>;
+  readonly snapshots: readonly ResourceMonitorSnapshotEvent[];
 }
 
 const initialState: ClientState = {
@@ -344,9 +344,9 @@ function restartDelay(attempt: number): Duration.Duration {
 }
 
 function retainRecentNativeTelemetryFailures(
-  failures: ReadonlyArray<number>,
+  failures: readonly number[],
   now: number,
-): ReadonlyArray<number> {
+): readonly number[] {
   return failures.filter((failedAt) => now - failedAt <= FAILURE_WINDOW_MS);
 }
 
@@ -413,14 +413,14 @@ export const make = Effect.fn('resourceTelemetry.nativeTelemetryClient.make')(fu
     sampleIntervalMs: IDLE_SAMPLE_INTERVAL_MS,
   });
   const appliedCollectionControl = yield* Ref.make(yield* Ref.get(collectionControl));
-  const externalProcesses = yield* Ref.make<ReadonlyArray<ResourceMonitorExternalProcess>>([]);
+  const externalProcesses = yield* Ref.make<readonly ResourceMonitorExternalProcess[]>([]);
   const pendingSamples = yield* Ref.make(
     new Map<string, Deferred.Deferred<NativeTelemetrySnapshot, NativeTelemetryClientError>>(),
   );
   const pendingProcessTables = yield* Ref.make(
     new Map<
       string,
-      Deferred.Deferred<ReadonlyArray<ResourceMonitorProcessTableEntry>, NativeTelemetryClientError>
+      Deferred.Deferred<readonly ResourceMonitorProcessTableEntry[], NativeTelemetryClientError>
     >(),
   );
   const pendingPressureLevels = yield* Ref.make(
@@ -758,7 +758,7 @@ export const make = Effect.fn('resourceTelemetry.nativeTelemetryClient.make')(fu
   );
 
   yield* Effect.gen(function* () {
-    let failures: ReadonlyArray<number> = [];
+    let failures: readonly number[] = [];
     let restartAttempt = 0;
 
     while (true) {
@@ -925,7 +925,7 @@ export const make = Effect.fn('resourceTelemetry.nativeTelemetryClient.make')(fu
       ),
     );
     const deferred = yield* Deferred.make<
-      ReadonlyArray<ResourceMonitorSnapshotEvent>,
+      readonly ResourceMonitorSnapshotEvent[],
       NativeTelemetryClientError
     >();
     yield* Ref.update(pendingHistories, (pending) => {
@@ -1043,7 +1043,7 @@ export const make = Effect.fn('resourceTelemetry.nativeTelemetryClient.make')(fu
         ),
       );
     const deferred = yield* Deferred.make<
-      ReadonlyArray<ResourceMonitorProcessTableEntry>,
+      readonly ResourceMonitorProcessTableEntry[],
       NativeTelemetryClientError
     >();
     yield* Ref.update(pendingProcessTables, (pending) => {

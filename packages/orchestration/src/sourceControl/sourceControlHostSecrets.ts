@@ -9,10 +9,7 @@ import { resolveSettingsSecrets } from '../secrets/settingsSecretValue.ts';
 
 import { sourceControlDefinitions } from './sourceControlDefinitions.ts';
 
-export const SOURCE_CONTROL_HOST_SECRET_FIELDS: ReadonlyMap<
-  string,
-  ReadonlyArray<string>
-> = new Map(
+export const SOURCE_CONTROL_HOST_SECRET_FIELDS: ReadonlyMap<string, readonly string[]> = new Map(
   sourceControlDefinitions.definitions.flatMap((definition) => {
     const fields = definition.settings ? secretSettingsFields(definition.settings) : [];
     return fields.length > 0 ? [[definition.kind, fields] as const] : [];
@@ -73,7 +70,7 @@ const hostSettingsSchemas = new Map(
 /** Every secret provider reference held in any host kind's credential fields. */
 export function collectSourceControlHostSecretReferences(
   hosts: SourceControlHostsSettings,
-): ReadonlyArray<SecretReference> {
+): readonly SecretReference[] {
   return [...hostSettingsSchemas].flatMap(([kind, schema]) =>
     secretReferencesInSettings(schema, hosts[kind]).map(({ reference }) => reference),
   );
@@ -96,14 +93,14 @@ export const resolveSourceControlHostSecrets = Effect.fn('SourceControlHost.reso
 
 const collectUsageLimitSecretReferences = (
   sources: ServerSettings['usageLimitSources'],
-): ReadonlyArray<SecretReference> =>
+): readonly SecretReference[] =>
   Object.values(sources).flatMap(({ managementKey }) =>
     isSecretReference(managementKey) ? [managementKey] : [],
   );
 
 const collectDeviceHostSecretReferences = (
   settings: Pick<ServerSettings, 'easDeviceHosts' | 'simlockDeviceHosts'>,
-): ReadonlyArray<SecretReference> =>
+): readonly SecretReference[] =>
   [
     ...settings.easDeviceHosts.map(({ accessToken }) => accessToken),
     ...settings.simlockDeviceHosts.map(({ agentToken }) => agentToken),

@@ -32,7 +32,7 @@ const CodexTokenUsage = Schema.Struct({
 );
 type CodexTokenUsage = typeof CodexTokenUsage.Type;
 const isCodexTokenUsage = Schema.is(CodexTokenUsage);
-const CODEX_USAGE_FIELDS = Object.keys(CodexTokenUsage.fields) as (keyof CodexTokenUsage)[];
+const CODEX_USAGE_FIELDS = Object.keys(CodexTokenUsage.fields) as Array<keyof CodexTokenUsage>;
 
 function readCodexTokenUsage(value: unknown): CodexTokenUsage | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;

@@ -27,12 +27,12 @@ const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 function decodeTrajectoryOwnership(blob: Uint8Array):
   | {
       readonly sessionId: string | undefined;
-      readonly workspaceUris: ReadonlyArray<string>;
+      readonly workspaceUris: readonly string[];
     }
   | undefined {
   try {
     let sessionId: string | undefined;
-    const workspaceUris: Array<string> = [];
+    const workspaceUris: string[] = [];
     for (const [field, value] of protoFields(blob)) {
       if (field === TRAJECTORY_SESSION_ID && sessionId === undefined) {
         const decoded = utf8Decoder.decode(value).trim();
@@ -57,7 +57,7 @@ function decodeTrajectoryOwnership(blob: Uint8Array):
 async function readDatabaseWorkspacePaths(
   profileDirectory: string,
   sessionId: string,
-): Promise<ReadonlyArray<string> | undefined> {
+): Promise<readonly string[] | undefined> {
   const profileRoot = await antigravityProfileRoot(profileDirectory);
   if (profileRoot === undefined) return undefined;
   const databasePath = (

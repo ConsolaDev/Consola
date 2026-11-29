@@ -229,7 +229,7 @@ describe('PiProvider', () => {
     },
   ] as const)('gives `pi --version` 10 s when it $label', (row) =>
     Effect.gen(function* () {
-      const spawned: Array<string> = [];
+      const spawned: string[] = [];
       const spawner = ChildProcessSpawner.make((command) => {
         const args = ChildProcess.isStandardCommand(command) ? command.args : [];
         spawned.push(args.join(' '));

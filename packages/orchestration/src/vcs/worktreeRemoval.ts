@@ -63,7 +63,7 @@ export const removeLinkedWorktree = Effect.fn('WorktreeRemoval.removeLinkedWorkt
   readonly worktreePath: string;
   readonly force: boolean;
   readonly execute: GitVcsDriver.GitVcsDriver['Service']['execute'];
-  readonly run: (args: ReadonlyArray<string>, cwd: string) => Effect.Effect<A, E, R>;
+  readonly run: (args: readonly string[], cwd: string) => Effect.Effect<A, E, R>;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -126,7 +126,7 @@ export const removeLinkedWorktree = Effect.fn('WorktreeRemoval.removeLinkedWorkt
     );
   }
 
-  const gitOutput = (cwd: string, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) =>
+  const gitOutput = (cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv) =>
     input
       .execute({
         operation: input.operation,

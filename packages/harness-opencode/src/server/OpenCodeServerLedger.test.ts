@@ -46,7 +46,7 @@ const killGroup = (pgid: number) =>
 const groupLeaderGuard = `pgid="$(ps -o pgid= -p $$ 2>&1 | tr -d ' ')"; [ "$pgid" = "$$" ] || { echo "ungrouped:$pgid"; exit 97; }; echo grouped; `;
 
 // Yields the group, or a description of why this shell cannot be used as one.
-const spawnGroupLeader = (args: ReadonlyArray<string>, script: string) =>
+const spawnGroupLeader = (args: readonly string[], script: string) =>
   Effect.gen(function* () {
     const child = NodeChildProcess.spawn('/bin/sh', ['-c', groupLeaderGuard + script, ...args], {
       detached: true,
@@ -85,7 +85,7 @@ const spawnGroupLeader = (args: ReadonlyArray<string>, script: string) =>
 // mean the guard itself is broken (for example a missing or BusyBox `ps`).
 const GROUP_LEADER_ATTEMPTS = 5;
 
-const spawnGroup = (args: ReadonlyArray<string>, script = 'sleep 600 & wait') =>
+const spawnGroup = (args: readonly string[], script = 'sleep 600 & wait') =>
   Effect.acquireRelease(
     Effect.gen(function* () {
       let failure = '';
@@ -115,7 +115,7 @@ const recordFromDeadServer = (stateDir: string, server: { readonly pid: number }
 
 const hostPlatform = HostProcess.Platform.defaultValue();
 // procps accepts the same `ps` flags as macOS, so Linux also covers the macOS path.
-const observedPlatforms: ReadonlyArray<NodeJS.Platform> =
+const observedPlatforms: readonly NodeJS.Platform[] =
   hostPlatform === 'linux' ? ['linux', 'darwin'] : hostPlatform === 'darwin' ? ['darwin'] : [];
 
 describe.each(observedPlatforms)('OpenCodeServerLedger observing as %s', (platform) => {

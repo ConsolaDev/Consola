@@ -109,7 +109,7 @@ export interface ServerProviderPresentation {
   readonly badgeLabel?: string;
   readonly showInteractionModeToggle?: boolean;
   readonly reportsContextWindow?: boolean;
-  readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
+  readonly supportedRuntimeModes?: readonly RuntimeMode[];
   readonly supportsConversationRollback?: boolean;
 }
 
@@ -201,10 +201,10 @@ export function parseCliVersionResult(
 }
 
 export function providerModelsFromSettings(
-  builtInModels: ReadonlyArray<ServerProviderModel>,
-  customModels: ReadonlyArray<CustomModelSetting>,
+  builtInModels: readonly ServerProviderModel[],
+  customModels: readonly CustomModelSetting[],
   customModelCapabilities: ModelCapabilities | null,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   const entries = readCustomModelEntries(customModels);
   if (entries.length === 0) return builtInModels;
 
@@ -248,7 +248,7 @@ export function buildSelectOptionDescriptor(input: {
       }>
     | undefined;
   readonly description?: string;
-  readonly promptInjectedValues?: ReadonlyArray<string>;
+  readonly promptInjectedValues?: readonly string[];
 }) {
   const options = (input.options ?? []).map((option) => ({
     id: option.value,
@@ -290,10 +290,10 @@ export function buildServerProvider(input: {
   presentation: ServerProviderPresentation;
   enabled: boolean;
   checkedAt: string;
-  models: ReadonlyArray<ServerProviderModel>;
-  updateRequiredModels?: ReadonlyArray<ServerProviderUpdateRequiredModel>;
-  slashCommands?: ReadonlyArray<ServerProviderSlashCommand>;
-  skills?: ReadonlyArray<ServerProviderSkill>;
+  models: readonly ServerProviderModel[];
+  updateRequiredModels?: readonly ServerProviderUpdateRequiredModel[];
+  slashCommands?: readonly ServerProviderSlashCommand[];
+  skills?: readonly ServerProviderSkill[];
   probe: ProviderProbeResult;
 }): ServerProviderDraft {
   const versionAdvisory = input.driver

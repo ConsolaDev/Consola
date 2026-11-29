@@ -5,7 +5,7 @@ import { compactionBlocksSteering, composerRunsDraftLocally } from './composerDi
 it('blocks steering for explicit compaction, and for automatic compaction unless the provider takes steers then', () => {
   const during = (
     text: string | undefined,
-    attachments: ReadonlyArray<unknown> = [],
+    attachments: readonly unknown[] = [],
     steersDuringCompaction = true,
   ) =>
     compactionBlocksSteering({

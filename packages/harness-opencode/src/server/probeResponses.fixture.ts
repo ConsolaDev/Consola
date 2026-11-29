@@ -66,7 +66,7 @@ export function replayOpenCodeServer(
     | typeof OPENCODE_2_RESPONSES
     | (typeof OPENCODE_2_RESPONSES & typeof OPENCODE_2_WORKSPACE_RESPONSES),
   password: string,
-  requestedPaths: Array<string> = [],
+  requestedPaths: string[] = [],
 ) {
   const answers: Record<string, RecordedResponse | undefined> = responses;
   // Both versions decode Basic credentials as UTF-8.

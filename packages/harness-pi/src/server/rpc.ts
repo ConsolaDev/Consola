@@ -88,7 +88,7 @@ export function resolvePiModelSlug(
 
 export interface PiRpcSpawnOptions {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd: string | undefined;
   readonly env: NodeJS.ProcessEnv;
 }
@@ -148,7 +148,7 @@ function makeJsonlFramer() {
 }
 
 // Report the observed length before LF arrives; an unterminated response can time out first.
-const logDroppedPiRecords = (droppedLengths: ReadonlyArray<number>) =>
+const logDroppedPiRecords = (droppedLengths: readonly number[]) =>
   Effect.forEach(
     droppedLengths,
     (recordLength) =>

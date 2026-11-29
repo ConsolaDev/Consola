@@ -108,7 +108,7 @@ export const started = {
 export const commands = [
   { name: 'plan', description: 'Create a plan', input: { type: 'text', hint: 'What to plan' } },
   { name: 'logout', description: 'Sign out of Google' },
-] satisfies ReadonlyArray<EffectAcpSchema.AvailableCommand>;
+] satisfies readonly EffectAcpSchema.AvailableCommand[];
 
 export const expectedCommands = [
   { name: 'plan', description: 'Create a plan', input: { hint: 'What to plan' } },
@@ -128,10 +128,10 @@ export const makeHarness = Effect.fn('makeAntigravityProviderHarness')(function*
     readonly auth?: { readonly type: string; readonly label: string };
     readonly enabled?: boolean;
     readonly safe?: boolean;
-    readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
+    readonly rememberedRuntimeModes?: readonly RuntimeMode[];
   } = {},
 ) {
-  const savedRuntimeModes = yield* Ref.make<ReadonlyArray<ReadonlyArray<RuntimeMode>>>([]);
+  const savedRuntimeModes = yield* Ref.make<ReadonlyArray<readonly RuntimeMode[]>>([]);
   const initialProbe = yield* Deferred.make<EffectAcpSchema.InitializeResponse, ProbeError>();
   const probeCalls = yield* Ref.make(0);
   const safetyCalls = yield* Ref.make(0);

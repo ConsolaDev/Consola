@@ -78,7 +78,7 @@ export function resolveProviderCatalog(
   if (!catalog) return null;
 
   const seen = new Set<string>();
-  const models: Array<ModelCatalog.ProviderCatalogModel> = [];
+  const models: ModelCatalog.ProviderCatalogModel[] = [];
   for (const entry of catalog.models) {
     if (seen.has(entry.slug)) return null;
     seen.add(entry.slug);

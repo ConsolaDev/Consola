@@ -75,7 +75,7 @@ export interface ConversationRecord extends Omit<ConversationRecordFrame, 'event
    * (`thread.created`), and a sequence only grows (the host's store numbers every thread's events
    * together, so they need not be consecutive).
    */
-  readonly events: ReadonlyArray<ConversationRecordEvent>;
+  readonly events: readonly ConversationRecordEvent[];
 }
 
 /** What a writer hands `encodeConversationRecord`: the frame's values and the stored events. */
@@ -84,8 +84,8 @@ export interface ConversationRecordInput {
   /** A UTC time in ISO form. */
   readonly startedAt: string;
   /** The session's own thread's events, as `ThreadHandle.events(after)` gives them. */
-  readonly events: ReadonlyArray<OrchestrationV2StoredEvent>;
-  readonly appDocuments?: ReadonlyArray<ConversationRecordAppDocument>;
+  readonly events: readonly OrchestrationV2StoredEvent[];
+  readonly appDocuments?: readonly ConversationRecordAppDocument[];
   /** A UTC time in ISO form. */
   readonly endedAt: string;
   readonly cutOff: ConversationRecordCutOff | null;
@@ -309,7 +309,7 @@ function createdThread(
  */
 export function conversationRecordStream(
   record: ConversationRecord,
-): ReadonlyArray<OrchestrationV2ThreadStreamItem> {
+): readonly OrchestrationV2ThreadStreamItem[] {
   const [first, ...rest] = record.events;
   if (first?.kind !== 'event' || first.event.type !== 'thread.created') return [];
   const snapshot: OrchestrationV2ThreadStreamItem = {

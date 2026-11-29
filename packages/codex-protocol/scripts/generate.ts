@@ -77,7 +77,7 @@ class GeneratorError extends Schema.TaggedError<GeneratorError>()('GeneratorErro
 }
 
 // Codex leaves experimental requests out of its published schema.
-const ManualClientRequests: ReadonlyArray<MethodEntry> = [
+const ManualClientRequests: readonly MethodEntry[] = [
   { method: 'thread/settings/update', paramsType: 'ThreadSettingsUpdateParams' },
 ];
 
@@ -466,9 +466,9 @@ function toPascalCaseMethod(method: string) {
     .join('');
 }
 
-function parseRequestEntries(fileContents: string): ReadonlyArray<MethodEntry> {
+function parseRequestEntries(fileContents: string): readonly MethodEntry[] {
   const entryPattern = /\{\s*"method":\s*"([^"]+)",\s*id:\s*RequestId,\s*params(\??):\s*([^,}|]+)/g;
-  const entries: Array<MethodEntry> = [];
+  const entries: MethodEntry[] = [];
   let match: RegExpExecArray | null;
   while ((match = entryPattern.exec(fileContents)) !== null) {
     entries.push({
@@ -479,9 +479,9 @@ function parseRequestEntries(fileContents: string): ReadonlyArray<MethodEntry> {
   return entries;
 }
 
-function parseNotificationEntries(fileContents: string): ReadonlyArray<MethodEntry> {
+function parseNotificationEntries(fileContents: string): readonly MethodEntry[] {
   const entryPattern = /\{\s*"method":\s*"([^"]+)"(?:,\s*"params":\s*([^ }]+))?\s*\}/g;
-  const entries: Array<MethodEntry> = [];
+  const entries: MethodEntry[] = [];
   let match: RegExpExecArray | null;
   while ((match = entryPattern.exec(fileContents)) !== null) {
     entries.push({
@@ -550,7 +550,7 @@ function resolveResponseTypeName(
   return resolveSchemaTypeName(`${toPascalCaseMethod(method)}Response`, generatedSchemaNames);
 }
 
-function renderMethodConstants(constantName: string, entries: ReadonlyArray<MethodEntry>) {
+function renderMethodConstants(constantName: string, entries: readonly MethodEntry[]) {
   return [
     `export const ${constantName} = {`,
     ...entries.map(
@@ -563,7 +563,7 @@ function renderMethodConstants(constantName: string, entries: ReadonlyArray<Meth
 
 function renderTypeInterface(
   interfaceName: string,
-  entries: ReadonlyArray<MethodEntry>,
+  entries: readonly MethodEntry[],
   typeName: (entry: MethodEntry) => string,
 ) {
   return [
@@ -576,7 +576,7 @@ function renderTypeInterface(
 
 function renderSchemaMap(
   constantName: string,
-  entries: ReadonlyArray<MethodEntry>,
+  entries: readonly MethodEntry[],
   typeName: (entry: MethodEntry) => string,
 ) {
   return [
@@ -611,9 +611,7 @@ function exportNameForPath(filePath: string): string {
   return `${namespacePrefix}${name}`;
 }
 
-function buildJsonSchemaFiles(
-  entries: ReadonlyArray<GithubContentEntry>,
-): ReadonlyArray<JsonSchemaFile> {
+function buildJsonSchemaFiles(entries: readonly GithubContentEntry[]): readonly JsonSchemaFile[] {
   return entries
     .filter(
       (entry) =>
@@ -725,7 +723,7 @@ const compareWithCommitted = Effect.fn('compareWithCommitted')(function* (
     [fresh.metaOutputPath, committed.metaOutputPath],
     [fresh.namespacesOutputPath, committed.namespacesOutputPath],
   ] as const;
-  const differing: Array<string> = [];
+  const differing: string[] = [];
   for (const [freshPath, committedPath] of pairs) {
     const [freshText, committedText] = yield* Effect.all([
       fs.readFileString(freshPath),
@@ -948,7 +946,7 @@ const generateFiles = Effect.fn('generateFiles')(function* (check: boolean) {
     ),
   ].join('\n');
 
-  const namespaceGroups = new Map<string, Array<JsonSchemaFile>>();
+  const namespaceGroups = new Map<string, JsonSchemaFile[]>();
   for (const file of jsonSchemaFiles) {
     if (!file.namespace) {
       continue;

@@ -72,7 +72,7 @@ export const CLOUD_CONNECT_SUBJECT = 'cloud-connect';
 export interface IssuedPairingLink {
   readonly id: string;
   readonly credential: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly subject: string;
   readonly label?: string;
   readonly createdAt: DateTime.Utc;
@@ -83,7 +83,7 @@ export interface IssuedBearerSession {
   readonly sessionId: AuthSessionId;
   readonly token: string;
   readonly method: 'bearer-access-token';
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly subject: string;
   readonly client: AuthClientMetadata;
   readonly expiresAt: DateTime.Utc;
@@ -122,7 +122,7 @@ export interface AuthenticatedSession {
   readonly sessionId: AuthSessionId;
   readonly subject: string;
   readonly method: ServerAuthSessionMethod;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
 }
@@ -527,7 +527,7 @@ export class EnvironmentAuth extends Context.Service<
     >;
     readonly exchangeBootstrapCredentialForAccessToken: (
       credential: string,
-      requestedScopes: ReadonlyArray<AuthEnvironmentScope> | undefined,
+      requestedScopes: readonly AuthEnvironmentScope[] | undefined,
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
@@ -550,7 +550,7 @@ export class EnvironmentAuth extends Context.Service<
     readonly createPairingLink: (input?: {
       readonly ttl?: Duration.Duration;
       readonly label?: string;
-      readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly scopes?: readonly AuthEnvironmentScope[];
       readonly subject?: string;
       readonly proofKeyThumbprint?: string;
       readonly purpose?: 'startup';
@@ -577,13 +577,13 @@ export class EnvironmentAuth extends Context.Service<
     /** Pairing link ids of waiting devices that show this code; more than one is ambiguous. */
     readonly connectRequestsShowingCode: (
       verificationCode: string,
-    ) => Effect.Effect<ReadonlyArray<string>, ServerAuthInternalError>;
+    ) => Effect.Effect<readonly string[], ServerAuthInternalError>;
     /** Trusted devices that show this code; more than one is ambiguous. */
     readonly connectDevicesShowingCode: (
       verificationCode: string,
-    ) => Effect.Effect<ReadonlyArray<AuthConnectDevice>, ServerAuthInternalError>;
+    ) => Effect.Effect<readonly AuthConnectDevice[], ServerAuthInternalError>;
     readonly listConnectDevices: () => Effect.Effect<
-      ReadonlyArray<AuthConnectDevice>,
+      readonly AuthConnectDevice[],
       ServerAuthInternalError
     >;
     /** Stops trusting a device key and ends the sessions it holds. */
@@ -601,17 +601,17 @@ export class EnvironmentAuth extends Context.Service<
       ServerAuthInternalError
     >;
     readonly listPairingLinks: (input?: {
-      readonly excludeSubjects?: ReadonlyArray<string>;
-    }) => Effect.Effect<ReadonlyArray<AuthPairingLink>, ServerAuthInternalError>;
+      readonly excludeSubjects?: readonly string[];
+    }) => Effect.Effect<readonly AuthPairingLink[], ServerAuthInternalError>;
     readonly revokePairingLink: (id: string) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly issueSession: (input?: {
       readonly ttl?: Duration.Duration;
       readonly subject?: string;
-      readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly scopes?: readonly AuthEnvironmentScope[];
       readonly label?: string;
     }) => Effect.Effect<IssuedBearerSession, ServerAuthInternalError>;
     readonly listSessions: () => Effect.Effect<
-      ReadonlyArray<AuthClientSession>,
+      readonly AuthClientSession[],
       ServerAuthInternalError
     >;
     readonly revokeSession: (
@@ -619,7 +619,7 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly listClientSessions: (
       currentSessionId: AuthSessionId,
-    ) => Effect.Effect<ReadonlyArray<AuthClientSession>, ServerAuthInternalError>;
+    ) => Effect.Effect<readonly AuthClientSession[], ServerAuthInternalError>;
     /** Revokes a session; one bound to a device key takes the device's trust and sessions with it. */
     readonly revokeClient: (
       sessionId: AuthSessionId,
@@ -1060,8 +1060,8 @@ export const make = Effect.gen(function* () {
     credential: string,
     input?: {
       readonly proofKeyThumbprint?: string;
-      readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
-      readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly requestedScopes?: readonly AuthEnvironmentScope[];
+      readonly requiredScopes?: readonly AuthEnvironmentScope[];
       readonly allowedSubject?: string;
       /** Shown to approvers when the credential waits on T3 Connect device approval. */
       readonly requestMetadata?: AuthClientMetadata;

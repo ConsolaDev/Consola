@@ -92,7 +92,7 @@ export interface ThreadLaunchInitialMessage {
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
   readonly context?: import('@consola/conversation').OrchestrationMessageContext | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
@@ -468,10 +468,8 @@ const make = Effect.gen(function* () {
               .hasCommit({ cwd, refName: baseRef === '-' ? '@{-1}' : baseRef })
               .pipe(Effect.orElseSucceed(() => true)),
         branch !== undefined
-          ? git
-              .listLocalBranchNames(cwd)
-              .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-          : Effect.succeed<ReadonlyArray<string>>([]),
+          ? git.listLocalBranchNames(cwd).pipe(Effect.orElseSucceed((): readonly string[] => []))
+          : Effect.succeed<readonly string[]>([]),
       ],
       { concurrency: 'unbounded' },
     );

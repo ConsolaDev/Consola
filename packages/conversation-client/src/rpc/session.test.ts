@@ -185,7 +185,7 @@ const makeFactory = Effect.fn('TestRpcSessionFactory.make')(function* (
 });
 
 const awaitSocket = Effect.fn('TestRpcSessionFactory.awaitSocket')(function* (
-  sockets: ReadonlyArray<TestWebSocket> & { readonly changes: Queue.Queue<void> },
+  sockets: readonly TestWebSocket[] & { readonly changes: Queue.Queue<void> },
   index = 0,
 ) {
   for (;;) {
@@ -231,7 +231,7 @@ const completeInitialConfig = Effect.fn('TestRpcSessionFactory.completeInitialCo
 
 const publishConfigEvents = Effect.fn('TestRpcSessionFactory.publishConfigEvents')(function* (
   socket: TestWebSocket,
-  events: ReadonlyArray<unknown>,
+  events: readonly unknown[],
 ) {
   const request = yield* awaitRequest(socket);
   socket.serverMessage(encodeJson({ _tag: 'Chunk', requestId: request.id, values: events }));
@@ -595,7 +595,7 @@ describe('RpcSessionFactory', () => {
       // at that point, and the updates after it follow one by one.
       expect(recovered.slice(0, 2).map((event) => event.type)).toEqual(['snapshot', 'snapshot']);
       expect(recovered.length).toBeLessThan(updates.length + 1);
-      let providers: ReadonlyArray<ServerProvider> = [];
+      let providers: readonly ServerProvider[] = [];
       for (const event of recovered) {
         if (event.type === 'snapshot') providers = event.config.providers;
         if (event.type === 'providerStatuses') providers = event.payload.providers;

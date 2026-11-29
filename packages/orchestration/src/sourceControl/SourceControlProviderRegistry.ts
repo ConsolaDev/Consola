@@ -65,7 +65,7 @@ export class SourceControlProviderRegistry extends Context.Service<
       SourceControlProvider.SourceControlProvider['Service'],
       SourceControlProviderError
     >;
-    readonly discover: Effect.Effect<ReadonlyArray<SourceControlProviderDiscoveryItem>>;
+    readonly discover: Effect.Effect<readonly SourceControlProviderDiscoveryItem[]>;
   }
 >()('@consola/orchestration/sourceControl/SourceControlProviderRegistry') {}
 
@@ -136,7 +136,7 @@ function selectProviderContext(
     readonly url: string;
   }>,
 ): SourceControlProvider.SourceControlProviderContext | null {
-  const candidates: Array<SourceControlProvider.SourceControlProviderContext> = [];
+  const candidates: SourceControlProvider.SourceControlProviderContext[] = [];
   for (const remote of remotes) {
     const provider = sourceControlDefinitions.recognizeRemote(remote.url);
     if (provider) {
@@ -182,7 +182,7 @@ class UnknownRemoteLookup {
   }
 }
 
-function discoveryFingerprint(items: ReadonlyArray<SourceControlProviderDiscoveryItem>): string {
+function discoveryFingerprint(items: readonly SourceControlProviderDiscoveryItem[]): string {
   return JSON.stringify(
     items.map((item) => [
       item.kind,
@@ -257,7 +257,7 @@ function bindProviderContext(
 
 /** @public */
 export const makeWithProviders = Effect.fn('makeSourceControlProviderRegistryWithProviders')(
-  function* (registrations: ReadonlyArray<SourceControlProviderRegistration>) {
+  function* (registrations: readonly SourceControlProviderRegistration[]) {
     const config = yield* ServerConfig.ServerConfig;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { process } = yield* SourceControlHost.SourceControlHost;

@@ -10,9 +10,7 @@ export interface ConsolaToolSentence {
   readonly changeRequest?: string;
 }
 
-export function consolaToolSentence(
-  labels: ReadonlyArray<string>,
-): ConsolaToolSentence | undefined {
+export function consolaToolSentence(labels: readonly string[]): ConsolaToolSentence | undefined {
   return CONSOLA_TOOL_SENTENCES.get(labels.join('\n'));
 }
 

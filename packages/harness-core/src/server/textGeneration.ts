@@ -32,7 +32,7 @@ export interface PrContentGenerationInput {
   diffPatch: string;
   changeRequestTemplate?: string | undefined;
   threadContext?: string | undefined;
-  producedBy?: ReadonlyArray<ChangeProducer> | undefined;
+  producedBy?: readonly ChangeProducer[] | undefined;
   policy?: TextGenerationPolicy | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
@@ -47,7 +47,7 @@ export interface BranchNameGenerationInput {
   naming?: BranchNamingOptions | undefined;
   cwd: string;
   message: string;
-  attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  attachments?: readonly ChatAttachment[] | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
 }
@@ -63,7 +63,7 @@ export interface ThreadTitleGenerationInput {
   projectTitle?: string | undefined;
   previousTitle?: string | undefined;
   forkSource?: ThreadTitleForkSource | undefined;
-  attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  attachments?: readonly ChatAttachment[] | undefined;
   instructions?: string | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
@@ -93,7 +93,7 @@ export interface ReviewGuideGenerationInput {
   baseCommit: string;
   settledReview: string;
   instructions?: string | undefined;
-  stack?: ReadonlyArray<ReviewGuideStackLayer> | undefined;
+  stack?: readonly ReviewGuideStackLayer[] | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
 }

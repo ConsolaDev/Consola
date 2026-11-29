@@ -311,7 +311,7 @@ const CURSOR_AGENT_SETTING_SOURCES = [
   'team',
   'mdm',
   'plugins',
-] as const satisfies ReadonlyArray<SettingSource>;
+] as const satisfies readonly SettingSource[];
 
 /** Whether the checkout's own Cursor config (settings, hooks, MCP servers) may load: only unrestricted turns. */
 function cursorLoadsProjectConfig(
@@ -327,8 +327,8 @@ function cursorLoadsProjectConfig(
 export function makeCursorAgentOptions(input: {
   readonly apiKey?: string;
   readonly modelSelection: ModelSelection;
-  readonly models?: ReadonlyArray<ServerProviderModel>;
-  readonly sdkModels?: ReadonlyArray<SDKModel>;
+  readonly models?: readonly ServerProviderModel[];
+  readonly sdkModels?: readonly SDKModel[];
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly threadId: ThreadId;
   readonly platform: NodeJS.Platform;
@@ -368,7 +368,7 @@ class CursorModelUnavailableError extends Schema.TaggedError<CursorModelUnavaila
   }
 }
 
-function cursorBlockedMcpServersNotice(servers: ReadonlyArray<string>): string {
+function cursorBlockedMcpServersNotice(servers: readonly string[]): string {
   const others = servers.filter((server) => server !== T3_CODE_MCP_SERVER);
   return [
     ...(servers.includes(T3_CODE_MCP_SERVER)
@@ -406,7 +406,7 @@ function unknownRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function nestedString(value: unknown, keys: ReadonlyArray<string>): string | undefined {
+function nestedString(value: unknown, keys: readonly string[]): string | undefined {
   let current: unknown = value;
   for (const key of keys) {
     current = unknownRecord(current)?.[key];
@@ -587,7 +587,7 @@ function cursorToolSearchResults(
 
 function cursorTodoSteps(
   toolCall: Extract<ToolCall, { readonly type: 'updateTodos' }>,
-): ReadonlyArray<OrchestrationV2PlanStep> {
+): readonly OrchestrationV2PlanStep[] {
   const todos =
     toolCall.result?.status === 'success' ? toolCall.result.value.todos : toolCall.args.todos;
   return todos
@@ -604,7 +604,7 @@ function cursorTodoSteps(
     }));
 }
 
-function assistantTextsFromConversationSteps(steps: ReadonlyArray<unknown>): ReadonlyArray<string> {
+function assistantTextsFromConversationSteps(steps: readonly unknown[]): readonly string[] {
   return steps.flatMap((step) => {
     const record = unknownRecord(step);
     if (record?.type === 'assistantMessage') {
@@ -691,7 +691,7 @@ function nestedGrepWorkspaceResults(success: Record<string, unknown>): Record<st
   );
 }
 
-function nestedArray(value: unknown): ReadonlyArray<unknown> {
+function nestedArray(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
@@ -894,7 +894,7 @@ export function nestedToolCallFromEnvelope(
 }
 
 function toolCallsFromConversationSteps(
-  steps: ReadonlyArray<unknown>,
+  steps: readonly unknown[],
 ): ReadonlyArray<{ readonly callId: string; readonly toolCall: ToolCall }> {
   return steps.flatMap((step) => {
     const record = unknownRecord(step);
@@ -1073,8 +1073,8 @@ interface CursorLiveAgent {
 export interface CursorAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
   readonly environment: NodeJS.ProcessEnv;
-  readonly getModels?: () => ReadonlyArray<ServerProviderModel>;
-  readonly getSdkModels?: () => ReadonlyArray<SDKModel>;
+  readonly getModels?: () => readonly ServerProviderModel[];
+  readonly getSdkModels?: () => readonly SDKModel[];
 }
 
 export const makeCursorAdapterV2 = Effect.fn('makeCursorAdapterV2')(function* (
@@ -3097,7 +3097,7 @@ export const makeCursorAdapterV2 = Effect.fn('makeCursorAdapterV2')(function* (
                 providerThreadId: turnInput.providerThread.id,
               });
             }
-            const pendingUpdates: Array<InteractionUpdate> = [];
+            const pendingUpdates: InteractionUpdate[] = [];
             let context: ActiveCursorTurn | null = null;
             let starting = true;
             // The message depends on which servers run, so a retry without blocked servers rebuilds it.
@@ -3178,7 +3178,7 @@ export const makeCursorAdapterV2 = Effect.fn('makeCursorAdapterV2')(function* (
               };
             });
             // The SDK names every blocked server at once, so one retry without them is enough.
-            let noticeServers: ReadonlyArray<string> = [];
+            let noticeServers: readonly string[] = [];
             const skipped = yield* Ref.get(blockedMcpServers);
             const {
               sdkRun,
@@ -3705,7 +3705,7 @@ export const makeCursorAdapterV2 = Effect.fn('makeCursorAdapterV2')(function* (
               const messages = yield* agent.session.listMessages;
               const now = yield* DateTime.now;
               const threadId = snapshotInput.providerThread.appThreadId ?? input.threadId;
-              const projectedMessages: Array<OrchestrationV2ConversationMessage> = messages.flatMap(
+              const projectedMessages: OrchestrationV2ConversationMessage[] = messages.flatMap(
                 (message) => {
                   const text = textFromAgentMessage(message);
                   if (text.length === 0) {

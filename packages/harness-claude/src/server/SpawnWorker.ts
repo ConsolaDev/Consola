@@ -21,7 +21,7 @@ type ToWorker =
       readonly type: 'spawn';
       readonly id: number;
       readonly command: string;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
       readonly options: NodeChildProcess.SpawnOptions;
     }
   | { readonly type: 'write'; readonly id: number; readonly fd: number; readonly data: Uint8Array }
@@ -190,7 +190,7 @@ class WorkerChild
   readonly worker: SpawnWorker;
   readonly id: number;
 
-  constructor(worker: SpawnWorker, id: number, stdio: ReadonlyArray<unknown>) {
+  constructor(worker: SpawnWorker, id: number, stdio: readonly unknown[]) {
     super();
     this.worker = worker;
     this.id = id;
@@ -329,14 +329,14 @@ class SpawnWorker {
     this.worker.unref();
   }
 
-  post(message: ToWorker, transfer?: ReadonlyArray<ArrayBuffer>): void {
+  post(message: ToWorker, transfer?: readonly ArrayBuffer[]): void {
     if (!this.closed) this.worker.postMessage(message, transfer);
   }
 
   spawn(
     id: number,
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options: NodeChildProcess.SpawnOptions,
   ): WorkerChild {
     const io = options.stdio;
@@ -472,7 +472,7 @@ class SpawnWorkerPool {
 
   readonly spawn = (
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options: NodeChildProcess.SpawnOptions,
   ) => {
     const workers = [...this.workers];
@@ -542,7 +542,7 @@ let sharedPool: SpawnWorkerPool | undefined;
 /** A piped `child_process.spawn` for Windows launches outside Effect's spawner. */
 export const spawnPiped = (
   command: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   options: Omit<NodeChildProcess.SpawnOptions, 'stdio'>,
 ) => {
   const child = (sharedPool ??= new SpawnWorkerPool('win32')).spawn(command, args, {

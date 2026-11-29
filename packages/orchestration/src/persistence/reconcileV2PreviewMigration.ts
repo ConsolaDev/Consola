@@ -8,7 +8,7 @@ import AutoSettleDisabledAt from './Migrations/054_ProjectionThreadsAutoSettleDi
 type MigrationRow = { readonly id: number; readonly name: string };
 
 // Previews used V2 ids 53/54; preserve their schema and import progress while reserving main's ids.
-function v2PreviewId(history: ReadonlyArray<MigrationRow>): number | 'invalid' | undefined {
+function v2PreviewId(history: readonly MigrationRow[]): number | 'invalid' | undefined {
   const later = history.filter((row) => row.id >= 53);
   const legacy = later.find(
     (row) => row.name === 'OrchestrationV2' && (row.id === 53 || row.id === 54),
@@ -26,8 +26,8 @@ function v2PreviewId(history: ReadonlyArray<MigrationRow>): number | 'invalid' |
 
 /** The history as startup's preview reconciliation leaves it, or null when startup rejects it. */
 export function reconciledV2PreviewHistory(
-  history: ReadonlyArray<MigrationRow>,
-): ReadonlyArray<MigrationRow> | null {
+  history: readonly MigrationRow[],
+): readonly MigrationRow[] | null {
   const previewId = v2PreviewId(history);
   if (previewId === undefined) return history;
   if (previewId === 'invalid') return null;

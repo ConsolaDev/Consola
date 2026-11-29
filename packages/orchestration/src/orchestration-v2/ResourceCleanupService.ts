@@ -30,7 +30,7 @@ export class ResourceCleanupService extends Context.Reference<{
   /** Releases the thread's device claims, as `device_close` does; the devices stay booted. */
   readonly cleanupDevices: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupAttachments: (
-    attachmentIds: ReadonlyArray<string>,
+    attachmentIds: readonly string[],
   ) => Effect.Effect<void, ResourceCleanupError>;
 }>('@consola/orchestration/orchestration-v2/ResourceCleanupService', {
   defaultValue: () => ({
@@ -102,7 +102,7 @@ export const layer = Layer.effect(
           return yield* new ResourceCleanupError({ operation: 'device', threadId, cause: failure });
       }),
       cleanupAttachments: Effect.fn('ResourceCleanupService.cleanupAttachments')(function (
-        attachmentIds: ReadonlyArray<string>,
+        attachmentIds: readonly string[],
       ) {
         return Effect.forEach(
           attachmentIds,

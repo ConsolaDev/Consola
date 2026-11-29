@@ -157,7 +157,7 @@ export function abandonedProviderTurns(
  * run since is a queued message steered into it while it ran, after anything that message did.
  */
 export const findBaselineSourceOrdinal = Effect.fn('findBaselineSourceOrdinal')(function* (
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
   run: Pick<OrchestrationV2Run, 'ordinal'>,
   readPrompt: (messageId: MessageId) => Effect.Effect<OrchestrationV2TurnItem | null>,
   readCheckpoints: (
@@ -476,7 +476,7 @@ export const layer: Layer.Layer<
             Effect.map((current) => current.thread.worktreePath !== input.worktreePath),
             Effect.catchCause(() => Effect.succeed(false)),
           ),
-        loadUnsettledWork: (threadId: ThreadId, nodeIds: ReadonlyArray<NodeId>) =>
+        loadUnsettledWork: (threadId: ThreadId, nodeIds: readonly NodeId[]) =>
           projectionStore
             .getThreadRecords(threadId, ['subagents', 'nodes', 'turnItems'], {
               nodeIds,
@@ -561,7 +561,7 @@ export const layer: Layer.Layer<
         readonly run: OrchestrationV2Run;
         readonly rootNode: OrchestrationV2ExecutionNode;
         readonly attempt: OrchestrationV2RunAttempt;
-        readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+        readonly turnItems: readonly OrchestrationV2TurnItem[];
         readonly signal: string;
         readonly status: 'completed' | 'failed';
         readonly now: DateTime.Utc;
@@ -1703,7 +1703,7 @@ export const layer: Layer.Layer<
           strategy: handoff.strategy,
           summary: handoff.summaryText,
         };
-        const events: Array<OrchestrationV2DomainEvent> = [
+        const events: OrchestrationV2DomainEvent[] = [
           {
             id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
             type: 'context-handoff.updated',
@@ -2298,7 +2298,7 @@ export const layer: Layer.Layer<
         status: 'running',
         startedAt: now,
       };
-      const events: Array<OrchestrationV2DomainEvent> = [
+      const events: OrchestrationV2DomainEvent[] = [
         {
           id: yield* idAllocator.allocate.event({
             threadId: projection.thread.id,
@@ -2429,7 +2429,7 @@ export const layer: Layer.Layer<
           ],
         });
       });
-      let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
+      let inlineDeliveredHandoffs: readonly OrchestrationV2ContextHandoff[] = [];
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.

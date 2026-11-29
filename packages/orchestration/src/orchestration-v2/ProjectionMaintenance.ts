@@ -402,7 +402,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       let purged = 0;
       // Each statement commits on its own, so a huge thread never holds the writer for long.
       const drain = Effect.fnUntraced(function* (
-        deleteBatch: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>,
+        deleteBatch: Effect.Effect<readonly unknown[], SqlError.SqlError>,
       ) {
         for (;;) {
           const rows = yield* deleteBatch;

@@ -1,7 +1,7 @@
 import { trimAsciiWhitespace } from '@consola/conversation';
 
-export function parseRemoteNamesInGitOrder(stdout: string): ReadonlyArray<string> {
-  const remoteNames: Array<string> = [];
+export function parseRemoteNamesInGitOrder(stdout: string): readonly string[] {
+  const remoteNames: string[] = [];
   for (const line of stdout.split('\n')) {
     const remoteName = trimAsciiWhitespace(line);
     if (remoteName.length > 0) {
@@ -11,13 +11,13 @@ export function parseRemoteNamesInGitOrder(stdout: string): ReadonlyArray<string
   return remoteNames;
 }
 
-export function parseRemoteNames(stdout: string): ReadonlyArray<string> {
+export function parseRemoteNames(stdout: string): readonly string[] {
   return parseRemoteNamesInGitOrder(stdout).toSorted((a, b) => b.length - a.length);
 }
 
 export function parseRemoteRefWithRemoteNames(
   ref: string,
-  remoteNames: ReadonlyArray<string>,
+  remoteNames: readonly string[],
 ): { remoteRef: string; remoteName: string; branchName: string } | null {
   const trimmedRef = trimAsciiWhitespace(ref);
   if (trimmedRef.length === 0) {
@@ -47,7 +47,7 @@ export function extractBranchNameFromRemoteRef(
   ref: string,
   options?: {
     remoteName?: string | null;
-    remoteNames?: ReadonlyArray<string>;
+    remoteNames?: readonly string[];
   },
 ): string {
   const normalized = trimAsciiWhitespace(ref);

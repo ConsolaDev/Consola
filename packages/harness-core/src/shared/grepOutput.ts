@@ -31,7 +31,7 @@ const RIPGREP_NUMBERED_LINE = /^\d+:/;
 export function parseGrepOutput(
   output: string,
   root: string,
-): ReadonlyArray<GrepOutputResult> | undefined {
+): readonly GrepOutputResult[] | undefined {
   const matches: Array<{ fileName: string; line: number; text: string }> = [];
   const notes: string[] = [];
   let file: string | undefined;

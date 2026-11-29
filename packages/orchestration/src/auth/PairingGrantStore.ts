@@ -37,7 +37,7 @@ import * as AuthPairingLinks from '../persistence/AuthPairingLinks.ts';
 
 export interface BootstrapGrant {
   readonly method: ServerAuthBootstrapMethod;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly subject: string;
   readonly label?: string;
   readonly proofKeyThumbprint?: string;
@@ -250,7 +250,7 @@ export class PairingGrantStore extends Context.Service<
   {
     readonly issueOneTimeToken: (input?: {
       readonly ttl?: Duration.Duration;
-      readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly scopes?: readonly AuthEnvironmentScope[];
       readonly subject?: string;
       readonly label?: string;
       readonly proofKeyThumbprint?: string;
@@ -281,7 +281,7 @@ export class PairingGrantStore extends Context.Service<
       client: AuthClientMetadata,
     ) => Effect.Effect<void, BootstrapCredentialInternalError>;
     readonly listConnectDevices: () => Effect.Effect<
-      ReadonlyArray<AuthConnectDevice>,
+      readonly AuthConnectDevice[],
       BootstrapCredentialInternalError
     >;
     readonly revokeConnectDevice: (
@@ -291,7 +291,7 @@ export class PairingGrantStore extends Context.Service<
       keepProofKeyThumbprint: string | null,
     ) => Effect.Effect<number, BootstrapCredentialInternalError>;
     readonly listActive: () => Effect.Effect<
-      ReadonlyArray<AuthPairingLink>,
+      readonly AuthPairingLink[],
       BootstrapCredentialInternalError
     >;
     readonly streamChanges: Stream.Stream<BootstrapCredentialChange>;
@@ -300,9 +300,9 @@ export class PairingGrantStore extends Context.Service<
       credential: string,
       input?: {
         readonly proofKeyThumbprint?: string;
-        readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
+        readonly requestedScopes?: readonly AuthEnvironmentScope[];
         /** All scopes must be granted; requestedScopes only requires an overlap for OAuth. */
-        readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+        readonly requiredScopes?: readonly AuthEnvironmentScope[];
         readonly allowedSubject?: string;
       },
     ) => Effect.Effect<BootstrapGrant, BootstrapCredentialError>;

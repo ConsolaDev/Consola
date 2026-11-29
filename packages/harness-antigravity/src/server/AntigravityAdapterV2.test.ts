@@ -77,7 +77,7 @@ const flavor = makeAntigravityAcpAdapterFlavor({
 
 function permissionRequest(
   toolCallId: string,
-  options: ReadonlyArray<EffectAcpSchema.PermissionOption>,
+  options: readonly EffectAcpSchema.PermissionOption[],
 ): EffectAcpSchema.RequestPermissionRequest {
   return {
     sessionId: 'session-1',
@@ -241,7 +241,7 @@ describe('AntigravityAdapterV2 compaction', () => {
         const startupMilestone = yield* Deferred.make<void>();
         const consumeStartupCommands = yield* Deferred.make<void>();
         const workspaceCommands = yield* Ref.make<{
-          readonly names: ReadonlyArray<string>;
+          readonly names: readonly string[];
           readonly cwd: string;
         } | null>(null);
         const adapter = yield* makeAntigravityAdapterV2({
@@ -959,8 +959,8 @@ describe('AntigravityAdapterV2 html_render pages', () => {
       };
       let capturedMcpServers:
         | {
-            readonly stdio: ReadonlyArray<EffectAcpSchema.McpServer>;
-            readonly http: ReadonlyArray<EffectAcpSchema.McpServer>;
+            readonly stdio: readonly EffectAcpSchema.McpServer[];
+            readonly http: readonly EffectAcpSchema.McpServer[];
           }
         | undefined;
       const adapter = yield* makeAntigravityAdapterV2({
@@ -1667,7 +1667,7 @@ const openSessionWithRunningCommand = Effect.fn('openSessionWithRunningCommand')
   steering?: { readonly agentVersion: string; readonly holdsFirstPrompt: boolean },
   options?: {
     readonly profileDirectory?: string;
-    readonly initialToolCalls?: ReadonlyArray<EffectAcpSchema.SessionUpdate>;
+    readonly initialToolCalls?: readonly EffectAcpSchema.SessionUpdate[];
     /** Finalization pauses here between marking the turn finalized and clearing it. */
     readonly finalizeGate?: {
       readonly reached: Deferred.Deferred<void>;
@@ -1696,14 +1696,14 @@ const openSessionWithRunningCommand = Effect.fn('openSessionWithRunningCommand')
   } as const;
   let cancels = 0;
   const prompts: Array<{
-    readonly prompt: ReadonlyArray<EffectAcpSchema.ContentBlock>;
+    readonly prompt: readonly EffectAcpSchema.ContentBlock[];
     readonly released: Deferred.Deferred<void> | undefined;
   }> = [];
   const steered = yield* Deferred.make<void>();
   const releaseSteer = yield* Deferred.make<void>();
   let terminate: AntigravityAdapterV2RuntimeInput['onTermination'];
   const usage = { sessionUpdate: 'usage_update', used: 9000, size: 1048576 } as const;
-  const offers: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
+  const offers: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
   const scheduledFinalizes = yield* Queue.unbounded<Duration.Input>();
   const instanceId = ProviderInstanceId.make('antigravity-wake-test');
   const threadId = ThreadId.make('thread-antigravity-wake');
@@ -1839,7 +1839,7 @@ const openSessionWithRunningCommand = Effect.fn('openSessionWithRunningCommand')
   );
   const until = (done: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
     Effect.gen(function* () {
-      const seen: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      const seen: ProviderAdapter.ProviderAdapterV2Event[] = [];
       while (true) {
         const event = yield* Queue.take(events);
         seen.push(event);
@@ -2923,7 +2923,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
       const { usage, offers, send, startTurn, until, throughPromptSettled } =
         yield* openSessionWithRunningCommand({}, profile);
       yield* startTurn(1, false);
-      const statuses = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+      const statuses = (events: readonly ProviderAdapter.ProviderAdapterV2Event[]) =>
         events.flatMap((event) =>
           event.type === 'subagent.updated' ? [event.subagent.status] : [],
         );
@@ -2971,7 +2971,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
                 fileSystem.writeFileString(path.join(directory, name), JSON.stringify(value)),
               ),
             );
-        const writeTranscript = (lines: ReadonlyArray<unknown>) => {
+        const writeTranscript = (lines: readonly unknown[]) => {
           const directory = records('child-1', 'logs');
           return fileSystem
             .makeDirectory(directory, { recursive: true })
@@ -3195,7 +3195,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
                 fileSystem.writeFileString(path.join(directory, name), JSON.stringify(value)),
               ),
             );
-        const writeTranscript = (lines: ReadonlyArray<unknown>) => {
+        const writeTranscript = (lines: readonly unknown[]) => {
           const directory = records('child-1', 'logs');
           return fileSystem
             .makeDirectory(directory, { recursive: true })
@@ -3756,7 +3756,7 @@ describe('AntigravityAdapterV2 runtime mode ceiling', () => {
         new URL('../testing/acp-mock-agent.ts', import.meta.url),
       );
       type RuntimeService = AcpSessionRuntime.AcpSessionRuntime['Service'];
-      const modesSet: Array<string> = [];
+      const modesSet: string[] = [];
       const instanceId = ProviderInstanceId.make('antigravity-ceiling-test');
       const adapter = yield* makeAntigravityAdapterV2({
         instanceId,

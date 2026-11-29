@@ -1016,7 +1016,7 @@ describe("the conversation's commands", () => {
       } as unknown as OrchestrationV2ThreadProjection;
       const requestId = RuntimeRequestId.make('request-sprocket-1');
       const queuedRunId = RunId.make('run-sprocket-2');
-      const composed: ReadonlyArray<ComposerCommand> = [
+      const composed: readonly ComposerCommand[] = [
         {
           type: 'send-message',
           input: { ...message, commandId: CommandId.make('composer-send'), dispatchMode: 'queue' },

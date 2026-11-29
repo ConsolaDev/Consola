@@ -474,7 +474,7 @@ describe('makeManagedServerProvider', () => {
           refreshInterval: '5 minutes',
         });
         yield* Deferred.await(initialCheckDone);
-        const published = yield* Ref.make<ReadonlyArray<ServerProvider>>([]);
+        const published = yield* Ref.make<readonly ServerProvider[]>([]);
         yield* provider.streamChanges.pipe(
           Stream.runForEach((snapshot) => Ref.update(published, (all) => [...all, snapshot])),
           Effect.forkChild,
@@ -608,7 +608,7 @@ describe('makeManagedServerProvider', () => {
             TestSettings & { readonly revision: number }
           >();
           const checkCalls = yield* Ref.make(0);
-          const seenRevisions: Array<number> = [];
+          const seenRevisions: number[] = [];
           const releaseInitialCheck = yield* Deferred.make<void>();
           const markerApplied = yield* Deferred.make<void>();
           const unauthenticatedSnapshot: ServerProvider = {

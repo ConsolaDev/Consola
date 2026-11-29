@@ -121,7 +121,7 @@ interface AntigravityInstallationService {
   readonly changes: Stream.Stream<ProviderInstallState>;
   readonly checkForUpdate: Effect.Effect<void>;
   readonly remove: (
-    protectedBinaryPaths?: ReadonlyArray<string>,
+    protectedBinaryPaths?: readonly string[],
   ) => Effect.Effect<void, AntigravityInstallationError>;
 }
 
@@ -164,7 +164,7 @@ const installationError = (operation: string, detail: string, cause?: unknown) =
 const wrapFailure = (operation: string, detail: string) => (cause: unknown) =>
   isInstallationError(cause) ? cause : installationError(operation, detail, cause);
 
-function isAntigravityCli(...candidates: ReadonlyArray<string>) {
+function isAntigravityCli(...candidates: readonly string[]) {
   return candidates.some((candidate) =>
     /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/iu.test(candidate.split(/[\\/]/u).at(-1) ?? ''),
   );
@@ -368,7 +368,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
     yield* fs.chmod(directory, 0o700).pipe(Effect.ignore);
     const entries = yield* fs
       .readDirectory(directory)
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      .pipe(Effect.orElseSucceed((): readonly string[] => []));
     for (const entry of entries) {
       const entryPath = path.join(directory, entry);
       if (yield* isSymlink(entryPath)) continue;
@@ -583,7 +583,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
   // Resolve a verified external CLI outside versions/ without taking the managed lock, so a
   // read-only managed parent or active repair does not block unrelated external executables.
   const findVerifiedExternal = Effect.fn('AntigravityInstallation.findVerifiedExternal')(function* (
-    candidates: ReadonlyArray<string>,
+    candidates: readonly string[],
     source: 'override' | 'path',
   ) {
     for (const candidate of candidates) {
@@ -1382,7 +1382,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
   });
 
   const remove = Effect.fn('AntigravityInstallation.remove')(
-    function* (protectedBinaryPaths: ReadonlyArray<string> = []) {
+    function* (protectedBinaryPaths: readonly string[] = []) {
       yield* gate.withPermit(
         Effect.gen(function* () {
           if (isRunning(yield* SubscriptionRef.get(state)) || leases.size > 0) {

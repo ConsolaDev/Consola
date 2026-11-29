@@ -181,7 +181,7 @@ const resolveInstallLauncher = Effect.gen(function* () {
  */
 export const resolveHostCliCommand = Effect.fn('invocation.resolveHostCliCommand')(function* (
   subcommand: string,
-  args: ReadonlyArray<string> = [],
+  args: readonly string[] = [],
 ) {
   const platform = yield* HostProcess.Platform;
   const withArgs = (prefix: string) =>
@@ -229,7 +229,7 @@ export const resolveHostCliCommand = Effect.fn('invocation.resolveHostCliCommand
 export const resolveHostCliHint = (
   subcommand: string,
   baseDir: Option.Option<string>,
-  args: ReadonlyArray<string> = [],
+  args: readonly string[] = [],
 ) =>
   resolveHostCliCommand(subcommand, [
     ...Option.match(baseDir, { onNone: () => [], onSome: (dir) => ['--base-dir', dir] }),
@@ -244,7 +244,7 @@ export const resolveHostCliHint = (
  */
 export const resolveRootCliCommand = Effect.fn('invocation.resolveRootCliCommand')(function* (
   subcommand: string,
-  args: ReadonlyArray<string> = [],
+  args: readonly string[] = [],
 ) {
   const { command, launcher } = yield* resolveHostCliCommand(subcommand, args);
   if (launcher) return `sudo ${command}`;

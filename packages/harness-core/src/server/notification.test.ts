@@ -128,7 +128,7 @@ describe('notificationTurnItem', () => {
       status,
       childThreadId: ThreadId.make(`thread:${id}`),
     }) as OrchestrationV2Subagent;
-  const delivery = (taskIds: ReadonlyArray<string>) => ({
+  const delivery = (taskIds: readonly string[]) => ({
     delegatedCompletion: {
       parentRunId,
       generation: 1,

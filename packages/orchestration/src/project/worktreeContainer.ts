@@ -54,7 +54,7 @@ export const makeIsWorktreeContainer = Effect.gen(function* () {
     if (root._tag === 'None' || gitDir._tag === 'None') return false;
     if (!isInside(root.value, gitDir.value)) return false;
 
-    const git = (args: ReadonlyArray<string>) =>
+    const git = (args: readonly string[]) =>
       processRunner
         .run({
           command: 'git',

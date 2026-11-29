@@ -32,7 +32,7 @@ const Catalog = Schema.Struct({
 
 export const chatGptModels = Effect.fn('chatGptModels')(function* (
   accessToken: string,
-  nativeModels: ReadonlyArray<ServerProviderModel>,
+  nativeModels: readonly ServerProviderModel[],
 ) {
   const http = yield* HttpClient.HttpClient;
   const response = yield* http.execute(

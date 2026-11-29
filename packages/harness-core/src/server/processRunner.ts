@@ -15,7 +15,7 @@ import type { CollectedUint8StreamText } from './collectStreamText.ts';
 
 export interface ProcessRunInput {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd?: string | undefined;
   readonly spawnCwd?: string | undefined;
   readonly timeout?: Duration.Input | undefined;
@@ -148,7 +148,7 @@ const DEFAULT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 const collectText = Effect.fnUntraced(function* (input: {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd?: string | undefined;
   readonly spawnCwd?: string | undefined;
   readonly streamName: 'stdout' | 'stderr';
@@ -182,7 +182,7 @@ const collectText = Effect.fnUntraced(function* (input: {
   return yield* stream.pipe(
     Stream.runFoldEffect<
       {
-        readonly chunks: Uint8Array<ArrayBufferLike>[];
+        readonly chunks: Array<Uint8Array<ArrayBufferLike>>;
         readonly bytes: number;
       },
       Uint8Array<ArrayBufferLike>,

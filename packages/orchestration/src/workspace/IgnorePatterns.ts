@@ -7,14 +7,14 @@
 type Token =
   | { readonly type: 'char'; readonly char: string }
   | { readonly type: 'one' }
-  | { readonly type: 'class'; readonly negated: boolean; readonly ranges: ReadonlyArray<string> }
+  | { readonly type: 'class'; readonly negated: boolean; readonly ranges: readonly string[] }
   | { readonly type: 'star' }
   | { readonly type: 'any' }
   /** A leading or inner `**` segment: nothing, or anything ending in `/`. */
   | { readonly type: 'folders' };
 
 interface Pattern {
-  readonly tokens: ReadonlyArray<Token>;
+  readonly tokens: readonly Token[];
   readonly negated: boolean;
   readonly folderOnly: boolean;
 }
@@ -27,7 +27,7 @@ const utf8 = new TextEncoder();
 const globBytes = (value: string) =>
   Array.from(utf8.encode(value), (byte) => String.fromCharCode(byte));
 
-function parseClass(chars: ReadonlyArray<string>, start: number) {
+function parseClass(chars: readonly string[], start: number) {
   let index = start + 1;
   const negated = chars[index] === '!' || chars[index] === '^';
   if (negated) index += 1;
@@ -110,7 +110,7 @@ function parseLine(rawLine: string): Pattern | undefined {
  * States are token positions. A `folders` token that has consumed part of a segment is `~position`
  * instead: it may only finish after the next `/`, so an inner globstar never matches `xbar` as `bar`.
  */
-function matches(tokens: ReadonlyArray<Token>, path: ReadonlyArray<string>): boolean {
+function matches(tokens: readonly Token[], path: readonly string[]): boolean {
   let states = new Set<number>();
   const add = (set: Set<number>, position: number) => {
     // Wildcards also match nothing, so reaching one reaches the token after it.

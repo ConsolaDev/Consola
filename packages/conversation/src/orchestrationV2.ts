@@ -628,7 +628,7 @@ export const IDLE_COMPACTION_TEXT = '/compact';
 interface CompactionMessageFields {
   readonly role: string;
   readonly text: string;
-  readonly attachments?: ReadonlyArray<unknown> | undefined;
+  readonly attachments?: readonly unknown[] | undefined;
   readonly createdBy?: OrchestrationV2Actor | undefined;
   readonly creationSource?: OrchestrationV2CreationSource | undefined;
   readonly idleCompaction?: OrchestrationV2IdleCompaction | undefined;
@@ -703,7 +703,7 @@ export type OrchestrationV2GoalCommand =
 /** Reads a `/goal` control message. Messages with attachments are ordinary prompts. */
 export function parseGoalCommand(message: {
   readonly text: string;
-  readonly attachments?: ReadonlyArray<unknown> | undefined;
+  readonly attachments?: readonly unknown[] | undefined;
 }): OrchestrationV2GoalCommand | null {
   if ((message.attachments?.length ?? 0) > 0) return null;
   const match = /^\/goal(?:\s+([\s\S]*))?$/u.exec(message.text.trim());
@@ -1412,10 +1412,7 @@ export function isDeliveredProviderTurn(
 /** Codex goals can span multiple native turns within one attempt. */
 export function latestProviderTurnForAttempt<
   Turn extends Pick<OrchestrationV2ProviderTurn, 'runAttemptId' | 'ordinal'>,
->(
-  providerTurns: ReadonlyArray<Turn>,
-  attemptId: RunAttemptId | null | undefined,
-): Turn | undefined {
+>(providerTurns: readonly Turn[], attemptId: RunAttemptId | null | undefined): Turn | undefined {
   let latest: Turn | undefined;
   for (const turn of providerTurns) {
     if (attemptId == null || turn.runAttemptId !== attemptId) continue;
@@ -1678,7 +1675,7 @@ export type OrchestrationV2Checkpoint = typeof OrchestrationV2Checkpoint.Type;
  */
 export function repositoryRewindCheckpoint<
   Checkpoint extends Pick<OrchestrationV2Checkpoint, 'ordinalWithinScope' | 'runId' | 'status'>,
->(checkpoints: ReadonlyArray<Checkpoint>, targetOrdinal: number): Checkpoint | null {
+>(checkpoints: readonly Checkpoint[], targetOrdinal: number): Checkpoint | null {
   let first: Checkpoint | undefined;
   for (const checkpoint of checkpoints) {
     if (checkpoint.status !== 'ready' || checkpoint.ordinalWithinScope < targetOrdinal) continue;

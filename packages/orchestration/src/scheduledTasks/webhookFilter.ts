@@ -51,7 +51,7 @@ function matchesWebhookFilter(filter: ScheduledTaskWebhookFilter, value: unknown
 
 /** The first filter the request fails, or null when every filter matches. */
 export function findFailedWebhookFilter(
-  filters: ReadonlyArray<ScheduledTaskWebhookFilter>,
+  filters: readonly ScheduledTaskWebhookFilter[],
   request: WebhookRequest,
 ): FailedWebhookFilter | null {
   if (filters.length === 0) return null;

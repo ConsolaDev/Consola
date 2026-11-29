@@ -43,7 +43,7 @@ export interface ProviderAdapterRegistryV2Shape {
   readonly get: (
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<ProviderAdapter.ProviderAdapterV2['Service'], ProviderAdapterRegistryV2Error>;
-  readonly list: () => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
+  readonly list: () => Effect.Effect<readonly ProviderInstanceId[]>;
   readonly getMetadata?: (instanceId: ProviderInstanceId) => Effect.Effect<
     {
       readonly driver: ProviderAdapter.ProviderAdapterV2['Service']['driver'];

@@ -64,7 +64,7 @@ describe('CursorSdkCatalog', () => {
     ({ route, status, body, expected }) =>
       Effect.gen(function* () {
         sdkLoad.mockClear();
-        const requests: Array<string> = [];
+        const requests: string[] = [];
         const models = [
           {
             ...model,
@@ -130,7 +130,7 @@ describe('CursorSdkCatalog', () => {
     Effect.gen(function* () {
       const modelsEntered = yield* Deferred.make<void>();
       const secondUserEntered = yield* Deferred.make<void>();
-      const response = yield* Deferred.make<ReadonlyArray<SDKModel>>();
+      const response = yield* Deferred.make<readonly SDKModel[]>();
       let userCalls = 0;
       let modelCalls = 0;
       const catalog = yield* CursorSdkCatalog.makeCursorSdkCatalog({

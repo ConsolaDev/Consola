@@ -78,7 +78,7 @@ export function splitSocketFrame(
 ): Arr.NonEmptyReadonlyArray<string> {
   // UTF-8 spends at most 3 bytes on a UTF-16 code unit.
   if (frame.length * 3 <= partBytes) return [frame];
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   let start = 0;
   let bytes = PART_PREFIX.length;
   for (let index = 0; index < frame.length; ) {

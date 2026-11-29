@@ -117,11 +117,11 @@ function normalizedModel(id: string, candidate: AcpRegistryProbeModel): AcpRegis
 }
 
 function normalizeModels(
-  candidates: ReadonlyArray<AcpRegistryProbeModel>,
+  candidates: readonly AcpRegistryProbeModel[],
   currentModelId: string | null,
-): ReadonlyArray<AcpRegistryProbeModel> {
+): readonly AcpRegistryProbeModel[] {
   const seen = new Set<string>();
-  const models: Array<AcpRegistryProbeModel> = [];
+  const models: AcpRegistryProbeModel[] = [];
   for (const candidate of candidates) {
     if (models.length === MAX_MODELS) break;
     const id = boundedOpaqueValue(candidate.id, MAX_ID_LENGTH);
@@ -141,7 +141,7 @@ function normalizeModels(
 
 export interface AcpRegistryAuthSpawnContext {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
 }
 
 const SHELL_SAFE_TOKEN = /^[A-Za-z0-9_@%+=:,./-]+$/u;
@@ -163,10 +163,10 @@ function terminalAuthCommand(
 }
 
 export function normalizeAcpRegistryAuthMethods(
-  methods: ReadonlyArray<EffectAcpSchema.AuthMethod> | undefined,
+  methods: readonly EffectAcpSchema.AuthMethod[] | undefined,
   spawn?: AcpRegistryAuthSpawnContext,
-): ReadonlyArray<AcpRegistryProbeAuthMethod> {
-  const normalized: Array<AcpRegistryProbeAuthMethod> = [];
+): readonly AcpRegistryProbeAuthMethod[] {
+  const normalized: AcpRegistryProbeAuthMethod[] = [];
   for (const method of methods ?? []) {
     const id = boundedOpaqueValue(method.id, MAX_ID_LENGTH);
     if (id === undefined) continue;
@@ -206,12 +206,12 @@ export function normalizeAcpRegistryAuthMethods(
 }
 
 export interface AcpRegistryAvailableCommands {
-  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly slashCommands: readonly ServerProviderSlashCommand[];
+  readonly skills: readonly ServerProviderSkill[];
 }
 
 export interface AcpRegistryLiveConfiguration {
-  readonly models: ReadonlyArray<AcpRegistryProbeModel>;
+  readonly models: readonly AcpRegistryProbeModel[];
   readonly currentModelId: string | null;
   readonly configOptions: AcpRegistryProbeResult['configOptions'];
   readonly modelOptionIds?: NonNullable<AcpRegistryProbeResult['modelOptionIds']>;
@@ -230,7 +230,7 @@ export function acpRegistryLiveCatalogKey(
 }
 
 export function normalizeAcpRegistryLiveConfiguration(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[],
   modeState?: Parameters<typeof acpProviderOptionDescriptors>[0]['modeState'],
   modelState?: EffectAcpSchema.SessionModelState | null,
   options?: { readonly includeCatalog?: boolean },
@@ -290,7 +290,7 @@ const emptyAcpRegistryAvailableCommands = (): AcpRegistryAvailableCommands => ({
 });
 
 export function acpRegistryAdvertisesModelCatalog(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
   modelState?: EffectAcpSchema.SessionModelState | null,
 ): boolean {
   const modelOption = findModelConfigOption(configOptions);
@@ -301,11 +301,11 @@ export function acpRegistryAdvertisesModelCatalog(
 }
 
 export function normalizeAcpRegistryCommands(
-  commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
+  commands: readonly EffectAcpSchema.AvailableCommand[],
 ): AcpRegistryAvailableCommands {
   const seen = new Set<string>();
-  const slashCommands: Array<ServerProviderSlashCommand> = [];
-  const skills: Array<ServerProviderSkill> = [];
+  const slashCommands: ServerProviderSlashCommand[] = [];
+  const skills: ServerProviderSkill[] = [];
   for (const command of commands) {
     const name = boundedOpaqueValue(command.name, MAX_ID_LENGTH);
     if (name === undefined) continue;
@@ -371,7 +371,7 @@ export function acpRegistryProbeResult(
 
 export function acpRegistryProbeFailure(
   error: EffectAcpErrors.AcpError,
-  authMethods: ReadonlyArray<AcpRegistryProbeAuthMethod> = [],
+  authMethods: readonly AcpRegistryProbeAuthMethod[] = [],
   authAction?: AcpRegistryUrlAuthAction,
 ): AcpRegistryOperationError {
   const detail = error._tag === 'AcpTransportError' && error.detail ? error.detail : error.message;
@@ -400,7 +400,7 @@ export interface AcpRegistryModelDiscovery {
    */
   readonly onProbed: (
     result: AcpRegistryConfigurationProbeResult,
-  ) => Effect.Effect<ReadonlyArray<string>>;
+  ) => Effect.Effect<readonly string[]>;
   readonly onDiscovered: (configuration: AcpRegistryLiveConfiguration) => Effect.Effect<void>;
 }
 
@@ -416,8 +416,8 @@ type AcpRegistryManagementInput = AcpRegistryConfigurationProbeInput;
 
 export interface AcpRegistryConfigurationProbeResult {
   readonly probe: AcpRegistryProbeResult;
-  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly slashCommands: readonly ServerProviderSlashCommand[];
+  readonly skills: readonly ServerProviderSkill[];
   readonly modelsFromModelSelect?: boolean;
 }
 
@@ -546,7 +546,7 @@ export const probeAcpRegistryConfiguration = Effect.fn('AcpRegistryProbe.probeCo
             }),
         ),
       );
-      const authMethodsRef = yield* Ref.make<ReadonlyArray<AcpRegistryProbeAuthMethod>>([]);
+      const authMethodsRef = yield* Ref.make<readonly AcpRegistryProbeAuthMethod[]>([]);
       const authActionRef = yield* Ref.make<AcpRegistryUrlAuthAction | undefined>(undefined);
       const runtimeCoordinator = yield* Effect.serviceOption(
         AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
@@ -589,7 +589,7 @@ export const probeAcpRegistryConfiguration = Effect.fn('AcpRegistryProbe.probeCo
       );
       const commandsAdvertised = yield* Deferred.make<void>();
       const configOptionsRef = yield* Ref.make<
-        ReadonlyArray<EffectAcpSchema.SessionConfigOption> | undefined
+        readonly EffectAcpSchema.SessionConfigOption[] | undefined
       >(undefined);
       const modelsAdvertised = yield* Deferred.make<void>();
       yield* runtime.handleElicitation((request) =>

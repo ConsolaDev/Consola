@@ -21,7 +21,7 @@ const resolveClientFilePath = Effect.fn('AntigravityClientFiles.resolveClientFil
     readonly fileSystem: FileSystem.FileSystem;
     readonly path: Path.Path;
     readonly cwd?: string | null;
-    readonly allowedRoots: ReadonlyArray<string>;
+    readonly allowedRoots: readonly string[];
     readonly requestPath: string;
   }) {
     const { path } = input;
@@ -38,7 +38,7 @@ const resolveClientFilePath = Effect.fn('AntigravityClientFiles.resolveClientFil
     }
     // Canonicalize the deepest existing ancestor, so a link above missing directories cannot escape.
     let candidate = resolved;
-    const missingSuffix: Array<string> = [];
+    const missingSuffix: string[] = [];
     let real: string;
     while (true) {
       const canonical = yield* input.fileSystem.realPath(candidate).pipe(Effect.option);
@@ -72,7 +72,7 @@ export const readAntigravityClientTextFile = Effect.fn('AntigravityClientFiles.r
     readonly fileSystem: FileSystem.FileSystem;
     readonly path: Path.Path;
     readonly cwd?: string | null;
-    readonly allowedRoots: ReadonlyArray<string>;
+    readonly allowedRoots: readonly string[];
     readonly request: EffectAcpSchema.ReadTextFileRequest;
   }): Effect.fn.Return<EffectAcpSchema.ReadTextFileResponse, EffectAcpErrors.AcpError> {
     const filePath = yield* resolveClientFilePath({ ...input, requestPath: input.request.path });

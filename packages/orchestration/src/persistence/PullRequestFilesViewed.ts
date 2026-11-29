@@ -35,7 +35,7 @@ export interface SetPullRequestFilesViewedInput extends PullRequestFilesViewedSc
 export const MAX_FILES_VIEWED_ROWS = 500;
 
 export interface PullRequestFilesViewedPage {
-  readonly files: ReadonlyArray<PullRequestFileViewedMark>;
+  readonly files: readonly PullRequestFileViewedMark[];
   readonly truncated: boolean;
 }
 

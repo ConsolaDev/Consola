@@ -11,7 +11,7 @@ export const CLAUDE_WORKFLOW_TASK_TYPE = 'local_workflow';
 
 export function hasClaudeWorkflowSnapshot(
   message: unknown,
-): message is { readonly workflow_progress: ReadonlyArray<unknown> } {
+): message is { readonly workflow_progress: readonly unknown[] } {
   const entries = field(message, 'workflow_progress');
   return Array.isArray(entries) && entries.length > 0;
 }
@@ -101,8 +101,8 @@ export function parseClaudeWorkflowRunHandles(
 }
 
 function parseClaudeWorkflowProgress(message: unknown): {
-  readonly phases: ReadonlyArray<OrchestrationV2WorkflowPhase>;
-  readonly agents: ReadonlyArray<OrchestrationV2WorkflowAgent>;
+  readonly phases: readonly OrchestrationV2WorkflowPhase[];
+  readonly agents: readonly OrchestrationV2WorkflowAgent[];
 } | null {
   if (!hasClaudeWorkflowSnapshot(message)) return null;
   const phases: OrchestrationV2WorkflowPhase[] = [];

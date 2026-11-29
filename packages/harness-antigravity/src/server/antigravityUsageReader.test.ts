@@ -18,7 +18,7 @@ const openDatabase = Effect.fn('openDatabase')(function* (filename: string) {
   const sql = Context.get(context, SqlClient.SqlClient);
   return {
     exec: (statement: string) => sql.unsafe(statement),
-    run: (statement: string, params: ReadonlyArray<unknown>) => sql.unsafe(statement, params),
+    run: (statement: string, params: readonly unknown[]) => sql.unsafe(statement, params),
   };
 });
 

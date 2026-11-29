@@ -48,7 +48,7 @@ const SUBAGENT_STATUS_COUNTS = {
 };
 
 export function summarizeSubagentStatuses(
-  statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>,
+  statuses: readonly OrchestrationV2TurnItemStatus[],
   resolve: MFunctionType = mFallback,
 ): string {
   const counts = { working: 0, done: 0, failed: 0, stopped: 0, idle: 0 };

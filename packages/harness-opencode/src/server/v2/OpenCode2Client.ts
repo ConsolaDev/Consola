@@ -40,7 +40,7 @@ const EXECUTION_ENDS = [
   'session.execution.interrupted',
 ] as const;
 const isExecutionEnd = (type: string): type is (typeof EXECUTION_ENDS)[number] =>
-  (EXECUTION_ENDS as ReadonlyArray<string>).includes(type);
+  (EXECUTION_ENDS as readonly string[]).includes(type);
 
 export class OpenCode2SilentStreamError extends Schema.TaggedError<OpenCode2SilentStreamError>()(
   'OpenCode2SilentStreamError',
@@ -359,7 +359,7 @@ export const paginate = <Input extends { readonly cursor?: unknown }, Item, E, R
   list: (
     input: Input,
   ) => Effect.Effect<
-    { readonly data: ReadonlyArray<Item>; readonly cursor: { readonly next?: Input['cursor'] } },
+    { readonly data: readonly Item[]; readonly cursor: { readonly next?: Input['cursor'] } },
     E,
     R
   >,

@@ -30,7 +30,7 @@ export class WorktreeSetupTracker extends Context.Service<
       readonly threadId: ThreadId;
       readonly branch: string | null;
       readonly baseRef: string | null;
-      readonly stages: ReadonlyArray<WorktreeSetupStageId>;
+      readonly stages: readonly WorktreeSetupStageId[];
       readonly fiber: Fiber.Fiber<unknown, unknown> | null;
     }) => Effect.Effect<void>;
     readonly update: (

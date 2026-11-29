@@ -56,7 +56,7 @@ const recordBatches = Effect.fn('test.recordProviderBatches')(function* (
   beforeCommit: Effect.Effect<void> = Effect.void,
   isViewed?: (threadId: string) => boolean,
 ) {
-  const output = yield* Queue.unbounded<ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>>();
+  const output = yield* Queue.unbounded<readonly ProviderAdapter.ProviderAdapterV2Event[]>();
   let current: ProviderAdapter.ProviderAdapterV2Event[] = [];
   const coordinator = yield* ProviderCommitBatch.make(
     (work) =>
@@ -217,7 +217,7 @@ it.effect.each([
       yield* TestClock.adjust(0);
 
       yield* coordinator.barrier(Effect.void);
-      const batches: Array<ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>> = [];
+      const batches: Array<readonly ProviderAdapter.ProviderAdapterV2Event[]> = [];
       let count = 0;
       while (count < streams * updates) {
         const batch = yield* Queue.take(coordinator.output);

@@ -13,7 +13,7 @@ export interface CaptureCheckpointInput {
   /** The checkpoint this one follows, so a turn that switched branches starts where it landed. */
   readonly previousCheckpointRef?: CheckpointRef;
   /** Folders below `cwd` (relative, `/`-separated) that have their own checkpoints. */
-  readonly excludePaths?: ReadonlyArray<string>;
+  readonly excludePaths?: readonly string[];
 }
 
 export type CheckpointRange = VcsCheckpointRange;
@@ -35,7 +35,7 @@ export interface RestoreCheckpointInput {
   readonly checkpointRef: CheckpointRef;
   readonly fallbackToHead?: boolean;
   /** Folders below `cwd` the restore leaves as they are, as in a capture. */
-  readonly excludePaths?: ReadonlyArray<string>;
+  readonly excludePaths?: readonly string[];
 }
 
 export interface DiffCheckpointsInput {
@@ -48,9 +48,9 @@ export interface DiffCheckpointsInput {
   /** Maximum bytes collected from the diff command. */
   readonly maxOutputBytes?: number;
   /** Limits the diff to these exact paths. An empty list yields an empty diff. */
-  readonly filePaths?: ReadonlyArray<string>;
+  readonly filePaths?: readonly string[];
   /** Folders below `cwd` left out of the diff, as in a capture. */
-  readonly excludePaths?: ReadonlyArray<string>;
+  readonly excludePaths?: readonly string[];
   /** The refs' range as their capture returned it; the refs are then not read. */
   readonly range?: VcsCheckpointRange;
 }
@@ -65,7 +65,7 @@ export interface ListAuthoredPathsInput {
 
 export interface DeleteCheckpointRefsInput {
   readonly cwd: string;
-  readonly checkpointRefs: ReadonlyArray<CheckpointRef>;
+  readonly checkpointRefs: readonly CheckpointRef[];
 }
 
 export class CheckpointStore extends Context.Service<

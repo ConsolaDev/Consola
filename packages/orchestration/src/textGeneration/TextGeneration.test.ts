@@ -252,7 +252,7 @@ it.effect(
             }),
         }),
       } satisfies ProviderInstance;
-      const serviceWith = (instances: ReadonlyArray<ProviderInstance>) =>
+      const serviceWith = (instances: readonly ProviderInstance[]) =>
         TextGeneration.make.pipe(
           Effect.provide(
             Layer.mergeAll(

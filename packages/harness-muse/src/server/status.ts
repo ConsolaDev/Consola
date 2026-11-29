@@ -67,7 +67,7 @@ export const checkMuseProviderStatus = Effect.fn('checkMuseProviderStatus')(func
   if (!settings.enabled) return yield* makePendingMuseProvider(settings);
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const museEnvironment = providerProbeEnvironment(environment ?? makeMuseEnvironment());
-  const snapshot = (probe: ProviderProbeResult, models: ReadonlyArray<ServerProviderModel> = []) =>
+  const snapshot = (probe: ProviderProbeResult, models: readonly ServerProviderModel[] = []) =>
     buildServerProvider({
       presentation: MUSE_PRESENTATION,
       enabled: true,

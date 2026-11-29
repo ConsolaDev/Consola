@@ -39,7 +39,7 @@ const MAX_STDERR_CHARS = 8_192;
 
 export interface CursorSdkWorkerLaunch {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly env?: NodeJS.ProcessEnv | undefined;
   readonly registerProcess?: ((pid: number) => () => void) | undefined;
 }
@@ -1076,7 +1076,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn('makeCursorAgentSdkProc
                   (id) => ({ id, type: 'listMessages', sessionId }),
                   'agent.messages.list',
                 ) as Effect.Effect<
-                  ReadonlyArray<AgentMessage>,
+                  readonly AgentMessage[],
                   CursorAgentSdk.CursorAgentSdkRunnerError
                 >,
               ),

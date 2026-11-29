@@ -74,7 +74,7 @@ const PI_DEFAULT_MODEL: ServerProviderModel = {
 };
 
 interface PiDiscovery extends PiDiscoveredCommands {
-  readonly models: ReadonlyArray<ServerProviderModel>;
+  readonly models: readonly ServerProviderModel[];
   readonly authenticated: boolean;
   /** Pi's active model when Pi lists no model of its provider, so it cannot start a turn. */
   readonly unavailableActiveModel: { readonly provider: string; readonly id: string } | undefined;
@@ -83,9 +83,9 @@ interface PiDiscovery extends PiDiscoveredCommands {
 }
 
 function piModelsFromSettings(
-  customModels: ReadonlyArray<CustomModelSetting> | undefined,
-  discovered: ReadonlyArray<ServerProviderModel> = [],
-): ReadonlyArray<ServerProviderModel> {
+  customModels: readonly CustomModelSetting[] | undefined,
+  discovered: readonly ServerProviderModel[] = [],
+): readonly ServerProviderModel[] {
   return providerModelsFromSettings(
     [PI_DEFAULT_MODEL, ...discovered],
     customModels ?? [],
@@ -96,7 +96,7 @@ function piModelsFromSettings(
 function parseDiscoveredModels(
   data: unknown,
   state: unknown,
-): Result.Result<ReadonlyArray<ServerProviderModel>, PiRpcError> {
+): Result.Result<readonly ServerProviderModel[], PiRpcError> {
   const models = recordField(data, 'models');
   if (!Array.isArray(models)) {
     return Result.fail(
@@ -107,7 +107,7 @@ function parseDiscoveredModels(
   const activeProvider = recordString(activeModel, 'provider');
   const activeModelId = recordString(activeModel, 'id');
   const seen = new Set<string>();
-  const parsed: Array<ServerProviderModel> = [];
+  const parsed: ServerProviderModel[] = [];
   for (const model of models) {
     const provider = recordString(model, 'provider');
     const id = recordString(model, 'id');
@@ -138,7 +138,7 @@ function parseDiscoveredModels(
 const makePiDiscoveryConnection = Effect.fnUntraced(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
-  launchArgs: ReadonlyArray<string>,
+  launchArgs: readonly string[],
   cwd?: string,
   textGenerationLaunch = false,
 ) {
@@ -183,7 +183,7 @@ const PI_PROJECT_TRUST_ARGUMENTS = new Set(['--approve', '-a', '--no-approve', '
 const readPiInventory = Effect.fn('PiProviderStatus.readPiInventory')(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
-  launchArgs: ReadonlyArray<string>,
+  launchArgs: readonly string[],
   timeoutMs: number,
   cwd?: string,
 ) {
@@ -203,7 +203,7 @@ const discoverPiTextGenerationModelSlugs = Effect.fn(
 )(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
-  launchArgs: ReadonlyArray<string>,
+  launchArgs: readonly string[],
   cwd?: string,
 ) {
   const connection = yield* makePiDiscoveryConnection(
@@ -221,7 +221,7 @@ const discoverPiTextGenerationModelSlugs = Effect.fn(
 const discoverPiViaRpc = Effect.fn('PiProviderStatus.discoverPiViaRpc')(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
-  launchArgs: ReadonlyArray<string>,
+  launchArgs: readonly string[],
   cwd?: string,
 ) {
   const timeoutMs = resolveProviderProbeTimeoutMs('pi', PI_RPC_DISCOVERY_TIMEOUT_MS, environment);
@@ -356,7 +356,7 @@ const describeUnavailablePiModel = Effect.fn('PiProviderStatus.describeUnavailab
   function* (
     piSettings: PiSettings,
     environment: NodeJS.ProcessEnv,
-    launchArgs: ReadonlyArray<string>,
+    launchArgs: readonly string[],
     model: { readonly provider: string; readonly id: string },
   ) {
     const label = `Pi default (${model.provider}/${model.id})`;

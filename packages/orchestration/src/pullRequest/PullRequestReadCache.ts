@@ -76,7 +76,7 @@ export class PullRequestReadCache extends Context.Service<
     readonly get: (
       key: string,
       lookup: Effect.Effect<string, ReadError>,
-      scopes?: ReadonlyArray<string>,
+      scopes?: readonly string[],
     ) => Effect.Effect<string, ReadError>;
     readonly invalidate: (scope: string) => Effect.Effect<void>;
   }

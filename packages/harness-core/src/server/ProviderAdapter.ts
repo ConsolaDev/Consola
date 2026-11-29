@@ -658,10 +658,10 @@ export interface ProviderAdapterV2RuntimeRequestResponseInput {
 
 export interface ProviderAdapterV2ThreadSnapshot {
   readonly providerThread: OrchestrationV2ProviderThread;
-  readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+  readonly messages: readonly OrchestrationV2ConversationMessage[];
   /** Ids in `messages` that hold the agent's reasoning, not its reply. */
   readonly reasoningMessageIds?: ReadonlyArray<OrchestrationV2ConversationMessage['id']>;
-  readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+  readonly runtimeRequests: readonly OrchestrationV2RuntimeRequest[];
   readonly providerPayload?: unknown;
 }
 
@@ -686,12 +686,12 @@ export type ProviderAdapterV2RollbackTarget =
 export interface ProviderAdapterV2RollbackThreadInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly target: ProviderAdapterV2RollbackTarget;
-  readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly providerThreadTurns: readonly OrchestrationV2ProviderTurn[];
 }
 
 export interface ProviderAdapterV2ForkThreadInput {
   readonly sourceProviderThread: OrchestrationV2ProviderThread;
-  readonly sourceProviderTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly sourceProviderTurns?: readonly OrchestrationV2ProviderTurn[];
   readonly providerTurnId?: ProviderTurnId;
   readonly targetThreadId: ThreadId;
   readonly ownerNodeId?: NodeId;
@@ -705,7 +705,7 @@ export interface ProviderAdapterV2EventSubscription {
 }
 
 export interface ProviderAdapterV2HistoricalContext {
-  readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+  readonly messages: readonly OrchestrationV2HistoricalMessage[];
   readonly context: string;
 }
 
@@ -718,7 +718,7 @@ export interface ProviderAdapterV2McpTool {
 }
 
 export interface ProviderAdapterV2McpCallToolResult {
-  readonly content: ReadonlyArray<unknown>;
+  readonly content: readonly unknown[];
   readonly structuredContent?: unknown;
   readonly isError?: boolean;
   readonly _meta?: unknown;
@@ -728,7 +728,7 @@ export interface ProviderAdapterV2McpApps {
   readonly listTools: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;
-  }) => Effect.Effect<ReadonlyArray<ProviderAdapterV2McpTool>, ProviderAdapterV2Error>;
+  }) => Effect.Effect<readonly ProviderAdapterV2McpTool[], ProviderAdapterV2Error>;
   readonly callTool: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;
@@ -739,7 +739,7 @@ export interface ProviderAdapterV2McpApps {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;
     readonly uri: string;
-  }) => Effect.Effect<{ readonly contents: ReadonlyArray<unknown> }, ProviderAdapterV2Error>;
+  }) => Effect.Effect<{ readonly contents: readonly unknown[] }, ProviderAdapterV2Error>;
 }
 
 /**
@@ -854,9 +854,9 @@ export interface ProviderAdapterV2SessionRuntime {
    */
   readonly awaitBackgroundTasks?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
-    readonly taskIds: ReadonlyArray<string>;
+    readonly taskIds: readonly string[];
     readonly awaited: boolean;
-  }) => Effect.Effect<{ readonly matched: ReadonlyArray<string> }, ProviderAdapterV2Error>;
+  }) => Effect.Effect<{ readonly matched: readonly string[] }, ProviderAdapterV2Error>;
   readonly interruptTurn: (
     input: ProviderAdapterV2InterruptInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;

@@ -44,7 +44,7 @@ export interface PinnedRuntimePaths {
 
 export function pinnedRuntimeCommand(paths: PinnedRuntimePaths): {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
 } {
   return { command: paths.entryPath, args: [] };
 }
@@ -138,7 +138,7 @@ const isTransientDownloadFailure = (
 
 const CONTENT_RANGE = /^bytes (\d+)-\d+\/(\d+|\*)$/;
 
-const concatChunks = (chunks: ReadonlyArray<Uint8Array>, length: number): Uint8Array => {
+const concatChunks = (chunks: readonly Uint8Array[], length: number): Uint8Array => {
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) {
@@ -157,7 +157,7 @@ const fetchReleaseAsset = Effect.fn('cloud.pinned_runtime.fetch_release_asset')(
   onProgress?: (progress: PinnedRuntimeProgress) => void,
 ) {
   // Bytes from earlier attempts outlive the retry so a stalled download resumes with Range.
-  let chunks: Array<Uint8Array> = [];
+  let chunks: Uint8Array[] = [];
   let received = 0;
   // Bound stalls while holding the install lock, but allow transfers that keep
   // receiving bytes to finish regardless of their total duration.
@@ -515,7 +515,7 @@ const PINNED_RUNTIME_LAUNCHERS_FILE = 'launchers';
  * Starts on a fresh line whatever the file ends with when the append lands: another process's
  * append may have been cut short since this one read the file. Readers skip the blank lines.
  */
-const launcherRecords = (launchers: ReadonlyArray<string>) =>
+const launcherRecords = (launchers: readonly string[]) =>
   `\n${launchers.map((launcher) => `${launcher}\n`).join('')}`;
 
 export function launcherOwnsVersionsDir(
@@ -725,8 +725,8 @@ const shellLauncherTargets = Effect.fn('cloud.pinned_runtime.shell_launcher_targ
   const inVersionsDir = (candidate: string) =>
     launcherOwnsVersionsDir(path, versionsDir, candidate) ||
     launcherOwnsVersionsDir(path, realVersionsDir, candidate);
-  const unrecorded: Array<string> = [];
-  const targets: Array<string> = [];
+  const unrecorded: string[] = [];
+  const targets: string[] = [];
   for (const launcher of [...recorded, ...found]) {
     const resolved =
       platform === 'win32'
@@ -780,7 +780,7 @@ const runningExecutables = Effect.fn('cloud.pinned_runtime.running_executables')
   if (platform === 'linux') {
     const pids = yield* fs.readDirectory('/proc').pipe(Effect.option);
     if (Option.isNone(pids)) return Option.none<string>();
-    const executables: Array<string> = [];
+    const executables: string[] = [];
     for (const pid of pids.value) {
       if (!/^\d+$/.test(pid)) continue;
       // Unreadable ones belong to other users or are this user's non-dumpable daemons (systemd
@@ -814,8 +814,8 @@ const runningExecutables = Effect.fn('cloud.pinned_runtime.running_executables')
 
 const selectUnusedRuntimes = Effect.fn('cloud.pinned_runtime.select_unused')(function* (input: {
   readonly baseDir: string;
-  readonly keep: ReadonlyArray<string>;
-  readonly references: ReadonlyArray<string>;
+  readonly keep: readonly string[];
+  readonly references: readonly string[];
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -830,7 +830,7 @@ const selectUnusedRuntimes = Effect.fn('cloud.pinned_runtime.select_unused')(fun
 
   const settledBefore =
     (yield* Clock.currentTimeMillis) - Duration.toMillis(PINNED_RUNTIME_PRUNE_GRACE);
-  const completed: Array<string> = [];
+  const completed: string[] = [];
   for (const version of entries) {
     if (version.startsWith(PINNED_RUNTIME_STAGING_PREFIX)) {
       // A crashed or interrupted install leaves its staging directory behind.
@@ -932,8 +932,8 @@ const selectUnusedRuntimes = Effect.fn('cloud.pinned_runtime.select_unused')(fun
  */
 export const prunePinnedRuntimes = Effect.fn('cloud.pinned_runtime.prune')(function* (input: {
   readonly baseDir: string;
-  readonly keep: ReadonlyArray<string>;
-  readonly references?: ReadonlyArray<string>;
+  readonly keep: readonly string[];
+  readonly references?: readonly string[];
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -941,7 +941,7 @@ export const prunePinnedRuntimes = Effect.fn('cloud.pinned_runtime.prune')(funct
   const pruned = yield* pinnedRuntimeInstallLock.withPermit(
     selectUnusedRuntimes({ ...input, references: input.references ?? [] }),
   );
-  const removed: Array<string> = [];
+  const removed: string[] = [];
   for (const target of pruned) {
     const name = path.basename(target);
     yield* fs.remove(target, { recursive: true, force: true }).pipe(

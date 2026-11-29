@@ -171,12 +171,12 @@ export interface CodexAppServerProviderSnapshot {
   readonly nativeUsage?: boolean;
   readonly rateLimits?: CodexRateLimitsProbe;
   readonly version: string | undefined;
-  readonly models: ReadonlyArray<ServerProviderModel> | undefined;
+  readonly models: readonly ServerProviderModel[] | undefined;
   readonly serviceTier?: string | undefined;
   /** Undefined when `config/read` failed, so Consola cannot know Codex's default program. */
   readonly daybreakEnabled?: boolean | undefined;
   readonly cyberAccessProgramsUnavailable?: boolean | undefined;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly skills: readonly ServerProviderSkill[];
 }
 
 const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
@@ -357,7 +357,7 @@ export function mapCodexModelCapabilities(
 
 function parseCodexModelListResponse(
   response: CodexSchema.V2ModelListResponse,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   return response.data.map((model) => ({
     slug: model.model,
     name: formatCodexModelName(model.displayName),
@@ -368,8 +368,8 @@ function parseCodexModelListResponse(
 }
 
 export function applyPreferredCodexDefaultModel(
-  models: ReadonlyArray<ServerProviderModel>,
-): ReadonlyArray<ServerProviderModel> {
+  models: readonly ServerProviderModel[],
+): readonly ServerProviderModel[] {
   const preferredSlug = PREFERRED_DEFAULT_CODEX_MODELS.flatMap((slug) =>
     models.filter((model) => !model.isCustom && codexModelFamily(model.slug) === slug),
   )[0]?.slug;
@@ -389,12 +389,12 @@ export function applyPreferredCodexDefaultModel(
 }
 
 function mapCodexOptionDescriptors(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   update: (
-    descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+    descriptors: readonly ProviderOptionDescriptor[],
     model: ServerProviderModel,
-  ) => ReadonlyArray<ProviderOptionDescriptor>,
-): ReadonlyArray<ServerProviderModel> {
+  ) => readonly ProviderOptionDescriptor[],
+): readonly ServerProviderModel[] {
   return models.map((model) => {
     if (!model.capabilities?.optionDescriptors) return model;
     return {
@@ -408,10 +408,10 @@ function mapCodexOptionDescriptors(
 }
 
 function withConfiguredSelectDefault(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   descriptorId: string,
   pick: (options: ReadonlyArray<{ readonly id: string }>) => string | undefined,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   return mapCodexOptionDescriptors(models, (descriptors) =>
     descriptors.map((descriptor) => {
       if (descriptor.id !== descriptorId || descriptor.type !== 'select') return descriptor;
@@ -429,9 +429,9 @@ function withConfiguredSelectDefault(
 }
 
 function applyConfiguredCodexServiceTier(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   serviceTier: string | undefined,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   if (!serviceTier) return models;
   return withConfiguredSelectDefault(
     models,
@@ -446,15 +446,15 @@ function applyConfiguredCodexServiceTier(
 
 /** Mirrors Codex: `daybreak = true` prefers a Daybreak program, Blue before Red. */
 function applyConfiguredCodexCyberAccess(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   snapshot: Pick<
     CodexAppServerProviderSnapshot,
     'daybreakEnabled' | 'cyberAccessProgramsUnavailable'
   >,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   // Without a descriptor no turn sends a program; without a default only an explicit choice goes.
   const offered = mapCodexOptionDescriptors(models, (descriptors, model) =>
-    descriptors.flatMap((descriptor): ReadonlyArray<ProviderOptionDescriptor> => {
+    descriptors.flatMap((descriptor): readonly ProviderOptionDescriptor[] => {
       if (descriptor.id !== 'cyberAccessProgram' || descriptor.type !== 'select') {
         return [descriptor];
       }
@@ -483,9 +483,9 @@ function applyConfiguredCodexCyberAccess(
  * them.
  */
 function appendCustomCodexModels(
-  models: ReadonlyArray<ServerProviderModel>,
-  customModels: ReadonlyArray<CustomModelSetting>,
-): ReadonlyArray<ServerProviderModel> {
+  models: readonly ServerProviderModel[],
+  customModels: readonly CustomModelSetting[],
+): readonly ServerProviderModel[] {
   const fallbackCapabilities = models.find((model) => model.capabilities)?.capabilities ?? null;
   return providerModelsFromSettings(models, customModels, fallbackCapabilities);
 }
@@ -493,7 +493,7 @@ function appendCustomCodexModels(
 function parseCodexSkillsListResponse(
   response: CodexSchema.V2SkillsListResponse,
   cwd: string,
-): ReadonlyArray<ServerProviderSkill> {
+): readonly ServerProviderSkill[] {
   const matchingEntry = response.data.find((entry) => entry.cwd === cwd);
   const skills = matchingEntry
     ? matchingEntry.skills

@@ -82,7 +82,7 @@ const fixture = Effect.fn('ClaudeMaintenance.test.fixture')(function* (
     yield* fs.writeFileString(npmPath, '#!/bin/sh\n');
     yield* fs.chmod(npmPath, 0o755);
   }
-  const npmProbes: Array<ReadonlyArray<string>> = [];
+  const npmProbes: Array<readonly string[]> = [];
   let installationReads = 0;
   const testFs = FileSystem.makeNoop({
     ...fs,

@@ -30,7 +30,7 @@ const WINGET_EXE = `${WINGET_DIR}\\Packages\\Anthropic.ClaudeCode_Microsoft.Wing
 
 function withWindowsResolution(input: {
   readonly resolvedCommand: string | undefined;
-  readonly existingFiles?: ReadonlyArray<string>;
+  readonly existingFiles?: readonly string[];
 }) {
   const existing = new Set(input.existingFiles ?? []);
   return <A, E, R>(effect: Effect.Effect<A, E, R>) =>

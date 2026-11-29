@@ -43,7 +43,7 @@ class ClaudeModelSettingsReadError extends Schema.TaggedError<ClaudeModelSetting
 ) {}
 
 export const resolveClaudeModelSettingsKey = Effect.fn('resolveClaudeModelSettingsKey')(function* (
-  settingSources: ReadonlyArray<SettingSource>,
+  settingSources: readonly SettingSource[],
   cwd: string | null,
 ) {
   // The SDK reads the local file from cwd, Claude Code from the main checkout's root. No key, so
@@ -88,13 +88,11 @@ export const makeClaudeCodeModelRoutes = Effect.fn('makeClaudeCodeModelRoutes')(
 ) {
   const firstProbeSettled = yield* Deferred.make<void>();
   const reported = yield* Ref.make<{
-    readonly models: ReadonlyArray<ReportedModel>;
+    readonly models: readonly ReportedModel[];
     readonly settingsKey: string | undefined;
   }>({ models: [], settingsKey: undefined });
   return {
-    record: Effect.fn('ClaudeCodeModelRoutes.record')(function* (
-      models: ReadonlyArray<ReportedModel>,
-    ) {
+    record: Effect.fn('ClaudeCodeModelRoutes.record')(function* (models: readonly ReportedModel[]) {
       yield* Ref.set(reported, { models, settingsKey: yield* settingsKey(probeCwd) });
     }),
     settle: Deferred.succeed(firstProbeSettled, undefined).pipe(Effect.asVoid),

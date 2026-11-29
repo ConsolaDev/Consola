@@ -37,7 +37,7 @@ export class McpAppModelContext extends Context.Service<
     }) => Effect.Effect<void, McpAppModelContextError>;
     readonly forThread: (
       threadId: ThreadId,
-    ) => Effect.Effect<ReadonlyArray<McpAppModelContextEntry>, McpAppModelContextError>;
+    ) => Effect.Effect<readonly McpAppModelContextEntry[], McpAppModelContextError>;
   }
 >()('@consola/orchestration/mcpApps/McpAppModelContext') {}
 
@@ -56,7 +56,7 @@ export const forProvider = Effect.fn('McpAppModelContext.forProvider')(function*
     .pipe(
       Effect.catch((cause) =>
         Effect.logWarning('Failed to read MCP app model context.', { cause }).pipe(
-          Effect.as([] as ReadonlyArray<McpAppModelContextEntry>),
+          Effect.as([] as readonly McpAppModelContextEntry[]),
         ),
       ),
     );

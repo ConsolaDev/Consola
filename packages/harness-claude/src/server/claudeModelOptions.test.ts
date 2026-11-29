@@ -61,7 +61,7 @@ describe('compileClaudeModelSelection', () => {
   });
 
   it('keeps old Ultracode defaults and selections at Extra High on custom models', () => {
-    const customModel = (slug: string, choices: ReadonlyArray<string>) => ({
+    const customModel = (slug: string, choices: readonly string[]) => ({
       slug,
       name: slug,
       capabilities: {

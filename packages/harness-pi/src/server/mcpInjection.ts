@@ -79,7 +79,7 @@ const PI_ARGUMENTS_WITHOUT_VALUES = new Set([
 ]);
 
 export type PiLaunchArgsResolution =
-  | { readonly ok: true; readonly args: ReadonlyArray<string> }
+  | { readonly ok: true; readonly args: readonly string[] }
   | { readonly ok: false; readonly message: string };
 
 function reservedPiArgument(arg: string): string | undefined {
@@ -91,7 +91,7 @@ function reservedPiArgument(arg: string): string | undefined {
   return undefined;
 }
 
-function normalizePiBuiltInEqualsArguments(args: ReadonlyArray<string>): ReadonlyArray<string> {
+function normalizePiBuiltInEqualsArguments(args: readonly string[]): readonly string[] {
   return args.flatMap((arg) => {
     const equalsIndex = arg.indexOf('=');
     if (equalsIndex <= 0) return [arg];
@@ -167,7 +167,7 @@ function normalizedPiPath(value: string): string {
   return value.replace(/\\/g, '/').replace(/\/+$/, '');
 }
 
-function hasExplicitExtension(args: ReadonlyArray<string>, extensionPath: string): boolean {
+function hasExplicitExtension(args: readonly string[], extensionPath: string): boolean {
   const wanted = normalizedPiPath(extensionPath);
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -179,7 +179,7 @@ function hasExplicitExtension(args: ReadonlyArray<string>, extensionPath: string
   return false;
 }
 
-function withoutExplicitExtensions(args: ReadonlyArray<string>): ReadonlyArray<string> {
+function withoutExplicitExtensions(args: readonly string[]): readonly string[] {
   const filtered: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -194,7 +194,7 @@ function withoutExplicitExtensions(args: ReadonlyArray<string>): ReadonlyArray<s
   return filtered;
 }
 
-function withoutToolSelectionArgs(args: ReadonlyArray<string>): ReadonlyArray<string> {
+function withoutToolSelectionArgs(args: readonly string[]): readonly string[] {
   const filtered: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -247,7 +247,7 @@ export const materializePiConsolaMcpExtension = Effect.fn('materializePiConsolaM
 );
 
 export function buildPiRpcLaunch(input: {
-  readonly launchArgs: ReadonlyArray<string>;
+  readonly launchArgs: readonly string[];
   readonly environment: NodeJS.ProcessEnv;
   readonly mcpSession: McpProviderSessionConfig | undefined;
   readonly extensionPath: string | undefined;
@@ -260,7 +260,7 @@ export function buildPiRpcLaunch(input: {
   readonly disableTools?: boolean;
   readonly runtimeMode?: 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access';
 }): {
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly env: NodeJS.ProcessEnv;
 } {
   const hasConsolaExtension = input.disableExtensions !== true && input.extensionPath !== undefined;

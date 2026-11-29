@@ -393,8 +393,8 @@ describe('applyOrchestrationV2ProjectionEvent', () => {
       runId: itemRunId,
     });
     const windowOf = (
-      runs: ReadonlyArray<OrchestrationV2Run>,
-      items: ReadonlyArray<OrchestrationV2TurnItem>,
+      runs: readonly OrchestrationV2Run[],
+      items: readonly OrchestrationV2TurnItem[],
     ): OrchestrationV2ThreadProjection => ({
       ...emptyProjection,
       runs,
@@ -547,7 +547,7 @@ describe('applyOrchestrationV2ProjectionEvent', () => {
       }) as OrchestrationV2DomainEvent;
     const apply = (
       projection: OrchestrationV2ThreadProjection | null,
-      events: ReadonlyArray<OrchestrationV2DomainEvent>,
+      events: readonly OrchestrationV2DomainEvent[],
       options?: Parameters<typeof applyOrchestrationV2ProjectionEvent>[2],
     ) =>
       events.reduce(

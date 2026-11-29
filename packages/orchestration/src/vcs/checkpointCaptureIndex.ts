@@ -186,11 +186,11 @@ export const make = (
       readonly fingerprint: string;
       readonly topLevel: string;
       readonly prefix: string;
-      readonly excludePaths: ReadonlyArray<string>;
+      readonly excludePaths: readonly string[];
       readonly head: string;
       readonly indexFile: string;
       readonly env: NodeJS.ProcessEnv;
-      readonly indexConfig: ReadonlyArray<string>;
+      readonly indexConfig: readonly string[];
     }) {
       const metaFile = path.join(input.location.directory, 'meta.json');
       const raw = yield* fileSystem.readFileString(metaFile);

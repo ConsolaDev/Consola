@@ -27,7 +27,7 @@ export type ProviderSettingsForm = Pick<
  * A driver with no form here has no secret fields and is unknown to a policy, so a host must hand
  * in a form for every driver it registers (the host's tests check it does).
  */
-export class ProviderSettingsCatalog extends Context.Reference<ReadonlyArray<ProviderSettingsForm>>(
+export class ProviderSettingsCatalog extends Context.Reference<readonly ProviderSettingsForm[]>(
   '@consola/orchestration/provider/ProviderSettingsCatalog',
   { defaultValue: () => [] },
 ) {}
@@ -39,7 +39,7 @@ export type ProviderSecretDestinations = ReadonlyMap<
 >;
 
 export const providerSecretDestinationsOf = (
-  catalog: ReadonlyArray<ProviderSettingsForm>,
+  catalog: readonly ProviderSettingsForm[],
 ): ProviderSecretDestinations =>
   new Map(
     catalog.flatMap((form) =>
@@ -50,10 +50,10 @@ export const providerSecretDestinationsOf = (
   );
 
 /** Each driver's secret settings fields, by driver kind. */
-export type ProviderSecretFields = ReadonlyMap<string, ReadonlyArray<string>>;
+export type ProviderSecretFields = ReadonlyMap<string, readonly string[]>;
 
 export const providerSecretFieldsOf = (
-  catalog: ReadonlyArray<ProviderSettingsForm>,
+  catalog: readonly ProviderSettingsForm[],
 ): ProviderSecretFields =>
   new Map(
     catalog.map((form) => [form.driverKind, secretSettingsFields(form.settingsSchema)] as const),

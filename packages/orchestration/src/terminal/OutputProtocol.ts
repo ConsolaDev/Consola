@@ -56,7 +56,7 @@ const queuedSize = (event: TerminalEvent | TerminalAttachStreamEvent) =>
 
 // Byte-windowed streams carry TerminalAttachStreamEvent, whose encoded form is the
 // event itself, so charge it like the output queue does instead of serializing twice.
-const chunkSize = (values: ReadonlyArray<unknown>) =>
+const chunkSize = (values: readonly unknown[]) =>
   values.reduce<number>(
     (total, value) => total + queuedSize(value as TerminalAttachStreamEvent),
     EVENT_OVERHEAD,

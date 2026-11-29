@@ -101,7 +101,7 @@ export interface WorkLogPresentationEntry {
   readonly rawCommand?: string;
   readonly detail?: string;
   readonly viewedImagePath?: string;
-  readonly changedFiles?: ReadonlyArray<string>;
+  readonly changedFiles?: readonly string[];
   readonly toolTitle?: string;
   readonly toolData?: unknown;
   readonly requestKind?: string;
@@ -507,7 +507,7 @@ function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
 
 /** Distinct images the agent opened across a tool group, in viewing order. */
 export function workEntriesViewedImagePaths(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): string[] {
   return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
 }
@@ -520,7 +520,7 @@ export interface ViewedImage {
 
 /** {@link workEntriesViewedImagePaths}, plus the images a running Read is opening. */
 export function workEntriesViewedImages(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): ViewedImage[] {
   const pendingByPath = new Map<string, boolean>();
   for (const entry of entries) {
@@ -544,7 +544,7 @@ export function viewedImageMarkdownSource(path: string): string {
 function toolGroupEntryFiles(
   action: 'edit' | 'read',
   entry: WorkLogPresentationEntry,
-): ReadonlyArray<string> {
+): readonly string[] {
   if (action === 'edit') return entry.changedFiles ?? [];
   const item = entry.structuredPayload;
   return collectToolFilePaths(
@@ -554,7 +554,7 @@ function toolGroupEntryFiles(
 
 function toolGroupActionCount(
   action: ToolGroupAction,
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): number {
   if (action !== 'edit' && action !== 'read') return entries.length;
   const files = new Set<string>();
@@ -671,7 +671,7 @@ function toolGroupActionLabel(
   }
 }
 
-function joinClauses(items: ReadonlyArray<string>, resolve: MFunctionType): string {
+function joinClauses(items: readonly string[], resolve: MFunctionType): string {
   if (items.length < 2) return items[0] ?? '';
   if (items.length === 2) {
     return resolve(msg('{first} and {second}', { first: items[0]!, second: items[1]! }));
@@ -741,7 +741,7 @@ function summaryActionPriority(action: ToolGroupAction | ConsolaMcpToolSummaryAc
 }
 
 export function summarizeToolGroup(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
   resolve: MFunctionType = mFallback,
 ): {
   summary: string;
@@ -847,7 +847,7 @@ export function summarizeToolGroup(
 }
 
 export function toolGroupSummaryKind(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): ToolGroupSummaryKind {
   const toolEntries = entries.filter((entry) => entry.itemType !== 'reasoning');
   if (entries.length > 0 && toolEntries.length === 0) return 'reasoning';

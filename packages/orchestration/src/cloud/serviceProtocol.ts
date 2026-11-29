@@ -80,7 +80,7 @@ export function serviceUnitBaseDirOf(contents: string): string | undefined {
  * The user unit directory a systemd manager reads, from its UnitPath property. The persistent
  * control directory identifies the manager's config root despite UnitPath overrides.
  */
-export function systemdUnitDirectoryOf(unitPath: ReadonlyArray<string>): string | undefined {
+export function systemdUnitDirectoryOf(unitPath: readonly string[]): string | undefined {
   const controlDirectory = unitPath.find(
     (directory) =>
       directory.startsWith('/') &&

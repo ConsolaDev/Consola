@@ -50,7 +50,7 @@ const pendingAttachments = (share: ThreadGuestShare | null) =>
 export function releasedGuestAttachmentIds(
   before: ThreadGuestShare | null,
   after: ThreadGuestShare | null,
-): ReadonlyArray<string> {
+): readonly string[] {
   const kept = new Set(
     after !== null && after.id === before?.id
       ? after.messages.flatMap((message) =>
@@ -66,9 +66,9 @@ export function releasedGuestAttachmentIds(
 }
 
 /** Keeps every pending message and only the newest resolved ones. */
-function trimResolved(messages: ReadonlyArray<ThreadGuestMessage>): Array<ThreadGuestMessage> {
+function trimResolved(messages: readonly ThreadGuestMessage[]): ThreadGuestMessage[] {
   let resolvedBudget = GUEST_RESOLVED_MESSAGE_LIMIT;
-  const kept: Array<ThreadGuestMessage> = [];
+  const kept: ThreadGuestMessage[] = [];
   for (const message of messages.toReversed()) {
     if (message.status !== 'pending') {
       if (resolvedBudget === 0) continue;

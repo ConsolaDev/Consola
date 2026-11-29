@@ -78,7 +78,7 @@ describe('fx model selection', () => {
       Effect.gen(function* () {
         let backend = 'codex';
         let model = 'codex-custom';
-        const configOptions = (): ReadonlyArray<EffectAcpSchema.SessionConfigOption> => [
+        const configOptions = (): readonly EffectAcpSchema.SessionConfigOption[] => [
           {
             id: 'provider',
             name: 'provider',

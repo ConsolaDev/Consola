@@ -55,7 +55,7 @@ it("only probes a locally configured OpenCode server's installed CLI", () => {
   assert.isFalse(isLocalOpenCodeServerUrl('file:///tmp/opencode'));
 });
 
-const serverStarts: Array<string> = [];
+const serverStarts: string[] = [];
 const reachedServer = (operation: string) =>
   Effect.sync(() => serverStarts.push(operation)).pipe(
     Effect.andThen(
@@ -1126,7 +1126,7 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
   it.effect('does not retry a rejected server password in the background', () =>
     Effect.gen(function* () {
       const releaseResponse = yield* Deferred.make<void>();
-      const requested: Array<string> = [];
+      const requested: string[] = [];
       const server = replayOpenCodeServer(OPENCODE_2_RESPONSES, 'secret', requested);
       const instance = yield* create(
         { serverUrl: 'http://127.0.0.1:4096', serverPassword: 'wrong' },
@@ -1519,7 +1519,7 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
 });
 
 // npm links into opencode-ai for 1.x and @opencode/cli for 2.x.
-const npmGlobalInstall = (prefix: string, packagePath: ReadonlyArray<string>, bin: string) => {
+const npmGlobalInstall = (prefix: string, packagePath: readonly string[], bin: string) => {
   const target = NodePath.join(prefix, 'lib', 'node_modules', ...packagePath, 'bin', bin);
   NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true });
   NodeFS.writeFileSync(target, '#!/bin/sh\n');
@@ -1573,7 +1573,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === 'win32')(
       assert.isNull(
         (yield* resolveUpdate('v1', NodePath.join(v2Prefix, 'bin', 'opencode'))).update,
       );
-      const executable = (...segments: ReadonlyArray<string>) => {
+      const executable = (...segments: readonly string[]) => {
         const path = NodePath.join(root, ...segments);
         NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
         NodeFS.writeFileSync(path, '#!/bin/sh\n');
@@ -1592,7 +1592,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === 'win32')(
 );
 
 const versionOutput: { current: string | undefined } = { current: undefined };
-const versionProbes: Array<string> = [];
+const versionProbes: string[] = [];
 const changingRuntime = {
   runOpenCodeCommand: ({ binaryPath }: { readonly binaryPath: string }) =>
     Effect.sync(() => versionProbes.push(binaryPath)).pipe(
@@ -1622,7 +1622,7 @@ const layerUpdate = Layer.mergeAll(
   Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, changingRuntime),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
-const openCode1Provider = (id: string, models: ReadonlyArray<string>) => ({
+const openCode1Provider = (id: string, models: readonly string[]) => ({
   id,
   name: id,
   models: Object.fromEntries(

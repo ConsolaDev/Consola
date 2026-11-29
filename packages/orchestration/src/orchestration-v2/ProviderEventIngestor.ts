@@ -156,7 +156,7 @@ function runsOffNativeBranch(input: {
   readonly providerThreadId: ProviderThreadId;
   readonly retainedNativeTurnIds: ReadonlySet<string>;
   readonly reportingRunId: RunId | undefined;
-}): ReadonlyArray<OrchestrationV2Run> {
+}): readonly OrchestrationV2Run[] {
   const { attempts, providerTurns, runs } = input.projection;
   const nativeTurnId = (run: OrchestrationV2Run) => {
     const attempt = attempts.find((candidate) => candidate.id === run.activeAttemptId);
@@ -204,7 +204,7 @@ export interface ProviderEventIngestInput {
 export interface ProviderEventIngestorV2Shape {
   readonly normalize: (
     input: ProviderEventIngestInput,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, ProviderEventIngestorV2Error>;
+  ) => Effect.Effect<readonly OrchestrationV2DomainEvent[], ProviderEventIngestorV2Error>;
   readonly ingestNormalized: (
     input: ProviderEventIngestInput & {
       readonly writeIfRunCurrent?: {
@@ -219,7 +219,7 @@ export interface ProviderEventIngestorV2Shape {
         readonly expectedLastRunOrdinal: number;
       };
     },
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, ProviderEventIngestorV2Error>;
+  ) => Effect.Effect<readonly OrchestrationV2StoredEvent[], ProviderEventIngestorV2Error>;
 }
 
 export class ProviderEventIngestorV2 extends Context.Service<
@@ -297,11 +297,11 @@ export const layer: Layer.Layer<
         input: ProviderEventIngestInput,
         providerTurnId: ProviderTurnId,
         threadId = input.threadId,
-        retained: ReadonlyArray<RuntimeRequestId> = [],
+        retained: readonly RuntimeRequestId[] = [],
       ) {
         const pending = yield* projections.getPendingNativeUserInputs(threadId, providerTurnId);
         const now = yield* DateTime.now;
-        const events: Array<OrchestrationV2DomainEvent> = [];
+        const events: OrchestrationV2DomainEvent[] = [];
         const kept = new Set(retained);
         for (const request of pending.runtimeRequests) {
           if (kept.has(request.id)) continue;
@@ -417,7 +417,7 @@ export const layer: Layer.Layer<
           providerSessionId: input.providerSessionId,
         });
       const runIds = new Set(runs.map((run) => run.id));
-      const events: Array<OrchestrationV2DomainEvent> = [];
+      const events: OrchestrationV2DomainEvent[] = [];
       for (const checkpoint of projection.checkpoints) {
         if (checkpoint.status !== 'ready' || checkpoint.runId === null) continue;
         if (!runIds.has(checkpoint.runId)) continue;

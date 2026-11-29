@@ -25,7 +25,7 @@ type SkillRoot = {
   readonly followsLinks?: false;
 };
 
-const FX_WORKSPACE_ROOTS: ReadonlyArray<SkillRoot> = [
+const FX_WORKSPACE_ROOTS: readonly SkillRoot[] = [
   { relative: '.fx/skills', rank: 1 },
   { relative: 'skills', rank: 1 },
   { relative: '.opencode/skills', rank: 2 },
@@ -34,7 +34,7 @@ const FX_WORKSPACE_ROOTS: ReadonlyArray<SkillRoot> = [
   { relative: '.agents/skills', rank: 2 },
   { relative: '.claw/skills', rank: 2 },
 ];
-const FX_HOME_ROOTS: ReadonlyArray<SkillRoot> = [
+const FX_HOME_ROOTS: readonly SkillRoot[] = [
   { relative: '.fx/skills', rank: 0, followsLinks: false },
   { relative: '.config/opencode/skills', rank: 2 },
   { relative: '.codex/skills', rank: 2 },
@@ -56,7 +56,7 @@ const lenientDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
  * and a line with invalid UTF-8 ends in a NUL, which the parser rejects.
  */
 function decodeSkillFile(bytes: Uint8Array): string {
-  const lines: Array<string> = [];
+  const lines: string[] = [];
   for (let start = 0; ; ) {
     const newline = bytes.indexOf(0x0a, start);
     const line = bytes.subarray(start, newline === -1 ? bytes.length : newline);
@@ -344,7 +344,7 @@ const discoverSkillsInRoot = Effect.fn('discoverFxSkillsInRoot')(function* (inpu
 export const discoverFxSkills = Effect.fn('discoverFxSkills')(function* (input: {
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
-}): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
+}): Effect.fn.Return<readonly ServerProviderSkill[], never, FileSystem.FileSystem | Path.Path> {
   // fx reads skills only under a set HOME, and compares HOME and the
   // workspace by their real paths.
   const configuredHome = input.environment.HOME?.trim();

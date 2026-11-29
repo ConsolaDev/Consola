@@ -24,14 +24,14 @@ export function parsePiCompactCommand(text: string): PiCompactCommand | null {
 }
 
 export function withPiBuiltinSlashCommands(
-  commands: ReadonlyArray<ServerProviderSlashCommand>,
-): ReadonlyArray<ServerProviderSlashCommand> {
+  commands: readonly ServerProviderSlashCommand[],
+): readonly ServerProviderSlashCommand[] {
   return [PI_COMPACT_SLASH_COMMAND, ...commands.filter((command) => command.name !== 'compact')];
 }
 
 export interface PiDiscoveredCommands {
-  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly slashCommands: readonly ServerProviderSlashCommand[];
+  readonly skills: readonly ServerProviderSkill[];
 }
 
 function normalizePiSkillScope(scope: string | undefined): string | undefined {
@@ -45,8 +45,8 @@ function normalizePiSkillScope(scope: string | undefined): string | undefined {
 export function parsePiDiscoveredCommands(data: unknown): PiDiscoveredCommands {
   const commands = recordField(data, 'commands');
   if (!Array.isArray(commands)) return { slashCommands: [], skills: [] };
-  const slashCommands: Array<ServerProviderSlashCommand> = [];
-  const skills: Array<ServerProviderSkill> = [];
+  const slashCommands: ServerProviderSlashCommand[] = [];
+  const skills: ServerProviderSkill[] = [];
   for (const command of commands) {
     const commandName = recordString(command, 'name');
     if (commandName === undefined || commandName.length === 0) continue;

@@ -105,7 +105,7 @@ function applyHostConfigEvent(
 
 function serverConfigReplayEvents(
   state: ServerConfigReplayState,
-): ReadonlyArray<HostConfigStreamEvent> {
+): readonly HostConfigStreamEvent[] {
   return [{ version: 1 as const, type: 'snapshot' as const, config: state.config }];
 }
 

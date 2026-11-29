@@ -264,10 +264,10 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
   const keepAlive = yield* FiberMap.make<string>();
   let catalog: {
     readonly at: number;
-    readonly devices: ReadonlyArray<DeviceHost.HostDevice>;
+    readonly devices: readonly DeviceHost.HostDevice[];
   } | null = null;
   // The last answer from the gateway; empty until it gives one.
-  let platforms: ReadonlyArray<DevicePlatformAvailability> = [];
+  let platforms: readonly DevicePlatformAvailability[] = [];
   let ready: DeviceHost.DeviceHostReady | null = null;
   let cli: { readonly nodePath: string; readonly entryPath: string } | null = null;
 
@@ -329,7 +329,7 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
   /** Runs T3's own agent-device CLI against the lease's session; its failure message is the reason. */
   const agentDevice = Effect.fn('SimlockDeviceHost.agentDevice')(function* (
     lease: Pick<Lease, 'session' | 'configPath'>,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options: { readonly cwd?: string; readonly timeout?: Duration.Input } = {},
   ) {
     if (!cli) return yield* unavailable(`${config.label} is not ready.`);

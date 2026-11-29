@@ -14,7 +14,7 @@ import * as Schema from 'effect/Schema';
 
 export interface CursorSdkCatalogSnapshot {
   readonly user: SDKUser | undefined;
-  readonly models: ReadonlyArray<SDKModel>;
+  readonly models: readonly SDKModel[];
 }
 
 export class CursorSdkCatalogError extends Schema.TaggedError<CursorSdkCatalogError>()(
@@ -54,7 +54,7 @@ export interface CursorSdkCatalogProbes {
   readonly readUser: (apiKey: string) => Effect.Effect<SDKUser, CursorSdkCatalogError>;
   readonly readModels: (
     apiKey: string,
-  ) => Effect.Effect<ReadonlyArray<SDKModel>, CursorSdkCatalogError>;
+  ) => Effect.Effect<readonly SDKModel[], CursorSdkCatalogError>;
 }
 
 const CatalogUser = Schema.Struct({

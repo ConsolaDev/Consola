@@ -190,7 +190,7 @@ it.layer(layerTest)('CursorDriver', (it) => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'cursor-window-' });
-      const catalog = yield* Deferred.make<Array<SDKModel>>();
+      const catalog = yield* Deferred.make<SDKModel[]>();
       const catalogRequested = yield* Deferred.make<void>();
       let failUser = false;
       const client = HttpClient.make((request) =>

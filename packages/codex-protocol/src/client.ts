@@ -104,7 +104,7 @@ export const make = Effect.fn('@consola/codex-protocol/CodexAppServerClient.make
 ): Effect.fn.Return<CodexAppServerClient['Service'], never, Scope.Scope> {
   const requestHandlers = new Map<string, ServerRequestHandler>();
   const termination = yield* Deferred.make<never, CodexError.CodexAppServerError>();
-  const notificationHandlers = new Map<string, Array<ServerNotificationHandler>>();
+  const notificationHandlers = new Map<string, ServerNotificationHandler[]>();
   let unknownRequestHandler:
     | ((method: string, params: unknown) => Effect.Effect<unknown, CodexError.CodexAppServerError>)
     | undefined;

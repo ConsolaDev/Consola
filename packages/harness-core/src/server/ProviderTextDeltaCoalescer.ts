@@ -56,7 +56,7 @@ export const makeProviderTextDeltaCoalescer = Effect.fn('makeProviderTextDeltaCo
       flushLock.withPermit(
         Effect.gen(function* () {
           const current = yield* Ref.get(buffered);
-          const updates: Array<ProviderTextDeltaUpdate> = [];
+          const updates: ProviderTextDeltaUpdate[] = [];
           for (const message of current.values()) {
             if (!options.predicate(message) || (options.onlyDirty && !message.dirty)) {
               continue;

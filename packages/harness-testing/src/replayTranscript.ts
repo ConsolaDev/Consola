@@ -131,7 +131,7 @@ export function decodeProviderReplayNdjson(
       return yield* new ProviderReplayNdjsonMissingHeaderError();
     }
 
-    const entries: Array<ProviderReplayEntry> = [];
+    const entries: ProviderReplayEntry[] = [];
     if (firstRecord.type !== 'transcript_start') {
       entries.push(firstRecord);
     }

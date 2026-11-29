@@ -195,7 +195,7 @@ export const makeDeviceHubOperations = (options: {
       };
     }
     const hubList = listed.value;
-    const devices: Array<HostDevice> = [...hubList.simulators, ...hubList.emulators];
+    const devices: HostDevice[] = [...hubList.simulators, ...hubList.emulators];
     const androidAvailable = yield* options.platformAvailable('android');
     const avdsAvailable =
       androidAvailable && (yield* options.avdsAvailable ?? Effect.succeed(true));

@@ -201,7 +201,7 @@ function isLoneFuzzyPath(query: string): boolean {
   );
 }
 
-type SearchPage<I> = { readonly items: ReadonlyArray<I>; readonly totalMatched: number };
+type SearchPage<I> = { readonly items: readonly I[]; readonly totalMatched: number };
 
 function mapFileSearchResult(
   result: SearchPage<FileItem>,
@@ -331,7 +331,7 @@ function escapeRegExp(input: string): string {
 // later matches are found by their text, searching on from the end of the previous one.
 function locateRegexMatches(
   line: string,
-  matches: { readonly column: number; readonly texts: ReadonlyArray<string> } | undefined,
+  matches: { readonly column: number; readonly texts: readonly string[] } | undefined,
 ): Array<{ readonly start: number; readonly end: number }> {
   if (!matches) return [];
   const lineBytes = Buffer.from(line);
@@ -356,15 +356,11 @@ function locateRegexMatches(
 }
 
 // `git grep -z` records: NUL-terminated metadata fields (filenames may contain LF), then LF-terminated text.
-function parseGitGrepRecords(
-  stdout: string,
-  fieldCount: number,
-  truncated: boolean,
-): Array<Array<string>> {
-  const records: Array<Array<string>> = [];
+function parseGitGrepRecords(stdout: string, fieldCount: number, truncated: boolean): string[][] {
+  const records: string[][] = [];
   let offset = 0;
   while (offset < stdout.length) {
-    const fields: Array<string> = [];
+    const fields: string[] = [];
     let complete = true;
     for (let index = 0; index < fieldCount - 1; index += 1) {
       const delimiter = stdout.indexOf('\0', offset);
@@ -409,7 +405,7 @@ function isWholeWordRange(
   return leftIsBoundary && rightIsBoundary;
 }
 
-function withDirectoryAncestors(entries: ReadonlyArray<ProjectEntry>): ProjectEntry[] {
+function withDirectoryAncestors(entries: readonly ProjectEntry[]): ProjectEntry[] {
   const entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
   for (const entry of entries) {
     let parentPath = parentPathOf(entry.path);
@@ -425,9 +421,9 @@ function withDirectoryAncestors(entries: ReadonlyArray<ProjectEntry>): ProjectEn
 
 interface ScannedDirectory {
   readonly directory: string;
-  readonly links: ReadonlyArray<ProjectEntry>;
+  readonly links: readonly ProjectEntry[];
   /** Every symlink in the folder, including ones dropped for leaving the workspace. */
-  readonly linkPaths: ReadonlyArray<string>;
+  readonly linkPaths: readonly string[];
   /** A nested repository (or the workspace's own), whose ignore rules own what is below it. */
   readonly isRepository: boolean;
   readonly ignoreFile: string | undefined;
@@ -513,7 +509,7 @@ function decideByIgnoreFiles(
 function mergeSymlinkMatches(
   indexed: ProjectSearchEntriesResult,
   linkPaths: ReadonlySet<string>,
-  symlinks: ReadonlyArray<ProjectEntry>,
+  symlinks: readonly ProjectEntry[],
   query: string,
   limit: number,
 ): ProjectSearchEntriesResult {
@@ -990,7 +986,7 @@ export const make = Effect.fn('WorkspaceSearchIndex.make')(function* (
   /** Ignore rules belong to the repository that owns a path, so each one answers for its own. */
   const listGitIgnored = Effect.fn('WorkspaceSearchIndex.listGitIgnored')(function* (
     repository: string,
-    entries: ReadonlyArray<ProjectEntry>,
+    entries: readonly ProjectEntry[],
   ) {
     const relativePaths = entries.map(
       (entry) => `./${repository ? entry.path.slice(repository.length + 1) : entry.path}`,
@@ -1105,7 +1101,7 @@ export const make = Effect.fn('WorkspaceSearchIndex.make')(function* (
     [cwd, root].some((base) =>
       knownLinkPaths.has(toPosixPath(path.relative(base, absolutePath), hostIsWindows)),
     );
-  const onWatchBatch = (events: ReadonlyArray<WatchEvent>) => {
+  const onWatchBatch = (events: readonly WatchEvent[]) => {
     // fff reports a link replaced in place as `modified`, so edits to known links count too.
     const editsOnly = events.every(
       (event) =>

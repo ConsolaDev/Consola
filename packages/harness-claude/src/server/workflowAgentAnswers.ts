@@ -7,7 +7,7 @@ export type WorkflowAgentMetadata = Pick<OrchestrationV2WorkflowAgent, 'effort' 
 };
 
 export function mergeWorkflowAgentMetadata(
-  lines: ReadonlyArray<unknown>,
+  lines: readonly unknown[],
   previous: WorkflowAgentMetadata = {},
 ): WorkflowAgentMetadata {
   let metadata = previous;

@@ -95,7 +95,7 @@ export const revertCodexThreadAfterTurn = Effect.fn('revertCodexThreadAfterTurn'
 
 /** Rewind from the oldest recorded Consola turn still present in Codex's history. */
 export const revertCodexThreadFromKnownTurns = Effect.fn('revertCodexThreadFromKnownTurns')(
-  function* (client: CodexRevertClient, threadId: string, nativeTurnIds: ReadonlyArray<string>) {
+  function* (client: CodexRevertClient, threadId: string, nativeTurnIds: readonly string[]) {
     const remaining = new Set(nativeTurnIds);
     let beforeTurnId: string | undefined;
     let cursor: string | null = null;

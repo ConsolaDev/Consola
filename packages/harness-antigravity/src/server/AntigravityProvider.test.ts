@@ -232,7 +232,7 @@ it.layer(layerTest)('Antigravity provider snapshots', (it) => {
       yield* harness.provider.onSessionStarted(startedWithAuto);
       yield* harness.provider.onSignedOut;
       expect(yield* supportedModes).toEqual(withoutAuto);
-      const withAuto: ReadonlyArray<RuntimeMode> = [
+      const withAuto: readonly RuntimeMode[] = [
         'approval-required',
         'auto-accept-edits',
         'auto',
@@ -377,7 +377,7 @@ it.layer(layerTest)('Antigravity provider snapshots', (it) => {
         yield* harness.initialize;
         const thinking = (
           currentValue: string,
-          levels: ReadonlyArray<string> = ['low', 'medium', 'high', 'xhigh'],
+          levels: readonly string[] = ['low', 'medium', 'high', 'xhigh'],
         ) =>
           ({
             id: 'thought_level',
@@ -746,7 +746,7 @@ it.layer(makeLayerTest(true))('Antigravity periodic health checks', (it) => {
       yield* harness.initialize;
       yield* harness.provider.onSessionStarted(started, '/workspace');
       expect((yield* harness.provider.snapshot.getSnapshot).status).toBe('ready');
-      const published = yield* Ref.make<ReadonlyArray<ServerProvider>>([]);
+      const published = yield* Ref.make<readonly ServerProvider[]>([]);
       yield* harness.provider.snapshot.streamChanges.pipe(
         Stream.runForEach((snapshot) => Ref.update(published, (all) => [...all, snapshot])),
         Effect.forkChild,

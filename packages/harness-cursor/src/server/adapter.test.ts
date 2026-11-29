@@ -146,7 +146,7 @@ describe('CursorAdapterV2', () => {
                         },
                       });
                     }
-                    const readUpdates: ReadonlyArray<InteractionUpdate> = [
+                    const readUpdates: readonly InteractionUpdate[] = [
                       {
                         type: 'tool-call-started',
                         modelCallId: 'native-model-call',
@@ -377,7 +377,7 @@ describe('CursorAdapterV2', () => {
         { type: 'text-delta', text: 'Checking the build first.' },
         { type: 'step-completed', stepId: 1, stepDurationMs: 1 },
         { type: 'text-delta', text: 'Error: RetriableError: WritableIterable is closed' },
-      ] satisfies ReadonlyArray<InteractionUpdate>,
+      ] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -399,7 +399,7 @@ describe('CursorAdapterV2', () => {
         { type: 'turn-ended' },
         { type: 'text-delta', text: 'A regenerated closing.' },
         { type: 'turn-ended' },
-      ] satisfies ReadonlyArray<InteractionUpdate>,
+      ] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -416,7 +416,7 @@ describe('CursorAdapterV2', () => {
         { type: 'text-delta', text: 'The answer.' },
         { type: 'turn-ended' },
         { type: 'text-delta', text: 'Following up on the stop hook.' },
-      ] satisfies ReadonlyArray<InteractionUpdate>,
+      ] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -432,7 +432,7 @@ describe('CursorAdapterV2', () => {
     },
     {
       reason: 'no answer from a resume after the turn ended that made no progress',
-      updates: [{ type: 'turn-ended' }] satisfies ReadonlyArray<InteractionUpdate>,
+      updates: [{ type: 'turn-ended' }] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -450,7 +450,7 @@ describe('CursorAdapterV2', () => {
       updates: [
         { type: 'text-delta', text: 'Done.' },
         { type: 'turn-ended' },
-      ] satisfies ReadonlyArray<InteractionUpdate>,
+      ] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -463,9 +463,7 @@ describe('CursorAdapterV2', () => {
     },
     {
       reason: 'a connection failure before the turn ends',
-      updates: [
-        { type: 'text-delta', text: 'Working.' },
-      ] satisfies ReadonlyArray<InteractionUpdate>,
+      updates: [{ type: 'text-delta', text: 'Working.' }] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -482,7 +480,7 @@ describe('CursorAdapterV2', () => {
         { type: 'text-delta', text: 'Done.' },
         { type: 'turn-ended' },
         { type: 'step-started', stepId: 2 },
-      ] satisfies ReadonlyArray<InteractionUpdate>,
+      ] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -507,7 +505,7 @@ describe('CursorAdapterV2', () => {
             cacheWriteTokens: 31_955,
           },
         },
-      ] satisfies ReadonlyArray<InteractionUpdate>,
+      ] satisfies readonly InteractionUpdate[],
       wait: Effect.succeed({
         id: 'native-cursor-run',
         requestId: 'native-request',
@@ -659,7 +657,7 @@ describe('CursorAdapterV2', () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'cursor-v2-errors-' });
-      const summarizeRequests: Array<boolean> = [];
+      const summarizeRequests: boolean[] = [];
       let sendCalls = 0;
       const instanceId = ProviderInstanceId.make('cursor');
       const threadId = ThreadId.make('cursor-transport-error-thread');
@@ -957,8 +955,8 @@ describe('CursorAdapterV2', () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'cursor-v2-device-' });
-      const sentMessages: Array<string> = [];
-      const rewoundAfter: Array<string> = [];
+      const sentMessages: string[] = [];
+      const rewoundAfter: string[] = [];
       let rewindFails = false;
       let nextRunStatus: 'finished' | 'error' = 'finished';
       let nextSummaryCompleted: { readonly failed?: boolean } | undefined;
@@ -1324,8 +1322,8 @@ describe('CursorAdapterV2', () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'cursor-v2-steer-' });
-      const sentMessages: Array<string> = [];
-      const resumedRuns: Array<number> = [];
+      const sentMessages: string[] = [];
+      const resumedRuns: number[] = [];
       // Cursor keeps a cancelled run in the conversation only once it saved a checkpoint.
       const checkpointedRuns = new Set<string>();
       const runEnds: Array<Deferred.Deferred<'finished' | 'cancelled'>> = [];
@@ -1618,7 +1616,7 @@ describe('CursorAdapterV2', () => {
         fullSubtreeExtensionCounts: {},
         numFiles: 0,
       };
-      const updates: ReadonlyArray<InteractionUpdate> = [
+      const updates: readonly InteractionUpdate[] = [
         ...(['tool-call-started', 'tool-call-completed'] as const).map((type) => ({
           type,
           modelCallId: 'native-model-call',
@@ -2267,7 +2265,7 @@ describe('CursorAdapterV2', () => {
         .childThreadId;
       assert.isDefined(childThreadId);
       assert.deepEqual(
-        events.flatMap((event): ReadonlyArray<unknown> => {
+        events.flatMap((event): readonly unknown[] => {
           if (event.type !== 'turn_item.updated' || event.turnItem.threadId !== childThreadId) {
             return [];
           }
@@ -2357,15 +2355,14 @@ describe('CursorAdapterV2', () => {
         );
       }
       assert.deepEqual(
-        childItems.flatMap(
-          ({ item }): ReadonlyArray<unknown> =>
-            item.status !== 'completed'
-              ? []
-              : item.type === 'reasoning' || item.type === 'assistant_message'
-                ? [{ type: item.type, text: item.text }]
-                : item.type === 'dynamic_tool'
-                  ? [{ type: item.type, toolName: item.toolName }]
-                  : [],
+        childItems.flatMap(({ item }): readonly unknown[] =>
+          item.status !== 'completed'
+            ? []
+            : item.type === 'reasoning' || item.type === 'assistant_message'
+              ? [{ type: item.type, text: item.text }]
+              : item.type === 'dynamic_tool'
+                ? [{ type: item.type, toolName: item.toolName }]
+                : [],
         ),
         [
           { type: 'reasoning', text: 'Reading package.json.' },
@@ -2631,8 +2628,8 @@ describe('CursorAdapterV2', () => {
           interactionMode: 'default',
           cwd: workspace,
         });
-        const wakes: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
-        const stopped: Array<string> = [];
+        const wakes: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
+        const stopped: string[] = [];
         let report: (event: CursorAgentSdk.CursorBackgroundShellEvent) => Effect.Effect<void> =
           () => Effect.void;
         const shell = (id: string) => ({ id, pid: Number(id) * 10, command: `sleep ${id}` });
@@ -2758,8 +2755,8 @@ describe('CursorAdapterV2', () => {
           ['launch', 'plugins', null],
         );
         const listed = (
-          update: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
-        ): ReadonlyArray<unknown> =>
+          update: readonly ProviderAdapter.ProviderAdapterV2Event[],
+        ): readonly unknown[] =>
           update.flatMap((event) =>
             event.type === 'provider_thread.updated'
               ? [
@@ -3818,7 +3815,7 @@ describe('CursorAdapterV2', () => {
       const secondEnded = yield* Deferred.make<void>();
       let firstClosed = 0;
       const opens: Array<{ readonly operation: string; readonly agentId?: string }> = [];
-      const sends: Array<number> = [];
+      const sends: number[] = [];
 
       const adapter = yield* makeCursorAdapterV2({
         instanceId,
@@ -3984,8 +3981,8 @@ type CursorTaskUpdate = Extract<
 // Runs one Cursor turn whose only tool is a Task that streams `taskUpdates`, then completes with
 // `conversationSteps` as the saved transcript.
 const runCursorTaskTurn = Effect.fnUntraced(function* (
-  taskUpdates: ReadonlyArray<CursorTaskUpdate>,
-  conversationSteps: ReadonlyArray<unknown>,
+  taskUpdates: readonly CursorTaskUpdate[],
+  conversationSteps: readonly unknown[],
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'cursor-v2-task-' });
@@ -4149,7 +4146,7 @@ const fakeCursorBackend = Effect.gen(function* () {
   runFrame.writeUInt32BE(requestContextExec.length, 1);
   requestContextExec.copy(runFrame, 5);
   const server = NodeHttp.createServer((request, response) => {
-    const chunks: Array<Buffer> = [];
+    const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
       switch (request.url) {
@@ -4205,7 +4202,7 @@ const fakeCursorBackend = Effect.gen(function* () {
 });
 
 function protoVarint(value: number): Buffer {
-  const bytes: Array<number> = [];
+  const bytes: number[] = [];
   while (value > 0x7f) {
     bytes.push((value & 0x7f) | 0x80);
     value >>>= 7;
@@ -4249,7 +4246,7 @@ function protoGet(message: Buffer, fieldNumber: number): Buffer | undefined {
   return undefined;
 }
 
-function protoPath(message: Buffer, fieldNumbers: ReadonlyArray<number>): Buffer | undefined {
+function protoPath(message: Buffer, fieldNumbers: readonly number[]): Buffer | undefined {
   let current: Buffer | undefined = message;
   for (const fieldNumber of fieldNumbers) {
     current = current === undefined ? undefined : protoGet(current, fieldNumber);

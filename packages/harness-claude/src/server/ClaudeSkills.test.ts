@@ -325,7 +325,7 @@ it.layer(NodeServices.layer)('discoverClaudeSkills', (it) => {
         }),
       );
 
-      const probed: Array<string> = [];
+      const probed: string[] = [];
       const skills = yield* discoverClaudeSkills({ homePath: configDir }, workspace).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,

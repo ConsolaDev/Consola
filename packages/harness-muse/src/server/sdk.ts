@@ -35,18 +35,18 @@ export interface MuseSdkHost {
   readonly initializeResult: Pick<SpawnedMspConnection['initializeResult'], 'grantedCapabilities'> &
     Partial<Pick<SpawnedMspConnection['initializeResult'], 'museHome'>>;
   readonly exited: Promise<ProcessExit>;
-  readonly stderrTail?: () => ReadonlyArray<string>;
+  readonly stderrTail?: () => readonly string[];
   readonly close: () => Promise<void>;
 }
 
 export interface MuseLaunch {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
 }
 
 export interface MuseSdkHostOptions {
   readonly binaryPath: string;
-  readonly launchArgs?: ReadonlyArray<string>;
+  readonly launchArgs?: readonly string[];
   readonly launch?: MuseLaunch;
   readonly cwd?: string;
   readonly environment?: NodeJS.ProcessEnv;

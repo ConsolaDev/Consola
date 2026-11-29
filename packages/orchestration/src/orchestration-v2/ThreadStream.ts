@@ -25,7 +25,7 @@ export function isThreadReplayRawPayloadSafe(rawPayloadBytes: number): boolean {
 }
 
 export function threadReplayEncodedBytes(
-  items: ReadonlyArray<unknown>,
+  items: readonly unknown[],
   limit: number = THREAD_RESUME_MAX_REPLAY_ENCODED_BYTES,
 ): number {
   let total = 0;

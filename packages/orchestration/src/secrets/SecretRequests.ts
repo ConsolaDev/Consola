@@ -42,7 +42,7 @@ const decodeStored = Schema.decodeUnknownOption(StoredSecret);
 type SecretRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: 'secret_request' }>;
 /** `undefined` names the value of a request without fields. */
 type FieldName = string | undefined;
-const fieldNames = (item: SecretRequestItem): ReadonlyArray<FieldName> =>
+const fieldNames = (item: SecretRequestItem): readonly FieldName[] =>
   item.fields?.map((field) => field.name) ?? [undefined];
 
 /** The answer's value per field, or undefined when it does not answer exactly those fields. */

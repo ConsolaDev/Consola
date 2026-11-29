@@ -259,7 +259,7 @@ function importedThread(row: LegacyThreadRow, importedAt: DateTime.Utc): Orchest
 function messageEvents(
   row: LegacyMessageRow,
   importedAt: DateTime.Utc,
-): ReadonlyArray<OrchestrationV2DomainEvent> {
+): readonly OrchestrationV2DomainEvent[] {
   const threadId = ThreadId.make(row.thread_id);
   const messageId = MessageId.make(row.message_id);
   const createdAt = dateTimeOr(row.created_at, dateTimeOr(row.updated_at, importedAt));
@@ -336,8 +336,8 @@ function messageEvents(
   ];
 }
 
-function chunks<A>(items: ReadonlyArray<A>, size: number): Array<ReadonlyArray<A>> {
-  const result: Array<ReadonlyArray<A>> = [];
+function chunks<A>(items: readonly A[], size: number): Array<readonly A[]> {
+  const result: Array<readonly A[]> = [];
   for (let index = 0; index < items.length; index += size) {
     result.push(items.slice(index, index + size));
   }
@@ -589,7 +589,7 @@ const make = Effect.gen(function* () {
     for (const row of rows) {
       const thread = importedThread(row, now);
       const previews = yield* listShellMessages(thread.id);
-      const events: Array<OrchestrationV2DomainEvent> = [
+      const events: OrchestrationV2DomainEvent[] = [
         {
           id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${row.thread_id}:created`),
           type: 'thread.created',

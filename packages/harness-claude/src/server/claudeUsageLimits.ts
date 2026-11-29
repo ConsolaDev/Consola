@@ -126,7 +126,7 @@ interface ModelScopedWindow {
   readonly resets_at: string | null;
 }
 
-function readModelScoped(rateLimits: object): ReadonlyArray<ModelScopedWindow> {
+function readModelScoped(rateLimits: object): readonly ModelScopedWindow[] {
   const raw = (rateLimits as { readonly model_scoped?: unknown }).model_scoped;
   if (!Array.isArray(raw)) return [];
   return raw.filter(

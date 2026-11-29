@@ -18,7 +18,7 @@ export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): b
 
 export function workspacePreparationRetryRunIds(
   runs: ReadonlyArray<Pick<OrchestrationV2Run, 'id' | 'status' | 'workspacePreparation'>>,
-  items: ReadonlyArray<ThreadStructureTurnItem>,
+  items: readonly ThreadStructureTurnItem[],
 ): ReadonlySet<OrchestrationV2Run['id']> {
   const failedRuns = new Set(
     runs.flatMap((run) =>

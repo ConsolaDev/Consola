@@ -190,7 +190,7 @@ export type WebhookTriggerResult =
     }
   | { readonly _tag: 'expired' };
 
-const webhookFilters = (filters: ReadonlyArray<ScheduledTaskWebhookFilter> | undefined) =>
+const webhookFilters = (filters: readonly ScheduledTaskWebhookFilter[] | undefined) =>
   filters?.length ? { filters } : {};
 
 const decodeTask = Schema.decodeUnknownEffect(ScheduledTask);
@@ -286,7 +286,7 @@ export class ScheduledTaskService extends Context.Service<
     readonly deleteForThread: (threadId: ThreadId) => Effect.Effect<void, ScheduledTaskError>;
     /** Points tasks bound to these threads at the project the threads moved to. */
     readonly moveThreadTasks: (input: {
-      readonly threadIds: ReadonlyArray<ThreadId>;
+      readonly threadIds: readonly ThreadId[];
       readonly projectId: ProjectId;
     }) => Effect.Effect<void, ScheduledTaskError>;
     /** The dispatched thread, or null if dispatch failed; leaves the task's binding unchanged. */
@@ -520,11 +520,11 @@ export const layer = Layer.effect(
       new Map(),
     );
     const webhookDedupeLogWindows = yield* Ref.make<
-      ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
+      ReadonlyMap<ScheduledTaskId, readonly number[]>
     >(new Map());
     const pendingInFlight = yield* Ref.make<ReadonlySet<string>>(new Set());
     const webhookFilteredLogWindows = yield* Ref.make<
-      ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
+      ReadonlyMap<ScheduledTaskId, readonly number[]>
     >(new Map());
     const activeRuns = yield* Ref.make<ReadonlySet<ScheduledTaskId>>(new Set());
     // Notifications re-emit the full list; slow subscribers need only the newest dirty signal.
@@ -1942,7 +1942,7 @@ export const layer = Layer.effect(
       readonly request: WebhookTriggerRequest;
       readonly outcome: ScheduledTaskWebhookDeliveryOutcome;
       readonly signatureVerified: boolean;
-      readonly missing: ReadonlyArray<string>;
+      readonly missing: readonly string[];
       readonly renderedPrompt: string | null;
       readonly error?: string;
     }) => {
@@ -2050,7 +2050,7 @@ export const layer = Layer.effect(
     const takeFilteredLogSlot = (id: ScheduledTaskId, nowMs: number) =>
       Ref.modify(
         webhookFilteredLogWindows,
-        (windows): readonly [boolean, ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>] => {
+        (windows): readonly [boolean, ReadonlyMap<ScheduledTaskId, readonly number[]>] => {
           const recent = (windows.get(id) ?? []).filter((at) => nowMs - at < 60_000);
           return recent.length >= WEBHOOK_FILTERED_LOG_PER_MINUTE
             ? [false, windows]
@@ -2289,7 +2289,7 @@ export const layer = Layer.effect(
             outcome: ScheduledTaskWebhookDeliveryOutcome,
             details: {
               readonly signatureVerified?: boolean;
-              readonly missing?: ReadonlyArray<string>;
+              readonly missing?: readonly string[];
               readonly renderedPrompt?: string;
               readonly error?: string;
             } = {},

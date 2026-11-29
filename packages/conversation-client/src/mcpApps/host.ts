@@ -19,7 +19,7 @@ export interface McpAppHostContext {
   readonly theme: 'light' | 'dark';
   readonly styles: { readonly variables: Readonly<Record<string, string>> };
   readonly displayMode: McpAppDisplayMode;
-  readonly availableDisplayModes: ReadonlyArray<McpAppDisplayMode>;
+  readonly availableDisplayModes: readonly McpAppDisplayMode[];
   /**
    * `maxHeight` when the host sizes the frame to the app's reported height,
    * `height` when the frame is a fixed box the app must fit (spec
@@ -67,7 +67,7 @@ export function mcpResourceBytes(content: unknown): Uint8Array | undefined {
 }
 
 export interface McpAppCallToolResult {
-  readonly content: ReadonlyArray<unknown>;
+  readonly content: readonly unknown[];
   readonly structuredContent?: unknown;
   readonly isError?: boolean | undefined;
   readonly _meta?: unknown;
@@ -95,12 +95,12 @@ export interface McpAppHostOptions {
   readonly sendMessage: (text: string) => Promise<void>;
   /** Replaces what this app tells the agent on its next turn; undefined content clears it. */
   readonly updateModelContext: (context: {
-    readonly content?: ReadonlyArray<unknown>;
+    readonly content?: readonly unknown[];
     readonly structuredContent?: Record<string, unknown>;
   }) => Promise<void>;
   readonly requestDisplayMode: (mode: McpAppDisplayMode) => Promise<McpAppDisplayMode>;
   /** Saves the app's files; a host without it offers no downloads (`ui/download-file`). */
-  readonly downloadFile?: (files: ReadonlyArray<McpAppDownload>) => Promise<void>;
+  readonly downloadFile?: (files: readonly McpAppDownload[]) => Promise<void>;
   readonly onRequestTeardown: () => void;
   readonly onSizeChanged: (size: { readonly width?: number; readonly height?: number }) => void;
 }
@@ -133,7 +133,7 @@ function isId(value: unknown): value is JsonRpcId {
   return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value));
 }
 
-const MCP_CONTENT_BLOCK_STRING_FIELDS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+const MCP_CONTENT_BLOCK_STRING_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
   ['text', ['text']],
   ['image', ['data', 'mimeType']],
   ['audio', ['data', 'mimeType']],
@@ -202,7 +202,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
   let toolCallSent = false;
   let pending = 0;
   let sentContext: McpAppHostContext | undefined;
-  let appDisplayModes: ReadonlyArray<string> | undefined;
+  let appDisplayModes: readonly string[] | undefined;
   let nextHostRequestId = 0;
   const hostRequests = new Map<string, () => void>();
 
@@ -536,9 +536,9 @@ function downloadName(uri: unknown, name: unknown): string {
   return safe || 'download';
 }
 
-function readDownloads(contents: unknown): ReadonlyArray<McpAppDownload> | undefined {
+function readDownloads(contents: unknown): readonly McpAppDownload[] | undefined {
   if (!Array.isArray(contents) || contents.length === 0) return undefined;
-  const files: Array<McpAppDownload> = [];
+  const files: McpAppDownload[] = [];
   for (const entry of contents) {
     if (!Predicate.isObject(entry)) return undefined;
     if (entry.type === 'resource' && Predicate.isObject(entry.resource)) {

@@ -48,8 +48,8 @@ export class OrchestrationEventStore extends Context.Service<
 
     readonly appendAgentEvents: (input: {
       readonly commandId?: CommandId;
-      readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-    }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, OrchestrationEventStoreError>;
+      readonly events: readonly OrchestrationV2DomainEvent[];
+    }) => Effect.Effect<readonly OrchestrationV2StoredEvent[], OrchestrationEventStoreError>;
 
     /** Unknown event types fail unless skipUnknownEventTypes logs and drops them; only client replay may opt in. */
     readonly readAgentEvents: (input?: {
@@ -104,9 +104,7 @@ export class OrchestrationEventStore extends Context.Service<
     }) => Stream.Stream<ApplicationStoredEvent, OrchestrationEventStoreError>;
 
     /** Publish only after the surrounding event/projection transaction commits. */
-    readonly publishCommitted: (
-      events: ReadonlyArray<ApplicationStoredEvent>,
-    ) => Effect.Effect<void>;
+    readonly publishCommitted: (events: readonly ApplicationStoredEvent[]) => Effect.Effect<void>;
 
     readonly streamApplicationEvents: (input?: {
       readonly afterSequence?: number;

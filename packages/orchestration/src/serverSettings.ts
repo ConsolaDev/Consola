@@ -687,7 +687,7 @@ interface LegacyProjectSettingsRow {
 // projectSettingsFolded prevents restarts from undoing later UI resets.
 function foldLegacyProjectSettings(
   settings: ServerSettings,
-  rows: ReadonlyArray<LegacyProjectSettingsRow>,
+  rows: readonly LegacyProjectSettingsRow[],
 ): ServerSettings {
   if (settings.projectSettingsFolded) return settings;
   if (
@@ -1226,7 +1226,7 @@ const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  const applySettingsSecretChanges = (changes: ReadonlyArray<SecretChange>) => {
+  const applySettingsSecretChanges = (changes: readonly SecretChange[]) => {
     const applied: Array<{
       readonly secretName: string;
       readonly previousValue: Option.Option<Uint8Array>;

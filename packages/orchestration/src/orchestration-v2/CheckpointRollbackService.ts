@@ -460,7 +460,7 @@ export const layer: Layer.Layer<
                   id,
                 }) as Event,
             );
-          const events: Array<OrchestrationV2DomainEvent> = [];
+          const events: OrchestrationV2DomainEvent[] = [];
           // First, so a client that sees the runs rolled back already knows what was left.
           if (input.requestId !== undefined && unrestorable.length > 0) {
             const thread = yield* projections.getThread(input.threadId);

@@ -130,7 +130,7 @@ function selectedServiceTier(selection: ModelSelection): string | undefined {
  * reported model, unless two distinct models were already seen.
  */
 function modelObservation(
-  models: ReadonlyArray<ReadonlyArray<string> | undefined>,
+  models: ReadonlyArray<readonly string[] | undefined>,
   label: (model: string) => string,
 ): Properties {
   const distinct = new Set(models.flatMap((entry) => entry ?? []));
@@ -216,7 +216,7 @@ function requestKind(origin: ProviderTurnOrigin | undefined) {
 }
 
 function sumOf(
-  usages: ReadonlyArray<TurnTokenUsage>,
+  usages: readonly TurnTokenUsage[],
   field:
     | 'inputTokens'
     | 'cachedInputTokens'

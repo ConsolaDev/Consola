@@ -29,9 +29,9 @@ export class AntigravityUsage extends Context.Service<
     readonly scan: (input: {
       readonly instances: ReadonlyArray<ProviderUsageInstance<AntigravitySettings>>;
       /** Configured instances that are off or not allowed; their T3-managed profiles stay unread. */
-      readonly unreadInstanceIds: ReadonlyArray<ProviderInstanceId>;
+      readonly unreadInstanceIds: readonly ProviderInstanceId[];
       readonly windowStartMs: number;
-    }) => Effect.Effect<ReadonlyArray<ProviderUsageScan>, UsageReadError>;
+    }) => Effect.Effect<readonly ProviderUsageScan[], UsageReadError>;
   }
 >()('@consola/harness-antigravity/server/AntigravityUsage') {}
 
@@ -88,7 +88,7 @@ const make = Effect.gen(function* () {
   }) {
     // No allowed instance means nothing to count, not even T3's own Antigravity profiles.
     if (instances.length === 0) return [];
-    const roots: Array<string> = [];
+    const roots: string[] = [];
     for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
     for (const { instanceId } of instances) {
       roots.push(path.join(yield* profileDirectory(instanceId), 'antigravity-acp'));
@@ -100,7 +100,7 @@ const make = Effect.gen(function* () {
     const profilesDir = path.join(host.paths.stateDir, 'providers', 'antigravity');
     const profiles = yield* fileSystem
       .readDirectory(profilesDir)
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      .pipe(Effect.orElseSucceed((): readonly string[] => []));
     for (const profile of profiles) {
       const profileDir = path.join(profilesDir, profile);
       if (!unreadProfiles.has(profileDir)) roots.push(path.join(profileDir, 'antigravity-acp'));

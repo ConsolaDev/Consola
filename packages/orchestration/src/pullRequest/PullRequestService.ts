@@ -292,11 +292,11 @@ export class PullRequestService extends Context.Service<
     /** Tails of the failing checks' logs, or only the named check's. */
     readonly checkLogs: (
       input: PullRequestRef & { readonly check?: string; readonly tailLines: number },
-    ) => Effect.Effect<ReadonlyArray<ProviderCheckLog>, PullRequestError>;
+    ) => Effect.Effect<readonly ProviderCheckLog[], PullRequestError>;
     /** Re-runs the failing checks, or only the named check. */
     readonly rerunChecks: (
       input: PullRequestRef & { readonly check?: string },
-    ) => Effect.Effect<ReadonlyArray<ProviderCheckRerun>, PullRequestError>;
+    ) => Effect.Effect<readonly ProviderCheckRerun[], PullRequestError>;
     readonly update: (input: PullRequestUpdateInput) => Effect.Effect<void, PullRequestError>;
     readonly comment: (input: PullRequestCommentInput) => Effect.Effect<void, PullRequestError>;
     readonly updateComment: (
@@ -378,14 +378,14 @@ export interface SupportedProject {
 
 interface WorkspaceProjects {
   /** Every project read, with its repository identity resolved. */
-  readonly projects: ReadonlyArray<OrchestrationProjectShell>;
-  readonly supported: ReadonlyArray<SupportedProject>;
+  readonly projects: readonly OrchestrationProjectShell[];
+  readonly supported: readonly SupportedProject[];
   readonly unimplemented: ReadonlyMap<
     string,
     { readonly kind: SourceControlProviderKind; readonly projectCount: number }
   >;
-  readonly viewerRoots: ReadonlyMap<string, ReadonlyArray<string>>;
-  readonly refinedProjectIdsByHost: ReadonlyMap<string, ReadonlyArray<ProjectId>>;
+  readonly viewerRoots: ReadonlyMap<string, readonly string[]>;
+  readonly refinedProjectIdsByHost: ReadonlyMap<string, readonly ProjectId[]>;
 }
 
 // Inherited by fibers forked inside the scope, so it is closed, not just dropped, when the scope ends.
@@ -398,14 +398,14 @@ const sharedProjectReads = Context.Reference<{
 
 interface RepositoryBatch {
   readonly key: string;
-  readonly entries: ReadonlyArray<PullRequestListEntry>;
-  readonly errors: ReadonlyArray<PullRequestListProjectError>;
+  readonly entries: readonly PullRequestListEntry[];
+  readonly errors: readonly PullRequestListProjectError[];
   readonly truncated: boolean;
   readonly nextCursor: string | null;
 }
 
 interface ListCursor extends ProviderListCursor {
-  readonly seenAt: ReadonlyArray<number>;
+  readonly seenAt: readonly number[];
 }
 
 const LIST_CURSOR_PATTERN =
@@ -430,8 +430,8 @@ function listCursorKey(host: string, repository: string): string {
 // Preserve exclusions across slices sharing a timestamp to avoid redelivery.
 function nextListCursor(
   previous: ListCursor | undefined,
-  fetched: ReadonlyArray<ProviderChangeRequest>,
-  delivered: ReadonlyArray<ProviderChangeRequest>,
+  fetched: readonly ProviderChangeRequest[],
+  delivered: readonly ProviderChangeRequest[],
   /** A provider may consume malformed offset-paged rows that never appear in `delivered`. */
   cursorAdvance = delivered.length,
   resumeAfter?: string,
@@ -445,7 +445,7 @@ function nextListCursor(
 function listCursorAt(
   previous: ListCursor | undefined,
   boundary: string,
-  fetched: ReadonlyArray<ProviderChangeRequest>,
+  fetched: readonly ProviderChangeRequest[],
   deliveredCount: number,
   resumeAfter?: string,
 ): string {
@@ -550,14 +550,14 @@ function withRateLimitBackoff(
       ),
     );
   const wrap =
-    <Args extends ReadonlyArray<unknown>, A>(
+    <Args extends readonly unknown[], A>(
       operation: string,
       call: (...args: Args) => Effect.Effect<A, PullRequestProviderError>,
       alwaysInteractive = false,
     ) =>
     (...args: Args) =>
       protect(operation, call(...args), alwaysInteractive);
-  const interactive = <Args extends ReadonlyArray<unknown>, A>(
+  const interactive = <Args extends readonly unknown[], A>(
     operation: string,
     call: (...args: Args) => Effect.Effect<A, PullRequestProviderError>,
   ) => wrap(operation, call, true);
@@ -718,7 +718,7 @@ function rankFilterOptions<A>(
     /** Ties keep the hosts' order instead of sorting by key. */
     readonly hostOrder?: boolean;
   },
-): { readonly items: ReadonlyArray<A>; readonly truncated: boolean } {
+): { readonly items: readonly A[]; readonly truncated: boolean } {
   const query = input.query?.trim().toLowerCase() ?? '';
   const unique = new Map<string, A>();
   for (const page of pages) {
@@ -805,7 +805,7 @@ export const make = Effect.gen(function* () {
    * of them.
    */
   const resolveRemoteHosts = Effect.fn('PullRequestService.resolveRemoteHosts')(function* (
-    projects: ReadonlyArray<OrchestrationProjectShell>,
+    projects: readonly OrchestrationProjectShell[],
     filter: Pick<PullRequestListInput, 'projectId' | 'host'>,
   ) {
     type Candidate = {
@@ -902,7 +902,7 @@ export const make = Effect.gen(function* () {
     // An SSH remote whose web host one checkout could not name may be named by the next; a
     // kind found without a host still stands if none can.
     const resolveKey = Effect.fn('PullRequestService.resolveRemoteHost')(function* (
-      candidates: ReadonlyArray<Candidate>,
+      candidates: readonly Candidate[],
     ) {
       let fallback: RemoteHost | null = null;
       for (const candidate of candidates) {
@@ -1289,7 +1289,7 @@ export const make = Effect.gen(function* () {
       const [host, kind, roots] = JSON.parse(key) as [
         string,
         SourceControlProviderKind,
-        ReadonlyArray<string>,
+        readonly string[],
       ];
       const registered = registry.get(kind);
       if (registered === null) {
@@ -1325,7 +1325,7 @@ export const make = Effect.gen(function* () {
   );
 
   const resolveViewers = (
-    projects: ReadonlyArray<SupportedProject>,
+    projects: readonly SupportedProject[],
     viewerRoots: WorkspaceProjects['viewerRoots'],
     options?: { readonly allowPaused: boolean },
   ) =>
@@ -1461,7 +1461,7 @@ export const make = Effect.gen(function* () {
       if (result.viewer !== null) viewers[result.host] = result.viewer;
     }
 
-    const providers: ReadonlyArray<PullRequestProviderSummary> = [
+    const providers: readonly PullRequestProviderSummary[] = [
       ...viewerResults.map((result) => {
         const capabilities = projects.find((project) => project.host === result.host)?.api
           .capabilities;
@@ -1641,8 +1641,8 @@ export const make = Effect.gen(function* () {
     };
 
     const readTogether = (
-      chunk: ReadonlyArray<SupportedProject>,
-    ): Effect.Effect<ReadonlyArray<RepositoryBatch>> => {
+      chunk: readonly SupportedProject[],
+    ): Effect.Effect<readonly RepositoryBatch[]> => {
       const first = chunk[0]!;
       const readAcross = first.api.listChangeRequestsAcross;
       const separately = () =>
@@ -1677,7 +1677,7 @@ export const make = Effect.gen(function* () {
       }).pipe(
         observeRead,
         Effect.flatMap(({ value: page, observedAt }) => {
-          const rows = new Map<string, Array<ProviderChangeRequest>>();
+          const rows = new Map<string, ProviderChangeRequest[]>();
           for (const item of page.items) {
             const key = item.repository.trim().toLowerCase();
             const held = rows.get(key);
@@ -1727,8 +1727,8 @@ export const make = Effect.gen(function* () {
       );
     };
 
-    const together = new Map<string, Array<SupportedProject>>();
-    const separate: Array<SupportedProject> = [];
+    const together = new Map<string, SupportedProject[]>();
+    const separate: SupportedProject[] = [];
     for (const project of readable) {
       if (project.api.listChangeRequestsAcross === undefined) {
         separate.push(project);
@@ -1739,7 +1739,7 @@ export const make = Effect.gen(function* () {
       if (group === undefined) together.set(key, [project]);
       else group.push(project);
     }
-    const reads: Array<Effect.Effect<ReadonlyArray<RepositoryBatch>>> = separate.map((project) =>
+    const reads: Array<Effect.Effect<readonly RepositoryBatch[]>> = separate.map((project) =>
       readRepository(project).pipe(Effect.map((batch) => [batch])),
     );
     for (const group of together.values()) {
@@ -3003,7 +3003,7 @@ export const make = Effect.gen(function* () {
       (entries) => {
         const first = entries[0]!;
         const readStats = first.project.api.listChangeRequestStats;
-        if (readStats === undefined) return Effect.succeed<ReadonlyArray<PullRequestDiffStat>>([]);
+        if (readStats === undefined) return Effect.succeed<readonly PullRequestDiffStat[]>([]);
         // Several projects can ask for the same pull request; each gets its own row.
         const requesters = new Map<
           string,
@@ -3029,21 +3029,20 @@ export const make = Effect.gen(function* () {
           })),
         }).pipe(
           Effect.map((read) =>
-            read.flatMap(
-              (stat): ReadonlyArray<PullRequestDiffStat> =>
-                (
-                  requesters.get(`${stat.repository.toLowerCase()} ${stat.number}`)?.projects ?? []
-                ).map((project) => ({
-                  projectId: project.project.id,
-                  host: project.host,
-                  repository: project.repository,
-                  number: stat.number,
-                  additions: stat.additions,
-                  deletions: stat.deletions,
-                })),
+            read.flatMap((stat): readonly PullRequestDiffStat[] =>
+              (
+                requesters.get(`${stat.repository.toLowerCase()} ${stat.number}`)?.projects ?? []
+              ).map((project) => ({
+                projectId: project.project.id,
+                host: project.host,
+                repository: project.repository,
+                number: stat.number,
+                additions: stat.additions,
+                deletions: stat.deletions,
+              })),
             ),
           ),
-          Effect.orElseSucceed((): ReadonlyArray<PullRequestDiffStat> => []),
+          Effect.orElseSucceed((): readonly PullRequestDiffStat[] => []),
         );
       },
       { concurrency: REPOSITORY_CONCURRENCY },
@@ -3238,9 +3237,7 @@ export const make = Effect.gen(function* () {
   });
 
   const filtersOfKey = (
-    slots: ReadonlyArray<
-      string | ReadonlyArray<string> | ReadonlyArray<ReadonlyArray<string>> | null
-    >,
+    slots: ReadonlyArray<string | readonly string[] | ReadonlyArray<readonly string[]> | null>,
   ): PullRequestListFilters => {
     const [draft, review, checks, author, labels, excludedLabels] = slots;
     return {
@@ -3248,7 +3245,7 @@ export const make = Effect.gen(function* () {
       ...(typeof review === 'string' ? { review: review as PullRequestListFilters['review'] } : {}),
       ...(typeof checks === 'string' ? { checks: checks as PullRequestListFilters['checks'] } : {}),
       ...(typeof author === 'string' ? { author } : {}),
-      ...(Array.isArray(labels) ? { labels: labels as ReadonlyArray<ReadonlyArray<string>> } : {}),
+      ...(Array.isArray(labels) ? { labels: labels as ReadonlyArray<readonly string[]> } : {}),
       ...(Array.isArray(excludedLabels) ? { excludedLabels } : {}),
     };
   };
@@ -3354,9 +3351,9 @@ export const make = Effect.gen(function* () {
         number,
         string,
         string | null,
-        ReadonlyArray<string | ReadonlyArray<string> | null> | null,
+        ReadonlyArray<string | readonly string[] | null> | null,
         string | null,
-        ReadonlyArray<string> | null,
+        readonly string[] | null,
         string | null,
         number | null,
         string | null,
@@ -3734,7 +3731,7 @@ export const make = Effect.gen(function* () {
       capacity: DIFF_CACHE_CAPACITY,
       timeToLive: (exit, key) => {
         if (!Exit.isSuccess(exit)) return Duration.zero;
-        const commit = (JSON.parse(key) as ReadonlyArray<unknown>)[2];
+        const commit = (JSON.parse(key) as readonly unknown[])[2];
         const ttl = Duration.toMillis(commit === null ? DIFF_CACHE_TTL : COMMIT_DIFF_CACHE_TTL);
         return Duration.millis(
           Math.max(0, exit.value.observedAt + ttl - clock.currentTimeMillisUnsafe()),
@@ -4162,7 +4159,7 @@ export const make = Effect.gen(function* () {
   });
 
   const credentialCached =
-    <I extends PullRequestRef, Args extends ReadonlyArray<unknown>, A, E>(
+    <I extends PullRequestRef, Args extends readonly unknown[], A, E>(
       read: (input: I, ...args: Args) => Effect.Effect<A, E>,
     ) =>
     (input: I, ...args: Args) =>

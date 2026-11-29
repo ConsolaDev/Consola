@@ -89,7 +89,7 @@ const isMissingCli = (cause: unknown) =>
   (PlatformError.isPlatformError(cause) && cause.reason._tag === 'NotFound') ||
   (cause instanceof Error && 'code' in cause && cause.code === 'ENOTDIR');
 
-const NOTHING_FORWARDED: ReadonlyArray<TailscaleServeRoute> = [];
+const NOTHING_FORWARDED: readonly TailscaleServeRoute[] = [];
 
 /** Tailscale answers that leave nothing forwarding here right now. */
 const NOTHING_TO_CLOSE: ReadonlySet<TailscaleStderrDiagnostic | undefined> = new Set([

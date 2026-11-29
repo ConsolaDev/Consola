@@ -224,7 +224,7 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
   environment: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
 ) {
-  let baseCertificates: Array<string> | undefined;
+  let baseCertificates: string[] | undefined;
   return Effect.fn('resourceTelemetry.desktopTelemetryReceiver.applyShellEnvironment')(function* (
     message: DesktopShellEnvironmentSnapshot,
   ) {

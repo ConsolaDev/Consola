@@ -34,7 +34,7 @@ export interface McpAppSnapshotInput {
   readonly tool: string;
   readonly resourceUri: string;
   /** The `contents` of the server's `resources/read` answer, as the CLI returned them. */
-  readonly contents: ReadonlyArray<unknown>;
+  readonly contents: readonly unknown[];
 }
 
 /** One process in the host's process table, with the start time that tells a reused pid apart. */
@@ -101,7 +101,7 @@ export class ProviderHost extends Context.Service<
      * Every process on the machine, from a native monitor that reads them faster than `ps`, where
      * the host has one (t3's desktop resource monitor, on macOS). Absent, a harness reads `ps`.
      */
-    readonly processIdentities?: Effect.Effect<ReadonlyArray<ProviderHostProcess>, unknown>;
+    readonly processIdentities?: Effect.Effect<readonly ProviderHostProcess[], unknown>;
     /**
      * Removes a document `snapshotMcpApp` saved, by its attachment id, when the tool row it was
      * saved for settled before the harness could attach it (Codex's capture). Nothing to remove is

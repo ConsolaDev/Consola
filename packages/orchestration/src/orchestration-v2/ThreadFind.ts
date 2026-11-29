@@ -199,9 +199,11 @@ function resultForSelection(
 
 export const makeThreadFind = Effect.fn('makeThreadFind')(function* (
   readIndex: (threadId: ThreadId) => Effect.Effect<
-    readonly (Omit<FindRow, 'position'> & {
-      readonly item: Pick<OrchestrationV2TurnItem, 'type' | 'runId'>;
-    })[],
+    ReadonlyArray<
+      Omit<FindRow, 'position'> & {
+        readonly item: Pick<OrchestrationV2TurnItem, 'type' | 'runId'>;
+      }
+    >,
     ProjectionStoreV2Error
   >,
 ) {

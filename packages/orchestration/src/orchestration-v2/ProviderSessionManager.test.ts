@@ -228,7 +228,7 @@ interface TestProviderRuntimeState {
   readonly closeCount: number;
   readonly interruptCount: number;
   readonly resumeCount: number;
-  readonly unloadedNativeThreadIds: ReadonlyArray<string>;
+  readonly unloadedNativeThreadIds: readonly string[];
   readonly eventQueues: ReadonlyMap<
     string,
     Queue.Queue<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>
@@ -1046,7 +1046,7 @@ function makePendingRuntimeRequestEvents(input: {
         occurredAt: input.now,
         payload: turnItem,
       },
-    ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+    ] satisfies readonly OrchestrationV2DomainEvent[];
     const providerEvents = [
       {
         type: 'runtime_request.updated' as const,
@@ -1064,7 +1064,7 @@ function makePendingRuntimeRequestEvents(input: {
         driver: CODEX_DRIVER,
         turnItem,
       },
-    ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>;
+    ] satisfies readonly ProviderAdapter.ProviderAdapterV2Event[];
     return { events, providerEvents, requestId, nodeId };
   });
 }
@@ -1210,7 +1210,7 @@ it.effect('ProviderSessionManagerV2 closes every live session for a provider ins
 it.effect('ProviderSessionManagerV2 opens provider sessions inside the installation gate', () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
-    const log: Array<string> = [];
+    const log: string[] = [];
     const effect = Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -3905,7 +3905,7 @@ it.effect.each(['stream failure', 'detach'] as const)(
           ],
         });
         const afterSequence = yield* eventSink.latestSequence({ threadId });
-        const expectedWork: ReadonlyArray<OrchestrationV2RestartCancelledBackgroundWork> = [
+        const expectedWork: readonly OrchestrationV2RestartCancelledBackgroundWork[] = [
           {
             kind: 'shell',
             label: 'python3 -m http.server (id dev-server)',

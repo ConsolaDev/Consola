@@ -15,9 +15,9 @@ export interface ProjectionReplayVerification {
   readonly schemaVersion: number;
   readonly expectedSequence: number;
   readonly projectionSequence: number;
-  readonly unreadableThreadIds: ReadonlyArray<ThreadId>;
-  readonly missingThreadIds: ReadonlyArray<ThreadId>;
-  readonly unexpectedThreadIds: ReadonlyArray<ThreadId>;
+  readonly unreadableThreadIds: readonly ThreadId[];
+  readonly missingThreadIds: readonly ThreadId[];
+  readonly unexpectedThreadIds: readonly ThreadId[];
 }
 
 export class ProjectionReplayError extends Schema.TaggedError<ProjectionReplayError>()(

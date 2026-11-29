@@ -49,8 +49,8 @@ export type EventStoreV2Error = typeof EventStoreV2Error.Type;
 export interface EventStoreV2Shape {
   readonly append: (input: {
     readonly commandId?: CommandId;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventStoreV2Error>;
+    readonly events: readonly OrchestrationV2DomainEvent[];
+  }) => Effect.Effect<readonly OrchestrationV2StoredEvent[], EventStoreV2Error>;
   readonly appendProjectEvent: (
     event: OrchestrationEventStore.UnsequencedProjectEvent,
   ) => Effect.Effect<ApplicationProjectEvent, EventStoreV2Error>;
@@ -68,7 +68,7 @@ export interface EventStoreV2Shape {
     readonly threadId?: ThreadId;
   }) => Effect.Effect<number, EventStoreV2Error>;
   readonly latestApplicationSequence: Effect.Effect<number, EventStoreV2Error>;
-  readonly publishCommitted: (events: ReadonlyArray<ApplicationStoredEvent>) => Effect.Effect<void>;
+  readonly publishCommitted: (events: readonly ApplicationStoredEvent[]) => Effect.Effect<void>;
 }
 
 export class EventStoreV2 extends Context.Service<EventStoreV2, EventStoreV2Shape>()(

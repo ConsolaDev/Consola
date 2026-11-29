@@ -18,7 +18,7 @@ import { createAttachmentId } from '../attachmentStore.ts';
 const encoder = new TextEncoder();
 
 function readMcpAppDocument(
-  contents: ReadonlyArray<unknown>,
+  contents: readonly unknown[],
   uri: string,
 ): { readonly html: string | null; readonly meta: unknown } | undefined {
   for (const content of contents) {
@@ -51,7 +51,7 @@ export const snapshotMcpApp = Effect.fn('McpAppSnapshot.snapshot')(function* (in
   readonly server: string;
   readonly tool: string;
   readonly resourceUri: string;
-  readonly contents: ReadonlyArray<unknown>;
+  readonly contents: readonly unknown[];
 }) {
   if (!input.resourceUri.startsWith(MCP_APP_RESOURCE_SCHEME)) return undefined;
   const document = readMcpAppDocument(input.contents, input.resourceUri);

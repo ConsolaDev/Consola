@@ -209,7 +209,7 @@ describe('sweepStaleLinuxCgroupSiblings', () => {
       ]) {
         yield* fileSystem.makeDirectory(path.join(parent, name));
       }
-      const removed: Array<string> = [];
+      const removed: string[] = [];
       AcpSessionRuntime.sweepStaleLinuxCgroupSiblings(parent, {
         currentPid: 77,
         isProcessAlive: (pid) => pid === 4003,

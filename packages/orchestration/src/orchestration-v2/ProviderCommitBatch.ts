@@ -75,7 +75,7 @@ interface StreamState {
   readonly owner: { active: boolean };
   readonly priority: StreamPriority | undefined;
   /** Queued snapshots not yet taken into a batch, in stream order. */
-  readonly jobs: Array<Job>;
+  readonly jobs: Job[];
   unsettled: number;
   servedAt: number;
   /** A control, failure or EOF of this stream waits for its queued snapshots. */
@@ -101,10 +101,10 @@ interface Job {
 }
 interface Unit {
   readonly job: Job;
-  readonly superseded: ReadonlyArray<Job>;
+  readonly superseded: readonly Job[];
 }
 interface Batch {
-  readonly units: ReadonlyArray<Unit>;
+  readonly units: readonly Unit[];
   readonly reason: 'ready' | 'limit';
   readonly dequeued: number;
 }
@@ -114,12 +114,12 @@ interface Batch {
  * same entity follows it in this stream with no first appearance of another entity in between.
  * Kept jobs stay in stream order, and entities first appear in the same order as before.
  */
-function coalesce(jobs: ReadonlyArray<Job>): Array<Unit> {
+function coalesce(jobs: readonly Job[]): Unit[] {
   const firstSeen = new Map<string, number>();
   jobs.forEach((job, index) => {
     if (!firstSeen.has(job.key)) firstSeen.set(job.key, index);
   });
-  const survivor: Array<number> = Array.from({ length: jobs.length }, (_, index) => index);
+  const survivor: number[] = Array.from({ length: jobs.length }, (_, index) => index);
   const nextOfKey = new Map<string, number>();
   for (let index = jobs.length - 1; index >= 0; index--) {
     const job = jobs[index]!;
@@ -132,7 +132,7 @@ function coalesce(jobs: ReadonlyArray<Job>): Array<Unit> {
     }
     if (replaced) survivor[index] = survivor[next]!;
   }
-  const superseded = new Map<number, Array<Job>>();
+  const superseded = new Map<number, Job[]>();
   jobs.forEach((job, index) => {
     const kept = survivor[index]!;
     if (kept !== index) superseded.set(kept, [...(superseded.get(kept) ?? []), job]);
@@ -284,7 +284,7 @@ export const make = Effect.fn('ProviderCommitBatch.make')(function* (
         return 0;
       });
     if (ready.length === 0) return undefined;
-    const units: Array<Unit> = [];
+    const units: Unit[] = [];
     let bytes = 0;
     let dequeued = 0;
     let reason: Batch['reason'] = 'ready';
@@ -308,7 +308,7 @@ export const make = Effect.fn('ProviderCommitBatch.make')(function* (
     return { units, reason, dequeued };
   };
   // Commits a prefix of `units` in one transaction and returns how many it took.
-  const commitPrefix = (units: ReadonlyArray<Unit>, reason: Batch['reason']) =>
+  const commitPrefix = (units: readonly Unit[], reason: Batch['reason']) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const outcomes = new Map<Job, Exit.Exit<void, CommitBatchError>>();
@@ -397,7 +397,7 @@ export const make = Effect.fn('ProviderCommitBatch.make')(function* (
    */
   const barrier = Effect.fnUntraced(function* <A, E, R>(
     effect: Effect.Effect<A, E, R>,
-    threadIds?: ReadonlyArray<string>,
+    threadIds?: readonly string[],
   ) {
     if (closed) return yield* Effect.interrupt;
     if (!enabled || (yield* CurrentWorker) === (yield* Effect.fiberId)) return yield* effect;

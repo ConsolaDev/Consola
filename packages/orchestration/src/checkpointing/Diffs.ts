@@ -5,7 +5,7 @@ export interface TurnDiffFileSummary {
   readonly deletions: number;
 }
 
-export function parseTurnDiffFilesFromNumstat(numstat: string): ReadonlyArray<TurnDiffFileSummary> {
+export function parseTurnDiffFilesFromNumstat(numstat: string): readonly TurnDiffFileSummary[] {
   const records = numstat.split('\0');
   const files: TurnDiffFileSummary[] = [];
 

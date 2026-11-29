@@ -64,14 +64,14 @@ type MessageDispatchMode = Extract<
  */
 export function isProviderSignOutPrompt(message: {
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
 }): boolean {
   return message.attachments.length === 0 && message.text.trim().toLowerCase() === '/logout';
 }
 
 export function isNativeMaintenanceCommand(message: {
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
   readonly context?: import('@consola/conversation').OrchestrationMessageContext | undefined;
 }): boolean {
   return (
@@ -167,9 +167,7 @@ export function canForkBusySourceNatively(
 }
 
 /** The run a follow-up to a finished child binds to: the latest active one, else the last that ran. */
-export function followUpOwnerRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-): OrchestrationV2Run | null {
+export function followUpOwnerRun(runs: readonly OrchestrationV2Run[]): OrchestrationV2Run | null {
   return (
     runs.filter(isActiveRun).toSorted((a, b) => b.ordinal - a.ordinal)[0] ?? latestExecutedRun(runs)
   );

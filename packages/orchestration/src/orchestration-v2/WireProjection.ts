@@ -142,7 +142,7 @@ export function capProjectionCheckpointFilesForWire(
     const item = capCheckpointItemFiles(row.item);
     return item === row.item ? row : { ...row, item };
   });
-  const unchanged = (next: ReadonlyArray<unknown>, previous: ReadonlyArray<unknown>) =>
+  const unchanged = (next: readonly unknown[], previous: readonly unknown[]) =>
     next.every((value, index) => value === previous[index]);
   return unchanged(checkpoints, projection.checkpoints) &&
     unchanged(turnItems, projection.turnItems) &&

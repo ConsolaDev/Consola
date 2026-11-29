@@ -67,7 +67,7 @@ function parseAntigravityVersion(version: string | null | undefined) {
   return match === null ? undefined : [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-function compareVersions(left: ReadonlyArray<number>, right: ReadonlyArray<number>) {
+function compareVersions(left: readonly number[], right: readonly number[]) {
   for (let index = 0; index < 3; index++) {
     const difference = (left[index] ?? 0) - (right[index] ?? 0);
     if (difference !== 0) return difference;
@@ -261,7 +261,7 @@ export function antigravityRuntimeModeForSessionMode(modeId: string): RuntimeMod
 }
 
 export function antigravityModelOptions(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[],
 ) {
   const model = configOptions.find((option) => option.id === 'model');
   if (model?.type !== 'select') return [];
@@ -270,7 +270,7 @@ export function antigravityModelOptions(
 
 /** Runtime 1.4 reports thinking as its own option; 1.3 encoded it in the model ID. */
 export function antigravityThinkingConfig(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
 ) {
   const option = configOptions?.find((candidate) => candidate.category === 'thought_level');
   return option?.type === 'select' ? option : undefined;
@@ -281,7 +281,7 @@ export function antigravityThinkingConfig(
  * still accepts the old IDs, so pass them through; the current model may have no thinking option.
  */
 function legacyAntigravityFamily(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[],
   model: string,
 ) {
   return antigravityModelOptions(configOptions)
@@ -291,7 +291,7 @@ function legacyAntigravityFamily(
 }
 
 function resolveAntigravityModel(input: {
-  readonly configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+  readonly configOptions: readonly EffectAcpSchema.SessionConfigOption[];
   readonly model: string | null | undefined;
   readonly defaultModel?: string | undefined;
 }): string | undefined {
@@ -430,17 +430,17 @@ const MAX_TOTAL_ATTACHMENT_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
 export const buildAntigravityPrompt = Effect.fn('buildAntigravityPrompt')(function* (input: {
   readonly input: string | undefined;
-  readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
+  readonly attachments: readonly ChatAttachment[] | undefined;
   readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
   readonly promptCapabilities: EffectAcpSchema.AgentCapabilities['promptCapabilities'];
 }): Effect.fn.Return<
-  ReadonlyArray<EffectAcpSchema.ContentBlock>,
+  readonly EffectAcpSchema.ContentBlock[],
   EffectAcpErrors.AcpError,
   FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const blocks: Array<EffectAcpSchema.ContentBlock> = [];
+  const blocks: EffectAcpSchema.ContentBlock[] = [];
   const text = input.input?.trim();
   if (text) blocks.push({ type: 'text', text });
   let totalBytes = 0;

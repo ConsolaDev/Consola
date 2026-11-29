@@ -75,7 +75,7 @@ export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePol
 
 export function providerRuntimeMode(
   runtimeMode: RuntimeMode,
-  supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined,
+  supportedRuntimeModes: readonly RuntimeMode[] | undefined,
 ): RuntimeMode {
   return supportedRuntimeModes === undefined ||
     supportedRuntimeModes.length === 0 ||

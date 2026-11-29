@@ -189,7 +189,7 @@ export class DeviceService extends Context.Service<
       {
         readonly agentDeviceId: string | null;
         readonly session: string;
-        readonly args: ReadonlyArray<string>;
+        readonly args: readonly string[];
         readonly installDirectory?: string | undefined;
       },
       DeviceError
@@ -202,7 +202,7 @@ export class DeviceService extends Context.Service<
       readonly threadId: ThreadId;
       readonly hostId: DeviceHostId;
       readonly deviceId: DeviceId;
-      readonly targetArgs: ReadonlyArray<string>;
+      readonly targetArgs: readonly string[];
     }) => Effect.Effect<Option.Option<string>, DeviceError>;
     readonly state: Effect.Effect<DeviceServiceState>;
     readonly subscribe: Effect.Effect<PubSub.Subscription<DeviceServiceState>, never, Scope.Scope>;
@@ -254,7 +254,7 @@ export class DeviceService extends Context.Service<
       hostId?: DeviceHostId,
     ) => Effect.Effect<DeviceAgentReadiness | null, DeviceError>;
     readonly currentReadiness: (hostId?: DeviceHostId) => Effect.Effect<DeviceReadiness | null>;
-    readonly sessionsForThread: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<DeviceSession>>;
+    readonly sessionsForThread: (threadId: ThreadId) => Effect.Effect<readonly DeviceSession[]>;
   }
 >()('@consola/orchestration/device/DeviceService') {}
 
@@ -265,7 +265,7 @@ interface ServiceState {
 export interface AgentDeviceLaunchers {
   readonly bind: (input: {
     readonly session: string;
-    readonly targetArgs: ReadonlyArray<string>;
+    readonly targetArgs: readonly string[];
   }) => Effect.Effect<string, DeviceError>;
   /** Removes every launcher whose session is not in `live`. */
   readonly prune: (live: ReadonlySet<string>) => Effect.Effect<void>;
@@ -365,7 +365,7 @@ export const makeWithHosts = Effect.fn('DeviceService.makeWithHosts')(function* 
     }),
   );
 
-  const releaseLaunchers = (sessions: ReadonlyArray<DeviceSession>) =>
+  const releaseLaunchers = (sessions: readonly DeviceSession[]) =>
     launcherLock.withPermit(
       Effect.forEach(
         sessions,
@@ -1056,7 +1056,7 @@ export const makeWithHosts = Effect.fn('DeviceService.makeWithHosts')(function* 
   const locate = <T extends { readonly hostId: DeviceHostId }>(
     state: DeviceServiceState,
     input: { readonly hostId?: DeviceHostId | undefined; readonly deviceId: DeviceId },
-    matches: ReadonlyArray<T>,
+    matches: readonly T[],
   ): Effect.Effect<Option.Option<T>, DeviceHostAmbiguousError | DeviceOnOtherHostError> => {
     const named = (id: DeviceHostId) => ({
       id,
@@ -1479,7 +1479,7 @@ export const make = Effect.gen(function* () {
         current.identityFile === previous.identityFile
       : JSON.stringify(current) === JSON.stringify(previous);
   const reconcile = Effect.fn('DeviceService.reconcile')(function* (
-    configuredHosts: ReadonlyArray<DeviceHostConfig>,
+    configuredHosts: readonly DeviceHostConfig[],
   ) {
     const next = yield* remoteSshDeviceHosts(configuredHosts).pipe(
       Effect.provide(localTargetContext),
@@ -1575,12 +1575,12 @@ export const make = Effect.gen(function* () {
   const changes = yield* settings.subscribeChanges;
   // Each kind has its own settings list; an id two lists share stays the first one's.
   const configuredHosts = (value: {
-    readonly deviceHosts: ReadonlyArray<SshDeviceHostConfig>;
-    readonly easDeviceHosts: ReadonlyArray<EasDeviceHostConfig>;
-    readonly simlockDeviceHosts: ReadonlyArray<SimlockDeviceHostConfig>;
+    readonly deviceHosts: readonly SshDeviceHostConfig[];
+    readonly easDeviceHosts: readonly EasDeviceHostConfig[];
+    readonly simlockDeviceHosts: readonly SimlockDeviceHostConfig[];
     readonly simlockDeviceHostsEnabled: boolean;
-  }): ReadonlyArray<DeviceHostConfig> => {
-    const hosts: Array<DeviceHostConfig> = [...value.deviceHosts];
+  }): readonly DeviceHostConfig[] => {
+    const hosts: DeviceHostConfig[] = [...value.deviceHosts];
     for (const host of [
       ...value.easDeviceHosts,
       ...(value.simlockDeviceHostsEnabled ? value.simlockDeviceHosts : []),

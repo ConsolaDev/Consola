@@ -64,7 +64,7 @@ const VERSION_PROBE_TIMEOUT_MS = 10_000;
 const GROK_ACP_INITIALIZE_TIMEOUT_MS = 20_000;
 const GROK_API_KEY_ENV = 'XAI_API_KEY';
 
-const GROK_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
+const GROK_BUILT_IN_MODELS: readonly ServerProviderModel[] = [
   {
     slug: GROK_DEFAULT_MODEL_SLUG,
     name: 'Grok Build',
@@ -111,9 +111,9 @@ export const buildInitialGrokProviderSnapshot = Effect.fn(
 });
 
 function grokModelsFromSettings(
-  customModels: ReadonlyArray<CustomModelSetting> | undefined,
-  builtInModels: ReadonlyArray<ServerProviderModel> = GROK_BUILT_IN_MODELS,
-): ReadonlyArray<ServerProviderModel> {
+  customModels: readonly CustomModelSetting[] | undefined,
+  builtInModels: readonly ServerProviderModel[] = GROK_BUILT_IN_MODELS,
+): readonly ServerProviderModel[] {
   return providerModelsFromSettings(builtInModels, customModels ?? [], EMPTY_CAPABILITIES);
 }
 
@@ -224,7 +224,7 @@ export function buildGrokModelCapabilities(model: EffectAcpSchema.ModelInfo): Mo
 
 function buildGrokModelsFromSessionModelState(
   modelState: EffectAcpSchema.SessionModelState | null | undefined,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   if (!modelState || modelState.availableModels.length === 0) {
     return [];
   }
@@ -250,7 +250,7 @@ function buildGrokModelsFromSessionModelState(
 
 export interface GrokModelsCliOutput {
   readonly authenticated: boolean | null;
-  readonly models: ReadonlyArray<ServerProviderModel>;
+  readonly models: readonly ServerProviderModel[];
 }
 
 /** Exit status is always 0; only output text indicates login state. */
@@ -293,7 +293,7 @@ function displayNameFromGrokModelSlug(slug: string): string {
 
 const runGrokCliCommand = Effect.fn('GrokProviderStatus.runGrokCliCommand')(function* (
   grokSettings: GrokSettings,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   environment: NodeJS.ProcessEnv,
 ) {
   const command = grokSettings.binaryPath || 'grok';
@@ -349,7 +349,7 @@ const decodeAvailableCommand = Schema.decodeUnknownOption(
 
 export function grokSlashCommandsFromInitialize(
   initialized: EffectAcpSchema.InitializeResponse,
-): ReadonlyArray<ServerProviderSlashCommand> {
+): readonly ServerProviderSlashCommand[] {
   const commands = decodeAvailableCommands(initialized._meta?.availableCommands);
   const byName = new Map<string, ServerProviderSlashCommand>([
     [COMPACT_SLASH_COMMAND.name, COMPACT_SLASH_COMMAND],

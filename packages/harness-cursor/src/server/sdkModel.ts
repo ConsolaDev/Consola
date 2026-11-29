@@ -43,7 +43,7 @@ export function cursorSdkParameterPriority(parameterId: string): number {
 
 export function cursorContextWindowTokens(
   modelSelection: ModelSelection,
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
 ): number | undefined {
   // The SDK forwards explicit values even when the catalog does not list them.
   const explicit = modelSelection.options?.find((option) => option.id === 'contextWindow');
@@ -63,7 +63,7 @@ export function cursorContextWindowTokens(
 // The SDK infers Max Mode from a model list it never refreshes, so pass it from T3's fresher catalog.
 function cursorSdkMaxMode(
   sdkModel: SDKModel | undefined,
-  params: ReadonlyArray<ModelParameterValue>,
+  params: readonly ModelParameterValue[],
 ): boolean {
   if (params.length === 0) return false;
   const variants = (sdkModel?.variants ?? []).filter((variant) =>
@@ -79,8 +79,8 @@ function cursorSdkMaxMode(
 
 export function cursorSdkModelSelection(
   modelSelection: ModelSelection,
-  models: ReadonlyArray<ServerProviderModel> = [],
-  sdkModels: ReadonlyArray<SDKModel> = [],
+  models: readonly ServerProviderModel[] = [],
+  sdkModels: readonly SDKModel[] = [],
 ): CursorSdkModelSelection {
   const explicit = modelSelection.options ?? [];
   const descriptors =

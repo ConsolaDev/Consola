@@ -507,7 +507,7 @@ describe('Antigravity stderr compatibility', () => {
 
 it.layer(NodeServices.layer)('Antigravity profile preparation', (it) => {
   const prepareSpawn = Effect.fn(function* (
-    bundles: ReadonlyArray<string>,
+    bundles: readonly string[],
     baseEnv: NodeJS.ProcessEnv = {},
     platform: NodeJS.Platform = 'linux',
   ) {

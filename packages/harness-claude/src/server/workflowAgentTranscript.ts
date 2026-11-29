@@ -40,7 +40,7 @@ export const WorkflowAgentTranscriptReadObserver = Context.Reference<
 });
 
 /** Skip harness bookkeeping (attachment and isMeta user lines) and lines without uuids needed for idempotent projection. */
-function parseWorkflowAgentTranscriptLines(contents: string): ReadonlyArray<unknown> {
+function parseWorkflowAgentTranscriptLines(contents: string): readonly unknown[] {
   return contents.split('\n').flatMap((line) => {
     if (line.trim().length === 0) return [];
     const entry = Option.getOrUndefined(decodeJsonLine(line));

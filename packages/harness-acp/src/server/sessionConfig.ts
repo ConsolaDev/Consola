@@ -29,7 +29,7 @@ export const isAcpThoughtLevelOption = (option: EffectAcpSchema.SessionConfigOpt
 
 export function flattenSelectChoices(
   options: EffectAcpSchema.SessionConfigSelectOptions,
-): ReadonlyArray<EffectAcpSchema.SessionConfigSelectOption> {
+): readonly EffectAcpSchema.SessionConfigSelectOption[] {
   return options.flatMap((candidate) => ('value' in candidate ? [candidate] : candidate.options));
 }
 
@@ -39,9 +39,9 @@ function selectChoices(
     readonly name: string;
     readonly description?: string | null | undefined;
   }>,
-): ReadonlyArray<ProviderOptionChoice> {
+): readonly ProviderOptionChoice[] {
   const seen = new Set<string>();
-  const choices: Array<ProviderOptionChoice> = [];
+  const choices: ProviderOptionChoice[] = [];
   for (const candidate of candidates) {
     const id = choiceId(candidate.value);
     if (id === undefined || seen.has(id)) continue;
@@ -58,10 +58,10 @@ function selectChoices(
 }
 
 export function acpProviderOptionDescriptors(input: {
-  readonly configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined;
+  readonly configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined;
   readonly modeState: AcpSessionModeState | undefined;
-}): ReadonlyArray<ProviderOptionDescriptor> {
-  const descriptors: Array<ProviderOptionDescriptor> = [];
+}): readonly ProviderOptionDescriptor[] {
+  const descriptors: ProviderOptionDescriptor[] = [];
   const seen = new Set<string>();
   const mirroredModeChoiceSets: Array<ReadonlySet<string>> = [];
   let hasModeCategory = false;

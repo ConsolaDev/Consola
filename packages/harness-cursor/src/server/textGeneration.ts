@@ -193,8 +193,8 @@ export const makeCursorTextGeneration = Effect.fn('makeCursorTextGeneration')(fu
   environment?: NodeJS.ProcessEnv,
   resolveApiKey?: Effect.Effect<string, ProviderSetupError>,
   withAccess?: CursorAuth['withAccess'],
-  getModels?: () => ReadonlyArray<ServerProviderModel>,
-  getSdkModels?: () => ReadonlyArray<SDKModel>,
+  getModels?: () => readonly ServerProviderModel[],
+  getSdkModels?: () => readonly SDKModel[],
   sdkRunner?: CursorAgentSdk.CursorAgentSdkRunner['Service'],
 ) {
   const fs = yield* FileSystem.FileSystem;

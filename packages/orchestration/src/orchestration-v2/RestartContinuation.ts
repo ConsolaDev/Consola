@@ -93,7 +93,7 @@ export const restartStopRequested = Effect.fn('RestartContinuation.restartStopRe
   function* <E>(
     getThreadRecords: <K extends ProjectionRecordField>(
       threadId: ThreadId,
-      fields: ReadonlyArray<K>,
+      fields: readonly K[],
       filter: ProjectionRecordFilter,
     ) => Effect.Effect<ProjectionRecords<K>, E>,
     thread: Pick<ProjectionRuntimeRecoveryState['thread'], 'id' | 'lineage' | 'forkedFrom'>,

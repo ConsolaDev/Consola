@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 export interface AgentScopeShape {
   readonly wrap: (input: {
     readonly command: string;
-    readonly args: ReadonlyArray<string>;
+    readonly args: readonly string[];
     readonly name: string;
     readonly threadId?: string | undefined;
     readonly env?: NodeJS.ProcessEnv | undefined;
@@ -55,7 +55,7 @@ export interface AgentControlGroups {
 
 export interface AgentScopeCommand {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   /** The systemd scope the command runs in, for `stop`. */
   readonly unit?: string | undefined;
 }
@@ -99,7 +99,7 @@ export interface AgentSystemdScope {
   readonly slice: string;
   readonly unit: string;
   readonly runtimeDir: string;
-  readonly options: ReadonlyArray<string>;
+  readonly options: readonly string[];
 }
 
 const quoteShell = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -113,7 +113,7 @@ export function agentScopeLauncherScript(launch: AgentScopeCommand): string {
 /** Exec at every step preserves the agent PID, stdio, and signals; systemd-run places it and descendants in the scope. */
 export function agentScopeCommand(input: {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly scope?: AgentSystemdScope | undefined;
   readonly shell?: string | undefined;
 }): AgentScopeCommand {

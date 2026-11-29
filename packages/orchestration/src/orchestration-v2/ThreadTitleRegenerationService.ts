@@ -136,7 +136,7 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2AppThread,
   ) {
     let title: string | undefined;
-    const history: Array<ReadonlyArray<OrchestrationV2ConversationMessage>> = [];
+    const history: Array<readonly OrchestrationV2ConversationMessage[]> = [];
     const seen = new Set([thread.id]);
     let current = thread;
     while (
@@ -180,7 +180,7 @@ const make = Effect.gen(function* () {
 
       let context: {
         readonly message: string;
-        readonly attachments: ReadonlyArray<ChatAttachment>;
+        readonly attachments: readonly ChatAttachment[];
       };
       if (input.kind.type === 'initial') {
         const messageId = input.kind.messageId;

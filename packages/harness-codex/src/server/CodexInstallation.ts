@@ -162,7 +162,7 @@ interface CodexInstallationService {
    */
   readonly checkForUpdate: Effect.Effect<void>;
   readonly remove: (
-    protectedBinaryPaths?: ReadonlyArray<string>,
+    protectedBinaryPaths?: readonly string[],
   ) => Effect.Effect<void, CodexInstallationError>;
 }
 export class CodexInstallation extends Context.Service<
@@ -431,7 +431,7 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
   });
   const runCommand = Effect.fn('CodexInstallation.runCommand')(function* (
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
   ) {
     const resolved = yield* resolveSpawnCommand(command, args).pipe(
       Effect.provideService(HostProcess.Platform, platform),
@@ -953,7 +953,7 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
   });
 
   const remove = Effect.fn('CodexInstallation.remove')(
-    function* (protectedBinaryPaths: ReadonlyArray<string> = []) {
+    function* (protectedBinaryPaths: readonly string[] = []) {
       yield* gate.withPermit(
         Effect.gen(function* () {
           if (isRunning(yield* SubscriptionRef.get(state)) || leases.size > 0) {
@@ -1009,7 +1009,7 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
     if (yield* fs.exists(managedDirectory)) {
       const entries = yield* fs
         .readDirectory(managedDirectory)
-        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+        .pipe(Effect.orElseSucceed((): readonly string[] => []));
       const now = yield* Clock.currentTimeMillis;
       for (const entry of entries) {
         if (!entry.startsWith('.install-') && !entry.startsWith('.active-')) continue;
@@ -1117,7 +1117,7 @@ export const makeLazyCodexInstallation = Effect.fn('makeLazyCodexInstallation')(
     changes: Stream.unwrap(Effect.map(built, (installation) => installation.changes)),
     checkForUpdate: Effect.flatMap(built, (installation) => installation.checkForUpdate),
     remove: Effect.fn('LazyCodexInstallation.remove')(function* (
-      protectedBinaryPaths?: ReadonlyArray<string>,
+      protectedBinaryPaths?: readonly string[],
     ) {
       return yield* (yield* built).remove(protectedBinaryPaths);
     }),

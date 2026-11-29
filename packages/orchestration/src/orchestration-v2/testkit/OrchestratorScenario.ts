@@ -108,14 +108,14 @@ export type OrchestratorV2ScenarioStep =
 
 export interface OrchestratorV2Scenario {
   readonly name: string;
-  readonly commands: ReadonlyArray<OrchestrationV2Command>;
-  readonly steps?: ReadonlyArray<OrchestratorV2ScenarioStep>;
-  readonly projectionThreadIds?: ReadonlyArray<ThreadId>;
+  readonly commands: readonly OrchestrationV2Command[];
+  readonly steps?: readonly OrchestratorV2ScenarioStep[];
+  readonly projectionThreadIds?: readonly ThreadId[];
 }
 
 export interface OrchestratorV2ScenarioResult {
-  readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
-  readonly domainEvents: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly storedEvents: readonly OrchestrationV2StoredEvent[];
+  readonly domainEvents: readonly OrchestrationV2DomainEvent[];
   readonly projections: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection>;
   readonly shellSnapshot: OrchestrationV2ThreadShellSnapshot;
   readonly capturedShellSnapshots: ReadonlyMap<string, OrchestrationV2ThreadShellSnapshot>;
@@ -135,7 +135,7 @@ export class OrchestratorV2ScenarioStepError extends Schema.TaggedError<Orchestr
   }
 }
 
-function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<ThreadId> {
+function commandThreadIds(command: OrchestrationV2Command): readonly ThreadId[] {
   switch (command.type) {
     case 'thread.create':
     case 'thread.stop':
@@ -201,9 +201,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
   }
 }
 
-function scenarioSteps(
-  scenario: OrchestratorV2Scenario,
-): ReadonlyArray<OrchestratorV2ScenarioStep> {
+function scenarioSteps(scenario: OrchestratorV2Scenario): readonly OrchestratorV2ScenarioStep[] {
   return (
     scenario.steps ??
     scenario.commands.map((command) => ({
@@ -214,7 +212,7 @@ function scenarioSteps(
   );
 }
 
-function scenarioCommands(scenario: OrchestratorV2Scenario): ReadonlyArray<OrchestrationV2Command> {
+function scenarioCommands(scenario: OrchestratorV2Scenario): readonly OrchestrationV2Command[] {
   return scenarioSteps(scenario).flatMap((step) =>
     step.type === 'dispatch' ? [step.command] : [],
   );
@@ -249,7 +247,7 @@ const yieldToRuntime = Effect.yieldNow.pipe(
   ),
 );
 
-function collectProjectionThreadIds(scenario: OrchestratorV2Scenario): ReadonlyArray<ThreadId> {
+function collectProjectionThreadIds(scenario: OrchestratorV2Scenario): readonly ThreadId[] {
   if (scenario.projectionThreadIds) {
     return scenario.projectionThreadIds;
   }
@@ -277,8 +275,8 @@ export function runOrchestratorV2Scenario(
   return Effect.scoped(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const storedEventGroups: Array<ReadonlyArray<OrchestrationV2StoredEvent>> = [];
-      const observedStoredEvents = yield* Ref.make<Array<OrchestrationV2StoredEvent>>([]);
+      const storedEventGroups: Array<readonly OrchestrationV2StoredEvent[]> = [];
+      const observedStoredEvents = yield* Ref.make<OrchestrationV2StoredEvent[]>([]);
       let releaseWatch:
         | { readonly threadId: ThreadId; readonly released: Deferred.Deferred<void> }
         | undefined;
@@ -299,7 +297,7 @@ export function runOrchestratorV2Scenario(
       );
       const backgroundDispatches = new Map<
         string,
-        Fiber.Fiber<ReadonlyArray<OrchestrationV2StoredEvent>, Orchestrator.OrchestratorV2Error>
+        Fiber.Fiber<readonly OrchestrationV2StoredEvent[], Orchestrator.OrchestratorV2Error>
       >();
       const capturedShellSnapshots = new Map<string, OrchestrationV2ThreadShellSnapshot>();
       let anonymousBackgroundDispatchIndex = 0;

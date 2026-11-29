@@ -133,7 +133,7 @@ export const makeAcpRegistryAuth = Effect.fn('makeAcpRegistryAuth')(function* (o
       ));
 
   let knownMethods:
-    | { readonly version: string | null; readonly methods: ReadonlyArray<ProviderAuthMethod> }
+    | { readonly version: string | null; readonly methods: readonly ProviderAuthMethod[] }
     | undefined;
   const discoverMethods = Effect.scoped(
     Effect.gen(function* () {

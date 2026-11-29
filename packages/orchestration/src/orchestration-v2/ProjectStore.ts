@@ -91,9 +91,9 @@ export class ProjectStoreV2 extends Context.Service<
       options?: { readonly includeDeleted?: boolean },
     ) => Effect.Effect<Option.Option<ProjectRow>, ProjectStoreV2Error>;
     readonly list: (options?: {
-      readonly projectIds?: ReadonlyArray<ProjectId>;
+      readonly projectIds?: readonly ProjectId[];
       readonly includeDeleted?: boolean;
-    }) => Effect.Effect<ReadonlyArray<ProjectRow>, ProjectStoreV2Error>;
+    }) => Effect.Effect<readonly ProjectRow[], ProjectStoreV2Error>;
     /** Workspace roots match by exact string; callers normalize before asking. */
     readonly findActiveByWorkspaceRoot: (
       workspaceRoot: string,
@@ -102,8 +102,8 @@ export class ProjectStoreV2 extends Context.Service<
       projectId: ProjectId,
     ) => Effect.Effect<Option.Option<OrchestrationProjectShell>, ProjectStoreV2Error>;
     readonly listShells: (options?: {
-      readonly projectIds?: ReadonlyArray<ProjectId>;
-    }) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, ProjectStoreV2Error>;
+      readonly projectIds?: readonly ProjectId[];
+    }) => Effect.Effect<readonly OrchestrationProjectShell[], ProjectStoreV2Error>;
   }
 >()('@consola/orchestration/orchestration-v2/ProjectStore/ProjectStoreV2') {}
 

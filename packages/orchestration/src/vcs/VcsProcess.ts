@@ -30,7 +30,7 @@ import * as ProcessRunner from '@consola/harness-core/server/processRunner';
 export interface VcsProcessInput {
   readonly operation: string;
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd: string;
   readonly spawnCwd?: string;
   readonly stdin?: string;

@@ -216,9 +216,9 @@ export interface OpenCodeCommandResult {
 
 export interface OpenCodeInventory {
   readonly providerList: ProviderListResponse;
-  readonly agents: ReadonlyArray<Agent>;
-  readonly skills: ReadonlyArray<OpenCodeSkill>;
-  readonly commands?: ReadonlyArray<OpenCodeSlashCommand>;
+  readonly agents: readonly Agent[];
+  readonly skills: readonly OpenCodeSkill[];
+  readonly commands?: readonly OpenCodeSlashCommand[];
 }
 
 export type OpenCodeSlashCommand = Pick<Command, 'name' | 'description' | 'source' | 'hints'>;
@@ -229,14 +229,13 @@ export const loadOpenCodeCommands = (client: OpencodeClient, requestSignal?: Abo
       signal: requestSignal === undefined ? signal : AbortSignal.any([signal, requestSignal]),
     }),
   ).pipe(
-    Effect.map(
-      (result): ReadonlyArray<OpenCodeSlashCommand> =>
-        (result.data ?? []).map(({ name, description, source, hints }) => ({
-          name,
-          ...(description === undefined ? {} : { description }),
-          ...(source === undefined ? {} : { source }),
-          hints,
-        })),
+    Effect.map((result): readonly OpenCodeSlashCommand[] =>
+      (result.data ?? []).map(({ name, description, source, hints }) => ({
+        name,
+        ...(description === undefined ? {} : { description }),
+        ...(source === undefined ? {} : { source }),
+        hints,
+      })),
     ),
   );
 
@@ -258,7 +257,7 @@ const loadOpenCodeProviders = (client: OpencodeClient) =>
 
 const loadOpenCodeAgents = (client: OpencodeClient) =>
   runOpenCodeSdk('app.agents', (signal) => client.app.agents(undefined, { signal })).pipe(
-    Effect.map((result): ReadonlyArray<Agent> => result.data ?? []),
+    Effect.map((result): readonly Agent[] => result.data ?? []),
   );
 
 /** The providers and agents OpenCode resolves for the client's directory. Fails if either read does. */
@@ -358,7 +357,7 @@ export class OpenCodeRuntime extends Context.Service<
     }) => Effect.Effect<OpenCodeServerConnection, OpenCodeRuntimeError, Scope.Scope>;
     readonly runOpenCodeCommand: (input: {
       readonly binaryPath: string;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
       readonly environment?: NodeJS.ProcessEnv;
       readonly cwd?: string;
     }) => Effect.Effect<OpenCodeCommandResult, OpenCodeRuntimeError>;
@@ -372,7 +371,7 @@ export class OpenCodeRuntime extends Context.Service<
     ) => Effect.Effect<OpenCodeInventory, OpenCodeRuntimeError>;
     readonly loadOpenCodeSkills: (
       client: OpencodeClient,
-    ) => Effect.Effect<ReadonlyArray<OpenCodeSkill>, OpenCodeRuntimeError>;
+    ) => Effect.Effect<readonly OpenCodeSkill[], OpenCodeRuntimeError>;
   }
 >()('@consola/harness-opencode/server/OpenCodeRuntime') {}
 
@@ -440,10 +439,10 @@ function isOpenCodeNativeFilePart(input: {
 }
 
 export function toOpenCodeFileParts(input: {
-  readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
+  readonly attachments: readonly ChatAttachment[] | undefined;
   readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
-}): Array<FilePartInput> {
-  const parts: Array<FilePartInput> = [];
+}): FilePartInput[] {
+  const parts: FilePartInput[] = [];
 
   for (const attachment of input.attachments ?? []) {
     if (
@@ -491,7 +490,7 @@ export function toOpenCodePermissionReply(
 export function toOpenCodeQuestionAnswers(
   request: QuestionRequest,
   answers: Record<string, unknown>,
-): Array<QuestionAnswer> {
+): QuestionAnswer[] {
   return request.questions.map((question, index) => {
     const raw =
       answers[openCodeQuestionId(index, question)] ??
@@ -525,7 +524,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
   const agentScope = yield* AgentScope;
   const random = yield* SecureRandom.SecureRandom;
   // npm's Windows shim lets the child escape libuv kill-on-close; run its executable directly.
-  const resolveCommand = (command: string, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) =>
+  const resolveCommand = (command: string, args: readonly string[], env?: NodeJS.ProcessEnv) =>
     resolveSpawnCommand(command, args, { ...(env ? { env } : {}), bypassNpmShim: true });
 
   const runOpenCodeCommand: OpenCodeRuntime['Service']['runOpenCodeCommand'] = Effect.fn(
@@ -885,13 +884,13 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       ),
     );
   const loadSkills = (client: OpencodeClient) =>
-    loadOpenCodeSkills(client).pipe(Effect.orElseSucceed((): ReadonlyArray<OpenCodeSkill> => []));
+    loadOpenCodeSkills(client).pipe(Effect.orElseSucceed((): readonly OpenCodeSkill[] => []));
 
   const loadOpenCodeInventory: OpenCodeRuntime['Service']['loadOpenCodeInventory'] = (client) =>
     Effect.all(
       [
         loadOpenCodeProviders(client),
-        loadOpenCodeAgents(client).pipe(Effect.orElseSucceed((): ReadonlyArray<Agent> => [])),
+        loadOpenCodeAgents(client).pipe(Effect.orElseSucceed((): readonly Agent[] => [])),
         loadSkills(client),
         loadOpenCodeCommands(client).pipe(Effect.orElseSucceed(() => [])),
       ],

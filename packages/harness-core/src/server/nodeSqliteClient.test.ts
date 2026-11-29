@@ -24,11 +24,11 @@ import { vi } from 'vite-plus/test';
 
 import * as SqliteClient from './nodeSqliteClient.ts';
 
-const startedWorkers = vi.hoisted((): Array<NodeWorkerThreads.Worker> => []);
+const startedWorkers = vi.hoisted((): NodeWorkerThreads.Worker[] => []);
 const workerExits = vi.hoisted(() => new WeakMap<NodeWorkerThreads.Worker, Promise<void>>());
 const silentWorkers = vi.hoisted(() => ({ on: false, readyOnTerminate: false }));
 const failingWorkers = vi.hoisted(() => ({ message: undefined as string | undefined }));
-const checkpointWorkers = vi.hoisted((): Array<NodeWorkerThreads.Worker> => []);
+const checkpointWorkers = vi.hoisted((): NodeWorkerThreads.Worker[] => []);
 
 vi.mock('node:worker_threads', async (importOriginal) => {
   const actual = await importOriginal<typeof NodeWorkerThreads>();
@@ -208,8 +208,8 @@ it.effect.each([false, true])('batches worker results without losing rows (reade
       const worker = startedWorkers
         .filter((candidate) => !checkpointWorkers.includes(candidate))
         .at(-1)!;
-      const batches: Array<ReadonlyArray<unknown>> = [];
-      const record = (reply: { rows?: ReadonlyArray<unknown> }) => {
+      const batches: Array<readonly unknown[]> = [];
+      const record = (reply: { rows?: readonly unknown[] }) => {
         if (Array.isArray(reply.rows) && reply.rows.length > 0) batches.push(reply.rows);
       };
       worker.prependListener('message', record);
@@ -698,12 +698,12 @@ it.effect('uses the writer when the reader cannot open the database', () =>
 );
 
 const withLogLines = <A, E, R>(
-  use: (lines: Queue.Queue<ReadonlyArray<unknown>>) => Effect.Effect<A, E, R>,
+  use: (lines: Queue.Queue<readonly unknown[]>) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
-    const lines = yield* Queue.unbounded<ReadonlyArray<unknown>>();
+    const lines = yield* Queue.unbounded<readonly unknown[]>();
     const logger = Logger.make(({ logLevel, message }) => {
-      Queue.offerUnsafe(lines, [logLevel, ...(message as ReadonlyArray<unknown>)]);
+      Queue.offerUnsafe(lines, [logLevel, ...(message as readonly unknown[])]);
     });
     return yield* use(lines).pipe(
       Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
@@ -712,7 +712,7 @@ const withLogLines = <A, E, R>(
 
 const readConnection = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
-    const spans: Array<Tracer.Span> = [];
+    const spans: Tracer.Span[] = [];
     const observe: Statement.Transformer = (statement, _sql, _fiber, span) =>
       Effect.sync(() => {
         spans.push(span);

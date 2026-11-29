@@ -27,7 +27,7 @@ const NO_BACKGROUND_MAINTENANCE = ['-c', 'maintenance.auto=false', '-c', 'gc.aut
 
 function runGit(
   cwd: string,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
 ): Effect.Effect<
   void,
   ReplayFixtureGitCommandError | PlatformError.PlatformError,

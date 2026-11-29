@@ -233,7 +233,7 @@ const TERMINAL_SHELL_PROGRAMS = new Set([
 
 function shellCommandArgumentIndex(
   shell: string,
-  tokens: ReadonlyArray<string>,
+  tokens: readonly string[],
   start: number,
 ): number | null {
   for (let index = start; index < tokens.length; index += 1) {
@@ -482,7 +482,7 @@ type ShellCommentRange = {
 function commandWithoutShellComments(
   command: string,
   end: number,
-  comments: ReadonlyArray<ShellCommentRange>,
+  comments: readonly ShellCommentRange[],
 ): string {
   let result = '';
   let cursor = 0;
@@ -537,7 +537,7 @@ function readHeredocDelimiter(
 function commandAfterHeredocs(
   command: string,
   start: number,
-  heredocs: ReadonlyArray<Heredoc>,
+  heredocs: readonly Heredoc[],
 ): string | null {
   let cursor = start;
   for (const heredoc of heredocs) {
@@ -791,7 +791,7 @@ function withoutShellLineContinuations(command: string, joinCrlf = true): string
   return normalizedCommand;
 }
 
-function indexAfterShellRedirection(tokens: ReadonlyArray<string>, index: number): number | null {
+function indexAfterShellRedirection(tokens: readonly string[], index: number): number | null {
   const token = tokens[index];
   if (!token || /^[<>]\(/u.test(token)) return null;
   const match = token.match(
@@ -802,13 +802,13 @@ function indexAfterShellRedirection(tokens: ReadonlyArray<string>, index: number
   return tokens[index + 1] === undefined ? tokens.length + 1 : index + 2;
 }
 
-function serializeShellTokens(tokens: ReadonlyArray<string>): string {
+function serializeShellTokens(tokens: readonly string[]): string {
   return tokens.map((token) => `'${token.replaceAll("'", "'\\''")}'`).join(' ');
 }
 
 function transparentWrapperCommandIndex(
   wrapper: string,
-  tokens: ReadonlyArray<string>,
+  tokens: readonly string[],
   index: number,
 ): number | null {
   if (wrapper === 'bundle') {
@@ -960,7 +960,7 @@ type WindowsShellPayload = {
 
 function windowsShellPayloadProgramName(
   shell: string,
-  tokens: ReadonlyArray<string>,
+  tokens: readonly string[],
   start: number,
   depth: number,
   remainingCommand: string | null,
@@ -1015,7 +1015,7 @@ function windowsShellPayloadProgramName(
   return { matched: false, program: null };
 }
 
-function startProcessProgramName(tokens: ReadonlyArray<string>, start: number): string | null {
+function startProcessProgramName(tokens: readonly string[], start: number): string | null {
   for (let index = start; index < tokens.length; index += 1) {
     const token = tokens[index]!;
     const option = token.toLowerCase();
@@ -1128,7 +1128,7 @@ function literalCommandAliasProgramName(command: string): string | null {
 
 function wrappedShellCommandProgramName(
   wrapper: string,
-  tokens: ReadonlyArray<string>,
+  tokens: readonly string[],
   start: number,
   depth: number,
   remainingCommand: string | null,
@@ -1577,7 +1577,7 @@ function withoutShellWrapper(command: string): string {
   return tokens[scriptIndex]?.trim() || trimmed;
 }
 
-function windowsShellScriptIndex(shell: string, tokens: ReadonlyArray<string>): number | null {
+function windowsShellScriptIndex(shell: string, tokens: readonly string[]): number | null {
   for (let index = 1; index < tokens.length; index += 1) {
     const option = tokens[index]!.toLowerCase();
     if (shell === 'cmd') {

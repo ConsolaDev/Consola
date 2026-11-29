@@ -46,7 +46,7 @@ export function nextScheduledRunAt(
   return null;
 }
 
-function weekdayKey(weekdays: ReadonlyArray<number> | undefined): string {
+function weekdayKey(weekdays: readonly number[] | undefined): string {
   const unique = [...new Set(weekdays ?? [])].toSorted((x, y) => x - y);
   if (unique.length === 0 || unique.length === 7) return 'daily';
   return unique.join(',');

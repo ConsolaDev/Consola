@@ -39,7 +39,7 @@ export const isolateNotificationHandler = <E, R>(effect: Effect.Effect<void, E, 
     ),
   );
 
-export const runHandler = Effect.fnUntraced(function* <A, B, Args extends ReadonlyArray<unknown>>(
+export const runHandler = Effect.fnUntraced(function* <A, B, Args extends readonly unknown[]>(
   handler: ((payload: A, ...args: Args) => Effect.Effect<B, AcpError.AcpError>) | undefined,
   payload: A,
   method: string,

@@ -156,7 +156,7 @@ const decodeAppJson = Schema.decodeUnknownOption(
 const projectIdsOf = Effect.fn('easProjectId.projectIdsOf')(function* (dir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const ids: Array<string> = [];
+  const ids: string[] = [];
   const configFile = yield* Effect.findFirst(CONFIG_FILES, (file) =>
     fs.exists(path.join(dir, file)).pipe(Effect.orElseSucceed(() => false)),
   );

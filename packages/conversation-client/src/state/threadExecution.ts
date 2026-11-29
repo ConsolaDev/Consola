@@ -339,7 +339,7 @@ export function deriveReportedModelSelection(projection: ThreadStructure): Model
   return providerThread?.nativeMetadata?.modelSelection ?? null;
 }
 
-export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
+export const REASONING_EFFORT_OPTION_IDS: readonly string[] = [
   'reasoningEffort',
   'effort',
   'reasoning',
@@ -351,7 +351,7 @@ export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
 
 export function formatModelSelectionEffort(
   selection: ModelSelection,
-  models: ReadonlyArray<ServerProviderModel> = [],
+  models: readonly ServerProviderModel[] = [],
   reportedSelection?: ModelSelection | null,
 ): string | null {
   const caps = models.find((model) => model.slug === selection.model)?.capabilities;
@@ -406,7 +406,7 @@ export function formatSubagentEffort(input: {
 /** The raw saved effort, preferring the option the model marks as its reasoning control. */
 export function readSelectedEffortValue(
   selection: ModelSelection | undefined,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> = [],
+  descriptors: readonly ProviderOptionDescriptor[] = [],
 ): string | null {
   const ids = [
     ...descriptors.flatMap((descriptor) =>
@@ -667,7 +667,7 @@ export function deriveUsageLimitNoticeRows(
 
 export function withoutUsageLimitNoticeRows<
   Row extends OrchestrationV2ThreadProjection['visibleTurnItems'][number],
->(rows: ReadonlyArray<Row>, notice: UsageLimitNoticeRows | null): ReadonlyArray<Row> {
+>(rows: readonly Row[], notice: UsageLimitNoticeRows | null): readonly Row[] {
   if (notice === null) return rows;
   const hidden = ({ item }: Row) =>
     notice.itemIds.has(item.id) ||
@@ -792,11 +792,11 @@ export interface PendingBackgroundWorkItem {
 
 export interface PendingBackgroundWorkPresentation {
   readonly title: string;
-  readonly items: ReadonlyArray<PendingBackgroundWorkItem>;
+  readonly items: readonly PendingBackgroundWorkItem[];
   readonly waiting: boolean;
 }
 
-function joinWithAnd(parts: ReadonlyArray<string>, resolve: MFunctionType): string {
+function joinWithAnd(parts: readonly string[], resolve: MFunctionType): string {
   if (parts.length <= 1) return parts.join('');
   return resolve(
     msg('{items} and {last}', { items: parts.slice(0, -1).join(', '), last: parts.at(-1)! }),
@@ -808,7 +808,7 @@ export const BACKGROUND_WORK_STOP_RETRY_AFTER_MS = 10_000;
 
 export interface BackgroundWorkStopRequest {
   readonly threadKey: string;
-  readonly taskIds: ReadonlyArray<string>;
+  readonly taskIds: readonly string[];
   readonly retryAt: number | null;
 }
 
@@ -824,7 +824,7 @@ export function isBackgroundWorkStopPending(
 }
 
 export function presentPendingBackgroundWork(
-  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  tasks: readonly OrchestrationV2PendingBackgroundTask[],
   resolve: MFunctionType = mFallback,
 ): PendingBackgroundWorkPresentation | null {
   if (tasks.length === 0) return null;
@@ -928,7 +928,7 @@ export function presentProviderGoal(
   working: boolean,
   resolve: MFunctionType = mFallback,
 ): ProviderGoalPresentation {
-  const usage: Array<string> = [];
+  const usage: string[] = [];
   if (goal.tokensUsed !== undefined && goal.tokensUsed > 0) {
     usage.push(
       goal.tokenBudget == null

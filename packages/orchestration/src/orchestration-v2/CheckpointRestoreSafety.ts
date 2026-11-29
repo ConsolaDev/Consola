@@ -65,7 +65,7 @@ export const isCheckpointRestoreIsolated = Effect.fn('orchestrationV2.isCheckpoi
         const threads = [...shell.threads, ...shell.archivedThreads];
         const threadsById = new Map(threads.map((candidate) => [candidate.id, candidate]));
         const subagentAncestors = (candidate: OrchestrationV2ThreadShell) => {
-          const ancestors: OrchestrationV2AppThread['id'][] = [];
+          const ancestors: Array<OrchestrationV2AppThread['id']> = [];
           const seen = new Set<string>();
           let current: OrchestrationV2ThreadShell | undefined = candidate;
           while (current !== undefined && !seen.has(current.id)) {
@@ -81,7 +81,7 @@ export const isCheckpointRestoreIsolated = Effect.fn('orchestrationV2.isCheckpoi
         };
         const ancestorProviders = new Map<
           OrchestrationV2AppThread['id'],
-          ReadonlyArray<OrchestrationV2ProviderThread>
+          readonly OrchestrationV2ProviderThread[]
         >();
         const checkedPaths = new Set<string>();
         for (const otherThread of threads) {

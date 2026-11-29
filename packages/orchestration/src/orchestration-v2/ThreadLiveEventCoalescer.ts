@@ -47,8 +47,8 @@ function coalescibleUpdateKey(input: ThreadLiveEvent): string | null {
 // These events replace whole entities. Keep each survivor at its original
 // position/sequence so a resume cursor cannot skip an unrelated earlier update.
 export function coalesceLiveUpdatedEvents(
-  events: ReadonlyArray<ThreadLiveEvent>,
-): ReadonlyArray<ThreadLiveEvent> {
+  events: readonly ThreadLiveEvent[],
+): readonly ThreadLiveEvent[] {
   const latestUpdates = new Map<string, number>();
   const superseded = new Set<number>();
   const pendingKeys = new Map<ThreadLiveEvent['event']['type'], string>();
@@ -133,7 +133,7 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
 
   // Keep each source batch together so a synchronization marker cannot pass
   // events already pulled from PubSub but still being coalesced.
-  const offerAll = Effect.fnUntraced(function* (inputs: ReadonlyArray<ThreadLiveInput>) {
+  const offerAll = Effect.fnUntraced(function* (inputs: readonly ThreadLiveInput[]) {
     yield* mutex.withPermits(1)(
       Effect.forEach(
         inputs,

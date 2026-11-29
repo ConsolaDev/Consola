@@ -11,7 +11,7 @@ export interface WebhookRequest {
 
 export interface RenderedWebhookPrompt {
   readonly prompt: string;
-  readonly missing: ReadonlyArray<string>;
+  readonly missing: readonly string[];
 }
 
 const CREDENTIAL_NAME =
@@ -72,7 +72,7 @@ const WILDCARD = /^(.*)\[\]$/;
  * empty list, as Go senders such as Forgejo encode one, and on any other
  * non-array it is undefined.
  */
-function lookup(root: unknown, segments: ReadonlyArray<string>): unknown {
+function lookup(root: unknown, segments: readonly string[]): unknown {
   let current = root;
   for (const [index, segment] of segments.entries()) {
     if (current === null || typeof current !== 'object') return undefined;

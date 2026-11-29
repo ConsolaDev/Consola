@@ -143,7 +143,7 @@ export type BackgroundWorkLossCause = 'server_restart' | 'provider_exit';
 
 /** Bounds entries and labels to protect the context budget. */
 export function restartCancelledBackgroundWorkNote(
-  work: ReadonlyArray<Work>,
+  work: readonly Work[],
   cause: BackgroundWorkLossCause = 'server_restart',
 ): string {
   const omitted = work.length - MAX_NOTE_ENTRIES;
@@ -169,12 +169,12 @@ export function cohortWasStopped(run: Pick<OrchestrationV2Run, 'delegatedComplet
  */
 export function pendingStoppedDelegatedTasks(input: {
   readonly providerThreadId: OrchestrationV2Run['providerThreadId'];
-  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly runs: readonly OrchestrationV2Run[];
   readonly providerTurns: ReadonlyArray<Pick<ProviderTurnState, 'runAttemptId' | 'status'>>;
-  readonly attempts: ReadonlyArray<Attempt>;
-  readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
+  readonly attempts: readonly Attempt[];
+  readonly subagents: readonly OrchestrationV2Subagent[];
   readonly compactionMessageIds: ReadonlySet<string>;
-}): ReadonlyArray<OrchestrationV2Subagent> {
+}): readonly OrchestrationV2Subagent[] {
   const stoppedRunIds = new Set(
     input.runs
       .filter((run) => run.providerThreadId === input.providerThreadId && cohortWasStopped(run))
@@ -211,7 +211,7 @@ export function pendingStoppedDelegatedTasks(input: {
   );
 }
 
-export function stoppedDelegatedTasksNote(tasks: ReadonlyArray<OrchestrationV2Subagent>): string {
+export function stoppedDelegatedTasksNote(tasks: readonly OrchestrationV2Subagent[]): string {
   const omitted = tasks.length - MAX_NOTE_ENTRIES;
   return [
     'Note: Stop on this thread also stopped these delegated tasks before they finished. They will not report back on their own, so check them with task_status and start again what you still need:',
@@ -277,7 +277,7 @@ export function runOutcome(
 
 /** The run whose continuation carries a provider thread's lost background work. */
 export function latestStartedRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
   providerThreadId: OrchestrationV2Run['providerThreadId'],
 ): OrchestrationV2Run | undefined {
   return runs.reduce<OrchestrationV2Run | undefined>(
@@ -310,13 +310,13 @@ export function cancelledBeforeStart(
 /** A follow-up task's runs: those tagged with it, and the untagged wakes for subagents they started. */
 export function delegatedTaskRuns(
   projection: {
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
+    readonly runs: readonly OrchestrationV2Run[];
     readonly messages: ReadonlyArray<
       Pick<OrchestrationV2ConversationMessage, 'runId' | 'delegatedCompletion'>
     >;
   },
   taskId: NodeId,
-): ReadonlyArray<OrchestrationV2Run> {
+): readonly OrchestrationV2Run[] {
   const owned = new Set(
     projection.runs.filter((run) => run.delegatedTaskId === taskId).map((run) => run.id),
   );
@@ -346,7 +346,7 @@ export function delegatedTaskRuns(
  * background work they started, as the original task waits on both.
  */
 export function delegatedTaskAwaitsWork(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
   child: {
     readonly subagents: ReadonlyArray<
       Pick<OrchestrationV2Subagent, 'runId' | 'status' | 'completionDelivery'>
@@ -371,7 +371,7 @@ export function delegatedTaskAwaitsWork(
 
 /** A follow-up task's latest run, passing over queued work it no longer waits on, as the original task does. */
 export function delegatedTaskResultRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
 ): OrchestrationV2Run | undefined {
   const taskRuns = runs.toSorted((a, b) => b.ordinal - a.ordinal);
   const awaited = taskRuns.filter(
@@ -404,7 +404,7 @@ const CONTINUATION_START_RETRY_DELAYS_MS = [60_000, 180_000];
 export function continuationStartRetryDelayMs(
   run: OrchestrationV2Run,
   projection: {
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
+    readonly runs: readonly OrchestrationV2Run[];
     readonly providerTurns: ReadonlyArray<
       Pick<ProviderTurnState, 'runAttemptId' | 'promptDropped'>
     >;
@@ -443,9 +443,9 @@ export function isRestartContinuationSource(
 
 /** Built once per call so long threads are read a bounded number of times, not once per run. */
 function continuationLookup(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
   providerTurns: ReadonlyArray<Pick<ProviderTurnState, 'runAttemptId' | 'status'>>,
-  attempts: ReadonlyArray<Attempt>,
+  attempts: readonly Attempt[],
 ) {
   const runsById = new Map<string, OrchestrationV2Run>();
   for (const run of runs) if (!runsById.has(run.id)) runsById.set(run.id, run);
@@ -466,17 +466,17 @@ type ContinuationLookup = ReturnType<typeof continuationLookup>;
 /** Running does not prove prompt acceptance; carry continuation notes until a completed turn proves delivery. */
 export function restartContinuationNote(
   source: OrchestrationV2Run,
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
   providerTurns: ReadonlyArray<Pick<ProviderTurnState, 'runAttemptId' | 'status'>>,
-  attempts: ReadonlyArray<Attempt>,
-): { readonly work: ReadonlyArray<Work>; readonly settled: boolean } {
+  attempts: readonly Attempt[],
+): { readonly work: readonly Work[]; readonly settled: boolean } {
   return continuationNote(source, continuationLookup(runs, providerTurns, attempts));
 }
 
 function continuationNote(
   source: OrchestrationV2Run,
   { runsById, completedAttempts, cancelledAttempts, completedRuns }: ContinuationLookup,
-): { readonly work: ReadonlyArray<Work>; readonly settled: boolean } {
+): { readonly work: readonly Work[]; readonly settled: boolean } {
   let current = source;
   let work = current.restartCancelledBackgroundWork ?? [];
   const visited = new Set([current.id]);
@@ -499,9 +499,9 @@ function continuationNote(
 
 export function isRestartNoteContinuation(
   run: Pick<OrchestrationV2Run, 'restartContinuationOfRunId'>,
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
   providerTurns: ReadonlyArray<Pick<ProviderTurnState, 'runAttemptId' | 'status'>>,
-  attempts: ReadonlyArray<Attempt>,
+  attempts: readonly Attempt[],
 ): boolean {
   return (
     run.restartContinuationOfRunId !== undefined &&
@@ -522,8 +522,8 @@ function isNoteContinuation(
 
 /** Derive delivery from later completed turns on the same provider thread, excluding compactions, resumes, and rolled-back runs. */
 export function pendingRestartCancelledBackgroundWork(input: {
-  readonly runs: ReadonlyArray<OrchestrationV2Run>;
-  readonly providerTurns: ReadonlyArray<ProviderTurnState>;
+  readonly runs: readonly OrchestrationV2Run[];
+  readonly providerTurns: readonly ProviderTurnState[];
   /** Called only when an earlier run on the provider thread carries restart-note work. */
   readonly compactionMessageIds: () => ReadonlySet<string>;
   readonly run: Pick<
@@ -537,8 +537,8 @@ export function pendingRestartCancelledBackgroundWork(input: {
     | 'activeAttemptId'
   >;
 
-  readonly attempts: ReadonlyArray<Attempt>;
-}): ReadonlyArray<Work> {
+  readonly attempts: readonly Attempt[];
+}): readonly Work[] {
   if (input.run.providerThreadId === null || input.run.restartContinuationOfRunId !== undefined)
     return [];
   const providerThreadId = input.run.providerThreadId;
@@ -589,7 +589,7 @@ export function pendingRestartCancelledBackgroundWork(input: {
   }
   return sources
     .filter((source) => latestPrompted === undefined || !runRanAfter(latestPrompted, source))
-    .reduce<ReadonlyArray<Work>>(
+    .reduce<readonly Work[]>(
       (work, source) =>
         mergeRestartCancelledBackgroundWork(work, source.restartCancelledBackgroundWork ?? []),
       [],
@@ -597,9 +597,9 @@ export function pendingRestartCancelledBackgroundWork(input: {
 }
 
 export function mergeRestartCancelledBackgroundWork(
-  current: ReadonlyArray<Work>,
-  added: ReadonlyArray<Work>,
-): ReadonlyArray<Work> {
+  current: readonly Work[],
+  added: readonly Work[],
+): readonly Work[] {
   const identity = (entry: Work) => entry.id ?? `${entry.kind}\u0000${entry.label}`;
   const seen = new Set(current.map(identity));
   const merged = [...current];

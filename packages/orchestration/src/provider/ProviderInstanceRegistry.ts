@@ -39,8 +39,8 @@ export class ProviderInstanceRegistry extends Context.Service<
     readonly getInstance: (
       instanceId: ProviderInstanceId,
     ) => Effect.Effect<ProviderInstance | undefined>;
-    readonly listInstances: Effect.Effect<ReadonlyArray<ProviderInstance>>;
-    readonly listUnavailable: Effect.Effect<ReadonlyArray<ServerProvider>>;
+    readonly listInstances: Effect.Effect<readonly ProviderInstance[]>;
+    readonly listUnavailable: Effect.Effect<readonly ServerProvider[]>;
     /** streamChanges subscribes on consumption; use subscribeChanges before forking to avoid missing the next publish. */
     readonly streamChanges: Stream.Stream<void>;
     readonly subscribeChanges: Effect.Effect<PubSub.Subscription<void>, never, Scope.Scope>;
@@ -127,7 +127,7 @@ const withLivePresentation = (
   return { instance: wrapped, setPresentation };
 };
 
-const secretReferencesIn = (environment: ProviderInstanceEnvironment): Array<SecretReference> =>
+const secretReferencesIn = (environment: ProviderInstanceEnvironment): SecretReference[] =>
   environment.flatMap((variable) => (typeof variable.value === 'string' ? [] : [variable.value]));
 
 const configSecretReferences = <R>(
@@ -138,7 +138,7 @@ const configSecretReferences = <R>(
 const secretReferencesOf = <R>(
   driversById: ReadonlyMap<ProviderDriverKind, AnyProviderDriver<R>>,
   entry: ProviderInstanceConfig,
-): ReadonlyArray<SecretReference> => [
+): readonly SecretReference[] => [
   ...secretReferencesIn(entry.environment ?? []),
   ...configSecretReferences(driversById.get(entry.driver), entry).map(({ reference }) => reference),
 ];
@@ -180,7 +180,7 @@ const readInstanceSecrets = Effect.fn('ProviderInstanceRegistry.readInstanceSecr
   const values = references.map((reference) =>
     isChecked(reference) ? checked?.value : read[readIndex++],
   );
-  const unreadable: Array<string> = [];
+  const unreadable: string[] = [];
   let index = 0;
   // An empty secret reads as unreadable, so a driver cannot fall back to an inherited credential.
   const next = () => {
@@ -448,7 +448,7 @@ const makeReconcile = <R>(input: {
       );
 
       // Close changed/removed scopes before replacements to preserve one live scope per id.
-      const removedIds: Array<ProviderInstanceId> = [];
+      const removedIds: ProviderInstanceId[] = [];
       const replacedIds = new Set<ProviderInstanceId>();
       for (const [instanceId, live] of previousEntries) {
         if (!nextKeys.has(instanceId)) {
@@ -506,7 +506,7 @@ const makeReconcile = <R>(input: {
       let orderChanged = false;
       let presentationChanged = false;
       const previousOrder = [...previousEntries.keys()];
-      const nextOrder: Array<ProviderInstanceId> = [];
+      const nextOrder: ProviderInstanceId[] = [];
 
       for (const [rawInstanceId, entry] of nextRaw) {
         const instanceId = ProviderInstanceId.make(rawInstanceId);
@@ -766,12 +766,11 @@ export const makeProviderInstanceRegistry = Effect.fn(
     getInstance: (id) => Ref.get(entries).pipe(Effect.map((map) => map.get(id)?.instance)),
     listInstances: Ref.get(entries).pipe(
       Effect.map(
-        (map) =>
-          Array.from(map.values(), (live) => live.instance) as ReadonlyArray<ProviderInstance>,
+        (map) => Array.from(map.values(), (live) => live.instance) as readonly ProviderInstance[],
       ),
     ),
     listUnavailable: Ref.get(unavailable).pipe(
-      Effect.map((map) => Array.from(map.values()) as ReadonlyArray<ServerProvider>),
+      Effect.map((map) => Array.from(map.values()) as readonly ServerProvider[]),
     ),
     get streamChanges() {
       return Stream.fromPubSub(changes);

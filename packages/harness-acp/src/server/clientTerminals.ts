@@ -31,7 +31,7 @@ const terminalRequestError = (message: string, cause?: unknown) =>
   );
 
 interface OutputBufferState {
-  chunks: Array<Uint8Array>;
+  chunks: Uint8Array[];
   bytes: number;
   truncated: boolean;
   readonly limit: number;

@@ -56,7 +56,7 @@ const WIDE_RANGES = [
   129775, 129784, 131072, 196605, 196608, 262141,
 ];
 
-function inRanges(ranges: ReadonlyArray<number>, codePoint: number): boolean {
+function inRanges(ranges: readonly number[], codePoint: number): boolean {
   let low = 0;
   let high = Math.floor(ranges.length / 2) - 1;
   while (low <= high) {
@@ -89,14 +89,14 @@ interface Run {
   readonly pen: string;
   readonly text: string;
 }
-type Line = ReadonlyArray<Run>;
+type Line = readonly Run[];
 
 interface TerminalScreen {
   /** Scrolled-out lines, each ending in newline, as head + tail. Only the tail grows, so a cut
    * usually slices the head instead of copying all scrollback on every chunk. */
   readonly settled: readonly [head: string, tail: string];
   /** Never empty. */
-  readonly lines: ReadonlyArray<Line>;
+  readonly lines: readonly Line[];
   readonly row: number;
   readonly col: number;
   readonly pen: string;
@@ -162,8 +162,8 @@ function lineWidth(line: Line): number {
 // Strip oldest styles to bound work on color-per-character output.
 const MAX_LINE_RUNS = 2_048;
 
-function sliceLine(line: Line, start: number, end: number): Array<Run> {
-  const out: Array<Run> = [];
+function sliceLine(line: Line, start: number, end: number): Run[] {
+  const out: Run[] = [];
   let col = 0;
   let base = 0;
   let baseEnd = 0;
@@ -204,7 +204,7 @@ function sliceLine(line: Line, start: number, end: number): Array<Run> {
   return out;
 }
 
-function pushRun(runs: Array<Run>, run: Run): void {
+function pushRun(runs: Run[], run: Run): void {
   if (run.text.length === 0) return;
   const last = runs.at(-1);
   if (last !== undefined && last.pen === run.pen) {
@@ -215,7 +215,7 @@ function pushRun(runs: Array<Run>, run: Run): void {
 }
 
 /** Mutates only lines owned by this feed. */
-function trimLineStart(runs: Array<Run>, count: number): number {
+function trimLineStart(runs: Run[], count: number): number {
   const width = lineWidth(runs);
   const length = lineLength(runs);
   let removedWidth = 0;
@@ -256,7 +256,7 @@ function writeLine(line: Line, col: number, text: string, pen: string): Line {
     lineLengths.set(runs, lineLength(line) + text.length);
     return runs;
   }
-  const runs: Array<Run> = [];
+  const runs: Run[] = [];
   for (const run of sliceLine(line, 0, Math.min(col, length))) pushRun(runs, run);
   if (col > length) pushRun(runs, { pen: '', text: ' '.repeat(col - length) });
   pushRun(runs, { pen, text });
@@ -269,7 +269,7 @@ function eraseLine(line: Line, col: number, mode: number): Line {
   const length = lineWidth(line);
   if (mode === 0) return sliceLine(line, 0, col);
   if (mode === 1) {
-    const runs: Array<Run> = [];
+    const runs: Run[] = [];
     pushRun(runs, { pen: '', text: ' '.repeat(Math.min(col + 1, length)) });
     for (const run of sliceLine(line, col + 1, length)) pushRun(runs, run);
     return runs;
@@ -317,7 +317,7 @@ function parsePen(pen: string): Attributes {
 }
 
 function formatPen(attributes: Attributes): string {
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   if (attributes.bold) parts.push('1');
   if (attributes.dim) parts.push('2');
   if (attributes.italic) parts.push('3');
@@ -332,7 +332,7 @@ function formatPen(attributes: Attributes): string {
 /** Reads 5;n or 2;r;g;b colors; returns the code and next index. */
 function extendedColor(
   code: number,
-  params: ReadonlyArray<number>,
+  params: readonly number[],
   index: number,
 ): [string | undefined, number] {
   const mode = params[index + 1];
@@ -350,7 +350,7 @@ function extendedColor(
   return [undefined, index + 2];
 }
 
-function applySgr(attributes: Attributes, params: ReadonlyArray<number>): void {
+function applySgr(attributes: Attributes, params: readonly number[]): void {
   if (params.length === 0) params = [0];
   for (let index = 0; index < params.length; ) {
     const code = params[index]!;
@@ -449,8 +449,8 @@ function escapeLength(input: string, index: number): number {
 const penTransitions = new Map<string, string>();
 
 // Colon color sub-parameters carry an optional color-space id absent from the semicolon form.
-function csiParams(params: string): Array<number> {
-  const numbers: Array<number> = [];
+function csiParams(params: string): number[] {
+  const numbers: number[] = [];
   // After a semicolon-form 38/48/58 the next part is its mode, then that many
   // colour values; tracking them keeps a value from being read as a code.
   let pending: 'code' | 'mode' | number = 'code';
@@ -496,7 +496,7 @@ function csiParams(params: string): Array<number> {
 class Terminal {
   settledHead: string;
   settledTail: string;
-  lines: Array<Line>;
+  lines: Line[];
   row: number;
   col: number;
   pen: string;
@@ -523,7 +523,7 @@ class Terminal {
     const width = textWidth(text);
     if (this.col === length && this.owned.has(line)) {
       const units = lineLength(line);
-      pushRun(line as Array<Run>, { pen: this.pen, text });
+      pushRun(line as Run[], { pen: this.pen, text });
       lineWidths.set(line, length + width);
       lineLengths.set(line, units + text.length);
     } else {
@@ -548,7 +548,7 @@ class Terminal {
     // The output budget is UTF-16 units; cursor positions are terminal columns.
     const current = lineLength(line);
     if (current > this.maxChars) {
-      const removed = trimLineStart(line as Array<Run>, current - this.maxChars);
+      const removed = trimLineStart(line as Run[], current - this.maxChars);
       this.dropped = true;
       this.col = Math.max(0, this.col - removed);
       if (this.saved !== null && this.saved.row === this.row) {
@@ -789,9 +789,9 @@ export function terminalOutputTail(
  * the first time it is searched or sliced, so a newline cut slices only the part it lands in.
  */
 function terminalOutputTailParts(
-  parts: readonly [string, ...Array<string>],
+  parts: readonly [string, ...string[]],
   maxChars: number,
-): { readonly parts: readonly [string, ...Array<string>]; readonly truncated: boolean } {
+): { readonly parts: readonly [string, ...string[]]; readonly truncated: boolean } {
   let total = 0;
   for (const part of parts) total += part.length;
   if (total <= maxChars) return { parts, truncated: false };
@@ -980,7 +980,7 @@ export const TERMINAL_PALETTES = {
   ],
 } as const;
 
-function xtermColor(index: number, palette: ReadonlyArray<string>): string {
+function xtermColor(index: number, palette: readonly string[]): string {
   if (index < 16) return palette[index]!;
   if (index >= 232) {
     const level = 8 + (index - 232) * 10;
@@ -991,11 +991,7 @@ function xtermColor(index: number, palette: ReadonlyArray<string>): string {
   return `rgb(${channel(Math.floor(cube / 36))},${channel(Math.floor(cube / 6) % 6)},${channel(cube % 6)})`;
 }
 
-function resolveColor(
-  code: string,
-  base: number,
-  palette: ReadonlyArray<string>,
-): string | undefined {
+function resolveColor(code: string, base: number, palette: readonly string[]): string | undefined {
   const parts = code.split(';').map(Number);
   const head = parts[0]!;
   if (head === base + 8) {
@@ -1032,7 +1028,7 @@ function contrastRatio(a: Rgb, b: Rgb): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-function spanStyle(pen: string, palette: ReadonlyArray<string>): TerminalSpanStyle | null {
+function spanStyle(pen: string, palette: readonly string[]): TerminalSpanStyle | null {
   if (pen === '') return null;
   const attributes = parsePen(pen);
   let color = attributes.fg === '' ? undefined : resolveColor(attributes.fg, 30, palette);
@@ -1071,10 +1067,10 @@ function spanStyle(pen: string, palette: ReadonlyArray<string>): TerminalSpanSty
 /** Caps styled spans at maxSpans, then emits one plain remainder to bound DOM/native nodes. */
 export function terminalOutputSpans(
   text: string,
-  palette: ReadonlyArray<string>,
+  palette: readonly string[],
   maxSpans = 2_000,
-): ReadonlyArray<TerminalSpan> {
-  const spans: Array<TerminalSpan> = [];
+): readonly TerminalSpan[] {
+  const spans: TerminalSpan[] = [];
   const styles = new Map<string, TerminalSpanStyle | null>();
   let pen = '';
   let cursor = 0;

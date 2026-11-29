@@ -121,7 +121,7 @@ export type CheckpointServiceV2Error = typeof CheckpointServiceV2Error.Type;
 const isCheckpointRestoreError = Schema.is(CheckpointRestoreError);
 
 /** Per scope, the other scopes' folders inside its own: relative, `/`-separated. */
-type NestedScopePaths = ReadonlyMap<CheckpointScopeId, ReadonlyArray<string>>;
+type NestedScopePaths = ReadonlyMap<CheckpointScopeId, readonly string[]>;
 
 /**
  * A scope leaves a folder that has its own scope to that scope, so a clone inside another checkout
@@ -143,7 +143,7 @@ export const nestedScopePaths = Effect.fn('CheckpointService.nestedScopePaths')(
       ),
     { concurrency: REPOSITORY_SCOPE_CONCURRENCY },
   );
-  const nested = new Map<CheckpointScopeId, ReadonlyArray<string>>();
+  const nested = new Map<CheckpointScopeId, readonly string[]>();
   for (const outer of resolved) {
     const inside = resolved.flatMap((inner) => {
       const relative = path.relative(outer.cwd, inner.cwd);
@@ -186,13 +186,13 @@ export interface CheckpointServiceV2Shape {
     readonly rootScope: OrchestrationV2CheckpointScope;
     readonly projectId: ProjectId;
     readonly worktreePath: string | null;
-  }) => Effect.Effect<ReadonlyArray<OrchestrationV2CheckpointScope>>;
+  }) => Effect.Effect<readonly OrchestrationV2CheckpointScope[]>;
   /** As `repositoryScopes`, but null when the folders cannot be read: a rewind must not guess. */
   readonly repositoryScopesIfReadable: (input: {
     readonly rootScope: OrchestrationV2CheckpointScope;
     readonly projectId: ProjectId;
     readonly worktreePath: string | null;
-  }) => Effect.Effect<ReadonlyArray<OrchestrationV2CheckpointScope> | null>;
+  }) => Effect.Effect<readonly OrchestrationV2CheckpointScope[] | null>;
   readonly nestedScopePaths: (
     scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, 'id' | 'cwd'>>,
   ) => Effect.Effect<NestedScopePaths>;
@@ -225,7 +225,7 @@ export interface CheckpointServiceV2Shape {
     readonly appRunOrdinal: number | null;
     readonly capturedAt: DateTime.Utc;
     readonly forceMissing?: boolean;
-    readonly excludePaths?: ReadonlyArray<string>;
+    readonly excludePaths?: readonly string[];
     /** `capturesSoFar` from before an earlier wait on the folder's lock, when there was one. */
     readonly capturesBeforeLock?: number;
   }) => Effect.Effect<OrchestrationV2Checkpoint, CheckpointServiceV2Error>;
@@ -244,7 +244,7 @@ export interface CheckpointServiceV2Shape {
     readonly capturedAt: DateTime.Utc;
     readonly baselineCapturedAt: DateTime.Utc;
     readonly baselineRecorded: boolean;
-    readonly excludePaths?: ReadonlyArray<string>;
+    readonly excludePaths?: readonly string[];
   }) => Effect.Effect<
     Option.Option<{
       readonly baseline: OrchestrationV2Checkpoint | null;
@@ -267,7 +267,7 @@ export interface CheckpointServiceV2Shape {
   }) => Effect.Effect<void, CheckpointServiceV2Error>;
   readonly deleteStaleRefs: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
-    readonly checkpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
+    readonly checkpoints: readonly OrchestrationV2Checkpoint[];
   }) => Effect.Effect<void, CheckpointServiceV2Error>;
   /**
    * Drops the snapshots the thread's tracked repositories took at these run ordinals. A rollback
@@ -277,7 +277,7 @@ export interface CheckpointServiceV2Shape {
   readonly discardRepositorySnapshots: (input: {
     readonly rootScope: OrchestrationV2CheckpointScope;
     readonly thread: Pick<OrchestrationV2AppThread, 'projectId' | 'worktreePath'>;
-    readonly ordinals: ReadonlyArray<number>;
+    readonly ordinals: readonly number[];
   }) => Effect.Effect<void>;
 }
 
@@ -482,7 +482,7 @@ export const layer: Layer.Layer<
       readonly scope: OrchestrationV2CheckpointScope;
       readonly ordinalWithinScope: number;
       readonly sourceOrdinalWithinScope?: number | undefined;
-      readonly excludePaths: ReadonlyArray<string> | undefined;
+      readonly excludePaths: readonly string[] | undefined;
     }) =>
       withWorkspaceLock(
         input.scope.cwd,
@@ -556,7 +556,7 @@ export const layer: Layer.Layer<
     const noteRepositoryBaseline = (input: {
       readonly scope: OrchestrationV2CheckpointScope;
       readonly ordinalWithinScope: number;
-      readonly excludePaths: ReadonlyArray<string> | undefined;
+      readonly excludePaths: readonly string[] | undefined;
     }) =>
       withWorkspaceLock(
         input.scope.cwd,
@@ -1014,7 +1014,7 @@ export const layer: Layer.Layer<
 
     const captureRepositoryBaselines = Effect.fn('CheckpointService.captureRepositoryBaselines')(
       function* (input: {
-        readonly scopes: ReadonlyArray<OrchestrationV2CheckpointScope>;
+        readonly scopes: readonly OrchestrationV2CheckpointScope[];
         readonly ordinalWithinScope: number;
         readonly nested: NestedScopePaths;
       }) {

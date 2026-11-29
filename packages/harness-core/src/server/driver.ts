@@ -58,7 +58,7 @@ export interface ProviderInstance {
    */
   readonly runtimeModeLimitsForCwd?: (
     cwd: string,
-  ) => Effect.Effect<ReadonlyArray<ProviderRuntimeModeLimit>>;
+  ) => Effect.Effect<readonly ProviderRuntimeModeLimit[]>;
   /**
    * Cwds whose workspace skills or models may have changed. The registry rescans only cwds already
    * requested. The stream must end when the instance is torn down.

@@ -36,7 +36,7 @@ interface BufferedAnalyticsEvent {
 }
 
 interface DeliveryState {
-  readonly failedBatch: ReadonlyArray<BufferedAnalyticsEvent>;
+  readonly failedBatch: readonly BufferedAnalyticsEvent[];
   readonly batchAttempts: number;
   readonly firstFailedAt: number;
   readonly failures: number;
@@ -126,7 +126,7 @@ export class AnalyticsService extends Context.Service<
      * per server process, so reconnects and repeated reads are free.
      */
     readonly recordOwners: (
-      owners: ReadonlyArray<TelemetryOwner>,
+      owners: readonly TelemetryOwner[],
       observedBy: 'server' | 'client',
     ) => Effect.Effect<void>;
   }
@@ -181,7 +181,7 @@ export const make = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const { distinctId, installId } = yield* getTelemetryIdentity;
   const crypto = yield* SecureRandom.SecureRandom;
-  const bufferRef = yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]);
+  const bufferRef = yield* Ref.make<readonly BufferedAnalyticsEvent[]>([]);
   const deliveryRef = yield* Ref.make<DeliveryState>({
     failedBatch: [],
     batchAttempts: 0,
@@ -236,7 +236,7 @@ export const make = Effect.gen(function* () {
     );
 
   const sendBatch = Effect.fn('AnalyticsService.sendBatch')(function* (
-    events: ReadonlyArray<BufferedAnalyticsEvent>,
+    events: readonly BufferedAnalyticsEvent[],
   ) {
     if (!(yield* telemetryEnabled) || !distinctId) return;
 

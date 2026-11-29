@@ -308,7 +308,7 @@ interface ActiveOpenCodeTurn {
   readonly parts: Map<string, Exclude<OpenCodePart, ToolPart>>;
   readonly partIdsByMessage: Map<string, Set<string>>;
   readonly toolNamesByCallId: Map<string, string>;
-  mcpServerNames?: ReadonlyArray<string>;
+  mcpServerNames?: readonly string[];
   readonly providerTurn: OrchestrationV2ProviderTurn;
   nextItemOrdinal: number;
   nativeUserMessageId: string | null;
@@ -414,7 +414,7 @@ interface OpenCodeSubagentContext {
 
 /** Root work OpenCode began with no Consola turn, such as a background task's result; held until a run admits it. */
 interface OpenCodeWake {
-  readonly events: Array<OpenCodeEvent>;
+  readonly events: OpenCodeEvent[];
   // A user message alone can be a late update; only a busy root is work worth a run.
   offered: boolean;
   cancelling: boolean;
@@ -430,7 +430,7 @@ interface OpenCodeThreadState {
   readonly providerTurns: Map<string, OrchestrationV2ProviderTurn>;
   readonly runtimeRequests: Map<string, OrchestrationV2RuntimeRequest>;
   readonly messageRoles: Map<string, 'user' | 'assistant'>;
-  readonly userMessageIds: Array<string>;
+  readonly userMessageIds: string[];
   parentSubagent: OpenCodeSubagentContext | null;
   // null: a child resumed after a restart, whose next ordinal is recovered from OpenCode.
   nextChildTurnOrdinal: number | null;
@@ -577,7 +577,7 @@ function recordValue(input: unknown, key: string): unknown {
     : undefined;
 }
 
-function recordString(input: unknown, ...keys: ReadonlyArray<string>): string | undefined {
+function recordString(input: unknown, ...keys: readonly string[]): string | undefined {
   for (const key of keys) {
     const value = nonEmptyString(recordValue(input, key));
     if (value !== undefined) return value;
@@ -794,7 +794,7 @@ export function openCodeChildPermissionRules(
 
 /** Boundaries are exclusive: use the next user message, or omit at head to retain the selected turn. */
 export function openCodeBoundaryAfterProviderTurn(
-  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  providerTurns: readonly OrchestrationV2ProviderTurn[],
   selectedProviderTurnId: OrchestrationV2ProviderTurn['id'],
 ): string | undefined {
   const selected = providerTurns.find((turn) => turn.id === selectedProviderTurnId);
@@ -994,7 +994,7 @@ function isOpenCodePromptRejected(error: unknown): boolean {
 
 function isOpenCodeNotFound(cause: unknown): boolean {
   const seen = new Set<unknown>();
-  const queue: Array<unknown> = [cause];
+  const queue: unknown[] = [cause];
   for (let steps = 0; queue.length > 0 && steps < 32; steps += 1) {
     const node = queue.shift();
     if (node === null || typeof node !== 'object' || seen.has(node)) {
@@ -1892,7 +1892,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
         const emitTodo = Effect.fnUntraced(function* (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
-          todos: ReadonlyArray<OpenCodeTodo>,
+          todos: readonly OpenCodeTodo[],
         ) {
           const now = yield* DateTime.now;
           if (turn.planId === null) {
@@ -1914,7 +1914,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
           });
           // A cancelled todo is not outstanding work, and plan steps have no
           // cancelled status, so drop it rather than show it as pending.
-          const steps: Array<OrchestrationV2PlanStep> = todos.flatMap((todo, index) =>
+          const steps: OrchestrationV2PlanStep[] = todos.flatMap((todo, index) =>
             todo.status === 'cancelled'
               ? []
               : [
@@ -3460,7 +3460,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
           }
           const state = threads.get(sessionId);
           const snapshotNow = yield* DateTime.now;
-          const messages: Array<OrchestrationV2ConversationMessage> = nativeMessages.flatMap(
+          const messages: OrchestrationV2ConversationMessage[] = nativeMessages.flatMap(
             ({ info, parts }) => {
               const text = parts
                 .filter(

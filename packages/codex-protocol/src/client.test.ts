@@ -38,8 +38,8 @@ it.layer(NodeServices.layer)('@consola/codex-protocol client', (it) => {
 
   it.effect('initializes, handles typed server requests, and reads account and skills data', () =>
     Effect.gen(function* () {
-      const userInputRequests = yield* Ref.make<Array<unknown>>([]);
-      const messageDeltas = yield* Ref.make<Array<unknown>>([]);
+      const userInputRequests = yield* Ref.make<unknown[]>([]);
+      const messageDeltas = yield* Ref.make<unknown[]>([]);
       const handle = yield* makeHandle();
       const scope = yield* Scope.make();
       const layerClient = CodexClient.layerChildProcess(handle);
@@ -167,7 +167,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol client', (it) => {
     Effect.gen(function* () {
       const secret = 'codex-notification-secret-sentinel';
       const { stdio, input } = yield* makeInMemoryStdio();
-      const warnings: Array<unknown> = [];
+      const warnings: unknown[] = [];
       const client = yield* CodexClient.make(stdio).pipe(
         Effect.provide(
           Logger.layer([

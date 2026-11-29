@@ -82,11 +82,11 @@ interface ServiceLauncherProcess {
   ) => boolean;
   readonly on: (
     event: 'message' | 'disconnect',
-    listener: (...args: ReadonlyArray<unknown>) => void,
+    listener: (...args: readonly unknown[]) => void,
   ) => void;
   readonly off: (
     event: 'message' | 'disconnect',
-    listener: (...args: ReadonlyArray<unknown>) => void,
+    listener: (...args: readonly unknown[]) => void,
   ) => void;
 }
 
@@ -251,7 +251,7 @@ export const awaitServiceLauncherStop = Effect.fn('cloud.service_launcher_client
     if (Option.isNone(startup) || !startup.value.managed) return yield* Effect.never;
     const { host } = startup.value;
     return yield* Effect.callback<void>((resume) => {
-      const onMessage = (...args: ReadonlyArray<unknown>) => {
+      const onMessage = (...args: readonly unknown[]) => {
         if (decodeServiceLauncherParentMessage(args[0])?.type === 'stop') resume(Effect.void);
       };
       host.on('message', onMessage);
@@ -309,7 +309,7 @@ export const make = Effect.fn('cloud.service_launcher_client.make')(function* (o
         cleanup();
         resume(effect);
       };
-      const onMessage = (...args: ReadonlyArray<unknown>) => {
+      const onMessage = (...args: readonly unknown[]) => {
         const reply = decodeServiceLauncherParentMessage(args[0]);
         if (reply !== undefined && accept(reply)) settle(Effect.succeed(reply));
       };

@@ -342,10 +342,10 @@ export const make = Effect.gen(function* () {
               }),
           ),
         );
-      const events: Array<OrchestrationV2DomainEvent> = [];
+      const events: OrchestrationV2DomainEvent[] = [];
       const cancelledBackgroundWork = new Map<
         ProviderThreadId,
-        Array<OrchestrationV2RestartCancelledBackgroundWork>
+        OrchestrationV2RestartCancelledBackgroundWork[]
       >();
       const cancelledBackgroundNativeIds = new Set<string>();
       const recordCancelledBackgroundWork = (
@@ -459,7 +459,7 @@ export const make = Effect.gen(function* () {
           )
         : [];
       const resentRuns: Array<OrchestrationV2ThreadProjection['runs'][number]> = [];
-      const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+      const resends: EffectOutbox.PendingOrchestrationEffectV2[] = [];
       for (const run of unattendedRuns) {
         if (
           restartContinuationBlocked(projection, run, now, false) ||
@@ -1034,7 +1034,7 @@ export const make = Effect.gen(function* () {
         if (Option.isSome(previous) && previous.value.request.type === 'provider-runtime.continue')
           processLossCount += previous.value.request.processLossCount ?? 0;
       }
-      const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = continuationRun
+      const effects: EffectOutbox.PendingOrchestrationEffectV2[] = continuationRun
         ? [
             {
               id: `effect:restart-continuation:${continuationRun.id}`,
@@ -1052,7 +1052,7 @@ export const make = Effect.gen(function* () {
         (candidate) => candidate.status !== 'stopped' && candidate.status !== 'error',
       ).length;
       let retiredEffects: number;
-      let cancelledEffectIds: ReadonlyArray<string> = [];
+      let cancelledEffectIds: readonly string[] = [];
       if (events.length === 0) {
         const retiredEffectIds = yield* outbox
           .cancelUnsettled({
@@ -1124,7 +1124,7 @@ export const make = Effect.gen(function* () {
     let stoppedSessions = 0;
     let closedRequests = 0;
     let retiredEffects = 0;
-    const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+    const resends: EffectOutbox.PendingOrchestrationEffectV2[] = [];
     const stoppedThisPass = new Map<string, RecoverySession>();
     const grouped = trigger === 'shutdown' && threadIds.length > 1;
     const groupSize = grouped ? 32 : 1;

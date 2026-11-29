@@ -182,7 +182,7 @@ type CodexFileChangeKinds = Readonly<
 
 // Diff parsers split at Git headers once one exists, so each file of a multi-file patch needs its own.
 function codexMultiFilePatch(
-  changes: ReadonlyArray<CodexSchema.V2ItemCompletedNotification__FileUpdateChange>,
+  changes: readonly CodexSchema.V2ItemCompletedNotification__FileUpdateChange[],
 ): string {
   return changes
     .map(({ path, kind, diff }) => {
@@ -482,7 +482,7 @@ function codexTimestamp(seconds: number | null | undefined): DateTime.Utc {
 }
 
 function codexUserMessageText(
-  content: ReadonlyArray<CodexSchema.V2ItemCompletedNotification__UserInput>,
+  content: readonly CodexSchema.V2ItemCompletedNotification__UserInput[],
 ): string {
   return content
     .flatMap((item) => (item.type === 'text' ? [item.text] : []))
@@ -772,7 +772,7 @@ function permissionsResponseFromDecision(input: {
   };
 }
 
-function answerValueToStrings(value: unknown): ReadonlyArray<string> {
+function answerValueToStrings(value: unknown): readonly string[] {
   if (Array.isArray(value)) {
     return value.map((item) => String(item));
   }
@@ -802,7 +802,7 @@ function toCodexUserInputAnswers(
   );
 }
 
-function compactStrings(values: ReadonlyArray<string | null | undefined>): ReadonlyArray<string> {
+function compactStrings(values: ReadonlyArray<string | null | undefined>): readonly string[] {
   // Codex derives the item's `query` from its action, so it often repeats an action value.
   return [
     ...new Set(
@@ -814,7 +814,7 @@ function compactStrings(values: ReadonlyArray<string | null | undefined>): Reado
   ];
 }
 
-function webSearchPatterns(item: CodexWebSearchItem): ReadonlyArray<string> {
+function webSearchPatterns(item: CodexWebSearchItem): readonly string[] {
   if (item.action === null || item.action === undefined) {
     return compactStrings([item.query]);
   }
@@ -901,7 +901,7 @@ function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
 const isCodexCyberAccessProgram = Schema.is(CodexSchema.V2TurnStartParams__CyberAccessProgram);
 
 function codexCyberAccess(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   model: string,
 ): { readonly defaultProgram: string | undefined } | undefined {
   const descriptor = models
@@ -913,7 +913,7 @@ function codexCyberAccess(
 export const buildCodexTurnStartParams = Effect.fn('CodexAdapterV2.buildCodexTurnStartParams')(
   function* (input: {
     readonly nativeThreadId: string;
-    readonly codexInput: ReadonlyArray<CodexSchema.V2TurnStartParams__UserInput>;
+    readonly codexInput: readonly CodexSchema.V2TurnStartParams__UserInput[];
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
     readonly modelSelection: ModelSelection;
     readonly hasConsolaMcp?: boolean;
@@ -1185,15 +1185,15 @@ function describeCodexGoal(goal: OrchestrationV2ProviderGoal): string {
 const CODEX_GOAL_CONTINUATION_GRACE = '5 seconds';
 
 const providerTurnsForThread = (
-  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  providerTurns: readonly OrchestrationV2ProviderTurn[],
   providerThread: OrchestrationV2ProviderThread,
-): ReadonlyArray<OrchestrationV2ProviderTurn> =>
+): readonly OrchestrationV2ProviderTurn[] =>
   providerTurns.filter((turn) => turn.providerThreadId === providerThread.id);
 
 const terminalTurnsAfterBoundary = (
-  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  providerTurns: readonly OrchestrationV2ProviderTurn[],
   providerTurnId: ProviderTurnId,
-): ReadonlyArray<OrchestrationV2ProviderTurn> | null => {
+): readonly OrchestrationV2ProviderTurn[] | null => {
   const boundaryTurn = providerTurns.find((turn) => turn.id === providerTurnId);
   if (boundaryTurn === undefined) {
     return null;
@@ -1697,7 +1697,7 @@ const CODEX_T3_CODE_MCP_SERVERS: ReadonlySet<string> = new Set([
 const CODEX_DIRECT_ONLY_CONSOLA_TOOLS = ['t3_thread_wait', 'delegate_task'];
 
 /** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
-function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
+function codexStdioMcpServerNames(mcpServers: unknown): readonly string[] {
   if (mcpServers === null || typeof mcpServers !== 'object') return [];
   return Object.entries(mcpServers)
     .filter(
@@ -1714,7 +1714,7 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
-  readonly stdioMcpServers?: ReadonlyArray<string>;
+  readonly stdioMcpServers?: readonly string[];
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }): {
@@ -1798,7 +1798,7 @@ export const makeCodexAppServerSpawnCommand = Effect.fn(
   'CodexAdapterV2.makeCodexAppServerSpawnCommand',
 )(function* (input: {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd?: string | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
   readonly extendEnv?: boolean | undefined;
@@ -1825,7 +1825,7 @@ export const makeCodexAppServerSpawnCommand = Effect.fn(
   });
 });
 
-function readCodexProtocolPath(value: unknown, ...path: ReadonlyArray<string>): unknown {
+function readCodexProtocolPath(value: unknown, ...path: readonly string[]): unknown {
   let current = value;
   for (const key of path) {
     if (current === null || typeof current !== 'object') return undefined;
@@ -2112,7 +2112,7 @@ export interface CodexAdapterV2Options {
   readonly clientFactory: CodexAppServerClientFactoryShape;
   readonly onUsageLimits?: ManagedServerProvider['applyUsageLimits'];
   /** The provider's published models, read per turn for catalog defaults. */
-  readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
+  readonly models?: Effect.Effect<readonly ServerProviderModel[]>;
   readonly resolveRuntime?: Effect.Effect<CodexEffectiveRuntime, ProviderSetupError, Scope.Scope>;
   readonly compatibility?: (
     version: string,
@@ -2351,9 +2351,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             ),
             Effect.map((response) => codexStdioMcpServerNames(response.config.mcp_servers)),
             Effect.catch(() =>
-              Effect.logDebug('Codex config read failed.').pipe(
-                Effect.as<ReadonlyArray<string>>([]),
-              ),
+              Effect.logDebug('Codex config read failed.').pipe(Effect.as<readonly string[]>([])),
             ),
             withAppServerDeadline('config/read'),
           );
@@ -2425,7 +2423,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             : subagentSelections.get(nativeThreadId)?.model;
         };
         const pendingSubagentTurns = yield* Ref.make(
-          new Map<string, ReadonlyArray<PendingCodexSubagentTurnStarted>>(),
+          new Map<string, readonly PendingCodexSubagentTurnStarted[]>(),
         );
         const nextProviderTurnOrdinals = yield* Ref.make(new Map<string, number>());
         const providerRetries = yield* Ref.make(
@@ -2440,7 +2438,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
         // Codex keeps a loaded thread's config overrides across an in-place thread/resume, and
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const pinnedStdioMcpServers = new Map<string, ReadonlySet<string>>();
-        const pinStdioMcpServers = (nativeThreadId: string, names: ReadonlyArray<string>) => {
+        const pinStdioMcpServers = (nativeThreadId: string, names: readonly string[]) => {
           pinnedStdioMcpServers.set(
             nativeThreadId,
             new Set([...(pinnedStdioMcpServers.get(nativeThreadId) ?? []), ...names]),
@@ -2553,7 +2551,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
         const goalsByNativeThread = new Map<string, OrchestrationV2ProviderGoal | null>();
         const rootProviderThreads = new Map<string, OrchestrationV2ProviderThread>();
         const goalHolds = new Map<string, CodexGoalHold>();
-        const continuedRuns = new Map<ProviderTurnId, Array<ActiveCodexTurnContext>>();
+        const continuedRuns = new Map<ProviderTurnId, ActiveCodexTurnContext[]>();
         const capacityContinuations = new Map<
           string,
           { readonly context: ActiveCodexTurnContext; readonly retry: ActiveCodexProviderRetry }
@@ -4138,7 +4136,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             'message'
           >,
         ) {
-          const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
+          const inputItems: CodexSchema.V2TurnStartParams__UserInput[] = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
             text: codexSkillMentionText(turnInput.message.text),
             attachments: turnInput.message.attachments,
@@ -4313,7 +4311,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
         });
         const completeReasoning = Effect.fn('CodexAdapterV2.completeReasoning')(function* (
           turnId: string,
-          item: { id: string; summary?: ReadonlyArray<string>; content?: ReadonlyArray<string> },
+          item: { id: string; summary?: readonly string[]; content?: readonly string[] },
         ) {
           for (const stream of ['summary', 'content'] as const) {
             for (const [index] of (item[stream] ?? []).entries()) {
@@ -5012,7 +5010,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             readonly context: ActiveCodexTurnContext;
             readonly nativeItemId: string;
             readonly status: OrchestrationV2PlanArtifact['status'];
-            readonly steps: ReadonlyArray<OrchestrationV2PlanStep>;
+            readonly steps: readonly OrchestrationV2PlanStep[];
             readonly explanation?: string;
             readonly completed?: boolean;
           }) {
@@ -5093,7 +5091,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
           readonly reason?: string | null | undefined;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
-          readonly options?: ReadonlyArray<ProviderApprovalOption>;
+          readonly options?: readonly ProviderApprovalOption[];
         }) {
           const createdAt = yield* DateTime.now;
           const reason = trimText(input.reason);
@@ -5190,7 +5188,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
           readonly context: ActiveCodexTurnContext;
           readonly nativeItemId: string;
           readonly nativeRequestId: string;
-          readonly questions: ReadonlyArray<CodexSchema.ToolRequestUserInputParams__ToolRequestUserInputQuestion>;
+          readonly questions: readonly CodexSchema.ToolRequestUserInputParams__ToolRequestUserInputQuestion[];
           readonly responseMode?: 'message';
         }) {
           const createdAt = yield* DateTime.now;
@@ -8034,7 +8032,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
         ) {
           const goalThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
           if (goalThreadId == null) {
-            return { turnInput, goalTurns: [] as ReadonlyArray<ActiveCodexTurnContext> };
+            return { turnInput, goalTurns: [] as readonly ActiveCodexTurnContext[] };
           }
           goalStops.set(goalThreadId, (goalStops.get(goalThreadId) ?? 0) + 1);
           return yield* Effect.gen(function* () {
@@ -8069,7 +8067,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                 const providerTurnId = latestRunTurnId(turnInput.providerTurnId);
                 const hold = goalHolds.get(goalThreadId);
                 const held = hold !== undefined && hold.context.providerTurnId === providerTurnId;
-                const goalTurns: ReadonlyArray<ActiveCodexTurnContext> = Array.from(
+                const goalTurns: readonly ActiveCodexTurnContext[] = Array.from(
                   new Set([
                     ...turnsBefore,
                     ...(continuedRuns.get(providerTurnId) ?? []),
@@ -8100,7 +8098,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
         // one it is still unloading after thread/unsubscribe until it emits thread/closed.
         const resumeNativeThread = Effect.fn('CodexAdapterV2.resumeNativeThread')(function* (
           threadId: string,
-          stdioMcpServers: ReadonlyArray<string>,
+          stdioMcpServers: readonly string[],
           params: Record<string, unknown>,
         ) {
           const resume = client.raw.request('thread/resume', { threadId, ...params });
@@ -8151,7 +8149,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
         const startNativeTurn = Effect.fn('CodexAdapterV2.startNativeTurn')(
           function* (
             turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
-            codexInput: ReadonlyArray<CodexSchema.V2TurnStartParams__UserInput>,
+            codexInput: readonly CodexSchema.V2TurnStartParams__UserInput[],
           ) {
             const threadId = yield* getNativeThreadId(turnInput.providerThread);
             // A thread can reach its first turn without ensureThread or resumeThread, like a fork.
@@ -9085,7 +9083,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
 
               const finalizeRemainingInterruptLineage = Effect.gen(function* () {
                 while (true) {
-                  const newlyDiscovered: Array<ActiveCodexTurnContext> = [];
+                  const newlyDiscovered: ActiveCodexTurnContext[] = [];
                   const activeLineage = yield* turnTerminalizationPermit.withPermits(1)(
                     Effect.gen(function* () {
                       const lineage = Array.from((yield* Ref.get(activeTurns)).values()).filter(

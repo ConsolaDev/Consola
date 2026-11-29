@@ -53,7 +53,7 @@ export function writeFakeCli(options: FakeCliOptions): string {
 
 export function execScriptSource(options: {
   readonly scriptPath: string;
-  readonly expectedArgs?: ReadonlyArray<string>;
+  readonly expectedArgs?: readonly string[];
 }): string {
   return [
     'import { pathToFileURL } from "node:url";',

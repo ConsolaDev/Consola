@@ -109,7 +109,7 @@ function metadataFromTranscript(transcript: ProviderReplayTranscript): {
 
 /** The document an MCP app's `resources/read` answer holds: the first HTML app document for `uri`. */
 function readReplayMcpAppDocument(
-  contents: ReadonlyArray<unknown>,
+  contents: readonly unknown[],
   uri: string,
 ): { readonly html: string; readonly ui: Record<string, unknown> } | undefined {
   for (const content of contents) {

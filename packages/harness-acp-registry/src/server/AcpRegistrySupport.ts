@@ -187,7 +187,7 @@ const AcpRegistryIndexEnvelope = Schema.Struct({
 });
 export interface AcpRegistryIndex {
   readonly version: string;
-  readonly agents: ReadonlyArray<AcpRegistryAgent>;
+  readonly agents: readonly AcpRegistryAgent[];
 }
 
 const decodeRegistryIndexEnvelope = Schema.decodeUnknownEffect(AcpRegistryIndexEnvelope);
@@ -255,7 +255,7 @@ function resolveAcpRegistryPlatformTarget(
 
 function resolveAcpRegistryPlatformTargetCandidates(
   platformTarget: AcpRegistryPlatformTarget | undefined,
-): ReadonlyArray<AcpRegistryPlatformTarget> {
+): readonly AcpRegistryPlatformTarget[] {
   if (platformTarget === undefined) return [];
   // Windows 11 ARM can emulate x86_64 binaries when no native build exists.
   if (platformTarget === 'windows-aarch64') {
@@ -291,10 +291,7 @@ function packageManagerFor(distribution: AcpRegistryDistributionKind): 'npm' | '
   return distribution === 'npx' ? 'npm' : distribution === 'uvx' ? 'uv' : undefined;
 }
 
-function packageCommandCandidates(
-  agent: AcpRegistryAgent,
-  packageName: string,
-): ReadonlyArray<string> {
+function packageCommandCandidates(agent: AcpRegistryAgent, packageName: string): readonly string[] {
   const unscopedPackageName = packageName.split('/').pop() ?? packageName;
   return Array.from(
     new Set(
@@ -344,7 +341,7 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn('acpRegistryManaged
     readonly toolsDir: string;
     readonly platform: NodeJS.Platform;
     readonly architecture: NodeJS.Architecture;
-  }): Effect.fn.Return<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> {
+  }): Effect.fn.Return<readonly string[], never, FileSystem.FileSystem | Path.Path> {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const target = resolveAcpRegistryPlatformTarget(input.platform, input.architecture);
@@ -352,8 +349,8 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn('acpRegistryManaged
     const installsDirectory = input.toolsDir;
     const packageReceiptsDirectory = path.join(registryDirectory, 'package-installs');
     const listDirectories = (directory: string) =>
-      fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): Array<string> => []));
-    const directories: Array<string> = [];
+      fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): string[] => []));
+    const directories: string[] = [];
 
     for (const receiptFile of (yield* listDirectories(packageReceiptsDirectory)).toSorted()) {
       const receipt = yield* fileSystem
@@ -393,7 +390,7 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn('acpRegistryManaged
             return Option.isSome(decoded) ? [decoded.value] : [];
           }),
         ),
-        Effect.orElseSucceed((): ReadonlyArray<AcpRegistryAgent> => []),
+        Effect.orElseSucceed((): readonly AcpRegistryAgent[] => []),
       );
     const cachedAgentByInstall = new Map(
       cachedAgents.map(
@@ -431,7 +428,7 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn('acpRegistryManaged
 
 export interface ResolvedAcpRegistryDistribution {
   readonly kind: AcpRegistryDistributionKind;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   readonly binaryTarget?: typeof AcpRegistryBinaryTarget.Type;
   readonly packageName?: string;
@@ -446,7 +443,7 @@ export function resolveAcpRegistryDistribution(input: {
   const binary = resolveAcpRegistryPlatformTargetCandidates(platformTarget)
     .map((candidate) => agent.distribution.binary?.[candidate])
     .find((entry) => entry !== undefined);
-  const candidates: ReadonlyArray<AcpRegistryDistributionKind> =
+  const candidates: readonly AcpRegistryDistributionKind[] =
     input.preference === 'auto' ? ['binary', 'npx', 'uvx'] : [input.preference];
 
   for (const kind of candidates) {
@@ -612,7 +609,7 @@ function isAlreadyExists(error: PlatformError.PlatformError): boolean {
   return error.reason._tag === 'AlreadyExists';
 }
 
-function normalizeRegistryCommandPath(command: string): ReadonlyArray<string> | undefined {
+function normalizeRegistryCommandPath(command: string): readonly string[] | undefined {
   const normalized = command.trim().replaceAll('\\', '/').replace(/^\.\//u, '');
   const segments = normalized.split('/').filter((segment) => segment.length > 0);
   if (
@@ -786,7 +783,7 @@ export const makeAcpRegistryCatalog = Effect.fn('AcpRegistryCatalog.make')(funct
         );
       }
       return yield* fileSystem.readDirectory(parent);
-    }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    }).pipe(Effect.orElseSucceed((): readonly string[] => []));
     const retired = (yield* retire).filter((entry) => entry.startsWith(prefix));
     yield* Effect.forkDetach(
       Effect.forEach(
@@ -1199,7 +1196,7 @@ export const makeAcpRegistryCatalog = Effect.fn('AcpRegistryCatalog.make')(funct
 
   const runCommand = Effect.fn('AcpRegistryCatalog.runCommand')(function* (
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options: {
       readonly cwd?: string;
       readonly env?: NodeJS.ProcessEnv;
@@ -1709,7 +1706,7 @@ export const makeAcpRegistryCatalog = Effect.fn('AcpRegistryCatalog.make')(funct
       const agentRoot = path.join(installsDirectory, agentId);
       const versions = yield* fileSystem
         .readDirectory(agentRoot)
-        .pipe(Effect.orElseSucceed((): Array<string> => []));
+        .pipe(Effect.orElseSucceed((): string[] => []));
       for (const version of versions) {
         for (const candidateTarget of resolveAcpRegistryPlatformTargetCandidates(platformTarget)) {
           if (
@@ -2187,7 +2184,7 @@ export const makeAcpRegistryCatalog = Effect.fn('AcpRegistryCatalog.make')(funct
     const distribution = yield* compatibleDistribution(agent, settings.distribution);
 
     let command: string;
-    let args: ReadonlyArray<string>;
+    let args: readonly string[];
     let commandBinDirectory: string | undefined;
     const effectiveEnvironment = environment ?? hostEnvironment;
     const commandOverride = settings.commandPath.trim();

@@ -101,7 +101,7 @@ const readOptionalFile = Effect.fn('readOptionalFile')(function* (path: string) 
 
 const runProbe = Effect.fn('runMachineProbe')(function* (input: {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
 }) {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   return yield* processRunner

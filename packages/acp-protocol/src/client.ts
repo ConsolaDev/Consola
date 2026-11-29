@@ -282,7 +282,7 @@ interface AcpNotificationHandlers {
 
 interface BufferedNotificationHandler<A> {
   readonly handlers: Array<(notification: A) => Effect.Effect<void, AcpError.AcpError>>;
-  readonly pending: Array<A>;
+  readonly pending: A[];
 }
 
 function normalizeContentBlock(content: AcpSchemaV2.ContentBlock): AcpSchema.ContentBlock {
@@ -364,8 +364,8 @@ function normalizeConfigOption(
 }
 
 function normalizeConfigOptions(
-  options: ReadonlyArray<AcpSchemaV2.SessionConfigOption> | undefined,
-): ReadonlyArray<AcpSchema.SessionConfigOption> | undefined {
+  options: readonly AcpSchemaV2.SessionConfigOption[] | undefined,
+): readonly AcpSchema.SessionConfigOption[] | undefined {
   return options?.flatMap((option) => {
     const normalized = normalizeConfigOption(option);
     return normalized === undefined ? [] : [normalized];
@@ -415,9 +415,7 @@ function normalizeSessionUpdate(
                 content:
                   content === null
                     ? null
-                    : (content as ReadonlyArray<AcpSchemaV2.ContentBlock>).map(
-                        normalizeContentBlock,
-                      ),
+                    : (content as readonly AcpSchemaV2.ContentBlock[]).map(normalizeContentBlock),
               }),
         },
       } as AcpSchema.SessionNotification;
@@ -676,7 +674,7 @@ function normalizeInitializeResponse(
                 ...(Array.isArray(record.env)
                   ? {
                       env: Object.fromEntries(
-                        (record.env as ReadonlyArray<AcpSchemaV2.EnvVariable>).map((variable) => [
+                        (record.env as readonly AcpSchemaV2.EnvVariable[]).map((variable) => [
                           variable.name,
                           variable.value,
                         ]),

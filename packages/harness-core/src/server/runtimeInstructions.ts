@@ -93,7 +93,7 @@ export function buildWorkspaceInstructions(
   );
   // Reserve room for the line that counts folders left out.
   let budget = WORKSPACE_INSTRUCTIONS_MAX_BYTES - byteLength([...head, ...tail].join('\n')) - 32;
-  const shown: Array<string> = [];
+  const shown: string[] = [];
   for (const entry of entries) {
     budget -= byteLength(entry) + 1;
     if (budget < 0) break;

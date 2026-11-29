@@ -649,7 +649,7 @@ export function normalizeXAiAcpToolCallState(incoming: AcpToolCallState): AcpToo
 
 export function extractXAiAcpBackgroundToolMutation(
   text: string,
-): ReadonlyArray<XAiAcpBackgroundToolMutation> {
+): readonly XAiAcpBackgroundToolMutation[] {
   const mutations: XAiAcpBackgroundToolMutation[] = [];
 
   const eventRe = new RegExp(
@@ -739,7 +739,7 @@ export function extractXAiAcpSubagentEndNotice(text: string): XAiAcpSubagentEndN
 function taskIdsFromGetOutputTool(
   toolCall: AcpToolCallState,
   rawInput: Record<string, unknown> | undefined,
-): ReadonlyArray<string> {
+): readonly string[] {
   const ids: string[] = [];
   const push = (value: unknown) => {
     const text = nonEmptyString(value);
@@ -1147,7 +1147,7 @@ function unwrapAskUserQuestionParams(
 
 export function extractXAiAskUserQuestions(
   params: XAiAskUserQuestionRequest,
-): ReadonlyArray<UserInputQuestion> {
+): readonly UserInputQuestion[] {
   return unwrapAskUserQuestionParams(params).questions.map((question) => ({
     id: question.id ?? question.question,
     header: 'Question',
@@ -1181,7 +1181,7 @@ interface XAiAskUserQuestionAnnotation {
 
 interface XAiAskUserQuestionAcceptedResponse {
   readonly outcome: 'accepted';
-  readonly answers: Record<string, ReadonlyArray<string>>;
+  readonly answers: Record<string, readonly string[]>;
   readonly annotations?: Record<string, XAiAskUserQuestionAnnotation>;
 }
 
@@ -1191,11 +1191,11 @@ interface XAiAskUserQuestionCancelledResponse {
 
 interface NormalizedXAiAnswer {
   readonly questionText: string;
-  readonly selectedLabels: ReadonlyArray<string>;
+  readonly selectedLabels: readonly string[];
   readonly annotation?: XAiAskUserQuestionAnnotation;
 }
 
-function answerValues(answer: unknown): ReadonlyArray<string> {
+function answerValues(answer: unknown): readonly string[] {
   if (Array.isArray(answer)) {
     return answer.flatMap((entry) => {
       const text = typeof entry === 'string' ? trimmed(entry) : undefined;
@@ -1353,7 +1353,7 @@ export class XAiPromptFailureText extends Schema.TaggedError<XAiPromptFailureTex
 ) {}
 
 const registerXAiPromptCompletionFallback = (
-  pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>,
+  pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>,
   sessionId: string,
   promptId: string,
 ) =>
@@ -1365,17 +1365,17 @@ const registerXAiPromptCompletionFallback = (
   );
 
 const unregisterXAiPromptCompletionFallback = (
-  pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>,
+  pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>,
   deferred: Deferred.Deferred<EffectAcpSchema.PromptResponse, EffectAcpErrors.AcpRequestError>,
 ) => Ref.update(pendingRef, (pending) => pending.filter((entry) => entry.deferred !== deferred));
 
 const abortPendingPromptCompletions = (
-  pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>,
+  pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>,
   sessionId?: string,
 ) =>
   Ref.modify(pendingRef, (pending) => {
     const [toAbort, remaining] = pending.reduce<
-      [ReadonlyArray<PendingXAiPromptCompletion>, ReadonlyArray<PendingXAiPromptCompletion>]
+      [readonly PendingXAiPromptCompletion[], readonly PendingXAiPromptCompletion[]]
     >(
       ([aborting, kept], entry) =>
         sessionId === undefined || entry.sessionId === sessionId
@@ -1410,8 +1410,8 @@ const resolveXAiPromptCompletionFallback = ({
   completedPromptIdsRef,
   notification,
 }: {
-  readonly pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>;
-  readonly completedPromptIdsRef: Ref.Ref<ReadonlyArray<string>>;
+  readonly pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>;
+  readonly completedPromptIdsRef: Ref.Ref<readonly string[]>;
   readonly notification: XAiPromptCompleteNotification;
 }) =>
   Ref.get(completedPromptIdsRef).pipe(
@@ -1459,7 +1459,7 @@ const resolveXAiPromptCompletionFallback = ({
   );
 
 const rememberCompletedXAiPromptId = (
-  completedPromptIdsRef: Ref.Ref<ReadonlyArray<string>>,
+  completedPromptIdsRef: Ref.Ref<readonly string[]>,
   response: EffectAcpSchema.PromptResponse,
   fallbackPromptId: string,
 ) => {
@@ -1487,10 +1487,10 @@ export const makeXAiPromptCompletionRuntime = Effect.fn('makeXAiPromptCompletion
       nextPromptFallbackId += 1;
       return `consola-xai-prompt-${nextPromptFallbackId}`;
     });
-    const pendingXAiPromptCompletionsRef = yield* Ref.make<
-      ReadonlyArray<PendingXAiPromptCompletion>
-    >([]);
-    const completedXAiPromptIdsRef = yield* Ref.make<ReadonlyArray<string>>([]);
+    const pendingXAiPromptCompletionsRef = yield* Ref.make<readonly PendingXAiPromptCompletion[]>(
+      [],
+    );
+    const completedXAiPromptIdsRef = yield* Ref.make<readonly string[]>([]);
 
     const settleFromPromptComplete = (notification: XAiPromptCompleteNotification) =>
       resolveXAiPromptCompletionFallback({

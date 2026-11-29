@@ -6,7 +6,7 @@ import { isAttachmentOnlyBootstrapPrompt } from '../shared/composerContextRefere
 export type ThreadTitleMessage = {
   readonly role: 'user' | 'assistant' | 'system' | 'reasoning';
   readonly text: string;
-  readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly attachments?: readonly ChatAttachment[] | undefined;
 };
 
 const MAX_CONTEXT = 8_000;
@@ -28,7 +28,7 @@ export function limitTitleMessage(text: string, budget: number): string {
   return `${text.slice(0, head)}${TRUNCATED}${tail > 0 ? text.slice(-tail) : ''}`;
 }
 
-export function formatThreadTitleContext(messages: ReadonlyArray<ThreadTitleMessage>) {
+export function formatThreadTitleContext(messages: readonly ThreadTitleMessage[]) {
   const sections = messages.flatMap((source, index) => {
     const message = isAttachmentOnlyBootstrapPrompt(source.text) ? { ...source, text: '' } : source;
     // Thinking traces dwarf answers without identifying the thread subject.

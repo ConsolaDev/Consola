@@ -37,7 +37,7 @@ export class OpenCodeServerLedger extends Context.Service<
     readonly track: (server: {
       readonly pid: number;
       readonly port: number;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
     }) => Effect.Effect<Effect.Effect<void>>;
   }
 >()('@consola/harness-opencode/server/OpenCodeServerLedger') {}
@@ -59,7 +59,7 @@ interface ObservedProcess {
 const DARWIN_PS_LINE =
   /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\s+(.*)$/;
 
-const parseDarwinPs = (output: string): ReadonlyArray<ObservedProcess> =>
+const parseDarwinPs = (output: string): readonly ObservedProcess[] =>
   output.split('\n').flatMap((line) => {
     const match = DARWIN_PS_LINE.exec(line);
     if (match === null) return [];
@@ -76,7 +76,7 @@ const parseDarwinPs = (output: string): ReadonlyArray<ObservedProcess> =>
 
 // A wrapper's forked child keeps the wrapper's command line until it execs; the
 // serve arguments survive the exec, so they identify the server either way.
-const runsServe = (observed: ObservedProcess, args: ReadonlyArray<string>) =>
+const runsServe = (observed: ObservedProcess, args: readonly string[]) =>
   observed.command.endsWith(` ${args.join(' ')}`);
 
 const signalGroup = (pgid: number, signal: NodeJS.Signals) => {
@@ -126,7 +126,7 @@ export const make = Effect.fn('OpenCodeServerLedger.make')(function* (input: {
     } satisfies ObservedProcess;
   });
 
-  const psDarwin = (selection: ReadonlyArray<string>) =>
+  const psDarwin = (selection: readonly string[]) =>
     spawner
       .string(
         ChildProcess.make(
@@ -153,7 +153,7 @@ export const make = Effect.fn('OpenCodeServerLedger.make')(function* (input: {
     return Effect.undefined;
   };
 
-  const observeGroup = (pgid: number): Effect.Effect<ReadonlyArray<ObservedProcess>> => {
+  const observeGroup = (pgid: number): Effect.Effect<readonly ObservedProcess[]> => {
     if (platform === 'linux') {
       return fs.readDirectory('/proc').pipe(
         Effect.flatMap((names) =>

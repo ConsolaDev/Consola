@@ -112,7 +112,7 @@ export function isAcpRegistryCacheValid(
 export function updateAcpRegistryEnrichmentCache(input: {
   readonly cache: AcpRegistryEnrichmentCache;
   readonly configuration: AcpRegistryLiveConfiguration;
-  readonly customModels: ReadonlyArray<CustomModelSetting>;
+  readonly customModels: readonly CustomModelSetting[];
   readonly now: number;
 }): AcpRegistryEnrichmentCache {
   const { cache, configuration, customModels, now } = input;
@@ -154,9 +154,9 @@ function modelsFromDiscovery(
         'models' | 'currentModelId' | 'configOptions' | 'modelOptionIds'
       >
     | undefined,
-  customModels: ReadonlyArray<CustomModelSetting>,
-  previousModels: ReadonlyArray<ServerProviderModel> = [],
-): ReadonlyArray<ServerProviderModel> {
+  customModels: readonly CustomModelSetting[],
+  previousModels: readonly ServerProviderModel[] = [],
+): readonly ServerProviderModel[] {
   const discovered = discovery?.models ?? [];
   const capabilities =
     discovery === undefined || discovery.configOptions.length === 0
@@ -186,7 +186,7 @@ function modelsFromDiscovery(
       ? EMPTY_CAPABILITIES
       : createModelCapabilities({ optionDescriptors });
   };
-  const builtInModels: ReadonlyArray<ServerProviderModel> =
+  const builtInModels: readonly ServerProviderModel[] =
     discovered.length === 0
       ? [
           {
@@ -345,8 +345,8 @@ export function applyAcpRegistryAvailableCommands(
 export function applyAcpRegistryLiveConfiguration(
   provider: ServerProvider,
   configuration: AcpRegistryLiveConfiguration,
-  customModels: ReadonlyArray<CustomModelSetting>,
-  previousModels: ReadonlyArray<ServerProviderModel> = provider.models,
+  customModels: readonly CustomModelSetting[],
+  previousModels: readonly ServerProviderModel[] = provider.models,
 ): ServerProvider {
   const { message: _staleProbeMessage, ...snapshot } = provider;
   // session/load may omit models (Kimi returns `{}`); keep the probed list
@@ -394,9 +394,9 @@ export function applyAcpRegistryLiveConfiguration(
 }
 
 function withAcpRegistryDefaultModel(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   currentModelId: string | null,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   if (currentModelId === null) return models;
   let changed = false;
   const next = models.map((model) => {
@@ -512,7 +512,7 @@ export const checkAcpRegistryProviderStatus = Effect.fn('AcpRegistryDriver.check
       readonly cwd: string;
       readonly environment: NodeJS.ProcessEnv;
       readonly modelDiscovery?: Omit<AcpRegistryModelDiscovery, 'onProbed'> & {
-        readonly onProbed: (provider: ServerProvider) => Effect.Effect<ReadonlyArray<string>>;
+        readonly onProbed: (provider: ServerProvider) => Effect.Effect<readonly string[]>;
       };
     },
     probeConfiguration: AcpRegistryConfigurationProbe<Requirements>,
@@ -720,10 +720,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     // Tracks the latest live revision already applied so restarting enrichSnapshot skips replaying it.
     const lastObservedLiveRevision = yield* Ref.make(0);
     // Retains the last settled catalog so readiness stays populated after a probe clears live state.
-    const lastAcceptedCatalog = yield* Ref.make<ReadonlyArray<ServerProviderModel> | null>(null);
+    const lastAcceptedCatalog = yield* Ref.make<readonly ServerProviderModel[] | null>(null);
     const observeLiveRevision = (revision: number) =>
       Ref.update(lastObservedLiveRevision, (current) => Math.max(current, revision));
-    const isSyntheticDefaultOnly = (models: ReadonlyArray<ServerProviderModel>) => {
+    const isSyntheticDefaultOnly = (models: readonly ServerProviderModel[]) => {
       const builtIn = models.filter((model) => !model.isCustom);
       return builtIn.length === 0 || (builtIn.length === 1 && builtIn[0]?.slug === 'default');
     };

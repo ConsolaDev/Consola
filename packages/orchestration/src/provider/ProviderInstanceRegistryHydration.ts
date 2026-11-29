@@ -32,7 +32,7 @@ export type HydratedDriver = Pick<AnyProviderDriver<never>, 'driverKind' | 'meta
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
-  drivers: ReadonlyArray<HydratedDriver>,
+  drivers: readonly HydratedDriver[],
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
 
@@ -75,7 +75,7 @@ const vaultConfigs = (settings: ServerSettings) =>
  */
 export const includedProviderInstanceConfigMap = (
   settings: ServerSettings,
-  drivers: ReadonlyArray<HydratedDriver>,
+  drivers: readonly HydratedDriver[],
   includes?: (instance: ProviderInstanceConfig) => boolean,
 ): ProviderInstanceConfigMap =>
   Object.fromEntries(
@@ -94,7 +94,7 @@ export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
-  drivers: ReadonlyArray<HydratedDriver>,
+  drivers: readonly HydratedDriver[],
   includes?: (instance: ProviderInstanceConfig) => boolean,
 ) =>
   Layer.effectDiscard(

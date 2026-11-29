@@ -53,7 +53,7 @@ export function turnItemUpdateCanEndBackgroundWork(
 
 export function deriveBlockedOnThreadWait(input: {
   readonly activeRun: Pick<OrchestrationV2Run, 'id' | 'status'> | null;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly turnItems: readonly OrchestrationV2TurnItem[];
 }): boolean {
   if (input.activeRun?.status !== 'running') return false;
   let hasWait = false;
@@ -86,7 +86,7 @@ export function deriveBlockedOnThreadWait(input: {
 
 /** A provider instance's background subagent outlives its run and still calls tools. */
 export function hasPendingBackgroundSubagent(
-  tasks: ReadonlyArray<PendingBackgroundWorkTask> | undefined,
+  tasks: readonly PendingBackgroundWorkTask[] | undefined,
   providerInstanceId: OrchestrationV2ProviderThread['providerInstanceId'] | undefined,
 ): boolean {
   return (
@@ -217,9 +217,9 @@ function nativeTaskIdFromTurnItem(item: PendingBackgroundWorkTurnItem): string {
 
 /** Items Stop ends, without the pending list's settled-run gate. */
 export function pendingBackgroundTurnItems<Item extends PendingBackgroundWorkTurnItem>(input: {
-  readonly turnItems: ReadonlyArray<Item>;
-  readonly runs?: ReadonlyArray<PendingBackgroundWorkRun>;
-}): ReadonlyArray<Item> {
+  readonly turnItems: readonly Item[];
+  readonly runs?: readonly PendingBackgroundWorkRun[];
+}): readonly Item[] {
   const rolledBackRunIds = new Set(
     (input.runs ?? []).filter((run) => run.status === 'rolled_back').map((run) => String(run.id)),
   );
@@ -236,14 +236,14 @@ export function pendingBackgroundTurnItems<Item extends PendingBackgroundWorkTur
 
 export function derivePendingBackgroundWork(input: {
   readonly latestRun: PendingBackgroundWorkRun | null | undefined;
-  readonly providerThreads: ReadonlyArray<PendingBackgroundWorkProviderThread>;
-  readonly turnItems: ReadonlyArray<PendingBackgroundWorkTurnItem>;
+  readonly providerThreads: readonly PendingBackgroundWorkProviderThread[];
+  readonly turnItems: readonly PendingBackgroundWorkTurnItem[];
   readonly activeProviderThreadId?: string | null;
   readonly hasActiveRun?: boolean;
   /** Excludes rolled-back runs; optional only when the caller already filtered them, as SQL shell reads do. */
-  readonly runs?: ReadonlyArray<PendingBackgroundWorkRun>;
-  readonly pullRequests?: ReadonlyArray<PendingBackgroundWorkPullRequest> | undefined;
-}): ReadonlyArray<PendingBackgroundWorkTask> {
+  readonly runs?: readonly PendingBackgroundWorkRun[];
+  readonly pullRequests?: readonly PendingBackgroundWorkPullRequest[] | undefined;
+}): readonly PendingBackgroundWorkTask[] {
   const hasActiveRun =
     input.hasActiveRun ??
     input.runs?.some(
@@ -306,8 +306,8 @@ export function derivePendingBackgroundWork(input: {
 }
 
 function pullRequestWatchTasks(
-  pullRequests: ReadonlyArray<PendingBackgroundWorkPullRequest> | undefined,
-): Array<PendingBackgroundWorkTask> {
+  pullRequests: readonly PendingBackgroundWorkPullRequest[] | undefined,
+): PendingBackgroundWorkTask[] {
   return (pullRequests ?? []).flatMap((link) =>
     link.watch === undefined || link.source === 'stack-dismissed'
       ? []

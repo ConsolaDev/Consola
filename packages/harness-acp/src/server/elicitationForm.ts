@@ -22,14 +22,14 @@ type Option = OrchestrationV2UserInputQuestion['options'][number];
 
 /** A form as the user answers it, and the elicitation response their answers make. */
 export interface ElicitationQuestionForm {
-  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly questions: readonly OrchestrationV2UserInputQuestion[];
   readonly respond: (
     answers: ProviderUserInputAnswers,
   ) => EffectAcpSchema.CreateElicitationResponse;
 }
 
 export interface ElicitationForm {
-  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly questions: readonly OrchestrationV2UserInputQuestion[];
   /**
    * Types answers as the schema declares them. Unknown keys and options are
    * dropped, as is an answer that does not fit its field. Returns undefined

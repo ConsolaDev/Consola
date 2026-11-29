@@ -49,7 +49,7 @@ const KIRO_PRESENTATION = {
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({ optionDescriptors: [] });
 const KIRO_DEFAULT_MODEL_SLUG = 'default';
 const KIRO_FALLBACK_DEFAULT_MODEL = 'auto';
-const KIRO_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
+const KIRO_BUILT_IN_MODELS: readonly ServerProviderModel[] = [
   {
     slug: KIRO_DEFAULT_MODEL_SLUG,
     name: 'Kiro default',
@@ -66,7 +66,7 @@ const VERSION_PROBE_TIMEOUT_MS = 10_000;
  */
 const kiroModels = (
   settings: KiroSettings,
-  listed: ReadonlyArray<ServerProviderModel> = KIRO_BUILT_IN_MODELS,
+  listed: readonly ServerProviderModel[] = KIRO_BUILT_IN_MODELS,
   agents?: ProviderOptionDescriptor,
 ) =>
   providerModelsFromSettings(listed, settings.customModels, EMPTY_CAPABILITIES).map((model) => {
@@ -83,7 +83,7 @@ const snapshot = (
   settings: KiroSettings,
   checkedAt: string,
   probe: ProviderProbeResult,
-  listed?: ReadonlyArray<ServerProviderModel>,
+  listed?: readonly ServerProviderModel[],
   agents?: ProviderOptionDescriptor,
 ) =>
   buildServerProvider({
@@ -115,7 +115,7 @@ export const buildInitialKiroProviderSnapshot = Effect.fn(
 
 const runKiroCli = Effect.fn('KiroProvider.runKiroCli')(function* (
   settings: KiroSettings,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   environment: NodeJS.ProcessEnv,
 ) {
   const command = settings.binaryPath || 'kiro-cli';
@@ -175,7 +175,7 @@ const KIMI_K3_EFFORT_LEVELS = ['low', 'high', 'max'];
  * no effort; the adapter sends only a level the live session offers.
  */
 const KIRO_MODEL_EFFORT: Readonly<
-  Record<string, { readonly levels: ReadonlyArray<string>; readonly defaultLevel: string }>
+  Record<string, { readonly levels: readonly string[]; readonly defaultLevel: string }>
 > = {
   'claude-fable-5.1': { levels: CLAUDE_EFFORT_LEVELS, defaultLevel: 'high' },
   'claude-opus-5.5': { levels: CLAUDE_EFFORT_LEVELS, defaultLevel: 'medium' },
@@ -239,7 +239,7 @@ const decodeKiroModelList = Schema.decodeUnknownOption(KiroModelList);
  */
 function kiroModelsFromList(
   output: { readonly code: number; readonly stdout: string } | undefined,
-): ReadonlyArray<ServerProviderModel> | undefined {
+): readonly ServerProviderModel[] | undefined {
   if (output === undefined || output.code !== 0) return undefined;
   const list = Option.getOrUndefined(decodeKiroModelList(output.stdout.trim()));
   if (list === undefined || list.models.length === 0) return undefined;
@@ -274,7 +274,7 @@ function kiroModelsFromList(
  * Kiro's own id for "Kiro default": the alias the model list gave it, else
  * `auto`, Kiro's documented default.
  */
-export function kiroDefaultModelId(models: ReadonlyArray<ServerProviderModel>): string {
+export function kiroDefaultModelId(models: readonly ServerProviderModel[]): string {
   return (
     models.find((model) => model.slug === KIRO_DEFAULT_MODEL_SLUG)?.aliases?.[0] ??
     KIRO_FALLBACK_DEFAULT_MODEL

@@ -22,8 +22,8 @@ export interface ProjectCreateCommand {
   readonly projectId: ProjectId;
   readonly title: string;
   readonly workspaceRoot: string;
-  readonly scripts?: ReadonlyArray<ProjectScript>;
-  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
+  readonly scripts?: readonly ProjectScript[];
+  readonly trackedFolders?: readonly ProjectTrackedFolder[];
 }
 
 export interface ProjectMetaUpdateCommand {
@@ -37,8 +37,8 @@ export interface ProjectMetaUpdateCommand {
   readonly autoPull?: boolean;
   readonly faviconPath?: string | null;
   readonly projectIcon?: ProjectIconOverride | null;
-  readonly scripts?: ReadonlyArray<ProjectScript>;
-  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
+  readonly scripts?: readonly ProjectScript[];
+  readonly trackedFolders?: readonly ProjectTrackedFolder[];
   readonly pinned?: boolean;
   readonly archived?: boolean;
 }

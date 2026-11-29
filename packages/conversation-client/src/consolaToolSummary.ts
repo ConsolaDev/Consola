@@ -129,7 +129,7 @@ function pullRequestCount(
 
 export function summarizeConsolaToolCalls(
   action: ConsolaMcpToolSummaryAction,
-  calls: ReadonlyArray<ConsolaToolSummaryCall>,
+  calls: readonly ConsolaToolSummaryCall[],
   resolve: MFunctionType = mFallback,
 ): { label: string; failedCount: number } {
   const results = calls.map((call) => {

@@ -158,8 +158,8 @@ function byOpenCodeRuntime<A, E, R, PE>(
 
 // An unread catalog keeps what the registry found before rather than the machine catalog.
 function workspaceModelsFor(
-  machineModels: ReadonlyArray<ServerProviderModel>,
-  cwdModels: Option.Option<ReadonlyArray<ServerProviderModel>>,
+  machineModels: readonly ServerProviderModel[],
+  cwdModels: Option.Option<readonly ServerProviderModel[]>,
 ) {
   if (Option.isNone(cwdModels)) return { workspaceModelsPending: true };
   return Equal.equals(cwdModels.value, machineModels)
@@ -669,7 +669,7 @@ export const OpenCodeDriver: ProviderDriver<
                 openCodeProviderModels(effectiveConfig, catalog),
               ),
             ),
-            Effect.orElseSucceed(() => Option.none<ReadonlyArray<ServerProviderModel>>()),
+            Effect.orElseSucceed(() => Option.none<readonly ServerProviderModel[]>()),
           ),
         },
         { concurrency: 'unbounded' },
@@ -761,7 +761,7 @@ export const OpenCodeDriver: ProviderDriver<
       recoverUsageOnInterval: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) => {
         let enriched = snapshot;
-        let catalog: ReadonlyArray<OpenCode2Model> | undefined;
+        let catalog: readonly OpenCode2Model[] | undefined;
         // Each publication replaces the whole snapshot, so both sources publish their combination.
         const publishing = Semaphore.makeUnsafe(1);
         const publish = publishing.withPermit(
@@ -853,7 +853,7 @@ export const OpenCodeDriver: ProviderDriver<
                           );
                         })
                         .pipe(
-                          Effect.orElseSucceed(() => Option.none<ReadonlyArray<OpenCode2Model>>()),
+                          Effect.orElseSucceed(() => Option.none<readonly OpenCode2Model[]>()),
                           Effect.map(
                             Option.map((catalog) =>
                               openCode2ProviderModels(effectiveConfig, catalog),

@@ -49,7 +49,7 @@ type SecretValue = Pick<SettingsSecret, 'value' | 'redacted'>;
 type SecretSlotName = (field: string, serverHost: string | null) => string;
 type SecretFieldsMapper = (
   fields: Readonly<Record<string, unknown>>,
-  secretFields: ReadonlyArray<string>,
+  secretFields: readonly string[],
   name: SecretSlotName,
 ) => Record<string, unknown>;
 type ProviderEnvironment = NonNullable<ProviderInstanceConfig['environment']>;

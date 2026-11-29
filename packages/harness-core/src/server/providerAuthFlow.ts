@@ -59,7 +59,7 @@ interface Flow {
 export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
   readonly instanceId: ProviderInstanceId;
   readonly credentialBinding: NonNullable<ProviderAuth.ProviderAuthController['credentialBinding']>;
-  readonly methods: Effect.Effect<ReadonlyArray<ProviderAuthMethod>, ProviderSetupError>;
+  readonly methods: Effect.Effect<readonly ProviderAuthMethod[], ProviderSetupError>;
   readonly defaultMethodId?: string;
   readonly refreshMethodsAfterAuth?: boolean;
   /** Fail with ProviderSetupError containing safe text for the user, never native token data. */

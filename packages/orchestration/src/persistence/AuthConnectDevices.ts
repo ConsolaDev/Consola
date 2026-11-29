@@ -42,7 +42,7 @@ export class AuthConnectDeviceRepository extends Context.Service<
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
     readonly list: () => Effect.Effect<
-      ReadonlyArray<AuthConnectDeviceRecord>,
+      readonly AuthConnectDeviceRecord[],
       AuthPairingLinkRepositoryError
     >;
     readonly remove: (

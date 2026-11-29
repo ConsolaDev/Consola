@@ -165,7 +165,7 @@ describe('readEnvironmentFromLoginShell', () => {
     const execFile = vi.fn<
       (
         file: string,
-        args: ReadonlyArray<string>,
+        args: readonly string[],
         options: { encoding: 'utf8'; timeout: number },
       ) => string
     >(() =>
@@ -197,7 +197,7 @@ describe('readEnvironmentFromLoginShell', () => {
     const execFile = vi.fn<
       (
         file: string,
-        args: ReadonlyArray<string>,
+        args: readonly string[],
         options: { encoding: 'utf8'; timeout: number },
       ) => string
     >(() =>
@@ -219,7 +219,7 @@ describe('readEnvironmentFromLoginShell', () => {
     const execFile = vi.fn<
       (
         file: string,
-        args: ReadonlyArray<string>,
+        args: readonly string[],
         options: { encoding: 'utf8'; timeout: number },
       ) => string
     >(() =>
@@ -392,7 +392,7 @@ describe('readEnvironmentFromWindowsShell', () => {
       const execFile = vi.fn<
         (
           file: string,
-          args: ReadonlyArray<string>,
+          args: readonly string[],
           options: { encoding: 'utf8'; timeout: number },
         ) => string
       >(
@@ -423,7 +423,7 @@ describe('readEnvironmentFromWindowsShell', () => {
       const execFile = vi.fn<
         (
           file: string,
-          args: ReadonlyArray<string>,
+          args: readonly string[],
           options: { encoding: 'utf8'; timeout: number },
         ) => string
       >(
@@ -461,7 +461,7 @@ describe('readEnvironmentFromWindowsShell', () => {
       const execFile = vi.fn<
         (
           file: string,
-          args: ReadonlyArray<string>,
+          args: readonly string[],
           options: { encoding: 'utf8'; timeout: number },
         ) => string
       >(() => '__CONSOLA_ENV_PATH_START__\nC:\\Tools\n__CONSOLA_ENV_PATH_END__\n');
@@ -487,7 +487,7 @@ describe('readEnvironmentFromWindowsShell', () => {
       const execFile = vi.fn<
         (
           file: string,
-          args: ReadonlyArray<string>,
+          args: readonly string[],
           options: { encoding: 'utf8'; timeout: number },
         ) => string
       >((file) => {
@@ -624,7 +624,7 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
 
   it.effect('treats backslash as an explicit path separator on Windows', () =>
     Effect.gen(function* () {
-      const probed: Array<string> = [];
+      const probed: string[] = [];
       const result = yield* resolveCommandPath('sub\\tool', {
         env: { PATH: 'C:\\bin', PATHEXT: '.EXE' },
       }).pipe(
@@ -648,7 +648,7 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
 
   const recordProbes = (env: NodeJS.ProcessEnv) =>
     Effect.gen(function* () {
-      const probed: Array<string> = [];
+      const probed: string[] = [];
       const result = yield* resolveCommandPath('definitely-not-installed', { env }).pipe(
         Effect.provideService(HostProcess.Platform, 'win32'),
         Effect.provideService(CommandResolutionCache, new Map()),
@@ -732,8 +732,8 @@ effectIt.layer(NodeServices.layer)('resolveCommandPath', (it) => {
       const env = { PATH: `${first};${second}`, PATHEXT: '.EXE;.CMD' };
       // Windows resolves an 8.3 alias that a directory listing never names.
       const alias = path.join(first, 'MYTOOL~1.CMD');
-      const probed: Array<string> = [];
-      const listed: Array<string> = [];
+      const probed: string[] = [];
+      const listed: string[] = [];
       yield* Effect.gen(function* () {
         expect(yield* resolveCommandPath('cursor', { env })).toBe(path.join(first, 'cursor.CMD'));
         expect(yield* isCommandAvailable('absent', { env })).toBe(false);
@@ -1203,7 +1203,7 @@ describe('runsGitWithoutConsole', () => {
 
 describe('preferGitForWindowsBinary', () => {
   const files =
-    (...paths: Array<string>) =>
+    (...paths: string[]) =>
     (filePath: string) =>
       paths.includes(filePath);
 
@@ -1655,7 +1655,7 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
   it.effect('uses known CLI directories as a fallback without changing shell PATH priority', () =>
     Effect.gen(function* () {
       const readEnvironment = vi.fn(
-        (_names: ReadonlyArray<string>, options?: { loadProfile?: boolean }) =>
+        (_names: readonly string[], options?: { loadProfile?: boolean }) =>
           options?.loadProfile
             ? { PATH: 'C:\\Profile\\Bin' }
             : { PATH: 'C:\\Shell\\Bin;C:\\Windows\\System32' },
@@ -1721,7 +1721,7 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
   it.effect('loads the PowerShell profile when baseline env cannot resolve node', () =>
     Effect.gen(function* () {
       const readEnvironment = vi.fn(
-        (_names: ReadonlyArray<string>, options?: { loadProfile?: boolean }) =>
+        (_names: readonly string[], options?: { loadProfile?: boolean }) =>
           options?.loadProfile
             ? {
                 PATH: 'C:\\Profile\\Node;C:\\Windows\\System32',
@@ -1774,7 +1774,7 @@ effectIt.layer(NodeServices.layer)('resolveWindowsEnvironment', (it) => {
   it.effect('keeps the baseline env when profiled probe still does not resolve node', () =>
     Effect.gen(function* () {
       const readEnvironment = vi.fn(
-        (_names: ReadonlyArray<string>, options?: { loadProfile?: boolean }) =>
+        (_names: readonly string[], options?: { loadProfile?: boolean }) =>
           options?.loadProfile ? { FNM_DIR: 'C:\\Users\\testuser\\AppData\\Roaming\\fnm' } : {},
       );
       const commandAvailable = vi.fn(() => Effect.succeed(false));

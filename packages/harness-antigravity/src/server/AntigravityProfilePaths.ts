@@ -10,7 +10,7 @@ import * as NodePath from 'node:path';
  */
 export async function antigravityManagedPath(
   profileRoot: string,
-  segments: ReadonlyArray<string>,
+  segments: readonly string[],
   kind: 'file' | 'directory',
 ): Promise<{ readonly path: string; readonly info: NodeFS.Stats } | undefined> {
   let current = profileRoot;

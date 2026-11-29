@@ -50,7 +50,7 @@ export class ProjectCloneTracker extends Context.Service<
     /** Stops tracking, interrupts any running clone and removes unfinished checkouts. */
     readonly discard: (projectId: ProjectId) => Effect.Effect<void>;
     readonly get: (projectId: ProjectId) => Effect.Effect<ProjectCloneSnapshot | null>;
-    readonly stream: Stream.Stream<ReadonlyArray<ProjectCloneSnapshot>>;
+    readonly stream: Stream.Stream<readonly ProjectCloneSnapshot[]>;
   }
 >()('@consola/orchestration/project/ProjectCloneTracker') {}
 
@@ -99,7 +99,7 @@ interface TrackedClone {
 export const make = Effect.gen(function* () {
   const repositories = yield* SourceControlRepositoryService.SourceControlRepositoryService;
   const clones = yield* Ref.make(new Map<ProjectId, TrackedClone>());
-  const changes = yield* PubSub.unbounded<ReadonlyArray<ProjectCloneSnapshot>>();
+  const changes = yield* PubSub.unbounded<readonly ProjectCloneSnapshot[]>();
   const retentionFibers = new Map<ProjectId, Fiber.Fiber<unknown, never>>();
   let sequence = 0;
   const cloneScope = yield* Scope.make('parallel');
@@ -444,7 +444,7 @@ export const make = Effect.gen(function* () {
   });
 
   const stream: ProjectCloneTracker['Service']['stream'] = Stream.callback<
-    ReadonlyArray<ProjectCloneSnapshot>
+    readonly ProjectCloneSnapshot[]
   >(
     (mailbox) =>
       Effect.gen(function* () {

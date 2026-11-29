@@ -18,7 +18,7 @@ const decodeCodexModelAdapter = Schema.decodeUnknownOption(CodexModelAdapter);
 function codexUpdateRequiredModels(
   catalog: ModelCatalog.ProviderCatalog | undefined,
   draft: ServerProviderDraft,
-): ReadonlyArray<ServerProviderUpdateRequiredModel> {
+): readonly ServerProviderUpdateRequiredModel[] {
   const version = draft.version?.replace(/^v/, '');
   if (!catalog || !version || parseSemver(version) === null) return [];
   const discovered = new Set(draft.models.map((model) => codexModelFamily(model.slug)));

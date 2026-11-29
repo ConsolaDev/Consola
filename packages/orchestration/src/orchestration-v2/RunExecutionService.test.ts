@@ -1017,7 +1017,7 @@ it.effect('fails the run when its ownership check cannot be read before calling 
   Effect.gen(function* () {
     const guardCalls = yield* Ref.make(0);
     const providerStarts = yield* Ref.make(0);
-    const writes = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+    const writes = yield* Ref.make<readonly OrchestrationV2DomainEvent[]>([]);
     const threadId = ThreadId.make('thread:run-execution-start-guard-read');
     const runId = RunId.make('run:run-execution-start-guard-read');
     const attemptId = RunAttemptId.make('attempt:run-execution-start-guard-read');
@@ -1126,7 +1126,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      const calls: Array<string> = [];
+      const calls: string[] = [];
       const attachment = ChatFileAttachment.make({
         type: 'file',
         id: ChatAttachmentId.make('compact-file-12345678-1234-1234-1234-123456789abc'),
@@ -1219,7 +1219,7 @@ it.effect('starts the provider when checkpoint baseline capture fails', () =>
       id: CheckpointScopeId.make('checkpoint-scope:run-execution-baseline-failure'),
     } as OrchestrationV2CheckpointScope;
     const providerStarts = yield* Ref.make(0);
-    const warnings: Array<ReadonlyArray<unknown>> = [];
+    const warnings: Array<readonly unknown[]> = [];
     const logger = Logger.make(({ logLevel, message }) => {
       if (logLevel === 'Warn') {
         warnings.push(Array.isArray(message) ? message : [message]);
@@ -1227,8 +1227,8 @@ it.effect('starts the provider when checkpoint baseline capture fails', () =>
     });
     const writes = yield* Ref.make<
       ReadonlyArray<{
-        events: ReadonlyArray<OrchestrationV2DomainEvent>;
-        effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+        events: readonly OrchestrationV2DomainEvent[];
+        effects: readonly PendingOrchestrationEffectV2[];
       }>
     >([]);
     const layerTest = RunExecutionService.layer.pipe(
@@ -1361,7 +1361,7 @@ it.effect('prompts the provider only after a forked baseline capture finishes', 
       id: CheckpointScopeId.make('checkpoint-scope:run-execution-forked-baseline'),
     } as OrchestrationV2CheckpointScope;
     const run = { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run;
-    const order = yield* Ref.make<ReadonlyArray<string>>([]);
+    const order = yield* Ref.make<readonly string[]>([]);
     const layerTest = RunExecutionService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -1462,7 +1462,7 @@ it.effect.each(['failure', 'interruption', 'stale-attempt', 'start-guard'] as co
       const providerStarts = yield* Ref.make(0);
       const refreshes = yield* Ref.make(0);
       const guardedWrites = yield* Ref.make(0);
-      const writes = yield* Ref.make<ReadonlyArray<ReadonlyArray<OrchestrationV2DomainEvent>>>([]);
+      const writes = yield* Ref.make<ReadonlyArray<readonly OrchestrationV2DomainEvent[]>>([]);
       const layerTest = RunExecutionService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -1635,9 +1635,9 @@ it.effect('ingests new member threads of an owned child after the root turn term
     const childNodeId = NodeId.make('node:run-execution-late-child:child');
     const subagentNodeId = NodeId.make('node:run-execution-late-child:subagent');
     const childMessageIngested = yield* Deferred.make<void>();
-    const order = yield* Ref.make<ReadonlyArray<string>>([]);
+    const order = yield* Ref.make<readonly string[]>([]);
     const origins = yield* Ref.make<ReadonlyArray<readonly [string, unknown, unknown]>>([]);
-    const requests = yield* Ref.make<ReadonlyArray<string>>([]);
+    const requests = yield* Ref.make<readonly string[]>([]);
     const layerTest = RunExecutionService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -1704,7 +1704,7 @@ it.effect('ingests new member threads of an owned child after the root turn term
         ),
       ),
     );
-    const events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> = [
+    const events: readonly ProviderAdapter.ProviderAdapterV2Event[] = [
       {
         type: 'app_thread.created',
         driver,
@@ -1908,7 +1908,7 @@ it.effect('ends a nested native subagent and its thread when the root run is int
     const rootProviderTurnId = ProviderTurnId.make(`provider-turn:${key}`);
     const nestedId = NodeId.make(`node:${key}:nested`);
     const grandchildRootId = NodeId.make(`node:${key}:grandchild-root`);
-    const finalized = yield* Deferred.make<ReadonlyArray<OrchestrationV2DomainEvent>>();
+    const finalized = yield* Deferred.make<readonly OrchestrationV2DomainEvent[]>();
     const layerTest = RunExecutionService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -1944,7 +1944,7 @@ it.effect('ends a nested native subagent and its thread when the root run is int
           lineage: { parentThreadId, relationshipToParent: 'subagent', rootThreadId: threadId },
         },
       }) as ProviderAdapter.ProviderAdapterV2Event;
-    const events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> = [
+    const events: readonly ProviderAdapter.ProviderAdapterV2Event[] = [
       subagentThread(childThreadId, threadId),
       subagentThread(grandchildThreadId, childThreadId),
       {
@@ -2031,7 +2031,7 @@ it.effect('ends a nested native subagent and its thread when the root run is int
 
 it.effect('drains queued child output after the root loses provider-thread ownership', () =>
   Effect.gen(function* () {
-    const childEvents: Array<string> = [];
+    const childEvents: string[] = [];
     yield* runBackgroundItemScenario(
       'queued-child-output',
       (ids) => {
@@ -2524,8 +2524,8 @@ it.effect(
         'thread:subagent-interrupt-cascade:unrelated-child',
       );
       const providerInstanceId = ProviderInstanceId.make('codex');
-      const written = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
-      const ingested = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>>([]);
+      const written = yield* Ref.make<readonly OrchestrationV2DomainEvent[]>([]);
+      const ingested = yield* Ref.make<readonly ProviderAdapter.ProviderAdapterV2Event[]>([]);
       const ingestionDone = yield* Deferred.make<void>();
       const layerTest = RunExecutionService.layer.pipe(
         Layer.provide(
@@ -2733,7 +2733,7 @@ it.effect(
                     completedAt: runningChildNode.startedAt,
                   },
                 },
-              ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>),
+              ] satisfies readonly ProviderAdapter.ProviderAdapterV2Event[]),
               close: Deferred.succeed(ingestionDone, undefined),
             }),
             startTurn: () => Effect.void,
@@ -2962,7 +2962,7 @@ it.effect('settles native subagents when a workspace handoff completes the root 
   Effect.gen(function* () {
     const ids = backgroundScenarioIds('subagent-workspace-handoff');
     const providerInstanceId = ProviderInstanceId.make('codex');
-    const written = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+    const written = yield* Ref.make<readonly OrchestrationV2DomainEvent[]>([]);
     const ingestionDone = yield* Deferred.make<void>();
     const layerTest = RunExecutionService.layer.pipe(
       Layer.provide(
@@ -3021,7 +3021,7 @@ it.effect('settles native subagents when a workspace handoff completes the root 
                 { type: 'node.updated', driver, node: runningChildNode },
                 { type: 'turn_item.updated', driver, turnItem: runningTurnItem },
                 rootTerminalEvent(ids, 'interrupted'),
-              ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>),
+              ] satisfies readonly ProviderAdapter.ProviderAdapterV2Event[]),
               Stream.never,
             ),
             close: Deferred.succeed(ingestionDone, undefined),
@@ -3354,7 +3354,7 @@ it.effect.each(['failure', 'defect', 'interrupt-failure', 'ownership-lost'] as c
       const backgroundWorkAtFinalization = yield* Ref.make<boolean | null>(null);
       const now = yield* DateTime.now;
       const interrupts = yield* Ref.make<
-        ReadonlyArray<ProviderAdapter.ProviderAdapterV2InterruptInput>
+        readonly ProviderAdapter.ProviderAdapterV2InterruptInput[]
       >([]);
       const ids = backgroundScenarioIds(`ingestion:${failureMode}`);
       const { written, observed, finalEvents } = yield* captureRootRunTermination({
@@ -3472,7 +3472,7 @@ it.effect.each([
       const persist = (turn: OrchestrationV2ProviderTurn) =>
         Ref.update(durableTurns, (current) => new Map(current).set(turn.id, turn));
       const interrupts = yield* Ref.make<
-        ReadonlyArray<ProviderAdapter.ProviderAdapterV2InterruptInput>
+        readonly ProviderAdapter.ProviderAdapterV2InterruptInput[]
       >([]);
       const ids = backgroundScenarioIds(key);
       const rootTurn = (
@@ -3969,7 +3969,7 @@ it.effect.each([
                 ]
               : []),
             rootTerminalEvent(ids, 'completed'),
-          ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>),
+          ] satisfies readonly ProviderAdapter.ProviderAdapterV2Event[]),
           Stream.fromEffect(
             Deferred.succeed(consumerWaiting, undefined).pipe(
               Effect.andThen(Deferred.await(release)),
@@ -4057,7 +4057,7 @@ it.effect.each(['completed', 'failed'] as const)(
   (status) =>
     Effect.gen(function* () {
       const pending = yield* Ref.make(true);
-      const ingested = yield* Ref.make<Array<ProviderAdapter.ProviderAdapterV2Event>>([]);
+      const ingested = yield* Ref.make<ProviderAdapter.ProviderAdapterV2Event[]>([]);
       yield* captureRootRunTermination({
         key: `roster-clear-${status}`,
         shouldFinalizeRun: () => Effect.succeed(true),
@@ -4068,8 +4068,9 @@ it.effect.each(['completed', 'failed'] as const)(
             kind: 'command',
           };
           const roster = (hasTask: boolean): ProviderAdapter.ProviderAdapterV2Event => {
-            const pendingBackgroundTasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask> =
-              hasTask ? [runningBuild] : [];
+            const pendingBackgroundTasks: readonly OrchestrationV2PendingBackgroundTask[] = hasTask
+              ? [runningBuild]
+              : [];
             return {
               type: 'provider_thread.updated',
               driver,
@@ -4175,15 +4176,15 @@ function captureRootRunTermination(input: {
       driver,
       status: 'running',
     });
-    const writtenItems = yield* Ref.make<ReadonlyArray<OrchestrationV2TurnItem>>([]);
-    const finalEvents = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
-    const observed = yield* Ref.make<ReadonlyArray<string>>([]);
-    const submittedEffects = yield* Ref.make<ReadonlyArray<PendingOrchestrationEffectV2>>([]);
-    const committedEffects = yield* Ref.make<ReadonlyArray<PendingOrchestrationEffectV2>>([]);
+    const writtenItems = yield* Ref.make<readonly OrchestrationV2TurnItem[]>([]);
+    const finalEvents = yield* Ref.make<readonly OrchestrationV2DomainEvent[]>([]);
+    const observed = yield* Ref.make<readonly string[]>([]);
+    const submittedEffects = yield* Ref.make<readonly PendingOrchestrationEffectV2[]>([]);
+    const committedEffects = yield* Ref.make<readonly PendingOrchestrationEffectV2[]>([]);
     const ingestionDone = yield* Deferred.make<void>();
     const captureTurnItem = (payload: OrchestrationV2TurnItem) =>
       Ref.update(writtenItems, (current) => [...current, payload]);
-    const captureFinalEvents = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+    const captureFinalEvents = (events: readonly OrchestrationV2DomainEvent[]) =>
       Effect.gen(function* () {
         yield* Ref.update(finalEvents, (current) => [...current, ...events]);
         for (const event of events) {
@@ -4306,7 +4307,7 @@ function captureRootRunTermination(input: {
                     ]
                   : []),
                 rootTerminalEvent(ids, 'interrupted'),
-              ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>),
+              ] satisfies readonly ProviderAdapter.ProviderAdapterV2Event[]),
             close: Deferred.succeed(ingestionDone, undefined).pipe(
               Effect.andThen(input.onSubscriptionClose ?? Effect.void),
             ),
@@ -4720,7 +4721,7 @@ function runBackgroundItemScenario(
   makeEvents: (
     ids: BackgroundScenarioIds,
   ) =>
-    | ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>
+    | readonly ProviderAdapter.ProviderAdapterV2Event[]
     | Stream.Stream<ProviderAdapter.ProviderAdapterV2Event>,
   options?: {
     readonly onIngest?: (
@@ -4743,15 +4744,13 @@ function runBackgroundItemScenario(
     readonly afterEvents?: (
       activity: PreviewAgentActivity.PreviewAgentActivity['Service'],
     ) => Effect.Effect<void>;
-    readonly onFinalized?: (
-      events: ReadonlyArray<OrchestrationV2DomainEvent>,
-    ) => Effect.Effect<void>;
+    readonly onFinalized?: (events: readonly OrchestrationV2DomainEvent[]) => Effect.Effect<void>;
   },
 ) {
   return Effect.gen(function* () {
     const ids = backgroundScenarioIds(key);
     const providerInstanceId = ProviderInstanceId.make('codex');
-    const observed = yield* Ref.make<ReadonlyArray<string>>([]);
+    const observed = yield* Ref.make<readonly string[]>([]);
     const ingestionDone = yield* Deferred.make<void>();
     const previewActivity = yield* PreviewAgentActivity.PreviewAgentActivity.pipe(
       Effect.provide(PreviewAgentActivity.layer),
@@ -4925,7 +4924,7 @@ function runBackgroundItemScenario(
 
 it.effect("keeps a failed root's still-running native children live while the run settles", () =>
   Effect.gen(function* () {
-    const finalized = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+    const finalized = yield* Ref.make<readonly OrchestrationV2DomainEvent[]>([]);
     const childTurn = (
       ids: BackgroundScenarioIds,
       status: 'running' | 'completed',
@@ -4982,7 +4981,7 @@ it.effect.each([
     const ids = backgroundScenarioIds(key);
     const now = yield* DateTime.now;
     const providerEvents = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-    const delivered = yield* Ref.make<ReadonlyArray<string>>([]);
+    const delivered = yield* Ref.make<readonly string[]>([]);
     const paragraphDelivered = yield* Deferred.make<void>();
     const nextParagraphDelivered = yield* Deferred.make<void>();
     const clock = yield* Clock.Clock;
@@ -5020,7 +5019,7 @@ it.effect.each([
             streaming,
           },
         },
-      ] as ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>;
+      ] as readonly ProviderAdapter.ProviderAdapterV2Event[];
 
     const blockerStarted = yield* Deferred.make<void>();
     const releaseBlocker = yield* Deferred.make<void>();
@@ -5176,7 +5175,7 @@ it.effect('settles a child message only an idle flush wrote when the root is int
     const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>();
     const subagentIngested = yield* Deferred.make<void>();
     const flushed = yield* Deferred.make<void>();
-    const finalized = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+    const finalized = yield* Ref.make<readonly OrchestrationV2DomainEvent[]>([]);
     const scenario = yield* runBackgroundItemScenario(
       'idle-child-interrupt',
       () => Stream.fromQueue(events),
@@ -5220,7 +5219,7 @@ it.effect.each([
     const subagentIngested = yield* Deferred.make<void>();
     const rootFinalized = yield* Deferred.make<void>();
     const flushed = yield* Deferred.make<void>();
-    const rootWrites = yield* Ref.make<ReadonlyArray<string>>([]);
+    const rootWrites = yield* Ref.make<readonly string[]>([]);
     const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(events), {
       onIngest: (event) =>
         event.type === 'subagent.updated'
@@ -5306,7 +5305,7 @@ it.effect("drops a child's held text once the child is handed to another run", (
     const subagentIngested = yield* Deferred.make<void>();
     const handoffRead = yield* Deferred.make<void>();
     const rootFlushed = yield* Deferred.make<void>();
-    const staleWrites = yield* Ref.make<ReadonlyArray<string>>([]);
+    const staleWrites = yield* Ref.make<readonly string[]>([]);
     const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(events), {
       onIngest: (event) => {
         if (event.type === 'subagent.updated') return Deferred.succeed(subagentIngested, undefined);

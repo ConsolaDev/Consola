@@ -215,7 +215,7 @@ export interface KiroAdapterV2Options {
 }
 
 /** Kiro's `model` option once it advertises one. */
-const findKiroModelOption = (configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>) =>
+const findKiroModelOption = (configOptions: readonly EffectAcpSchema.SessionConfigOption[]) =>
   configOptions.find((option) => option.id === KIRO_MODEL_CONFIG_ID || option.category === 'model');
 
 /**
@@ -337,7 +337,7 @@ const applyKiroModelSelection =
 
 function selectValues(
   option: Extract<EffectAcpSchema.SessionConfigOption, { readonly type: 'select' }>,
-): ReadonlyArray<string> {
+): readonly string[] {
   return option.options.flatMap((entry) =>
     'value' in entry ? [entry.value] : entry.options.map((choice) => choice.value),
   );

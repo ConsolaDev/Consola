@@ -13,7 +13,7 @@ const STALE_RUNTIME =
 const quoteShell = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 
 /** agent-device 0.21.41's flags that take a value, so the launcher can find the command past them. */
-const VALUE_FLAGS: ReadonlyArray<string> = [
+const VALUE_FLAGS: readonly string[] = [
   '--activity',
   '--all',
   '--android-device-allowlist',
@@ -161,7 +161,7 @@ const VALUE_FLAGS: ReadonlyArray<string> = [
 // agent-device 0.21.31 refuses some bound flags per command; connect/disconnect/auth/daemon would
 // replace T3's connection; device status reads this machine's claims. It reports a sandboxed shell and a
 // dropped tunnel alike, so check first, at --daemon-base-url if given, as agent-device prefers it.
-const launcherSource = (node: string, entryPath: string, boundArgs: ReadonlyArray<string>) =>
+const launcherSource = (node: string, entryPath: string, boundArgs: readonly string[]) =>
   `import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
@@ -233,7 +233,7 @@ child.on("exit", code => { process.exitCode = code ?? 1; });
 const writeLauncher = Effect.fn('AgentDeviceShim.writeLauncher')(function* (input: {
   readonly dir: string;
   readonly entryPath: string;
-  readonly boundArgs: ReadonlyArray<string>;
+  readonly boundArgs: readonly string[];
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -274,7 +274,7 @@ export const bindAgentDeviceLauncher = Effect.fn('AgentDeviceShim.bind')(functio
   readonly entryPath: string;
   readonly stateDir: string;
   readonly session: string;
-  readonly targetArgs: ReadonlyArray<string>;
+  readonly targetArgs: readonly string[];
 }) {
   const path = yield* Path.Path;
   return yield* writeLauncher({

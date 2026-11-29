@@ -13,7 +13,7 @@ export interface ProviderDimensions {
  * user-defined, so only the driver kind is reported.
  */
 export function providerDimensions(
-  providers: ReadonlyArray<ServerProvider>,
+  providers: readonly ServerProvider[],
   selection: Pick<ModelSelection, 'instanceId' | 'model'>,
 ): ProviderDimensions {
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
@@ -63,14 +63,14 @@ const listsVendorModels = ({ driver, auth }: ServerProvider) =>
  * deployment, or a local file, so it reports only the driver as `custom:<driver>`.
  */
 export function modelLabel(
-  providers: ReadonlyArray<ServerProvider>,
+  providers: readonly ServerProvider[],
   driver: string,
   model: string,
 ): string {
   return catalogSlug(providers, model) ?? `custom:${driver}`;
 }
 
-function catalogSlug(providers: ReadonlyArray<ServerProvider>, model: string) {
+function catalogSlug(providers: readonly ServerProvider[], model: string) {
   const leaf = model.slice(model.lastIndexOf('/') + 1);
   const candidates = [
     model,
@@ -110,7 +110,7 @@ const stringField = (fields: Fields, key: string) =>
   typeof fields[key] === 'string' ? (fields[key] as string) : undefined;
 
 /** A string from the tool input only when it is one of the schema's literals. */
-const oneOf = (value: string | undefined, allowed: ReadonlyArray<string>) =>
+const oneOf = (value: string | undefined, allowed: readonly string[]) =>
   value !== undefined && allowed.includes(value) ? value : undefined;
 
 /**
@@ -232,12 +232,12 @@ export function toolOutcome(
  */
 export function agentToolProperties(input: {
   readonly tool: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly providers: readonly ServerProvider[];
   readonly caller: AgentThread | undefined;
   readonly callerProviderInstanceId?: ModelSelection['instanceId'];
   readonly callerDepth?: number;
   readonly callerScheduledRun?: boolean;
-  readonly targets: ReadonlyArray<AgentThread>;
+  readonly targets: readonly AgentThread[];
   readonly outcome: Fields;
   readonly settings?: Fields;
   readonly durationMs?: number;

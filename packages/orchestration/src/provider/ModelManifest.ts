@@ -122,7 +122,7 @@ export interface ModelManifestCheck {
   readonly check: (manifest: ModelManifestData) => boolean;
 }
 
-export class ModelManifestChecks extends Context.Reference<ReadonlyArray<ModelManifestCheck>>(
+export class ModelManifestChecks extends Context.Reference<readonly ModelManifestCheck[]>(
   '@consola/orchestration/provider/ModelManifest/ModelManifestChecks',
   { defaultValue: () => [] },
 ) {}

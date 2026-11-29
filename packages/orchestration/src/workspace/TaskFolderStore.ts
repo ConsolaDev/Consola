@@ -20,7 +20,7 @@ export class TaskFolderStore extends Context.Service<
   {
     /** The task folder that is, or contains, `target`. */
     readonly findContaining: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
-    readonly list: Effect.Effect<ReadonlyArray<TaskFolder>, TaskFolderError>;
+    readonly list: Effect.Effect<readonly TaskFolder[], TaskFolderError>;
     readonly put: (taskFolder: TaskFolder) => Effect.Effect<void, TaskFolderError>;
     readonly remove: (root: string) => Effect.Effect<void, TaskFolderError>;
   }

@@ -44,7 +44,7 @@ export class RunFinalizationObserver extends Context.Reference<{
   /** Local status of the tracked repositories a run checkpointed. Returns before it finishes. */
   readonly refreshRepositories: (input: {
     readonly threadId: ThreadId;
-    readonly cwds: ReadonlyArray<string>;
+    readonly cwds: readonly string[];
   }) => Effect.Effect<void>;
 }>('@consola/orchestration/orchestration-v2/RunFinalizationObserver', {
   defaultValue: () => ({

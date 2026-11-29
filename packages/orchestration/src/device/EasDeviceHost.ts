@@ -74,7 +74,7 @@ const PLATFORMS = {
 } as const;
 
 /** Expo picks the simulator model; one entry starts a session. */
-const CATALOG: ReadonlyArray<DeviceHost.HostDevice> = [
+const CATALOG: readonly DeviceHost.HostDevice[] = [
   {
     id: 'eas-ios',
     platform: 'ios',
@@ -244,7 +244,7 @@ export const make = Effect.fn('EasDeviceHost.make')(function* (config: EasDevice
     ),
   );
   const writeLedger = Effect.fn('EasDeviceHost.writeLedger')(function* (
-    update: (entries: ReadonlyArray<LedgerEntry>) => ReadonlyArray<LedgerEntry>,
+    update: (entries: readonly LedgerEntry[]) => readonly LedgerEntry[],
   ) {
     if (closed) return yield* unavailable(`${config.label} was replaced or removed.`);
     const entries = update(yield* readLedger);
@@ -286,7 +286,7 @@ export const make = Effect.fn('EasDeviceHost.make')(function* (config: EasDevice
     );
 
   /** Finds recorded sessions by name, so a session whose id never arrived is found too. */
-  const stopRecorded = (expo: ExpoApi, entries: ReadonlyArray<LedgerEntry>) => {
+  const stopRecorded = (expo: ExpoApi, entries: readonly LedgerEntry[]) => {
     const found = new Set<string>();
     const listed = new Set<string>();
     return Effect.forEach(

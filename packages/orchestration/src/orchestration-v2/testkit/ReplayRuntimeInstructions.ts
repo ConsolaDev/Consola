@@ -285,7 +285,7 @@ export function materializeReplayTranscriptRuntimeInstructions(
         Array.isArray(frame.params.prompt)
       ) {
         const promptSessionId = 'sessionId' in frame.params ? frame.params.sessionId : undefined;
-        const prompt: ReadonlyArray<unknown> = frame.params.prompt;
+        const prompt: readonly unknown[] = frame.params.prompt;
         const firstText = promptPartText(prompt[0])?.trim();
         // Like the adapter, native slash commands go out without instructions. Where the agent
         // compacts through the prompt, a successful `/compact` makes the next prompt resend them.

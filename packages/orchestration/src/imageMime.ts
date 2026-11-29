@@ -57,7 +57,7 @@ export function parseBase64DataUrl(
   const header = trimmed.slice(5, commaIndex);
   if (header.length === 0) return null;
 
-  const headerParts: Array<string> = [];
+  const headerParts: string[] = [];
   for (const part of header.split(';')) {
     const partTrimmed = part.trim();
     if (partTrimmed.length > 0) {
@@ -76,7 +76,7 @@ export function parseBase64DataUrl(
   if (!mimeType) return null;
 
   const payload = trimmed.slice(commaIndex + 1);
-  const runs: Array<string> = [];
+  const runs: string[] = [];
   let runStart = -1;
   for (let index = 0; index < payload.length; index += 1) {
     const code = payload.charCodeAt(index);

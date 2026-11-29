@@ -50,7 +50,7 @@ export interface ContextHandoffServiceV2Shape {
     readonly targetRunId: RunId;
     readonly toProviderThreadId: ProviderThreadId;
     readonly toProviderInstanceId: ProviderInstanceId;
-    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly items: readonly OrchestrationV2TurnItem[];
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
   readonly prepareForkDelta: (input: {
@@ -58,12 +58,12 @@ export interface ContextHandoffServiceV2Shape {
     readonly targetThreadId: ThreadId;
     readonly targetRunId: RunId;
     readonly transferId: OrchestrationV2ContextHandoff['transferId'];
-    readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+    readonly fromProviderThreadIds: readonly ProviderThreadId[];
     readonly toProviderThreadId: ProviderThreadId;
     readonly fromProviderInstanceId: ProviderInstanceId;
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
-    readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly deltaItems: readonly OrchestrationV2TurnItem[];
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
   readonly prepareProviderHandoff: (input: {
@@ -72,17 +72,17 @@ export interface ContextHandoffServiceV2Shape {
     readonly sourceThreadId?: ThreadId;
     readonly targetRunId: RunId;
     readonly transferId: OrchestrationV2ContextHandoff['transferId'];
-    readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+    readonly fromProviderThreadIds: readonly ProviderThreadId[];
     readonly toProviderThreadId: ProviderThreadId;
     readonly fromProviderInstanceId: ProviderInstanceId;
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
-    readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+    readonly runs?: readonly OrchestrationV2Run[];
     readonly strategy: Extract<
       OrchestrationV2ContextHandoff['strategy'],
       'delta_since_target_last_seen' | 'full_thread_summary'
     >;
-    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly items: readonly OrchestrationV2TurnItem[];
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
   /** Parent activity after the fork point, prepended to a side chat's first provider turn. */
@@ -95,7 +95,7 @@ export interface ContextHandoffServiceV2Shape {
     readonly fromProviderInstanceId: ProviderInstanceId;
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
-    readonly parentItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly parentItems: readonly OrchestrationV2TurnItem[];
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
 }
@@ -134,8 +134,8 @@ export function visibleDeltaRunOrdinals(
 /** Drops rolled-back runs and cancelled queued messages, which are not part of the conversation. */
 export function visibleConversationItems(
   projection: Pick<OrchestrationV2ThreadProjection, 'runs' | 'attempts'>,
-  items: ReadonlyArray<OrchestrationV2TurnItem>,
-): ReadonlyArray<OrchestrationV2TurnItem> {
+  items: readonly OrchestrationV2TurnItem[],
+): readonly OrchestrationV2TurnItem[] {
   const visible = createOrchestrationV2TurnItemVisibility({
     runs: projection.runs,
     attempts: projection.attempts,
@@ -191,7 +191,7 @@ export const readInheritedHandoffItems = Effect.fn(
   projectionStore: Pick<ProjectionStoreV2Shape, 'getThreadRecords' | 'getForkSourceRunIds'>,
   thread: OrchestrationV2AppThread,
 ) {
-  const segments: Array<ReadonlyArray<OrchestrationV2TurnItem>> = [];
+  const segments: Array<readonly OrchestrationV2TurnItem[]> = [];
   const seen = new Set([thread.id]);
   let current = thread;
   while (
@@ -251,7 +251,7 @@ function makeForkDeltaSummary(input: {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
   readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
-  readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly deltaItems: readonly OrchestrationV2TurnItem[];
 }): string {
   const itemLines = input.deltaItems.flatMap((item) => {
     const line = summarizeDeltaItem(item);
@@ -280,7 +280,7 @@ export function makeSideChatContext(input: {
   const header = "Main thread activity since this side chat's starting point:";
   const truncated = '- Earlier items truncated.';
   const footer = `Use t3_thread_read on thread ${input.parentThreadId} to see the main thread's live state.`;
-  const kept: Array<string> = [];
+  const kept: string[] = [];
   let omitted = false;
   // The cap covers the whole block, so the fixed lines are reserved before any digest line.
   let remaining =
@@ -308,7 +308,7 @@ export function makeSideChatContext(input: {
 export const isSideChatContextHandoff = (handoff: OrchestrationV2ContextHandoff): boolean =>
   handoff.strategy === 'manual_context' && handoff.transferId != null;
 
-function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>): string {
+function makeLegacyImportSummary(items: readonly OrchestrationV2TurnItem[]): string {
   const sections = items.flatMap((item) => {
     switch (item.type) {
       case 'user_message':
@@ -322,7 +322,7 @@ function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>):
   const header =
     'Imported conversation history from the previous Consola orchestrator. Use it as context; do not repeat it unless the user asks.';
   const maxChars = 32_000;
-  const selected: Array<string> = [];
+  const selected: string[] = [];
   let remaining = maxChars - header.length - 2;
   for (const section of sections.toReversed()) {
     if (remaining <= 0) break;
@@ -382,7 +382,7 @@ const makeContextHandoffService = Effect.fn('orchestrationV2.ContextHandoffServi
         readonly targetRunId: RunId;
         readonly toProviderThreadId: ProviderThreadId;
         readonly toProviderInstanceId: ProviderInstanceId;
-        readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+        readonly items: readonly OrchestrationV2TurnItem[];
         readonly createdAt: DateTime.Utc;
       }) {
         const handoffId = yield* idAllocator.allocate
@@ -443,12 +443,12 @@ const makeContextHandoffService = Effect.fn('orchestrationV2.ContextHandoffServi
         readonly targetThreadId: ThreadId;
         readonly targetRunId: RunId;
         readonly transferId: OrchestrationV2ContextHandoff['transferId'];
-        readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+        readonly fromProviderThreadIds: readonly ProviderThreadId[];
         readonly toProviderThreadId: ProviderThreadId;
         readonly fromProviderInstanceId: ProviderInstanceId;
         readonly toProviderInstanceId: ProviderInstanceId;
         readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
-        readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
+        readonly deltaItems: readonly OrchestrationV2TurnItem[];
         readonly createdAt: DateTime.Utc;
       }) {
         const handoffId = yield* idAllocator.allocate
@@ -514,17 +514,17 @@ const makeContextHandoffService = Effect.fn('orchestrationV2.ContextHandoffServi
       readonly sourceThreadId?: ThreadId;
       readonly targetRunId: RunId;
       readonly transferId: OrchestrationV2ContextHandoff['transferId'];
-      readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+      readonly fromProviderThreadIds: readonly ProviderThreadId[];
       readonly toProviderThreadId: ProviderThreadId;
       readonly fromProviderInstanceId: ProviderInstanceId;
       readonly toProviderInstanceId: ProviderInstanceId;
       readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
-      readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+      readonly runs?: readonly OrchestrationV2Run[];
       readonly strategy: Extract<
         OrchestrationV2ContextHandoff['strategy'],
         'delta_since_target_last_seen' | 'full_thread_summary'
       >;
-      readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+      readonly items: readonly OrchestrationV2TurnItem[];
       readonly createdAt: DateTime.Utc;
     }) {
       const handoffId = yield* idAllocator.allocate

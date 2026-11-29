@@ -39,7 +39,7 @@ export class TextGenerators extends Context.Service<
 
 interface CachedModels {
   readonly config: TextGeneratorConfig;
-  readonly models: ReadonlyArray<TextGeneratorModel>;
+  readonly models: readonly TextGeneratorModel[];
 }
 
 /** The generator's name for messages: its label, else the host it reaches. */

@@ -14,7 +14,7 @@ describe('pinned ACP wire schemas', () => {
   });
 
   it('decodes titled multi-select form fields in v1 and v2', () => {
-    const titled = (anyOf: ReadonlyArray<unknown>) => ({
+    const titled = (anyOf: readonly unknown[]) => ({
       sessionId: 'session-1',
       mode: 'form',
       message: 'Pick areas',

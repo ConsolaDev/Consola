@@ -53,9 +53,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
-      const cancelNotifications = yield* Ref.make<Array<string>>([]);
-      const extNotifications = yield* Ref.make<Array<number>>([]);
-      const requestContexts = yield* Ref.make<Array<AcpProtocol.AcpRequestContext>>([]);
+      const cancelNotifications = yield* Ref.make<string[]>([]);
+      const extNotifications = yield* Ref.make<number[]>([]);
+      const requestContexts = yield* Ref.make<AcpProtocol.AcpRequestContext[]>([]);
       const cancelReceived = yield* Deferred.make<void>();
       const extReceived = yield* Deferred.make<void>();
       const scope = yield* Scope.make();
@@ -329,7 +329,7 @@ it.effect.each([0, 2 ** 30, 2 ** 32])(
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
       const agent = yield* AcpAgent.make(stdio);
-      const contexts = yield* Ref.make<Array<AcpProtocol.AcpRequestContext>>([]);
+      const contexts = yield* Ref.make<AcpProtocol.AcpRequestContext[]>([]);
       yield* agent.handleInitialize((_request, context) =>
         Ref.update(contexts, (current) => [...current, context]).pipe(
           Effect.as({

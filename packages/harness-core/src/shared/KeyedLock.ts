@@ -6,7 +6,7 @@ import * as Semaphore from 'effect/Semaphore';
 
 export interface KeyedLock<Key> {
   readonly withLock: <A, E, R>(key: Key, effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  readonly activeKeys: Effect.Effect<ReadonlyArray<Key>>;
+  readonly activeKeys: Effect.Effect<readonly Key[]>;
 }
 
 interface LockEntry {

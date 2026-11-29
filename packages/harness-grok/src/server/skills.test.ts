@@ -7,7 +7,7 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import { discoverGrokSkills, leadingGrokSkillMention } from './skills.ts';
 
-const inspectPayload = (skills: ReadonlyArray<unknown>) => JSON.stringify({ skills });
+const inspectPayload = (skills: readonly unknown[]) => JSON.stringify({ skills });
 
 const makeInspectSpawner = (
   stdout: string,

@@ -14,8 +14,8 @@ type TimelineTurnItem = Pick<OrchestrationV2TurnItem, 'type' | 'runId' | 'nodeId
 
 function isOrchestrationV2SupersededInterrupt(input: {
   readonly item: TimelineTurnItem;
-  readonly attempts: ReadonlyArray<TimelineRunAttempt>;
-  readonly items: ReadonlyArray<TimelineTurnItem>;
+  readonly attempts: readonly TimelineRunAttempt[];
+  readonly items: readonly TimelineTurnItem[];
 }): boolean {
   const { item } = input;
   if (item.type !== 'run_interrupt_result' || item.runId === null || item.nodeId === null) {
@@ -46,9 +46,9 @@ function isHeldRun(run: TimelineRun): boolean {
 
 export function isOrchestrationV2TurnItemVisible(input: {
   readonly item: TimelineTurnItem;
-  readonly runs: ReadonlyArray<TimelineRun>;
-  readonly attempts: ReadonlyArray<TimelineRunAttempt>;
-  readonly items: ReadonlyArray<TimelineTurnItem>;
+  readonly runs: readonly TimelineRun[];
+  readonly attempts: readonly TimelineRunAttempt[];
+  readonly items: readonly TimelineTurnItem[];
 }): boolean {
   const { item } = input;
   if (
@@ -77,9 +77,9 @@ export function isOrchestrationV2TurnItemVisible(input: {
 }
 
 export function createOrchestrationV2TurnItemVisibility(input: {
-  readonly runs: ReadonlyArray<TimelineRun>;
-  readonly attempts: ReadonlyArray<TimelineRunAttempt>;
-  readonly items: ReadonlyArray<TimelineTurnItem>;
+  readonly runs: readonly TimelineRun[];
+  readonly attempts: readonly TimelineRunAttempt[];
+  readonly items: readonly TimelineTurnItem[];
 }): (item: TimelineTurnItem) => boolean {
   const statuses = new Map<TimelineRun['id'], TimelineRun['status']>();
   for (const run of input.runs) {

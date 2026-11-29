@@ -445,7 +445,7 @@ describe('acpRegistrySnapshotReadiness', () => {
       },
     });
     // Mistral Vibe 3.1.1 sends its levels under category "thinking", for the session's model only.
-    const vibeSession = (model: string, levels: ReadonlyArray<string>) =>
+    const vibeSession = (model: string, levels: readonly string[]) =>
       normalizeAcpRegistryLiveConfiguration([
         {
           id: 'model',
@@ -467,7 +467,7 @@ describe('acpRegistrySnapshotReadiness', () => {
           options: levels.map((value) => ({ value, name: value })),
         },
       ]);
-    const thinking = (levels: ReadonlyArray<string>) => ({
+    const thinking = (levels: readonly string[]) => ({
       id: 'thinking',
       label: 'Thinking',
       type: 'select',
@@ -1106,7 +1106,7 @@ it.layer(driverLayer, { excludeTestServices: true })('AcpRegistryDriver', (it) =
       const modelSlugs = instance.snapshot.streamChanges.pipe(
         Stream.map((snapshot) => snapshot.models.map((model) => model.slug)),
       );
-      const waitForModels = (expected: ReadonlyArray<string>) =>
+      const waitForModels = (expected: readonly string[]) =>
         modelSlugs.pipe(
           Stream.filter((slugs) => slugs.join() === expected.join()),
           Stream.runHead,
@@ -1277,7 +1277,7 @@ it.layer(driverLayer, { excludeTestServices: true })('AcpRegistryDriver', (it) =
   );
 
   const makePerModelEffortAgent = Effect.fn('makePerModelEffortAgent')(function* (
-    levels: Readonly<Record<string, ReadonlyArray<string> | null>>,
+    levels: Readonly<Record<string, readonly string[] | null>>,
   ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -1297,7 +1297,7 @@ it.layer(driverLayer, { excludeTestServices: true })('AcpRegistryDriver', (it) =
   });
   const createRegistryInstance = (
     instanceId: ProviderInstanceId,
-    spawn: { readonly command: string; readonly args: ReadonlyArray<string> },
+    spawn: { readonly command: string; readonly args: readonly string[] },
     version: string,
   ) =>
     AcpRegistryDriver.create({
@@ -1342,11 +1342,7 @@ it.layer(driverLayer, { excludeTestServices: true })('AcpRegistryDriver', (it) =
     });
 
   // A session's report: the model select plus the current model's own effort levels.
-  const liveSession = (
-    models: ReadonlyArray<string>,
-    model: string,
-    levels: ReadonlyArray<string>,
-  ) =>
+  const liveSession = (models: readonly string[], model: string, levels: readonly string[]) =>
     normalizeAcpRegistryLiveConfiguration([
       {
         id: 'model',
@@ -1643,7 +1639,7 @@ it.layer(driverLayer, { excludeTestServices: true })('AcpRegistryDriver', (it) =
           }),
         );
 
-        const waitForModels = (expected: ReadonlyArray<string>) =>
+        const waitForModels = (expected: readonly string[]) =>
           instance.snapshot.streamChanges.pipe(
             Stream.map((snapshot) => snapshot.models.map((model) => model.slug)),
             Stream.filter((slugs) => slugs.join() === expected.join()),

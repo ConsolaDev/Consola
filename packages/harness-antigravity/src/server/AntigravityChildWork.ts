@@ -71,7 +71,7 @@ const decodeSwarmAddInput = Schema.decodeUnknownOption(SwarmAddInput);
 // The tool input is untrusted; a huge `n` must not allocate a launch per requested worker.
 const MAX_SWARM_ADD_LAUNCHES = 64;
 
-function swarmAddLaunches(input: unknown): ReadonlyArray<AntigravityChildLaunch> | undefined {
+function swarmAddLaunches(input: unknown): readonly AntigravityChildLaunch[] | undefined {
   const decoded = Option.getOrUndefined(decodeSwarmAddInput(input));
   if (decoded === undefined || decoded.action.trim().toLowerCase() !== 'add') return undefined;
   const baseName = decoded.name?.trim().replace(/^@/, '') ?? '';
@@ -110,7 +110,7 @@ function swarmAddLaunches(input: unknown): ReadonlyArray<AntigravityChildLaunch>
 /** `invoke_subagent` or native `swarm` (`action: "add"`) arguments. */
 export function antigravitySubagentLaunches(
   input: unknown,
-): ReadonlyArray<AntigravityChildLaunch> | undefined {
+): readonly AntigravityChildLaunch[] | undefined {
   const classic = Option.getOrUndefined(
     Option.map(decodeLaunchInput(input), (decoded) =>
       ('Subagents' in decoded ? decoded.Subagents : [decoded]).map((entry) => ({
@@ -123,9 +123,7 @@ export function antigravitySubagentLaunches(
 }
 
 /** Batch title and prompt; reads match permission-prompt tool call ids against this exact text. */
-export function describeAntigravitySubagentLaunches(
-  launches: ReadonlyArray<AntigravityChildLaunch>,
-) {
+export function describeAntigravitySubagentLaunches(launches: readonly AntigravityChildLaunch[]) {
   const [only] = launches;
   return launches.length === 1 && only !== undefined
     ? { title: only.role, prompt: only.prompt }
@@ -180,7 +178,7 @@ const text = (bytes: Uint8Array | undefined, field: number) => {
 
 interface InvokeRecord {
   readonly toolCallId: string | undefined;
-  readonly launches: ReadonlyArray<AntigravityChildLaunch>;
+  readonly launches: readonly AntigravityChildLaunch[];
   readonly children: ReadonlyArray<{
     readonly conversationId: string;
     readonly logUri?: string | undefined;
@@ -218,7 +216,7 @@ const decodeInvokeRecord = safely((payload): InvokeRecord | undefined => {
   };
 });
 
-const plannerInvokeCallIds = safely((payload): ReadonlyArray<string> => {
+const plannerInvokeCallIds = safely((payload): readonly string[] => {
   const planner = message(payload, STEP_PLANNER_RESPONSE);
   if (planner === undefined) return [];
   return messages(planner, PLANNER_TOOL_CALLS).flatMap((call) => {
@@ -333,7 +331,7 @@ function findInvokeRecord(
     if (callIds === undefined || callIds.length === 0) return undefined;
     for (const callId of callIds) claimed.add(callId);
   }
-  const matches: Array<InvokeRecord> = [];
+  const matches: InvokeRecord[] = [];
   for (const row of database
     .prepare('SELECT step_payload FROM steps WHERE step_type = ? ORDER BY idx')
     .iterate(INVOKE_SUBAGENT_STEP_TYPE)) {
@@ -416,7 +414,7 @@ function parseTranscriptTimestamp(value: string | undefined): DateTime.Utc | und
 
 function stringField(
   record: Record<string, unknown> | undefined,
-  keys: ReadonlyArray<string>,
+  keys: readonly string[],
 ): string | undefined {
   if (record === undefined) return undefined;
   for (const key of keys) {
@@ -428,7 +426,7 @@ function stringField(
 
 function rawStringField(
   record: Record<string, unknown> | undefined,
-  keys: ReadonlyArray<string>,
+  keys: readonly string[],
 ): string | undefined {
   if (record === undefined) return undefined;
   for (const key of keys) {
@@ -746,7 +744,7 @@ export function transcriptToSubagentEntries(
     readonly childLabel?: string | undefined;
     readonly finalize?: boolean | undefined;
   },
-): ReadonlyArray<AcpSubagentTranscriptEntry> {
+): readonly AcpSubagentTranscriptEntry[] {
   const steps = contents.split('\n').flatMap((line) => {
     const decoded = decodeTranscriptLine(line);
     return Option.isSome(decoded) ? [decoded.value] : [];
@@ -755,7 +753,7 @@ export function transcriptToSubagentEntries(
   const label = options.childLabel?.trim() || undefined;
   const finalize = options.finalize === true;
   const launchPrompt = options.prompt.trim();
-  const entries: Array<AcpSubagentTranscriptEntry> = [];
+  const entries: AcpSubagentTranscriptEntry[] = [];
 
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index]!;
@@ -839,7 +837,7 @@ export function transcriptToSubagentEntries(
       const calls = step.tool_calls ?? [];
       if (calls.length > 0) {
         // Pair each tool call 1-to-1 with the following tool-result steps until the next turn boundary.
-        const resultSteps: Array<TranscriptStep> = [];
+        const resultSteps: TranscriptStep[] = [];
         let cursor = index + 1;
         while (cursor < steps.length && resultSteps.length < calls.length) {
           const candidate = steps[cursor]!;
@@ -911,7 +909,7 @@ const capText = (value: string, limit: number) =>
 function transcriptSteps(
   contents: string,
   prompt: string,
-): ReadonlyArray<OrchestrationV2NativeChildStep> {
+): readonly OrchestrationV2NativeChildStep[] {
   const launchPrompt = prompt.trim();
   return contents.split('\n').flatMap((line) =>
     Option.match(decodeTranscriptLine(line), {
@@ -1072,9 +1070,9 @@ export const readAntigravitySubagentTranscript = Effect.fn('readAntigravitySubag
     readonly launch: BatchLaunch;
     readonly siblings: ReadonlyArray<BatchLaunch & { readonly nativeTaskId: string }>;
     readonly finalize?: boolean | undefined;
-  }): Effect.fn.Return<ReadonlyArray<AcpSubagentTranscriptEntry>> {
+  }): Effect.fn.Return<readonly AcpSubagentTranscriptEntry[]> {
     if (!NATIVE_ID.test(input.rootSessionId)) return [];
-    const read = async (): Promise<ReadonlyArray<AcpSubagentTranscriptEntry>> => {
+    const read = async (): Promise<readonly AcpSubagentTranscriptEntry[]> => {
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       if (profileRoot === undefined) return [];
       const record = await resolveAntigravityInvokeRecord(profileRoot, input);
@@ -1119,7 +1117,7 @@ export const readAntigravitySubagentTranscript = Effect.fn('readAntigravitySubag
     return yield* Effect.tryPromise({
       try: read,
       catch: (cause) => new AntigravityChildWorkReadError({ cause }),
-    }).pipe(Effect.orElseSucceed((): ReadonlyArray<AcpSubagentTranscriptEntry> => []));
+    }).pipe(Effect.orElseSucceed((): readonly AcpSubagentTranscriptEntry[] => []));
   },
 );
 
@@ -1134,7 +1132,7 @@ export const readAntigravityChildWork = Effect.fn('readAntigravityChildWork')(fu
 }) {
   if (!NATIVE_ID.test(input.rootSessionId)) return [];
   return yield* Effect.tryPromise({
-    try: async (): Promise<ReadonlyArray<OrchestrationV2NativeChildWork>> => {
+    try: async (): Promise<readonly OrchestrationV2NativeChildWork[]> => {
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       if (profileRoot === undefined) return [];
       const record = await resolveAntigravityInvokeRecord(profileRoot, input);
@@ -1230,7 +1228,7 @@ type ChildMessage = Awaited<ReturnType<typeof readInbox>>[number];
 async function listDetachedChildIds(
   profileRoot: string,
   rootSessionId: string,
-): Promise<ReadonlyArray<string> | undefined> {
+): Promise<readonly string[] | undefined> {
   const children = await antigravityManagedPath(
     profileRoot,
     ['antigravity-acp', 'brain', rootSessionId, '.system_generated', 'subagents'],
@@ -1594,10 +1592,10 @@ export const readAntigravityChildrenAtWork = Effect.fn('readAntigravityChildrenA
   function* (input: {
     readonly profileDirectory: string;
     readonly rootSessionId: string;
-    readonly toolCallIds: ReadonlyArray<string>;
+    readonly toolCallIds: readonly string[];
   }) {
     if (!NATIVE_ID.test(input.rootSessionId)) return [];
-    const read = async (): Promise<ReadonlyArray<string>> => {
+    const read = async (): Promise<readonly string[]> => {
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       const childIds =
         profileRoot === undefined
@@ -1635,6 +1633,6 @@ export const readAntigravityChildrenAtWork = Effect.fn('readAntigravityChildrenA
     return yield* Effect.tryPromise({
       try: read,
       catch: (cause) => new AntigravityChildWorkReadError({ cause }),
-    }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    }).pipe(Effect.orElseSucceed((): readonly string[] => []));
   },
 );

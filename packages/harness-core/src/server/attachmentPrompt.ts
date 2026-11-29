@@ -20,8 +20,8 @@ interface SnapShotPromptAccessibilityNode {
   readonly description?: string;
   readonly bounds?: NonNullable<SnapShotAccessibilityNode['bounds']>;
   readonly state?: SnapShotAccessibilityNode['state'];
-  readonly actions?: ReadonlyArray<string>;
-  readonly children?: ReadonlyArray<SnapShotPromptAccessibilityNode>;
+  readonly actions?: readonly string[];
+  readonly children?: readonly SnapShotPromptAccessibilityNode[];
 }
 
 type SnapShotPromptAccessibility =
@@ -66,7 +66,7 @@ function compactAccessibilityNodeForPrompt(
   node: SnapShotAccessibilityNode,
   imageSize: { readonly width: number; readonly height: number },
   options: { readonly isRoot: boolean; readonly parentName?: string },
-): ReadonlyArray<SnapShotPromptAccessibilityNode> {
+): readonly SnapShotPromptAccessibilityNode[] {
   const bounds =
     node.bounds && !(options.isRoot && isFullImageBounds(node.bounds, imageSize))
       ? node.bounds
@@ -180,7 +180,7 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
   'providerMessageTextWithAttachmentPaths',
 )(function* (input: {
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
   readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
   readonly resolveExtractedTextPath?:
     | ((path: string) => Effect.Effect<string | undefined>)

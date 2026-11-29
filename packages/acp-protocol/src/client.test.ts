@@ -99,7 +99,7 @@ const stripMockStartupNotice = (stdout: ChildProcessSpawner.ChildProcessHandle['
     Stream.encodeText,
   );
 
-function concatBytes(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
   const batch = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
   let offset = 0;
   for (const chunk of chunks) {
@@ -155,7 +155,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
       const privateNotice = 'Mock sign-in URL: https://example.test/login?token=mock-private-token';
       const handle = yield* makeHandle({ ACP_MOCK_STDOUT_PREFIX: `${privateNotice}\n` });
       const termination = yield* Deferred.make<AcpError.AcpError>();
-      const logs = yield* Ref.make<Array<unknown>>([]);
+      const logs = yield* Ref.make<unknown[]>([]);
       const expectedError = new AcpError.AcpTransportError({
         operation: 'read-input-stream',
         detail: 'Sign in to the mock agent.',
@@ -326,11 +326,11 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
 
   it.effect('initializes, prompts, receives updates, and handles permission requests', () =>
     Effect.gen(function* () {
-      const updates = yield* Ref.make<Array<unknown>>([]);
-      const elicitationCompletions = yield* Ref.make<Array<unknown>>([]);
-      const typedRequests = yield* Ref.make<Array<unknown>>([]);
-      const typedNotifications = yield* Ref.make<Array<unknown>>([]);
-      const requestContexts = yield* Ref.make<Array<AcpProtocol.AcpRequestContext>>([]);
+      const updates = yield* Ref.make<unknown[]>([]);
+      const elicitationCompletions = yield* Ref.make<unknown[]>([]);
+      const typedRequests = yield* Ref.make<unknown[]>([]);
+      const typedNotifications = yield* Ref.make<unknown[]>([]);
+      const requestContexts = yield* Ref.make<AcpProtocol.AcpRequestContext[]>([]);
       const handle = yield* makeHandle();
       const scope = yield* Scope.make();
       const layerAcp = AcpClient.layerChildProcess(handle);
@@ -523,7 +523,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
 
   it.effect('preserves ACP v2 structured diff semantics', () =>
     Effect.gen(function* () {
-      const updates = yield* Ref.make<Array<AcpCompat.SessionNotification>>([]);
+      const updates = yield* Ref.make<AcpCompat.SessionNotification[]>([]);
       const handle = yield* makeHandle({ ACP_MOCK_V2_DIFF: '1' });
       const scope = yield* Scope.make();
       const context = yield* Layer.buildWithScope(AcpClient.layerChildProcess(handle), scope);
@@ -621,10 +621,10 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
 
   it.effect('replays buffered notifications to handlers registered after they arrive', () =>
     Effect.gen(function* () {
-      const updates = yield* Ref.make<Array<unknown>>([]);
-      const elicitationCompletions = yield* Ref.make<Array<unknown>>([]);
-      const typedRequests = yield* Ref.make<Array<unknown>>([]);
-      const typedNotifications = yield* Ref.make<Array<unknown>>([]);
+      const updates = yield* Ref.make<unknown[]>([]);
+      const elicitationCompletions = yield* Ref.make<unknown[]>([]);
+      const typedRequests = yield* Ref.make<unknown[]>([]);
+      const typedNotifications = yield* Ref.make<unknown[]>([]);
       const handle = yield* makeHandle();
       const scope = yield* Scope.make();
       const layerAcp = AcpClient.layerChildProcess(handle);
@@ -798,7 +798,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
       const { stdio, input, output } = yield* makeInMemoryStdio();
       const scope = yield* Scope.make();
       const acp = yield* AcpClient.make(stdio).pipe(Effect.provideService(Scope.Scope, scope));
-      const updates = yield* Ref.make<Array<unknown>>([]);
+      const updates = yield* Ref.make<unknown[]>([]);
       yield* acp.handleSessionUpdate((notification) =>
         Ref.update(updates, (current) => [...current, notification]),
       );
@@ -1163,7 +1163,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
       const { stdio, input, output } = yield* makeInMemoryStdio();
       const scope = yield* Scope.make();
       const acp = yield* AcpClient.make(stdio).pipe(Effect.provideService(Scope.Scope, scope));
-      const contexts = yield* Ref.make<Array<AcpProtocol.AcpRequestContext>>([]);
+      const contexts = yield* Ref.make<AcpProtocol.AcpRequestContext[]>([]);
       yield* acp.handleRequestPermission((_request, context) =>
         Ref.update(contexts, (current) => [...current, context]).pipe(
           Effect.as({ outcome: { outcome: 'selected', optionId: 'allow' } } as const),
@@ -1507,7 +1507,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
       const handle = yield* makeHandle({ ACP_MOCK_MCP_OVER_ACP: '1' });
       const scope = yield* Scope.make();
       const context = yield* Layer.buildWithScope(AcpClient.layerChildProcess(handle), scope);
-      const methods = yield* Ref.make<Array<string>>([]);
+      const methods = yield* Ref.make<string[]>([]);
 
       yield* Effect.gen(function* () {
         const acp = yield* AcpClient.AcpClient;
@@ -1565,7 +1565,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
       const handle = yield* makeHandle({ ACP_MOCK_UNKNOWN_VARIANTS: '1' });
       const scope = yield* Scope.make();
       const context = yield* Layer.buildWithScope(AcpClient.layerChildProcess(handle), scope);
-      const updates = yield* Ref.make<Array<AcpCompat.SessionNotification>>([]);
+      const updates = yield* Ref.make<AcpCompat.SessionNotification[]>([]);
 
       yield* Effect.gen(function* () {
         const acp = yield* AcpClient.AcpClient;

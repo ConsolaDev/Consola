@@ -159,7 +159,7 @@ function subagentEvents(
   now: DateTime.Utc,
   revision: number,
   eventSuffix = String(revision),
-): ReadonlyArray<OrchestrationV2DomainEvent> {
+): readonly OrchestrationV2DomainEvent[] {
   const id = NodeId.make('subagent:turn-item-compaction');
   const prompt = revision === 0 ? 'Review prompt A. '.repeat(40) : 'Review prompt B. '.repeat(40);
   const progress = `Review progress ${revision}`;
@@ -227,7 +227,7 @@ function subagentEvents(
         result: null,
       },
     },
-  ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+  ] satisfies readonly OrchestrationV2DomainEvent[];
 }
 
 const insertRunningRunUpdate = (threadId: ThreadId) =>

@@ -35,7 +35,7 @@ export interface AcpSessionMode {
 
 export interface AcpSessionModeState {
   readonly currentModeId: string;
-  readonly availableModes: ReadonlyArray<AcpSessionMode>;
+  readonly availableModes: readonly AcpSessionMode[];
 }
 
 export interface AcpToolCallState {
@@ -251,12 +251,12 @@ export type AcpParsedSessionEvent =
     }
   | {
       readonly _tag: 'AvailableCommandsUpdated';
-      readonly availableCommands: ReadonlyArray<EffectAcpSchema.AvailableCommand>;
+      readonly availableCommands: readonly EffectAcpSchema.AvailableCommand[];
       readonly rawPayload: unknown;
     }
   | {
       readonly _tag: 'ConfigOptionsUpdated';
-      readonly configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+      readonly configOptions: readonly EffectAcpSchema.SessionConfigOption[];
       readonly rawPayload: unknown;
     }
   | {
@@ -362,8 +362,8 @@ export function acpContentBlockDisplayText(
 }
 
 function sanitizeAcpToolCallContent(
-  content: ReadonlyArray<EffectAcpSchema.ToolCallContent>,
-): ReadonlyArray<EffectAcpSchema.ToolCallContent> {
+  content: readonly EffectAcpSchema.ToolCallContent[],
+): readonly EffectAcpSchema.ToolCallContent[] {
   return content.map((entry) => {
     switch (entry.type) {
       case 'content':
@@ -418,7 +418,7 @@ type AcpSelectConfigOption = Extract<
 
 // ACP resolves options in the same category by array order.
 export function findModelConfigOption(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
 ): AcpSelectConfigOption | undefined {
   return configOptions?.find(
     (option): option is AcpSelectConfigOption =>
@@ -431,7 +431,7 @@ export function extractModelConfigId(sessionResponse: AcpSessionSetupResponse): 
 }
 
 export function findSessionConfigOption(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
   configId: string,
 ): EffectAcpSchema.SessionConfigOption | undefined {
   if (!configOptions) {
@@ -446,7 +446,7 @@ export function findSessionConfigOption(
 
 export function collectSessionConfigOptionValues(
   configOption: EffectAcpSchema.SessionConfigOption,
-): ReadonlyArray<string> {
+): readonly string[] {
   if (configOption.type !== 'select') {
     return [];
   }
@@ -480,7 +480,7 @@ export function parseSessionModeState(
   if (!currentModeId) {
     return undefined;
   }
-  const availableModes: Array<AcpSessionMode> = [];
+  const availableModes: AcpSessionMode[] = [];
   for (const mode of modes.availableModes) {
     const id = mode.id.trim();
     const name = mode.name.trim();
@@ -547,7 +547,7 @@ function normalizeCommandValue(value: unknown, verbatim = false): string | undef
   if (!Array.isArray(value)) {
     return undefined;
   }
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   for (const entry of value) {
     if (typeof entry === 'string') {
       const part = entry.trim();
@@ -604,11 +604,11 @@ function filePathFromToolValue(value: unknown): string | undefined {
 }
 
 function locationsFromToolCallInput(input: {
-  readonly locations?: ReadonlyArray<EffectAcpSchema.ToolCallLocation> | null | undefined;
-  readonly content?: ReadonlyArray<EffectAcpSchema.ToolCallContent> | null | undefined;
+  readonly locations?: readonly EffectAcpSchema.ToolCallLocation[] | null | undefined;
+  readonly content?: readonly EffectAcpSchema.ToolCallContent[] | null | undefined;
   readonly rawInput?: unknown;
   readonly rawOutput?: unknown;
-}): ReadonlyArray<EffectAcpSchema.ToolCallLocation> | undefined {
+}): readonly EffectAcpSchema.ToolCallLocation[] | undefined {
   if (input.locations === null || input.locations?.length === 0) {
     return [];
   }
@@ -700,7 +700,7 @@ function boundToolCallRawOutput(rawOutput: unknown): unknown {
 
 interface ExtractedToolCallContent {
   readonly text: string | undefined;
-  readonly content: ReadonlyArray<EffectAcpSchema.ToolCallContent> | undefined;
+  readonly content: readonly EffectAcpSchema.ToolCallContent[] | undefined;
 }
 
 function toolCallContentText(entry: EffectAcpSchema.ToolCallContent): string | undefined {
@@ -711,8 +711,8 @@ function toolCallContentText(entry: EffectAcpSchema.ToolCallContent): string | u
 }
 
 function boundToolCallContentEntries(
-  content: ReadonlyArray<EffectAcpSchema.ToolCallContent>,
-): ReadonlyArray<EffectAcpSchema.ToolCallContent> {
+  content: readonly EffectAcpSchema.ToolCallContent[],
+): readonly EffectAcpSchema.ToolCallContent[] {
   let changed = false;
   const bounded = content.map((entry) => {
     const text = toolCallContentText(entry);
@@ -733,12 +733,12 @@ function boundToolCallContentEntries(
 }
 
 function extractTextContentFromToolCallContent(
-  content: ReadonlyArray<EffectAcpSchema.ToolCallContent> | null | undefined,
+  content: readonly EffectAcpSchema.ToolCallContent[] | null | undefined,
 ): ExtractedToolCallContent {
   if (!content) {
     return { text: undefined, content: undefined };
   }
-  const chunks: Array<string> = [];
+  const chunks: string[] = [];
   for (const entry of content) {
     const text = toolCallContentText(entry)?.trim();
     if (text) {
@@ -760,9 +760,9 @@ function extractTextContentFromToolCallContent(
 }
 
 function distributeRetainedTailAcrossContent(
-  content: ReadonlyArray<EffectAcpSchema.ToolCallContent>,
+  content: readonly EffectAcpSchema.ToolCallContent[],
   tail: string,
-): ReadonlyArray<EffectAcpSchema.ToolCallContent> {
+): readonly EffectAcpSchema.ToolCallContent[] {
   const textRanges: Array<
     | {
         readonly start: number;
@@ -844,8 +844,8 @@ function makeToolCallState(
     readonly status?: EffectAcpSchema.ToolCallStatus | null | undefined;
     readonly rawInput?: unknown;
     readonly rawOutput?: unknown;
-    readonly content?: ReadonlyArray<EffectAcpSchema.ToolCallContent> | null | undefined;
-    readonly locations?: ReadonlyArray<EffectAcpSchema.ToolCallLocation> | null | undefined;
+    readonly content?: readonly EffectAcpSchema.ToolCallContent[] | null | undefined;
+    readonly locations?: readonly EffectAcpSchema.ToolCallLocation[] | null | undefined;
     readonly _meta?: unknown;
   },
   options?: {
@@ -1180,7 +1180,7 @@ function unwrapConsolaToolCallProxy(
 export function extractMcpToolCallIdentity(
   toolCall: AcpToolCallState,
   options?: {
-    readonly embeddedTerminalCommands?: ReadonlyArray<string>;
+    readonly embeddedTerminalCommands?: readonly string[];
   },
 ): AcpMcpToolCallIdentity | undefined {
   const rawInput = isRecord(toolCall.data.rawInput) ? toolCall.data.rawInput : undefined;
@@ -1325,7 +1325,7 @@ export function extractMcpToolCallIdentity(
 /** Capture IDs before resolveEmbeddedTerminalContent replaces them with text, to recover commands later. */
 export function embeddedTerminalIdsFromSessionUpdate(
   notification: EffectAcpSchema.SessionNotification,
-): { readonly toolCallId: string; readonly terminalIds: ReadonlyArray<string> } | undefined {
+): { readonly toolCallId: string; readonly terminalIds: readonly string[] } | undefined {
   const update = notification.update;
   if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') {
     return undefined;
@@ -1541,7 +1541,7 @@ export interface SessionLoadGate {
   readonly lastActivityAtMillis: number | undefined;
   readonly idleGap: Duration.Duration;
   readonly initializeResult: EffectAcpSchema.InitializeResponse;
-  readonly candidateConfigOptions?: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+  readonly candidateConfigOptions?: readonly EffectAcpSchema.SessionConfigOption[];
 }
 
 export const waitForSessionLoadReplayIdle = Effect.fn(
@@ -1612,10 +1612,10 @@ function boundToolCallRawPayload(
 
 export function parseSessionUpdateEvent(params: EffectAcpSchema.SessionNotification): {
   readonly modeId?: string;
-  readonly events: ReadonlyArray<AcpParsedSessionEvent>;
+  readonly events: readonly AcpParsedSessionEvent[];
 } {
   const upd = params.update;
-  const events: Array<AcpParsedSessionEvent> = [];
+  const events: AcpParsedSessionEvent[] = [];
   let modeId: string | undefined;
 
   switch (upd.sessionUpdate) {
@@ -1672,7 +1672,7 @@ export function parseSessionUpdateEvent(params: EffectAcpSchema.SessionNotificat
         break;
       }
       if (upd.plan.type === 'items' && 'entries' in upd.plan && Array.isArray(upd.plan.entries)) {
-        const entries: ReadonlyArray<unknown> = upd.plan.entries;
+        const entries: readonly unknown[] = upd.plan.entries;
         const plan = entries.flatMap((entry, index) => {
           if (!isRecord(entry) || typeof entry.content !== 'string') return [];
           const status = typeof entry.status === 'string' ? entry.status : 'pending';

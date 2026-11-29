@@ -10,8 +10,8 @@ import type { PendingOrchestrationEffectV2 } from './EffectOutbox.ts';
 import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 
 export interface ThreadDeletionPlan {
-  readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+  readonly events: readonly OrchestrationV2DomainEvent[];
+  readonly effects: readonly PendingOrchestrationEffectV2[];
 }
 
 export const planThreadDeletion = Effect.fn('ThreadDeletion.planThreadDeletion')(function* (input: {
@@ -20,13 +20,13 @@ export const planThreadDeletion = Effect.fn('ThreadDeletion.planThreadDeletion')
     OrchestrationV2ThreadProjection,
     'thread' | 'runs' | 'attempts' | 'nodes' | 'runtimeRequests' | 'subagents' | 'providerSessions'
   >;
-  readonly attachmentIds: ReadonlyArray<string>;
+  readonly attachmentIds: readonly string[];
   readonly now: DateTime.Utc;
   readonly idAllocator: IdAllocator.IdAllocatorV2['Service'];
 }): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
   const { command, projection, now, idAllocator } = input;
-  const events: Array<OrchestrationV2DomainEvent> = [];
-  const effects: Array<PendingOrchestrationEffectV2> = [];
+  const events: OrchestrationV2DomainEvent[] = [];
+  const effects: PendingOrchestrationEffectV2[] = [];
   let current = projection;
   const emitEvent = Effect.fn('ThreadDeletion.emitEvent')(function* <
     Event extends OrchestrationV2DomainEvent,

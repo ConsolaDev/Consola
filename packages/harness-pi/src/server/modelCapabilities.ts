@@ -72,7 +72,7 @@ function serviceTierDescriptor(model: unknown): ProviderOptionDescriptor | undef
   const tiers = recordField(model, 'serviceTiers');
   if (!Array.isArray(tiers)) return undefined;
   const seen = new Set<string>([PI_STANDARD_SERVICE_TIER]);
-  const options: Array<ProviderOptionChoice> = [];
+  const options: ProviderOptionChoice[] = [];
   for (const tier of tiers) {
     const id = recordField(tier, 'id');
     if (typeof id !== 'string' || id.trim() === '' || seen.has(id)) continue;
@@ -97,7 +97,7 @@ function serviceTierDescriptor(model: unknown): ProviderOptionDescriptor | undef
 
 function clampPiThinkingLevel(
   input: unknown,
-  availableLevels: ReadonlyArray<PiThinkingLevel>,
+  availableLevels: readonly PiThinkingLevel[],
 ): PiThinkingLevel | undefined {
   if (typeof input !== 'string') return undefined;
   const requestedIndex = PI_THINKING_LEVELS.findIndex((level) => level === input);
@@ -115,7 +115,7 @@ function clampPiThinkingLevel(
   return availableLevels[0];
 }
 
-function supportedPiThinkingLevelsFromModel(model: unknown): ReadonlyArray<PiThinkingLevel> {
+function supportedPiThinkingLevelsFromModel(model: unknown): readonly PiThinkingLevel[] {
   if (recordField(model, 'reasoning') !== true) return [];
   const thinkingLevelMap = thinkingLevelMapFromModel(model);
   return PI_THINKING_LEVELS.filter((level) => {

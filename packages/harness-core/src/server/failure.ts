@@ -283,7 +283,7 @@ function redactUrl(match: string): string {
 }
 
 function replaceUnsafeControlCharacters(value: string): string {
-  const sanitized: Array<string> = [];
+  const sanitized: string[] = [];
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
     sanitized.push(

@@ -90,7 +90,7 @@ const providerInstanceId = modelSelection.instanceId;
 const encodeUnknownJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const traceSqlStatements = () => {
-  const statements: Array<string> = [];
+  const statements: string[] = [];
   const queryTransactions: Array<string | null> = [];
   const tracer = Tracer.make({
     span(options) {
@@ -1164,7 +1164,7 @@ it.effect('a compacted thread reads every run, but records and prompts only for 
     // Each collection as the ordinals of the runs it was read for. Run 1 is the helper's.
     const ordinals = (ids: ReadonlyArray<string | null>) =>
       [...new Set(ids.map((id) => Number(id?.split(':').at(-1)) || 1))].toSorted((a, b) => a - b);
-    const read = (keepRunIds: ReadonlyArray<RunId> = [], keepMessageId = messageId(0)) =>
+    const read = (keepRunIds: readonly RunId[] = [], keepMessageId = messageId(0)) =>
       store
         .getThreadRecords(
           threadId,
@@ -1189,10 +1189,7 @@ it.effect('a compacted thread reads every run, but records and prompts only for 
     // Every run is read. Turn items are the failed errors of every run, and the prompts of the
     // recent runs, of the fresh-context run 3 and of the run a model switch is measured from.
     // Run 1, the helper's, holds only a command item.
-    const expected = (
-      recent: ReadonlyArray<number>,
-      prompts: ReadonlyArray<number> = [...recent, 3],
-    ) => ({
+    const expected = (recent: readonly number[], prompts: readonly number[] = [...recent, 3]) => ({
       runs: 15,
       attempts: recent,
       nodes: recent,
@@ -1362,7 +1359,7 @@ it.effect('a compacted thread reads every run, but records and prompts only for 
         },
       });
     }
-    const names = (ids: ReadonlyArray<string>) => ids.map((id) => id.split(':').at(-1)).toSorted();
+    const names = (ids: readonly string[]) => ids.map((id) => id.split(':').at(-1)).toSorted();
     const readWithTasks = (filter: ProjectionStore.ProjectionRecordFilter) =>
       store
         .getThreadRecords(
@@ -2061,7 +2058,7 @@ it.effect('SQL shells use the latest subagent owner for duplicate provider-threa
     assert.deepEqual((yield* store.getThreadProjection(otherThreadId)).providerThreads, []);
     const assertOwners = Effect.fnUntraced(function* (
       targetThreadId: ThreadId,
-      expected: ReadonlyArray<unknown>,
+      expected: readonly unknown[],
     ) {
       const listed = (yield* store.getShellSnapshot()).threads.find(
         (thread) => thread.id === targetThreadId,
@@ -2910,7 +2907,7 @@ const subagentRecordsSelectById = Effect.gen(function* () {
       },
     });
   }
-  const read = (subagentIds?: ReadonlyArray<NodeId>) =>
+  const read = (subagentIds?: readonly NodeId[]) =>
     store
       .getThreadRecords(threadId, ['subagents'], subagentIds === undefined ? {} : { subagentIds })
       .pipe(Effect.map(({ subagents }) => subagents.map((task) => task.id)));
@@ -2987,7 +2984,7 @@ const queryPlan = Effect.fn('queryPlan')(function* (statement: string | undefine
 // SQLite's plan wording changes between versions, so only the index search, the keys it seeks
 // and the absence of a temporary B-tree are pinned.
 const assertReadsThroughMessageOrdinalIndex = Effect.fn('assertReadsThroughMessageOrdinalIndex')(
-  function* (statement: string | undefined, keys: ReadonlyArray<string>) {
+  function* (statement: string | undefined, keys: readonly string[]) {
     const plan = yield* queryPlan(statement);
     const search = plan.find((detail) =>
       detail.includes('orchestration_v2_projection_turn_items_message_ordinal_idx'),
@@ -3462,7 +3459,7 @@ it.effect('SQL list older settled threads below a cursor', () =>
     const list = (
       before: { readonly settledAt: string; readonly threadId?: ThreadId },
       limit: number,
-      projectIds?: ReadonlyArray<ProjectId>,
+      projectIds?: readonly ProjectId[],
     ) => store.listOlderSettledThreads({ before, projectIds, limit });
     const before = { settledAt: DateTime.formatIso(at(10)) };
     const first = yield* list(before, 2);
@@ -3589,7 +3586,7 @@ it.effect('SQL snapshot windows keep cards for requests still pending', () =>
           contextHandoffId: null,
         },
       });
-      const items: Array<OrchestrationV2TurnItem> = [
+      const items: OrchestrationV2TurnItem[] = [
         {
           ...itemBase(runId, nodeId, `message:${turn}`),
           type: 'user_message',
@@ -4771,7 +4768,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
 
       // Older pages and timeline pages read the rows near the page, not the whole history. A
       // full index that another read left cached gives the same page.
-      const pageStatements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+      const pageStatements: Array<readonly [string, readonly unknown[]]> = [];
       const recordPageStatements = <A, E, R>(read: Effect.Effect<A, E, R>) =>
         committed(
           read.pipe(
@@ -4806,7 +4803,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         assert.strictEqual(decodeThreadHistoryCursor(page.nextCursor!).p, 914);
         // A jump to an entry reads the full index and leaves it cached. With work, it looks for
         // inline output only in its page's runs, not in a run after its cursor.
-        const scannedRuns: Array<string> = [];
+        const scannedRuns: string[] = [];
         yield* read('turn-item:bounded-sql-history:950').pipe(
           Effect.provideService(Statement.CurrentTransformer, (statement) => {
             const [query, params] = statement.compile();
@@ -4849,12 +4846,12 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         yield* sql`VACUUM INTO ${pagePath}`;
         // Only statements that count positions may grow with the history, and those read an
         // index alone. Every other statement costs the same when the rows below the page are gone.
-        const countsPositions = ([query]: readonly [string, ReadonlyArray<unknown>]) =>
+        const countsPositions = ([query]: readonly [string, readonly unknown[]]) =>
           /COUNT\(\*\)|OFFSET/.test(query);
         for (const [query, params] of pageStatements.filter(countsPositions)) {
           const plan = copy
             .prepare(`EXPLAIN QUERY PLAN ${query}`)
-            .all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>))
+            .all(...(params as readonly NodeSqlite.SQLInputValue[]))
             .map((row) => String(row.detail))
             .filter((detail) => detail.includes('orchestration_v2_projection_turn_items'));
           assert.isTrue(
@@ -4866,7 +4863,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         const rowReadSteps = () =>
           rowReads.reduce((steps, [query, params]) => {
             const statement = copy.prepare(query);
-            statement.all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>));
+            statement.all(...(params as readonly NodeSqlite.SQLInputValue[]));
             return steps + statement.stat('vmStep');
           }, 0);
         const fullSteps = rowReadSteps();
@@ -5386,7 +5383,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
               '$.text', 'Working', '$.messageId', turn_item_id, '$.streaming', json('false'))
           END
         WHERE thread_id = ${threadId} AND ordinal > 1`;
-      const windowStatements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+      const windowStatements: Array<readonly [string, readonly unknown[]]> = [];
       const runlessWindow = yield* projectionStore
         .getThreadSnapshotWindow(threadId, {
           rowLimit: sqlPageLimit,
@@ -5409,7 +5406,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         const windowSteps = () =>
           windowStatements.reduce((steps, [query, params]) => {
             const statement = copy.prepare(query);
-            statement.all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>));
+            statement.all(...(params as readonly NodeSqlite.SQLInputValue[]));
             return steps + statement.stat('vmStep');
           }, 0);
         const fullSteps = windowSteps();
@@ -5477,7 +5474,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
           NULL, ordinal + 5000, type, status, updated_at, payload_json
         FROM orchestration_v2_projection_turn_items
         WHERE thread_id = ${threadId} AND ordinal > 400`;
-      const liveStatements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+      const liveStatements: Array<readonly [string, readonly unknown[]]> = [];
       const liveWindow = yield* projectionStore
         .getThreadSnapshotWindow(threadId, {
           rowLimit: sqlPageLimit,
@@ -5501,7 +5498,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         const liveSteps = (statements = liveStatements) =>
           statements.reduce((steps, [query, params]) => {
             const statement = copy.prepare(query);
-            statement.all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>));
+            statement.all(...(params as readonly NodeSqlite.SQLInputValue[]));
             return steps + statement.stat('vmStep');
           }, 0);
         const deleteOrdinals = (from: number, to: number) =>
@@ -5524,7 +5521,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         assert.isDefined(tailSearch);
         const plan = copy
           .prepare(`EXPLAIN QUERY PLAN ${tailSearch![0]}`)
-          .all(...(tailSearch![1] as ReadonlyArray<NodeSqlite.SQLInputValue>))
+          .all(...(tailSearch![1] as readonly NodeSqlite.SQLInputValue[]))
           .map((row) => String(row.detail));
         assert.isTrue(
           plan.some((detail) => detail.includes('turn_items_conversation_idx')),
@@ -6340,7 +6337,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       }
       // An unbounded read of every turn item in the thread costs O(thread) per page, so a full
       // scrollback that repeats it on each page is quadratic in thread length.
-      const wholeThreadReads = (statements: ReadonlyArray<string>) =>
+      const wholeThreadReads = (statements: readonly string[]) =>
         statements.filter(
           (statement) =>
             /FROM orchestration_v2_projection_turn_items(\s+AS item)?\s+WHERE (item\.)?thread_id = \?\s*(ORDER BY|$)/.test(
@@ -6356,7 +6353,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         sourceItemId: 'absent',
         position: itemCount,
       });
-      const historyIds: Array<string> = [];
+      const historyIds: string[] = [];
       let historyPages = 0;
       while (cursor !== null) {
         const page: OrchestrationV2ThreadHistoryPage = yield* projectionStore
@@ -6370,7 +6367,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       assert.isAtLeast(historyPages, 4);
 
       const timeline = traceSqlStatements();
-      const timelineIds: Array<string> = [];
+      const timelineIds: string[] = [];
       let afterPosition = -1;
       let timelinePages = 0;
       for (let hasMore = true; hasMore; ) {
@@ -6591,7 +6588,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         return seed / 2 ** 32;
       };
       const chance = (probability: number) => random() < probability;
-      const spans: Array<string> = [];
+      const spans: string[] = [];
       const tracer = Tracer.make({
         span(options) {
           spans.push(options.name);
@@ -6663,11 +6660,11 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
                   .toSorted((left, right) => left.order - right.order)
                   .map(({ kind }) => kind);
         const agentDriven = round === 1;
-        const runs: Array<unknown> = [];
-        const attempts: Array<unknown> = [];
-        const items: Array<unknown> = [];
-        const tiedWithHidden: Array<TurnItemId> = [];
-        const pageEnds: Array<string> = [];
+        const runs: unknown[] = [];
+        const attempts: unknown[] = [];
+        const items: unknown[] = [];
+        const tiedWithHidden: TurnItemId[] = [];
+        const pageEnds: string[] = [];
         let ordinal = 0;
         for (const [index, kind] of [...kinds, 'active'].entries()) {
           const run = index + 1;
@@ -7589,7 +7586,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       `;
 
       // Twelve ordinals with two items each, inserted in reverse id order.
-      const selectedIds: Array<string> = [];
+      const selectedIds: string[] = [];
       for (let slot = 1; slot <= 12; slot += 1) {
         for (const suffix of ['b', 'a']) {
           yield* insertItem(
@@ -7629,7 +7626,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         return { ids: context.turnItems.map((item) => item.id), plan };
       });
 
-      const lookupPlans: Array<ReadonlyArray<string>> = [];
+      const lookupPlans: Array<readonly string[]> = [];
       for (const [from, to] of [
         [1, 1_000],
         [1_001, 10_000],
@@ -12142,7 +12139,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         snapshot: null,
         stack: null,
       };
-      const syncPullRequests = (id: string, pullRequests: ReadonlyArray<ThreadPullRequestLink>) =>
+      const syncPullRequests = (id: string, pullRequests: readonly ThreadPullRequestLink[]) =>
         store.apply({
           id: EventId.make(`event:watched-pull-request:${id}`),
           type: 'thread.pull-request-synced',

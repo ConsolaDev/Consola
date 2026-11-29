@@ -58,6 +58,6 @@ export function extractDevinSubagentUpdate(
 // Devin's plan exit offers several allow_once options in no promised order; Consola never answers with bypass.
 export function devinAnswerablePermissionOptions(
   request: AcpSchema.RequestPermissionRequest,
-): ReadonlyArray<AcpSchema.PermissionOption> {
+): readonly AcpSchema.PermissionOption[] {
   return request.options.filter((option) => option.optionId.trim() !== 'plan_bypass');
 }

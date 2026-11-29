@@ -72,7 +72,7 @@ export interface ProjectSetupScriptRunnerInput {
   readonly project?: {
     readonly id: ProjectId;
     readonly workspaceRoot: string;
-    readonly scripts: ReadonlyArray<ProjectScript>;
+    readonly scripts: readonly ProjectScript[];
   };
   readonly observeCompletion?: {
     readonly onOutputLine?: (line: string) => Effect.Effect<void>;
@@ -275,7 +275,7 @@ export const make = Effect.gen(function* () {
       readonly sentinel: string;
       readonly sentinelPattern: RegExp;
       /** The shell echoes typed input; lines ending with these are the wrapper, not output. */
-      readonly echoedWrapperLines: ReadonlyArray<string>;
+      readonly echoedWrapperLines: readonly string[];
       readonly onOutputLine: ((line: string) => Effect.Effect<void>) | undefined;
     }) {
       const startedAtMs = yield* Clock.currentTimeMillis;

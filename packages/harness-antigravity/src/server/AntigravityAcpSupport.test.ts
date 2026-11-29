@@ -31,7 +31,7 @@ const modelConfig = {
 } satisfies EffectAcpSchema.SessionConfigOption;
 
 function makeModelRuntime(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> = [modelConfig],
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[] = [modelConfig],
   failure?: EffectAcpErrors.AcpError,
 ) {
   const selections: string[] = [];

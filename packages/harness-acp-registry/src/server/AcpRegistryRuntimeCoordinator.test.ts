@@ -94,7 +94,7 @@ describe('AcpRegistryRuntimeCoordinator', () => {
       const kilo = ProviderInstanceId.make('acpRegistry_kilo');
       const firstSeen = yield* Deferred.make<void>();
       const replacementSeen = yield* Deferred.make<void>();
-      const received: Array<AcpRegistryAvailableCommands> = [];
+      const received: AcpRegistryAvailableCommands[] = [];
 
       yield* coordinator.publishAvailableCommands(codex, {
         slashCommands: [{ name: 'status' }],

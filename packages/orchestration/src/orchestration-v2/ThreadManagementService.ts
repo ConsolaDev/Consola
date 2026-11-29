@@ -112,9 +112,7 @@ export function withCreationProvenance(
   }
 }
 
-function existingThreadIdsForCommand(
-  command: OrchestrationV2ServerCommand,
-): ReadonlyArray<ThreadId> {
+function existingThreadIdsForCommand(command: OrchestrationV2ServerCommand): readonly ThreadId[] {
   switch (command.type) {
     case 'thread.create':
       return [];
@@ -162,7 +160,7 @@ export interface ThreadManagementSendInput {
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: OrchestrationV2LinkedSender;
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
   readonly modelSelection?: ModelSelection;
   readonly mode: ThreadManagementSendMode;
   /** Start a new provider session; the orchestrator queues it instead of steering. */
@@ -457,7 +455,7 @@ export interface ThreadManagementServiceShape {
   readonly getThreadSnapshotWindow: Orchestrator.OrchestratorV2['Service']['getThreadSnapshotWindow'];
   readonly getProjectThreadRecords: <K extends ProjectionRecordField>(
     input: { readonly projectId: ProjectId; readonly threadId: ThreadId },
-    fields: ReadonlyArray<K>,
+    fields: readonly K[],
     filter?: ProjectionRecordFilter,
   ) => Effect.Effect<
     ProjectionRecords<K>,
@@ -488,7 +486,7 @@ export interface ThreadManagementServiceShape {
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;
     readonly includeSubagents: boolean;
-  }) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, ThreadManagementError>;
+  }) => Effect.Effect<readonly ActiveThreadListEntry[], ThreadManagementError>;
   readonly sendToThread: (
     input: ThreadManagementSendInput,
   ) => Effect.Effect<ThreadManagementSendResult, ThreadManagementFailure>;
@@ -542,10 +540,10 @@ export interface ThreadManagementServiceShape {
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
-    readonly taskIds: ReadonlyArray<string>;
+    readonly taskIds: readonly string[];
     readonly awaited: boolean;
   }) => Effect.Effect<
-    { readonly matched: ReadonlyArray<string>; readonly unmatched: ReadonlyArray<string> },
+    { readonly matched: readonly string[]; readonly unmatched: readonly string[] },
     ThreadManagementBackgroundWaitError
   >;
   readonly stopDelegatedTasks: (input: {
@@ -601,7 +599,7 @@ export function latestRun(
 }
 
 function latestRestartContinuation(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
   run: OrchestrationV2Run,
 ): OrchestrationV2Run {
   let current = run;
@@ -1136,7 +1134,7 @@ const make = Effect.gen(function* () {
     // A restart cuts a run and continues it as a new run. Follow that chain,
     // so a cut run is not the answer while its continuation is pending.
     // Runs per matching event and is already covered by the waitForThread span.
-    const outcome = Effect.fnUntraced(function* (runs: ReadonlyArray<OrchestrationV2Run>) {
+    const outcome = Effect.fnUntraced(function* (runs: readonly OrchestrationV2Run[]) {
       const current = runs.find((candidate) => candidate.id === selectedRun.id);
       if (current === undefined) {
         return yield* new ThreadManagementRunNotFoundError({
@@ -1176,7 +1174,7 @@ const make = Effect.gen(function* () {
       return pending ? undefined : progress.resultRun;
     });
     const evaluate = Effect.fn('orchestrationV2.threadManagement.evaluate')(function* (
-      runs: ReadonlyArray<OrchestrationV2Run>,
+      runs: readonly OrchestrationV2Run[],
     ) {
       const current = yield* outcome(runs);
       if (!current.settled || !untilDelegatedWorkSettled) {

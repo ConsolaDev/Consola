@@ -168,7 +168,7 @@ const clientLayer = (
   );
 
 /** A provider that signs a new pass of `lifetimeSeconds` at each call, issued now. */
-const providerOf = (issued: Ref.Ref<Array<string>>) => fakePassProvider(issued, 300);
+const providerOf = (issued: Ref.Ref<string[]>) => fakePassProvider(issued, 300);
 
 /** What a test writes down to look for passes in: JSON, or the value's own string. */
 const textOf = (value: unknown): string => JSON.stringify(value) ?? String(value);
@@ -185,7 +185,7 @@ const stateWhere = Effect.fn('stateWhere')(function* (
 });
 
 /** Every state the supervisor reports, from now on, into `seen`. */
-const recordStates = Effect.fn('recordStates')(function* (seen: Array<SupervisorConnectionState>) {
+const recordStates = Effect.fn('recordStates')(function* (seen: SupervisorConnectionState[]) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   yield* SubscriptionRef.changes(supervisor.state).pipe(
     Stream.runForEach((state) => Effect.sync(() => seen.push(state))),
@@ -204,8 +204,8 @@ describe("the WebSocket driver's pass", () => {
     () =>
       Effect.gen(function* () {
         const host = makeFakeHost();
-        const issued = yield* Ref.make<Array<string>>([]);
-        const seen: Array<SupervisorConnectionState> = [];
+        const issued = yield* Ref.make<string[]>([]);
+        const seen: SupervisorConnectionState[] = [];
         yield* Effect.gen(function* () {
           yield* stateWhere((state) => state.phase === 'connected');
           yield* recordStates(seen);
@@ -242,7 +242,7 @@ describe("the WebSocket driver's pass", () => {
     () =>
       Effect.gen(function* () {
         const host = makeFakeHost();
-        const issued = yield* Ref.make<Array<string>>([]);
+        const issued = yield* Ref.make<string[]>([]);
         yield* Effect.gen(function* () {
           yield* stateWhere((state) => state.phase === 'connected');
           // Passes of one second would be renewed every 750 ms: 80 sessions in a minute.
@@ -262,8 +262,8 @@ describe("the WebSocket driver's pass", () => {
     () =>
       Effect.gen(function* () {
         const host = makeFakeHost();
-        const issued = yield* Ref.make<Array<string>>([]);
-        const seen: Array<SupervisorConnectionState> = [];
+        const issued = yield* Ref.make<string[]>([]);
+        const seen: SupervisorConnectionState[] = [];
         host.refused.add(fakePass({ serial: 1, issuedAtSeconds: 0, lifetimeSeconds: 300 }));
         yield* Effect.gen(function* () {
           yield* recordStates(seen);
@@ -279,7 +279,7 @@ describe("the WebSocket driver's pass", () => {
   it.effect('parks once the next pass is refused too, and asks the app again on a retry', () =>
     Effect.gen(function* () {
       const host = makeFakeHost();
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       for (const serial of [1, 2]) {
         host.refused.add(fakePass({ serial, issuedAtSeconds: 0, lifetimeSeconds: 300 }));
       }
@@ -365,7 +365,7 @@ describe("the WebSocket driver's address", () => {
   it.effect("takes the session gateway's address for its session, and refuses another's", () =>
     Effect.gen(function* () {
       const host = makeFakeHost();
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       const gatewayAddress = `https://${SESSION}-${TAG}.sessions.sprocket.example`;
       const up = yield* stateWhere(
         (state) => state.phase === 'connected' || state.phase === 'blocked',
@@ -411,7 +411,7 @@ const pathsHolding = (
   needle: string,
   path = '',
   seen = new WeakSet<object>(),
-): Array<string> => {
+): string[] => {
   if (typeof value === 'string') return value.includes(needle) ? [path] : [];
   if (typeof value !== 'object' || value === null || seen.has(value)) return [];
   seen.add(value);
@@ -434,7 +434,7 @@ const pathsHolding = (
 };
 
 /** The app's provider: a pass of five minutes, but none while cloud-api is away (260 s to 299 s). */
-const providerAwayAtRenewal = (issued: Ref.Ref<Array<string>>) =>
+const providerAwayAtRenewal = (issued: Ref.Ref<string[]>) =>
   Effect.flatMap(Clock.currentTimeMillis, (now) =>
     now >= 260_000 && now < 300_000
       ? Effect.fail(
@@ -447,13 +447,13 @@ describe('where the pass is never written', () => {
   it.effect('no error, log line or span holds a pass, refused, dropped or renewed', () =>
     Effect.gen(function* () {
       const host = makeFakeHost();
-      const issued = yield* Ref.make<Array<string>>([]);
+      const issued = yield* Ref.make<string[]>([]);
       const logged: Array<{
         readonly message: unknown;
         readonly annotations: unknown;
         readonly cause: unknown;
       }> = [];
-      const spans: Array<Tracer.NativeSpan> = [];
+      const spans: Tracer.NativeSpan[] = [];
       const tracer = Tracer.make({
         span(options) {
           const span = new Tracer.NativeSpan(options);
@@ -461,7 +461,7 @@ describe('where the pass is never written', () => {
           return span;
         },
       });
-      const failures: Array<ConnectionAttemptError> = [];
+      const failures: ConnectionAttemptError[] = [];
       host.refused.add(fakePass({ serial: 1, issuedAtSeconds: 0, lifetimeSeconds: 300 }));
 
       // An app that traces every header and redacts none, here and wherever the test renders.
@@ -511,7 +511,7 @@ describe('where the pass is never written', () => {
         );
         // Rendered in this fiber, whose list redacts nothing, so a `Headers` object that leaked
         // into any of them would print its pass.
-        const texts: Array<string> = [];
+        const texts: string[] = [];
         for (const line of logged)
           texts.push(
             textOf(line.message),

@@ -111,7 +111,7 @@ const maxStderrChunkLength = 32_768;
 
 export interface AcpSpawnInput {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly extendEnv?: boolean;
@@ -155,11 +155,11 @@ export interface AcpSessionRuntimeOptions {
   readonly authMethodId?: string;
   /** Authenticate before opening: Antigravity selects its credential source from the method. */
   readonly authenticateEagerly?: boolean;
-  readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly mcpServers?: readonly EffectAcpSchema.McpServer[];
   /** Sent on every session/new, load, resume and fork; omitting them clears an agent's stored roots. */
-  readonly additionalDirectories?: ReadonlyArray<string>;
+  readonly additionalDirectories?: readonly string[];
   /** The thread's other folders, sent the same way when the agent advertises the capability. */
-  readonly extraRoots?: ReadonlyArray<string>;
+  readonly extraRoots?: readonly string[];
   /** Session `_meta`, chosen from the negotiated agent before each session setup or activation. */
   readonly sessionMeta?: (
     initializeResult: EffectAcpSchema.InitializeResponse,
@@ -175,8 +175,8 @@ export interface AcpSessionRuntimeOptions {
   readonly onInitialized?: (
     result: EffectAcpSchema.InitializeResponse,
   ) => Effect.Effect<void, never>;
-  readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-  readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly acpMcpServers?: readonly EffectAcpSchema.McpServer[];
+  readonly httpMcpServers?: readonly EffectAcpSchema.McpServer[];
   readonly requestLogger?: (event: AcpSessionRequestLogEvent) => Effect.Effect<void, never>;
   readonly protocolLogging?: {
     readonly logIncoming?: boolean;
@@ -189,7 +189,7 @@ export interface AcpSessionRuntimeOptions {
   readonly onOutgoingResponse?: EffectAcpClient.AcpClientOptions['onOutgoingResponse'];
   readonly onUndecodableNotification?: EffectAcpClient.AcpClientOptions['onUndecodableNotification'];
   /** Unadvertised model IDs accepted by the config option; the agent validates them. */
-  readonly customModels?: ReadonlyArray<string>;
+  readonly customModels?: readonly string[];
 }
 
 export interface AcpSessionRequestLogEvent {
@@ -278,8 +278,8 @@ export function parseCgroup2Mounts(
 export function wrapCommandForLinuxCgroup(
   lease: AcpLinuxCgroupLease,
   command: string,
-  args: ReadonlyArray<string>,
-): { readonly command: string; readonly args: ReadonlyArray<string> } {
+  args: readonly string[],
+): { readonly command: string; readonly args: readonly string[] } {
   return {
     command: '/bin/sh',
     args: [
@@ -452,7 +452,7 @@ function tryCreateLinuxCgroupLease(
       return state === '1';
     },
     remove: () => {
-      const directories = (path: string): ReadonlyArray<string> =>
+      const directories = (path: string): readonly string[] =>
         NodeFS.readdirSync(path, { withFileTypes: true }).flatMap((entry) =>
           entry.isDirectory()
             ? [...directories(NodePath.join(path, entry.name)), NodePath.join(path, entry.name)]
@@ -574,7 +574,7 @@ export function signalLinuxCgroupRootTerm(input: {
 }
 
 export function observePosixOwnershipLedger(input: {
-  readonly childQueues: Map<number, Array<number>>;
+  readonly childQueues: Map<number, number[]>;
   readonly controller: AcpPosixProcessTreeController;
   readonly frontier: Map<number, AcpOwnedPosixProcess>;
   readonly ledger: Map<string, AcpOwnedPosixProcess>;
@@ -665,7 +665,7 @@ export function observePosixOwnershipLedger(input: {
 }
 
 function observePosixOwnershipLedgerContinuously(input: {
-  readonly childQueues: Map<number, Array<number>>;
+  readonly childQueues: Map<number, number[]>;
   readonly controller: AcpPosixProcessTreeController;
   readonly frontier: Map<number, AcpOwnedPosixProcess>;
   readonly ledger: Map<string, AcpOwnedPosixProcess>;
@@ -741,9 +741,9 @@ export function capturePosixOwnershipLedger(input: {
   readonly ledger: Map<string, AcpOwnedPosixProcess>;
   readonly root?: AcpPosixOwnershipRoot;
   readonly rootPid: number;
-  readonly table?: ReadonlyArray<AcpPosixProcessIdentity>;
-}): ReadonlyArray<AcpPosixProcessIdentity> {
-  let table: ReadonlyArray<AcpPosixProcessIdentity>;
+  readonly table?: readonly AcpPosixProcessIdentity[];
+}): readonly AcpPosixProcessIdentity[] {
+  let table: readonly AcpPosixProcessIdentity[];
   if (input.table === undefined) {
     try {
       table = input.controller.snapshot();
@@ -783,7 +783,7 @@ export function capturePosixOwnershipLedger(input: {
       input.ledger.delete(key);
     }
   }
-  const children = new Map<number, Array<AcpPosixProcessIdentity>>();
+  const children = new Map<number, AcpPosixProcessIdentity[]>();
   const retainedByPid = new Map(
     [...input.ledger.values()]
       .filter((owned) => samePosixProcessIdentity(owned, byPid.get(owned.pid)))
@@ -845,7 +845,7 @@ export function terminatePosixOwnedProcessTree(input: {
       throw fail(`Failed to snapshot ACP process tree ${input.rootPid}`, cause);
     }
   };
-  const discover = (table: ReadonlyArray<AcpPosixProcessIdentity>) =>
+  const discover = (table: readonly AcpPosixProcessIdentity[]) =>
     capturePosixOwnershipLedger({
       controller: input.controller,
       ledger,
@@ -1015,7 +1015,7 @@ const terminateWindowsProcessTreeWithTaskkill = (
   );
 
 export function selectAcpAgentAuthMethod(
-  authMethods: ReadonlyArray<EffectAcpSchema.AuthMethod> | undefined,
+  authMethods: readonly EffectAcpSchema.AuthMethod[] | undefined,
   preferredMethodId?: string,
 ): EffectAcpSchema.AuthMethod | undefined {
   const preferred = preferredMethodId?.trim();
@@ -1041,9 +1041,9 @@ export interface AcpSessionRuntimeStartResult {
 }
 
 export interface AcpSessionActivationOptions {
-  readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-  readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-  readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly mcpServers?: readonly EffectAcpSchema.McpServer[];
+  readonly acpMcpServers?: readonly EffectAcpSchema.McpServer[];
+  readonly httpMcpServers?: readonly EffectAcpSchema.McpServer[];
 }
 
 export class AcpSessionRuntime extends Context.Service<
@@ -1078,9 +1078,9 @@ export class AcpSessionRuntime extends Context.Service<
     readonly getEvents: () => Stream.Stream<AcpSessionRuntimeEvent, never>;
     readonly drainEvents: Effect.Effect<void>;
     readonly getModeState: Effect.Effect<AcpSessionModeState | undefined>;
-    readonly getConfigOptions: Effect.Effect<ReadonlyArray<EffectAcpSchema.SessionConfigOption>>;
+    readonly getConfigOptions: Effect.Effect<readonly EffectAcpSchema.SessionConfigOption[]>;
     /** The current configuration options, then each later change. */
-    readonly configOptionChanges: Stream.Stream<ReadonlyArray<EffectAcpSchema.SessionConfigOption>>;
+    readonly configOptionChanges: Stream.Stream<readonly EffectAcpSchema.SessionConfigOption[]>;
     readonly loadSession: (
       sessionId: string,
       options?: AcpSessionActivationOptions,
@@ -1231,9 +1231,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
   const configOptionsRef = yield* SubscriptionRef.make(sessionConfigOptionsFromSetup(undefined));
   const initializeStateRef = yield* Ref.make<AcpInitializeState>({ _tag: 'NotStarted' });
   const startStateRef = yield* Ref.make<AcpStartState>({ _tag: 'NotStarted' });
-  const startupMetadataRef = yield* Ref.make<ReadonlyArray<EffectAcpSchema.SessionNotification>>(
-    [],
-  );
+  const startupMetadataRef = yield* Ref.make<readonly EffectAcpSchema.SessionNotification[]>([]);
   const notificationSemaphore = yield* Semaphore.make(1);
   const terminationErrorRef = yield* Ref.make<Option.Option<EffectAcpErrors.AcpError>>(
     Option.none(),
@@ -1514,7 +1512,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
 
   const posixOwnershipLedger = new Map<string, AcpOwnedPosixProcess>();
   const posixOwnershipFrontier = new Map<number, AcpOwnedPosixProcess>();
-  const posixOwnershipChildQueues = new Map<number, Array<number>>();
+  const posixOwnershipChildQueues = new Map<number, number[]>();
   const posixOwnershipRoot: AcpPosixOwnershipRoot = { value: undefined };
   const posixController =
     options.ownDescendantProcessGroups === true
@@ -2316,7 +2314,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
   const sessionMcpServers = (
     initializeResult: EffectAcpSchema.InitializeResponse,
     activationOptions?: AcpSessionActivationOptions,
-  ): ReadonlyArray<EffectAcpSchema.McpServer> => {
+  ): readonly EffectAcpSchema.McpServer[] => {
     const mcpCapabilities = initializeResult.agentCapabilities?.mcpCapabilities;
     const acpServers = activationOptions?.acpMcpServers ?? options.acpMcpServers ?? [];
     if (mcpCapabilities?.acp === true && acpServers.length > 0) {
@@ -2974,10 +2972,10 @@ export const layer = (
 function sessionConfigOptionsFromSetup(
   response:
     | {
-        readonly configOptions?: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null;
+        readonly configOptions?: readonly EffectAcpSchema.SessionConfigOption[] | null;
       }
     | undefined,
-): ReadonlyArray<EffectAcpSchema.SessionConfigOption> {
+): readonly EffectAcpSchema.SessionConfigOption[] {
   return response?.configOptions ?? [];
 }
 
@@ -3021,7 +3019,7 @@ const handleSessionUpdate =
     readonly queue: Queue.Queue<AcpSessionRuntimeEvent>;
     readonly modeStateRef: Ref.Ref<AcpSessionModeState | undefined>;
     readonly configOptionsRef: SubscriptionRef.SubscriptionRef<
-      ReadonlyArray<EffectAcpSchema.SessionConfigOption>
+      readonly EffectAcpSchema.SessionConfigOption[]
     >;
     readonly toolCallsRef: Ref.Ref<Map<string, AcpToolCallTrackedState>>;
     readonly shownToolCallIds: Set<string>;

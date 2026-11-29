@@ -6,7 +6,7 @@ const COMPOSER_MODEL_MENTION_LIMIT = 8;
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
 /** Mentions can't contain spaces, so `:`, `/` and `-` split words, as in `@gpt:traex`. */
-function mentionSearchQueries(query: string): ReadonlyArray<string> {
+function mentionSearchQueries(query: string): readonly string[] {
   const spaced = query.replace(/[:/]+/gu, ' ').trim();
   const unhyphenated = spaced.replace(/-+/gu, ' ').trim();
   // One letter would fill the menu with models and push files out of it.
@@ -16,7 +16,7 @@ function mentionSearchQueries(query: string): ReadonlyArray<string> {
 
 /** Returns the models matching an `@` mention, best first. A bare `@` matches none. */
 export function rankComposerModelMentions<T>(
-  candidates: ReadonlyArray<T>,
+  candidates: readonly T[],
   query: string,
   toSearchable: (candidate: T) => ModelPickerSearchableModel,
 ): T[] {
@@ -90,7 +90,7 @@ function trimModelSlug(slug: string): string {
 /** Finds the `model:<instance>/<model>` references that `formatComposerModelMention` writes. */
 export function collectComposerModelMentions(
   text: string,
-): ReadonlyArray<ComposerModelMentionOccurrence> {
+): readonly ComposerModelMentionOccurrence[] {
   if (!text.includes('model:')) return [];
   const occurrences: ComposerModelMentionOccurrence[] = [];
   for (const match of text.matchAll(MODEL_MENTION_PATTERN)) {

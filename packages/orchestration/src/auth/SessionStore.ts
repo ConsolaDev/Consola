@@ -50,7 +50,7 @@ export interface IssuedSession {
   readonly method: ServerAuthSessionMethod;
   readonly client: AuthClientMetadata;
   readonly expiresAt: DateTime.DateTime;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly proofKeyThumbprint?: string;
 }
 
@@ -61,7 +61,7 @@ export interface VerifiedSession {
   readonly client: AuthClientMetadata;
   readonly expiresAt?: DateTime.DateTime;
   readonly subject: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly proofKeyThumbprint?: string;
   readonly runtimeModeCeiling?: RuntimeMode;
   /** An MCP client that is another Consola environment's peer link. */
@@ -408,7 +408,7 @@ export class SessionStore extends Context.Service<
       readonly ttl?: Duration.Duration;
       readonly subject?: string;
       readonly method?: ServerAuthSessionMethod;
-      readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly scopes?: readonly AuthEnvironmentScope[];
       readonly client?: AuthClientMetadata;
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
@@ -462,7 +462,7 @@ export class SessionStore extends Context.Service<
       token: string,
     ) => Effect.Effect<VerifiedWebSocketTicket, SessionCredentialError>;
     readonly listActive: () => Effect.Effect<
-      ReadonlyArray<AuthClientSession>,
+      readonly AuthClientSession[],
       SessionCredentialInternalError
     >;
     readonly streamChanges: Stream.Stream<SessionCredentialChange>;
@@ -782,7 +782,7 @@ const make = Effect.gen(function* () {
                 ? { replaceSessionId: input.replaceSessionId }
                 : {}),
             })
-          : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
+          : authSessions.create(sessionRecord).pipe(Effect.as([] as readonly AuthSessionId[]))
       ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
       if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
       if (replacedSessionIds.length > 0) {

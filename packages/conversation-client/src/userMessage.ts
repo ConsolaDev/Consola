@@ -34,9 +34,9 @@ const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:schedu
 
 export function resolveUserMessageFileCards(message: {
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
   readonly context?: OrchestrationMessageContext | undefined;
-}): ReadonlyArray<ChatFileAttachment> | null {
+}): readonly ChatFileAttachment[] | null {
   const files = message.attachments.filter(
     (attachment): attachment is ChatFileAttachment =>
       attachment.type === 'file' &&

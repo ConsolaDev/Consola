@@ -61,7 +61,7 @@ export interface KeptApprovalRequest extends ConsolaApprovalRequest {
 }
 
 interface ToolResultState {
-  readonly entries: ReadonlyMap<ThreadId, ReadonlyArray<KeptToolResult>>;
+  readonly entries: ReadonlyMap<ThreadId, readonly KeptToolResult[]>;
   readonly epochs: ReadonlyMap<ThreadId, number>;
 }
 
@@ -164,7 +164,7 @@ interface PageInput {
   readonly height?: unknown;
 }
 
-const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput): number => {
+const matchingPageIndex = (kept: readonly KeptHtmlRender[], input: PageInput): number => {
   const height =
     typeof input.height === 'string' && input.height.trim() !== ''
       ? Number(input.height)
@@ -207,7 +207,7 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
 };
 
 const matchingToolResultIndex = (
-  kept: ReadonlyArray<KeptToolResult>,
+  kept: readonly KeptToolResult[],
   toolName: string,
   input: unknown,
   reported?: Record<string, unknown>,
@@ -237,7 +237,7 @@ const matchingToolResultIndex = (
  * Drops the oldest results until the thread fits. Every result kept for the same call input goes
  * with it, so an input-only lookup can never hand the dropped call's sibling output to another call.
  */
-const withinByteLimit = (kept: ReadonlyArray<KeptToolResult>): ReadonlyArray<KeptToolResult> => {
+const withinByteLimit = (kept: readonly KeptToolResult[]): readonly KeptToolResult[] => {
   let rest = kept;
   let bytes = rest.reduce((total, entry) => total + entry.outputJson.length, 0);
   while (bytes > MAX_KEPT_TOOL_RESULT_BYTES && rest.length > 0) {
@@ -261,12 +261,12 @@ const clearThreadToolResults = (state: ToolResultState, threadId: ThreadId): Too
 
 const make = Effect.gen(function* () {
   const sessions = yield* Ref.make(new Map<ThreadId, McpProviderSessionConfig>());
-  const htmlRenders = yield* Ref.make(new Map<ThreadId, ReadonlyArray<KeptHtmlRender>>());
+  const htmlRenders = yield* Ref.make(new Map<ThreadId, readonly KeptHtmlRender[]>());
   const toolResultState = yield* Ref.make<ToolResultState>({
     entries: new Map(),
     epochs: new Map(),
   });
-  const approvalRequests = yield* Ref.make(new Map<ThreadId, ReadonlyArray<KeptApprovalRequest>>());
+  const approvalRequests = yield* Ref.make(new Map<ThreadId, readonly KeptApprovalRequest[]>());
   const approvalRequestsShownBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const toolResultImagesRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const withoutThread = <A>(kept: ReadonlyMap<ThreadId, A>, threadId: ThreadId) => {

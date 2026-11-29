@@ -281,8 +281,8 @@ export function makeAssistantStreamingFilter(
     },
     nextIdleFlushAt: (): number | null => nextDueAt,
     /** Returns the held snapshots due by `now` and counts them as delivered. */
-    takeIdleFlushes(now: number): ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> {
-      const due: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+    takeIdleFlushes(now: number): readonly ProviderAdapter.ProviderAdapterV2Event[] {
+      const due: ProviderAdapter.ProviderAdapterV2Event[] = [];
       nextDueAt = null;
       for (const [key, current] of tracks) {
         const event = current.held;

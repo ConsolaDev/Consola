@@ -191,7 +191,7 @@ const make = Effect.gen(function* () {
     if (!(yield* descendsFrom(input.conversationThreadId, input.threadId))) {
       return yield* fail(input.threadId, 'not-an-app');
     }
-    const texts: Array<string> = [];
+    const texts: string[] = [];
     for (const block of input.content ?? []) {
       if (!Predicate.isObject(block) || block.type !== 'text' || typeof block.text !== 'string') {
         return yield* fail(input.threadId, 'unsupported-content');

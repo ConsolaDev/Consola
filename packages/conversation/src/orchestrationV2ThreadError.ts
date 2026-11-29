@@ -13,14 +13,14 @@ type FailureScanTurnItem =
 
 export function latestRootProviderFailure(
   run: OrchestrationV2Run | null,
-  turnItems: ReadonlyArray<FailureScanTurnItem>,
+  turnItems: readonly FailureScanTurnItem[],
 ): OrchestrationV2ProviderFailure | null {
   return latestRootProviderFailureItem(run, turnItems)?.failure ?? null;
 }
 
 export function latestRootProviderFailureItem(
   run: OrchestrationV2Run | null,
-  turnItems: ReadonlyArray<FailureScanTurnItem>,
+  turnItems: readonly FailureScanTurnItem[],
 ): ErrorTurnItem | null {
   if (run?.status !== 'failed') return null;
   let latest: ErrorTurnItem | null = null;
@@ -59,9 +59,7 @@ export function threadErrorSummary(
   };
 }
 
-export function latestExecutedRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-): OrchestrationV2Run | null {
+export function latestExecutedRun(runs: readonly OrchestrationV2Run[]): OrchestrationV2Run | null {
   let latest: OrchestrationV2Run | null = null;
   for (const run of runs) {
     if (run.status === 'queued') continue;
@@ -78,7 +76,7 @@ export function latestExecutedRun(
  */
 export function orchestrationV2WorktreePending(
   worktreePath: string | null,
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
 ): boolean {
   const latest = latestExecutedRun(runs);
   return (
@@ -104,8 +102,8 @@ export function runRanAfter(
 }
 
 export function usageLimitBlockedRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  turnItems: ReadonlyArray<FailureScanTurnItem>,
+  runs: readonly OrchestrationV2Run[],
+  turnItems: readonly FailureScanTurnItem[],
   sessionError: string | null,
 ): OrchestrationV2Run | null {
   const executed = latestExecutedRun(runs);
@@ -116,17 +114,15 @@ export function usageLimitBlockedRun(
 
 /** Retains a limited run's outcome when higher-ordinal runs never started. */
 export function usageLimitRunPresentedAsLatest(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  turnItems: ReadonlyArray<FailureScanTurnItem>,
+  runs: readonly OrchestrationV2Run[],
+  turnItems: readonly FailureScanTurnItem[],
   sessionError: string | null,
 ): OrchestrationV2Run | null {
   const blocked = usageLimitBlockedRun(runs, turnItems, sessionError);
   return blocked !== null && runs.some((run) => run.ordinal > blocked.ordinal) ? blocked : null;
 }
 
-export function latestUnheldRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-): OrchestrationV2Run | null {
+export function latestUnheldRun(runs: readonly OrchestrationV2Run[]): OrchestrationV2Run | null {
   let latest: OrchestrationV2Run | null = null;
   for (const run of runs) {
     if (run.status === 'queued' && run.queueHeld === true) continue;
@@ -140,7 +136,7 @@ export function latestUnheldRun(
 // earlier run, which outlives the cancellation; that earlier run then presents as latest.
 function outlivedBeforeStart(
   run: OrchestrationV2Run,
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: readonly OrchestrationV2Run[],
 ): boolean {
   if (run.status !== 'cancelled' || run.startedAt !== null || !run.completedAt) return false;
   const cancelledAt = DateTime.toEpochMillis(run.completedAt);

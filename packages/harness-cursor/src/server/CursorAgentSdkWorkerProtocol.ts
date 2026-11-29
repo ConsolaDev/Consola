@@ -43,11 +43,11 @@ export interface SerializedWorkerError {
   readonly status?: number;
   readonly sdkErrorKind?: CursorSdkErrorKind;
   /** Names from the SDK's InlineMcpServersBlockedError, which lists the servers a team MCP policy rejected. */
-  readonly servers?: ReadonlyArray<string>;
+  readonly servers?: readonly string[];
   readonly cause?: SerializedWorkerError;
 }
 
-function serializeBlockedMcpServers(value: unknown): ReadonlyArray<string> | undefined {
+function serializeBlockedMcpServers(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const names = value.flatMap((server: unknown) => {
     const name =
@@ -150,7 +150,7 @@ export type CursorWorkerResponsePayload =
   | { readonly agentId: string }
   | { readonly runId: string; readonly agentId: string }
   | SteerAckOutcome
-  | ReadonlyArray<AgentMessage>
+  | readonly AgentMessage[]
   | CursorContextUsage
   | SerializedRunResult
   | boolean

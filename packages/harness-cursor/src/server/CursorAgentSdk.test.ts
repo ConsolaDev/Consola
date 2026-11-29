@@ -15,8 +15,8 @@ import * as CursorAgentSdk from './CursorAgentSdk.ts';
 import * as CursorSdk from './CursorSdk.ts';
 
 const cursorSdkMock = vi.hoisted(() => {
-  const closeExecutionOrder: Array<string> = [];
-  const runOperations: Array<string> = [];
+  const closeExecutionOrder: string[] = [];
+  const runOperations: string[] = [];
   let agentCloseFailure: unknown;
   // The local store lists runs oldest first, like the real SDK.
   let storedRuns: Array<{ readonly id: string; readonly status: string }> = [];
@@ -365,7 +365,7 @@ describe('CursorAgentSdkRunner', () => {
         publish('plugins');
         return startSend(message, options);
       });
-      const phases: Array<string> = [];
+      const phases: string[] = [];
       const reported = yield* Deferred.make<void>();
       const runner = yield* CursorAgentSdk.CursorAgentSdkRunner;
       const session = yield* runner.open({
@@ -408,7 +408,7 @@ describe('CursorAgentSdkRunner', () => {
         });
         return { kept, abort, complete: (completion: object) => complete(completion) };
       };
-      const events: Array<object> = [];
+      const events: object[] = [];
       const stops: Array<() => void> = [];
       const reported = yield* Deferred.make<void>();
       const runner = yield* CursorAgentSdk.CursorAgentSdkRunner;

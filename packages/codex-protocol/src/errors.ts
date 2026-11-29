@@ -26,7 +26,7 @@ type CodexAppServerSchemaIssueKind = typeof CodexAppServerSchemaIssueKind.Type;
 
 interface CodexAppServerSchemaIssueDiagnostics {
   readonly issueCount: number;
-  readonly issueKinds: ReadonlyArray<CodexAppServerSchemaIssueKind>;
+  readonly issueKinds: readonly CodexAppServerSchemaIssueKind[];
   readonly maximumPathDepth: number;
 }
 
@@ -92,7 +92,7 @@ export interface CodexAppServerRequestDiagnostics {
   readonly operation?: CodexAppServerRequestOperation;
   readonly cause?: unknown;
   readonly issueCount?: number;
-  readonly issueKinds?: ReadonlyArray<CodexAppServerSchemaIssueKind>;
+  readonly issueKinds?: readonly CodexAppServerSchemaIssueKind[];
   readonly maximumPathDepth?: number;
   readonly payloadKind?: CodexAppServerPayloadKind;
 }

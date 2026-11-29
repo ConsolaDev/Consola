@@ -9,7 +9,7 @@ export interface AcpRuntimePolicy {
   readonly cwd: string | null;
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
-  readonly workspace?: { readonly extraRoots: ReadonlyArray<string> } | undefined;
+  readonly workspace?: { readonly extraRoots: readonly string[] } | undefined;
 }
 
 export type AcpPermissionDisposition = 'allow' | 'ask' | 'deny';
@@ -42,7 +42,7 @@ function acpPathIsWithinRoot(path: string, root: string): boolean {
 function acpCanonicalPathForContainment(path: string): string | undefined {
   // realpath must resolve symlinks before ..; lexical normalization can hide traversal.
   let candidate = path;
-  const missingSuffix: Array<string> = [];
+  const missingSuffix: string[] = [];
 
   while (true) {
     try {
@@ -73,7 +73,7 @@ function acpCanonicalPathForContainment(path: string): string | undefined {
  * Every path a file change touches, each exactly as the agent sent it, or "unknown" when any
  * part of the change could not be read. An unknown change is never approved by a folder check.
  */
-export type AcpChangedPaths = ReadonlyArray<string> | 'unknown';
+export type AcpChangedPaths = readonly string[] | 'unknown';
 
 /** A change that names more paths than this is treated as unknown rather than resolved one by one. */
 const MAX_ACP_CHANGED_PATHS = 256;
@@ -222,7 +222,7 @@ function acpMutationStaysInWorkspace(
     typeof runtimePolicy.cwd === 'string' && runtimePolicy.cwd.trim().length > 0
       ? (resolveAcpPermissionPath(runtimePolicy.cwd, process.cwd()) ?? null)
       : null;
-  const roots: Array<string> = [];
+  const roots: string[] = [];
   if (cwd !== null) {
     const canonicalCwd = acpCanonicalPathForContainment(cwd);
     if (canonicalCwd !== undefined) roots.push(canonicalCwd);

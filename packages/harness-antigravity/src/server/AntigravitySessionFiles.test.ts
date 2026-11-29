@@ -34,7 +34,7 @@ const proto = (...parts: number[][]) => Uint8Array.from(parts.flat());
 
 function encodeTrajectoryMetadata(input: {
   readonly sessionId?: string;
-  readonly workspaceUris: ReadonlyArray<string>;
+  readonly workspaceUris: readonly string[];
 }) {
   return proto(
     ...input.workspaceUris.map((uri) => protoField(1, proto(protoField(1, uri)))),
@@ -59,7 +59,7 @@ function writeNativeSessionDb(dbPath: string, blob?: Uint8Array) {
 
 const makeNativeSessionFixture = Effect.fn('makeNativeSessionFixture')(function* (input: {
   readonly sessionId?: string;
-  readonly workspacePaths: ReadonlyArray<string>;
+  readonly workspacePaths: readonly string[];
   readonly metadataSessionId?: string;
   readonly corruptBlob?: boolean;
 }) {
@@ -255,7 +255,7 @@ it.layer(NodeServices.layer)('retireAntigravityRuntimeTempDirs', (it) => {
     'deletes leftovers inline when they cannot be moved aside, such as on a full disk',
     () =>
       Effect.gen(function* () {
-        const removed: Array<string> = [];
+        const removed: string[] = [];
         const fs = FileSystem.makeNoop({
           exists: () => Effect.succeed(true),
           makeTempDirectory: () =>

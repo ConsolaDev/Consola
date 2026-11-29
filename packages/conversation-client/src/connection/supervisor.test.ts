@@ -150,7 +150,7 @@ function awaitState(
   );
 }
 
-function recordLogs(logs: Array<unknown>, annotations?: Array<unknown>) {
+function recordLogs(logs: unknown[], annotations?: unknown[]) {
   return Logger.layer(
     [
       Logger.make(({ message, fiber }) => {
@@ -280,7 +280,7 @@ const makeSilentSocketHarness = Effect.fn('TestConnectionHarness.makeSilentSocke
     readonly checkHost?: (check: number) => RouteCheck;
     readonly awaitingReply?: (session: number) => boolean;
   }) {
-    const hostChecks = yield* Ref.make<ReadonlyArray<string>>([]);
+    const hostChecks = yield* Ref.make<readonly string[]>([]);
     const harness = yield* makeHarness({
       initialConfig: () => Effect.succeed(HOST_CONFIG),
       probe: options?.probe ?? ((session) => (session === 1 ? Effect.never : Effect.void)),
@@ -590,7 +590,7 @@ describe('EnvironmentSupervisor', () => {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
-      const delays: Array<number> = [];
+      const delays: number[] = [];
       for (let attempt = 1; attempt <= 10; attempt++) {
         const waiting = yield* awaitState(
           supervisor.state,

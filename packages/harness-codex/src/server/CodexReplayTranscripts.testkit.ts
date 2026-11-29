@@ -46,7 +46,7 @@ export function codexReplayPreamble(input: {
     typeof CodexClient.V2TurnStartParams.Type,
     'approvalPolicy' | 'sandboxPolicy'
   >;
-}): Array<CodexReplay.CodexAppServerReplayEntry> {
+}): CodexReplay.CodexAppServerReplayEntry[] {
   return [
     {
       type: 'expect_outbound',
@@ -185,10 +185,10 @@ export function codexReplayPreamble(input: {
  * exchanges and shifts later client ids.
  */
 export function withConfigReadBeforeTurnStart(
-  entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>,
+  entries: readonly CodexReplay.CodexAppServerReplayEntry[],
   threadName = CODEX_TEST_THREAD_TITLE,
-): Array<CodexReplay.CodexAppServerReplayEntry> {
-  const result: Array<CodexReplay.CodexAppServerReplayEntry> = [];
+): CodexReplay.CodexAppServerReplayEntry[] {
+  const result: CodexReplay.CodexAppServerReplayEntry[] = [];
   let offset = 0;
   let clientIds = new Map<number, number>();
   let namedThreads = new Set<unknown>();
@@ -278,7 +278,7 @@ export function withConfigReads(
 
 export function makeCodexReplayTranscript(input: {
   readonly scenario: string;
-  readonly entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>;
+  readonly entries: readonly CodexReplay.CodexAppServerReplayEntry[];
 }): CodexReplay.CodexAppServerReplayTranscript {
   return {
     provider: 'codex',

@@ -113,7 +113,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
   let origin = '';
   const exchanges: URLSearchParams[] = [];
   const authorizationRequests: URL[] = [];
-  const callbackResponses: { body: string; headers: Headers }[] = [];
+  const callbackResponses: Array<{ body: string; headers: Headers }> = [];
   let returnUrl = 'http://localhost:7001/welcome';
   const server = yield* Effect.acquireRelease(
     Effect.promise(
@@ -245,10 +245,10 @@ const makeHarnessFor = Effect.fnUntraced(function* (
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('mock address');
   origin = `http://127.0.0.1:${address.port}`;
-  const analyticsEvents: {
+  const analyticsEvents: Array<{
     event: string;
     properties: Readonly<Record<string, unknown>> | undefined;
-  }[] = [];
+  }> = [];
   const analytics = ProviderAnalytics.ProviderAnalytics.of({
     record: (event, properties) =>
       failAnalytics

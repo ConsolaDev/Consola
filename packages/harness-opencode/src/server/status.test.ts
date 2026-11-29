@@ -508,7 +508,7 @@ const checkProvider = Effect.fn('checkProvider')(function* (
   environment?: NodeJS.ProcessEnv,
   server = replayOpenCodeServer(OPENCODE_1_RESPONSES, settings.serverPassword),
   openCode2Models: Effect.Effect<
-    ReadonlyArray<OpenCode2Model>,
+    readonly OpenCode2Model[],
     OpenCodeRuntime.OpenCodeRuntimeError
   > = Effect.succeed([]),
   compatibility?: ProviderCompatibilityLookup,
@@ -558,7 +558,7 @@ it.layer(layerTest)('checkOpenCodeProviderStatus', (it) => {
             skills: [],
           };
         }
-        const spans: Array<Tracer.NativeSpan> = [];
+        const spans: Tracer.NativeSpan[] = [];
         yield* checkProvider(
           makeOpenCodeSettings({ serverPassword: 'private-password' }),
           process.cwd(),
@@ -1256,7 +1256,7 @@ it.effect(
   'waits for the scan of an OpenCode 2 directory that lists built-ins before Consola saw its scan end',
   () =>
     Effect.gen(function* () {
-      const reads: Array<OpenCode2Workspace> = [
+      const reads: OpenCode2Workspace[] = [
         { commands: builtinCommands, skills: builtinSkills },
         scanned,
       ];
@@ -1275,7 +1275,7 @@ it.effect(
 
 it.effect('reads an OpenCode 2 directory whose scan Consola saw end once without waiting', () =>
   Effect.gen(function* () {
-    const calls: Array<string> = [];
+    const calls: string[] = [];
     const workspace = yield* loadOpenCode2Workspace(
       Effect.sync(() => (calls.push('read'), scanned)),
       Effect.sync(() => void calls.push('scanned')),
@@ -1288,7 +1288,7 @@ it.effect('reads an OpenCode 2 directory whose scan Consola saw end once without
 
 it.effect('lists a catalog whose cold server start outlasts the settle budget', () =>
   Effect.gen(function* () {
-    const catalog: ReadonlyArray<OpenCode2Model> = [
+    const catalog: readonly OpenCode2Model[] = [
       { providerID: 'opencode', id: 'big-pickle', name: 'Big Pickle', variants: [] },
     ];
     let reads = 0;
@@ -1318,7 +1318,7 @@ it.effect('publishes the catalog OpenCode lists after its startup snapshot had s
     const read = Effect.sync(() => listed);
     const events = yield* Queue.unbounded<{ readonly type: string }>();
     const watch = yield* makeOpenCode2CatalogWatch();
-    const seen: Array<ReadonlyArray<OpenCode2Model> | undefined> = [];
+    const seen: Array<readonly OpenCode2Model[] | undefined> = [];
     yield* Stream.runForEach(watch.changes, (catalog) =>
       Effect.sync(() => seen.push(catalog)),
     ).pipe(Effect.forkScoped);
@@ -1350,7 +1350,7 @@ it.effect("lists a newly followed server's catalog once its startup snapshot has
     const listings = [[], [], startup];
     const read = Effect.sync(() => listings.shift() ?? live);
     const watch = yield* makeOpenCode2CatalogWatch();
-    const seen: Array<ReadonlyArray<OpenCode2Model> | undefined> = [];
+    const seen: Array<readonly OpenCode2Model[] | undefined> = [];
     yield* Stream.runForEach(watch.changes, (catalog) =>
       Effect.sync(() => seen.push(catalog)),
     ).pipe(Effect.forkScoped);
@@ -1377,7 +1377,7 @@ it.effect('keeps the last listed catalog once its server has stopped', () =>
     );
     const events = yield* Queue.unbounded<{ readonly type: string }, 'closed'>();
     const watch = yield* makeOpenCode2CatalogWatch();
-    const seen: Array<ReadonlyArray<OpenCode2Model> | undefined> = [];
+    const seen: Array<readonly OpenCode2Model[] | undefined> = [];
     yield* Stream.runForEach(watch.changes, (catalog) =>
       Effect.sync(() => seen.push(catalog)),
     ).pipe(Effect.forkScoped);
@@ -1414,7 +1414,7 @@ it.effect('rescans a directory whose catalog changes after its scan settled', ()
     const read = Effect.sync(() => listed);
     const events = yield* Queue.unbounded<{ readonly type: string }>();
     const watch = yield* makeOpenCode2CatalogWatch();
-    const rescans: Array<string> = [];
+    const rescans: string[] = [];
     yield* Stream.runForEach(watch.rescans, (cwd) => Effect.sync(() => rescans.push(cwd))).pipe(
       Effect.forkScoped,
     );
@@ -1447,7 +1447,7 @@ it.effect('reads later changes after a catalog read that never answered', () =>
     const read = Effect.suspend(() => (answering ? Effect.succeed(live) : Effect.never));
     const events = yield* Queue.unbounded<{ readonly type: string }>();
     const watch = yield* makeOpenCode2CatalogWatch();
-    const seen: Array<ReadonlyArray<OpenCode2Model> | undefined> = [];
+    const seen: Array<readonly OpenCode2Model[] | undefined> = [];
     yield* Stream.runForEach(watch.changes, (catalog) =>
       Effect.sync(() => seen.push(catalog)),
     ).pipe(Effect.forkScoped);

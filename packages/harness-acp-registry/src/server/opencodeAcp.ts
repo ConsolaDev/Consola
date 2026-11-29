@@ -49,7 +49,7 @@ const splitAttachments = (value: string) => {
 
 type Option = OrchestrationV2UserInputQuestion['options'][number];
 
-const findChoice = (options: ReadonlyArray<Option>, value: string) =>
+const findChoice = (options: readonly Option[], value: string) =>
   options.find((option) => option.value === value);
 
 // OpenCode 2.1 asks through ACP with a `qN` choice field plus a `qN_custom` companion.
@@ -60,7 +60,7 @@ export const extractOpenCodeElicitationForm: NonNullable<
 > = (request) => {
   if (request.mode !== 'form' || !isForm(request.requestedSchema)) return undefined;
   const { properties } = request.requestedSchema;
-  const questions: Array<OrchestrationV2UserInputQuestion> = [];
+  const questions: OrchestrationV2UserInputQuestion[] = [];
   const withCompanion = new Set<string>();
   let choices = 0;
   for (const [id, field] of Object.entries(properties)) {

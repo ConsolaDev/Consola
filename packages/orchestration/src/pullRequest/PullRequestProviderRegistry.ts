@@ -10,12 +10,12 @@ export class PullRequestProviderRegistry extends Context.Service<
   PullRequestProviderRegistry,
   {
     readonly get: (kind: SourceControlProviderKind) => PullRequestProviderApi | null;
-    readonly kinds: ReadonlyArray<SourceControlProviderKind>;
+    readonly kinds: readonly SourceControlProviderKind[];
   }
 >()('@consola/orchestration/pullRequest/PullRequestProviderRegistry') {}
 
 export function fromProviders(
-  providers: ReadonlyArray<PullRequestProviderApi>,
+  providers: readonly PullRequestProviderApi[],
 ): PullRequestProviderRegistry['Service'] {
   const byKind = new Map(providers.map((provider) => [provider.kind, provider]));
   return {

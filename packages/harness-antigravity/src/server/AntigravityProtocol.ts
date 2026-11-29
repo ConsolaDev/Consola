@@ -105,7 +105,7 @@ function antigravitySecurityWarning(option: EffectAcpSchema.PermissionOption): s
 
 export function antigravityApprovalOptions(
   request: EffectAcpSchema.RequestPermissionRequest,
-): ReadonlyArray<ProviderApprovalOption> {
+): readonly ProviderApprovalOption[] {
   if (isAntigravityUserInputRequest(request)) return [];
   const options: ProviderApprovalOption[] = [];
   const optionWithKind = (kind: EffectAcpSchema.PermissionOption['kind']) =>
@@ -508,8 +508,8 @@ function withoutConsolaMcpToolSummary(
 const UNREAD_TOOL_CONTENT = { type: '_t3_unknown', originalType: 'unread', raw: null } as const;
 
 function namesSamePaths(
-  sent: { readonly content: ReadonlyArray<unknown> },
-  kept: { readonly content: ReadonlyArray<unknown> },
+  sent: { readonly content: readonly unknown[] },
+  kept: { readonly content: readonly unknown[] },
 ): boolean {
   const sentPaths = acpChangedPathsOfToolCall(sent);
   const keptPaths = acpChangedPathsOfToolCall(kept);
@@ -579,7 +579,7 @@ function antigravityUpdateSteps(
   | Extract<EffectAcpSchema.SessionUpdate, { readonly sessionUpdate: 'plan' }>['entries']
   | undefined {
   if (!Predicate.isObject(rawInput) || !Array.isArray(rawInput.steps)) return undefined;
-  const steps: ReadonlyArray<unknown> = rawInput.steps;
+  const steps: readonly unknown[] = rawInput.steps;
   return steps.flatMap((step) =>
     Predicate.isObject(step) && typeof step.title === 'string'
       ? [
@@ -655,7 +655,7 @@ function hasTruncatedText(value: unknown): boolean {
 
 /** The ACP adapter renders a diff's `patch.text` ahead of its bare old/new snippets. */
 function withAntigravityEditPatches(
-  content: ReadonlyArray<unknown>,
+  content: readonly unknown[],
   data: Record<string, unknown>,
   readPreEditFile: ((path: string) => string | undefined) | undefined,
 ) {

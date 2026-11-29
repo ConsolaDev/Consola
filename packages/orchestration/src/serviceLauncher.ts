@@ -106,7 +106,7 @@ const MAX_PENDING_OUTPUT_BYTES = 8 * 1024 * 1024;
  * output beyond the cap is dropped while a write is stuck.
  */
 function appendOutput(source: NodeJS.ReadableStream, fd: number): void {
-  let pending: Array<Buffer> = [];
+  let pending: Buffer[] = [];
   let pendingBytes = 0;
   let writing = false;
   const flush = (): void => {
@@ -140,7 +140,7 @@ export interface ServiceUnit {
 
 const SCHTASKS = () => windowsSystem32Path(process.env, 'schtasks.exe');
 
-const runSchtasks = (...args: ReadonlyArray<string>) =>
+const runSchtasks = (...args: readonly string[]) =>
   NodeUtil.promisify(NodeChildProcess.execFile)(SCHTASKS(), args, {
     windowsHide: true,
     timeout: 30_000,
@@ -153,7 +153,7 @@ const runSchtasks = (...args: ReadonlyArray<string>) =>
 export async function registerServiceTask(
   unitPath: string,
   taskName: string,
-  schtasks: (...args: ReadonlyArray<string>) => Promise<{ readonly stdout: string }> = runSchtasks,
+  schtasks: (...args: readonly string[]) => Promise<{ readonly stdout: string }> = runSchtasks,
 ): Promise<void> {
   const register = (xmlPath: string) => schtasks('/Create', '/XML', xmlPath, '/TN', taskName, '/F');
   const registered = await schtasks('/Query', '/TN', taskName, '/XML');
@@ -384,7 +384,7 @@ async function syncDirectory(directory: string): Promise<void> {
   }
 }
 
-function runCp(args: ReadonlyArray<string>, signal?: AbortSignal): Promise<boolean> {
+function runCp(args: readonly string[], signal?: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
     NodeChildProcess.execFile('cp', args, { signal }, (error) => resolve(error === null));
   });
@@ -420,8 +420,8 @@ const CLONED_BACKUP_HEADROOM_FRACTION = 0.1;
 // While the online backup holds its snapshot, the live WAL and its copy can each reach the server's 128 MiB gate.
 const ONLINE_BACKUP_WAL_HEADROOM_BYTES = 2 * 128 * 1024 ** 2;
 
-async function statDatabaseFiles(dbPath: string): Promise<ReadonlyArray<NodeFS.Stats>> {
-  const stats: Array<NodeFS.Stats> = [];
+async function statDatabaseFiles(dbPath: string): Promise<readonly NodeFS.Stats[]> {
+  const stats: NodeFS.Stats[] = [];
   for (const suffix of DB_FILE_SUFFIXES) {
     const stat = await NodeFSP.stat(`${dbPath}${suffix}`).catch((cause: unknown) => {
       if (suffix !== '' && (cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined;

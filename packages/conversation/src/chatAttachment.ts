@@ -67,8 +67,8 @@ export interface SnapShotAccessibilityNode {
   readonly description?: string;
   readonly bounds: typeof SnapShotAccessibilityBounds.Type | null;
   readonly state?: typeof SnapShotAccessibilityState.Type;
-  readonly actions?: Array<string>;
-  readonly children: Array<SnapShotAccessibilityNode>;
+  readonly actions?: string[];
+  readonly children: SnapShotAccessibilityNode[];
 }
 
 export const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> = Schema.Struct({

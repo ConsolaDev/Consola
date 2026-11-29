@@ -30,7 +30,7 @@ export function compactionBlocksSteering(input: {
     | ReadonlyArray<{
         readonly id: string;
         readonly text: string;
-        readonly attachments?: ReadonlyArray<unknown>;
+        readonly attachments?: readonly unknown[];
       }>
     | undefined;
 }): boolean {

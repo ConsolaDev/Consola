@@ -10,7 +10,7 @@ export interface ProviderCatalogModel {
   readonly name: string;
   readonly shortName?: string;
   readonly subProvider?: string;
-  readonly aliases?: ReadonlyArray<string>;
+  readonly aliases?: readonly string[];
   readonly status: 'current' | 'legacy';
   readonly badge?: 'new';
   readonly capabilities: ModelCapabilities | null;
@@ -19,7 +19,7 @@ export interface ProviderCatalogModel {
 }
 
 export interface ProviderCatalog {
-  readonly models: ReadonlyArray<ProviderCatalogModel>;
+  readonly models: readonly ProviderCatalogModel[];
   readonly defaultChatModel: string | undefined;
 }
 
@@ -58,10 +58,10 @@ const familyOf = (matching: CatalogMatching | undefined, slug: string) =>
   matching?.family?.(slug) ?? slug;
 
 export function classifyCatalogModels(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   catalog: ProviderCatalog | undefined,
   matching?: CatalogMatching,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   return models.map((model) => {
     if (model.isCustom) return model;
     const entry =
@@ -75,10 +75,10 @@ export function classifyCatalogModels(
 }
 
 export function applyCatalogDefault(
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
   catalog: ProviderCatalog | undefined,
   matching?: CatalogMatching,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   const requestedSlug = catalog?.defaultChatModel;
   if (requestedSlug === undefined) return models;
   const slug =

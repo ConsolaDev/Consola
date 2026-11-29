@@ -101,7 +101,7 @@ const compaction = (fields: Record<string, unknown>) => ({
   ...fields,
 });
 
-const listHistory = (messages: ReadonlyArray<unknown>) =>
+const listHistory = (messages: readonly unknown[]) =>
   Effect.gen(function* () {
     const transport = Layer.succeed(
       HttpClient.HttpClient,
@@ -172,7 +172,7 @@ describe('OpenCode2Client message history', () => {
 });
 it.effect('closes an event subscription that recovery has not started reading', () =>
   Effect.gen(function* () {
-    const signals: Array<AbortSignal> = [];
+    const signals: AbortSignal[] = [];
     const http = HttpClient.make((request, _url, signal) =>
       Effect.sync(() => {
         signals.push(signal);

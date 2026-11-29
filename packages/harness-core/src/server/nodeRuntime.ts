@@ -47,8 +47,8 @@ export const resolveSelfInvocation = Effect.fn('nodeRuntime.resolveSelfInvocatio
 
 export const selfInvocationArgs = (
   invocation: SelfInvocation,
-  args: ReadonlyArray<string>,
-): ReadonlyArray<string> =>
+  args: readonly string[],
+): readonly string[] =>
   invocation.entrypoint === undefined ? args : [invocation.entrypoint, ...args];
 
 export const resolveNodeExecutable = Effect.fn('nodeRuntime.resolveNodeExecutable')(function* (

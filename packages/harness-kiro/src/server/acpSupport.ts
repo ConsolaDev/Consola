@@ -52,7 +52,7 @@ export const KIRO_AGENT_CONFIG_ID = 'mode';
 export const KIRO_SUPPORTED_RUNTIME_MODES = [
   'approval-required',
   'full-access',
-] as const satisfies ReadonlyArray<RuntimeMode>;
+] as const satisfies readonly RuntimeMode[];
 
 /**
  * Autopilot is on only for an unrestricted Full access thread. An explicit
@@ -94,7 +94,7 @@ export function buildKiroAcpSpawnInput(
  */
 export function kiroApprovalOptions(
   request: EffectAcpSchema.RequestPermissionRequest,
-): ReadonlyArray<ProviderApprovalOption> {
+): readonly ProviderApprovalOption[] {
   const has = (kind: EffectAcpSchema.PermissionOption['kind']) =>
     request.options.some((option) => option.kind === kind && option.optionId.trim().length > 0);
   return [

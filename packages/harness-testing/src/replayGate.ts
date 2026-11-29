@@ -21,7 +21,7 @@ interface GateState {
   readonly resolve: () => void;
 }
 
-export function makeProviderReplayGate(labels: ReadonlyArray<string>): ProviderReplayGate {
+export function makeProviderReplayGate(labels: readonly string[]): ProviderReplayGate {
   const states = new Map<string, GateState>();
   for (const label of labels) {
     if (states.has(label)) {
@@ -45,7 +45,7 @@ export function makeProviderReplayGate(labels: ReadonlyArray<string>): ProviderR
     });
   }
 
-  const finishArmed: Array<Duration.Input> = [];
+  const finishArmed: Duration.Input[] = [];
   const finishArmedWaiters: Array<() => void> = [];
 
   return {

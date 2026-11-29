@@ -66,7 +66,7 @@ interface FxBackendProbe {
   /** Undefined when its status could not be read. */
   readonly signedIn: boolean | undefined;
   readonly signInHint: string;
-  readonly models: ReadonlyArray<string> | undefined;
+  readonly models: readonly string[] | undefined;
 }
 
 /**
@@ -77,8 +77,8 @@ interface FxBackendProbe {
 const fxModels = (
   settings: FxSettings,
   defaultModel?: string,
-  backends: ReadonlyArray<FxBackendProbe> = [],
-): ReadonlyArray<ServerProviderModel> =>
+  backends: readonly FxBackendProbe[] = [],
+): readonly ServerProviderModel[] =>
   providerModelsFromSettings(
     [
       {
@@ -105,8 +105,8 @@ const fxModels = (
   );
 
 const fxSubProviders = (
-  backends: ReadonlyArray<FxBackendProbe>,
-): ReadonlyArray<ServerProviderSubProvider> =>
+  backends: readonly FxBackendProbe[],
+): readonly ServerProviderSubProvider[] =>
   // A failed listing does not stop a backend's models from running; the server keeps its earlier ones.
   backends.map((backend) =>
     backend.signedIn === false
@@ -119,7 +119,7 @@ const snapshot = (
   checkedAt: string,
   probe: ProviderProbeResult,
   defaultModel?: string,
-  backends: ReadonlyArray<FxBackendProbe> = [],
+  backends: readonly FxBackendProbe[] = [],
   fullAccess = false,
 ): ServerProviderDraft => ({
   ...buildServerProvider({
@@ -153,7 +153,7 @@ export const buildInitialFxProviderSnapshot = (
 
 const runFxCli = Effect.fn('runFxCli')(function* (
   settings: FxSettings,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   environment: NodeJS.ProcessEnv,
   cwd?: string,
 ) {
@@ -172,7 +172,7 @@ const runFxCli = Effect.fn('runFxCli')(function* (
 /** Stdout of a successful run, or none. Never opens an ACP session, which fx would save. */
 const readFxCli = (
   settings: FxSettings,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   environment: NodeJS.ProcessEnv,
   cwd?: string,
 ) =>

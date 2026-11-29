@@ -2,7 +2,7 @@ interface ParsedSemver {
   readonly major: number;
   readonly minor: number;
   readonly patch: number;
-  readonly prerelease: ReadonlyArray<string>;
+  readonly prerelease: readonly string[];
 }
 
 const SEMVER_NUMBER_SEGMENT = /^\d+$/;
@@ -62,7 +62,7 @@ export function parseSemver(value: string): ParsedSemver | null {
   };
 }
 
-function parsePrereleaseSegments(prerelease: string | undefined): ReadonlyArray<string> {
+function parsePrereleaseSegments(prerelease: string | undefined): readonly string[] {
   if (prerelease === undefined) {
     return [];
   }

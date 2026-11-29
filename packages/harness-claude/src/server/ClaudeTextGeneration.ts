@@ -107,7 +107,7 @@ const decodeJsonOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema
 // Claude reports JSON errors on stdout; stderr may contain only wrapper notices.
 function claudeErrorResult(stdout: string): string | undefined {
   const output = Option.getOrUndefined(decodeJsonOption(stdout));
-  const messages: ReadonlyArray<unknown> = Array.isArray(output) ? output : [output];
+  const messages: readonly unknown[] = Array.isArray(output) ? output : [output];
   return messages
     .filter(isClaudeErrorResult)
     .map((message) =>

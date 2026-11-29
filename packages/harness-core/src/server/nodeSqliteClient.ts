@@ -169,7 +169,7 @@ const bindingSize = (value: unknown): number => {
   return isBlob(value) ? value.byteLength : 0;
 };
 
-const hasLargeBinding = (params: ReadonlyArray<unknown>): boolean => {
+const hasLargeBinding = (params: readonly unknown[]): boolean => {
   try {
     let size = 0;
     for (const param of params) {
@@ -306,7 +306,7 @@ parentPort.on("message", (request) => {
 
 interface WorkerRequest {
   readonly sql: string;
-  readonly params: ReadonlyArray<unknown>;
+  readonly params: readonly unknown[];
   readonly cached: boolean;
   readonly values: boolean;
   readonly raw: boolean;
@@ -324,7 +324,7 @@ type WorkerStartup =
   | ({ readonly type: 'unavailable' } & WorkerFailure);
 
 type WorkerReply =
-  | { readonly id: number; readonly rows: ReadonlyArray<any>; readonly more?: boolean }
+  | { readonly id: number; readonly rows: readonly any[]; readonly more?: boolean }
   | {
       readonly id: number;
       readonly error: WorkerFailure & { readonly operation: 'open' | 'prepare' | 'execute' };
@@ -401,7 +401,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
       {
         readonly endsTransaction: boolean;
         readonly received: Int32Array;
-        readonly rows: Array<unknown>;
+        readonly rows: unknown[];
         readonly resume: (reply: WorkerReply) => void;
       }
     >();
@@ -447,7 +447,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
     worker.on('exit', (code) => stop(`${label} exited with code ${code}`));
 
     const request = (input: WorkerRequest) =>
-      Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
+      Effect.withFiber<readonly any[], SqlError>((fiber) => {
         // A COMMIT that never reached a writer must fail; only its ROLLBACK is moot.
         const endsTransaction = readOnly
           ? endsReadTransaction(input.sql)
@@ -458,7 +458,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
             : Effect.fail(failedWith({ message: stoppedMessage }, 'execute'));
         }
         const safeIntegers = Boolean(Context.get(fiber.context, Client.SafeIntegers));
-        const reply = Effect.callback<ReadonlyArray<any>, SqlError>((resume) => {
+        const reply = Effect.callback<readonly any[], SqlError>((resume) => {
           const id = nextRequestId++;
           const received = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
           pending.set(id, {
@@ -840,17 +840,17 @@ const make = Effect.fn('makeWithDatabase')(function* (
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero),
     });
 
-    const statementFor = (sql: string, params: ReadonlyArray<unknown>) =>
+    const statementFor = (sql: string, params: readonly unknown[]) =>
       hasLargeBinding(params) ? prepare(sql) : Cache.get(prepareCache, sql);
 
     const runStatement = (
       statement: NodeSqlite.StatementSync,
-      params: ReadonlyArray<unknown>,
+      params: readonly unknown[],
       mode: 'rows' | 'raw' | 'values' = 'rows',
     ) =>
-      Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
+      Effect.withFiber<readonly any[], SqlError>((fiber) => {
         let arrays = false;
-        let result: Exit.Exit<ReadonlyArray<unknown>, SqlError>;
+        let result: Exit.Exit<readonly unknown[], SqlError>;
         try {
           statement.setReadBigInts(Boolean(Context.get(fiber.context, Client.SafeIntegers)));
           if (hasRows(statement)) {
@@ -863,9 +863,7 @@ const make = Effect.fn('makeWithDatabase')(function* (
             // result is read as BigInt.
             if (mode !== 'raw') statement.setReadBigInts(true);
             const value = statement.run(...(params as any));
-            result = Exit.succeed(
-              mode === 'raw' ? (value as unknown as ReadonlyArray<unknown>) : [],
-            );
+            result = Exit.succeed(mode === 'raw' ? (value as unknown as readonly unknown[]) : []);
           }
         } catch (cause) {
           result = Exit.fail(
@@ -892,11 +890,11 @@ const make = Effect.fn('makeWithDatabase')(function* (
         return result;
       });
 
-    const run = (sql: string, params: ReadonlyArray<unknown>, raw = false) =>
+    const run = (sql: string, params: readonly unknown[], raw = false) =>
       Effect.flatMap(statementFor(sql, params), (statement) =>
         runStatement(statement, params, raw ? 'raw' : 'rows'),
       );
-    const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
+    const runValues = (sql: string, params: readonly unknown[]) =>
       Effect.flatMap(statementFor(sql, params), (statement) =>
         runStatement(statement, params, 'values'),
       );

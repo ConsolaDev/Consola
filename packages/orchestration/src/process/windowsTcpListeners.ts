@@ -30,7 +30,7 @@ const parseWindowsTcpListenerLine = (line: string): WindowsTcpListener | null =>
   return { port, pid: Number.isInteger(pid) && pid > 0 ? pid : null };
 };
 
-const parseWindowsTcpListeners = (raw: string): ReadonlyArray<WindowsTcpListener> =>
+const parseWindowsTcpListeners = (raw: string): readonly WindowsTcpListener[] =>
   raw.split(/\r?\n/g).flatMap((line) => {
     const listener = parseWindowsTcpListenerLine(line);
     return listener === null ? [] : [listener];

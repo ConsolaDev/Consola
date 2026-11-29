@@ -9,7 +9,7 @@ export interface ProviderInstanceRegistryMutatorShape {
   /** Re-reads the secrets of every instance, or one, and rebuilds those whose secrets changed. */
   readonly reloadSecrets: (instanceId?: ProviderInstanceId) => Effect.Effect<void>;
   /** Rebuilds these live instances from their current configuration and the host environment. */
-  readonly rebuild: (instanceIds: ReadonlyArray<ProviderInstanceId>) => Effect.Effect<void>;
+  readonly rebuild: (instanceIds: readonly ProviderInstanceId[]) => Effect.Effect<void>;
   /**
    * Rebuilds the instances that read `reference` with `value`, keeping the other secrets a live
    * instance holds, and returns them. A parked instance reads its other secrets from the resolver.
@@ -17,7 +17,7 @@ export interface ProviderInstanceRegistryMutatorShape {
   readonly applySecret: (
     reference: SecretReference,
     value: string,
-  ) => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
+  ) => Effect.Effect<readonly ProviderInstanceId[]>;
 }
 
 export class ProviderInstanceRegistryMutator extends Context.Service<

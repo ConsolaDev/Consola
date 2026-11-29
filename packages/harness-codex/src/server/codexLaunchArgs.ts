@@ -11,7 +11,7 @@ export const resolveCodexLaunchArgs = (
   return override?.trim() ? override : launchArgs?.trim() || '';
 };
 
-const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> => tokenizeCliArgs(launchArgs);
+const codexLaunchArgv = (launchArgs?: string): readonly string[] => tokenizeCliArgs(launchArgs);
 
 export const codexUsesStrictConfig = (launchArgs?: string) =>
   codexLaunchArgv(launchArgs).includes('--strict-config');
@@ -30,7 +30,7 @@ export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: st
 interface LaunchArgFilter {
   readonly switches: ReadonlySet<string>;
   readonly valueFlags: ReadonlySet<string>;
-  readonly inlinePrefixes: ReadonlyArray<string>;
+  readonly inlinePrefixes: readonly string[];
 }
 
 const SHARED_VALUE_FLAGS = ['--config', '-c', '--enable', '--disable'];
@@ -50,7 +50,7 @@ const EXEC_FILTER: LaunchArgFilter = {
 
 const filterLaunchArgs = (launchArgs: string | undefined, allowed: LaunchArgFilter) => {
   const args = codexLaunchArgv(launchArgs);
-  const kept: Array<string> = [];
+  const kept: string[] = [];
 
   for (let index = 0; index < args.length; index++) {
     const rawArg = args[index];
@@ -77,7 +77,7 @@ const MCP_LIST_DISABLED_FEATURES = new Set(['apps', 'connectors', 'plugins']);
 const EXEC_DISABLED_FEATURES = new Set([...MCP_LIST_DISABLED_FEATURES, 'hooks', 'codex_hooks']);
 
 // Codex can apply explicit --enable flags after trailing -c overrides.
-const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<string>) =>
+const omitFeatureEnables = (args: readonly string[], features: ReadonlySet<string>) =>
   args.filter((arg, index) => {
     if (arg.startsWith('--enable=')) return !features.has(arg.slice('--enable='.length));
     if (arg === '--enable') return !features.has(args[index + 1] ?? '');

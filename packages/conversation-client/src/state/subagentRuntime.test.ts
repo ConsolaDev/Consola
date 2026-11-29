@@ -46,7 +46,7 @@ const member = (
   ...overrides,
 });
 
-const groupsOf = (subagents: ReadonlyArray<ProjectedSubagent>) =>
+const groupsOf = (subagents: readonly ProjectedSubagent[]) =>
   deriveWorkflowGroups(projectedSubagentsToRuntime(subagents));
 
 describe('projectedSubagentsToRuntime workflow expansion', () => {

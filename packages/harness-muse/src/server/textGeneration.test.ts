@@ -29,7 +29,7 @@ const titleInput = {
 function fixture(
   onTurn?: (emit: (method: string, params: Record<string, unknown>) => void) => void,
   acknowledgeTurn = true,
-  modelCatalog?: Effect.Effect<ReadonlyArray<ServerProviderModel>>,
+  modelCatalog?: Effect.Effect<readonly ServerProviderModel[]>,
 ) {
   let handler: NotificationHandler = () => {};
   let commandSequence = 0;

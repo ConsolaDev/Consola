@@ -32,8 +32,8 @@ export type ProviderOptionSelections = typeof ProviderOptionSelections.Type;
 
 function coerceLegacyOptionsObjectToArray(
   record: Record<string, unknown>,
-): ReadonlyArray<ProviderOptionSelection> {
-  const entries: Array<ProviderOptionSelection> = [];
+): readonly ProviderOptionSelection[] {
+  const entries: ProviderOptionSelection[] = [];
   for (const [rawKey, rawValue] of Object.entries(record)) {
     const id = typeof rawKey === 'string' ? rawKey.trim() : '';
     if (id.length === 0) continue;
@@ -48,7 +48,7 @@ function coerceLegacyOptionsObjectToArray(
 }
 
 function canonicalSelectionsToLegacyObject(
-  selections: ReadonlyArray<ProviderOptionSelection>,
+  selections: readonly ProviderOptionSelection[],
 ): Record<string, string | boolean> {
   const out: Record<string, string | boolean> = {};
   for (const { id, value } of selections) {

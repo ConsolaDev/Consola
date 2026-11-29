@@ -38,10 +38,10 @@ export const GROK_SUPPORTED_RUNTIME_MODES = [
   'approval-required',
   'auto',
   'full-access',
-] as const satisfies ReadonlyArray<RuntimeMode>;
+] as const satisfies readonly RuntimeMode[];
 
 // argv overrides Grok config so Supervised cannot inherit always-approve.
-export function grokAcpSpawnArgs(runtimeMode?: RuntimeMode): ReadonlyArray<string> {
+export function grokAcpSpawnArgs(runtimeMode?: RuntimeMode): readonly string[] {
   switch (runtimeMode) {
     case undefined:
       return ['agent', 'stdio'];
@@ -102,7 +102,7 @@ const GROK_ALLOW_EDITS_SESSION_OPTION_ID = 'allow-edits-session';
 
 export function grokApprovalOptions(
   request: EffectAcpSchema.RequestPermissionRequest,
-): ReadonlyArray<ProviderApprovalOption> {
+): readonly ProviderApprovalOption[] {
   const has = (kind: EffectAcpSchema.PermissionOption['kind'], optionId?: string) =>
     request.options.some(
       (option) =>

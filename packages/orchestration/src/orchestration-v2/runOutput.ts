@@ -31,7 +31,7 @@ const outputSchemaProblem = (schema: OutputSchema): string | null =>
 /** Whether a message is a command its provider runs itself, which takes no appended instructions. */
 export const isProviderCommand = (message: {
   readonly text: string;
-  readonly attachments?: ReadonlyArray<unknown> | undefined;
+  readonly attachments?: readonly unknown[] | undefined;
 }): boolean =>
   (message.attachments?.length ?? 0) === 0 &&
   (['/compact', '/logout'].includes(message.text.trim().toLowerCase()) ||
@@ -40,7 +40,7 @@ export const isProviderCommand = (message: {
 /** Why a message cannot be asked for a result under this schema, or null when it can. */
 export const outputRequestProblem = (
   schema: OutputSchema,
-  message: { readonly text: string; readonly attachments?: ReadonlyArray<unknown> | undefined },
+  message: { readonly text: string; readonly attachments?: readonly unknown[] | undefined },
 ): string | null =>
   isProviderCommand(message)
     ? 'A command cannot be asked for a result. Ask for it in a message.'

@@ -33,7 +33,7 @@ describe("Claude's adapter in this server", () => {
       readonly output: unknown;
     },
     nextUuid: () => string,
-  ): ReadonlyArray<unknown> => {
+  ): readonly unknown[] => {
     const uuid = nextUuid();
     const toolUseId = `tool-${uuid}`;
     return [

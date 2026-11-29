@@ -19,7 +19,7 @@ import type { AcpRuntimePolicy } from './clientPolicy.ts';
 
 function permissionRequest(
   kind: NonNullable<EffectAcpSchema.RequestPermissionRequest['toolCall']['kind']>,
-  locations?: ReadonlyArray<EffectAcpSchema.ToolCallLocation>,
+  locations?: readonly EffectAcpSchema.ToolCallLocation[],
 ): EffectAcpSchema.RequestPermissionRequest {
   return {
     options: [],
@@ -227,7 +227,7 @@ describe('acpPermissionDisposition', () => {
     const edit = (path: unknown) =>
       acpPermissionDisposition(
         autoAcceptEdits,
-        permissionRequest('edit', [{ path }] as ReadonlyArray<EffectAcpSchema.ToolCallLocation>),
+        permissionRequest('edit', [{ path }] as readonly EffectAcpSchema.ToolCallLocation[]),
       );
     assert.equal(edit('src/a.ts'), 'allow');
     assert.equal(edit('./src/../src/a.ts'), 'allow');
@@ -337,7 +337,7 @@ describe('acpPermissionDisposition', () => {
       { ...policy, approvalPolicy: 'on-request' },
       { ...policy, approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } },
       { runtimeMode: 'approval-required', cwd },
-    ] satisfies ReadonlyArray<AcpRuntimePolicy>) {
+    ] satisfies readonly AcpRuntimePolicy[]) {
       for (const kind of ['read', 'search', 'think'] as const) {
         assert.equal(acpPermissionDisposition(runtimePolicy, permissionRequest(kind)), 'allow');
       }

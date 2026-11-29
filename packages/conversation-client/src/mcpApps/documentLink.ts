@@ -38,7 +38,7 @@ export interface McpAppFrameWindow {
 export interface McpAppFrameMessage {
   readonly source: unknown;
   readonly data: unknown;
-  readonly ports: ReadonlyArray<McpAppDocumentPort>;
+  readonly ports: readonly McpAppDocumentPort[];
 }
 
 /** The document's private port, as the link uses it. */

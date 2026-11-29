@@ -14,7 +14,7 @@ type LifecycleEventInput =
 
 interface SnapshotState {
   readonly sequence: number;
-  readonly events: ReadonlyArray<ServerLifecycleStreamEvent>;
+  readonly events: readonly ServerLifecycleStreamEvent[];
 }
 
 export class ServerLifecycleEvents extends Context.Service<

@@ -42,7 +42,7 @@ describe('OpenCode version probe', () => {
 
   it.effect('finds 2.x at /api/info without falling through to its HTML /global/health', () =>
     Effect.gen(function* () {
-      const paths: Array<string> = [];
+      const paths: string[] = [];
       const probed = yield* probeServer(
         SERVER_URL,
         'pw',
@@ -55,7 +55,7 @@ describe('OpenCode version probe', () => {
 
   it.effect('skips the HTML 1.x serves at /api/info and finds it at /global/health', () =>
     Effect.gen(function* () {
-      const paths: Array<string> = [];
+      const paths: string[] = [];
       const probed = yield* probeServer(
         SERVER_URL,
         'pw',
@@ -68,7 +68,7 @@ describe('OpenCode version probe', () => {
 
   it.effect("keeps a server URL's path prefix and query when probing", () =>
     Effect.gen(function* () {
-      const urls: Array<string> = [];
+      const urls: string[] = [];
       const replay = replayOpenCodeServer(OPENCODE_1_RESPONSES, 'pw');
       const proxied = HttpClient.make((request, url) => {
         urls.push(url.href);
@@ -91,7 +91,7 @@ describe('OpenCode version probe', () => {
   it.effect('reports a rejected password instead of guessing a version', () =>
     Effect.gen(function* () {
       for (const responses of [OPENCODE_1_RESPONSES, OPENCODE_2_RESPONSES]) {
-        const paths: Array<string> = [];
+        const paths: string[] = [];
         const error = yield* Effect.flip(
           probeServer(SERVER_URL, 'wrong', replayOpenCodeServer(responses, 'pw', paths)),
         );

@@ -23,7 +23,7 @@ export class ProviderInstallationGate extends Context.Service<
     ) => Effect.Effect<A, E, R>;
     /** Runs an installation update after the instances' in-flight work, excluding new work. */
     readonly update: <A, E, R>(
-      instanceIds: ReadonlyArray<ProviderInstanceId>,
+      instanceIds: readonly ProviderInstanceId[],
       effect: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E, R>;
   }
@@ -54,7 +54,7 @@ export const layer = Layer.sync(ProviderInstallationGate, () => {
   });
 
   const update = Effect.fn('ProviderInstallationGate.update')(function* <A, E, R>(
-    instanceIds: ReadonlyArray<ProviderInstanceId>,
+    instanceIds: readonly ProviderInstanceId[],
     effect: Effect.Effect<A, E, R>,
   ) {
     // A stable order keeps two updates that share instances from deadlocking.

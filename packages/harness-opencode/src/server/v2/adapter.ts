@@ -314,9 +314,9 @@ interface SubagentCall {
 
 interface Wake {
   readonly messageId: MessageId | undefined;
-  readonly events: Array<OpenCode2Client.OpenCode2StreamEvent>;
+  readonly events: OpenCode2Client.OpenCode2StreamEvent[];
   running: boolean;
-  readonly reports: Array<BackgroundWorkReport>;
+  readonly reports: BackgroundWorkReport[];
   readonly detail: string | null;
   dropped: boolean;
   readonly after: string | undefined;
@@ -368,9 +368,9 @@ interface ThreadState {
   directory: string;
   agent: string;
   title: string | undefined;
-  rules: ReadonlyArray<Rule> | undefined;
+  rules: readonly Rule[] | undefined;
   policy: RulesPolicy;
-  readonly grants: Array<Rule>;
+  readonly grants: Rule[];
   readonly calls: Map<string, SubagentCall>;
   subagent:
     | {
@@ -381,7 +381,7 @@ interface ThreadState {
         queued: string | undefined;
       }
     | undefined;
-  readonly wakes: Array<Wake>;
+  readonly wakes: Wake[];
   readonly reports: Map<
     string,
     {
@@ -425,8 +425,8 @@ interface PendingRequest {
         readonly type: 'permission';
         readonly id: string;
         readonly action: string;
-        readonly resources: ReadonlyArray<string>;
-        readonly save: ReadonlyArray<string>;
+        readonly resources: readonly string[];
+        readonly save: readonly string[];
       }
     | { readonly type: 'form'; readonly id: string; readonly form: NativeForm };
 }
@@ -445,7 +445,7 @@ export const consolaMcpServerName = Effect.fn('consolaMcpServerName')(function* 
 });
 
 // Last match wins: deny all threads' Consola servers, then allow only this thread's.
-const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
+const mcpRules = (mcpServerName: string | null): readonly Rule[] =>
   mcpServerName === null
     ? []
     : [
@@ -455,10 +455,10 @@ const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
 
 const sessionRules = (
   policy: RulesPolicy,
-  paths: ReadonlyArray<Rule>,
-  grants: ReadonlyArray<Rule>,
+  paths: readonly Rule[],
+  grants: readonly Rule[],
   mcpServerName: string | null,
-): ReadonlyArray<Rule> => [
+): readonly Rule[] => [
   ...(policy.runtimeMode === 'full-access'
     ? [rule('*', 'allow')]
     : [
@@ -484,7 +484,7 @@ const sessionRules = (
   ...mcpRules(mcpServerName),
 ];
 
-const sameRules = (left: ReadonlyArray<Rule> | undefined, right: ReadonlyArray<Rule>) =>
+const sameRules = (left: readonly Rule[] | undefined, right: readonly Rule[]) =>
   left?.length === right.length &&
   left.every(
     (entry, index) =>
@@ -498,10 +498,10 @@ const DECLINED = 'The user declined this request.';
 const DISMISSED = 'The user dismissed this question. Continue without an answer.';
 
 // Steer before decline; otherwise the model sees only Unable to execute command and retries.
-const declinedNote = (action: string, resources: ReadonlyArray<string>) =>
+const declinedNote = (action: string, resources: readonly string[]) =>
   `The user declined the ${action} request${resources.length === 0 ? '' : ` (${resources.join(', ')})`}. Do not retry it; continue without it or ask the user how to proceed.`;
 
-const sessionGrantLabel = (action: string, save: ReadonlyArray<string>) =>
+const sessionGrantLabel = (action: string, save: readonly string[]) =>
   save.every((pattern) => pattern === '*')
     ? `Allow every ${action} request this session`
     : `Allow ${save.join(', ')} this session`;
@@ -511,9 +511,9 @@ const text = (value: string | undefined, fallback: string) => value?.trim() || f
 const formQuestions = (
   form: NativeForm,
 ):
-  | { readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion> }
+  | { readonly questions: readonly OrchestrationV2UserInputQuestion[] }
   | { readonly unsupported: string } => {
-  const questions: Array<OrchestrationV2UserInputQuestion> = [];
+  const questions: OrchestrationV2UserInputQuestion[] = [];
   for (const [index, field] of form.fields.entries()) {
     if (field.type === 'external') return { unsupported: 'a link to open' };
     if (field.type !== 'string' && field.type !== 'multiselect') {
@@ -542,7 +542,7 @@ const formQuestions = (
 };
 
 const formAnswer = (form: NativeForm, answers: Readonly<Record<string, unknown>>) => {
-  const answer: Record<string, string | ReadonlyArray<string>> = {};
+  const answer: Record<string, string | readonly string[]> = {};
   for (const field of form.fields) {
     const raw = answers[field.key];
     const values = (Array.isArray(raw) ? raw : [raw]).filter(
@@ -571,7 +571,7 @@ const formGone = {
   SessionNotFoundError: () => Effect.void,
 };
 
-const agentPaths = (rules: ReadonlyArray<Rule>) =>
+const agentPaths = (rules: readonly Rule[]) =>
   rules.filter(
     (entry) =>
       entry.effect === 'allow' &&
@@ -743,7 +743,7 @@ const promptOf = (turn: OrchestrationV2ProviderTurn) => {
 };
 
 const boundaryAfter = (
-  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  turns: readonly OrchestrationV2ProviderTurn[],
   providerThreadId: OrchestrationV2ProviderThread['id'],
   kept: OrchestrationV2ProviderTurn | undefined,
   prompts: ReadonlySet<string>,
@@ -978,7 +978,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       return current;
     };
 
-    const sessionsOf = (thread: ThreadState): ReadonlyArray<ThreadState> => [
+    const sessionsOf = (thread: ThreadState): readonly ThreadState[] => [
       thread,
       ...[...threads.values()].filter((state) => {
         for (let above = state.subagent?.call.state; above; above = above.subagent?.call.state) {
@@ -988,21 +988,21 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       }),
     ];
 
-    const runningCalls = (thread: ThreadState): ReadonlyArray<SubagentCall> =>
+    const runningCalls = (thread: ThreadState): readonly SubagentCall[] =>
       sessionsOf(thread).flatMap((state) => [...state.calls.values()]);
 
     /**
      * The calls a subagent session answers for: the one that launched it and
      * the ones that joined it while it ran.
      */
-    const callsAttachedTo = (child: ThreadState): ReadonlyArray<SubagentCall> => {
+    const callsAttachedTo = (child: ThreadState): readonly SubagentCall[] => {
       const parent = child.subagent?.call.state;
       if (parent === undefined) return [];
       return [...parent.calls.values()].filter((candidate) => candidate.child === child);
     };
 
     const callsAbove = (sessionId: string) => {
-      const calls: Array<SubagentCall> = [];
+      const calls: SubagentCall[] = [];
       let current = threads.get(sessionId);
       while (current?.subagent !== undefined) {
         calls.push(current.subagent.call);
@@ -1393,7 +1393,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       const now = yield* DateTime.now;
       const startedAt = turn.startedAt.get(nativeId) ?? now;
       turn.startedAt.set(nativeId, startedAt);
-      const steps: Array<OrchestrationV2PlanStep> = todos.flatMap((todo, index) =>
+      const steps: OrchestrationV2PlanStep[] = todos.flatMap((todo, index) =>
         todo.status === 'cancelled'
           ? []
           : [
@@ -2677,7 +2677,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
           }
         | {
             readonly type: 'user_input_request';
-            readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+            readonly questions: readonly OrchestrationV2UserInputQuestion[];
           },
     ) {
       const target = requestTurn(sessionId);
@@ -4144,11 +4144,8 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       contextWindows.has(directoryOf(cwd)) ? Effect.void : readModels(directoryOf(cwd));
     yield* readModels(session.cwd);
 
-    const agentRules = new Map<string, ReadonlyMap<string, ReadonlyArray<Rule>>>();
-    const pathsFor = Effect.fnUntraced(function* (
-      directory: string,
-      agents: ReadonlyArray<string>,
-    ) {
+    const agentRules = new Map<string, ReadonlyMap<string, readonly Rule[]>>();
+    const pathsFor = Effect.fnUntraced(function* (directory: string, agents: readonly string[]) {
       let known = agentRules.get(directory);
       if (known === undefined) {
         // A fresh server lists no agents for its first moments, like its models.
@@ -4226,7 +4223,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
         readonly model?: ModelRef | undefined;
         readonly agent?: string | undefined;
         readonly title?: string | undefined;
-        readonly permissions?: ReadonlyArray<Rule> | undefined;
+        readonly permissions?: readonly Rule[] | undefined;
       },
       directory: string,
     ) => {
@@ -4375,7 +4372,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
         client.message.list,
       ).pipe(Stream.runCollect);
       const snapshotAt = yield* DateTime.now;
-      const messages = history.flatMap((message): Array<OrchestrationV2ConversationMessage> => {
+      const messages = history.flatMap((message): OrchestrationV2ConversationMessage[] => {
         const text =
           message.type === 'user'
             ? message.text
@@ -4431,7 +4428,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       })).trim();
     });
 
-    const promptFiles = Effect.fnUntraced(function* (attachments: ReadonlyArray<ChatAttachment>) {
+    const promptFiles = Effect.fnUntraced(function* (attachments: readonly ChatAttachment[]) {
       const files: Array<{ uri: string; name: string }> = [];
       // An external server may not share T3's attachment directory.
       if (connection.external) return files;
@@ -4599,7 +4596,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       }).pipe(Effect.ensuring(Effect.sync(() => (replaying = undefined))));
     });
 
-    const discardWakes = (caller: ThreadState, wakes: ReadonlyArray<Wake>) => {
+    const discardWakes = (caller: ThreadState, wakes: readonly Wake[]) => {
       const retired = new Set<string>();
       const retire = (childId: string) => {
         const info = announced.get(childId);

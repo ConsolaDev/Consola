@@ -78,7 +78,7 @@ export function scoreModelPickerSearch(
   let score = 0;
 
   for (const token of tokens) {
-    const tokenScores: Array<number> = [];
+    const tokenScores: number[] = [];
     for (let index = 0; index < fields.length; index += 1) {
       const fieldScore = scoreModelPickerSearchToken(fields[index]!, token, index * 10);
       if (fieldScore !== null) {
@@ -97,7 +97,7 @@ export function scoreModelPickerSearch(
 }
 
 export function rankModelPickerSearch<T>(
-  items: ReadonlyArray<T>,
+  items: readonly T[],
   query: string,
   toSearchable: (item: T) => ModelPickerSearchableModel,
 ): T[] {

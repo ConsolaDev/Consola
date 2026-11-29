@@ -149,13 +149,13 @@ const makeHarness = Effect.fn('makeAntigravityDriverHarness')(function* (
   const releases: Array<string | null> = [];
   const launches: Array<{
     command: string;
-    args: ReadonlyArray<string>;
+    args: readonly string[];
     cwd: string | undefined;
     extendEnv: boolean | undefined;
     environment: Record<string, string | undefined>;
     profileDirectory: string | undefined;
     forceFileStorage: string | undefined;
-    credentialKeys: ReadonlyArray<string>;
+    credentialKeys: readonly string[];
     geminiApiKey: string | undefined;
     tempDirectory: string | undefined;
     handle: ChildProcessSpawner.ChildProcessHandle;

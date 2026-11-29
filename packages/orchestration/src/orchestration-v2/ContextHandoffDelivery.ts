@@ -28,7 +28,7 @@ export const withInlineContext = (context: string, userText: string): string =>
 /** Persist around injection; ambiguous delivery requires a fresh native thread. Call unsent if refused before prompt consumption. */
 export const deliverContextHandoffs = Effect.fn('orchestrationV2.deliverContextHandoffs')(
   function* <InjectError = never, PersistError = never, BudgetError = never>(input: {
-    readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
+    readonly handoffs: readonly OrchestrationV2ContextHandoff[];
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly budget: number | Effect.Effect<number, BudgetError>;
     readonly deferInline?: boolean;

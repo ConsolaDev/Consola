@@ -192,14 +192,14 @@ function unsentAcpAppContext(
   appContext: ProviderAdapter.ProviderAdapterV2TurnInput['appContext'],
   seen: ReadonlyMap<string, string> | undefined,
   isNativeSlashCommand: boolean,
-): ReadonlyArray<AcpAppContextEntry> {
+): readonly AcpAppContextEntry[] {
   if (isNativeSlashCommand || appContext === undefined || appContext.length === 0) return [];
   return appContext.filter((entry) => seen?.get(entry.key) !== entry.text);
 }
 
 function mergeAcpAppContext(
   base: ReadonlyMap<string, string> | undefined,
-  entries: ReadonlyArray<AcpAppContextEntry>,
+  entries: readonly AcpAppContextEntry[],
 ): ReadonlyMap<string, string> {
   const merged = new Map(base);
   for (const entry of entries) {
@@ -260,10 +260,10 @@ const ACP_PROMPT_ACTIVITY_UPDATES: ReadonlySet<string> = new Set([
 export interface AcpAdapterV2RuntimeInput {
   readonly cwd: string;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
-  readonly extraRoots?: ReadonlyArray<string>;
-  readonly mcpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
-  readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-  readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly extraRoots?: readonly string[];
+  readonly mcpServers: readonly EffectAcpSchema.McpServer[];
+  readonly acpMcpServers?: readonly EffectAcpSchema.McpServer[];
+  readonly httpMcpServers?: readonly EffectAcpSchema.McpServer[];
   readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly resumeSessionId?: string;
   readonly interruptPromptOnCancel?: boolean;
@@ -289,7 +289,7 @@ export type AcpAdapterV2NativeLogging = Pick<
 export interface AcpAdapterV2UserInputRequest {
   readonly nativeItemId: string;
   readonly nativeRequestId: string;
-  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly questions: readonly OrchestrationV2UserInputQuestion[];
 }
 
 export interface AcpAdapterV2ExtensionContext {
@@ -440,10 +440,10 @@ interface AcpPromptOutcomeFailure {
 export interface AcpAdapterV2Flavor {
   readonly buildAttachmentPrompt?: (input: {
     readonly text: string;
-    readonly attachments: ReadonlyArray<ChatAttachment>;
+    readonly attachments: readonly ChatAttachment[];
     readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
     readonly promptCapabilities: EffectAcpSchema.AgentCapabilities['promptCapabilities'];
-  }) => Effect.Effect<ReadonlyArray<EffectAcpSchema.ContentBlock>, EffectAcpErrors.AcpError>;
+  }) => Effect.Effect<readonly EffectAcpSchema.ContentBlock[], EffectAcpErrors.AcpError>;
   readonly promptFailure?: (cause: unknown) => OrchestrationV2ProviderFailure;
   /** The flavor's runtime refuses a version the policy rates broken when it starts. */
   readonly checksVersionAtHandshake?: boolean;
@@ -496,10 +496,10 @@ export interface AcpAdapterV2Flavor {
    */
   readonly ignoreSessionUpdate?: (notification: EffectAcpSchema.SessionNotification) => boolean;
   readonly onAvailableCommandsUpdate?: (
-    commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
+    commands: readonly EffectAcpSchema.AvailableCommand[],
   ) => Effect.Effect<void>;
   readonly onSessionConfigurationUpdate?: (
-    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+    configOptions: readonly EffectAcpSchema.SessionConfigOption[],
     modeState: AcpSessionModeState | undefined,
     modelState: EffectAcpSchema.SessionModelState | null | undefined,
     options?: { readonly lastCatalogKey?: string | null },
@@ -524,7 +524,7 @@ export interface AcpAdapterV2Flavor {
     EffectAcpErrors.AcpError,
     ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
   >;
-  readonly customModels?: ReadonlyArray<string>;
+  readonly customModels?: readonly string[];
   /** The agent may run another model than session/new reports, so the model is always written. */
   readonly alwaysSetModel?: boolean;
   /** Values the client shows for options a new session's selection leaves unset. */
@@ -550,7 +550,7 @@ export interface AcpAdapterV2Flavor {
    * native id, which the generic option loop then skips (Kiro's
    * `reasoningEffort` is its `effortLevel`).
    */
-  readonly ownedModelOptionIds?: ReadonlyArray<string>;
+  readonly ownedModelOptionIds?: readonly string[];
   readonly lockSessionModeToPolicy?: true;
   readonly sessionModeForPolicy?: (
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
@@ -593,11 +593,11 @@ export interface AcpAdapterV2Flavor {
   ) => AcpPermissionDisposition;
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
-  ) => ReadonlyArray<ProviderApprovalOption>;
+  ) => readonly ProviderApprovalOption[];
   /** Options Consola may answer with; the rest (e.g. Devin's bypass-permissions plan exit) are never sent. */
   readonly answerablePermissionOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
-  ) => ReadonlyArray<EffectAcpSchema.PermissionOption>;
+  ) => readonly EffectAcpSchema.PermissionOption[];
   readonly onSessionEvent?: (
     event: AcpSessionRuntime.AcpSessionRuntimeEvent,
     cwd: string,
@@ -610,8 +610,8 @@ export interface AcpAdapterV2Flavor {
    */
   readonly subagentsOutlivingPrompt?: (input: {
     readonly sessionId: string;
-    readonly nativeTaskIds: ReadonlyArray<string>;
-  }) => Effect.Effect<ReadonlyArray<string>>;
+    readonly nativeTaskIds: readonly string[];
+  }) => Effect.Effect<readonly string[]>;
   /**
    * Reads projected timeline entries for a subagent whose provider writes child work to a local
    * transcript instead of streaming child ACP notifications. Called periodically while active and
@@ -628,7 +628,7 @@ export interface AcpAdapterV2Flavor {
       readonly prompt: string;
     }>;
     readonly finalize: boolean;
-  }) => Effect.Effect<ReadonlyArray<AcpSubagentTranscriptEntry>>;
+  }) => Effect.Effect<readonly AcpSubagentTranscriptEntry[]>;
   readonly supportsCompaction?: boolean;
   /** Sends `/compact` as a prompt, only to sessions whose advertised commands include `compact`. */
   readonly compactViaAdvertisedCommand?: boolean;
@@ -642,7 +642,7 @@ export interface AcpAdapterV2Flavor {
       runtime: AcpSessionRuntime.AcpSessionRuntime['Service'],
       sessionId: string,
       text: string,
-      images: ReadonlyArray<EffectAcpSchema.ContentBlock>,
+      images: readonly EffectAcpSchema.ContentBlock[],
     ) => Effect.Effect<string | undefined, EffectAcpErrors.AcpError>;
     readonly injectedSteerId?: (
       notification: EffectAcpSchema.SessionNotification,
@@ -1043,7 +1043,7 @@ export const AcpProviderCapabilitiesV2 = {
 } satisfies OrchestrationV2ProviderCapabilities;
 
 function canSwitchModelInSession(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
   models: EffectAcpSchema.SessionModelState | null | undefined,
 ): boolean {
   return findModelConfigOption(configOptions) !== undefined || models != null;
@@ -1134,9 +1134,9 @@ function negotiatedCapabilities(
 }
 
 interface AcpMcpContext {
-  readonly servers: ReadonlyArray<EffectAcpSchema.McpServer>;
-  readonly acpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
-  readonly httpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly servers: readonly EffectAcpSchema.McpServer[];
+  readonly acpServers: readonly EffectAcpSchema.McpServer[];
+  readonly httpServers: readonly EffectAcpSchema.McpServer[];
   readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly endpoint?: string;
   readonly authorization?: string;
@@ -1890,7 +1890,7 @@ interface ActiveAcpTurn {
   readonly startedAt: DateTime.Utc;
   readonly completed: Deferred.Deferred<void, never>;
   readonly itemOrdinals: Map<string, number>;
-  readonly outgoingPrompt?: ReadonlyArray<EffectAcpSchema.ContentBlock> | undefined;
+  readonly outgoingPrompt?: readonly EffectAcpSchema.ContentBlock[] | undefined;
   appContextOffered?: ReadonlyMap<string, string> | undefined;
   readonly appContextCommittedSequence: Map<string, number>;
   appContextSequence: number;
@@ -1925,7 +1925,7 @@ interface ActiveAcpTurn {
   readonly toolStartedAt: Map<string, DateTime.Utc>;
   readonly subagents: Map<string, ActiveAcpSubagent>;
   readonly subagentsBySessionId: Map<string, ActiveAcpSubagent>;
-  readonly pendingSubagentNotifications: Map<string, Array<EffectAcpSchema.SessionNotification>>;
+  readonly pendingSubagentNotifications: Map<string, EffectAcpSchema.SessionNotification[]>;
   readonly toolCallIdsByBackgroundTaskId: Map<string, string>;
   /** Command ACKs register null; terminal results wait here for prompt settlement. */
   readonly backgroundCommands: Map<
@@ -2184,7 +2184,7 @@ interface AcpNativeChildSession {
   prompt: string;
   subagent: ActiveAcpSubagent | undefined;
   owner: ActiveAcpTurn | undefined;
-  readonly pending: Array<EffectAcpSchema.SessionNotification>;
+  readonly pending: EffectAcpSchema.SessionNotification[];
 }
 
 function acpSubagentTranscriptEntryFingerprint(entry: AcpSubagentTranscriptEntry): string {
@@ -2434,7 +2434,7 @@ type AcpCarryoverSubagents = {
   readonly sessionId: string;
   /** The root's subscriber keeps ingesting, so late child terminals can still project. */
   readonly projectsLateTerminals: boolean;
-  readonly subagents: ReadonlyArray<ActiveAcpSubagent>;
+  readonly subagents: readonly ActiveAcpSubagent[];
 };
 
 type PendingRuntimeRequest = {
@@ -2458,7 +2458,7 @@ type PendingRuntimeRequest = {
 
 /** Writers update `order` and `messages` in place; readers copy them out. */
 interface SnapshotMessageState {
-  readonly order: Array<string>;
+  readonly order: string[];
   readonly messages: Map<string, OrchestrationV2ConversationMessage>;
   /** Messages loaded from thought chunks; `messages` stores them as assistant text. */
   readonly reasoningIds: ReadonlySet<OrchestrationV2ConversationMessage['id']>;
@@ -2661,7 +2661,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
           string,
           {
             readonly sessionId: string;
-            readonly terminalIds: ReadonlyArray<string>;
+            readonly terminalIds: readonly string[];
             readonly toolCallId: string;
           }
         >();
@@ -2670,7 +2670,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
         const rememberEmbeddedTerminals = (input: {
           readonly sessionId: string;
           readonly toolCallId: string;
-          readonly terminalIds: ReadonlyArray<string>;
+          readonly terminalIds: readonly string[];
         }): void => {
           const toolCallKey = sessionScopedId(input.sessionId, input.toolCallId);
           for (const terminalId of embeddedTerminalsByToolCallId.get(toolCallKey)?.terminalIds ??
@@ -2708,7 +2708,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
         const embeddedTerminalCommands = (
           sessionId: string,
           toolCallId: string,
-        ): ReadonlyArray<string> =>
+        ): readonly string[] =>
           (
             embeddedTerminalsByToolCallId.get(sessionScopedId(sessionId, toolCallId))
               ?.terminalIds ?? []
@@ -3136,7 +3136,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
           readonly threadId: ThreadId;
           readonly providerThreadId: ProviderThreadId;
         } | null>(null);
-        const wakeBuffer = yield* Ref.make<Array<EffectAcpSchema.SessionNotification>>([]);
+        const wakeBuffer = yield* Ref.make<EffectAcpSchema.SessionNotification[]>([]);
         const noWakeReports = {
           reports: new Map<string, BackgroundWorkReport>(),
           offered: new Set<string>(),
@@ -4606,7 +4606,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                 finalize,
               }).pipe(
                 Effect.catchCause(() =>
-                  Effect.succeed([] as ReadonlyArray<AcpSubagentTranscriptEntry>),
+                  Effect.succeed([] as readonly AcpSubagentTranscriptEntry[]),
                 ),
               );
               let changed = false;
@@ -5546,7 +5546,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
             }).pipe(Effect.forkIn(sessionScope), Effect.asVoid);
           });
 
-        const clearMidTurnUnreportedTaskIds = (taskIds: ReadonlyArray<string>) =>
+        const clearMidTurnUnreportedTaskIds = (taskIds: readonly string[]) =>
           Ref.update(midTurnUnreportedCompletedTaskIds, (current) => {
             let next: Set<string> | null = null;
             for (const taskId of taskIds) {
@@ -6164,22 +6164,21 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
           } else if (update.kind === 'items') {
             // A cancelled entry is not outstanding work, and plan steps have no
             // cancelled status, so drop it rather than show it as pending.
-            const steps: ReadonlyArray<OrchestrationV2PlanStep> = update.plan.flatMap(
-              (step, index) =>
-                step.status === 'cancelled'
-                  ? []
-                  : [
-                      {
-                        id: `acp-step-${index + 1}`,
-                        text: nonEmptyText(step.step, `Step ${index + 1}`),
-                        status:
-                          step.status === 'inProgress'
-                            ? 'running'
-                            : step.status === 'completed'
-                              ? 'completed'
-                              : 'pending',
-                      },
-                    ],
+            const steps: readonly OrchestrationV2PlanStep[] = update.plan.flatMap((step, index) =>
+              step.status === 'cancelled'
+                ? []
+                : [
+                    {
+                      id: `acp-step-${index + 1}`,
+                      text: nonEmptyText(step.step, `Step ${index + 1}`),
+                      status:
+                        step.status === 'inProgress'
+                          ? 'running'
+                          : step.status === 'completed'
+                            ? 'completed'
+                            : 'pending',
+                    },
+                  ],
             );
             const completed =
               update.plan.length > 0 && steps.every((step) => step.status === 'completed');
@@ -8142,7 +8141,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
         });
 
         const projectDeferredCarryoverTerminals = Effect.fnUntraced(function* (
-          subagents: ReadonlyArray<ActiveAcpSubagent>,
+          subagents: readonly ActiveAcpSubagent[],
         ) {
           for (const subagent of subagents) {
             if (
@@ -8981,7 +8980,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                 ];
               },
             ).pipe(Effect.flatten);
-          const stagedSessionUpdates: Array<EffectAcpSchema.SessionNotification> = [];
+          const stagedSessionUpdates: EffectAcpSchema.SessionNotification[] = [];
           let handleCandidateSessionUpdate: (
             notification: EffectAcpSchema.SessionNotification,
           ) => Effect.Effect<void, EffectAcpErrors.AcpError> = (notification) =>
@@ -10204,9 +10203,9 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
         });
 
         const imageAttachmentBlocks = Effect.fnUntraced(function* (
-          attachments: ReadonlyArray<ChatAttachment>,
+          attachments: readonly ChatAttachment[],
         ) {
-          const blocks: Array<EffectAcpSchema.ContentBlock> = [];
+          const blocks: EffectAcpSchema.ContentBlock[] = [];
           for (const attachment of attachments.filter(isProviderNativeImageAttachment)) {
             const path = host.resolveAttachmentPath(attachment as ChatAttachment);
             if (path === null) {
@@ -10237,7 +10236,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
 
         const promptAttachmentBlocks = Effect.fnUntraced(function* (
           messageText: string,
-          attachments: ReadonlyArray<ChatAttachment>,
+          attachments: readonly ChatAttachment[],
         ) {
           // Without image prompts the saved path already in the message text is how the agent
           // reaches the image; a flavor's own builder checks the capabilities it is handed.
@@ -10333,7 +10332,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
             (compactionMarker !== undefined ||
               (yield* Ref.get(promptRuntimeInstructions)).get(sessionId) !== runtimeInstructions);
           const promptText = flavor.buildAttachmentPrompt ? text.trim() : text;
-          const prompt: Array<EffectAcpSchema.ContentBlock> =
+          const prompt: EffectAcpSchema.ContentBlock[] =
             promptText.length > 0 ? [{ type: 'text', text: promptText }] : [];
           prompt.push(...attachmentBlocks);
           if (prompt.length === 0) {
@@ -10389,7 +10388,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
 
         const commitAcpAppContext = Effect.fnUntraced(function* (input: {
           readonly context: ActiveAcpTurn;
-          readonly entries: ReadonlyArray<AcpAppContextEntry>;
+          readonly entries: readonly AcpAppContextEntry[];
           readonly compactionMarker: symbol | undefined;
           readonly sequence: number;
         }) {
@@ -10432,7 +10431,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
             readonly promptParts: Effect.Success<ReturnType<typeof resolvePromptParts>> | null;
             readonly appContext?:
               | {
-                  readonly entries: ReadonlyArray<AcpAppContextEntry>;
+                  readonly entries: readonly AcpAppContextEntry[];
                   readonly offered: ReadonlyMap<string, string> | undefined;
                   readonly before: ReadonlyMap<string, string> | undefined;
                   readonly compactionMarker: symbol | undefined;
@@ -10906,7 +10905,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
               inactivityWatchdog: undefined,
             };
             const carryover = yield* Ref.getAndSet(carryoverSubagents, null);
-            let rehydratedCarryoverSubagents: ReadonlyArray<ActiveAcpSubagent> = [];
+            let rehydratedCarryoverSubagents: readonly ActiveAcpSubagent[] = [];
             if (carryover !== null && carryover.sessionId === requestedSessionId) {
               rehydratedCarryoverSubagents = carryover.subagents;
               for (const subagent of carryover.subagents) {
@@ -10991,7 +10990,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                 offered: noWakeReports.offered,
               }));
               const takeWakeBuffer = Ref.modify(wakeBuffer, (current) => {
-                const next: Array<EffectAcpSchema.SessionNotification> = [];
+                const next: EffectAcpSchema.SessionNotification[] = [];
                 return [
                   current.filter((notification) => notification.sessionId === requestedSessionId),
                   next,
@@ -11203,7 +11202,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                   if (appContextOffered !== undefined) {
                     context.appContextOffered = appContextOffered;
                   }
-                  const steerPrompt: Array<EffectAcpSchema.ContentBlock> = [
+                  const steerPrompt: EffectAcpSchema.ContentBlock[] = [
                     ...appContextEntries.map((entry) => ({
                       type: 'text' as const,
                       text: formatAcpAppContextEntry(entry),

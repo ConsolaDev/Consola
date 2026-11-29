@@ -27,14 +27,11 @@ interface SkillCommand {
 }
 
 type InputHook = (
-  event: { text: string; images?: ReadonlyArray<unknown> },
+  event: { text: string; images?: readonly unknown[] },
   ctx: { ui: { notify: (message: string, level: string) => void } },
-) => Promise<{ action: string; text: string; images?: ReadonlyArray<unknown> } | undefined>;
+) => Promise<{ action: string; text: string; images?: readonly unknown[] } | undefined>;
 
-async function loadHooks(
-  commands: ReadonlyArray<SkillCommand> = [],
-  argv: ReadonlyArray<string> = [],
-) {
+async function loadHooks(commands: readonly SkillCommand[] = [], argv: readonly string[] = []) {
   const handlers = new Map<string, unknown>();
   const source = NodeModule.stripTypeScriptTypes(
     PI_CONSOLA_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, '').replace(
@@ -675,7 +672,7 @@ describe('Pi upstream output-budget workaround', () => {
   });
 });
 
-async function loadInputHook(commands: ReadonlyArray<SkillCommand>) {
+async function loadInputHook(commands: readonly SkillCommand[]) {
   const handlers = await loadHooks(commands);
   const hook = handlers.get('input');
   assert.isDefined(hook);

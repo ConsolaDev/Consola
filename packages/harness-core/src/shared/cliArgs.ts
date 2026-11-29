@@ -9,7 +9,7 @@ export interface ParseCliArgsOptions {
   readonly valueFlags?: readonly string[];
 }
 
-export function tokenizeCliArgs(args?: string): ReadonlyArray<string> {
+export function tokenizeCliArgs(args?: string): readonly string[] {
   const input = args;
   if (!input) return [];
 

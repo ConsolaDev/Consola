@@ -10,22 +10,22 @@ const LISTED_ITEMS = 10;
 const SNIPPET_LENGTH = 200;
 
 export type PullRequestWatchChange =
-  | { readonly kind: 'checks-failed'; readonly failed: ReadonlyArray<PullRequestCheck> }
+  | { readonly kind: 'checks-failed'; readonly failed: readonly PullRequestCheck[] }
   | { readonly kind: 'checks-passed'; readonly count: number; readonly required: boolean }
   | {
       readonly kind: 'checks-finished';
       readonly passed: number;
-      readonly failing: ReadonlyArray<PullRequestCheck>;
+      readonly failing: readonly PullRequestCheck[];
     }
-  | { readonly kind: 'checks-awaiting-approval'; readonly checks: ReadonlyArray<PullRequestCheck> }
-  | { readonly kind: 'remarks'; readonly remarks: ReadonlyArray<PullRequestComment> }
+  | { readonly kind: 'checks-awaiting-approval'; readonly checks: readonly PullRequestCheck[] }
+  | { readonly kind: 'remarks'; readonly remarks: readonly PullRequestComment[] }
   | { readonly kind: 'no-checks'; readonly minutes: number }
   | { readonly kind: 'conflicting' }
   | { readonly kind: 'needs-rebase' }
   | { readonly kind: 'merge-queue-removed'; readonly reason: string | null };
 
 export interface PullRequestWatchReport {
-  readonly changes: ReadonlyArray<PullRequestWatchChange>;
+  readonly changes: readonly PullRequestWatchChange[];
   readonly next: ThreadPullRequestWatch;
   readonly exhausted: boolean;
 }
@@ -59,10 +59,10 @@ export function evaluatePullRequestWatch(
     | 'rebaseRequired'
     | 'mergeQueueRemoval'
   >,
-  remarks: ReadonlyArray<PullRequestComment> | null,
+  remarks: readonly PullRequestComment[] | null,
   now: number,
 ): PullRequestWatchReport {
-  const changes: Array<PullRequestWatchChange> = [];
+  const changes: PullRequestWatchChange[] = [];
   // A read without a head says nothing about pushes, so it keeps the last known one.
   const headSha = detail.headSha ?? watch.headSha;
   const headMoved = watch.headSha !== null && headSha !== watch.headSha;
@@ -342,8 +342,8 @@ function withoutTags(prose: string): string {
 
 // Drops HTML tags from Markdown prose. Fenced and indented code blocks pass through untouched.
 function withoutMarkup(body: string): string {
-  const parts: Array<string> = [];
-  let prose: Array<string> = [];
+  const parts: string[] = [];
+  let prose: string[] = [];
   let fence: string | undefined;
   let afterText = false;
   const code = (line: string) => {
@@ -392,7 +392,7 @@ function snippet(body: string): string {
   return `${text.slice(0, end)}...`;
 }
 
-function listed<T>(items: ReadonlyArray<T>, line: (item: T) => string): Array<string> {
+function listed<T>(items: readonly T[], line: (item: T) => string): string[] {
   const lines = items.slice(0, LISTED_ITEMS).map(line);
   if (items.length > LISTED_ITEMS) lines.push(`  - and ${items.length - LISTED_ITEMS} more`);
   return lines;
@@ -404,7 +404,7 @@ const failedCheckLine = (check: PullRequestCheck) =>
 function changeLines(
   change: PullRequestWatchChange,
   context: { readonly baseBranch: string; readonly commit: string },
-): Array<string> {
+): string[] {
   switch (change.kind) {
     case 'checks-failed':
       return [`- Checks failed${context.commit}:`, ...listed(change.failed, failedCheckLine)];
@@ -471,7 +471,7 @@ export interface PullRequestWatchWake {
 
 /** One wake for news on several pull requests, with the closing instructions said once. */
 export function combinePullRequestWatchWakes(
-  wakes: readonly [PullRequestWatchWake, ...ReadonlyArray<PullRequestWatchWake>],
+  wakes: readonly [PullRequestWatchWake, ...(readonly PullRequestWatchWake[])],
 ): PullRequestWatchWake {
   if (wakes.length === 1) return wakes[0];
   const closing = `\n\n${WATCHING_CLOSING}`;

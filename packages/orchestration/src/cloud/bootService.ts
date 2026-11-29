@@ -86,7 +86,7 @@ function quoteSystemdValue(value: string): string {
 const quoteWindowsArgument = (value: string) => `"${value.replace(/(\\+)$/, '$1$1')}"`;
 
 export interface BootServicePlan {
-  readonly program: ReadonlyArray<string>;
+  readonly program: readonly string[];
   readonly baseDir: string;
   readonly logPath: string;
   readonly unitPath: string;
@@ -279,7 +279,7 @@ export type BootServiceStep = {
   readonly optional?: boolean;
   readonly timeout?: Duration.Input;
 } & (
-  | { readonly command: string; readonly args: ReadonlyArray<string> }
+  | { readonly command: string; readonly args: readonly string[] }
   /** A step no command can do, such as waiting for the Windows launcher to exit. */
   | { readonly run: Effect.Effect<void, BootServiceCommandError> }
 );
@@ -288,21 +288,21 @@ export type BootServiceStep = {
 const STOP_STEP_TIMEOUT = Duration.seconds(120);
 
 interface BootServiceHandoff {
-  readonly prepare: ReadonlyArray<BootServiceStep>;
-  readonly restart: ReadonlyArray<BootServiceStep>;
+  readonly prepare: readonly BootServiceStep[];
+  readonly restart: readonly BootServiceStep[];
 }
 
 export interface BootServiceManager {
   readonly kind: 'systemd' | 'launchd' | 'schtasks';
   readonly unitPath: string;
   readonly render: (plan: BootServicePlan) => string;
-  readonly stop: ReadonlyArray<BootServiceStep>;
-  readonly activate: ReadonlyArray<BootServiceStep>;
-  readonly restart: ReadonlyArray<BootServiceStep>;
+  readonly stop: readonly BootServiceStep[];
+  readonly activate: readonly BootServiceStep[];
+  readonly restart: readonly BootServiceStep[];
   /** Queue a restart owned by the manager, since stopping would kill the caller. */
   readonly handoff?: BootServiceHandoff;
-  readonly deactivate: ReadonlyArray<BootServiceStep>;
-  readonly finalize: ReadonlyArray<BootServiceStep>;
+  readonly deactivate: readonly BootServiceStep[];
+  readonly finalize: readonly BootServiceStep[];
 }
 
 const defaultSystemdUnitDir = (path: Path.Path, homeDir: string, xdgConfigHome: string) =>
@@ -499,7 +499,7 @@ function schtasksManager(input: {
     args: ['/Create', '/XML', unitPath, ...task, '/F'],
   };
   const run = { step: 'starting the service', command: schtasks, args: ['/Run', ...task] };
-  const stop: ReadonlyArray<BootServiceStep> = [
+  const stop: readonly BootServiceStep[] = [
     { step: 'disabling the scheduled task', run: input.steps.disable },
     {
       step: 'stopping the installed service',
@@ -778,7 +778,7 @@ export interface BootServiceStatus {
   readonly installedBaseDir?: string;
   /** Set when the installed unit serves a different T3 home than this CLI. */
   readonly otherBaseDir?: string;
-  readonly problems?: ReadonlyArray<BootServiceProblem>;
+  readonly problems?: readonly BootServiceProblem[];
   readonly unitPath: string;
   readonly logPath: string;
 }
@@ -1082,7 +1082,7 @@ export const make = Effect.fn('cloud.boot_service.make')(function* (input: {
   const runStep = Effect.fn('cloud.boot_service.run_step')(function* (
     step: string,
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options?: { readonly timeout?: Duration.Input },
   ) {
     return yield* runner.run({ command, args, timeout: options?.timeout }).pipe(
@@ -1101,7 +1101,7 @@ export const make = Effect.fn('cloud.boot_service.make')(function* (input: {
     );
   });
 
-  const runSteps = (steps: ReadonlyArray<BootServiceStep>) =>
+  const runSteps = (steps: readonly BootServiceStep[]) =>
     Effect.forEach(
       steps,
       (entry) => {
@@ -1125,7 +1125,7 @@ export const make = Effect.fn('cloud.boot_service.make')(function* (input: {
       { discard: true },
     );
 
-  const probe = (command: string, args: ReadonlyArray<string>) =>
+  const probe = (command: string, args: readonly string[]) =>
     runner.run({ command, args, timeout: Duration.seconds(5) }).pipe(Effect.option);
   const succeeded = (result: Option.Option<ProcessRunner.ProcessRunOutput>) =>
     Option.isSome(result) && result.value.code === 0;
@@ -1265,7 +1265,7 @@ export const make = Effect.fn('cloud.boot_service.make')(function* (input: {
       }).pipe(Effect.as(false)),
     ),
   );
-  const stopForRestart = (steps: ReadonlyArray<BootServiceStep>, queued = false) =>
+  const stopForRestart = (steps: readonly BootServiceStep[], queued = false) =>
     Effect.acquireUseRelease(
       markRestart,
       () => runSteps(steps),

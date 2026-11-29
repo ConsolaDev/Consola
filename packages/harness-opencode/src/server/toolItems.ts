@@ -72,7 +72,7 @@ function openCodeToolProjectionKind(
   return 'dynamic_tool';
 }
 
-function recordString(input: unknown, ...keys: ReadonlyArray<string>): string | undefined {
+function recordString(input: unknown, ...keys: readonly string[]): string | undefined {
   if (typeof input !== 'object' || input === null) return undefined;
   for (const key of keys) {
     const value = (input as Record<string, unknown>)[key];
@@ -81,7 +81,7 @@ function recordString(input: unknown, ...keys: ReadonlyArray<string>): string | 
   return undefined;
 }
 
-function recordText(input: Record<string, unknown>, ...keys: ReadonlyArray<string>) {
+function recordText(input: Record<string, unknown>, ...keys: readonly string[]) {
   for (const key of keys) {
     const value = input[key];
     if (typeof value === 'string') return value;
@@ -89,7 +89,7 @@ function recordText(input: Record<string, unknown>, ...keys: ReadonlyArray<strin
   return undefined;
 }
 
-function recordNumber(input: unknown, ...keys: ReadonlyArray<string>): number | undefined {
+function recordNumber(input: unknown, ...keys: readonly string[]): number | undefined {
   if (typeof input !== 'object' || input === null) return undefined;
   for (const key of keys) {
     const value = (input as Record<string, unknown>)[key];

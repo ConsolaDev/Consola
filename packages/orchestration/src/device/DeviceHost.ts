@@ -101,19 +101,19 @@ export interface AgentDeviceBinding extends AgentDaemonEndpoint {
 export interface HubUpstream {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly protocols: ReadonlyArray<string>;
+  readonly protocols: readonly string[];
 }
 
 /** Discovery and lifecycle for the devices a ready host can run. */
 export interface DeviceOperations {
   readonly list: Effect.Effect<
     {
-      readonly devices: ReadonlyArray<HostDevice>;
+      readonly devices: readonly HostDevice[];
       readonly detail: string | undefined;
       /** Some Android virtual devices could not be listed; the rest are. */
       readonly androidDiscoveryIncomplete?: boolean;
       /** Platforms that could not be listed; their last known devices stay listed. */
-      readonly incompletePlatforms?: ReadonlyArray<DevicePlatform>;
+      readonly incompletePlatforms?: readonly DevicePlatform[];
     },
     DeviceOperationError
   >;
@@ -163,7 +163,7 @@ export interface DeviceHostReady {
   readonly devices: DeviceOperations;
   readonly run: (
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options?: {
       readonly timeoutMs?: number;
       readonly stdin?: string;

@@ -501,7 +501,7 @@ const isClaudeProcessRow = Schema.is(
 );
 
 /** Parses the C-locale, UTC output of `ps -A -o pid=,ppid=,pgid=,lstart=`. */
-function parseClaudeProcessTable(table: string): ReadonlyArray<ClaudeProcessRow> {
+function parseClaudeProcessTable(table: string): readonly ClaudeProcessRow[] {
   return table.split('\n').flatMap((line) => {
     const [pid, ppid, pgid, ...started] = line.trim().split(/\s+/);
     const start = DateTime.make(started.join(' ') + ' GMT');
@@ -524,7 +524,7 @@ function killClaudeDescendant(row: ClaudeProcessRow) {
   } catch {}
 }
 
-function indexClaudeProcessTable(rows: ReadonlyArray<ClaudeProcessRow>) {
+function indexClaudeProcessTable(rows: readonly ClaudeProcessRow[]) {
   return {
     byPid: new Map(rows.map((row) => [row.pid, row] as const)),
     children: Map.groupBy(rows, (row) => row.ppid),
@@ -535,9 +535,9 @@ type ClaudeProcessTable = ReturnType<typeof indexClaudeProcessTable>;
 
 function claudeDescendants(
   { children }: ClaudeProcessTable,
-  rootPids: ReadonlyArray<number>,
-): ReadonlyArray<ClaudeProcessRow> {
-  const found: Array<ClaudeProcessRow> = [];
+  rootPids: readonly number[],
+): readonly ClaudeProcessRow[] {
+  const found: ClaudeProcessRow[] = [];
   const seen = new Set<number>(rootPids);
   const pending = [...rootPids];
   for (let parent = pending.pop(); parent !== undefined; parent = pending.pop()) {
@@ -587,7 +587,7 @@ function makeClaudeDescendantTracker(cliPid: number) {
  * left out of polls; its turn ends with one last read.
  */
 export function makeClaudeDescendantPoll(
-  readProcessTable: Effect.Effect<ReadonlyArray<ClaudeProcessRow>>,
+  readProcessTable: Effect.Effect<readonly ClaudeProcessRow[]>,
 ) {
   const live = new Set<ReturnType<typeof makeClaudeDescendantTracker>>();
   // Polls, session closes and exits read one at a time, so each table is newer than all recorded,
@@ -752,7 +752,7 @@ const CLAUDE_CODE_PRESET_TOOLS = {
   preset: 'claude_code',
 } satisfies NonNullable<ClaudeQueryOptions['tools']>;
 
-export type ClaudeAgentSdkQueryToolList = ReadonlyArray<string>;
+export type ClaudeAgentSdkQueryToolList = readonly string[];
 export interface ClaudeAgentSdkQueryPresetTools {
   readonly type: 'preset';
   readonly preset: 'claude_code';
@@ -823,16 +823,13 @@ export interface ClaudeAgentSdkQuerySession {
     toolUseId: string,
   ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
   readonly mcpServerStatus: Effect.Effect<
-    ReadonlyArray<ClaudeMcpServerStatus>,
+    readonly ClaudeMcpServerStatus[],
     ClaudeAgentSdkQueryRunnerError
   >;
   readonly readMcpResource: (input: {
     readonly server: string;
     readonly uri: string;
-  }) => Effect.Effect<
-    { readonly contents: ReadonlyArray<unknown> },
-    ClaudeAgentSdkQueryRunnerError
-  >;
+  }) => Effect.Effect<{ readonly contents: readonly unknown[] }, ClaudeAgentSdkQueryRunnerError>;
   /** Starts an MCP server's sign-in. The CLI never opens a browser; null means none is needed. */
   readonly mcpAuthenticate: (
     server: string,
@@ -851,7 +848,7 @@ export interface ClaudeAgentSdkQuerySession {
     readonly arguments: Record<string, unknown>;
   }) => Effect.Effect<unknown, ClaudeAgentSdkQueryRunnerError>;
   readonly listPermissionRules: Effect.Effect<
-    ReadonlyArray<ClaudePermissionRule>,
+    readonly ClaudePermissionRule[],
     ClaudeAgentSdkQueryRunnerError
   >;
   readonly interrupt: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
@@ -1147,7 +1144,7 @@ function claudeSupportsMcpApps(capabilities: ReadonlySet<string>): boolean {
 
 // Claude Code routes `mcp__a__b__tool` to server `a` even when `a__b` is connected, so either prefix is ambiguous.
 function claudeMcpServerPrefixOverlaps(
-  statuses: ReadonlyArray<ClaudeMcpServerStatus>,
+  statuses: readonly ClaudeMcpServerStatus[],
   server: string,
 ): boolean {
   const prefix = claudeMcpToolPrefix(server);
@@ -1159,7 +1156,7 @@ function claudeMcpServerPrefixOverlaps(
 }
 
 function findClaudeMcpTool(
-  statuses: ReadonlyArray<ClaudeMcpServerStatus>,
+  statuses: readonly ClaudeMcpServerStatus[],
   toolName: string,
 ):
   | { readonly server: string; readonly tool: NonNullable<ClaudeMcpServerStatus['tools']>[number] }
@@ -1194,7 +1191,7 @@ function withoutForgedMcpApp(output: ClaudeNativeToolOutput): ClaudeNativeToolOu
  * A false match only refuses a card's call, or asks first.
  */
 function claudeRulesMayCoverMcpTools(
-  rules: ReadonlyArray<ClaudePermissionRule>,
+  rules: readonly ClaudePermissionRule[],
   behaviors: ReadonlyArray<ClaudePermissionRule['behavior']>,
 ): boolean {
   return rules.some((entry) => {
@@ -1214,7 +1211,7 @@ function claudeRulesMayCoverMcpTools(
  */
 function claudeMcpToolForApps(
   tool: NonNullable<ClaudeMcpServerStatus['tools']>[number],
-  rules: ReadonlyArray<ClaudePermissionRule> | null,
+  rules: readonly ClaudePermissionRule[] | null,
 ) {
   const annotations = tool.annotations ?? {};
   const readOnlyHint =
@@ -1274,7 +1271,7 @@ export interface ClaudeAgentSdkLoggedQueryOptions {
   readonly cwd?: ClaudeAgentSdkQueryOptions['cwd'];
   readonly allowedTools?: ClaudeAgentSdkQueryOptions['allowedTools'];
   readonly disallowedTools?: ClaudeAgentSdkQueryOptions['disallowedTools'];
-  readonly settingKeys?: ReadonlyArray<string>;
+  readonly settingKeys?: readonly string[];
   readonly effort?: ClaudeAgentSdkQueryOptions['effort'];
   readonly includePartialMessages?: true;
   readonly pathToClaudeCodeExecutable?: ClaudeAgentSdkQueryOptions['pathToClaudeCodeExecutable'];
@@ -1494,14 +1491,14 @@ interface ClaudeHistoryMessage {
 
 // The placeholder reply the CLI records for a failed request.
 export function claudeHistoryEndsOnFailedRequest(
-  messages: ReadonlyArray<ClaudeHistoryMessage>,
+  messages: readonly ClaudeHistoryMessage[],
 ): boolean {
   const last = messages.at(-1);
   return last?.type === 'assistant' && last.message.model === '<synthetic>';
 }
 
 // Claude's interactive reply-on-resume removes native abort rows before querying the saved history.
-function claudeMessagesBeforeTrailingAborts(messages: ReadonlyArray<ClaudeHistoryMessage>): number {
+function claudeMessagesBeforeTrailingAborts(messages: readonly ClaudeHistoryMessage[]): number {
   let end = messages.length;
   let toolInterrupted = false;
   while (end > 0) {
@@ -1544,7 +1541,7 @@ function claudeMessagesBeforeTrailingAborts(messages: ReadonlyArray<ClaudeHistor
 }
 
 export function claudeResumeSessionAt(
-  messages: ReadonlyArray<ClaudeHistoryMessage>,
+  messages: readonly ClaudeHistoryMessage[],
 ): string | undefined {
   const end = claudeMessagesBeforeTrailingAborts(messages);
   return end === messages.length ? undefined : messages[end - 1]?.uuid;
@@ -1560,11 +1557,11 @@ const CLAUDE_TRANSCRIPT_WIDE_TAIL_BYTES = 32 * 1024 * 1024;
  * an emitted message can be missing from it. Lines with no anchor before them prove nothing:
  * they can all predate the process, so the answer is undefined. */
 function claudeTranscriptHasUnseenMessages(
-  lines: ReadonlyArray<string>,
+  lines: readonly string[],
   emittedUuids: ReadonlySet<string>,
 ): boolean | undefined {
   let anchored = false;
-  let unseen: Array<ClaudeHistoryMessage> = [];
+  let unseen: ClaudeHistoryMessage[] = [];
   for (const line of lines) {
     let entry: unknown;
     try {
@@ -2639,8 +2636,8 @@ export function makeClaudeQueryOptions(input: {
   /** The thread's Consola MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
-  readonly allowedTools?: ReadonlyArray<string>;
-  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
+  readonly disallowedTools?: readonly string[];
   readonly permissionMode?: PermissionMode;
   readonly canUseTool?: CanUseTool;
   readonly onUserDialog?: ClaudeQueryOptions['onUserDialog'];
@@ -2930,7 +2927,7 @@ export const readClaudeLaunchArgSettings = Effect.fn('ClaudeAdapterV2.readLaunch
 export const CLAUDE_CONSOLA_MCP_TOOL_WILDCARD = 'mcp__t3-code__*';
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
-export const CLAUDE_READ_ONLY_CONSOLA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
+export const CLAUDE_READ_ONLY_CONSOLA_MCP_ALLOWED_TOOLS: readonly string[] = [
   'mcp__t3-code__orchestrator_capabilities',
   'mcp__t3-code__list_scheduled_tasks',
   'mcp__t3-code__t3_background_wait',
@@ -2964,9 +2961,9 @@ export const CLAUDE_CONSOLA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
-  readonly allowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
 }): {
-  readonly allowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
   readonly mcpServers?: ClaudeQueryOptions['mcpServers'];
 } {
   const session = input.mcpSession;
@@ -3584,7 +3581,7 @@ const withClaudeAppContext = (
 
 const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input: {
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
   readonly priority?: SDKUserMessage['priority'];
   readonly uuid?: SDKUserMessage['uuid'];
   readonly host: Pick<ClaudeAdapterHost, 'resolveAttachmentPath' | 'resolveExtractedTextPath'>;
@@ -3623,7 +3620,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
     input.skills === undefined
       ? undefined
       : planClaudeSkillDispatch(textWithAttachmentPaths, input.skills, input.skillMentionsFrom);
-  const content: Array<ClaudeUserContentBlock> = [];
+  const content: ClaudeUserContentBlock[] = [];
   // Base64 adds a third to the payload. Leave room below Anthropic's 32 MB
   // request limit for text, instructions, and SDK framing. The SDK does not
   // expose document/context-window capabilities, so use the 100-page limit
@@ -3892,7 +3889,7 @@ function permissionModeForClaudeRuntimePolicy(
 export interface ClaudeRuntimeQueryPolicy {
   readonly permissionMode: PermissionMode;
   readonly tools?: ClaudeAgentSdkQueryTools;
-  readonly allowedTools?: ReadonlyArray<string>;
+  readonly allowedTools?: readonly string[];
   readonly allowDangerouslySkipPermissions?: true;
   readonly installPermissionCallback: boolean;
 }
@@ -4053,7 +4050,7 @@ const CLAUDE_AUTO_DISABLED_BY_ORDER = [
   'managed-settings',
   'user-settings',
   'project-settings',
-] as const satisfies ReadonlyArray<ProviderRuntimeModeLimitReason>;
+] as const satisfies readonly ProviderRuntimeModeLimitReason[];
 
 /**
  * Which of Claude's permission modes its settings turn off for `cwd`, read from the settings
@@ -4175,7 +4172,7 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
 export function claudeEffectiveQueryPolicyKey(
   queryPolicy: ClaudeRuntimeQueryPolicy,
   mcpOverrides: {
-    readonly allowedTools?: ReadonlyArray<string>;
+    readonly allowedTools?: readonly string[];
     readonly mcpServers?: ClaudeQueryOptions['mcpServers'];
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
@@ -4303,7 +4300,7 @@ function inputRecordValue(input: ClaudeNativeToolInput, key: string): unknown {
 
 function firstStringInputField(
   input: ClaudeNativeToolInput,
-  keys: ReadonlyArray<string>,
+  keys: readonly string[],
 ): string | undefined {
   for (const key of keys) {
     const value = inputRecordValue(input, key);
@@ -4438,7 +4435,7 @@ function isClaudeLocalCommandEcho(message: SDKMessage): boolean {
 function claudePendingBackgroundTasksFromRoster(
   roster: ReadonlyMap<string, OrchestrationV2PendingBackgroundTask>,
   awaitedTaskIds: ReadonlySet<string>,
-): ReadonlyArray<OrchestrationV2PendingBackgroundTask> {
+): readonly OrchestrationV2PendingBackgroundTask[] {
   return Array.from(roster.values(), (task) =>
     awaitedTaskIds.has(task.taskId) ? { ...task, awaited: true as const } : task,
   );
@@ -4669,7 +4666,7 @@ function claudeToolResultSettlesSubagent(
   );
 }
 
-function claudeSettledSubagentToolUseIds(messages: ReadonlyArray<SDKMessage>): ReadonlySet<string> {
+function claudeSettledSubagentToolUseIds(messages: readonly SDKMessage[]): ReadonlySet<string> {
   return new Set(
     messages.flatMap((entry) =>
       entry.type === 'user' && entry.parent_tool_use_id == null
@@ -4681,7 +4678,7 @@ function claudeSettledSubagentToolUseIds(messages: ReadonlyArray<SDKMessage>): R
   );
 }
 
-function claudeWakeBufferDetail(messages: ReadonlyArray<SDKMessage>): string | null {
+function claudeWakeBufferDetail(messages: readonly SDKMessage[]): string | null {
   return (
     messages
       .flatMap((entry) =>
@@ -4701,7 +4698,7 @@ const WEB_FETCH_SNIPPET_MAX_CHARS = 8_000;
 function webSearchPatternsFromClaudeTool(input: {
   readonly toolInput: ClaudeNativeToolInput;
   readonly output: ClaudeNativeToolOutput;
-}): ReadonlyArray<string> {
+}): readonly string[] {
   const output = claudeNativeToolOutputValue(input.output);
   const pattern =
     firstStringInputField(input.toolInput, ['query', 'url', 'pattern']) ??
@@ -4711,7 +4708,7 @@ function webSearchPatternsFromClaudeTool(input: {
 
 function webSearchResultsFromClaudeOutput(
   output: ClaudeNativeToolOutput,
-): ReadonlyArray<OrchestrationV2WebSearchResult> {
+): readonly OrchestrationV2WebSearchResult[] {
   const value = claudeNativeToolOutputValue(output);
   if (!isClaudeWebSearchOutput(value)) {
     return [];
@@ -4859,7 +4856,7 @@ function isClaudeToolUseContentBlock(
 
 function claudeToolUseBlocksFromAssistantMessage(
   message: SDKMessage,
-): ReadonlyArray<ClaudeToolUseContentBlock> {
+): readonly ClaudeToolUseContentBlock[] {
   if (message.type !== 'assistant') {
     return [];
   }
@@ -4899,7 +4896,7 @@ function claudeToolPresentationsFromAssistantMessage(
 
 function claudeToolResultBlocksFromAssistantMessage(
   message: SDKMessage,
-): ReadonlyArray<ClaudeToolResultContentBlock> {
+): readonly ClaudeToolResultContentBlock[] {
   if (message.type !== 'assistant') {
     return [];
   }
@@ -4908,7 +4905,7 @@ function claudeToolResultBlocksFromAssistantMessage(
 
 function claudeToolResultBlocksFromUserMessage(
   message: SDKMessage,
-): ReadonlyArray<ClaudeToolResultContentBlock> {
+): readonly ClaudeToolResultContentBlock[] {
   if (message.type !== 'user' || typeof message.message.content === 'string') {
     return [];
   }
@@ -4966,7 +4963,7 @@ function parentToolUseIdFromSdkMessage(message: SDKMessage): string | null {
 const CLAUDE_NO_STANDING_GRANT_OPTIONS = [
   { decision: 'decline', label: 'Decline' },
   { decision: 'accept', label: 'Approve' },
-] satisfies ReadonlyArray<ProviderApprovalOption>;
+] satisfies readonly ProviderApprovalOption[];
 
 export function claudeApprovalPresentation(input: {
   readonly permissionMode: PermissionMode;
@@ -4978,7 +4975,7 @@ export function claudeApprovalPresentation(input: {
 }): {
   readonly reason?: string;
   readonly fullAccessOverride?: ProviderApprovalFullAccessOverride;
-  readonly options?: ReadonlyArray<ProviderApprovalOption>;
+  readonly options?: readonly ProviderApprovalOption[];
 } {
   // The reason can carry terminal escapes from the CLI's own prompt renderer.
   const reason = NodeUtil.stripVTControlCharacters(
@@ -5048,8 +5045,8 @@ export function permissionResultFromDecision(input: {
 
 function toSessionPermissionUpdates(
   toolName: string,
-  suggestions: ReadonlyArray<PermissionUpdate> | undefined,
-): Array<PermissionUpdate> {
+  suggestions: readonly PermissionUpdate[] | undefined,
+): PermissionUpdate[] {
   const updates = (suggestions ?? []).map(
     (suggestion): PermissionUpdate => ({
       ...suggestion,
@@ -5086,7 +5083,7 @@ export const awaitClaudeApprovalDecision = Effect.fn('awaitClaudeApprovalDecisio
 
 // MCP servers such as Computer Use ask on every call and expect the client to
 // remember a session grant, as Codex does. The CLI drops a reply's `_meta.persist`.
-const CLAUDE_MCP_ELICITATION_OPTIONS: ReadonlyArray<ProviderApprovalOption> = [
+const CLAUDE_MCP_ELICITATION_OPTIONS: readonly ProviderApprovalOption[] = [
   { decision: 'cancel', label: 'Cancel' },
   { decision: 'decline', label: 'Decline' },
   { decision: 'acceptForSession', label: 'Always allow this session' },
@@ -5270,8 +5267,8 @@ function isClaudePromptEchoGatedFrame(message: SDKMessage): boolean {
   }
 }
 
-function claudeFrameToolUseIds(message: SDKMessage): ReadonlyArray<string> {
-  const ids: Array<string> = [];
+function claudeFrameToolUseIds(message: SDKMessage): readonly string[] {
+  const ids: string[] = [];
   const parent = Reflect.get(message, 'parent_tool_use_id');
   if (typeof parent === 'string') {
     ids.push(parent);
@@ -5285,7 +5282,7 @@ function claudeFrameToolUseIds(message: SDKMessage): ReadonlyArray<string> {
   return ids;
 }
 
-function claudeEchoedPromptUuids(message: SDKMessage): ReadonlyArray<string> {
+function claudeEchoedPromptUuids(message: SDKMessage): readonly string[] {
   const uuids = Reflect.get(message, 'user_message_uuids');
   if (Array.isArray(uuids)) {
     return uuids.filter((uuid): uuid is string => typeof uuid === 'string');
@@ -5757,7 +5754,7 @@ interface ActiveClaudeTurnContext {
   promptStarted: boolean;
   nativeWakeStarted: boolean;
   gatedFramesBeforeEcho: number;
-  readonly heldRootFrames: Array<SDKMessage>;
+  readonly heldRootFrames: SDKMessage[];
   // Steers Claude has not started or echoed yet, by prompt uuid. Claude holds
   // a steer behind a running foreground tool call without saying so, and Stop
   // drops it unread.
@@ -5986,7 +5983,7 @@ type PendingClaudeRuntimeRequest =
 
 export function claudeUserInputQuestions(
   input: unknown,
-): ReadonlyArray<OrchestrationV2UserInputQuestion> {
+): readonly OrchestrationV2UserInputQuestion[] {
   const value =
     typeof input === 'object' && input !== null && Reflect.get(input, 'type') === 'record'
       ? Reflect.get(input, 'value')
@@ -6049,7 +6046,7 @@ export function claudeSdkUserInputAnswers(
   );
 }
 
-function claudeTodoSteps(input: unknown): ReadonlyArray<OrchestrationV2PlanStep> {
+function claudeTodoSteps(input: unknown): readonly OrchestrationV2PlanStep[] {
   const value =
     typeof input === 'object' && input !== null && Reflect.get(input, 'type') === 'record'
       ? Reflect.get(input, 'value')
@@ -6227,7 +6224,7 @@ const readClaudeTaskList = Effect.fnUntraced(
   Effect.orElseSucceed((): ClaudeTaskList | undefined => undefined),
 );
 
-function claudeTaskSteps(tasks: ClaudeTaskList): ReadonlyArray<OrchestrationV2PlanStep> {
+function claudeTaskSteps(tasks: ClaudeTaskList): readonly OrchestrationV2PlanStep[] {
   return [...tasks].map(([id, task]) => ({ id: `task-${id}`, ...task }));
 }
 
@@ -6774,14 +6771,14 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
         >();
         // Subagent frames can precede the task_started that registers their owner.
         const pendingSubagentFramesByToolUseId = yield* Ref.make(
-          new Map<string, ReadonlyArray<SDKMessage>>(),
+          new Map<string, readonly SDKMessage[]>(),
         );
         // A gateway's relative reset counts from the result's arrival, not its replay.
         const bufferedResultArrivals = new WeakMap<SDKMessage, DateTime.Utc>();
         const wakeBuffers = yield* Ref.make(
           new Map<
             string,
-            { readonly messages: ReadonlyArray<SDKMessage>; readonly detail: string | null }
+            { readonly messages: readonly SDKMessage[]; readonly detail: string | null }
           >(),
         );
         // Wake results lack task ids and can follow queued prompts; retain reports for one user turn.
@@ -6938,7 +6935,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           nativeThreadId: string | null,
           roster: ReadonlyMap<string, OrchestrationV2PendingBackgroundTask>,
           awaitedTaskIds: ReadonlySet<string>,
-        ): ReadonlyArray<OrchestrationV2PendingBackgroundTask> => {
+        ): readonly OrchestrationV2PendingBackgroundTask[] => {
           const tasks = claudePendingBackgroundTasksFromRoster(roster, awaitedTaskIds);
           return nativeThreadId !== null && scheduledWakeupsByNativeThread.has(nativeThreadId)
             ? [...tasks, CLAUDE_SCHEDULED_WAKEUP_TASK]
@@ -6979,7 +6976,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             ),
           );
         // The buffer's first wake is a Monitor event: its result, once known, is a task notification's.
-        const isClaudeMonitorEventWake = (messages: ReadonlyArray<SDKMessage>) => {
+        const isClaudeMonitorEventWake = (messages: readonly SDKMessage[]) => {
           const startIndex = messages.findIndex(isClaudeTurnStartMessage);
           const start = messages[startIndex];
           if (start === undefined || !monitorEventWakeStarts.has(start)) return false;
@@ -7389,7 +7386,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
         const addTaskIdsToNativeThreadSet = (
           ref: Ref.Ref<Map<string, Set<string>>>,
           nativeThreadId: string,
-          taskIds: ReadonlyArray<string>,
+          taskIds: readonly string[],
         ) =>
           Ref.update(ref, (current) => {
             if (taskIds.length === 0) {
@@ -7473,7 +7470,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
 
         const markWakeEligibleOpaqueBackgroundTasks = (
           nativeThreadId: string,
-          taskIds: ReadonlyArray<string>,
+          taskIds: readonly string[],
         ) =>
           addTaskIdsToNativeThreadSet(
             wakeEligibleBackgroundTasksByNativeThread,
@@ -7604,7 +7601,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           });
         });
 
-        const rememberOpaqueTasks = (tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>) =>
+        const rememberOpaqueTasks = (tasks: readonly OrchestrationV2PendingBackgroundTask[]) =>
           tasks.length === 0
             ? Effect.void
             : Ref.update(lastKnownOpaqueTasks, (current) => {
@@ -7621,7 +7618,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           /* Provider events include streaming deltas; avoid a span for each update. */
           Effect.fnUntraced(function* (
             nativeThreadId: string,
-            tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+            tasks: readonly OrchestrationV2PendingBackgroundTask[],
           ) {
             yield* Ref.update(pendingBackgroundTasksByNativeThread, (current) => {
               const updated = new Map(current);
@@ -8741,7 +8738,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           let found: string | undefined;
           for (const project of yield* fileSystem
             .readDirectory(projectsDir)
-            .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))) {
+            .pipe(Effect.orElseSucceed((): readonly string[] => []))) {
             const candidate = path.join(projectsDir, project, context.nativeThreadId, 'subagents');
             if (
               yield* fileSystem
@@ -9218,7 +9215,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           readonly context: ActiveClaudeTurnContext;
           readonly nativeItemId: string;
           readonly kind: 'todo_list' | 'proposed_plan';
-          readonly steps?: ReadonlyArray<OrchestrationV2PlanStep>;
+          readonly steps?: readonly OrchestrationV2PlanStep[];
           readonly markdown?: string;
         }) {
           const updatedAt = yield* DateTime.now;
@@ -9526,9 +9523,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
             Effect.timeoutOrElse({
               duration: '2 seconds',
-              orElse: () => Effect.succeed<ReadonlyArray<ClaudeMcpServerStatus>>([]),
+              orElse: () => Effect.succeed<readonly ClaudeMcpServerStatus[]>([]),
             }),
-            Effect.orElseSucceed((): ReadonlyArray<ClaudeMcpServerStatus> => []),
+            Effect.orElseSucceed((): readonly ClaudeMcpServerStatus[] => []),
           );
           liveQuery.checkMcpSignIns = statuses.some((status) => status.status === 'pending');
           for (const status of statuses) {
@@ -9931,10 +9928,10 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           readonly prompt?: string;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
-          readonly options?: ReadonlyArray<ProviderApprovalOption>;
+          readonly options?: readonly ProviderApprovalOption[];
           readonly presentation?: ReturnType<typeof claudeApprovalPresentation>;
 
-          readonly questions?: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+          readonly questions?: readonly OrchestrationV2UserInputQuestion[];
         }) {
           const createdAt = yield* DateTime.now;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
@@ -10203,7 +10200,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
 
         const endToolCalls = Effect.fnUntraced(function* (input: {
           readonly context: ActiveClaudeTurnContext | null;
-          readonly toolCalls: ReadonlyArray<ActiveClaudeToolCall>;
+          readonly toolCalls: readonly ActiveClaudeToolCall[];
           readonly status: Extract<
             OrchestrationV2ProviderTurn['status'],
             'interrupted' | 'failed' | 'cancelled'
@@ -10777,7 +10774,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           readonly closedQuery: ClaudeLiveQueryContext;
           readonly context: ActiveClaudeTurnContext;
           readonly subagents: Iterable<readonly [string, ActiveClaudeSubagent]>;
-          readonly buffered: ReadonlyArray<SDKMessage> | undefined;
+          readonly buffered: readonly SDKMessage[] | undefined;
           readonly interrupted: boolean;
         }) {
           for (const [taskId, subagent] of input.subagents) {
@@ -11290,8 +11287,8 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
         // Compare-and-set: a process reset clears the buffer without the SDK message lock, and must not be undone.
         const replaceWakeBuffer = Effect.fnUntraced(function* (
           nativeThreadId: string,
-          expected: ReadonlyArray<SDKMessage> | undefined,
-          messages: ReadonlyArray<SDKMessage>,
+          expected: readonly SDKMessage[] | undefined,
+          messages: readonly SDKMessage[],
           droppedTaskIds: ReadonlySet<string>,
         ) {
           const replaced = yield* Ref.modify(wakeBuffers, (current) => {
@@ -11356,7 +11353,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
 
         const holdsBufferedWake = Effect.fnUntraced(function* (
           nativeThreadId: string,
-          messages: ReadonlyArray<SDKMessage>,
+          messages: readonly SDKMessage[],
         ) {
           const reports = (yield* Ref.get(wakeReportsByNativeThread)).reports.get(nativeThreadId);
           // A lifecycle result ends no turn, and closes the root frames before it.
@@ -12053,7 +12050,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             return;
           }
           // Snapshot text the stream did not deliver, once any of it streamed.
-          const unstreamedSnapshotText: Array<string> = [];
+          const unstreamedSnapshotText: string[] = [];
           let streamedSnapshotReply: NonNullable<
             ActiveClaudeTurnContext['assistant']['lastReply']
           > | null = null;
@@ -13307,7 +13304,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           return yield* Ref.modify(pendingSubagentFramesByToolUseId, (current) => {
             const frames = current.get(toolUseId);
             if (frames === undefined) {
-              return [[] as ReadonlyArray<SDKMessage>, current] as const;
+              return [[] as readonly SDKMessage[], current] as const;
             }
             const next = new Map(current);
             next.delete(toolUseId);

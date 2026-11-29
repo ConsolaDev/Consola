@@ -51,7 +51,7 @@ const OVERRIDDEN_BY: ReadonlyArray<readonly [overridden: string, by: string]> = 
   ['storageCleanup.worktree', 'worktreeCleanup'],
 ];
 
-type Segments = ReadonlyArray<string>;
+type Segments = readonly string[];
 
 /**
  * The server derives the legacy switch from `idleCompaction` on every write, and shipped clients
@@ -158,7 +158,7 @@ export interface ManagedSettings {
   ) =>
     | { readonly _tag: 'Allowed'; readonly settings: ServerSettings }
     | { readonly _tag: 'Locked'; readonly path: string };
-  readonly lockedPaths: ReadonlyArray<string>;
+  readonly lockedPaths: readonly string[];
   /**
    * Put back into a stripped settings file the values `stored`, the file before this write, held
    * at or under paths the policy defaults: equal to the policy's default, they are still the
@@ -197,7 +197,7 @@ interface Lock extends Entry {
 }
 
 /** Locked paths as stored in the top level and in each project's overrides of `encoded`. */
-const lockTargets = (encoded: unknown, entry: Entry): ReadonlyArray<Segments> => {
+const lockTargets = (encoded: unknown, entry: Entry): readonly Segments[] => {
   const [head] = entry.segments;
   if (head === undefined || !PROJECT_OVERRIDE_KEYS.has(head)) return [entry.segments];
   const projects = getPath(encoded, ['projectSettingsOverrides']);
@@ -417,7 +417,7 @@ export function makeManagedSettings(
     (tree, entry) => setPath(tree, entry.segments, entry.value),
     {},
   );
-  const lockEntries: ReadonlyArray<Lock> = locks.map((entry) => ({
+  const lockEntries: readonly Lock[] = locks.map((entry) => ({
     ...entry,
     decodedValue: getPath(decoded.value, entry.segments),
   }));
@@ -501,7 +501,7 @@ export function makeManagedSettings(
 
   // The paths keepStored puts back: each default, cut at an atomic setting, and the legacy key a
   // defaulted setting replaced, which an older file holds the user's choice in.
-  const restoredPaths = (isAtomic: (key: string) => boolean): ReadonlyArray<Segments> => [
+  const restoredPaths = (isAtomic: (key: string) => boolean): readonly Segments[] => [
     ...defaults.map((entry) => {
       const atomicAt = entry.segments.findIndex(isAtomic);
       return atomicAt === -1 ? entry.segments : entry.segments.slice(0, atomicAt + 1);

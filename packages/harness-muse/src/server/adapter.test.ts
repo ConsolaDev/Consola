@@ -624,7 +624,7 @@ describe('MuseAdapterV2', () => {
   it.effect('stops at a Meta usage limit until every exhausted window resets', () =>
     Effect.gen(function* () {
       const fake = yield* makeFakeMuse();
-      const reports: Array<ProviderUsageLimitsReport> = [];
+      const reports: ProviderUsageLimitsReport[] = [];
       const harness = yield* makeHarness(
         fake,
         INSTANCE_ID,
@@ -715,7 +715,7 @@ describe('MuseAdapterV2', () => {
   it.effect('skips an unreadable usage report without ending the session', () =>
     Effect.gen(function* () {
       const fake = yield* makeFakeMuse();
-      const reports: Array<ProviderUsageLimitsReport> = [];
+      const reports: ProviderUsageLimitsReport[] = [];
       const harness = yield* makeHarness(
         fake,
         INSTANCE_ID,
@@ -1167,7 +1167,7 @@ describe('MuseAdapterV2', () => {
   it.effect('lets a user turn take a held Muse report turn, approvals included', () =>
     Effect.gen(function* () {
       const fake = yield* makeFakeMuse();
-      const offers: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
+      const offers: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
       const harness = yield* makeHarness(
         fake,
         INSTANCE_ID,
@@ -2093,7 +2093,7 @@ describe('MuseAdapterV2', () => {
           childSessionId: 'child-session-1',
         },
       ];
-      const listed: Array<{ nativeId: string | null | undefined; roster: Array<string> }> = [];
+      const listed: Array<{ nativeId: string | null | undefined; roster: string[] }> = [];
       for (const fields of revisions) {
         yield* fake.emit(fields.revision === 1 ? 'item/started' : 'item/updated', {
           turnId: nativeId,

@@ -188,7 +188,7 @@ const logDiscoveryFailure = Effect.fnUntraced(function* (input: {
 });
 
 function titleCaseSlug(value: string): string {
-  const segments: Array<string> = [];
+  const segments: string[] = [];
   for (const segment of value.split(/[-_/]+/)) {
     if (segment.length > 0) {
       segments.push(segment.charAt(0).toUpperCase() + segment.slice(1));
@@ -201,10 +201,7 @@ function reasoningVariantLabel(value: string): string {
   return value === 'xhigh' ? 'Extra High' : titleCaseSlug(value);
 }
 
-function inferDefaultVariant(
-  providerID: string,
-  variants: ReadonlyArray<string>,
-): string | undefined {
+function inferDefaultVariant(providerID: string, variants: readonly string[]): string | undefined {
   if (variants.length === 1) {
     return variants[0];
   }
@@ -220,8 +217,8 @@ function inferDefaultVariant(
 /** Without an inferable default, a Default choice lets the user go back to sending no variant. */
 function openCodeVariantDescriptors(
   providerID: string,
-  variants: ReadonlyArray<string>,
-): Array<ProviderOptionDescriptor> {
+  variants: readonly string[],
+): ProviderOptionDescriptor[] {
   if (variants.length === 0) return [];
   const inferred = inferDefaultVariant(providerID, variants);
   const options = variants.map((id) => ({
@@ -243,7 +240,7 @@ function openCodeVariantDescriptors(
   ];
 }
 
-function inferDefaultAgent(agents: ReadonlyArray<Agent>): string | undefined {
+function inferDefaultAgent(agents: readonly Agent[]): string | undefined {
   return agents.find((agent) => agent.name === 'build')?.name ?? agents[0]?.name ?? undefined;
 }
 
@@ -277,7 +274,7 @@ const DEFAULT_OPENCODE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabi
 function openCodeCapabilitiesForModel(input: {
   readonly providerID: string;
   readonly model: ProviderListResponse['all'][number]['models'][string];
-  readonly agents: ReadonlyArray<Agent>;
+  readonly agents: readonly Agent[];
 }): ModelCapabilities {
   const variantValues = Object.keys(input.model.variants ?? {});
   const primaryAgents = input.agents.filter(
@@ -341,7 +338,7 @@ function markOpenCodeLegacy(
     readonly model: ServerProviderModel;
     readonly release: OpenCodeRelease;
   }>,
-): Array<ServerProviderModel> {
+): ServerProviderModel[] {
   const familyKey = ({ providerID, family }: OpenCodeRelease) =>
     family ? `${providerID}/${family}` : undefined;
   const active = new Map<
@@ -377,7 +374,7 @@ function markOpenCodeLegacy(
 
 function flattenOpenCodeModels(
   input: Pick<OpenCodeRuntime.OpenCodeInventory, 'providerList' | 'agents'>,
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   const connected = new Set(input.providerList.connected);
   const entries: Array<{ model: ServerProviderModel; release: OpenCodeRelease }> = [];
 
@@ -425,7 +422,7 @@ function flattenOpenCodeModels(
 export function openCodeProviderModels(
   settings: Pick<OpenCodeSettings, 'customModels'>,
   catalog: Pick<OpenCodeRuntime.OpenCodeInventory, 'providerList' | 'agents'>,
-): ReadonlyArray<ServerProviderModel> | undefined {
+): readonly ServerProviderModel[] | undefined {
   const models = flattenOpenCodeModels(catalog);
   return models.length === 0
     ? undefined
@@ -443,7 +440,7 @@ function trimOptional(value: string | null | undefined): string | undefined {
 
 export function openCodeSkillsToServerProviderSkills(
   input: OpenCodeRuntime.OpenCodeInventory['skills'] | undefined,
-): ReadonlyArray<ServerProviderSkill> {
+): readonly ServerProviderSkill[] {
   const skills: ServerProviderSkill[] = [];
   for (const skill of input ?? []) {
     const name = trimOptional(skill.name);
@@ -466,7 +463,7 @@ export function openCodeSkillsToServerProviderSkills(
 
 export function openCodeCommandsToServerProviderSlashCommands(
   input: OpenCodeRuntime.OpenCodeInventory['commands'],
-): ReadonlyArray<ServerProviderSlashCommand> {
+): readonly ServerProviderSlashCommand[] {
   const commands: ServerProviderSlashCommand[] = [COMPACT_SLASH_COMMAND];
   const names = new Set([COMPACT_SLASH_COMMAND.name]);
   for (const command of input ?? []) {
@@ -545,7 +542,7 @@ function subProviderLabelFor(input: {
     : label;
 }
 
-const catalogFingerprint = (models: ReadonlyArray<OpenCode2Model>) =>
+const catalogFingerprint = (models: readonly OpenCode2Model[]) =>
   models
     .map((model) =>
       JSON.stringify([
@@ -570,8 +567,8 @@ const isActivatingPlugins = (error: unknown): boolean =>
 
 /** A cold server can list a partial catalog; two agreeing reads reduce that startup race. */
 const settleOpenCode2Catalog = <E>(
-  list: Effect.Effect<ReadonlyArray<OpenCode2Model>, E>,
-  first?: ReadonlyArray<OpenCode2Model>,
+  list: Effect.Effect<readonly OpenCode2Model[], E>,
+  first?: readonly OpenCode2Model[],
 ) =>
   Effect.suspend(() => {
     let previous = first && first.length > 0 ? catalogFingerprint(first) : undefined;
@@ -591,13 +588,13 @@ const settleOpenCode2Catalog = <E>(
 const OPENCODE_2_CATALOG_SETTLE_TIMEOUT_MS = 5_000;
 
 export const makeOpenCode2ModelLoader = <E>(
-  list: Effect.Effect<ReadonlyArray<OpenCode2Model>, E>,
+  list: Effect.Effect<readonly OpenCode2Model[], E>,
   environment?: NodeJS.ProcessEnv,
 ) =>
   Effect.sync(() => {
-    let lastLoaded: ReadonlyArray<OpenCode2Model> = [];
+    let lastLoaded: readonly OpenCode2Model[] = [];
     return Effect.suspend(() => {
-      let latest: ReadonlyArray<OpenCode2Model> = [];
+      let latest: readonly OpenCode2Model[] = [];
       const tracked = list.pipe(
         Effect.tap((models) =>
           Effect.sync(() => {
@@ -638,21 +635,21 @@ export const makeOpenCode2ModelLoader = <E>(
 
 /** None when the reads fail or never agree, so a partial catalog never passes for a settled one. */
 export const readSettledOpenCode2Catalog = <E>(
-  list: Effect.Effect<ReadonlyArray<OpenCode2Model>, E>,
+  list: Effect.Effect<readonly OpenCode2Model[], E>,
   environment?: NodeJS.ProcessEnv,
 ) =>
   settleOpenCode2Catalog(list).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs('opencode', OPENCODE_2_CATALOG_SETTLE_TIMEOUT_MS, environment),
     ),
-    Effect.orElseSucceed(() => Option.none<ReadonlyArray<OpenCode2Model>>()),
+    Effect.orElseSucceed(() => Option.none<readonly OpenCode2Model[]>()),
   );
 
 // The registry keeps this many per-directory snapshots; older directories need no watch.
 const WATCHED_DIRECTORIES = 16;
 
 interface WatchedCatalog {
-  readonly read: Effect.Effect<ReadonlyArray<OpenCode2Model>, OpenCodeRuntime.OpenCodeRuntimeError>;
+  readonly read: Effect.Effect<readonly OpenCode2Model[], OpenCodeRuntime.OpenCodeRuntimeError>;
   previous: string | undefined;
 }
 
@@ -665,7 +662,7 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
   'OpencodeProviderStatus.makeOpenCode2CatalogWatch',
 )(function* (environment?: NodeJS.ProcessEnv) {
   const scope = yield* Effect.scope;
-  const latest = yield* SubscriptionRef.make<ReadonlyArray<OpenCode2Model> | undefined>(undefined);
+  const latest = yield* SubscriptionRef.make<readonly OpenCode2Model[] | undefined>(undefined);
   const rescans = yield* Queue.unbounded<string, Cause.Done>();
   yield* Effect.addFinalizer(() => Queue.end(rescans));
   const reads = yield* Queue.sliding<void>(1);
@@ -678,9 +675,9 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
     | undefined;
   const reread = (
     watched: WatchedCatalog,
-    changed: (catalog: ReadonlyArray<OpenCode2Model>) => Effect.Effect<unknown>,
+    changed: (catalog: readonly OpenCode2Model[]) => Effect.Effect<unknown>,
     read: Effect.Effect<
-      ReadonlyArray<OpenCode2Model>,
+      readonly OpenCode2Model[],
       OpenCodeRuntime.OpenCodeRuntimeError
     > = watched.read,
   ) =>
@@ -709,8 +706,8 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
     follow: <E, SE>(
       server: string,
       subscribe: Effect.Effect<Stream.Stream<{ readonly type: string }, SE>, E, Scope.Scope>,
-      read: Effect.Effect<ReadonlyArray<OpenCode2Model>, OpenCodeRuntime.OpenCodeRuntimeError>,
-      directory?: { readonly cwd: string; readonly settled?: ReadonlyArray<OpenCode2Model> },
+      read: Effect.Effect<readonly OpenCode2Model[], OpenCodeRuntime.OpenCodeRuntimeError>,
+      directory?: { readonly cwd: string; readonly settled?: readonly OpenCode2Model[] },
     ) =>
       Effect.suspend(() => {
         const started = following?.server !== server;
@@ -757,7 +754,7 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
                 machine,
                 (catalog) => SubscriptionRef.set(latest, catalog),
                 readSettledOpenCode2Catalog(machine.read, environment).pipe(
-                  Effect.map(Option.getOrElse((): ReadonlyArray<OpenCode2Model> => [])),
+                  Effect.map(Option.getOrElse((): readonly OpenCode2Model[] => [])),
                 ),
               );
         });
@@ -794,7 +791,7 @@ const openCode2ReadyMessage = (version: string, count: number) =>
 export const withOpenCode2Catalog = (
   snapshot: ServerProvider,
   settings: Pick<OpenCodeSettings, 'customModels'>,
-  catalog: ReadonlyArray<OpenCode2Model>,
+  catalog: readonly OpenCode2Model[],
 ): ServerProvider =>
   snapshot.version === null || snapshot.status === 'error' || snapshot.status === 'disabled'
     ? snapshot
@@ -869,7 +866,7 @@ export const loadOpenCode2Workspace = Effect.fn('OpencodeProviderStatus.loadOpen
 
 export function openCode2SkillsToServerProviderSkills(
   skills: OpenCode2Workspace['skills'],
-): ReadonlyArray<ServerProviderSkill> {
+): readonly ServerProviderSkill[] {
   return skills
     .map((skill) => {
       const description = trimOptional(skill.description);
@@ -886,7 +883,7 @@ export function openCode2SkillsToServerProviderSkills(
 
 export function openCode2CommandsToServerProviderSlashCommands(
   commands: OpenCode2Workspace['commands'],
-): ReadonlyArray<ServerProviderSlashCommand> {
+): readonly ServerProviderSlashCommand[] {
   const slashCommands: ServerProviderSlashCommand[] = [COMPACT_SLASH_COMMAND];
   const names = new Set([COMPACT_SLASH_COMMAND.name]);
   for (const command of commands) {
@@ -917,8 +914,8 @@ function openCode2ModelCapabilities(model: OpenCode2Model): ModelCapabilities {
 
 export function openCode2ProviderModels(
   settings: Pick<OpenCodeSettings, 'customModels'>,
-  catalog: ReadonlyArray<OpenCode2Model>,
-): ReadonlyArray<ServerProviderModel> {
+  catalog: readonly OpenCode2Model[],
+): readonly ServerProviderModel[] {
   return providerModelsFromSettings(
     markOpenCodeLegacy(
       catalog.map((model) => {
@@ -944,7 +941,7 @@ const checkOpenCode2 = Effect.fn('checkOpenCode2')(function* (
   settings: OpenCodeSettings,
   version: string,
   checkedAt: string,
-  loadModels: Effect.Effect<ReadonlyArray<OpenCode2Model>, OpenCodeRuntime.OpenCodeRuntimeError>,
+  loadModels: Effect.Effect<readonly OpenCode2Model[], OpenCodeRuntime.OpenCodeRuntimeError>,
 ) {
   const result = yield* Effect.exit(loadModels);
   const probe = (status: 'ready' | 'warning' | 'error', message: string) => ({
@@ -999,7 +996,7 @@ export const checkOpenCodeProviderStatus = Effect.fn('checkOpenCodeProviderStatu
   cwd: string,
   probeRuntime: Effect.Effect<ProbedOpenCode, OpenCodeRuntime.OpenCodeRuntimeError>,
   loadOpenCode2Models: Effect.Effect<
-    ReadonlyArray<OpenCode2Model>,
+    readonly OpenCode2Model[],
     OpenCodeRuntime.OpenCodeRuntimeError
   >,
   environment?: NodeJS.ProcessEnv,

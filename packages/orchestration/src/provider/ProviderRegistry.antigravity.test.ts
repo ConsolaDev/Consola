@@ -23,7 +23,7 @@ import { mergeProviderSnapshot } from './ProviderRegistry.ts';
 
 describe("the provider registry over Antigravity's snapshots", () => {
   it("keeps each model's probed thinking levels after a restart observes only the active model", () => {
-    const thinking = (levels: ReadonlyArray<string>) =>
+    const thinking = (levels: readonly string[]) =>
       ({
         id: 'thinking_level',
         name: 'Thinking Level',
@@ -95,7 +95,7 @@ it.layer(layerTest)("the provider registry over Antigravity's live snapshots", (
         yield* harness.initialize;
         const thinking = (
           currentValue: string,
-          levels: ReadonlyArray<string> = ['low', 'medium', 'high', 'xhigh'],
+          levels: readonly string[] = ['low', 'medium', 'high', 'xhigh'],
         ) =>
           ({
             id: 'thought_level',

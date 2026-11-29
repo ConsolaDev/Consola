@@ -25,7 +25,7 @@ const mergeProviderModels = (
   ];
 };
 
-const BUILT_IN_DRIVER_ORDER: ReadonlyArray<string> = [
+const BUILT_IN_DRIVER_ORDER: readonly string[] = [
   'codex',
   'claudeAgent',
   'cursor',
@@ -42,8 +42,8 @@ const driverRank = (driver: string): number => {
 };
 
 export const orderProviderSnapshots = (
-  providers: ReadonlyArray<ServerProvider>,
-): ReadonlyArray<ServerProvider> =>
+  providers: readonly ServerProvider[],
+): readonly ServerProvider[] =>
   [...providers].toSorted(
     (left, right) =>
       driverRank(left.driver) - driverRank(right.driver) ||

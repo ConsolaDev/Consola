@@ -822,7 +822,7 @@ it.layer(layerTest)('CodexDriver', (it) => {
           ...(fixture.nodeFirst ? [npmBin, shimDir] : [shimDir, npmBin]),
           NodePath.dirname(brewPath),
         ].join(NodePath.delimiter);
-        const probes: Array<ReadonlyArray<string>> = [];
+        const probes: Array<readonly string[]> = [];
         const metadataSpawner = ChildProcessSpawner.make((command) => {
           const isNpmOutdated =
             ChildProcess.isStandardCommand(command) &&

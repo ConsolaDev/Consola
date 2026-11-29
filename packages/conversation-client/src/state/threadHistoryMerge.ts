@@ -45,7 +45,7 @@ function projectedItemKey(row: OrchestrationV2ProjectedTurnItem): string {
 }
 
 function renumberVisible(
-  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  rows: readonly OrchestrationV2ProjectedTurnItem[],
 ): OrchestrationV2ProjectedTurnItem[] {
   return rows.map((row, position) => (row.position === position ? row : { ...row, position }));
 }
@@ -54,8 +54,8 @@ function renumberVisible(
 // visible row are older than the page start and new page rows sit just
 // before the next row both lists share.
 function interleavePage(
-  current: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-  page: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  current: readonly OrchestrationV2ProjectedTurnItem[],
+  page: readonly OrchestrationV2ProjectedTurnItem[],
   pageKeys: ReadonlySet<string>,
 ): OrchestrationV2ProjectedTurnItem[] {
   const currentIndex = new Map(current.map((row, index) => [projectedItemKey(row), index]));
@@ -85,7 +85,7 @@ function interleavePage(
 
 export function mergeOlderHistoryIntoProjection(
   projection: OrchestrationV2ThreadProjection,
-  olderItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  olderItems: readonly OrchestrationV2ProjectedTurnItem[],
   work?: { readonly anchorId: string; readonly nextCursor: string | null },
 ): OrchestrationV2ThreadProjection {
   if (olderItems.length === 0 && work === undefined) {
@@ -205,7 +205,7 @@ export function mergeOlderHistoryIntoProjection(
 /** Adds the records of older subagents; a record already held is newer and stays. */
 export function mergeOlderSubagentsIntoProjection(
   projection: OrchestrationV2ThreadProjection,
-  olderSubagents: ReadonlyArray<OrchestrationV2Subagent> | undefined,
+  olderSubagents: readonly OrchestrationV2Subagent[] | undefined,
 ): OrchestrationV2ThreadProjection {
   const held = new Set(projection.subagents.map((agent) => agent.id));
   const added = olderSubagents?.filter((agent) => !held.has(agent.id)) ?? [];

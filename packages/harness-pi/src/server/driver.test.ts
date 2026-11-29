@@ -46,10 +46,10 @@ const personalSkill = {
 };
 
 const makePiSpawner = Effect.fnUntraced(function* (
-  discovery: { readonly state?: unknown; readonly models?: ReadonlyArray<unknown> } = {},
+  discovery: { readonly state?: unknown; readonly models?: readonly unknown[] } = {},
 ) {
   const pendingCommand = yield* Deferred.make<void>();
-  const launches: Array<ChildProcess.StandardCommand> = [];
+  const launches: ChildProcess.StandardCommand[] = [];
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
       assert.isTrue(ChildProcess.isStandardCommand(command));

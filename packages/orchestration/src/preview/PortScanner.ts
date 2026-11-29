@@ -35,20 +35,20 @@ export class PortDiscovery extends Context.Service<
   PortDiscovery,
   {
     readonly scan: (
-      configuredUrls?: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<DiscoveredLocalServer>>;
+      configuredUrls?: readonly string[],
+    ) => Effect.Effect<readonly DiscoveredLocalServer[]>;
     readonly subscribe: (
       input: {
-        readonly configuredUrls: ReadonlyArray<string>;
-        readonly initialSnapshot: ReadonlyArray<DiscoveredLocalServer>;
+        readonly configuredUrls: readonly string[];
+        readonly initialSnapshot: readonly DiscoveredLocalServer[];
       },
-      listener: (servers: ReadonlyArray<DiscoveredLocalServer>) => Effect.Effect<void>,
+      listener: (servers: readonly DiscoveredLocalServer[]) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
     readonly retain: Effect.Effect<void, never, Scope.Scope>;
     readonly registerTerminalProcesses: (input: {
       readonly threadId: string;
       readonly terminalId: string;
-      readonly processIds: ReadonlyArray<number>;
+      readonly processIds: readonly number[];
     }) => Effect.Effect<void>;
     readonly unregisterTerminal: (input: {
       readonly threadId: string;
@@ -98,11 +98,11 @@ const PS_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const STOP_GRACE_MS = 3_000;
 const STOP_POLL_INTERVAL = Duration.millis(250);
 
-type Listener = (servers: ReadonlyArray<DiscoveredLocalServer>) => Effect.Effect<void>;
+type Listener = (servers: readonly DiscoveredLocalServer[]) => Effect.Effect<void>;
 
 interface ListenerSubscription {
-  readonly configuredUrls: ReadonlyArray<string>;
-  readonly lastSnapshot: ReadonlyArray<DiscoveredLocalServer>;
+  readonly configuredUrls: readonly string[];
+  readonly lastSnapshot: readonly DiscoveredLocalServer[];
 }
 
 interface ScannerState {
@@ -148,7 +148,7 @@ interface WebProbeGroup {
 }
 
 interface WebProbeSnapshot {
-  readonly discovered: ReadonlyArray<DiscoveredLocalServer>;
+  readonly discovered: readonly DiscoveredLocalServer[];
   readonly configured: ReadonlyMap<string, DiscoveredLocalServer>;
 }
 
@@ -180,7 +180,7 @@ const webProbeCacheKey = (raw: string): string => {
   return url.href;
 };
 
-const normalizeConfiguredUrls = (urls: ReadonlyArray<string>): ReadonlyArray<string> => [
+const normalizeConfiguredUrls = (urls: readonly string[]): readonly string[] => [
   ...new Set(
     urls
       .slice(0, CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS)
@@ -197,8 +197,8 @@ const normalizeConfiguredUrls = (urls: ReadonlyArray<string>): ReadonlyArray<str
 
 const projectWebProbeSnapshot = (
   snapshot: WebProbeSnapshot,
-  configuredUrls: ReadonlyArray<string>,
-): ReadonlyArray<DiscoveredLocalServer> => {
+  configuredUrls: readonly string[],
+): readonly DiscoveredLocalServer[] => {
   const visibleByServer = new Map<string, DiscoveredLocalServer>();
   const firstConfiguredByServer = new Map<string, string>();
   for (const raw of normalizeConfiguredUrls(configuredUrls)) {
@@ -223,7 +223,7 @@ const projectWebProbeSnapshot = (
 const parseLsofOutput = (
   raw: string,
   owners: ReadonlyMap<number, ServerOwner> = new Map(),
-): ReadonlyArray<DiscoveredLocalServer> => {
+): readonly DiscoveredLocalServer[] => {
   const seen = new Map<string, DiscoveredLocalServer>();
   let pid: number | null = null;
   let processName: string | null = null;
@@ -292,9 +292,9 @@ const parseTasklistProcessName = (raw: string, pid: number): string | null => {
 };
 
 const discoveredWindowsListeners = (
-  listeners: ReadonlyArray<WindowsTcpListeners.WindowsTcpListener>,
+  listeners: readonly WindowsTcpListeners.WindowsTcpListener[],
   owners: ReadonlyMap<number, ServerOwner>,
-): ReadonlyArray<DiscoveredLocalServer> => {
+): readonly DiscoveredLocalServer[] => {
   const seen = new Map<number, DiscoveredLocalServer>();
   for (const { port, pid } of listeners) {
     const owner = pid === null ? undefined : owners.get(pid);
@@ -345,7 +345,7 @@ const parseProcNetTcp = (
 };
 
 /** Processes holding a loopback or wildcard listener in `lsof -F pcn` output. */
-const lsofProcessIds = (raw: string): ReadonlyArray<number> => {
+const lsofProcessIds = (raw: string): readonly number[] => {
   const pids = new Set<number>();
   let pid: number | null = null;
   for (const line of raw.split('\n')) {
@@ -448,7 +448,7 @@ const parsePsCommandLines = (raw: string): ReadonlyMap<number, string> => {
 const parseEnvironmentVariables = (
   raw: string,
   separator: '\0' | RegExp,
-  names: ReadonlyArray<string>,
+  names: readonly string[],
 ): ReadonlyMap<string, string> => {
   const variables = new Map<string, string>();
   for (const entry of raw.split(separator)) {
@@ -526,8 +526,8 @@ export const stoppableProcessGroup = (
 };
 
 const serversEqual = (
-  left: ReadonlyArray<DiscoveredLocalServer>,
-  right: ReadonlyArray<DiscoveredLocalServer>,
+  left: readonly DiscoveredLocalServer[],
+  right: readonly DiscoveredLocalServer[],
 ): boolean => {
   if (left.length !== right.length) return false;
   for (let i = 0; i < left.length; i += 1) {
@@ -591,7 +591,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   let agentScanPending = true;
 
   const readAgentThreads = Effect.fn('PortDiscovery.readAgentThreads')(function* (
-    pids: ReadonlyArray<number>,
+    pids: readonly number[],
   ) {
     const cached = yield* Ref.get(agentThreadsRef);
     const unread = pids.filter((pid) => !cached.has(pid));
@@ -648,7 +648,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
 
   const withAgentOwners = Effect.fn('PortDiscovery.withAgentOwners')(function* (
     terminalOwners: ReadonlyMap<number, ServerOwner>,
-    pids: ReadonlyArray<number>,
+    pids: readonly number[],
   ) {
     // Runs only once a listener snapshot exists, so a failed read leaves the scan pending.
     agentScanPending = false;
@@ -674,7 +674,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       if (owners.size === inodes.size || budget <= 0) break;
       const fds = yield* fileSystem
         .readDirectory(`/proc/${pidText}/fd`)
-        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+        .pipe(Effect.orElseSucceed((): readonly string[] => []));
       const walked = fds.slice(0, budget);
       budget -= walked.length;
       const links = yield* Effect.forEach(
@@ -697,7 +697,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   });
 
   const scanProcListeners = Effect.fn('PortDiscovery.scanProcListeners')(function* (
-    resolveOwners: (pids: ReadonlyArray<number>) => Effect.Effect<ReadonlyMap<number, ServerOwner>>,
+    resolveOwners: (pids: readonly number[]) => Effect.Effect<ReadonlyMap<number, ServerOwner>>,
   ) {
     if (hostPlatform !== 'linux') return null;
     const tables = yield* Effect.forEach(['/proc/net/tcp', '/proc/net/tcp6'], (path) =>
@@ -786,9 +786,9 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   );
 
   const makeWebProbeGroups = (
-    servers: ReadonlyArray<DiscoveredLocalServer>,
-    configuredUrls: ReadonlyArray<string>,
-  ): ReadonlyArray<WebProbeGroup> => {
+    servers: readonly DiscoveredLocalServer[],
+    configuredUrls: readonly string[],
+  ): readonly WebProbeGroup[] => {
     const serversByKey = new Map(
       servers.map((server) => [localServerKey(server.host, server.port), server] as const),
     );
@@ -824,8 +824,8 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   // binary ones such as Unity's test runner or Steam's IPC.
   // Idle polls omit this span; requested scans and uncached probes retain their own spans.
   const probeWebServers = Effect.fnUntraced(function* (
-    servers: ReadonlyArray<DiscoveredLocalServer>,
-    configuredUrls: ReadonlyArray<string>,
+    servers: readonly DiscoveredLocalServer[],
+    configuredUrls: readonly string[],
   ) {
     const nowMillis = yield* Clock.currentTimeMillis;
     const cached = yield* Ref.get(webProbeCacheRef);
@@ -922,7 +922,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       }).pipe(Effect.as(null));
 
   // Routine polling helpers share operation/probe spans instead of tracing every tick.
-  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
+  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: readonly string[]) {
     if (!listenerDiscovery) return yield* probeWebServers([], configuredUrls);
     const state = yield* Ref.get(stateRef);
     const terminalOwners = new Map<number, ServerOwner>();
@@ -941,7 +941,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     if (terminalOwners.size === 0 && configuredUrls.length === 0 && !agentsPossible) {
       return { discovered: [], configured: new Map() } satisfies WebProbeSnapshot;
     }
-    const resolveOwners = (pids: ReadonlyArray<number>) =>
+    const resolveOwners = (pids: readonly number[]) =>
       agentsPossible ? withAgentOwners(terminalOwners, pids) : Effect.succeed(terminalOwners);
     if (hostPlatform === 'win32') {
       const recoverWindowsProbeFailure = recoverProcessProbeFailure('windows-listeners');
@@ -1001,7 +1001,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     return yield* probeWebServers(withoutLsof ?? [], configuredUrls);
   });
 
-  const scanSnapshot = (configuredUrls: ReadonlyArray<string>) =>
+  const scanSnapshot = (configuredUrls: readonly string[]) =>
     scanSemaphore.withPermits(1)(scanUnlocked(configuredUrls));
 
   const scanOnce: PortDiscovery['Service']['scan'] = (configuredUrls = []) => {
@@ -1024,7 +1024,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       const snapshot = yield* scanSnapshot(configuredUrls);
       const notifications = yield* Ref.modify(stateRef, (state) => {
         const listeners = new Map(state.listeners);
-        const changed: Array<readonly [Listener, ReadonlyArray<DiscoveredLocalServer>]> = [];
+        const changed: Array<readonly [Listener, readonly DiscoveredLocalServer[]]> = [];
         for (const [listener, subscription] of listeners) {
           const next = projectWebProbeSnapshot(snapshot, subscription.configuredUrls);
           if (serversEqual(subscription.lastSnapshot, next)) continue;
@@ -1153,8 +1153,8 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
 
   /** Each process's launch values for `names`; a process that cannot be read is left out. */
   const readEnvironmentVariables = Effect.fn('PortDiscovery.readEnvironmentVariables')(function* (
-    pids: ReadonlyArray<number>,
-    names: ReadonlyArray<string>,
+    pids: readonly number[],
+    names: readonly string[],
   ) {
     if (hostPlatform === 'linux') {
       const read = yield* Effect.forEach(pids, (pid) =>

@@ -90,7 +90,7 @@ export const ExecutablePath = Context.Reference<string>(
   },
 );
 
-export const Arguments = Context.Reference<ReadonlyArray<string>>(
+export const Arguments = Context.Reference<readonly string[]>(
   '@consola/harness-core/server/HostProcess/Arguments',
   {
     defaultValue: () => process.argv,
@@ -136,7 +136,7 @@ export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
         catch: (cause) => new HostnameLookupError({ hostname, cause }),
       }).pipe(
         Effect.map((entries) => entries.map((entry) => entry.address)),
-        Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+        Effect.orElseSucceed(() => [] as readonly string[]),
       );
       return new Set([...interfaces, ...resolved]);
     }),

@@ -13,7 +13,7 @@ const EARLIER_CONTENT_TRUNCATION_MARKER = '[Earlier content truncated]\n\n';
 function policyInstruction(
   instruction: string | undefined,
   heading = 'Additional instructions:',
-): ReadonlyArray<string> {
+): readonly string[] {
   const trimmed = instruction?.trim();
   return trimmed ? ['', heading, limitSection(trimmed, 20_000)] : [];
 }
@@ -80,7 +80,7 @@ export interface PrContentPromptInput {
   diffPatch: string;
   changeRequestTemplate?: string | undefined;
   threadContext?: string | undefined;
-  producedBy?: ReadonlyArray<ChangeProducer> | undefined;
+  producedBy?: readonly ChangeProducer[] | undefined;
   policy?: TextGenerationPolicy | undefined;
 }
 
@@ -177,12 +177,12 @@ export interface ReviewGuidePromptInput {
   baseCommit: string;
   settledReview: string;
   instructions?: string | undefined;
-  stack?: ReadonlyArray<ReviewGuideStackLayer> | undefined;
+  stack?: readonly ReviewGuideStackLayer[] | undefined;
 }
 
 function reviewGuideStack(
   number: number,
-  stack: ReadonlyArray<ReviewGuideStackLayer> | undefined,
+  stack: readonly ReviewGuideStackLayer[] | undefined,
 ): string[] {
   if (stack === undefined || stack.length < 2) return [];
   const layers = stack.map((layer, index) => {
@@ -301,16 +301,16 @@ export function buildReviewGuidePrompt(input: ReviewGuidePromptInput) {
 export interface BranchNamePromptInput {
   naming?: BranchNamingOptions | undefined;
   message: string;
-  attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  attachments?: readonly ChatAttachment[] | undefined;
   policy?: TextGenerationPolicy | undefined;
 }
 
 interface PromptFromMessageInput {
   instruction: string;
   responseShape: string;
-  rules: ReadonlyArray<string>;
+  rules: readonly string[];
   message: string;
-  attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  attachments?: readonly ChatAttachment[] | undefined;
   additionalInstructions?: string | undefined;
 }
 
@@ -386,7 +386,7 @@ export interface ThreadTitlePromptInput {
   projectTitle?: string | undefined;
   previousTitle?: string | undefined;
   forkSource?: ThreadTitleForkSource | undefined;
-  attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  attachments?: readonly ChatAttachment[] | undefined;
   instructions?: string | undefined;
 }
 

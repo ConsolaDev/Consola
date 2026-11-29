@@ -85,9 +85,9 @@ const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabili
 });
 
 function claudeProviderModels(
-  builtInModels: ReadonlyArray<ServerProviderModel>,
+  builtInModels: readonly ServerProviderModel[],
   customModels: ClaudeSettings['customModels'],
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   return providerModelsFromSettings(
     builtInModels,
     customModels,
@@ -103,7 +103,7 @@ const CLAUDE_PRESENTATION = {
   reportsContextWindow: true,
 } as const;
 function toTitleCaseWords(value: string): string {
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   for (const part of value.split(/[\s_-]+/g)) {
     if (part.length > 0) {
       parts.push(part[0]!.toUpperCase() + part.slice(1).toLowerCase());
@@ -275,7 +275,7 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
    * commands as Claude Code reads them (its `apiKeyHelper`, and with Bedrock its `awsAuthRefresh`
    * and `awsCredentialExport`), hooks or not, so the probe loads no source its turns do not.
    */
-  readonly settingSources: ReadonlyArray<SettingSource>;
+  readonly settingSources: readonly SettingSource[];
 }): ClaudeQueryOptions {
   return {
     ...(input.spawnVia === 'env' ? { spawnClaudeCodeProcess: spawnClaudeProbeThroughEnv } : {}),
@@ -319,13 +319,13 @@ export type ClaudeCapabilitiesProbe = {
   readonly apiKeySource: string | undefined;
   /** OAuth applies only to firstParty; Bedrock uses external AWS credentials and omits subscription/token fields. */
   readonly apiProvider: string | undefined;
-  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
-  readonly models?: ReadonlyArray<ClaudeModelInfo>;
+  readonly slashCommands: readonly ServerProviderSlashCommand[];
+  readonly models?: readonly ClaudeModelInfo[];
   /** Undefined means get_usage failed; absent windows on success mean no subscription windows, as with API keys. */
   readonly usage?: Pick<SDKControlGetUsageResponse, 'rate_limits_available' | 'rate_limits'>;
   readonly usageCheckedAt?: string;
   /** Each settings source's `maxEffortLevel` caps; Claude Code clamps every higher effort. */
-  readonly effortCapSources?: ReadonlyArray<ClaudeEffortCapSource>;
+  readonly effortCapSources?: readonly ClaudeEffortCapSource[];
 };
 
 // `getSettings` exists at runtime but is missing from the SDK's `Query` type, and older CLIs
@@ -377,7 +377,7 @@ function parseClaudeEffortCapSource(settings: unknown): ClaudeEffortCapSource | 
 // settings are read as a single source.
 function parseClaudeEffortCapSources(
   settings: { readonly effective?: unknown; readonly sources?: unknown } | undefined,
-): ReadonlyArray<ClaudeEffortCapSource> | undefined {
+): readonly ClaudeEffortCapSource[] | undefined {
   const sources = Array.isArray(settings?.sources)
     ? settings.sources.flatMap((source) => {
         const parsed = parseClaudeEffortCapSource(
@@ -392,8 +392,8 @@ function parseClaudeEffortCapSources(
 }
 
 function parseClaudeInitializationCommands(
-  commands: ReadonlyArray<ClaudeSlashCommand> | undefined,
-): ReadonlyArray<ServerProviderSlashCommand> {
+  commands: readonly ClaudeSlashCommand[] | undefined,
+): readonly ServerProviderSlashCommand[] {
   return dedupeSlashCommands(
     (commands ?? []).flatMap((command) => {
       const name = nonEmptyProbeString(command.name);
@@ -416,8 +416,8 @@ function parseClaudeInitializationCommands(
 }
 
 function dedupeSlashCommands(
-  commands: ReadonlyArray<ServerProviderSlashCommand>,
-): ReadonlyArray<ServerProviderSlashCommand> {
+  commands: readonly ServerProviderSlashCommand[],
+): readonly ServerProviderSlashCommand[] {
   const commandsByName = new Map<string, ServerProviderSlashCommand>();
 
   for (const command of commands) {
@@ -625,7 +625,7 @@ type ClaudeCapabilitiesProbeError = Effect.Error<ReturnType<typeof probeClaudeCa
 
 const runClaudeCommand = Effect.fn('runClaudeCommand')(function* (
   claudeSettings: ClaudeSettings,
-  args: ReadonlyArray<string>,
+  args: readonly string[],
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
 ) {

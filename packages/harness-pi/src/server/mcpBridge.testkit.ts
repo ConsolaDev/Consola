@@ -12,13 +12,13 @@ interface RegisteredTool {
   readonly outputSchema?: unknown;
   readonly exposure?: string;
   readonly promptSnippet?: string;
-  readonly promptGuidelines?: ReadonlyArray<string>;
+  readonly promptGuidelines?: readonly string[];
   readonly prepareLoadout?: (loadout: {
-    readonly declared: ReadonlyArray<RegisteredTool>;
-    readonly callable: ReadonlyArray<RegisteredTool>;
-    readonly registered: ReadonlyArray<RegisteredTool>;
+    readonly declared: readonly RegisteredTool[];
+    readonly callable: readonly RegisteredTool[];
+    readonly registered: readonly RegisteredTool[];
     readonly getExposure: (name: string) => string;
-  }) => { readonly hiddenDeclarations?: ReadonlyArray<string> } | undefined;
+  }) => { readonly hiddenDeclarations?: readonly string[] } | undefined;
   readonly execute: (
     id: string,
     args: Record<string, unknown>,

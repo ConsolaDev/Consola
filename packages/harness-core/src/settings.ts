@@ -45,16 +45,14 @@ export interface ProviderSettingsFormAnnotation {
   readonly hidden?: boolean | undefined;
   readonly clearWhenEmpty?: 'omit' | 'persist' | undefined;
 
-  readonly options?: ReadonlyArray<ProviderSettingsFormOption> | undefined;
+  readonly options?: readonly ProviderSettingsFormOption[] | undefined;
   /** Shows the field only while the named select field holds one of these values. */
-  readonly visibleWhen?:
-    | { readonly field: string; readonly values: ReadonlyArray<string> }
-    | undefined;
+  readonly visibleWhen?: { readonly field: string; readonly values: readonly string[] } | undefined;
 }
 
 export function secretSettingsFields(schema: {
   readonly fields: Readonly<Record<string, Schema.Top>>;
-}): ReadonlyArray<string> {
+}): readonly string[] {
   return Object.entries(schema.fields).flatMap(([field, fieldSchema]) => {
     return isSecretSetting(fieldSchema) ? [field] : [];
   });
@@ -90,10 +88,9 @@ export function isSecretSetting(schema: Schema.Top): boolean {
   );
 }
 
-export type ProviderSettingsOrder<Fields extends Schema.Struct.Fields> = readonly Extract<
-  keyof Fields,
-  string
->[];
+export type ProviderSettingsOrder<Fields extends Schema.Struct.Fields> = ReadonlyArray<
+  Extract<keyof Fields, string>
+>;
 
 export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fields>(
   fields: Fields,
