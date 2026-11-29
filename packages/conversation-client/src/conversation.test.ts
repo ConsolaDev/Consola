@@ -82,6 +82,15 @@ const projectionJson = Schema.encodeSync(
   Schema.toCodecJson(Schema.NullOr(OrchestrationV2ThreadProjection)),
 );
 
+/**
+ * A projection's JSON less what its host's stop changes once the turn has settled: its provider
+ * sessions (stopped) and when it last changed.
+ */
+const lessTheStop = (projection: OrchestrationV2ThreadProjection | null) => {
+  const json = projectionJson(projection) as Record<string, unknown> | null;
+  return json === null ? null : { ...json, providerSessions: [], updatedAt: null };
+};
+
 /** A record's JSON text, parsed as the app's client parses the route's answer. */
 const decodeJsonText = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -334,7 +343,8 @@ describe("a conversation with a session's host", () => {
 
           // Live, to its end, each of the thread's last events seen arriving: the answer, the
           // generated title, the run completed, then its nodes completed and its provider thread
-          // idle (the fixture's last event), so nothing the record holds comes after `seen`.
+          // idle (the fixture's last event), so nothing the record holds comes after `seen` but
+          // the thread's end, which its host stores as it stops (its provider session, stopped).
           const seen = yield* stateWhere(conversation, (state) => {
             const projection = state.stream.projection;
             return (
@@ -386,15 +396,19 @@ describe("a conversation with a session's host", () => {
           expect(refused._tag).toBe("ConversationEndedError");
           expect(errorDisplayMessage(refused)).toContain("has ended");
 
-          // Once sealed, the record is the source, and the projection is the one seen live.
+          // Once sealed, the record is the source, and the projection is the one seen live, with
+          // the thread's end its host stored as it stopped.
           const stored = yield* stateWhere(conversation, (state) => state.phase === "stored");
           expect(stored.projectionFrom).toBe("record");
           expect(stored.thread).toBeNull();
           expect(stored.record).toMatchObject({ kind: "sealed", sealedBy: "runner", cutOff: null });
-          expect(stored.stream.sequence).toBe(seen.stream.sequence);
-          expect(projectionJson(stored.stream.projection)).toEqual(
-            projectionJson(seen.stream.projection),
+          expect(stored.stream.sequence).toBeGreaterThanOrEqual(seen.stream.sequence);
+          expect(lessTheStop(stored.stream.projection)).toEqual(
+            lessTheStop(seen.stream.projection),
           );
+          expect(stored.stream.projection?.providerSessions.map((each) => each.status)).toEqual([
+            "stopped",
+          ]);
           expect(
             stored.stream.projection?.turnItems.some(
               (item) => item.type === "assistant_message" && answered(item.text),
@@ -408,7 +422,7 @@ describe("a conversation with a session's host", () => {
           });
           const again = yield* stateWhere(reopened, (state) => state.phase === "stored");
           expect(projectionJson(again.stream.projection)).toEqual(
-            projectionJson(seen.stream.projection),
+            projectionJson(stored.stream.projection),
           );
         }).pipe(Effect.provide(clientLayer(host, pass)), Effect.timeout(WAIT));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),

@@ -1,0 +1,30 @@
+#!/bin/sh
+# consola-session-finish: what the runner runs in a consola-session sandbox to
+# ask the session's host to finish before it stops the sandbox
+# (packages/runner/AGENTS.md, "Copying a session's record out"). A sandbox's
+# stop may end everything in it at once (E2B destroys it), so the host would
+# never print its record's record-done, and its record would be sealed
+# unfinished. This sends the host SIGTERM, on which it prints record-done and
+# stops, and exits 0 once it has.
+#
+# The host is the process consola-session-start became: it writes its pid to
+# .consola/host.pid as it does. With no pid file (the host is not running yet,
+# or the clone failed), or a pid that is no positive whole number (0 would
+# signal this script's own process group, and -1 every process it may) or no
+# process, it signals nothing and exits 1, and the runner stops the sandbox at
+# once.
+#
+# CONSOLA_WORKSPACE moves /workspace, for this script's tests
+# (src/session/bundle.test.ts); the runner never sets it. It prints nothing on
+# stdout.
+set -u
+
+workspace="${CONSOLA_WORKSPACE:-/workspace}"
+pid_file="$workspace/.consola/host.pid"
+
+[ -f "$pid_file" ] || exit 1
+pid=$(cat "$pid_file")
+case "$pid" in
+  '' | *[!0-9]* | 0*) exit 1 ;;
+esac
+kill -TERM "$pid" 2>/dev/null || exit 1

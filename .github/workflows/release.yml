@@ -46,12 +46,20 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           node -e 'for (const key of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"]) { if (!process.env[key]) throw new Error(`Missing release secret: ${key}`) }'
-      - run: pnpm install --frozen-lockfile
+      # Both Macs' native packages: the installers are built for arm64 and x64 on
+      # this one runner, and the machine host each one carries takes its
+      # architecture's from this install (apps/desktop/scripts/machine-host-pack.mjs).
+      - run: pnpm install --frozen-lockfile --cpu=arm64,x64
       # The desktop and every workspace package it depends on (`consola...`),
       # read from the package graph, so a new dependency is tested without
       # being named here. One task at a time: the desktop's typecheck builds
       # those packages again, which must not overlap their own tasks.
-      - run: pnpm exec turbo run typecheck test --filter=consola... --concurrency=1 --env-mode=loose
+      # `@consola/host` too, which the desktop does not depend on but whose
+      # machine host bundle and stage the installers carry (its tests build
+      # the bundle, stage it and run a Claude turn from the stage). The host
+      # alone, not its dependencies: CI tests those on Linux, where some of
+      # t3's copied tests and harness-claude's skills tests assume Linux.
+      - run: pnpm exec turbo run typecheck test --filter=consola... --filter=@consola/host --concurrency=1 --env-mode=loose
       - name: Build signed and notarized installers
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}

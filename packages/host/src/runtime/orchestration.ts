@@ -395,26 +395,36 @@ export const layerCompositionForTests = <R>(
 ) => makeOrchestration(options, drivers);
 
 /**
+ * t3's shutdown of the orchestration, as closing `startOrchestration`'s scope runs it: prepare
+ * providers for shutdown, stop their sessions (each released `server_shutdown`), then reconcile
+ * (runs cut off, requests left open). What t3 stores as it does is stored by the time it returns.
+ * A session host's stop runs it early (`ThreadHandle.stop`, `OpenPolicy.stop` `composition`), so
+ * its record holds what it stores; run again as the scope closes, it finds nothing left to stop.
+ */
+export const shutdownOrchestration = Effect.gen(function* () {
+  const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+  const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  yield* recovery.prepareForShutdown.pipe(
+    Effect.ensuring(providerSessions.shutdown),
+    Effect.andThen(recovery.reconcile('shutdown')),
+    Effect.catchCause((cause) =>
+      Effect.logWarning('Orchestration shutdown reconciliation failed', cause),
+    ),
+  );
+});
+
+/**
  * t3's startup and shutdown of the orchestration, in the order `serverRuntimeStartup.ts` runs
  * them (less keybindings, legacy imports and the HTTP server): start the settings runtime,
  * recover provider runtimes, recover delegated tasks, then fork the effect worker that starts
- * turns. Closing the scope prepares providers for shutdown, stops their sessions and reconciles.
+ * turns. Closing the scope runs `shutdownOrchestration`.
  */
 export const startOrchestration = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
 
-  yield* Effect.addFinalizer(() =>
-    recovery.prepareForShutdown.pipe(
-      Effect.ensuring(providerSessions.shutdown),
-      Effect.andThen(recovery.reconcile('shutdown')),
-      Effect.catchCause((cause) =>
-        Effect.logWarning('Orchestration shutdown reconciliation failed', cause),
-      ),
-    ),
-  );
+  yield* Effect.addFinalizer(() => shutdownOrchestration);
   yield* settings.start;
   yield* recovery.recover;
   yield* orchestrator.recoverDelegatedTasks;

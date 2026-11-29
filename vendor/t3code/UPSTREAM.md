@@ -3617,7 +3617,9 @@ In the repository root:
   Consola cannot ship under, `@anthropic-ai/claude-agent-sdk` (Anthropic's
   terms) and `@cursor/sdk` with its platform binaries (Cursor's), so they are
   listed in `NOT_SHIPPED`, each with what installs it and what keeps it out of
-  anything Consola ships. `@pierre/*` declare `apache-2.0` in lower case,
+  anything Consola ships (since 42.34, CON-202, `CLOSED_SOURCE_SDKS`, each with
+  where it goes: the desktop installer carries the Claude Agent SDK's
+  JavaScript). `@pierre/*` declare `apache-2.0` in lower case,
   which the check now reads as SPDX does, without regard to case.
 - `.github/workflows/ci.yml`, job `vendor`: installs, then runs the own
   `typecheck` of every package under `vendor/t3code/packages/*` and

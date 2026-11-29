@@ -52,6 +52,7 @@ import type { HostDriversEnv } from './drivers.ts';
 import {
   layerOrchestration,
   layerOrchestrationForTests,
+  shutdownOrchestration,
   startOrchestration,
 } from './orchestration.ts';
 import type { layerComposition } from './orchestration.ts';
@@ -139,11 +140,24 @@ export type ThreadHandle = {
    */
   readonly ended: Effect.Effect<never, ThreadStreamEnded>;
   /**
-   * Completes once the session is closed (the scope it was opened in closes), before anything it
-   * opened stops: from then on `dispatch` refuses every command, and a dispatch already under way
-   * is waited for (up to `CLOSE_DISPATCH_WAIT`) before the rest closes.
+   * Completes once the session is closed (the scope it was opened in closes, or `stop` ran),
+   * before anything it opened stops: from then on `dispatch` refuses every command, and a dispatch
+   * already under way is waited for (up to `CLOSE_DISPATCH_WAIT`) before the rest closes.
    */
   readonly closed: Effect.Effect<void>;
+  /**
+   * Stops the session ahead of its scope's close, and answers the last sequence its thread stored
+   * once stopped, read from the record (`snapshotSequence()` follows it a moment late). First the
+   * session is closed (`closed`: every command refused from then on, one under way waited for);
+   * then, where the composition is the session's alone (`OpenPolicy.stop` `composition`), the
+   * orchestration is shut down as the composition's close would (`shutdownOrchestration`: its
+   * provider sessions released as t3 releases them at shutdown, then reconciled), so what t3 stores
+   * as it stops a run is stored now, while the thread is still followed. Nothing a client sends
+   * reaches the thread after it, so the session host's record printed through that sequence holds
+   * the thread to its end (`session/adapters/stdoutRecord.ts`). Uninterruptible, and run once:
+   * again, it answers the same.
+   */
+  readonly stop: Effect.Effect<number, ThreadRuntimeError>;
   /**
    * The threads the session's own thread started, which its clients may read and its shell lists
    * after it: what a program added to the session as it opened (`SessionAddition`), such as the
@@ -308,7 +322,14 @@ export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()
   'ThreadRuntimeError',
   {
     sessionId: Schema.String,
-    operation: Schema.Literals(['open', 'dispatch', 'events', 'read its shell', 'read an item']),
+    operation: Schema.Literals([
+      'open',
+      'dispatch',
+      'events',
+      'read its shell',
+      'read an item',
+      'stop',
+    ]),
     cause: Schema.Defect(),
   },
 ) {
@@ -473,6 +494,14 @@ export interface OpenPolicy {
    * orchestration's `ThreadTitleModel`, which every composition here fills: `orchestration.ts`).
    */
   readonly textModel: 'settings' | 'none';
+  /**
+   * What the handle's `stop` ends besides the session's commands: `composition`, the whole
+   * orchestration, shut down as the composition's close would (`shutdownOrchestration`), for a
+   * composition of one session (the session host's), whose providers are its alone; `commands` for
+   * one of many sessions (the machine host's), which lets a closed session's provider sessions go
+   * itself.
+   */
+  readonly stop: 'composition' | 'commands';
   /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
   readonly endEventsAfter?: number;
 }
@@ -678,18 +707,30 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   };
 
   // Closing the session refuses every command from then on, and waits for one under way, before
-  // anything else the session opened stops (this finalizer, added last, runs first).
+  // anything else the session opened stops (this finalizer, added last, runs first). `stop` does
+  // it earlier, then shuts the orchestration down where it is the session's alone.
   const closed = yield* Deferred.make<void>();
   let isClosed = false;
   const dispatching = yield* Semaphore.make(DISPATCH_PERMITS);
-  yield* Effect.addFinalizer(() =>
+  const closeSession = Effect.gen(function* () {
+    isClosed = true;
+    yield* Deferred.succeed(closed, undefined);
+    yield* dispatching
+      .withPermits(DISPATCH_PERMITS)(Effect.void)
+      .pipe(Effect.timeoutOption(CLOSE_DISPATCH_WAIT));
+  });
+  yield* Effect.addFinalizer(() => closeSession);
+  const stop = yield* Effect.cached(
     Effect.gen(function* () {
-      isClosed = true;
-      yield* Deferred.succeed(closed, undefined);
-      yield* dispatching
-        .withPermits(DISPATCH_PERMITS)(Effect.void)
-        .pipe(Effect.timeoutOption(CLOSE_DISPATCH_WAIT));
-    }),
+      yield* closeSession;
+      if (policy.stop === 'composition') {
+        yield* shutdownOrchestration.pipe(Effect.provideContext(context), toStderr);
+      }
+      const stored = yield* orchestrator
+        .getThreadSnapshot(threadId)
+        .pipe(Effect.mapError(failed('stop')));
+      return stored.snapshotSequence;
+    }).pipe(Effect.uninterruptible),
   );
 
   const handle: ThreadHandle = {
@@ -764,6 +805,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     lastActivityMs: () => lastActivity,
     ended: Deferred.await(streamEnded),
     closed: Deferred.await(closed),
+    stop,
     children,
   };
   const opened: OpenedSession<A> = { handle, added };
@@ -802,6 +844,7 @@ const make = (
     return yield* openSessionIn(context, spec, addition, {
       runtimeMode,
       textModel: 'settings',
+      stop: 'composition',
       ...(endEventsAfter === undefined ? {} : { endEventsAfter }),
     });
   });

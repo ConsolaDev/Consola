@@ -37,6 +37,7 @@ import {
   UsageError,
 } from './bin.ts';
 import { isolateMachine } from '../testing/machine.ts';
+import { printedRecord, sealedPrintedRecord } from '../testing/conversationRecord.ts';
 import { loadReplay, REPLAY_TITLE, sendMessage } from '../testing/replay.ts';
 import { signCellPass } from '../testing/cellPass.ts';
 import { connectHost } from '../testing/t3Client.ts';
@@ -68,9 +69,12 @@ type Exited = { readonly code: number | null; readonly signal: NodeJS.Signals | 
 /** A host a test started: its stdout lines as they arrive, its stderr, and how it ended. */
 type Host = {
   readonly pid: number;
-  /** Every stdout line, as printed. */
+  /** Every stdout line, as printed, the record's included. */
   readonly printed: readonly string[];
-  /** The next stdout line, parsed; dies when the host ends first or prints none in time. */
+  /**
+   * The next stdout line that is not the record's (`record-…`, read with `recordOf`), parsed;
+   * dies when the host ends first or prints none in time.
+   */
   readonly next: Effect.Effect<Line>;
   readonly stderr: () => string;
   readonly exited: Effect.Effect<Exited>;
@@ -91,6 +95,9 @@ const machineEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...process.
 const pathWithFirst = (dir: string): string => `${dir}:${process.env.PATH ?? ''}`;
 
 const parseLine = (printed: string): Line => JSON.parse(printed) as Line;
+
+/** Whether a printed line is one of the session's record (`record-head`, `record-event`, …). */
+const isRecordText = (printed: string): boolean => printed.startsWith('{"type":"record-');
 
 /** Starts `node <script> <args>` with the test machine's environment (and `env` over it). */
 const startHost = Effect.fn('startHost')(function* (
@@ -116,7 +123,7 @@ const startHost = Effect.fn('startHost')(function* (
       const printedLine = buffered.slice(0, newline);
       buffered = buffered.slice(newline + 1);
       printed.push(printedLine);
-      Queue.offerUnsafe(lines, printedLine);
+      if (!isRecordText(printedLine)) Queue.offerUnsafe(lines, printedLine);
       newline = buffered.indexOf('\n');
     }
   });
@@ -160,7 +167,32 @@ const expectOnlyHostLines = (printed: readonly string[]) => {
   }
 };
 
-const typesOf = (printed: readonly string[]) => printed.map((each) => parseLine(each).type);
+/** The types of the lines that are not the record's, in order. */
+const typesOf = (printed: readonly string[]) =>
+  printed.filter((each) => !isRecordText(each)).map((each) => parseLine(each).type);
+
+/**
+ * The session's record, which the host printed whole: in the protocol's order, its head naming
+ * `sessionId`, and `record-done` counting its events. Answers the projection it seals to.
+ */
+const expectWholeRecord = (printed: readonly string[], sessionId: string) => {
+  const record = printedRecord(printed);
+  expect(record.inOrder).toBe(true);
+  expect(record.after).toEqual([]);
+  expect(record.head?.threadId).toBe(sessionId);
+  expect(record.events.length).toBeGreaterThan(0);
+  expect(record.done).toEqual({ copy: 'whole', events: record.events.length, appDocuments: 0 });
+  const sealed = sealedPrintedRecord(record);
+  expect(sealed.cutOff).toBeNull();
+  return sealed.projection;
+};
+
+/** Whether `record-done` came before the host's `exit` line. */
+const recordDoneBeforeExit = (printed: readonly string[]) => {
+  const done = printed.findIndex((each) => each.startsWith('{"type":"record-done"'));
+  const exit = printed.findIndex((each) => each.startsWith('{"type":"exit"'));
+  return done !== -1 && exit !== -1 && done < exit;
+};
 
 /** A folder for the test, removed with its scope. */
 const tempFolder = (prefix: string) =>
@@ -329,6 +361,65 @@ describe('consola-host session', () => {
         host.signal('SIGTERM');
         expect(yield* host.exited).toEqual({ code: 0, signal: null });
         expectOnlyHostLines(host.printed);
+        // Its record, printed as it went and done on SIGTERM, seals to the turn it showed.
+        const stored = expectWholeRecord(host.printed, sessionId);
+        expect(stored?.thread.title).toBe(REPLAY_TITLE);
+        expect(stored?.runs.map((run) => run.status)).toEqual(['completed']);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'stopped mid-turn, its record is whole to the thread’s end: the run t3 stopped as it shut down',
+    () =>
+      Effect.gen(function* () {
+        const { variant, text } = yield* loadReplay('simple');
+        const sessionId = 'session-sprocket-stopped-mid-turn';
+        // Each recorded frame waits, so the turn is still running when the host is stopped.
+        const host = yield* startHost(
+          REPLAY_ENTRY,
+          [
+            'simple',
+            'full-access',
+            'session',
+            '--dev',
+            '--session-id',
+            sessionId,
+            '--harness',
+            'claude',
+            '--port',
+            '0',
+          ],
+          { CONSOLA_TEST_REPLAY_PACE_MS: '700', CONSOLA_TEST_REPLAY_CUT_SHORT: '1' },
+        );
+        const ready = yield* host.next;
+        const devPass = yield* host.next;
+        const { client } = yield* connectHost(ready.port as number, devPass.pass as string);
+        const spec = { sessionId, harness: 'claude', cwd: '' } as const;
+        yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+          sendMessage(spec, text, variant.modelSelection),
+        );
+        // The run is under way once the record says so: the CLI took the turn and its answer is
+        // streaming.
+        yield* waitFor(
+          () =>
+            host.printed.some(
+              (each) =>
+                each.startsWith('{"type":"record-event"') &&
+                each.includes('"type":"assistant_message"'),
+            ),
+          'the answer to stream',
+        );
+
+        host.signal('SIGTERM');
+        expect(yield* host.exited).toEqual({ code: 0, signal: null });
+        expectOnlyHostLines(host.printed);
+        // What t3 stored as it stopped the run, before the thread closed, is in the record: the
+        // run as it ended, never as it was running when the host was asked to stop.
+        const stored = expectWholeRecord(host.printed, sessionId);
+        const runs = stored?.runs.map((run) => run.status) ?? [];
+        expect(runs).toEqual(['cancelled']);
+        expect(stored?.runs[0]?.completedAt).not.toBeNull();
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -396,6 +487,10 @@ describe('consola-host session', () => {
         expect(yield* host.exited).toEqual({ code: 0, signal: null });
         expect(typesOf(host.printed).at(-1)).toBe('exit');
         expectOnlyHostLines(host.printed);
+        // The record is done before the host says it exits, and holds the interrupted turn.
+        expect(recordDoneBeforeExit(host.printed)).toBe(true);
+        const stored = expectWholeRecord(host.printed, sessionId);
+        expect(stored?.runs.map((run) => run.status)).toEqual(['interrupted']);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -430,6 +525,8 @@ describe('consola-host session', () => {
         );
         expect(typesOf(host.printed)).not.toContain('exit');
         expectOnlyHostLines(host.printed);
+        // A session that fails still says its record is done.
+        expect(printedRecord(host.printed).done).not.toBeNull();
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -573,6 +670,7 @@ describe('consola-host session', () => {
         );
         expect(typesOf(host.printed)).toEqual(['ready', 'dev-pass']);
         expectOnlyHostLines(host.printed);
+        expect(printedRecord(host.printed).done?.copy).toBe('whole');
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -628,6 +726,8 @@ describe('consola-host session', () => {
         expect(yield* host.exited).toEqual({ code: 0, signal: null });
         expect(typesOf(host.printed)).toEqual(['ready', 'exit']);
         expectOnlyHostLines(host.printed);
+        expect(recordDoneBeforeExit(host.printed)).toBe(true);
+        expectWholeRecord(host.printed, sessionId);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );

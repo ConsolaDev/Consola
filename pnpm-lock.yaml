@@ -619,6 +619,9 @@ importers:
         specifier: ^5.0.11
         version: 5.0.11(@types/react@19.2.10)(react@19.2.4)(use-sync-external-store@1.7.0(react@19.2.4))
     devDependencies:
+      '@electron/asar':
+        specifier: 3.4.1
+        version: 3.4.1
       '@electron/rebuild':
         specifier: ^4.2.0
         version: 4.2.0(supports-color@10.2.2)

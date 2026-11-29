@@ -74,6 +74,14 @@ export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
  */
 export const SESSION_START_ARGV: readonly string[] = ['consola-session-start'];
 
+/**
+ * The command that asks a session's host to finish before its sandbox is stopped: the template's
+ * finish script (`packages/host/sandbox-template/consola-session-finish`), which sends the host
+ * SIGTERM, so it prints its record's `record-done` as it stops, and exits 0 once it has. A template
+ * made before it has no such script (exit 127), and a sandbox whose host is not running answers 1.
+ */
+export const SESSION_FINISH_ARGV: readonly string[] = ['consola-session-finish'];
+
 /** The variable holding the API key each harness signs in with, and only that one. */
 export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
   claude: 'ANTHROPIC_API_KEY',
@@ -723,7 +731,8 @@ export function sandboxLifetimeSeconds(remainingMs: number, leaseSeconds: number
 /**
  * When the runner itself stops a session's sandbox for its lifetime cap, in milliseconds from the
  * session's start (`maxLifetimeMs` being the cap): `stopTimeoutMs`, the longest its stop may take
- * (`SANDBOX_STOP_TIMEOUT`), before the cap, or halfway to a cap under twice that. Its provider
+ * with the host's finish before it (`SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE`), before the
+ * cap, or halfway to a cap under twice that. Its provider
  * stops the sandbox at the cap too (`sandboxLifetimeSeconds`), or up to the second a lifetime is
  * counted in before it. Were the provider first, the session's command would end before the
  * runner's stop, and the session read as a sandbox that ended by itself, `failed`; the runner

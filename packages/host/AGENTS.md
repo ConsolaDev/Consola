@@ -54,9 +54,10 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   `bind.ts`), when the host is idle (`isIdle`, `idle.ts`: no client, no running
   turn, nothing done for the idle minutes), what it runs (`SessionHostSpec`,
   `sessionHostSpec.ts`: the core's `SessionSpec`, which may be an agent run),
-  and an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`,
+  an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`,
   `mcpProtocol.ts`, and `followUp.ts`, a person's follow-up as the orchestrator
-  reads it; "Agent runs").
+  reads it; "Agent runs"), and the record's copy on stdout (`recordCopy.ts`:
+  which line may go next, and what `record-done` says; "The record").
 - `session/runtime/`: an agent run (`agentRun.ts`), its MCP credentials
   (`agentRunMcp.ts`), and how the session host opens its session
   (`agentRunSession.ts`: `openSession`, the core's session with the run added to
@@ -64,7 +65,8 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
 - `session/adapters/`: its server behind a pass (`sessionServer.ts`,
   `listenSessionHost`, over the core's `listenHost`), verifying a pass's
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
-  dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`), and an agent
+  dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`) and the
+  session's record among them (`stdoutRecord.ts`, "The record"), and an agent
   run's `/mcp` (`mcpHttp.ts`) and its follow-ups (`followUpHttp.ts`).
 - `session/main.ts` is the session host's entry: the package's `consola-host`
   bin and the entry its bundle is built from ("The bundle and the session
@@ -116,7 +118,10 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;
   `rpcServer.test.ts` and `threadRuntime.test.ts` compare it with what a client
-  watching the session folded). No other
+  watching the session folded; and the record a host printed on stdout, read
+  line by line as a runner reads it, `printedRecord`, then sealed as a runner
+  seals it, carried as JSON and folded, `sealedPrintedRecord`, which
+  `session/adapters/stdoutRecord.test.ts` and `session/bin.test.ts` read). No other
   ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
   seams, and reach `session/bin.ts` and `machine/bin.ts` (and the machine's
@@ -232,13 +237,16 @@ root), and which the host lists in `devDependencies` alone. A test file takes
 the list of the module it sits beside (`adapters/x.test.ts` `adapters`'s,
 `session/adapters/x.test.ts` `session/adapters`'s, `session/bin.test.ts`
 `session/bin`'s), or of the one it tests (`session/bundle.test.ts` `session/bin`'s,
+`machine/machineBundle.test.ts` and `machine/machineStage.test.ts` `machine/bin`'s,
 `TESTED_MODULE`), and the test kits. Each is its layer's `consola` list in
 `LAYERS`, with a case in the table for every ring. No file names the runner
 (`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
-is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
-scripts ("The bundle and the session template"); `scripts/build-template.ts`
+is the runner's. `scripts/`, outside `src/` and the rings, holds the build
+scripts ("The bundle and the session template", "The machine host"); `scripts/build-template.ts`
 imports `@consola/sandbox/e2b` to build the session template, so
-`@consola/sandbox` is a devDependency of the host.
+`@consola/sandbox` is a devDependency of the host. No ring imports a script; a
+test may (`machine/machineStage.test.ts` runs `scripts/stage-machine.ts`'s
+functions), the one path out of `src/` the boundary test lets a file take.
 
 No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
 as `t3`), tests included, and `package.json`'s `dependencies` name none of it
@@ -302,10 +310,11 @@ program; a program builds on it at three seams:
   starts a composition (`runtime/orchestration.ts`: `layerOrchestration`, one
   session's, or `layerComposition(options)`: its instances and its record, below)
   in the caller's scope, and `openSessionIn(composition, spec, addition, policy)`
-  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode and
+  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode,
   whether it points the composition's text model at the session's instance,
-  "Titles" below). `ThreadRuntime.open` does both per session; the machine
-  host builds one composition and opens many sessions on it.
+  "Titles" below, and what its handle's `stop` ends). `ThreadRuntime.open` does
+  both per session; the machine host builds one composition and opens many
+  sessions on it.
 
 What the core runs is Consola's packages, forked out of t3 (`conversation`,
 `harness-core`, the harnesses, `orchestration`), and the host's own code over
@@ -410,6 +419,7 @@ type ThreadHandle = {
   lastActivityMs(): number;
   ended: Effect<never, ThreadStreamEnded>; // fails once snapshot() would stop following the thread
   closed: Effect<void>; // completes once the session's scope closes; dispatch is refused from then on
+  stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
 };
 
@@ -456,10 +466,23 @@ type ThreadServerView = {
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
 - `closed` completes once the scope the session was opened in closes, before
-  anything the session opened stops (its finalizer runs first): from then on
-  `dispatch` refuses every command, and a dispatch already under way is waited
-  for (up to 5 seconds). The machine host closes a session's sockets on it
-  ("The machine host").
+  anything the session opened stops (its finalizer runs first), or once `stop`
+  runs: from then on `dispatch` refuses every command, and a dispatch already
+  under way is waited for (up to 5 seconds). The machine host closes a
+  session's sockets on it ("The machine host").
+- `stop` stops the session ahead of its scope's close and answers the last
+  sequence its thread stored once stopped, read from the record
+  (`snapshotSequence()` follows it a moment late): it closes the session
+  (`closed`), then, where the composition is the session's alone
+  (`OpenPolicy.stop` `composition`, the session host's), shuts the
+  orchestration down as the composition's close would (`orchestration.ts`'
+  `shutdownOrchestration`: its provider sessions released `server_shutdown`,
+  then reconciled), so what t3 stores as it ends a run (the run cancelled, a
+  request left open) is stored while the thread is still followed; the close
+  runs it again and finds nothing left. The machine host's sessions take
+  `commands` (closing alone), since it lets a session's provider sessions go
+  itself. Uninterruptible, and run once. The session host's record prints
+  through its answer ("The record").
 - `commandOutput(itemId)` is t3's `CommandOutputHub.subscribe` for one of the
   thread's command rows: the hub its provider sessions write to.
 - `mcpApps` is the orchestration's `McpAppRequests` (`mcpApps/McpAppRequests.ts`):
@@ -1243,7 +1266,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `{"type":"title","title":"…"}` and
   `{"type":"status","status":"working"|"waiting"|"idle"}` as they change, and
   `{"type":"exit","reason":"idle"}`; for an agent run, `{"type":"agent-run",…}`
-  as its report changes ("Agent runs"). What the runner makes of each line is
+  as its report changes ("Agent runs"); and the session's record, `record-head`,
+  `record-event` lines and `record-done` ("The record", below). What the runner
+  makes of each line is
   `packages/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
   to stderr
   (`Logger.LogToStderr` over the whole program), and so does every error.
@@ -1261,6 +1286,56 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   said too. t3 titles a
   thread twice on its first message, from the message's title seed and then
   with its generated title, so both are lines.
+- **The record** (`session/adapters/stdoutRecord.ts`, `printRecord`, its
+  decisions `session/core/recordCopy.ts`): the session's own thread as an ended
+  session's record, for the runner to copy out before the sandbox stops
+  (`packages/runner-protocol/AGENTS.md`, "Copying a record out"). Once `ready`
+  (and the dev pass) is written, it follows `ThreadHandle.events()`, which
+  replays what the thread stored and then each new event, never the shell's
+  `events`, which for an agent run holds its dispatched agents' threads too
+  (the record's reader refuses another thread's event): `record-head` with the
+  first event (`threadId` the session's id, `startedAt` that event's time, the
+  thread's creation), then a `record-event` for each, the event as
+  `encodeConversationRecordEvent` encodes it. Each line is
+  `JSON.stringify({ type, … })`, `type` first, as the runner reads a record
+  line up to its cap only when it starts `{"type":"record-`. As the session
+  stops, however it stops (`record.done` before the `exit` line of an idle
+  exit, the printer's scope finalizer for a signal or a failure, which runs
+  before the thread closes), it stops the thread first (`ThreadHandle.stop`:
+  no command a client sends reaches it from then on, and t3's shutdown stores
+  what it stores as it ends a run), prints what the thread stored to its end,
+  the last sequence the stop read, and then `record-done` with the copy and how
+  many event lines it printed (`appDocuments` 0 until 42.46, CON-214), the stop
+  and the printing within `RECORD_CATCH_UP` (8 s, under the runner's 10 s wait
+  for it), and nothing of the record after it. So whole means to the thread's
+  end, not to a moment: a message or an approval's answer a client sent as the
+  host stopped is in the record, or was refused (`SessionClosed`). A head is
+  printed with the first event, so a host that stops before one prints no
+  record at all.
+  - **It never holds up a turn.** The events come from t3's bounded
+    subscription (`streamStoredEventsFrom`): t3 publishes to an unbounded hub
+    and buffers what a subscriber has not taken, up to 1,000 events or 8 MiB,
+    and fails a subscriber past that, never the thread. Each line is handed to
+    stdout once the one before it is written, so a pipe the runner reads slowly
+    slows the copy alone. A subscription that fails stops the copy there, and
+    `record-done` says `fell-behind`; so does one that has not printed what was
+    stored when `RECORD_CATCH_UP` runs out, or whose stop did not answer by
+    then (a stop under way is let finish, since t3's shutdown is not cut
+    short).
+  - **The caps.** An event whose line would pass
+    `CONVERSATION_RECORD_LINE_MAX_BYTES` (bytes of UTF-8, without the newline),
+    or that would take the record's lines past `CONVERSATION_RECORD_MAX_BYTES`,
+    stops the copy before it: `record-done` says `too-large`. Either way the
+    events printed are the first of the thread's, in order.
+  - **One line at a time, counted whole.** An event's lines are printed
+    uninterruptibly, so the copy's end waits for the line in hand and
+    `record-done`'s counts are the lines printed.
+  - **On E2B the runner asks first.** E2B's stop destroys the sandbox at once,
+    so the runner asks the host to finish before it: the template's
+    `consola-session-finish` sends the host SIGTERM ("Signals", below), on
+    which it prints `record-done`, and the runner stops the sandbox once it has
+    read it ("The bundle and the session template";
+    `packages/runner/AGENTS.md`, "Copying a session's record out").
 - **Idle exit.** Each second the host asks `isIdle` with the server's
   `connectedClients()`, whether a turn runs (`working`), and the last activity:
   the thread's (`lastActivityMs`) or the last moment a client was connected,
@@ -1277,9 +1352,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   question (`waiting`) does not hold it: with no page connected and no turn
   running, the host exits once the idle minutes pass, and the request, the
   thread and its history (t3's in-memory SQLite) go with it.
-- **Signals.** SIGTERM and SIGINT interrupt the program: its scope closes (the
-  server, the thread, the provider session and the CLI it runs), then the
-  process exits 0 (1, with a message, if that takes over 15 seconds). That
+- **Signals.** SIGTERM and SIGINT interrupt the program: its scope closes
+  (`record-done` first, then the server, the thread, the provider session and
+  the CLI it runs), then the process exits 0 (1, with a message, if that takes over 15 seconds). That
   holds from the first moment: loading the program takes seconds, and the bin
   (`session/main.ts`) listens for both before it loads anything, so a signal that
   comes meanwhile never ends the process by the signal. Node hands it over
@@ -1338,7 +1413,19 @@ message sent through a ticket for the pass, `status` and `title` lines, exit 0 o
 the real bin for `ready`, `dev-pass`, a socket opened with a ticket for the pass, SIGTERM
 with no process left (a fake `claude` that stays running, as the capabilities
 probe's would), the cell's key, the idle exit, and the start failures. Each
-asserts that every stdout line is a `HostLine`.
+asserts that every stdout line is a `HostLine`; the record's lines are read
+apart (`printedRecord`), and the replay's record, done on SIGTERM or before an
+idle exit's `exit` line, seals whole to the turn the session showed. Stopped
+mid-turn (each recorded frame paced, `CONSOLA_TEST_REPLAY_PACE_MS`, the replay
+`CONSOLA_TEST_REPLAY_CUT_SHORT`, so its close does not fail on the frames left
+unplayed), the record still seals whole, to the run as t3's shutdown ended it
+(`cancelled`), never as it was running when the host was asked to stop.
+`session/adapters/stdoutRecord.test.ts` holds the record's own cases over the
+`tool_call_denied_write` replay: sealed, it folds to what a client watching from
+the start folded, through the thread's end, with a command after the stop
+refused (`SessionClosed`); what is stored when it starts; `too-large` at either
+cap; `fell-behind` for a subscription that fails and for a catch-up that runs
+out; and no record for a thread with no event.
 
 ## Agent runs
 
@@ -1572,9 +1659,18 @@ own the same way.
   `ANTHROPIC_API_KEY`), and then `exec`s `node /opt/consola/consola-host.mjs
   session … --cwd /workspace/repo --bind 0.0.0.0 --port 7420 --pass-public-key
   … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10}`, with `--agent-run
-  "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there). Bound past loopback,
+  "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there), having
+  written its pid (`exec` keeps it, so it is the host's) to
+  `/workspace/.consola/host.pid`. Bound past loopback,
   the host's descriptor names no platform or version ("Before the socket").
   Stdout is the runner's: nothing else is printed there.
+- **The finish script**, `consola-session-finish` (POSIX `sh`, beside the start
+  script), which the runner runs before it stops a ready session's sandbox
+  (`SESSION_FINISH_ARGV`): it sends that pid SIGTERM, so the host prints its
+  record's `record-done` as it stops ("The record"), and exits 0; with no pid
+  file, or a pid that is no positive whole number (`0` would signal its own
+  process group) or no process, it signals nothing and exits 1. A template built before it has no such script, and its stops seal
+  `unfinished`. `scripts/build-template.ts` stages it with the start script.
 - **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
   Claude's SDK in,
@@ -1706,7 +1802,12 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   on any socket, refuses to start (`Another machine host has the state folder <dir> open.`)
   rather than open the same record.
 - **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
-  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
+  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`,
+  always set (Claude's `makeClaudeQueryOptions`: the record's binary, else the person's own
+  `claude` on the `PATH`), so the SDK never looks for a Claude Code of its own. A Mac with no
+  `claude` there says so in the turn's error, in words (Claude's `ClaudeCodeNotFoundError`): Claude
+  Code is not installed on the `PATH`, or at the record's binary path, and to install it or set the
+  harness's binary path, rather than that a CLI exited.
   The composition composes Codex's installation service built on its first use
   (`CodexInstallation.layerLazy`, CON-236): t3's runs `codex --version` from the `PATH` as it is
   built, and the host's Codex, never a managed one, asks only for its compatibility policy, which
@@ -1736,7 +1837,29 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   SDK's JavaScript beside the bundle as an ordinary production dependency (42.34, CON-202), never
   inside it, and never the SDK's own Claude Code executables (the workspace's overrides never
   install them). `@ff-labs/fff-node` and `ffi-rs` are external too, as in the session host's
-  bundle, and so must sit beside it.
+  bundle, and so must sit beside it. What is external is `MACHINE_RUN_TIME_PACKAGES`
+  (`scripts/stage-machine.ts`).
+- **The stage**, as the installer carries it: `node scripts/stage-machine.ts --out <dir>
+  [--platform darwin] [--arch arm64|x64]` (this machine's by default) writes the bundle's two files
+  (no metafile), and in `node_modules/`, as real files in a flat layout, each run-time package with
+  what it loads, at the version the workspace package that depends on it resolves (the lockfile's,
+  with pnpm's patches applied, fff-node's included): its `dependencies`, and the
+  `optionalDependencies` whose `os`, `cpu` and `libc` fit the target (each native build). It takes
+  them from the workspace's own install and downloads nothing: an optional package the target needs
+  that the install lacks (another architecture's native build, which the lockfile names with its
+  platform) stops it, naming the install that adds it (`pnpm install --frozen-lockfile
+  --cpu=arm64,x64`). It fails closed: an optional package neither installed nor in the lockfile
+  stops it as well, unless the lockfile's `overrides:` drop it with `'-'` (`droppedByOverride`, as
+  the workspace drops the SDK's own executables; a selector with a version range counts as no
+  drop). `planMachineStage` says what a stage carries without writing it, which the desktop's
+  `afterPack` requires in the packed app. A package's peers are not carried: none of them loads one (the SDK's `sdk.mjs`
+  holds its own), and `machineBundle.test.ts` runs a Claude turn from a stage. It refuses any
+  `@anthropic-ai/claude-agent-sdk-<platform>`, and a folder that holds anything but an earlier
+  stage. `package.json` names the run-time packages as its dependencies. The desktop's packaging
+  runs it once per architecture it packs (`apps/desktop/scripts/machine-host-pack.mjs`, root
+  `AGENTS.md`, "Build Outputs"), and the app carries the stage in
+  `Contents/Resources/machine-host/`, where Electron's own Node (`ELECTRON_RUN_AS_NODE`, Node 24
+  in Electron 43) starts it.
 - **Tests.** `adapters/socketPath.test.ts` (the socket's modes, a socket admitted with no end, the
   paths it refuses, a dead host's socket taken over), `core/socketPath.test.ts`,
   `machine/core/harnessRecord.test.ts`, and `machine/adapters/machineServer.test.ts`, the machine
@@ -1757,8 +1880,16 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings
   and its lock; and the refusals (a harness it does not run, a bad body, a chunked one past the
   cap). `machine/machineBundle.test.ts` builds the
-  bundle, reads its metafile, runs it from a folder laid out as the installer will and sees it
-  refuse to start without the SDK beside it.
+  bundle, reads its metafile, stages it for this machine (real files, no metafile, the run-time
+  packages, none of the SDK's own executables) and runs it from there: it starts and stops, it
+  refuses to start without the SDK beside it, and a Claude session on a record that pins nothing
+  runs a turn through the SDK the stage carries, on the fake `claude` on the `PATH`, or, with none
+  there, ends its turn saying Claude Code is not installed. `machine/machineStage.test.ts` stages
+  from a workspace of its own: a native build for the target and not another's, a target the
+  install lacks refused with the install that adds it, an optional package in no install and not
+  in the lockfile refused unless an override drops it (the workspace's own lockfile read too), the
+  plan equal to the stage, the SDK's own executables never carried, an earlier stage replaced and
+  nothing else cleared.
 
 ## Running it
 
@@ -1769,6 +1900,7 @@ node packages/host/src/session/main.ts session --dev --harness claude --cwd <fol
 pnpm --filter @consola/host bundle      # dist/session/consola-host.mjs ("The bundle and the session template")
 node packages/host/src/machine/main.ts --state-dir <dir>   # the machine host, on <dir>/socket/host.sock
 pnpm --filter @consola/host bundle:machine   # dist/machine/consola-machine-host.mjs ("The machine host")
+node packages/host/scripts/stage-machine.ts --out <dir>   # that bundle as the installer carries it
 ```
 
 The host loads its Consola dependency, `@consola/runner-protocol`, from its built `dist/`, and
@@ -1866,15 +1998,17 @@ t3 that it builds on keep t3's MIT licence (each with t3's `LICENSE`).
   in the provider snapshot. It reads Claude's `settings.json` files, whose
   `env` may hold an API key, and keeps only their non-secret `env` keys
   (`readClaudeSettingsEnv`, above). It passes `pathToClaudeCodeExecutable` for Claude,
-  never the SDK's bundled copy.
+  always, never leaving the SDK to find a Claude Code of its own.
 - The Cursor SDK (`@cursor/sdk`) is never bundled into anything the host builds.
-- The machine host's bundle holds no closed-source SDK: the desktop installer
-  carries the Claude Agent SDK's JavaScript beside it, as an ordinary
-  dependency (42.34, CON-202), never its native executables.
 - `@anthropic-ai/claude-agent-sdk` is a closed-source SDK Consola uses as an
-  ordinary dependency and never hands out (root `AGENTS.md`, "Licensing").
-  The host's bundle holds it ("The bundle and the session template"),
-  which is allowed because the bundle and the `consola-session` template
-  live only in Consola's own E2B account. Local builds are fine.
+  ordinary dependency of `@consola/harness-claude` (root `AGENTS.md`,
+  "Licensing"). The machine host's bundle holds none of it: the desktop
+  installer carries its JavaScript beside the bundle, as an ordinary
+  production dependency (the stage, "The machine host"; 42.34, CON-202). The
+  session host's bundle holds it inline ("The bundle and the session
+  template"), which only Consola's own deployments may do: that bundle and the
+  `consola-session` template live only in Consola's own E2B account and are
+  never published. Neither ever carries the SDK's own Claude Code
+  executables. Local builds are fine.
 - Fixtures and examples use Acme, Sprocket and the `sprocket` org, never real
   names.
