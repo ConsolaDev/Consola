@@ -19,10 +19,10 @@ import {
 import { type ProviderInstanceId } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { cursorClient } from "@t3tools/provider-cursor/client";
+import { cursorClient } from "@consola/harness-cursor/client";
 import { grokClient } from "@t3tools/provider-grok/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
-import { museClient } from "@t3tools/provider-muse/client";
+import { museClient } from "@consola/harness-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
 import {

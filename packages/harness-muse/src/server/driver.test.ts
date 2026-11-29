@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from "@consola/harness-core";
 import {
   ProviderInstanceId,
   ProviderSessionId,
@@ -27,7 +27,7 @@ vi.mock("./sdk.ts", { spy: true });
 
 const layerTest = TestProviderHost.layer({
   runBackgroundWork: false,
-  settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
+  settings: { ...DEFAULT_PROVIDER_HOST_SETTINGS, enableProviderUpdateChecks: false },
 }).pipe(
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(IdAllocator.layer),

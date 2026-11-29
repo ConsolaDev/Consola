@@ -1,6 +1,6 @@
 import type { ServerProviderUsageWindow } from "@consola/harness-core";
 import type { CursorSettings } from "../settings.ts";
-import { CURSOR_USAGE_WINDOWS } from "@t3tools/shared/usageLimits";
+import { CURSOR_USAGE_WINDOWS } from "../usageWindows.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -3,6 +3,8 @@ import { defineProviderClient } from "@consola/harness-core/client";
 
 import { CursorSettings } from "./settings.ts";
 
+export { CURSOR_USAGE_WINDOWS } from "./usageWindows.ts";
+
 export const cursorClient = defineProviderClient({
   driverKind: ProviderDriverKind.make("cursor"),
   label: "Cursor",

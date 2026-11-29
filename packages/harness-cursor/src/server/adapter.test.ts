@@ -33,7 +33,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 
-import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import { symlinksSupported } from "@consola/harness-testing/symlinks";
 import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";

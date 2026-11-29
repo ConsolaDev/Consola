@@ -29,7 +29,7 @@ import {
 import type { MuseSettings } from "../settings.ts";
 import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
-import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { formatDuration } from "./formatDuration.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
