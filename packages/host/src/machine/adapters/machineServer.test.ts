@@ -969,6 +969,43 @@ describe('the machine host', () => {
   );
 
   it(
+    'stops as on SIGTERM once its stdin ends, with --end-with-stdin (the pipe main holds, which closes as main ends)',
+    async () => {
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const child = spawn(
+        process.execPath,
+        [
+          REPLAY_MACHINE,
+          'simple',
+          'full-access',
+          '--state-dir',
+          offlineState(),
+          '--socket',
+          socketPath,
+          '--end-with-stdin',
+        ],
+        { stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+      await new Promise<void>((resolve) => {
+        let stdout = '';
+        child.stdout?.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString();
+          if (stdout.includes('\n')) resolve();
+        });
+      });
+      expect(lstatSync(socketPath).isSocket()).toBe(true);
+      // Written to, it keeps serving: only the pipe's end stops it.
+      child.stdin?.write('anything\n');
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
+      child.stdin?.end();
+      expect(await closed).toBe(0);
+      expect(existsSync(socketPath)).toBe(false);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'makes its state folder private, its record and settings 0600 (a fresh one with update checks off), and refuses a second host on it',
     async () => {
       const stateDir = join(folder('mh-'), 'state');
