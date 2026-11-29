@@ -594,8 +594,12 @@ describe("a record's MCP app documents", () => {
     expect(await rowsOf('s-1')).toEqual({ entries: 1, contents: 1 });
     // Nor does the route take such an id to the store: none is kept.
     for (const id of [...odd, 'h'.repeat(257)]) {
-      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({ kind: 'not_found' });
-      expect(await gatewayAppDocument(seeing(), `s-1${id.slice(-1)}`, 's-1-html-😀', 'person-1')).toEqual({
+      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({
+        kind: 'not_found',
+      });
+      expect(
+        await gatewayAppDocument(seeing(), `s-1${id.slice(-1)}`, 's-1-html-😀', 'person-1'),
+      ).toEqual({
         kind: 'not_found',
       });
     }
@@ -620,6 +624,7 @@ describe("a record's MCP app documents", () => {
     expect(await gatewayAppDocument(seeing(), 's-1', 's-1-html-1', 'person-1')).toEqual({
       kind: 'not_found',
     });
+    expect(await rowsOf('s-1')).toEqual({ entries: 0, contents: 0 });
   });
 
   it('serves the gateway a document only for a person who still sees the session, read live', async () => {
@@ -644,7 +649,6 @@ describe("a record's MCP app documents", () => {
     expect(await gatewayAppDocument(ports, 's-1', 's-1-html-1', 'person-1')).toEqual({
       kind: 'not_found',
     });
-    expect(await rowsOf('s-1')).toEqual({ entries: 0, contents: 0 });
   });
 });
 
