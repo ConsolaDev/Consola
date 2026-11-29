@@ -1,0 +1,271 @@
+import type {
+  FactoryMcpConnections,
+  McpChange,
+  McpConnection,
+  McpConnections,
+  McpDraft,
+  McpFailure,
+  McpGrant,
+  McpProblems,
+} from '../domain/mcpConnections';
+import type { ApiOptions } from './api';
+import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
+
+/*
+ * MCP connections (CON-228), from the API: the workspace's, one added, changed, granted, checked
+ * and removed, and a factory's view of them. Every call names the workspace the page shows,
+ * through `workspaceCalls`, answers in domain types and never throws; anything it does not expect
+ * is `unavailable`. A key goes out in `add` and `edit` and is never kept or answered.
+ */
+
+type Answer = { data?: unknown; error?: unknown; response: Response };
+type Failure = Exclude<McpFailure, { kind: 'name-taken' }>;
+type Invalid = { kind: 'invalid'; messages: McpProblems };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isConnection(value: unknown): value is McpConnection {
+  return (
+    isObject(value) &&
+    typeof value.connectionId === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.health === 'string' &&
+    Array.isArray(value.grants)
+  );
+}
+
+function isConnections(value: unknown): value is McpConnections {
+  return (
+    isObject(value) &&
+    typeof value.canManage === 'boolean' &&
+    typeof value.relayConfigured === 'boolean' &&
+    Array.isArray(value.connections) &&
+    value.connections.every(isConnection)
+  );
+}
+
+function isFactoryView(value: unknown): value is FactoryMcpConnections {
+  return (
+    isObject(value) &&
+    typeof value.canManage === 'boolean' &&
+    Array.isArray(value.connections) &&
+    value.connections.every(isConnection) &&
+    Array.isArray(value.agents)
+  );
+}
+
+const FIELDS: ReadonlySet<unknown> = new Set(['name', 'displayName', 'url', 'header', 'apiKey']);
+
+function invalidOf(error: unknown): Invalid | null {
+  if (!isObject(error) || error.error !== 'invalid_connection') return null;
+  const messages: McpProblems = {};
+  const problems: unknown = error.problems;
+  if (Array.isArray(problems)) {
+    for (const problem of problems) {
+      if (isObject(problem) && FIELDS.has(problem.field) && typeof problem.message === 'string') {
+        messages[problem.field as keyof McpProblems] ??= problem.message;
+      }
+    }
+  }
+  return { kind: 'invalid', messages };
+}
+
+/** The answers any route shares, or null for one a call reads itself. */
+function sharedAnswer(answer: Answer): Failure | null {
+  const { status } = answer.response;
+  const code = codeOf(answer.error);
+  if (status === 403 && code === 'not_allowed') return { kind: 'not-allowed' };
+  if (status === 404 && (code === 'connection_not_found' || code === 'factory_not_found')) {
+    return { kind: 'not-found' };
+  }
+  if (status === 503) {
+    if (code === 'connections_not_configured') return { kind: 'not-configured' };
+    if (code === 'relay_not_configured') return { kind: 'relay-not-configured' };
+    if (code === 'relay_unavailable') return { kind: 'relay-unavailable' };
+  }
+  return null;
+}
+
+type Granted = Array<{ factoryId: string; access: McpGrant['access'] }>;
+
+export type McpConnectionsService = {
+  load(workspace: {
+    id: string;
+  }): Promise<{ kind: 'loaded'; connections: McpConnections } | Failure>;
+  add(
+    workspace: { id: string },
+    draft: McpDraft,
+  ): Promise<
+    { kind: 'added'; connection: McpConnection } | Invalid | { kind: 'name-taken' } | Failure
+  >;
+  /** Sends only what is given: a key left empty, or a field left out, stays as it is. */
+  edit(
+    workspace: { id: string },
+    connectionId: string,
+    change: McpChange,
+  ): Promise<{ kind: 'edited'; connection: McpConnection } | Invalid | Failure>;
+  setGrants(
+    workspace: { id: string },
+    connectionId: string,
+    grants: Granted,
+  ): Promise<{ kind: 'granted'; connection: McpConnection } | Failure>;
+  check(
+    workspace: { id: string },
+    connectionId: string,
+  ): Promise<{ kind: 'checked'; connection: McpConnection } | Failure>;
+  remove(workspace: { id: string }, connectionId: string): Promise<{ kind: 'removed' } | Failure>;
+  loadForFactory(
+    workspace: { id: string },
+    factoryId: string,
+  ): Promise<{ kind: 'found'; view: FactoryMcpConnections } | Failure>;
+};
+
+/** The MCP connections service. The page uses `mcpConnectionsService`; a test builds its own. */
+export function createMcpConnectionsService(options: ApiOptions = {}): McpConnectionsService {
+  const onWorkspace = workspaceCalls(options);
+
+  return {
+    async load(workspace) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) => api.GET('/api/mcp-connections'));
+        if ('kind' in answer) return answer;
+        if (answer.response.status === 200 && isConnections(answer.data)) {
+          return { kind: 'loaded', connections: answer.data };
+        }
+        return UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async add(workspace, draft) {
+      try {
+        const { name, displayName, url, scheme, apiKey, owner, grants } = draft;
+        const header = draft.header.trim();
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.POST('/api/mcp-connections', {
+            body: {
+              name,
+              displayName: displayName.trim(),
+              url,
+              ...(header === '' ? {} : { header }),
+              scheme,
+              apiKey,
+              owner,
+              grants,
+            },
+          }),
+        );
+        if ('kind' in answer) return answer;
+        const { data, error, response } = answer;
+        if (response.status === 201 && isConnection(data)) {
+          return { kind: 'added', connection: data };
+        }
+        if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
+        if (response.status === 409 && codeOf(error) === 'name_taken') {
+          return { kind: 'name-taken' };
+        }
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async edit(workspace, connectionId, change) {
+      try {
+        const body: McpChange = {};
+        if (change.displayName !== undefined) body.displayName = change.displayName.trim();
+        if (change.url !== undefined) body.url = change.url;
+        if (change.header !== undefined) body.header = change.header.trim();
+        if (change.scheme !== undefined) body.scheme = change.scheme;
+        if (change.apiKey !== undefined && change.apiKey !== '') body.apiKey = change.apiKey;
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.PATCH('/api/mcp-connections/{connectionId}', {
+            params: { path: { connectionId } },
+            body,
+          }),
+        );
+        if ('kind' in answer) return answer;
+        const { data, error, response } = answer;
+        if (response.status === 200 && isConnection(data)) {
+          return { kind: 'edited', connection: data };
+        }
+        if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async setGrants(workspace, connectionId, grants) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.PUT('/api/mcp-connections/{connectionId}/grants', {
+            params: { path: { connectionId } },
+            body: { grants },
+          }),
+        );
+        if ('kind' in answer) return answer;
+        if (answer.response.status === 200 && isConnection(answer.data)) {
+          return { kind: 'granted', connection: answer.data };
+        }
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async check(workspace, connectionId) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.POST('/api/mcp-connections/{connectionId}/check', {
+            params: { path: { connectionId } },
+          }),
+        );
+        if ('kind' in answer) return answer;
+        if (answer.response.status === 200 && isConnection(answer.data)) {
+          return { kind: 'checked', connection: answer.data };
+        }
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async remove(workspace, connectionId) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.DELETE('/api/mcp-connections/{connectionId}', {
+            params: { path: { connectionId } },
+          }),
+        );
+        if ('kind' in answer) return answer;
+        if (answer.response.status === 204) return { kind: 'removed' };
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async loadForFactory(workspace, factoryId) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.GET('/api/factories/{factoryId}/mcp-connections', {
+            params: { path: { factoryId } },
+          }),
+        );
+        if ('kind' in answer) return answer;
+        if (answer.response.status === 200 && isFactoryView(answer.data)) {
+          return { kind: 'found', view: answer.data };
+        }
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+  };
+}
+
+export const mcpConnectionsService = createMcpConnectionsService();
