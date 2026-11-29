@@ -567,7 +567,12 @@ entry files) are gone, and `pnpm-workspace.yaml` no longer lists `vendor/t3code/
   `TerminalProviderEnvironment`); and the package's own `vite.config.ts`, `tsconfig.json`,
   `tsconfig.effect.json`, setup files (`src/testing/`) and boundary test.
 
-So no lifted file is left in this folder: the package holds 724 files under `src/` (23 of them
+- One copied file changed: `packages/ssh/src/launcherTestHarness.ts`, whose launcher test runs
+  the server's `cli/sshHelper.ts` by path, now names it at
+  `../../packages/orchestration/src/cli/sshHelper.ts` (from this folder), where it moved. The
+  helper stays in the orchestration only for that test (42.54 takes both).
+
+So no lifted file is left in this folder: the package holds 725 files under `src/` (23 of them
 tests) where the tree held 793. Of the 31 copied packages, the 18 still here hold 1,073 files,
 as before; the three the lifted files pulled in (`ssh`, `tailscale`, `issue-tracker-jira`) stay,
 though nothing imports the Jira tracker any more (42.54, CON-222).

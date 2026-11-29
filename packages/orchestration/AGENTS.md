@@ -116,6 +116,10 @@ cuts (the boundary test's `LEFT_BEHIND`):
   managed policy's limits (`policy/managedLimits.ts`).
 - Issue trackers (`@t3tools/issue-tracker-*`) and t3's workflows: no longer
   imported (their files went with `layerProduction`).
+- `cli/sshHelper.ts` (t3's `__ssh-helper` command) is reached by nothing here:
+  it stays because `@t3tools/ssh`'s launcher test runs it by path
+  (`vendor/t3code/packages/ssh/src/launcherTestHarness.ts`), and goes with
+  `ssh`.
 
 ## The rule
 
