@@ -39,8 +39,8 @@ const run = (sessionId: string): RelayRun => ({
   sessionId,
   factoryId: 'factory-support',
   servers: [
-    { name: 'tracker', connectionId: 'c1', tools: ['list_issues', 'save_comment'] },
-    { name: 'docs', connectionId: 'c2', tools: ['search'] },
+    { name: 'tracker', connectionId: 'c1', tools: ['list_issues', 'save_comment'], bare: false },
+    { name: 'docs', connectionId: 'c2', tools: ['search'], bare: true },
   ],
   createdAt: '2026-11-29T10:00:00.000Z',
 });
@@ -53,6 +53,7 @@ beforeEach(async () => {
   const sessions = createCloudSessionStore(db);
   await sessions.insert(session('s1'));
   await sessions.insert(session('s2'));
+  await sessions.insert(session('s3'));
 });
 afterEach(() => close());
 
@@ -82,6 +83,14 @@ describe('the relay token store', () => {
     for (const [sessionId, servers] of [
       ['s1', 'not json'],
       ['s2', JSON.stringify({ factoryId: 'f', servers: [{ name: 'tracker', tools: [1] }] })],
+      [
+        's3',
+        // A row that does not say whether the file named the server bare.
+        JSON.stringify({
+          factoryId: 'f',
+          servers: [{ name: 'tracker', connectionId: 'c1', tools: ['list_issues'] }],
+        }),
+      ],
     ] as const) {
       await db.insert(relayTokens).values({
         workspaceId: W,
@@ -93,6 +102,7 @@ describe('the relay token store', () => {
     }
     expect(await store.findByHash(`s1-${HASH}`)).toBeNull();
     expect(await store.findByHash(`s2-${HASH}`)).toBeNull();
-    expect(await store.findForSessions(['s1', 's2'])).toEqual([]);
+    expect(await store.findByHash(`s3-${HASH}`)).toBeNull();
+    expect(await store.findForSessions(['s1', 's2', 's3'])).toEqual([]);
   });
 });

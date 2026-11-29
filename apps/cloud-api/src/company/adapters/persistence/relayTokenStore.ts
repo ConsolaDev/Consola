@@ -30,11 +30,17 @@ function readServers(text: string): { factoryId: string; servers: ResolvedServer
       !isRecord(each) ||
       typeof each.name !== 'string' ||
       typeof each.connectionId !== 'string' ||
-      !isStrings(each.tools)
+      !isStrings(each.tools) ||
+      typeof each.bare !== 'boolean'
     ) {
       return null;
     }
-    servers.push({ name: each.name, connectionId: each.connectionId, tools: [...each.tools] });
+    servers.push({
+      name: each.name,
+      connectionId: each.connectionId,
+      tools: [...each.tools],
+      bare: each.bare,
+    });
   }
   return { factoryId: value.factoryId, servers };
 }

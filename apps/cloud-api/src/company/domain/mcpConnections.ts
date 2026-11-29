@@ -71,7 +71,12 @@ export type AvailableConnection = {
   tools: ToolList | null;
 };
 
-export type ResolvedServer = { name: string; connectionId: string; tools: string[] };
+/**
+ * A server an agent names, as resolved for a run: its connection and the tools it may call.
+ * `bare` when the file named the server with no tools (its read-only tools, then): a bare name
+ * never gives a tool that writes, so a later Check that marks one writing takes it away.
+ */
+export type ResolvedServer = { name: string; connectionId: string; tools: string[]; bare: boolean };
 
 export type ServerProblemCode =
   | 'not_connected'
@@ -269,7 +274,9 @@ export function resolveAgentServers(
             `\`${name}\` has no read-only tools: name the tools this agent may use.`,
           ),
         );
-      } else resolved.push({ name, connectionId: connection.connectionId, tools: readOnly });
+      } else {
+        resolved.push({ name, connectionId: connection.connectionId, tools: readOnly, bare: true });
+      }
       continue;
     }
     let clean = true;
@@ -296,7 +303,12 @@ export function resolveAgentServers(
       }
     }
     if (clean) {
-      resolved.push({ name, connectionId: connection.connectionId, tools: [...server.tools] });
+      resolved.push({
+        name,
+        connectionId: connection.connectionId,
+        tools: [...server.tools],
+        bare: false,
+      });
     }
   }
   return { resolved, problems };

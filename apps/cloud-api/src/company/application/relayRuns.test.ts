@@ -167,18 +167,22 @@ async function linear(
   return answer.connection.connectionId;
 }
 
-/** A run of Support in session `s1`, given `linear` with `tools` (two, by default), and its token. */
+/**
+ * A run of Support in session `s1`, given `linear` with `tools` (two, by default), and its token.
+ * `bare` when the file named the server with no tools.
+ */
 async function runOf(
   connectionId: string,
   status: CloudSessionStatus = 'running',
   tools = ['list_issues', 'save_comment'],
+  bare = false,
 ) {
   await sessions.insert(session('s1', status));
   const { token } = await runsWith().mint({
     workspaceId: W,
     sessionId: 's1',
     factoryId: support.id,
-    servers: [{ name: 'linear', connectionId, tools }],
+    servers: [{ name: 'linear', connectionId, tools, bare }],
   });
   return token;
 }
@@ -258,15 +262,60 @@ describe('resolve', () => {
     expect(await resolve(token)).toMatchObject({ kind: 'resolved', answer: { connectionId } });
   });
 
-  it('keeps the tools the run started with, whatever the server lists since', async () => {
+  it('gives no tool the run did not start with, whatever the server lists since', async () => {
     const connectionId = await linear();
     const token = await runOf(connectionId);
-    next = { kind: 'tools', tools: [tool('delete_issue', false)], toolsHash: LIVE_HASH };
+    next = {
+      kind: 'tools',
+      tools: [...LISTED.tools, tool('delete_issue', false), tool('get_issue', true)],
+      toolsHash: LIVE_HASH,
+    };
     expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
     expect(await resolve(token)).toMatchObject({
       kind: 'resolved',
       answer: { tools: ['list_issues', 'save_comment'] },
     });
+  });
+
+  it('drops, under a write grant, a tool the checked list no longer has', async () => {
+    const connectionId = await linear();
+    const token = await runOf(connectionId);
+    next = { kind: 'tools', tools: [tool('list_issues', true)], toolsHash: LIVE_HASH };
+    expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
+    expect(await resolve(token)).toMatchObject({
+      kind: 'resolved',
+      answer: { tools: ['list_issues'] },
+    });
+    next = { kind: 'tools', tools: [tool('search', true)], toolsHash: LIVE_HASH };
+    expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
+    expect(await resolve(token)).toEqual({ kind: 'unknown' });
+  });
+
+  it('keeps, for a server the file named bare, only the tools the checked list still marks read-only, whatever the grant', async () => {
+    const connectionId = await linear('workspace', 'write');
+    const token = await runOf(connectionId, 'running', ['list_issues', 'get_issue'], true);
+    next = {
+      kind: 'tools',
+      tools: [tool('list_issues', false), tool('get_issue', true), tool('search', true)],
+      toolsHash: LIVE_HASH,
+    };
+    expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
+    expect(await resolve(token)).toMatchObject({
+      kind: 'resolved',
+      answer: { tools: ['get_issue'] },
+    });
+  });
+
+  it('answers unknown, under a write grant, once an address edit reads no list', async () => {
+    const connectionId = await linear();
+    const token = await runOf(connectionId);
+    next = { kind: 'unreachable', message: 'The relay could not reach the server.' };
+    const edited = await connections().edit(eli(), connectionId, {
+      url: 'https://mcp.elsewhere.example/mcp',
+    });
+    expect(edited.kind).toBe('edited');
+    expect((await store.toolLists(W)).get(connectionId)).toBeUndefined();
+    expect(await resolve(token)).toEqual({ kind: 'unknown' });
   });
 
   it('drops the write tool once the grant is lowered to read, and keeps the read-only one', async () => {
@@ -357,7 +406,7 @@ describe('resolve across workspaces', () => {
       workspaceId: 'cobalt',
       sessionId: 's1',
       factoryId: support.id,
-      servers: [{ name: 'linear', connectionId, tools: ['list_issues'] }],
+      servers: [{ name: 'linear', connectionId, tools: ['list_issues'], bare: false }],
     });
     expect(await resolve(token)).toEqual({ kind: 'ended' });
     expect(reported).toEqual([]);
@@ -514,8 +563,8 @@ describe('recordCalls', () => {
       sessionId: 's1',
       factoryId: support.id,
       servers: [
-        { name: 'linear', connectionId: kept, tools: ['list_issues'] },
-        { name: 'sentry', connectionId: removed, tools: ['list_issues'] },
+        { name: 'linear', connectionId: kept, tools: ['list_issues'], bare: false },
+        { name: 'sentry', connectionId: removed, tools: ['list_issues'], bare: false },
       ],
     });
     expect((await connections().remove(eli(), removed)).kind).toBe('removed');

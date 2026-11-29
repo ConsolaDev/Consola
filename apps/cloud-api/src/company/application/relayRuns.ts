@@ -96,10 +96,10 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * given the server; its connection is still there, and still granted to the run's factory (a
      * factory's own connection has its grant too); some of its tools are left under the grant as
      * it is now (`toolsUnderGrant`); its key opens. The tools are those the run was given as it
-     * started, never more: a `write` grant keeps them all, and a grant lowered to `read` keeps
-     * only those the checked list marks read-only. The connection's health is not asked: it is the
-     * last check's word, and a server unreachable then may answer now. A key that does not open
-     * leaves the connection `needs_reconnect`.
+     * started, never more, that the checked list still has: a grant lowered to `read`, or a server
+     * the file named bare, keeps only those the list marks read-only, and no list read keeps none.
+     * The connection's health is not asked: it is the last check's word, and a server unreachable
+     * then may answer now. A key that does not open leaves the connection `needs_reconnect`.
      */
     async resolve(tokenHash: string, server: string): Promise<RelayResolving> {
       const run = await tokens.findByHash(tokenHash);
@@ -120,7 +120,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
       if (connection === null) return UNKNOWN;
       const [available] = availableToFactory(factoryId, [connection], grants, lists);
       if (available === undefined) return UNKNOWN;
-      const tools = toolsUnderGrant(given.tools, available);
+      const tools = toolsUnderGrant(given, available);
       if (tools.length === 0) return UNKNOWN;
       const about = `MCP connection ${connectionId} (workspace ${workspaceId}, session ${sessionId})`;
       const { sealer } = ports;

@@ -206,7 +206,7 @@ describe('resolveAgentServers', () => {
   it('gives a bare name the read-only tools of the checked list', () => {
     const out = resolveAgentServers([{ name: 'linear' }], [avail('linear', 'read', linear)]);
     expect(out).toEqual({
-      resolved: [{ name: 'linear', connectionId: 'c-linear', tools: ['get_issue'] }],
+      resolved: [{ name: 'linear', connectionId: 'c-linear', tools: ['get_issue'], bare: true }],
       problems: [],
     });
   });
@@ -217,6 +217,7 @@ describe('resolveAgentServers', () => {
       [avail('linear', 'write', linear)],
     );
     expect(out.resolved[0]?.tools).toEqual(['get_issue', 'save_comment']);
+    expect(out.resolved[0]?.bare).toBe(false);
     expect(out.problems).toEqual([]);
   });
 

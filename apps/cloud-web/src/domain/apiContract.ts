@@ -7137,7 +7137,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description A token the app did not make, a server the run was not given, a connection gone or no longer granted to the run's factory, or none of the run's tools left under the grant as it is now. The relay drops what it kept for the token. */
+                /** @description A token the app did not make, a server the run was not given, a connection gone or no longer granted to the run's factory, or none of the run's tools left under the checked list and the grant as they are now. The relay drops what it kept for the token. */
                 404: {
                     headers: {
                         /** @description Never kept by a cache. */

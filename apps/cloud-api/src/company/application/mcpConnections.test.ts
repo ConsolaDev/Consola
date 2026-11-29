@@ -813,7 +813,7 @@ describe('serversForRun', () => {
       new Map([
         [
           'orchestrator',
-          [{ name: 'linear', connectionId: own.connectionId, tools: ['list_issues'] }],
+          [{ name: 'linear', connectionId: own.connectionId, tools: ['list_issues'], bare: true }],
         ],
         ['reviewer', []],
       ]),

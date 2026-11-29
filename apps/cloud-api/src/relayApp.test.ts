@@ -190,6 +190,7 @@ async function aRunningRun(): Promise<Running> {
         name: 'tracker',
         connectionId: connection.connectionId,
         tools: ['list_issues', 'save_comment'],
+        bare: false,
       },
     ],
   });

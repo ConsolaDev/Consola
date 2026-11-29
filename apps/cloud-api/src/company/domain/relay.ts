@@ -27,8 +27,8 @@ export type RelayCallOutcome = (typeof RELAY_CALL_OUTCOMES)[number];
 
 /**
  * A run's relay token, as the app keeps it: never the token, only its hash's row. `servers` are
- * the servers the run's agents name, each with the connection it resolved to and the tools it may
- * call, fixed when the run started.
+ * the servers the run's agents name, each with the connection it resolved to, the tools it may
+ * call and whether the file named it bare, fixed when the run started.
  */
 export type RelayRun = {
   workspaceId: string;
@@ -77,18 +77,22 @@ export type McpCallRecord = Omit<RelayCall, 'liveHash'> & { callId: string; fact
 
 /**
  * The tools a run may call on a connection now: those it was given as it started, narrowed by the
- * factory's grant as it is now. A `write` grant keeps them all, and raising a grant mid-run
- * gives nothing new. A `read` grant keeps only those the connection's checked list marks
- * read-only, so a grant lowered mid-run takes the write tools away at the relay's next ask; a
- * tool the list no longer has goes too, and with no list read, all of them.
+ * connection's checked list and the factory's grant as they are now, so nothing is ever added
+ * (raising a grant mid-run gives nothing new). Under either grant, a tool the list no longer has
+ * goes, and with no list read (an address edit whose probe listed nothing), all of them. A `read`
+ * grant keeps only those the list marks read-only, so a grant lowered mid-run takes the write
+ * tools away at the relay's next ask; and a server the file named bare keeps only those, whatever
+ * the grant, since a bare name never gives a tool that writes.
  */
 export function toolsUnderGrant(
-  given: readonly string[],
+  given: Pick<ResolvedServer, 'tools' | 'bare'>,
   connection: Pick<AvailableConnection, 'access' | 'tools'>,
 ): string[] {
-  if (connection.access === 'write') return [...given];
   const listed = connection.tools?.tools ?? [];
-  return given.filter((name) => listed.some((tool) => tool.name === name && tool.readOnly));
+  const readOnlyAlone = given.bare || connection.access === 'read';
+  return given.tools.filter((name) =>
+    listed.some((tool) => tool.name === name && (tool.readOnly || !readOnlyAlone)),
+  );
 }
 
 const ID_MAX = 128;

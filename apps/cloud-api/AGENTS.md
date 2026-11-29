@@ -2086,7 +2086,9 @@ call out for MCP is the relay's internal door.
   now), and kept as the SHA-256 of the whole token alone,
   one per session (`relay_token_pk`, and `relay_token_hash` unique), with what
   the run was given, as JSON: `{ factoryId, servers: [{ name, connectionId,
-  tools }] }`, what `serversForRun` resolved. It goes with its session. There
+  tools, bare }] }`, what `serversForRun` resolved (`bare` when the file named
+  the server with no tools), read back strictly: a row of another shape reaches
+  nothing. It goes with its session. There
   is no `revoked_at`: a session that ended is the revocation.
 - **The routes** (`company/adapters/http/relayContract.ts`, served by
   `relay.ts`, `RELAY_ROUTES`). The relay is no person: each route checks
@@ -2107,11 +2109,13 @@ call out for MCP is the relay's internal door.
     `starting` or `running` (else 410 `ended`); the run was given the server;
     its connection is still there and still granted to the run's factory
     (`availableToFactory`: a factory's own connection has its own grant); some
-    of the run's tools are left under the grant as it is now
-    (`toolsUnderGrant`: a `write` grant keeps the run's tools, and raising one
-    gives nothing new; a `read` grant keeps only those the checked list marks
-    read-only, so a grant lowered mid-run takes the write tools away), each
-    else 404; the key opens under `sealBinding` (else 503 `unavailable`, and
+    of the run's tools are left under the checked list and the grant as they
+    are now (`toolsUnderGrant`: only the run's tools the list still has, so
+    raising a grant gives nothing new, and none while no list is read, as after
+    an address edit whose probe listed nothing; a `read` grant, or a server
+    the file named bare, keeps only those the list marks read-only, so a grant
+    lowered mid-run, or a Check that finds a tool writes, takes the write tools
+    away), each else 404; the key opens under `sealBinding` (else 503 `unavailable`, and
     the connection reads `needs_reconnect`; with no `CONNECTION_SECRETS_KEY`,
     503 and nothing changes). `headers` are `credentialHeaders(settings,
     key)`; `until` is now plus `RELAY_ANSWER_SECONDS` (60), the longest the
