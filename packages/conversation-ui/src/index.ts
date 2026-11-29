@@ -26,3 +26,5 @@ export {
   type ConversationViewSettings,
   useConversationView,
 } from './context.ts';
+export type { ConversationAppHost, McpAppCommandRunner } from './apps/appHost.ts';
+export { appDocumentAddress } from './apps/documentAddress.ts';

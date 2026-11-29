@@ -18,6 +18,7 @@ import type { UIEvent } from 'react';
 
 import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
+import type { ConversationAppHost } from '../apps/appHost.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
@@ -44,6 +45,11 @@ export interface ConversationTimelineProps {
   readonly imageOrigins?: readonly string[] | undefined;
   /** A `data:` or `blob:` URL the app made for an attachment's preview (`ConversationViewSettings`). */
   readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
+  /**
+   * Draws MCP apps: where their saved documents are served and how their requests run
+   * (`ConversationAppHost`). Without it, a tool with an app is a plain row.
+   */
+  readonly appHost?: ConversationAppHost | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -62,6 +68,7 @@ export function ConversationTimeline({
   error,
   imageOrigins,
   attachmentPreviewUrl,
+  appHost,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const rows = useMemo(() => timelineRows(projection), [projection]);
@@ -72,8 +79,8 @@ export function ConversationTimeline({
     [originsKey],
   );
   const settings = useMemo<ConversationViewSettings>(
-    () => ({ imagePolicy, attachmentPreviewUrl }),
-    [imagePolicy, attachmentPreviewUrl],
+    () => ({ imagePolicy, attachmentPreviewUrl, appHost }),
+    [imagePolicy, attachmentPreviewUrl, appHost],
   );
 
   const scroller = useRef<HTMLElement>(null);
