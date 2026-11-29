@@ -46,6 +46,7 @@ const ACCOUNT_TABLES: Record<string, string> = {
   organization: 'the workspace registry: its id is the workspace id',
   member: "Better Auth's membership, keyed by organization_id",
   invitation: "Better Auth's membership, keyed by organization_id",
+  invitation_send: 'accounts: the invite emails sent, counted for the send limits',
 };
 
 /**
@@ -182,9 +183,9 @@ function addColumn(table: TableFacts, definition: string): void {
   if (inline) table.references.set(`${table.name}.${column.name}`, inline[1] ?? '');
 }
 
-/** A statement that changes nothing the rules read. */
+/** A statement that changes nothing the rules read: an index, a type, or rows deleted. */
 const LEFT_ALONE =
-  /^(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE SCHEMA|CREATE TYPE|CREATE EXTENSION)\b/i;
+  /^(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE SCHEMA|CREATE TYPE|CREATE EXTENSION|DELETE FROM)\b/i;
 
 /** A change to a table that touches neither its columns' names, types and nulls nor its keys out. */
 const CHANGE_LEFT_ALONE =
@@ -265,7 +266,13 @@ function tablesOfMigrations(migrations: readonly string[]): TableFacts[] {
   const statements = migrations.flatMap((migration) =>
     migration
       .split('--> statement-breakpoint')
-      .map((statement) => statement.trim().replace(/;$/, ''))
+      // A hand-written migration's comments say why, and change nothing.
+      .map((statement) =>
+        statement
+          .replaceAll(/^\s*--.*$/gm, '')
+          .trim()
+          .replace(/;$/, ''),
+      )
       .filter((statement) => statement !== ''),
   );
 
@@ -647,6 +654,16 @@ ALTER TABLE "note" DROP CONSTRAINT "note_author_fk";`;
       'note: has a foreign key into user',
     ]);
     expect(ruleBreaks(tablesOfMigrations([made, undone]), { user: 'a person' }, {})).toEqual([]);
+  });
+
+  it('reads comments and deleted rows as changing no table', () => {
+    const made = `CREATE TABLE "note" ("workspace_id" text);`;
+    const cleaned = `-- Why the rows go.
+DELETE FROM "note" WHERE "workspace_id" IS NULL;
+--> statement-breakpoint
+-- And what keeps them out.
+CREATE UNIQUE INDEX "note_workspace_unique" ON "note" USING btree ("workspace_id");`;
+    expect(tablesOfMigrations([made, cleaned])).toEqual(tablesOfMigrations([made]));
   });
 
   it('refuses a migration it cannot read rather than guess', () => {

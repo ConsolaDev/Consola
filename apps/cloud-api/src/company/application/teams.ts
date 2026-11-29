@@ -1,5 +1,11 @@
 import type { Caller } from '../domain/caller.js';
-import { checkTeamName, mayManageTeams, teamsSeenBy, withCurrentMembers } from '../domain/team.js';
+import {
+  checkTeamName,
+  invitationsSeenBy,
+  mayManageTeams,
+  teamsSeenBy,
+  withCurrentMembers,
+} from '../domain/team.js';
 import type { Team, TeamProblem } from '../domain/team.js';
 import type { MembershipReader, TeamStore } from './ports.js';
 
@@ -15,22 +21,24 @@ import type { MembershipReader, TeamStore } from './ports.js';
  */
 
 /**
- * The teams as an answer shows them: with the places of the workspace's members now alone
- * (`withCurrentMembers`), so someone who left the workspace is never listed in one of its teams.
+ * The teams as an answer shows them to the caller: with the places of the workspace's members
+ * now alone (`withCurrentMembers`), so someone who left the workspace is never listed in one of
+ * its teams, and with the invitations they hold only for a caller who manages teams
+ * (`invitationsSeenBy`).
  */
 async function shown(
   membership: MembershipReader,
-  workspaceId: string,
+  caller: Caller,
   teams: readonly Team[],
 ): Promise<Team[]> {
-  const members = new Set(await membership.memberIds(workspaceId));
-  return teams.map((team) => withCurrentMembers(team, members));
+  const members = new Set(await membership.memberIds(caller.workspaceId));
+  return teams.map((team) => invitationsSeenBy(caller.role, withCurrentMembers(team, members)));
 }
 
 /** One team, as `shown` shows it. */
-async function shownTeam(membership: MembershipReader, workspaceId: string, team: Team) {
-  const [only] = await shown(membership, workspaceId, [team]);
-  return only ?? team;
+async function shownTeam(membership: MembershipReader, caller: Caller, team: Team) {
+  const [only] = await shown(membership, caller, [team]);
+  return only ?? invitationsSeenBy(caller.role, team);
 }
 
 /** The caller's role does not manage teams. */
@@ -55,7 +63,7 @@ export async function listTeams(
   const seen = teamsSeenBy(caller, await teams.list(workspaceId));
   return {
     kind: 'listed',
-    teams: await shown(membership, workspaceId, seen),
+    teams: await shown(membership, caller, seen),
     canManage: mayManageTeams(caller.role),
   };
 }
@@ -101,7 +109,7 @@ export async function renameTeam(
 
   const team = await teams.rename(caller.workspaceId, teamId, name.name);
   if (team === 'not-found' || team === 'name-taken') return { kind: team };
-  return { kind: 'renamed', team: await shownTeam(membership, caller.workspaceId, team) };
+  return { kind: 'renamed', team: await shownTeam(membership, caller, team) };
 }
 
 export type TeamDeletion =
@@ -152,7 +160,7 @@ export async function addTeamMember(
 
   const team = await teams.addMember(caller.workspaceId, teamId, personId);
   if (team === 'not-found') return { kind: team };
-  return { kind: 'changed', team: await shownTeam(membership, caller.workspaceId, team) };
+  return { kind: 'changed', team: await shownTeam(membership, caller, team) };
 }
 
 /** Takes a person out of a team of the caller's workspace. Someone not in it changes nothing. */
@@ -167,5 +175,5 @@ export async function removeTeamMember(
 
   const team = await teams.removeMember(caller.workspaceId, teamId, personId);
   if (team === 'not-found') return { kind: 'not-found' };
-  return { kind: 'changed', team: await shownTeam(membership, caller.workspaceId, team) };
+  return { kind: 'changed', team: await shownTeam(membership, caller, team) };
 }

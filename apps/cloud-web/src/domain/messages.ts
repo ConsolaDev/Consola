@@ -1,5 +1,6 @@
 import { WORKSPACE_NAME_MAX, WORKSPACE_SLUG_MAX } from './workspace';
 import type { CreateWorkspaceAnswer, SwitchWorkspaceAnswer, WorkspaceProblem } from './workspace';
+import { messageForRefusal } from './refusal';
 import type { SetIconAnswer } from './workspaceIcons';
 
 const NEEDS_VERIFIED_EMAIL = 'Consola Cloud needs a Google account with a verified email address.';
@@ -91,9 +92,10 @@ export const SLUG_HINT = 'Lowercase letters, digits and dashes. No two workspace
 
 /** What the icon picker says when the icon could not be set. */
 export function messageForIconFailure(
-  answer: Extract<SetIconAnswer, { kind: 'not-allowed' | 'unavailable' }>,
+  answer: Extract<SetIconAnswer, { kind: 'not-allowed' | 'switched' | 'unavailable' }>,
 ): string {
-  return answer.kind === 'not-allowed'
-    ? 'Only the workspace’s owners and admins can change its icon.'
-    : NOT_ANSWERING;
+  if (answer.kind === 'not-allowed') {
+    return 'Only the workspace’s owners and admins can change its icon.';
+  }
+  return answer.kind === 'switched' ? messageForRefusal(answer) : NOT_ANSWERING;
 }

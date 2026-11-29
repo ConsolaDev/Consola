@@ -43,6 +43,20 @@
       "when": 1795917356408,
       "tag": "0005_conversation_records",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795926330468,
+      "tag": "0006_member_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795926352868,
+      "tag": "0007_invitations",
+      "breakpoints": true
     }
   ]
 }

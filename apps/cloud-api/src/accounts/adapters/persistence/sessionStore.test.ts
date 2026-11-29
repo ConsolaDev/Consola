@@ -51,6 +51,14 @@ describe('the session store', () => {
     expect(await activeOf('s2')).toBe('acme');
   });
 
+  it('clears the active workspace with null, of that session only', async () => {
+    await session('s1', 'dana', '2026-11-01', 'acme');
+    await session('s2', 'dana', '2026-11-02', 'acme');
+    await sessions.setActiveWorkspace({ sessionId: 's1', workspaceId: null });
+    expect(await activeOf('s1')).toBeNull();
+    expect(await activeOf('s2')).toBe('acme');
+  });
+
   it('marks the session as used when it sets the workspace', async () => {
     await session('s1', 'dana', '2026-11-01', 'acme');
     await session('s2', 'dana', '2026-11-02', 'sprocket');

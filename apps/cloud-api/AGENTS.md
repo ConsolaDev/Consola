@@ -64,8 +64,9 @@ src/
   builds the one HTTP app and hands it to each part, wires the membership port
   (`MembershipReader`, which `company` declares and `accounts` implements) and
   the session reader (`whoIsAsking`, from accounts' `currentSession`), and
-  hands accounts' workspace store the hook that makes a workspace's first team
-  (`openWorkspace`, below, "A workspace is born whole");
+  hands accounts' stores the hooks that keep company's teams true to who is,
+  or will be, in a workspace (`openWorkspace` and the others, below, "A
+  workspace is born whole" and "Members");
 - inside each part, the layer rules hold (below, "The layers");
 - of the workspace's packages, only `@consola/runner-protocol` and
   `@consola/factory-spec` may be imported, and only from `company` and from
@@ -154,7 +155,11 @@ Each part is built in rings, and imports point inward only.
   (`defaultActiveWorkspace`), who may change how a workspace looks
   (`mayManageWorkspace`) and the icons it may wear (`WORKSPACE_ICONS`,
   `checkWorkspaceIcon` in `workspaceIcon.ts`), and `Workspace`, `MyWorkspace`,
-  `Person` and `SignedIn`. It is plain TypeScript, with no I/O and no package.
+  `Person` and `SignedIn`; and what people in a workspace may do
+  (`memberRules.ts`: `mayInviteAs`, `mayManage`, `memberActions`,
+  `wouldLeaveNoOwner`) and what an invite is (`invitation.ts`: states, limits,
+  `judgeAcceptance`; `invitationEmail.ts`: the email's words). It is plain
+  TypeScript, with no I/O and no package.
 - `accounts/application/` holds the use cases (`createWorkspace`,
   `listMyWorkspaces`, `setActiveWorkspace`, `setWorkspaceIcon`,
   `listActiveWorkspaceMembers`, `workspaceForNewSession`, `mayCreateAccount`,
@@ -169,6 +174,8 @@ Each part is built in rings, and imports point inward only.
     `company`'s `MembershipReader` and imports nothing from `company`;
   - `auth/` is Better Auth (`betterAuth.ts`). Its hooks call use cases and run
     no query of their own;
+  - `tokens/` makes an invite's token and its hash (`inviteTokens.ts`), and
+    `email/` is the Resend mailer (`resendMailer.ts`), which imports no SDK;
   - `http/` is accounts' routes: `contract.ts` declares them, and `app.ts`
     registers them (`ACCOUNT_ROUTES`, `registerAccountRoutes`). Each route asks
     a use case and maps its answer to a status and a body.
@@ -309,7 +316,11 @@ Each part is built in rings, and imports point inward only.
   the creation transaction is handed from accounts to company:
   `workspaceOpening`, which `compose.ts` hands accounts' stores, is the
   `onCreated` hook that runs `company`'s `openWorkspace` on accounts'
-  transaction, with the one cast of the transaction, commented there.
+  transaction, with the one cast of the transaction (`inCompany`), commented
+  there. `membershipChanges` hands accounts' member and invite stores the
+  other four (below, "Members"). `compose.ts` spreads the ring's hooks into the
+  stores when the app is built, so a test that spies on a hook sets it before
+  the app is built (`restart({})`).
 - `src/main.ts` loads the environment (`.env`, for any variable the shell
   leaves unset), opens and migrates the database, calls `composeApi` and
   serves. It calls `injectWebSocket(server)` for the runner's socket, and on
@@ -482,7 +493,8 @@ header. The workspace is the session's active one, and the role is read from
   (`GET /api/runner`, behind the runner's secret) and the session gateway's
   routes (`GET /api/gateway/sessions/{sessionId}/route` and
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
-  session gateway") take no `requireCaller` and no `x-consola-workspace`,
+  session gateway"), and an invite's preview (`GET /api/invitations/{token}`,
+  the token is the secret, below, "Invites") take no `requireCaller` and no `x-consola-workspace`,
   since no page calls them through the client. A new one needs a reason as
   good, and the company suite's "every route" test has to name it
   (`OPEN_ROUTES`).
@@ -520,7 +532,14 @@ and they are accounts':
   (`listActiveWorkspaceMembers`). Every member may list them: company data
   names people by id only (rule 2, above), so this is how the web app puts a
   name to them (8.2, Teams). No workspace open is 409 `no_active_workspace`;
-  one the person is not in is 403 `not_a_member`;
+  one the person is not in is 403 `not_a_member`. The answer also says what
+  the caller may do (`canInvite`, `inviteRoles`, and per member `actions`), so
+  the web app never reads a role (below, "Members");
+- `PATCH /api/me/workspace/members/{personId}`, `DELETE` the same path and
+  `POST /api/me/workspace/leave`: a member's role, their removal and leaving
+  (below, "Members");
+- the invites' routes, `/api/me/workspace/invitations…`, `/api/invitations/…`
+  and `/api/me/invitations…` (below, "Invites");
 - `GET /api/workspaces`: the person's workspaces, in the order they joined.
   Every workspace an answer names carries its `icon` and `canManage`, whether
   the person may change it (`mayManageWorkspace`), so the web app shows its
@@ -548,11 +567,13 @@ session's `active_organization_id`), and every route it brings is closed:
   clients never have two to choose from.
 
 A member's role is one of `WORKSPACE_ROLES` (`owner`, `admin`, `member`, in
-`shared/`), and the stores read back only a listed one (`roleOf`). Membership
-comes only from making a workspace for now, as its `owner` (`CREATOR_ROLE`):
-signing in joins nothing. Invites, roles and removal (project 3) are routes of
-Consola's own too, on Better Auth's `member` and `invitation` tables, and keep
-the workspace's teams true to `member` in the same transaction (below). Better
+`shared/`), and the stores read back only a listed one (`roleOf`). A
+person is in a workspace by making it, as its `owner` (`CREATOR_ROLE`), or by
+accepting an invite ("Invites"): signing in joins nothing. Roles, removal,
+leaving and invites are routes of Consola's own too, on Better Auth's
+`member` and `invitation` tables, and keep the workspace's teams true to
+`member` in the same transaction (below, "Members"). One row per person and
+workspace (`member_organization_user_unique`). Better
 Auth's `delete-user` route stays off (its default): deleting an account would
 take its `member` rows with it, past that hook, so turning it on means taking
 the person out of every team first. A new session starts in the workspace
@@ -600,12 +621,123 @@ accounts' route list, so a new route is added there on purpose.
   `MembershipReader` whether they are in the workspace (409
   `not_a_workspace_member` if not). `team_member` keeps its foreign key to
   `team`.
-- **Adding and removing members** have no routes yet. When project 3 adds
-  them, each uses the same kind of hook, in the same transaction as its change
-  to `member`: adding a member puts them in the workspace's first team, and
-  removing one takes them out of every team. A role change keeps the teams a
-  member is in, so a person taken out of the first team is not put back by
-  one.
+- **Adding and removing members** use the same kind of hook, in the same
+  transaction as their change to `member` (below, "Members"): joining puts
+  the person in the workspace's first team, and leaving takes them out of
+  every team. A role change keeps the teams a member is in, so a person taken
+  out of the first team is not put back by one.
+
+## Members
+
+Accounts' stores call the ring's hooks inside the transaction that changes
+`member` or `invitation`, each on accounts' own transaction, which `company`'s
+functions use as theirs (`inCompany`, `src/persistence/database.ts`). A hook
+that throws undoes the whole change.
+
+- `onCreated` (`WorkspaceStore.create`): `openWorkspace`, the workspace is
+  born whole (above).
+- `onLeft` (`MembershipWrites`, a removal or someone leaving; the same transaction also cancels the pending invites to their address in that workspace, calling `onInvitationClosed` for each, so an invite made in the gap before they joined cannot bring them back): `leaveWorkspace`
+  takes the person out of every team there and drops their Slack links there.
+- `onInvited` (`InvitationStore.create`): `holdInvitationTeams` holds the
+  teams the invite joins them to (`invitation_team`, company's table, with its
+  `workspace_id`). A team the workspace does not have makes the hook answer so,
+  and the invite is rolled back (400 `team_unknown`).
+- `onJoined` (`InvitationStore.accept`): `joinWorkspace` first clears any
+  place or link left from an earlier stay, then puts the person in the first
+  team and in every team the invite held, and lets go of the holds.
+- `onInvitationClosed` (revoke, decline, and an accept by someone who is a
+  member already): `dropInvitationTeams` lets go of the holds, so no team
+  shows an invite nobody can accept.
+
+The rules are `domain/memberRules.ts`, and the answers carry them so a page
+shows controls by what the API says: an owner may give or invite as any role,
+an admin as `admin` or `member` and may act on anyone but an owner, a member
+may do none of it. The last owner can neither be demoted, removed nor leave
+(409 `last_owner`).
+
+- **The routes** are `PATCH` and `DELETE /api/me/workspace/members/{personId}`
+  and `POST /api/me/workspace/leave`. Nobody removes themselves: they leave.
+  Removal and leaving end the person's cloud sessions in the workspace too
+  (`company`'s `cloudSessions`), and a removal stands when those cannot be
+  ended: the failure is logged and not retried, so the sessions may keep
+  running until they end on their own.
+- **The writes lock, then judge.** `MembershipWrites` locks the workspace's
+  owner rows, the target's and the asker's (`FOR UPDATE … ORDER BY id`, in id
+  order so two changes never wait on each other in a circle), then judges the
+  last-owner rule and the permission again on the locked rows, never on what
+  the use case read before: a change that waited reads the rows as the other
+  left them. Accepting locks the invitation row and share-locks the sender's
+  and the person's `member` rows in the same id order.
+- **Accounts routes that act on the active workspace** check
+  `x-consola-workspace` as company's do (409 `workspace_switched`;
+  `WORKSPACE_HEADER` lives in `src/shared/`). The ones that cannot, because
+  the person is not in the workspace yet, say so (accepting and declining an
+  invite, `GET /api/me/invitations`).
+- **Concurrency is tested on PGlite**, which runs one transaction at a time,
+  so the locks are right by reading, not by a test of two connections. A
+  real-Postgres two-connection test is not part of the suite yet.
+
+## Invites
+
+An invite is a Better Auth `invitation` row (`email`, `role`, `status`,
+`expires_at`, `inviter_id`) with this app's own columns beside it: the token's
+hash, the last email's status and `invitation_send`, the log of emails sent.
+The use cases are `accounts/application/invitations.ts`, the store
+`adapters/persistence/invitationStore.ts`.
+
+- **Who may.** An owner invites as any role, an admin as `admin` or `member`,
+  a member not at all (`mayInviteAs`; 403 `not_allowed`). Resending, making a
+  new link and revoking are `mayManageInvitation`: an owner for any invite, an
+  admin for any but an owner's. The list (`GET …/invitations`, owners and
+  admins) says `canManage` per invite. An invite may name teams (`teamIds`, at
+  most 50) the person joins with it.
+- **The token.** 32 random bytes, base64url (`inviteTokens.ts`); only its
+  SHA-256 is stored, so the link cannot be read back: a new one is made by
+  resending or `POST …/link`, and the earlier one stops working. The link is
+  `<PUBLIC_URL>/#/invite/<token>`. The preview `GET /api/invitations/{token}`
+  is open (a session is optional and no header is taken; it is in the company
+  suite's `OPEN_ROUTES`): with a session, the answer also says whether the
+  invite is for the person signed in (`forYou`). The token is the secret, and it shows a masked address (`maskEmail`) and never
+  the invite's id. The token travels in that URL's path, so it appears in the
+  access logs of any proxy in front of the API.
+- **States.** The API says `pending`, `accepted`, `declined`, `revoked`,
+  `expired` or `sender_cannot_grant`; the database keeps Better Auth's
+  `pending`, `accepted`, `rejected` and `canceled`. `invitationState` reads
+  the stored status first, then the expiry (seven days from the send), then
+  whether the sender is still in the workspace with a role that may invite as
+  the invite's: otherwise `sender_cannot_grant`, until someone resends it.
+- **Accepting**, by link or by id (`POST /api/invitations/{token}/accept`,
+  `POST /api/me/invitations/{invitationId}/accept`), judges in this order
+  (`judgeAcceptance`): the person's address is verified and is the invited one,
+  whatever its case (403 `invitation_for_another_email`); they are a member
+  already and the invite is pending or accepted (the same answer as a first
+  accept, 200: a pending one is used up); any other state is 410
+  `invitation_closed`, with its state, as it is for a person who is not a member
+  and whose invite is not pending (one who accepted and was removed since stays
+  out on the same link); then they join, with the
+  invite's role, and their session opens the workspace. The sender's standing
+  is the fourth check, inside the state. Declining takes the first and third.
+  `GET /api/me/invitations` lists the pending invites to the person's
+  verified address, leaving out expired ones and ones whose sender cannot
+  grant.
+- **Limits and the send log.** With a mailer, at most 50 emails per sender
+  (across workspaces), 50 per workspace and 3 per address in a workspace in 24
+  hours; without one nothing is sent and only the limit of 200 pending invites
+  per workspace holds. Each is 429 `invite_limit`. An address is
+  at most 254 characters. A send is reserved inside the transaction of the
+  change (`emailsLeft`) under `pg_advisory_xact_lock`, the sender's and then
+  the workspace's, always in that order, and logged there; revoked invites
+  count, and a failed send counts too, so inviting again and again never sends
+  more. A resend gives the person as its sender and an expired invite a new
+  week.
+- **The mailer.** `RESEND_API_KEY` and `EMAIL_FROM`, both or neither
+  (`config.ts` refuses one without the other). With both, `composeApi` builds
+  the Resend mailer, which sends with `fetch`, times out and answers only
+  `sent` or `failed`, and logs nothing of the message. With neither, no email
+  goes: an invite is made, its link handed back, and its `emailStatus` is
+  `off`. A new link (`…/link`) also sets `off`, since nobody was emailed it.
+  No test reaches Resend: the suites hand `composeApi` a recording fake.
+  Names in the subject are cut to 40 characters (`invitationEmail.ts`).
 
 ## Regions
 
@@ -970,9 +1102,8 @@ all under `company/`.
   `person_id`, `added_at`). A team member's row points at its team through
   both ids, so a place is always in a team of its own workspace. `person_id`
   is the person's id, with no foreign key (rule 2): only a member of the
-  workspace is put in one of its teams (below), and once project 3 adds
-  removal, a member who leaves the workspace leaves every team in the same
-  transaction ("A workspace is born whole").
+  workspace is put in one of its teams (below), and a member who leaves
+  or is removed leaves every team in the same transaction ("Members").
 - **The first team.** Every workspace has exactly one (`team_first_unique`),
   called `FIRST_TEAM_NAME` (`General`) until someone renames it. It is made
   with the workspace, in the same transaction, by `openWorkspace`, with the
@@ -2030,7 +2161,9 @@ holds the runner's secret or the pass key.
 
 PGlite runs one transaction at a time, so a test of what concurrent
 transactions do proves something only on a real Postgres. A compare-and-set
-is therefore also tested directly, on the store.
+is therefore also tested directly, on the store, and the locks of members and
+invites ("Members") are right by reading: a real-Postgres two-connection test
+is not part of the suite yet.
 
 ## Generated files
 
@@ -2052,6 +2185,13 @@ is therefore also tested directly, on the store.
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started
   again at `0000_init` when the apps merged, so a database from before it is
   not migrated: delete `.data` and start fresh (`README.md`).
+- `database.test.ts` holds `ONLY_IN_THE_CHAIN`: the indexes only the
+  migrations make, which the comparison with a database made from the schema
+  leaves out, each with its reason (`member_organization_user_unique`, which
+  Better Auth's generator cannot write as a composite index, and
+  `invitation_pending_email_unique`, a partial index). A new one is added
+  there with its reason, and the test fails if one named there is not in the
+  chain.
 - For a required column on a table that has rows, drizzle-kit writes
   `ADD COLUMN … NOT NULL`, which fails on those rows: edit the generated SQL to
   add the column, fill it and then require it, and test it from a database

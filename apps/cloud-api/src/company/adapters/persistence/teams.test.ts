@@ -52,7 +52,13 @@ describe('opening a workspace', () => {
       openWorkspace(tx, { workspaceId: 'acme', ownerId: 'person-dana' }),
     );
     expect(await teams.list('acme')).toEqual([
-      { id: expect.any(String), name: FIRST_TEAM_NAME, first: true, memberIds: ['person-dana'] },
+      {
+        id: expect.any(String),
+        name: FIRST_TEAM_NAME,
+        first: true,
+        memberIds: ['person-dana'],
+        invitationIds: [],
+      },
     ]);
     expect(await teams.list('sprocket')).toEqual([]);
   });
@@ -70,7 +76,7 @@ describe('opening a workspace', () => {
     await db.transaction((tx) => openWorkspace(tx, { workspaceId: 'acme', ownerId: 'person-fay' }));
     expect(await teams.list('acme')).toEqual(before);
     expect(before).toEqual([
-      { id: first.id, name: 'Everyone', first: true, memberIds: ['person-eli'] },
+      { id: first.id, name: 'Everyone', first: true, memberIds: ['person-eli'], invitationIds: [] },
     ]);
   });
 
@@ -80,7 +86,13 @@ describe('opening a workspace', () => {
       await openWorkspace(tx, { workspaceId: 'acme', ownerId: 'person-dana' });
     });
     expect(await teams.list('acme')).toEqual([
-      { id: expect.any(String), name: FIRST_TEAM_NAME, first: true, memberIds: ['person-dana'] },
+      {
+        id: expect.any(String),
+        name: FIRST_TEAM_NAME,
+        first: true,
+        memberIds: ['person-dana'],
+        invitationIds: [],
+      },
     ]);
   });
 
@@ -124,6 +136,7 @@ describe('the team store', () => {
       name: 'Platform',
       first: false,
       memberIds: [],
+      invitationIds: [],
     });
     expect(platform.id).not.toBe((await made('acme', 'Apps')).id);
   });
@@ -146,6 +159,7 @@ describe('the team store', () => {
       name: 'Everyone',
       first: true,
       memberIds: ['person-dana'],
+      invitationIds: [],
     });
   });
 

@@ -112,6 +112,10 @@ export const Team = z
       description:
         'Its members’ ids, in the order they joined it: only people who are members of the workspace now.',
     }),
+    invitationIds: z.array(z.string()).openapi({
+      description:
+        'The pending invites that put the person they invite in it, by id, in the order they were made: for owners and admins; empty for a member.',
+    }),
   })
   .openapi('Team');
 

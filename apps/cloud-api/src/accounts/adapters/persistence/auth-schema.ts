@@ -119,6 +119,9 @@ export const invitation = pgTable(
     inviterId: text('inviter_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    emailStatus: text('email_status').default('off').notNull(),
+    emailSentAt: timestamp('email_sent_at'),
   },
   (table) => [
     index('invitation_organizationId_idx').on(table.organizationId),

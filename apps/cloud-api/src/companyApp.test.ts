@@ -363,12 +363,15 @@ describe('the caller check', () => {
  * here, each is refused before it is read); GitHub's callback, a redirect that reads the session
  * itself and says in the redirect that there is none; Slack's OAuth callback, a redirect whose
  * signed state says who started it; a factory's Slack events, signed instead (with Slack off, as
- * here, each is refused); and the runner's socket, behind the
- * runner's secret instead, which a bare request does not carry. Nothing else is open, but Better
- * Auth's own routes (`/api/auth/*`), where signing in happens.
+ * here, each is refused); the runner's socket, behind the runner's secret instead, which a bare
+ * request does not carry; and an invite link's preview, which shows what the invite is to whoever
+ * holds the link (no invite has the token here). Nothing else is open, but Better Auth's own
+ * routes (`/api/auth/*`), where signing in happens.
  */
 const OPEN_ROUTES: Record<string, number> = {
   'GET /api/health': 200,
+  // An invite's holder sees what it is before signing in; the token is the secret.
+  'GET /api/invitations/:token': 404,
   [`POST ${GITHUB_WEBHOOK_PATH}`]: 503,
   'GET /api/github/callback': 302,
   'GET /api/slack/oauth/callback': 302,
@@ -555,7 +558,13 @@ describe("a workspace's rows", () => {
   });
 });
 
-type TeamBody = { id: string; name: string; first: boolean; memberIds: string[] };
+type TeamBody = {
+  id: string;
+  name: string;
+  first: boolean;
+  memberIds: string[];
+  invitationIds: string[];
+};
 
 async function teamsSeenBy(who: Member) {
   const answer = await ask(listTeams, '/api/teams', who);
@@ -604,6 +613,7 @@ describe('teams', () => {
           name: FIRST_TEAM_NAME,
           first: true,
           memberIds: [owner.personId],
+          invitationIds: [],
         },
       ],
       canManage: true,
@@ -632,6 +642,7 @@ describe('teams', () => {
       name: 'Platform',
       first: false,
       memberIds: [],
+      invitationIds: [],
     });
 
     const renamed = await ask(patchTeam, `/api/teams/${platform.id}`, admin, {
