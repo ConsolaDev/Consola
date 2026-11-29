@@ -158,8 +158,8 @@ t3's `LICENSE`. Every importer here imports it as
 (`"@consola/harness-testing": "workspace:*"`, in place of
 `"@t3tools/provider-testing"`): the tests of `provider-acp-registry`,
 `provider-cursor`, `provider-fx`, `provider-grok`, `provider-kiro`,
-`provider-muse`, `provider-opencode` and `provider-pi`, and the lifted
-server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
+`provider-muse`, `provider-opencode` and `provider-pi` (the last two forked
+out in turn since, below), and the lifted server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
 `CodexAdapterV2.testkit.ts`, `orchestration-v2/testkit/`,
 `textGeneration/CodexTextGeneration.test.ts`). That rename, in those import
 lines and that dependency, is the one edit this fork made to what stays here.
@@ -181,6 +181,38 @@ lines and that dependency, is the one edit this fork made to what stays here.
   matches nothing now; the package's own copy of `tsconfig.effect.json` names
   its files (`src/**/*`) in that place.
 
+### Two harnesses: `@consola/harness-opencode` and `@consola/harness-pi` (42.9, CON-177)
+
+`provider-opencode` (44 files) and `provider-pi` (24 files) left this folder
+whole (`git mv`) for `packages/harness-opencode` (`@consola/harness-opencode`)
+and `packages/harness-pi` (`@consola/harness-pi`), each MIT with t3's
+`LICENSE` (`packages/harness-opencode/AGENTS.md`,
+`packages/harness-pi/AGENTS.md`). Every importer here imports them by their
+new names, with a `workspace:*` dependency in place of
+`"@t3tools/provider-opencode"` and `"@t3tools/provider-pi"`: the lifted server
+(`apps/server`: `provider/builtInDrivers.ts`, `policy/managedProviders.ts`,
+`settingsSecrets.ts`, `project/AgentSessionScanner.ts`) and `client-runtime`
+(`src/providerClients.ts`), and through `client-runtime` `agent-ui`'s copy of
+t3's chat, which names neither itself. That rename, in those import lines and
+those dependencies, is the one edit this fork made to what stays here.
+
+- Neither imports a `@t3tools` package. Their sources named none already; the
+  three tests that took `contracts`' `DEFAULT_SERVER_SETTINGS` (OpenCode's
+  `driver.test.ts` and `usage.test.ts`, Pi's `driver.test.ts`) take
+  harness-core's `DEFAULT_PROVIDER_HOST_SETTINGS`, and Pi's `adapter.test.ts`,
+  which read `client-runtime`'s `work-log/itemDetail.ts` by a relative path
+  into this folder (`turnItemOutputText`), reads a copy of that function's
+  `dynamic_tool` case beside it (`turnItemOutputText.testkit.ts`), which
+  `client-runtime` keeps.
+- OpenCode's Effect keys start with `@consola/harness-opencode/` (t3's with
+  `@t3tools/provider-opencode/`); Pi declares none.
+- OpenCode's driver is t3's byte for byte, so its OpenCode Go read stays
+  behind usage access ("Local changes", below).
+- The `@opencode/client`, `@opencode/protocol` and `@opencode/schema`
+  `>effect` overrides in `pnpm-workspace.yaml` ("Consola's side", below) are
+  for OpenCode 2's SDKs, which `@consola/harness-opencode` installs now; they
+  name the SDKs, not the package, so they apply unchanged.
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
@@ -201,8 +233,8 @@ Asked for:
 | `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
 | `@t3tools/provider-acp` | `packages/provider-acp` |
 | `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` |
-| `@t3tools/provider-opencode` | `packages/provider-opencode` |
-| `@t3tools/provider-pi` | `packages/provider-pi` |
+| `@t3tools/provider-opencode` | `packages/provider-opencode` (forked out, above) |
+| `@t3tools/provider-pi` | `packages/provider-pi` (forked out, above) |
 | `@t3tools/provider-cursor` | `packages/provider-cursor` |
 | `@t3tools/provider-grok` | `packages/provider-grok` |
 | `@t3tools/provider-kiro` | `packages/provider-kiro` |
@@ -231,9 +263,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
-set by a relative path. Since the forks left (above: the protocol clients, `provider-core`
-and `provider-testing`), 27 of them are still here, holding 1,330 files now that the wire's
-and the harnesses' have left `contracts` and `shared` too.
+set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
+`provider-testing`, `provider-opencode` and `provider-pi`), 25 of them are still here, holding
+1,262 files now that the wire's and the harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -245,7 +277,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 30 of them still here.
+are already here. 34 copied packages in all, 28 of them still here.
 
 ## Copied root files
 
@@ -274,7 +306,8 @@ app; nothing here loads them.
 
 t3 has not moved its Claude and Codex adapters out of its server yet ("Drivers
 not moved yet still live in provider/Drivers"). Consola lifts the server files
-they need, and gives them entry packages shaped like `provider-pi`. The rules:
+they need, and gives them entry packages shaped like `provider-pi` (t3's, as it
+was here before it was forked out, above). The rules:
 
 - **Each lifted server file lives once, at its upstream path:**
   `vendor/t3code/apps/server/` mirrors t3's `apps/server/` (`src/…`,
@@ -3051,7 +3084,9 @@ only when the instance has usage access (`withUsageAccess(usageAccess, …)`, fr
 `provider-core`'s `usageLimits.ts`, now `@consola/harness-core`'s), which the driver's `create` takes as an input. The
 host's credentials guard answers it no for every driver (`@consola/host`'s
 `AGENTS.md`, "The host never reads a CLI's login"), so the file is t3's again, byte
-for byte, with its test script, and the driver's tests all run.
+for byte, with its test script, and the driver's tests all run. It left this folder
+since with its package (`packages/harness-opencode/src/server/driver.ts`, still t3's
+byte for byte; "Forked out of this folder", above).
 
 ## Consola's side
 
@@ -3208,7 +3243,8 @@ In the repository root:
 pnpm resolves the copied packages' ranges itself here. Direct dependencies
 that landed on another version than t3's lockfile has, at the last copy:
 
-- `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode`, range `^1.3.15`
+- `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode` (now
+  `@consola/harness-opencode`, forked out), range `^1.3.15`
 - `unbash` 5.1.0 (t3: 5.0.0), `client-runtime`, range `^5.0.0`
 - `hast-util-to-html` 9.0.7 (t3: 9.0.5), `shared`, range `^9.0.5`
 - `yaml` 2.9.1 (t3: 2.9.0), catalog range `^2.9.0` (`provider-cursor`, `shared`,
