@@ -554,7 +554,13 @@ describe("a workspace's rows", () => {
   });
 });
 
-type TeamBody = { id: string; name: string; first: boolean; memberIds: string[] };
+type TeamBody = {
+  id: string;
+  name: string;
+  first: boolean;
+  memberIds: string[];
+  invitationIds: string[];
+};
 
 async function teamsSeenBy(who: Member) {
   const answer = await ask(listTeams, '/api/teams', who);
@@ -603,6 +609,7 @@ describe('teams', () => {
           name: FIRST_TEAM_NAME,
           first: true,
           memberIds: [owner.personId],
+          invitationIds: [],
         },
       ],
       canManage: true,
@@ -631,6 +638,7 @@ describe('teams', () => {
       name: 'Platform',
       first: false,
       memberIds: [],
+      invitationIds: [],
     });
 
     const renamed = await ask(patchTeam, `/api/teams/${platform.id}`, admin, {

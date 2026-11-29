@@ -1,4 +1,5 @@
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
+import type { InvitationEmailStatus, InvitationStatus } from '../domain/invitation.js';
 import type { Region } from '../domain/region.js';
 import type { MyWorkspace, NewWorkspace, Workspace, WorkspaceMember } from '../domain/workspace.js';
 import type { WorkspaceIcon } from '../domain/workspaceIcon.js';
@@ -114,3 +115,108 @@ export type InvitationMailer = {
 };
 
 export type Clock = { now(): Date };
+
+/** An invitation as Better Auth's `invitation` row holds it, its token aside (only its hash). */
+export type Invitation = {
+  id: string;
+  workspaceId: string;
+  /** Trimmed and lowercase (`normaliseEmail`). */
+  email: string;
+  role: WorkspaceRole;
+  status: InvitationStatus;
+  expiresAt: Date;
+  createdAt: Date;
+  /** Who sent it last: who made it, or who last resent it or made a new link for it. */
+  senderId: string;
+  emailStatus: InvitationEmailStatus;
+  emailSentAt: Date | null;
+};
+
+/**
+ * An invitation with what is read beside it: its sender's name, and their role in its workspace
+ * now (null once they are out of it), which decides whether it can still be accepted.
+ */
+export type InvitationRow = Invitation & {
+  senderName: string | null;
+  senderRole: WorkspaceRole | null;
+};
+
+/** The emails sent in a window: by one sender (across workspaces), in one workspace, for one invite. */
+export type SendCounts = { bySender: number; byWorkspace: number; byInvitation: number };
+
+/**
+ * A workspace's invitations in Better Auth's `invitation` table, and the log of their emails
+ * (`invitation_send`). Every call that names an invitation names its workspace too, and an
+ * invitation of another workspace is one the store does not have.
+ */
+export type InvitationStore = {
+  /**
+   * Makes a pending invitation and holds `teamIds` for it (the teams the person joins with it),
+   * in one transaction. A team that is not one of the workspace's is `unknown-team`, and then
+   * nothing is written. An address the workspace has a pending invitation for already, expired
+   * or not, whatever its case, is `already-invited`, with that invitation, and nothing is written.
+   */
+  create(
+    invitation: {
+      workspaceId: string;
+      email: string;
+      role: WorkspaceRole;
+      senderId: string;
+      tokenHash: string;
+      expiresAt: Date;
+      at: Date;
+    },
+    teamIds: readonly string[],
+  ): Promise<
+    | { kind: 'created'; invitation: InvitationRow }
+    | { kind: 'already-invited'; invitation: InvitationRow }
+    | { kind: 'unknown-team' }
+  >;
+  /** The workspace's pending invitations, expired ones included, newest first. */
+  pendingOf(workspaceId: string): Promise<InvitationRow[]>;
+  /** One invitation of the workspace, whatever its status, or null. */
+  find(workspaceId: string, invitationId: string): Promise<InvitationRow | null>;
+  /**
+   * Gives a pending invitation a new token (so the earlier link stops working) and a new sender,
+   * and a new expiry only when one is given. One no longer pending is `not-pending`.
+   */
+  renew(change: {
+    workspaceId: string;
+    invitationId: string;
+    tokenHash: string;
+    senderId: string;
+    expiresAt?: Date;
+  }): Promise<InvitationRow | 'not-pending'>;
+  /** Records how the invitation's email went, and when it went (null when it did not). */
+  recordEmail(entry: {
+    invitationId: string;
+    status: InvitationEmailStatus;
+    at: Date | null;
+  }): Promise<void>;
+  /** Logs one email sent for the invitation, which the send limits count. */
+  recordSend(entry: {
+    workspaceId: string;
+    invitationId: string;
+    senderId: string;
+    at: Date;
+  }): Promise<void>;
+  /**
+   * The emails logged after `since`: by `senderId` in any workspace, in the workspace, and for
+   * the invitation (0 with none named).
+   */
+  sendCounts(q: {
+    workspaceId: string;
+    invitationId: string | null;
+    senderId: string;
+    since: Date;
+  }): Promise<SendCounts>;
+  /** How many of the workspace's invitations are pending and not yet expired at `now`. */
+  pendingCount(workspaceId: string, now: Date): Promise<number>;
+  /** Whether someone with this address (any case) is a member of the workspace. */
+  isMember(workspaceId: string, email: string): Promise<boolean>;
+  /**
+   * Revokes a pending invitation (Better Auth's `canceled`), and lets go of the teams it held, in
+   * one transaction. False when the workspace has no pending invitation with that id.
+   */
+  revoke(workspaceId: string, invitationId: string): Promise<boolean>;
+};

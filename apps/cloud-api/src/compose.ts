@@ -6,11 +6,13 @@ import {
   whoIsAskingOf,
 } from './accounts/adapters/auth/betterAuth.js';
 import type { CloudAuth } from './accounts/adapters/auth/betterAuth.js';
+import { createResendMailer } from './accounts/adapters/email/resendMailer.js';
 import { ACCOUNT_ROUTES, registerAccountRoutes } from './accounts/adapters/http/app.js';
 import { createMembershipReader } from './accounts/adapters/persistence/membershipReader.js';
 import { createDrizzleStores as createAccountStores } from './accounts/adapters/persistence/stores.js';
+import { inviteTokens } from './accounts/adapters/tokens/inviteTokens.js';
 import { checkHealth as checkAccountsHealth } from './accounts/application/health.js';
-import type { Departures } from './accounts/application/ports.js';
+import type { Clock, Departures, InvitationMailer } from './accounts/application/ports.js';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/gitHubApp.js';
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
@@ -101,6 +103,9 @@ const afterTheAnswer =
     });
   };
 
+/** The machine's clock, as accounts reads it. */
+const accountsClock: Clock = { now: () => new Date() };
+
 /** The app, assembled. */
 export type Api = {
   app: OpenAPIHono;
@@ -126,21 +131,31 @@ export type Api = {
  * the transaction that takes them out of it (`membershipChanges`), then their cloud sessions
  * there end (`departures`). The ring's hooks are taken as the app is built.
  *
+ * Invite emails go through `mailer` when one is handed in (the HTTP suites' recording fake, or
+ * null for none), else through Resend when email is configured (`RESEND_API_KEY`, `EMAIL_FROM`),
+ * else nowhere: with no mailer, an invite is made and its link handed back, and nothing is sent.
+ *
  * A GitHub App key that cannot be read or is not an RSA private key, and a pass key that is not
  * an Ed25519 private key, fail here, as a `ConfigError`. With a runner configured, the pass key's
  * public half goes to the runner's socket, which sends it in every `session.start`; with none, the
  * socket refuses every runner and no session starts.
  */
 export async function composeApi(
-  deps: { db: AppDatabase; config: CloudConfig },
+  deps: { db: AppDatabase; config: CloudConfig; mailer?: InvitationMailer | null },
   extraAuthPlugins: BetterAuthPlugin[] = [],
 ): Promise<Api> {
   const { db, config } = deps;
   const report = (line: string) => console.error(line);
 
-  // Company's side of a workspace's making and of a person's leaving it, each run inside
-  // accounts' own transaction (`src/persistence/database.ts`).
+  // Company's side of a workspace's making, of a person's leaving it, and of an invite's making
+  // and revoking, each run inside accounts' own transaction (`src/persistence/database.ts`).
   const accounts = createAccountStores(db.accounts, { ...workspaceOpening, ...membershipChanges });
+  const mailer =
+    deps.mailer !== undefined
+      ? deps.mailer
+      : config.email
+        ? createResendMailer({ apiKey: config.email.resendApiKey, from: config.email.from })
+        : null;
   const membership = createMembershipReader(db.accounts);
   const company = createCompanyStores(db.company);
   const gitHubStores = createGitHubStores(db.company);
@@ -241,6 +256,11 @@ export async function composeApi(
     sessions: accounts.sessions,
     departures,
     region: config.region,
+    invitations: accounts.invitations,
+    tokens: inviteTokens,
+    mailer,
+    clock: accountsClock,
+    publicUrl: config.publicUrl,
   });
 
   registerCompanyRoutes(app, {

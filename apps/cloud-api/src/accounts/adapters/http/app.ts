@@ -1,6 +1,14 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import {
+  inviteToWorkspace,
+  listInvitations,
+  newInvitationLink,
+  resendInvitation,
+  revokeInvitation,
+} from '../../application/invitations.js';
+import type { InvitePorts, ListedInvitation } from '../../application/invitations.js';
 import { describeMe } from '../../application/me.js';
 import {
   changeMemberRole,
@@ -10,7 +18,11 @@ import {
 } from '../../application/members.js';
 import type { MembersList } from '../../application/members.js';
 import type {
+  Clock,
   Departures,
+  InvitationMailer,
+  InvitationStore,
+  InviteTokens,
   MembershipStore,
   MembershipWrites,
   SessionStore,
@@ -22,6 +34,7 @@ import {
   setActiveWorkspace,
   setWorkspaceIcon,
 } from '../../application/workspaces.js';
+import type { InvitationEmailStatus } from '../../domain/invitation.js';
 import type { SignedIn } from '../../domain/person.js';
 import type { Region } from '../../domain/region.js';
 import {
@@ -32,11 +45,16 @@ import {
 import type { MyWorkspace } from '../../domain/workspace.js';
 import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
 import {
+  deleteActiveWorkspaceInvitation,
   deleteActiveWorkspaceMember,
+  getActiveWorkspaceInvitations,
   getActiveWorkspaceMembers,
   getMe,
   listWorkspaces,
   patchActiveWorkspaceMember,
+  postActiveWorkspaceInvitation,
+  postInvitationLink,
+  postInvitationResend,
   postLeaveActiveWorkspace,
   postWorkspace,
   putActiveWorkspace,
@@ -75,6 +93,13 @@ export type AccountRouteDeps = {
   departures: Departures;
   /** The deployment's region, which every new workspace is made in. */
   region: Region;
+  invitations: InvitationStore;
+  tokens: InviteTokens;
+  /** Sends the invite emails; null when no email is configured, and then none is sent. */
+  mailer: InvitationMailer | null;
+  clock: Clock;
+  /** The web app's address, which an invite's link opens. */
+  publicUrl: string;
 };
 
 /**
@@ -101,6 +126,14 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     departures,
     region,
   } = deps;
+  const invitePorts: InvitePorts = {
+    memberships,
+    invitations: deps.invitations,
+    tokens: deps.tokens,
+    mailer: deps.mailer,
+    clock: deps.clock,
+    publicUrl: deps.publicUrl,
+  };
 
   app.all('/api/auth/*', (c) => handleAuth(c.req.raw));
 
@@ -230,6 +263,97 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     },
   );
 
+  // The active workspace's invites. Neither the workspace nor anyone's role comes from the
+  // request: both are read from the database, and the rules decide.
+  app.openapi(
+    {
+      ...getActiveWorkspaceInvitations,
+      middleware: [requireSession, requireShownWorkspace] as const,
+    },
+    async (c) => {
+      const answer = await listInvitations(invitePorts, c.var.session);
+      if (answer.kind === 'listed') return c.json({ invitations: answer.invitations }, 200);
+      if (answer.kind === 'no-workspace') {
+        return c.json({ error: 'no_active_workspace' } as const, 409);
+      }
+      return c.json(
+        { error: answer.kind === 'not-a-member' ? 'not_a_member' : 'not_allowed' } as const,
+        403,
+      );
+    },
+  );
+
+  app.openapi(
+    {
+      ...postActiveWorkspaceInvitation,
+      middleware: [requireSession, requireShownWorkspace] as const,
+    },
+    async (c) => {
+      const answer = await inviteToWorkspace(invitePorts, c.var.session, c.req.valid('json'));
+      switch (answer.kind) {
+        case 'invited':
+          return c.json(inviteSent(answer), 201);
+        case 'no-workspace':
+          return c.json({ error: 'no_active_workspace' } as const, 409);
+        case 'not-a-member':
+          return c.json({ error: 'not_a_member' } as const, 403);
+        case 'not-allowed':
+          return c.json({ error: 'not_allowed' } as const, 403);
+        case 'email-invalid':
+          return c.json({ error: 'email_invalid' } as const, 400);
+        case 'already-member':
+          return c.json({ error: 'already_member' } as const, 409);
+        case 'already-invited':
+          return c.json({ error: 'already_invited', invitation: answer.invitation } as const, 409);
+        case 'unknown-team':
+          return c.json({ error: 'team_unknown' } as const, 400);
+        case 'limit':
+          return c.json({ error: 'invite_limit' } as const, 429);
+      }
+    },
+  );
+
+  app.openapi(
+    { ...postInvitationResend, middleware: [requireSession, requireShownWorkspace] as const },
+    async (c) => {
+      const { invitationId } = c.req.valid('param');
+      const answer = await resendInvitation(invitePorts, c.var.session, invitationId);
+      switch (answer.kind) {
+        case 'resent':
+          return c.json(inviteSent(answer), 200);
+        case 'limit':
+          return c.json({ error: 'invite_limit' } as const, 429);
+        default:
+          return inviteRefused(c, answer.kind);
+      }
+    },
+  );
+
+  app.openapi(
+    { ...postInvitationLink, middleware: [requireSession, requireShownWorkspace] as const },
+    async (c) => {
+      const { invitationId } = c.req.valid('param');
+      const answer = await newInvitationLink(invitePorts, c.var.session, invitationId);
+      if (answer.kind === 'linked') {
+        return c.json({ invitation: answer.invitation, link: answer.link }, 200);
+      }
+      return inviteRefused(c, answer.kind);
+    },
+  );
+
+  app.openapi(
+    {
+      ...deleteActiveWorkspaceInvitation,
+      middleware: [requireSession, requireShownWorkspace] as const,
+    },
+    async (c) => {
+      const { invitationId } = c.req.valid('param');
+      const answer = await revokeInvitation(invitePorts, c.var.session, invitationId);
+      if (answer.kind === 'revoked') return c.body(null, 204);
+      return inviteRefused(c, answer.kind);
+    },
+  );
+
   app.openapi({ ...listWorkspaces, middleware: [requireSession] as const }, async (c) =>
     c.json(
       {
@@ -267,6 +391,34 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
             return c.json({ error: 'invalid_workspace', problems } as const, 400);
           }),
   );
+}
+
+/** The answer for an invite made or sent again, as the contract names it (`InviteSent`). */
+const inviteSent = ({
+  invitation,
+  link,
+  email,
+}: {
+  invitation: ListedInvitation;
+  link: string;
+  email: InvitationEmailStatus;
+}) => ({ invitation, link, email });
+
+/** How a change to an invite that was not made is answered, by why. */
+function inviteRefused(
+  c: Context,
+  why: 'no-workspace' | 'not-a-member' | 'not-allowed' | 'not-found',
+) {
+  switch (why) {
+    case 'no-workspace':
+      return c.json({ error: 'no_active_workspace' } as const, 409);
+    case 'not-a-member':
+      return c.json({ error: 'not_a_member' } as const, 403);
+    case 'not-allowed':
+      return c.json({ error: 'not_allowed' } as const, 403);
+    case 'not-found':
+      return c.json({ error: 'invitation_not_found' } as const, 404);
+  }
 }
 
 /** How a change to one member that was not made is answered, by why. */

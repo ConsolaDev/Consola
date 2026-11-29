@@ -40,14 +40,25 @@ export function maskEmail(email: string): string {
 /** What the database keeps (Better Auth's words). */
 export type InvitationStatus = 'pending' | 'accepted' | 'rejected' | 'canceled';
 
-/** What the API says. */
-export type InvitationState =
-  | 'pending'
-  | 'accepted'
-  | 'declined'
-  | 'revoked'
-  | 'expired'
-  | 'sender_cannot_grant';
+/** What the API says of where an invitation stands (`invitationState`). */
+export const INVITATION_STATES = [
+  'pending',
+  'accepted',
+  'declined',
+  'revoked',
+  'expired',
+  'sender_cannot_grant',
+] as const;
+
+export type InvitationState = (typeof INVITATION_STATES)[number];
+
+/**
+ * How an invitation's last email went: `sent` (the mailer took it), `failed` (it did not), or
+ * `off` (no mailer is configured, or none was sent for its link yet).
+ */
+export const INVITATION_EMAIL_STATUSES = ['sent', 'failed', 'off'] as const;
+
+export type InvitationEmailStatus = (typeof INVITATION_EMAIL_STATUSES)[number];
 
 /**
  * Where an invitation stands: the stored status first, then expiry, then whether its sender may

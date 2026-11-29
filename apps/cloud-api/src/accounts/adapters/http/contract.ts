@@ -1,6 +1,12 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
 import { WORKSPACE_ROLES } from '../../../shared/workspaceRole.js';
+import {
+  EMAIL_MAX,
+  INVITATION_EMAIL_STATUSES,
+  INVITATION_STATES,
+  INVITE_LIMITS,
+} from '../../domain/invitation.js';
 import { REGIONS } from '../../domain/region.js';
 import {
   WORKSPACE_NAME_MAX,
@@ -349,6 +355,238 @@ export const postLeaveActiveWorkspace = createRoute({
   },
 });
 
+export const ListedInvitation = z
+  .strictObject({
+    id: z.string(),
+    email: z.string().openapi({ description: 'The address invited, trimmed and lowercase.' }),
+    role: z.enum(WORKSPACE_ROLES),
+    state: z.enum(INVITATION_STATES).openapi({
+      description:
+        'Where the invite stands: `expired` past its expiry, `sender_cannot_grant` once its ' +
+        'sender is out of the workspace or no longer holds a role that may invite as `role` ' +
+        '(a resend makes the presser its sender).',
+    }),
+    senderName: z.union([z.string(), z.null()]).openapi({
+      description: 'Who sent it last: who made it, or who last resent it or made a new link.',
+    }),
+    expiresAt: z.string().openapi({ description: 'When it expires, as an ISO time.' }),
+    emailStatus: z.enum(INVITATION_EMAIL_STATUSES).openapi({
+      description:
+        'How its last email went: `sent`, `failed`, or `off` when none was sent (no email is ' +
+        'configured).',
+    }),
+    canManage: z.boolean().openapi({
+      description:
+        'Whether the person may resend it, make a new link for it, or revoke it: an owner any, ' +
+        'an admin any but an owner’s.',
+    }),
+  })
+  .openapi('ListedInvitation', { description: 'A pending invite, as an owner or admin sees it.' });
+
+export const InviteRequest = z
+  .object({
+    email: z.string(),
+    role: z.enum(WORKSPACE_ROLES),
+    teamIds: z.array(z.string()).max(50).default([]),
+  })
+  .openapi('InviteRequest', {
+    description:
+      `An address (at most ${EMAIL_MAX} characters once trimmed), the role to join as (at most ` +
+      'the inviter’s own; an admin never invites an owner), and the teams of the workspace to ' +
+      'join, each held once however often it is named.',
+  });
+
+const InviteLink = z.string().openapi({
+  description:
+    'The link that opens the invite, holding its token: the only place the token is. A new one ' +
+    'stops the earlier link working.',
+});
+
+export const InviteSent = z
+  .strictObject({
+    invitation: ListedInvitation,
+    link: InviteLink,
+    email: z.enum(INVITATION_EMAIL_STATUSES).openapi({
+      description:
+        'How its email went: `sent`, `failed` (the invite stands; hand the link on), or `off` ' +
+        'when no email is configured.',
+    }),
+  })
+  .openapi('InviteSent', { description: 'An invite made or sent again, with its link.' });
+
+export const InviteLinked = z
+  .strictObject({ invitation: ListedInvitation, link: InviteLink })
+  .openapi('InviteLinked', { description: 'An invite with a new link, which no email carried.' });
+
+export const AlreadyInvited = z
+  .strictObject({ error: z.literal('already_invited'), invitation: ListedInvitation })
+  .openapi('AlreadyInvited', {
+    description: 'The address has a pending invite already (expired or not): it is this one.',
+  });
+
+const invitationParams = z.object({
+  invitationId: z
+    .string()
+    .openapi({ param: { name: 'invitationId', in: 'path' }, description: "The invite's id." }),
+});
+
+/** The answers every invite route shares: signed out, the shown workspace's, and the caller's. */
+const inviteRefused = (own: string, change: boolean) => ({
+  401: signedOut,
+  403: {
+    content: {
+      'application/json': {
+        schema: change
+          ? z.union([failure('not_a_member'), failure('not_allowed'), failure('bad_origin')])
+          : z.union([failure('not_a_member'), failure('not_allowed')]),
+      },
+    },
+    description:
+      `The person is not in the workspace (\`not_a_member\`), or may not ${own} ` +
+      `(\`not_allowed\`)${change ? ', or the change did not come from the web app (`bad_origin`)' : ''}.`,
+  },
+});
+
+const notInvited = json(
+  failure('invitation_not_found'),
+  'The workspace has no pending invite with that id, whether or not another workspace does.',
+);
+
+const inviteLimit = json(
+  failure('invite_limit'),
+  `Another email would pass a limit (each 24 hours: ${INVITE_LIMITS.perSender} from one ` +
+    `person, ${INVITE_LIMITS.perWorkspace} from one workspace, ${INVITE_LIMITS.perInvitation} ` +
+    `for one invite), or the workspace has ${INVITE_LIMITS.pendingPerWorkspace} pending invites.`,
+);
+
+const switchedOrNone = {
+  content: {
+    'application/json': {
+      schema: z.union([failure('no_active_workspace'), failure('workspace_switched')]),
+    },
+  },
+  description:
+    'The session has no active workspace, or the page shows another one than the session’s ' +
+    '(another tab switched it).',
+};
+
+export const getActiveWorkspaceInvitations = createRoute({
+  method: 'get',
+  path: '/api/me/workspace/invitations',
+  summary: "My active workspace's pending invites, newest first",
+  description: `Owners and admins may list them; expired ones are listed too. ${shownWorkspace}`,
+  responses: {
+    200: json(
+      z.strictObject({ invitations: z.array(ListedInvitation) }).openapi('InvitationsList'),
+      'The pending invites, each with where it stands and what the person may do with it.',
+    ),
+    400: json(failure('invalid_request'), noHeader),
+    ...inviteRefused('see them (a member)', false),
+    409: switchedOrNone,
+  },
+});
+
+export const postActiveWorkspaceInvitation = createRoute({
+  method: 'post',
+  path: '/api/me/workspace/invitations',
+  summary: 'Invite someone to my active workspace',
+  description:
+    'An owner may invite as any role, an admin as an admin or a member, and a member not at ' +
+    'all. The invite lasts a week, and its email is sent when email is configured. ' +
+    shownWorkspace,
+  request: body(InviteRequest),
+  responses: {
+    201: json(InviteSent, 'The invite, with its link and how its email went.'),
+    400: {
+      content: {
+        'application/json': {
+          schema: z.union([
+            failure('invalid_request'),
+            failure('email_invalid'),
+            failure('team_unknown'),
+          ]),
+        },
+      },
+      description:
+        'The address is not one (`email_invalid`), a team is not one of the workspace’s ' +
+        `(\`team_unknown\`), or the body is not what the route takes or there is no \`${WORKSPACE_HEADER}\` header (\`invalid_request\`).`,
+    },
+    ...inviteRefused('invite as that role', true),
+    409: {
+      content: {
+        'application/json': {
+          schema: z.union([
+            failure('no_active_workspace'),
+            failure('workspace_switched'),
+            failure('already_member'),
+            AlreadyInvited,
+          ]),
+        },
+      },
+      description:
+        'The session has no active workspace, the page shows another one than the session’s ' +
+        '(another tab switched it), someone with that address is a member (`already_member`), ' +
+        'or the address has a pending invite (`already_invited`, with it).',
+    },
+    415: unsupportedMediaType,
+    429: inviteLimit,
+  },
+});
+
+export const postInvitationResend = createRoute({
+  method: 'post',
+  path: '/api/me/workspace/invitations/{invitationId}/resend',
+  summary: 'Send a pending invite again',
+  description:
+    'A new link (the earlier one stops working), a new week, and the person as its sender, ' +
+    'then its email when email is configured. An owner may resend any invite, an admin any ' +
+    `but an owner’s. ${shownWorkspace}`,
+  request: { params: invitationParams },
+  responses: {
+    200: json(InviteSent, 'The invite, with its new link and how its email went.'),
+    400: json(failure('invalid_request'), noHeader),
+    ...inviteRefused('resend it', true),
+    404: notInvited,
+    409: switchedOrNone,
+    429: inviteLimit,
+  },
+});
+
+export const postInvitationLink = createRoute({
+  method: 'post',
+  path: '/api/me/workspace/invitations/{invitationId}/link',
+  summary: 'Make a new link for a pending invite',
+  description:
+    'For the person to hand on themselves: the earlier link stops working and they are its ' +
+    'sender, but its expiry stays and no email is sent. An owner may for any invite, an admin ' +
+    `for any but an owner’s. ${shownWorkspace}`,
+  request: { params: invitationParams },
+  responses: {
+    200: json(InviteLinked, 'The invite, with its new link.'),
+    400: json(failure('invalid_request'), noHeader),
+    ...inviteRefused('make a link for it', true),
+    404: notInvited,
+    409: switchedOrNone,
+  },
+});
+
+export const deleteActiveWorkspaceInvitation = createRoute({
+  method: 'delete',
+  path: '/api/me/workspace/invitations/{invitationId}',
+  summary: 'Revoke a pending invite',
+  description:
+    'Its link stops working, and the teams it held let go of it. An owner may revoke any ' +
+    `invite, an admin any but an owner’s. ${shownWorkspace}`,
+  request: { params: invitationParams },
+  responses: {
+    204: { description: 'The invite is revoked.' },
+    400: json(failure('invalid_request'), noHeader),
+    ...inviteRefused('revoke it', true),
+    404: notInvited,
+    409: switchedOrNone,
+  },
+});
+
 export const listWorkspaces = createRoute({
   method: 'get',
   path: '/api/workspaces',
@@ -391,6 +629,11 @@ export const ACCOUNT_ROUTES = [
   patchActiveWorkspaceMember,
   deleteActiveWorkspaceMember,
   postLeaveActiveWorkspace,
+  getActiveWorkspaceInvitations,
+  postActiveWorkspaceInvitation,
+  postInvitationResend,
+  postInvitationLink,
+  deleteActiveWorkspaceInvitation,
   listWorkspaces,
   postWorkspace,
 ];

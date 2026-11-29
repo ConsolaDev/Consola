@@ -1,5 +1,6 @@
 import type {
   HealthProbe,
+  InvitationStore,
   MembershipStore,
   MembershipWrites,
   PeopleStore,
@@ -8,6 +9,8 @@ import type {
 } from '../../application/ports.js';
 import type { Database } from './database.js';
 import { createHealthProbe } from './healthProbe.js';
+import { createInvitationStore } from './invitationStore.js';
+import type { InvitationHooks } from './invitationStore.js';
 import { createMembershipStore } from './membershipStore.js';
 import { createMembershipWrites } from './membershipWrites.js';
 import type { MembershipHooks } from './membershipWrites.js';
@@ -18,16 +21,18 @@ import type { WorkspaceStoreHooks } from './workspaceStore.js';
 
 /**
  * Every port accounts' use cases need, on one Drizzle database. `onCreated` runs inside the
- * transaction that makes a workspace (`createWorkspaceStore`), and `onLeft` inside the one that
- * takes a person out of it (`createMembershipWrites`).
+ * transaction that makes a workspace (`createWorkspaceStore`), `onLeft` inside the one that
+ * takes a person out of it (`createMembershipWrites`), and `onInvited` and `onInvitationClosed`
+ * inside the ones that make and revoke an invitation (`createInvitationStore`).
  */
 export function createDrizzleStores(
   db: Database,
-  hooks: WorkspaceStoreHooks & MembershipHooks = {},
+  hooks: WorkspaceStoreHooks & MembershipHooks & InvitationHooks = {},
 ): {
   workspaces: WorkspaceStore;
   memberships: MembershipStore;
   membershipWrites: MembershipWrites;
+  invitations: InvitationStore;
   sessions: SessionStore;
   people: PeopleStore;
   health: HealthProbe;
@@ -36,6 +41,7 @@ export function createDrizzleStores(
     workspaces: createWorkspaceStore(db, hooks),
     memberships: createMembershipStore(db),
     membershipWrites: createMembershipWrites(db, hooks),
+    invitations: createInvitationStore(db, hooks),
     sessions: createSessionStore(db),
     people: createPeopleStore(db),
     health: createHealthProbe(db),

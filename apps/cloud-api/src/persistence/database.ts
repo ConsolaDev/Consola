@@ -11,6 +11,7 @@ import type {
   Database as AccountsDatabase,
   Transaction as AccountsTransaction,
 } from '../accounts/adapters/persistence/database.js';
+import type { InvitationHooks } from '../accounts/adapters/persistence/invitationStore.js';
 import type { MembershipHooks } from '../accounts/adapters/persistence/membershipWrites.js';
 import { schema as accountsSchema } from '../accounts/adapters/persistence/schema.js';
 import type { WorkspaceStoreHooks } from '../accounts/adapters/persistence/workspaceStore.js';
@@ -19,6 +20,10 @@ import type {
   Transaction as CompanyTransaction,
 } from '../company/adapters/persistence/database.js';
 import * as gitHubTables from '../company/adapters/persistence/gitHubTables.js';
+import {
+  dropInvitationTeams,
+  holdInvitationTeams,
+} from '../company/adapters/persistence/invitationTeams.js';
 import { leaveWorkspace } from '../company/adapters/persistence/membership.js';
 import { schema as companySchema } from '../company/adapters/persistence/schema.js';
 import { openWorkspace } from '../company/adapters/persistence/teams.js';
@@ -130,11 +135,20 @@ export const workspaceOpening: WorkspaceStoreHooks = {
 };
 
 /**
- * What accounts' membership writes run inside the transaction that takes a person out of a
- * workspace (a removal, or their leaving): company's `leaveWorkspace`, which takes them out of
- * every team there and drops their Slack links there, so a team never lists someone the
- * workspace no longer has, and a failure leaves them in both.
+ * What accounts runs inside the transactions that change who is, or will be, in a workspace,
+ * each on accounts' own transaction:
+ *
+ * - taking a person out of it (a removal, or their leaving, `MembershipWrites`): company's
+ *   `leaveWorkspace`, which takes them out of every team there and drops their Slack links there,
+ *   so a team never lists someone the workspace no longer has, and a failure leaves them in both;
+ * - inviting someone (`InvitationStore.create`): company's `holdInvitationTeams`, which holds the
+ *   teams they join with it, and answers a team the workspace does not have, which undoes the
+ *   invitation;
+ * - revoking an invitation (`InvitationStore.revoke`): company's `dropInvitationTeams`, which lets
+ *   go of the teams it held, so no team shows an invitation nobody can accept.
  */
-export const membershipChanges: MembershipHooks = {
+export const membershipChanges: MembershipHooks & InvitationHooks = {
   onLeft: (tx, left) => leaveWorkspace(inCompany(tx), left),
+  onInvited: (tx, held) => holdInvitationTeams(inCompany(tx), held),
+  onInvitationClosed: (tx, closed) => dropInvitationTeams(inCompany(tx), closed),
 };

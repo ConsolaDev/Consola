@@ -59,6 +59,12 @@ export type Team = {
   readonly first: boolean;
   /** Its members' ids, in the order they joined it. */
   readonly memberIds: string[];
+  /**
+   * The pending invitations that put the person they invite in it, by id, in the order they were
+   * made: accounts' invitations, which company knows by id alone. Only those who manage teams see
+   * them (`invitationsSeenBy`).
+   */
+  readonly invitationIds: string[];
 };
 
 /**
@@ -71,6 +77,14 @@ export function teamsSeenBy(
 ): Team[] {
   if (mayManageTeams(person.role)) return [...teams];
   return teams.filter((team) => team.memberIds.includes(person.personId));
+}
+
+/**
+ * The team as `role` sees its invitations: every one for those who manage teams, none for
+ * anyone else, who has no say in who is invited.
+ */
+export function invitationsSeenBy(role: WorkspaceRole, team: Team): Team {
+  return mayManageTeams(role) ? team : { ...team, invitationIds: [] };
 }
 
 /**
