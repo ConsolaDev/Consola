@@ -1916,7 +1916,12 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
   (`Contents/Resources/machine-host/node_modules`, "Build Outputs"), so
   nothing downloads on the person's Mac. Today that is the Claude Agent SDK
   alone: no host registers Cursor's harness, so nothing loads its SDK and no
-  build carries it. Three things never ship:
+  build carries it. It joins when a host registers that harness, which takes
+  more than a line: the host must depend on `@consola/harness-cursor`, its
+  bundles must stop refusing it (`refuseCursor`, and the check after the
+  build that fails on `@cursor/sdk`), and the SDK must join
+  `MACHINE_RUN_TIME_PACKAGES` (`packages/host/scripts/stage-machine.ts`).
+  Three things never ship:
   - the Claude Agent SDK's own Claude Code executables
     (`@anthropic-ai/claude-agent-sdk-<platform>`): `pnpm-workspace.yaml`'s
     overrides never install them, Claude's harness always hands the SDK the

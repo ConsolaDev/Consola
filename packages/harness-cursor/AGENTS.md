@@ -37,11 +37,15 @@ dependency of this package, which goes only where something loads it (root
 `AGENTS.md`, "Licensing"; `.github/scripts/check-licenses.mjs`'
 `CLOSED_SOURCE_SDKS` names it and its platform binaries, `LICENSE-EXCEPTION`
 lets Consola be combined with it). No host registers this harness, so nothing
-Consola builds or hands out carries the SDK. Once the machine host registers
-it, the desktop installer carries it as it carries the Claude Agent SDK (42.34,
-CON-202): beside the machine host's bundle, in the machine host's run-time
-packages (`packages/host/scripts/stage-machine.ts`), with its
-`@cursor/sdk-<platform>` helpers as real files, which the SDK finds by path.
+Consola builds or hands out carries the SDK: the desktop installer carries the
+Claude Agent SDK's JavaScript alone (42.34, CON-202). The Cursor SDK joins it
+when a host registers this harness, which takes three changes in
+`@consola/host`: depend on this package, stop its bundles refusing it
+(`refuseCursor` in `scripts/bundle.ts` and `scripts/bundle-machine.ts`, and the
+check after each build that fails on `@cursor/sdk`), and add the SDK to
+`MACHINE_RUN_TIME_PACKAGES` (`scripts/stage-machine.ts`). The stage then
+carries it beside the machine host's bundle, with its `@cursor/sdk-<platform>`
+helpers as real files, which the SDK finds by path.
 Three things keep it where it belongs:
 
 - **It loads in one place.** `src/server/sdk.ts` loads it at run time, with the
