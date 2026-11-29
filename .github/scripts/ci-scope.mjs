@@ -94,9 +94,9 @@ export function scope({ event, changedFiles, affected, all, vendored = [] }) {
     return plan(all, vendored, `\`${trigger}\` changed, and every package's checks depend on it.`);
   }
   const packages = new Set(affected);
-  // The website's demo is the desktop's renderer, imported by path. Its
-  // package.json cannot declare that: Vercel uploads the site without
-  // `packages/` (`.vercelignore`), so a workspace dependency would not install.
+  // The website's demo is the desktop's renderer, imported by path, which its
+  // package.json does not declare. A change to a package the renderer bundles
+  // affects the desktop, so it checks the website too.
   if (packages.has(DESKTOP)) packages.add(WEBSITE);
   // The web app's, the session gateway's and the relay's API types are generated from
   // cloud-api's openapi.json, read as a file: no app imports another, so the graph cannot say

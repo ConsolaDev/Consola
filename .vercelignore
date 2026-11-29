@@ -34,3 +34,47 @@
 !apps/desktop/src/renderer/**
 !apps/desktop/src/shared
 !apps/desktop/src/shared/**
+# The workspace packages the renderer bundles, whole: the conversation it draws
+# (conversation-ui), what that reads (conversation-client, the wire, the record's frame in
+# runner-protocol, which the website's build builds first, harness-core and each harness's client
+# entries), and the compiler options their tsconfig.json extends.
+!packages
+!packages/conversation-ui
+!packages/conversation-ui/**
+!packages/conversation-client
+!packages/conversation-client/**
+!packages/conversation
+!packages/conversation/**
+!packages/runner-protocol
+!packages/runner-protocol/**
+!packages/harness-core
+!packages/harness-core/**
+!packages/harness-acp-registry
+!packages/harness-acp-registry/**
+!packages/harness-antigravity
+!packages/harness-antigravity/**
+!packages/harness-claude
+!packages/harness-claude/**
+!packages/harness-codex
+!packages/harness-codex/**
+!packages/harness-cursor
+!packages/harness-cursor/**
+!packages/harness-fx
+!packages/harness-fx/**
+!packages/harness-grok
+!packages/harness-grok/**
+!packages/harness-kiro
+!packages/harness-kiro/**
+!packages/harness-muse
+!packages/harness-muse/**
+!packages/harness-opencode
+!packages/harness-opencode/**
+!packages/harness-pi
+!packages/harness-pi/**
+!vendor
+!vendor/t3code
+# pnpm-workspace.yaml names vendor/t3code a workspace project, which, once its folder is here,
+# needs its package.json.
+!vendor/t3code/package.json
+!vendor/t3code/tsconfig.base.json
+!vendor/t3code/tsconfig.effect.json
