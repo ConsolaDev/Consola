@@ -1922,14 +1922,14 @@ const make = Effect.gen(function* () {
           Effect.as(orchestrator.searchThreadStream(input)),
         ),
       ),
-    searchThread: Effect.fn('ThreadManagementService.searchThread')(function (input) {
+    searchThread: Effect.fn('ThreadManagementService.searchThread')((input) => {
       return ensureProjectionTranscript(input.threadId).pipe(
         Effect.andThen(orchestrator.searchThread(input)),
       );
     }),
     dispatch,
     getThreadHistoryPage: Effect.fn('ThreadManagementService.getThreadHistoryPage')(
-      function (threadId, cursor, throughEntryId, conversationOnly, workMode) {
+      (threadId, cursor, throughEntryId, conversationOnly, workMode) => {
         return ensureProjectionTranscript(threadId).pipe(
           Effect.andThen(
             orchestrator.getThreadHistoryPage(
@@ -1943,38 +1943,36 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    getTimelinePage: Effect.fn('ThreadManagementService.getTimelinePage')(
-      function (threadId, options) {
-        return ensureProjectionTranscript(threadId).pipe(
-          Effect.andThen(orchestrator.getTimelinePage(threadId, options)),
-        );
-      },
-    ),
-    getMessageCount: Effect.fn('ThreadManagementService.getMessageCount')(function (threadId) {
+    getTimelinePage: Effect.fn('ThreadManagementService.getTimelinePage')((threadId, options) => {
+      return ensureProjectionTranscript(threadId).pipe(
+        Effect.andThen(orchestrator.getTimelinePage(threadId, options)),
+      );
+    }),
+    getMessageCount: Effect.fn('ThreadManagementService.getMessageCount')((threadId) => {
       return ensureProjectionTranscript(threadId).pipe(
         Effect.andThen(orchestrator.getMessageCount(threadId)),
       );
     }),
-    getRunCount: Effect.fn('ThreadManagementService.getRunCount')(function (threadId) {
+    getRunCount: Effect.fn('ThreadManagementService.getRunCount')((threadId) => {
       return ensureProjectionTranscript(threadId).pipe(
         Effect.andThen(orchestrator.getRunCount(threadId)),
       );
     }),
     getMessagesById: Effect.fn('ThreadManagementService.getMessagesById')(
-      function (threadId, messageIds) {
+      (threadId, messageIds) => {
         return ensureProjectionTranscript(threadId).pipe(
           Effect.andThen(orchestrator.getMessagesById(threadId, messageIds)),
         );
       },
     ),
-    getTurnItem: Effect.fn('ThreadManagementService.getTurnItem')(function (input) {
+    getTurnItem: Effect.fn('ThreadManagementService.getTurnItem')((input) => {
       return ensureProjectionTranscript(input.threadId).pipe(
         Effect.andThen(orchestrator.getTurnItem(input)),
         Effect.map((item) => ({ item: item === null ? null : projectTurnItemForDetail(item) })),
       );
     }),
     getThreadRecords: Effect.fn('ThreadManagementService.getThreadRecords')(
-      function (threadId, fields, filter) {
+      (threadId, fields, filter) => {
         return ensureProjectionTranscript(threadId).pipe(
           Effect.andThen(orchestrator.getThreadRecords(threadId, fields, filter)),
         );
@@ -1995,7 +1993,7 @@ const make = Effect.gen(function* () {
     readShellSnapshot: orchestrator.readShellSnapshot,
     getThreadShell: orchestrator.getThreadShell,
     listAppOwnedChildThreadIds: Effect.fn('ThreadManagementService.listAppOwnedChildThreadIds')(
-      function (threadId) {
+      (threadId) => {
         return ensureProjectionTranscript(threadId).pipe(
           Effect.andThen(orchestrator.listAppOwnedChildThreadIds(threadId)),
         );
@@ -2028,10 +2026,10 @@ const make = Effect.gen(function* () {
 });
 
 const layerThreadWorktreeRestoreNoop = Layer.succeed(ThreadWorktreeRestore, {
-  restore: Effect.fn('ThreadWorktreeRestore.restore')(function () {
+  restore: Effect.fn('ThreadWorktreeRestore.restore')(() => {
     return Effect.void;
   }),
-  takeRecreated: Effect.fn('ThreadWorktreeRestore.takeRecreated')(function () {
+  takeRecreated: Effect.fn('ThreadWorktreeRestore.takeRecreated')(() => {
     return Effect.undefined;
   }),
 });
@@ -2041,7 +2039,7 @@ const layerLegacyV1ThreadImporterNoop = Layer.succeed(
   LegacyV1ThreadImporter.LegacyV1ThreadImporter.of({
     pendingThreadCount: Effect.succeed(0),
     reconcileShells: Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 }),
-    ensureTranscript: Effect.fn('LegacyV1ThreadImporter.ensureTranscript')(function () {
+    ensureTranscript: Effect.fn('LegacyV1ThreadImporter.ensureTranscript')(() => {
       return Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 });
     }),
     importPendingTranscripts: Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 }),

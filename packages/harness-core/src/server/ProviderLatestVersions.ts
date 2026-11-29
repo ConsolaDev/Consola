@@ -83,7 +83,7 @@ export const make = Effect.fn('ProviderLatestVersions.make')(function* (
   });
   return ProviderLatestVersions.of({
     cached,
-    invalidate: Effect.fn('ProviderLatestVersions.invalidate')(function (key) {
+    invalidate: Effect.fn('ProviderLatestVersions.invalidate')((key) => {
       return Ref.update(entries, (current) => {
         const next = new Map(current);
         next.delete(key);

@@ -70,7 +70,7 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const manifest = yield* ModelManifest.ModelManifest;
     return ProviderAdapterRegistryV2.of({
-      get: Effect.fn('ProviderAdapterRegistryV2.get')(function (instanceId) {
+      get: Effect.fn('ProviderAdapterRegistryV2.get')((instanceId) => {
         return instances.getInstance(instanceId).pipe(
           Effect.flatMap((instance) => {
             if (instance === undefined) {
@@ -150,7 +150,7 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           }),
         );
       }),
-      list: Effect.fn('ProviderAdapterRegistryV2.list')(function () {
+      list: Effect.fn('ProviderAdapterRegistryV2.list')(() => {
         return instances.listInstances.pipe(
           Effect.map((available) => available.map((instance) => instance.instanceId)),
         );

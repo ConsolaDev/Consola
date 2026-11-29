@@ -166,7 +166,7 @@ export const make = Effect.fn('OpenCodeServerOwner.make')(function* (input: {
   );
 
   return OpenCodeServerOwner.of({
-    withServer: Effect.fn('OpenCodeServerOwner.withServer')(function (use) {
+    withServer: Effect.fn('OpenCodeServerOwner.withServer')((use) => {
       return Effect.uninterruptibleMask((restore) =>
         restore(acquireServer).pipe(
           Effect.flatMap((server) =>

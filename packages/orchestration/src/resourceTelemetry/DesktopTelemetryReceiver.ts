@@ -750,7 +750,7 @@ export const make = Effect.fn('resourceTelemetry.desktopTelemetryReceiver.make')
       Effect.withSpan('DesktopTelemetryReceiver.announceServerReady'),
     ),
     requestDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.requestDesktopUpdate')(
-      function (requestId, trackSwitch) {
+      (requestId, trackSwitch) => {
         return sendControlMessage({
           version: 1,
           type: 'requestDesktopUpdate',
@@ -759,16 +759,12 @@ export const make = Effect.fn('resourceTelemetry.desktopTelemetryReceiver.make')
         });
       },
     ),
-    commitDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.commitDesktopUpdate')(
-      function (requestId) {
-        return sendControlMessage({ version: 1, type: 'commitDesktopUpdate', requestId });
-      },
-    ),
-    cancelDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.cancelDesktopUpdate')(
-      function (requestId) {
-        return sendControlMessage({ version: 1, type: 'cancelDesktopUpdate', requestId });
-      },
-    ),
+    commitDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.commitDesktopUpdate')((requestId) => {
+      return sendControlMessage({ version: 1, type: 'commitDesktopUpdate', requestId });
+    }),
+    cancelDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.cancelDesktopUpdate')((requestId) => {
+      return sendControlMessage({ version: 1, type: 'cancelDesktopUpdate', requestId });
+    }),
     desktopUpdates: Effect.gen(function* () {
       const subscription = yield* PubSub.subscribe(updateReportChanges);
       const initial = yield* Ref.get(latestUpdateReport);
@@ -817,17 +813,17 @@ export const layerTest = (
             changes: Stream.empty,
           })),
         ),
-      setDiagnosticsDemand: Effect.fn('DesktopTelemetryReceiver.setDiagnosticsDemand')(function () {
+      setDiagnosticsDemand: Effect.fn('DesktopTelemetryReceiver.setDiagnosticsDemand')(() => {
         return Effect.void;
       }),
       announceServerReady: Effect.void,
-      requestDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.requestDesktopUpdate')(function () {
+      requestDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.requestDesktopUpdate')(() => {
         return Effect.void;
       }),
-      commitDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.commitDesktopUpdate')(function () {
+      commitDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.commitDesktopUpdate')(() => {
         return Effect.void;
       }),
-      cancelDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.cancelDesktopUpdate')(function () {
+      cancelDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.cancelDesktopUpdate')(() => {
         return Effect.void;
       }),
       desktopUpdates:

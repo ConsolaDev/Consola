@@ -410,7 +410,7 @@ export const layer: Layer.Layer<
     });
 
     return CheckpointCaptureServiceV2.of({
-      execute: Effect.fn('CheckpointCaptureServiceV2.execute')(function (input) {
+      execute: Effect.fn('CheckpointCaptureServiceV2.execute')((input) => {
         return execute(input).pipe(
           Effect.mapError((cause) =>
             isCheckpointCaptureExecutionError(cause)

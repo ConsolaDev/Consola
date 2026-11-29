@@ -1056,10 +1056,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
     instanceId: options.instanceId,
     driver: OPENCODE_PROVIDER,
     checksVersionAtHandshake: true,
-    getCapabilities: Effect.fn('OpencodeAdapter.getCapabilities')(function () {
+    getCapabilities: Effect.fn('OpencodeAdapter.getCapabilities')(() => {
       return Effect.succeed(OpenCodeProviderCapabilitiesV2);
     }),
-    planSelectionTransition: Effect.fn('OpencodeAdapter.planSelectionTransition')(function () {
+    planSelectionTransition: Effect.fn('OpencodeAdapter.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn('OpenCodeAdapterV2.openSession')(

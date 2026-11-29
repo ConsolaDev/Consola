@@ -127,7 +127,7 @@ export class UnsupportedNodeSqliteOperationError extends Schema.TaggedError<Unsu
   }
 }
 
-const checkNodeSqliteCompat = Effect.fn('checkNodeSqliteCompat')(function () {
+const checkNodeSqliteCompat = Effect.fn('checkNodeSqliteCompat')(() => {
   const parts = process.versions.node.split('.').map(Number);
   const major = parts[0] ?? 0;
   const minor = parts[1] ?? 0;

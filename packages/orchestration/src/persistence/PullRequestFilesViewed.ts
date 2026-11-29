@@ -81,7 +81,7 @@ const make = Effect.gen(function* () {
   });
 
   return PullRequestFilesViewedRepository.of({
-    list: Effect.fn('PullRequestFilesViewedRepository.list')(function (input) {
+    list: Effect.fn('PullRequestFilesViewedRepository.list')((input) => {
       return listRows(input).pipe(
         NodeSqliteClient.readOnly,
         Effect.map((rows) => ({
@@ -92,7 +92,7 @@ const make = Effect.gen(function* () {
       );
     }),
 
-    set: Effect.fn('PullRequestFilesViewedRepository.set')(function (input) {
+    set: Effect.fn('PullRequestFilesViewedRepository.set')((input) => {
       return sql
         .withTransaction(
           Effect.forEach(

@@ -364,7 +364,7 @@ export const makeWithProviders = Effect.fn('makeSourceControlProviderRegistryWit
       },
       get,
       resolveHandle,
-      resolve: Effect.fn('SourceControlProviderRegistry.resolve')(function (input) {
+      resolve: Effect.fn('SourceControlProviderRegistry.resolve')((input) => {
         return resolveHandle(input).pipe(Effect.map((handle) => handle.provider));
       }),
       discover: Effect.forEach(

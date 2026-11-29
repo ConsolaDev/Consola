@@ -537,7 +537,7 @@ export function layerWithRegistry<Error>(
   const layerThreadTitleRegenerationTest = Layer.succeed(
     ThreadTitleRegenerationService.ThreadTitleRegenerationService,
     ThreadTitleRegenerationService.ThreadTitleRegenerationService.of({
-      execute: Effect.fn('ThreadTitleRegenerationService.execute')(function () {
+      execute: Effect.fn('ThreadTitleRegenerationService.execute')(() => {
         return Effect.void;
       }),
     }),

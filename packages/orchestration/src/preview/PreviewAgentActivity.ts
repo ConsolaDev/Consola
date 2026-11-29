@@ -50,7 +50,7 @@ const make = Effect.gen(function* () {
 
   return PreviewAgentActivity.of({
     begin,
-    active: Effect.fn('PreviewAgentActivity.active')(function (threadId) {
+    active: Effect.fn('PreviewAgentActivity.active')((threadId) => {
       return Effect.sync(() => turns.has(threadId));
     }),
     changes: PubSub.subscribe(changes),

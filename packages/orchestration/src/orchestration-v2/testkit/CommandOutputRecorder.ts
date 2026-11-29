@@ -31,7 +31,7 @@ export const layer: Layer.Layer<
       CommandOutputHub.CommandOutputHub,
       CommandOutputHub.CommandOutputHub.of({
         ...hub,
-        append: Effect.fn('CommandOutputHub.append')(function (input) {
+        append: Effect.fn('CommandOutputHub.append')((input) => {
           return Effect.sync(() => {
             const previous = recorded.get(input.itemId);
             recorded.set(input.itemId, {

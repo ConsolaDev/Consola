@@ -2159,10 +2159,10 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
-    getCapabilities: Effect.fn('CodexAdapterV2.getCapabilities')(function () {
+    getCapabilities: Effect.fn('CodexAdapterV2.getCapabilities')(() => {
       return Effect.succeed(CodexProviderCapabilitiesV2);
     }),
-    planSelectionTransition: Effect.fn('CodexAdapterV2.planSelectionTransition')(function () {
+    planSelectionTransition: Effect.fn('CodexAdapterV2.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn('CodexAdapterV2.openSession')(

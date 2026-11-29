@@ -1057,7 +1057,7 @@ export const makeAcpPatchedProtocol = Effect.fn('makeAcpPatchedProtocol')(functi
         Effect.orDie,
       );
     }),
-    end: Effect.fn('RpcServer.Protocol.end')(function (_clientId) {
+    end: Effect.fn('RpcServer.Protocol.end')((_clientId) => {
       return Ref.update(outgoingWriterState, (state) => ({ ...state, intentionalEnd: true })).pipe(
         Effect.andThen(Queue.end(outgoing)),
       );

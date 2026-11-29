@@ -932,7 +932,7 @@ export const make = Effect.fn('EasDeviceHost.make')(function* (config: EasDevice
     summary,
     platformAvailability,
     ensureReady,
-    ensureAgentReady: Effect.fn('DeviceHost.ensureAgentReady')(function (onPhase) {
+    ensureAgentReady: Effect.fn('DeviceHost.ensureAgentReady')((onPhase) => {
       return ensureReady(onPhase).pipe(Effect.map((value) => ({ ...value, agentDevice: null })));
     }),
     current: Effect.sync(() => ready),

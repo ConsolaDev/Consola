@@ -1095,10 +1095,10 @@ export const makeCursorAdapterV2 = Effect.fn('makeCursorAdapterV2')(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
     driver: CursorAgentSdk.CURSOR_PROVIDER,
-    getCapabilities: Effect.fn('CursorAdapter.getCapabilities')(function () {
+    getCapabilities: Effect.fn('CursorAdapter.getCapabilities')(() => {
       return Effect.succeed(CursorProviderCapabilitiesV2);
     }),
-    planSelectionTransition: Effect.fn('CursorAdapter.planSelectionTransition')(function () {
+    planSelectionTransition: Effect.fn('CursorAdapter.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn('CursorAdapterV2.openSession')(

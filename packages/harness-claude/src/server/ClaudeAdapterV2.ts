@@ -6520,10 +6520,10 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
     driver: CLAUDE_PROVIDER,
-    getCapabilities: Effect.fn('ClaudeAdapterV2.getCapabilities')(function () {
+    getCapabilities: Effect.fn('ClaudeAdapterV2.getCapabilities')(() => {
       return Effect.succeed(ClaudeProviderCapabilitiesV2);
     }),
-    planSelectionTransition: Effect.fn('ClaudeAdapterV2.planSelectionTransition')(function () {
+    planSelectionTransition: Effect.fn('ClaudeAdapterV2.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn('ClaudeAdapterV2.openSession')(

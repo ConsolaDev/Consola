@@ -1127,7 +1127,7 @@ export const makeWithHosts = Effect.fn('DeviceService.makeWithHosts')(function* 
   return {
     ...DeviceService.of({
       testHost,
-      updateTool: Effect.fn('DeviceService.updateTool')(function (tool) {
+      updateTool: Effect.fn('DeviceService.updateTool')((tool) => {
         return lifecycleLock.withPermit(
           Effect.gen(function* () {
             if (!installTool) {
@@ -1144,14 +1144,14 @@ export const makeWithHosts = Effect.fn('DeviceService.makeWithHosts')(function* 
       }),
       retryHost,
       inspect,
-      easAccount: Effect.fn('DeviceService.easAccount')(function () {
+      easAccount: Effect.fn('DeviceService.easAccount')(() => {
         return Effect.fail(
           new DeviceEasAccountError({
             reason: 'Expo accounts are unavailable in this device service.',
           }),
         );
       }),
-      simlockIdentity: Effect.fn('DeviceService.simlockIdentity')(function () {
+      simlockIdentity: Effect.fn('DeviceService.simlockIdentity')(() => {
         return Effect.fail(
           new DeviceSimlockIdentityError({
             reason: 'Simlock hosts are unavailable in this device service.',

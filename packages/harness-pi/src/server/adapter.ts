@@ -484,10 +484,10 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
     driver: PI_PROVIDER,
-    getCapabilities: Effect.fn('PiAdapter.getCapabilities')(function () {
+    getCapabilities: Effect.fn('PiAdapter.getCapabilities')(() => {
       return Effect.succeed(PiProviderCapabilitiesV2);
     }),
-    planSelectionTransition: Effect.fn('PiAdapter.planSelectionTransition')(function () {
+    planSelectionTransition: Effect.fn('PiAdapter.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn('PiAdapterV2.openSession')(function* (

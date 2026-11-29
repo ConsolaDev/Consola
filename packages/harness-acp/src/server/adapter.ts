@@ -2547,7 +2547,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
     getCapabilities: Effect.fn('AcpAdapter.getCapabilities')(function* () {
       return yield* readCapabilities;
     }),
-    planSelectionTransition: Effect.fn('AcpAdapter.planSelectionTransition')(function (input) {
+    planSelectionTransition: Effect.fn('AcpAdapter.planSelectionTransition')((input) => {
       return Effect.succeed(acpSelectionTransition(input));
     }),
     openSession: Effect.fn('AcpAdapterV2.openSession')(

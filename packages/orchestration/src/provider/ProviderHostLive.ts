@@ -108,7 +108,7 @@ export const layer = Layer.effect(
       // The chat's Markdown pipeline decides which saved images a reply already shows.
       appendGeneratedImageEmbeds,
       webAppUrl: config.devUrl?.href ?? resolveLocalOrigin(config.host, config.port),
-      credentials: Effect.fn('ProviderHost.credentials')(function (namespace, bindingId) {
+      credentials: Effect.fn('ProviderHost.credentials')((namespace, bindingId) => {
         return ProviderCredentialStore.make(namespace, bindingId).pipe(
           Effect.map((store) => ({
             binding: store.binding,

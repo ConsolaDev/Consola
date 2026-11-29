@@ -161,7 +161,7 @@ export const layerExecutor: Layer.Layer<
         ),
       );
     return OrchestrationEffectExecutorV2.of({
-      execute: Effect.fn('OrchestrationEffectExecutorV2.execute')(function (effect, options) {
+      execute: Effect.fn('OrchestrationEffectExecutorV2.execute')((effect, options) => {
         const willRetry = options?.willRetry ?? false;
         switch (effect.request.type) {
           case 'provider-runtime.continue': {

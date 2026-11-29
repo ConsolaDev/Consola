@@ -304,10 +304,10 @@ export const make = Effect.gen(function* () {
     get,
     list,
     findActiveByWorkspaceRoot,
-    getShell: Effect.fn('ProjectStoreV2.getShell')(function (projectId) {
+    getShell: Effect.fn('ProjectStoreV2.getShell')((projectId) => {
       return get(projectId).pipe(Effect.map(Option.map(toShell)));
     }),
-    listShells: Effect.fn('ProjectStoreV2.listShells')(function (options) {
+    listShells: Effect.fn('ProjectStoreV2.listShells')((options) => {
       return list(
         options?.projectIds === undefined ? undefined : { projectIds: options.projectIds },
       ).pipe(Effect.map((rows) => rows.map(toShell)));

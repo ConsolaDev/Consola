@@ -21,23 +21,23 @@ export function subscribeChatGptHandoff(
       const bytes = new Map<string, Uint8Array>();
       yield* Effect.addFinalizer(() => Effect.sync(() => bytes.clear()));
       const store = ServerSecretStore.ServerSecretStore.of({
-        get: Effect.fn('ServerSecretStore.get')(function (key) {
+        get: Effect.fn('ServerSecretStore.get')((key) => {
           return Effect.sync(() => Option.fromUndefinedOr(bytes.get(key)));
         }),
-        set: Effect.fn('ServerSecretStore.set')(function (key, value) {
+        set: Effect.fn('ServerSecretStore.set')((key, value) => {
           return Effect.sync(() => {
             bytes.set(key, value);
           });
         }),
-        remove: Effect.fn('ServerSecretStore.remove')(function (key) {
+        remove: Effect.fn('ServerSecretStore.remove')((key) => {
           return Effect.sync(() => {
             bytes.delete(key);
           });
         }),
-        create: Effect.fn('ServerSecretStore.create')(function () {
+        create: Effect.fn('ServerSecretStore.create')(() => {
           return Effect.die('Handoff does not create persistent secrets.');
         }),
-        getOrCreateRandom: Effect.fn('ServerSecretStore.getOrCreateRandom')(function () {
+        getOrCreateRandom: Effect.fn('ServerSecretStore.getOrCreateRandom')(() => {
           return Effect.die('Handoff uses the destination environment identity.');
         }),
       });

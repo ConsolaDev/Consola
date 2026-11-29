@@ -52,7 +52,7 @@ export const make = Effect.gen(function* () {
   };
 
   return EnvironmentAuthPolicy.of({
-    getDescriptor: Effect.fn('EnvironmentAuthPolicy.getDescriptor')(function () {
+    getDescriptor: Effect.fn('EnvironmentAuthPolicy.getDescriptor')(() => {
       return Effect.succeed(descriptor);
     }),
   });

@@ -61,11 +61,11 @@ export const layer = (
           changes: Stream.empty,
           subscribe: Effect.succeed(Stream.empty),
         },
-        shouldRunBackgroundWork: Effect.fn('ProviderHost.shouldRunBackgroundWork')(function () {
+        shouldRunBackgroundWork: Effect.fn('ProviderHost.shouldRunBackgroundWork')(() => {
           return Effect.succeed(options.runBackgroundWork ?? true);
         }),
         resolveAttachmentPath: (attachment) => path.join(attachmentsDir, attachment.id),
-        credentials: Effect.fn('ProviderHost.credentials')(function (namespace, bindingId) {
+        credentials: Effect.fn('ProviderHost.credentials')((namespace, bindingId) => {
           return Effect.sync(() => {
             const key = `${namespace}:${bindingId}`;
             return {

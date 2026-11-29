@@ -314,7 +314,7 @@ export const layer = (input: { readonly stateDir: string }) =>
 export const layerTest = Layer.succeed(
   OpenCodeServerLedger,
   OpenCodeServerLedger.of({
-    track: Effect.fn('OpenCodeServerLedger.track')(function () {
+    track: Effect.fn('OpenCodeServerLedger.track')(() => {
       return Effect.succeed(Effect.void);
     }),
   }),

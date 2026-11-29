@@ -1774,7 +1774,7 @@ export const make = Effect.gen(function* () {
   });
 
   return EnvironmentAuth.of({
-    getDescriptor: Effect.fn('EnvironmentAuth.getDescriptor')(function () {
+    getDescriptor: Effect.fn('EnvironmentAuth.getDescriptor')(() => {
       return Effect.succeed(descriptor);
     }),
     getSessionState,

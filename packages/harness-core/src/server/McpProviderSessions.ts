@@ -301,10 +301,10 @@ const make = Effect.gen(function* () {
       }
       yield* Ref.update(sessions, (current) => new Map(current).set(config.threadId, config));
     }),
-    read: Effect.fn('McpProviderSessions.read')(function (threadId) {
+    read: Effect.fn('McpProviderSessions.read')((threadId) => {
       return Ref.get(sessions).pipe(Effect.map((current) => current.get(threadId)));
     }),
-    clear: Effect.fn('McpProviderSessions.clear')(function (threadId) {
+    clear: Effect.fn('McpProviderSessions.clear')((threadId) => {
       return Ref.update(sessions, (current) => {
         const next = new Map(current);
         next.delete(threadId);
@@ -324,7 +324,7 @@ const make = Effect.gen(function* () {
       );
     }),
     recordHtmlRender: Effect.fn('McpProviderSessions.recordHtmlRender')(
-      function (threadId, input, reference) {
+      (threadId, input, reference) => {
         return Ref.update(htmlRenders, (current) =>
           new Map(current).set(
             threadId,
@@ -347,29 +347,27 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    takeHtmlRender: Effect.fn('McpProviderSessions.takeHtmlRender')(
-      function (threadId, input, reported) {
-        return Ref.modify(htmlRenders, (current) => {
-          const kept = current.get(threadId) ?? [];
-          const index =
-            reported === undefined
-              ? matchingPageIndex(kept, input)
-              : kept.findIndex((page) => page.reference.attachmentId === reported.attachmentId);
-          if (index === -1) {
-            return [undefined, current];
-          }
-          const rest = kept.filter((_, keptIndex) => keptIndex !== index);
-          const next = new Map(current);
-          if (rest.length === 0) {
-            next.delete(threadId);
-          } else {
-            next.set(threadId, rest);
-          }
-          return [kept[index]!.reference, next];
-        });
-      },
-    ),
-    toolResultEpoch: Effect.fn('McpProviderSessions.toolResultEpoch')(function (threadId) {
+    takeHtmlRender: Effect.fn('McpProviderSessions.takeHtmlRender')((threadId, input, reported) => {
+      return Ref.modify(htmlRenders, (current) => {
+        const kept = current.get(threadId) ?? [];
+        const index =
+          reported === undefined
+            ? matchingPageIndex(kept, input)
+            : kept.findIndex((page) => page.reference.attachmentId === reported.attachmentId);
+        if (index === -1) {
+          return [undefined, current];
+        }
+        const rest = kept.filter((_, keptIndex) => keptIndex !== index);
+        const next = new Map(current);
+        if (rest.length === 0) {
+          next.delete(threadId);
+        } else {
+          next.set(threadId, rest);
+        }
+        return [kept[index]!.reference, next];
+      });
+    }),
+    toolResultEpoch: Effect.fn('McpProviderSessions.toolResultEpoch')((threadId) => {
       return Ref.get(toolResultState).pipe(Effect.map((state) => state.epochs.get(threadId) ?? 0));
     }),
     recordToolResult: Effect.fn('McpProviderSessions.recordToolResult')(
@@ -410,7 +408,7 @@ const make = Effect.gen(function* () {
       },
     ),
     takeToolResult: Effect.fn('McpProviderSessions.takeToolResult')(
-      function (threadId, toolName, input, reported) {
+      (threadId, toolName, input, reported) => {
         const canonicalTool = resolveConsolaMcpToolId(toolName) ?? toolName;
         return Ref.modify(toolResultState, (state) => {
           const kept = state.entries.get(threadId) ?? [];
@@ -429,11 +427,11 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    clearToolResults: Effect.fn('McpProviderSessions.clearToolResults')(function (threadId) {
+    clearToolResults: Effect.fn('McpProviderSessions.clearToolResults')((threadId) => {
       return Ref.update(toolResultState, (state) => clearThreadToolResults(state, threadId));
     }),
     recordApprovalRequest: Effect.fn('McpProviderSessions.recordApprovalRequest')(
-      function (threadId, request) {
+      (threadId, request) => {
         return randomUuidV4.pipe(
           Effect.tap((id) =>
             Ref.update(approvalRequests, (current) =>
@@ -449,47 +447,47 @@ const make = Effect.gen(function* () {
       },
     ),
     findApprovalRequest: Effect.fn('McpProviderSessions.findApprovalRequest')(
-      function (threadId, message) {
+      (threadId, message) => {
         return Ref.get(approvalRequests).pipe(
           Effect.map((current) => current.get(threadId)?.find((kept) => kept.message === message)),
         );
       },
     ),
     forgetApprovalRequest: Effect.fn('McpProviderSessions.forgetApprovalRequest')(
-      function (threadId, id) {
+      (threadId, id) => {
         return Effect.asVoid(takeApprovalRequest(threadId, id));
       },
     ),
     recoversToolResultImages: Effect.fn('McpProviderSessions.recoversToolResultImages')(
-      function (providerInstanceId) {
+      (providerInstanceId) => {
         return Ref.update(toolResultImagesRecoveredBy, (current) =>
           new Set(current).add(providerInstanceId),
         );
       },
     ),
     areToolResultImagesRecovered: Effect.fn('McpProviderSessions.areToolResultImagesRecovered')(
-      function (providerInstanceId) {
+      (providerInstanceId) => {
         return Ref.get(toolResultImagesRecoveredBy).pipe(
           Effect.map((current) => current.has(providerInstanceId)),
         );
       },
     ),
     showsApprovalRequests: Effect.fn('McpProviderSessions.showsApprovalRequests')(
-      function (providerInstanceId) {
+      (providerInstanceId) => {
         return Ref.update(approvalRequestsShownBy, (current) =>
           new Set(current).add(providerInstanceId),
         );
       },
     ),
     areApprovalRequestsShown: Effect.fn('McpProviderSessions.areApprovalRequestsShown')(
-      function (providerInstanceId) {
+      (providerInstanceId) => {
         return Ref.get(approvalRequestsShownBy).pipe(
           Effect.map((current) => current.has(providerInstanceId)),
         );
       },
     ),
     answerApprovalRequests: Effect.fn('McpProviderSessions.answerApprovalRequests')(
-      function (threadId, message, approved) {
+      (threadId, message, approved) => {
         return Ref.update(approvalRequests, (current) => {
           const kept = current.get(threadId);
           // A request's first answer stands.

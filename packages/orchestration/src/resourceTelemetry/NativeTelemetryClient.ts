@@ -1179,17 +1179,17 @@ export const layerTest = (
         processTree: true,
       }),
       snapshots: Stream.empty,
-      readHistory: Effect.fn('NativeTelemetryClient.readHistory')(function () {
+      readHistory: Effect.fn('NativeTelemetryClient.readHistory')(() => {
         return Effect.fail(
           new NativeTelemetryUnavailable({
             reason: 'No resource monitor history was configured for this test.',
           }),
         );
       }),
-      setExternalProcesses: Effect.fn('NativeTelemetryClient.setExternalProcesses')(function () {
+      setExternalProcesses: Effect.fn('NativeTelemetryClient.setExternalProcesses')(() => {
         return Effect.void;
       }),
-      setHostPowerState: Effect.fn('NativeTelemetryClient.setHostPowerState')(function () {
+      setHostPowerState: Effect.fn('NativeTelemetryClient.setHostPowerState')(() => {
         return Effect.void;
       }),
       sampleNow: Effect.fail(

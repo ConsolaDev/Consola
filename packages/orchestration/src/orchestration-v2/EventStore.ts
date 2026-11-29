@@ -106,7 +106,7 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
           );
 
       return EventStoreV2.of({
-        append: Effect.fn('EventStoreV2.append')(function (input) {
+        append: Effect.fn('EventStoreV2.append')((input) => {
           return applicationEvents.appendAgentEvents(input).pipe(
             Effect.mapError(
               (cause) =>
@@ -117,7 +117,7 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
             ),
           );
         }),
-        appendProjectEvent: Effect.fn('EventStoreV2.appendProjectEvent')(function (event) {
+        appendProjectEvent: Effect.fn('EventStoreV2.appendProjectEvent')((event) => {
           return applicationEvents
             .appendProjectEvent(event)
             .pipe(
@@ -129,7 +129,7 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
           applicationEvents
             .readAgentEvents({ commandId })
             .pipe(Stream.mapError((cause) => new EventStoreReadEventsError({ cause }))),
-        latestSequence: Effect.fn('EventStoreV2.latestSequence')(function (input) {
+        latestSequence: Effect.fn('EventStoreV2.latestSequence')((input) => {
           return applicationEvents.latestAgentSequence(input?.threadId).pipe(
             Effect.mapError(
               (cause) =>

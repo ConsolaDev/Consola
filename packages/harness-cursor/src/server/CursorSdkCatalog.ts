@@ -167,7 +167,7 @@ export const makeCursorSdkCatalog = Effect.fn('CursorSdkCatalog.make')(function*
       Exit.isSuccess(exit) && exit.value.length > 0 ? Duration.minutes(30) : Duration.zero,
   });
   return CursorSdkCatalog.of({
-    read: Effect.fn('CursorSdkCatalog.read')(function (apiKey) {
+    read: Effect.fn('CursorSdkCatalog.read')((apiKey) => {
       return Effect.all(
         {
           // Enterprise teams can block account labels while model discovery still works.

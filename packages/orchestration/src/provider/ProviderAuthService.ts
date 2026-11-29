@@ -214,7 +214,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
       }
       return yield* auth.reconnectProfile(input.methodId);
     }),
-    importProfile: Effect.fn('ProviderAuthService.importProfile')(function (input) {
+    importProfile: Effect.fn('ProviderAuthService.importProfile')((input) => {
       return credentialChanges.withPermit(
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, 'import');
@@ -267,7 +267,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
       const auth = yield* getController(input.instanceId, 'cancel');
       return yield* auth.cancel(ownerSessionId, input.flowId);
     }),
-    removeMethod: Effect.fn('ProviderAuthService.removeMethod')(function (input) {
+    removeMethod: Effect.fn('ProviderAuthService.removeMethod')((input) => {
       return credentialChanges.withPermit(
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, 'removeMethod');

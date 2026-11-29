@@ -266,7 +266,7 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const paths = yield* Path.Path.pipe(Effect.provide(Path.layer));
   return OpenCode2Client.of({
-    connect: Effect.fn('OpenCode2Client.connect')(function ({ baseUrl, password }) {
+    connect: Effect.fn('OpenCode2Client.connect')(({ baseUrl, password }) => {
       const authenticated = HttpClient.mapRequest(
         httpClient,
         HttpClientRequest.setHeader('Authorization', basicAuthorization(password)),
@@ -282,7 +282,7 @@ export const make = Effect.gen(function* () {
                 HttpClient.mapRequest(authenticated, HttpClientRequest.prependUrl(baseUrl)),
               ),
             ),
-          shellJobs: Effect.fn('OpenCode2Client.shellJobs')(function (sessionID: string) {
+          shellJobs: Effect.fn('OpenCode2Client.shellJobs')((sessionID: string) => {
             return authenticated
               .get(`${baseUrl}/api/experimental/job`, {
                 urlParams: { sessionID, kind: 'shell', descendants: 'true' },

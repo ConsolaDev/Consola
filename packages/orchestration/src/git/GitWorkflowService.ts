@@ -291,7 +291,7 @@ export const make = Effect.gen(function* () {
       ensureGit(operation, input.cwd).pipe(Effect.andThen(run(input)));
 
   return GitWorkflowService.of({
-    repositoryRoot: Effect.fn('GitWorkflowService.repositoryRoot')(function (cwd) {
+    repositoryRoot: Effect.fn('GitWorkflowService.repositoryRoot')((cwd) => {
       return registry.detect({ cwd }).pipe(
         Effect.map((handle) => (handle?.kind === 'git' ? handle.repository.rootPath : null)),
         Effect.mapError(
@@ -305,7 +305,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    hasCommit: Effect.fn('GitWorkflowService.hasCommit')(function (input) {
+    hasCommit: Effect.fn('GitWorkflowService.hasCommit')((input) => {
       return ensureGitCommand('GitWorkflowService.hasCommit', input.cwd).pipe(
         Effect.andThen(
           git.execute({
@@ -318,7 +318,7 @@ export const make = Effect.gen(function* () {
         Effect.map((result) => result.exitCode === 0),
       );
     }),
-    hasRefNamed: Effect.fn('GitWorkflowService.hasRefNamed')(function (input) {
+    hasRefNamed: Effect.fn('GitWorkflowService.hasRefNamed')((input) => {
       // Pattern characters would widen the ref match.
       return /[*?[\\]/.test(input.refName)
         ? Effect.succeed(false)
@@ -338,14 +338,14 @@ export const make = Effect.gen(function* () {
             Effect.map((result) => result.stdout.trim().length > 0),
           );
     }),
-    status: Effect.fn('GitWorkflowService.status')(function (input) {
+    status: Effect.fn('GitWorkflowService.status')((input) => {
       return detectGitRepositoryForStatus('GitWorkflowService.status', input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
           isGitRepository ? gitManager.status(input) : Effect.succeed(nonRepositoryStatus()),
         ),
       );
     }),
-    localStatus: Effect.fn('GitWorkflowService.localStatus')(function (input, options) {
+    localStatus: Effect.fn('GitWorkflowService.localStatus')((input, options) => {
       return detectGitRepositoryForStatus('GitWorkflowService.localStatus', input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
           isGitRepository
@@ -391,7 +391,7 @@ export const make = Effect.gen(function* () {
           }
         : null;
     }),
-    remoteStatus: Effect.fn('GitWorkflowService.remoteStatus')(function (input, options) {
+    remoteStatus: Effect.fn('GitWorkflowService.remoteStatus')((input, options) => {
       return detectGitRepositoryForStatus('GitWorkflowService.remoteStatus', input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
           isGitRepository ? gitManager.remoteStatus(input, options) : Effect.succeed(null),
@@ -419,12 +419,12 @@ export const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => null),
         );
     }),
-    pullCurrentBranch: Effect.fn('GitWorkflowService.pullCurrentBranch')(function (cwd) {
+    pullCurrentBranch: Effect.fn('GitWorkflowService.pullCurrentBranch')((cwd) => {
       return ensureGitCommand('GitWorkflowService.pullCurrentBranch', cwd).pipe(
         Effect.andThen(git.pullCurrentBranch(cwd)),
       );
     }),
-    runStackedAction: Effect.fn('GitWorkflowService.runStackedAction')(function (input, options) {
+    runStackedAction: Effect.fn('GitWorkflowService.runStackedAction')((input, options) => {
       return ensureGit('GitWorkflowService.runStackedAction', input.cwd).pipe(
         Effect.flatMap((handle) =>
           withCheckoutLease(
@@ -438,103 +438,97 @@ export const make = Effect.gen(function* () {
       'GitWorkflowService.resolvePullRequest',
       gitManager.resolvePullRequest,
     ),
-    preparePullRequestThread: Effect.fn('GitWorkflowService.preparePullRequestThread')(
-      function (input) {
-        return ensureGit('GitWorkflowService.preparePullRequestThread', input.cwd).pipe(
-          Effect.flatMap((handle) =>
-            input.mode === 'local'
-              ? withCheckoutLease(
-                  handle.repository.rootPath,
-                  gitManager.preparePullRequestThread(input),
-                )
-              : gitManager.preparePullRequestThread(input),
-          ),
-        );
-      },
-    ),
-    listRefs: Effect.fn('GitWorkflowService.listRefs')(function (input) {
+    preparePullRequestThread: Effect.fn('GitWorkflowService.preparePullRequestThread')((input) => {
+      return ensureGit('GitWorkflowService.preparePullRequestThread', input.cwd).pipe(
+        Effect.flatMap((handle) =>
+          input.mode === 'local'
+            ? withCheckoutLease(
+                handle.repository.rootPath,
+                gitManager.preparePullRequestThread(input),
+              )
+            : gitManager.preparePullRequestThread(input),
+        ),
+      );
+    }),
+    listRefs: Effect.fn('GitWorkflowService.listRefs')((input) => {
       return detectGitRepositoryForCommand('GitWorkflowService.listRefs', input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
           isGitRepository ? git.listRefs(input) : Effect.succeed(nonRepositoryListRefs()),
         ),
       );
     }),
-    createWorktree: Effect.fn('GitWorkflowService.createWorktree')(function (input, options) {
+    createWorktree: Effect.fn('GitWorkflowService.createWorktree')((input, options) => {
       return ensureGitCommand('GitWorkflowService.createWorktree', input.cwd).pipe(
         Effect.andThen(gitManager.createWorktree(input, options)),
       );
     }),
-    listLocalBranchNames: Effect.fn('GitWorkflowService.listLocalBranchNames')(function (cwd) {
+    listLocalBranchNames: Effect.fn('GitWorkflowService.listLocalBranchNames')((cwd) => {
       return ensureGitCommand('GitWorkflowService.listLocalBranchNames', cwd).pipe(
         Effect.andThen(git.listLocalBranchNames(cwd)),
       );
     }),
-    fetchRemote: Effect.fn('GitWorkflowService.fetchRemote')(function (input) {
+    fetchRemote: Effect.fn('GitWorkflowService.fetchRemote')((input) => {
       return ensureGitCommand('GitWorkflowService.fetchRemote', input.cwd).pipe(
         Effect.andThen(git.fetchRemote(input)),
       );
     }),
-    remoteExists: Effect.fn('GitWorkflowService.remoteExists')(function (input) {
+    remoteExists: Effect.fn('GitWorkflowService.remoteExists')((input) => {
       return ensureGitCommand('GitWorkflowService.remoteExists', input.cwd).pipe(
         Effect.andThen(git.remoteExists(input)),
       );
     }),
-    remoteBranchExists: Effect.fn('GitWorkflowService.remoteBranchExists')(function (input) {
+    remoteBranchExists: Effect.fn('GitWorkflowService.remoteBranchExists')((input) => {
       return ensureGitCommand('GitWorkflowService.remoteBranchExists', input.cwd).pipe(
         Effect.andThen(git.remoteBranchExists(input)),
       );
     }),
-    resolvePrimaryRemoteName: Effect.fn('GitWorkflowService.resolvePrimaryRemoteName')(
-      function (cwd) {
-        return ensureGitCommand('GitWorkflowService.resolvePrimaryRemoteName', cwd).pipe(
-          Effect.andThen(git.resolvePrimaryRemoteName(cwd)),
-        );
-      },
-    ),
+    resolvePrimaryRemoteName: Effect.fn('GitWorkflowService.resolvePrimaryRemoteName')((cwd) => {
+      return ensureGitCommand('GitWorkflowService.resolvePrimaryRemoteName', cwd).pipe(
+        Effect.andThen(git.resolvePrimaryRemoteName(cwd)),
+      );
+    }),
     resolveRemoteTrackingCommit: Effect.fn('GitWorkflowService.resolveRemoteTrackingCommit')(
-      function (input) {
+      (input) => {
         return ensureGitCommand('GitWorkflowService.resolveRemoteTrackingCommit', input.cwd).pipe(
           Effect.andThen(git.resolveRemoteTrackingCommit(input)),
         );
       },
     ),
     resolveWorktreeBaseRemote: Effect.fn('GitWorkflowService.resolveWorktreeBaseRemote')(
-      function (input) {
+      (input) => {
         return ensureGitCommand('GitWorkflowService.resolveWorktreeBaseRemote', input.cwd).pipe(
           Effect.andThen(git.resolveWorktreeBaseRemote(input)),
         );
       },
     ),
-    fetchWorktreeBaseCommit: Effect.fn('GitWorkflowService.fetchWorktreeBaseCommit')(
-      function (input) {
-        return ensureGitCommand('GitWorkflowService.fetchWorktreeBaseCommit', input.cwd).pipe(
-          Effect.andThen(git.fetchWorktreeBaseCommit(input)),
-        );
-      },
-    ),
+    fetchWorktreeBaseCommit: Effect.fn('GitWorkflowService.fetchWorktreeBaseCommit')((input) => {
+      return ensureGitCommand('GitWorkflowService.fetchWorktreeBaseCommit', input.cwd).pipe(
+        Effect.andThen(git.fetchWorktreeBaseCommit(input)),
+      );
+    }),
     resolveDefaultBranchName: Effect.fn('GitWorkflowService.resolveDefaultBranchName')(
-      function (cwd, remoteName) {
+      (cwd, remoteName) => {
         return ensureGitCommand('GitWorkflowService.resolveDefaultBranchName', cwd).pipe(
           Effect.andThen(git.resolveDefaultBranchName(cwd, remoteName)),
         );
       },
     ),
-    removeWorktree: Effect.fn('GitWorkflowService.removeWorktree')(function (input) {
+    removeWorktree: Effect.fn('GitWorkflowService.removeWorktree')((input) => {
       return ensureGitCommand('GitWorkflowService.removeWorktree', input.cwd).pipe(
         Effect.andThen(git.removeWorktree(input)),
       );
     }),
-    pruneWorktrees: Effect.fn('GitWorkflowService.pruneWorktrees')(function (input) {
+    pruneWorktrees: Effect.fn('GitWorkflowService.pruneWorktrees')((input) => {
       return ensureGitCommand('GitWorkflowService.pruneWorktrees', input.cwd).pipe(
         Effect.andThen(git.pruneWorktrees(input)),
       );
     }),
-    deleteLocalBranch: Effect.fn('GitWorkflowService.deleteLocalBranch')(function (input) {
+    deleteLocalBranch: Effect.fn('GitWorkflowService.deleteLocalBranch')((input) => {
       return ensureGitCommand('GitWorkflowService.deleteLocalBranch', input.cwd).pipe(
         Effect.andThen(git.deleteLocalBranch(input)),
       );
     }),
-    createRef: Effect.fn('GitWorkflowService.createRef')(function (input) {
+    createRef: Effect.fn('GitWorkflowService.createRef')((input) => {
       return ensureGitCommand('GitWorkflowService.createRef', input.cwd).pipe(
         Effect.flatMap((handle) =>
           input.switchRef
@@ -543,14 +537,14 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    switchRef: Effect.fn('GitWorkflowService.switchRef')(function (input) {
+    switchRef: Effect.fn('GitWorkflowService.switchRef')((input) => {
       return ensureGitCommand('GitWorkflowService.switchRef', input.cwd).pipe(
         Effect.flatMap((handle) =>
           withCheckoutLease(handle.repository.rootPath, Effect.scoped(git.switchRef(input))),
         ),
       );
     }),
-    renameBranch: Effect.fn('GitWorkflowService.renameBranch')(function (input) {
+    renameBranch: Effect.fn('GitWorkflowService.renameBranch')((input) => {
       return ensureGit('GitWorkflowService.renameBranch', input.cwd).pipe(
         Effect.andThen(git.renameBranch(input)),
       );

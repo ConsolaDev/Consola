@@ -271,14 +271,14 @@ export const make = Effect.fn('@consola/codex-protocol/CodexAppServerClient.make
     request,
     notify,
     handleServerRequest: Effect.fn('CodexAppServerClient.handleServerRequest')(
-      function (method, handler) {
+      (method, handler) => {
         return Effect.sync(() => {
           requestHandlers.set(method, handler as ServerRequestHandler);
         });
       },
     ),
     handleServerNotification: Effect.fn('CodexAppServerClient.handleServerNotification')(
-      function (method, handler) {
+      (method, handler) => {
         return Effect.sync(() => {
           const current = notificationHandlers.get(method) ?? [];
           current.push(handler as ServerNotificationHandler);
@@ -287,7 +287,7 @@ export const make = Effect.fn('@consola/codex-protocol/CodexAppServerClient.make
       },
     ),
     handleUnknownServerRequest: Effect.fn('CodexAppServerClient.handleUnknownServerRequest')(
-      function (handler) {
+      (handler) => {
         return Effect.sync(() => {
           unknownRequestHandler = handler;
         });
@@ -295,7 +295,7 @@ export const make = Effect.fn('@consola/codex-protocol/CodexAppServerClient.make
     ),
     handleUnknownServerNotification: Effect.fn(
       'CodexAppServerClient.handleUnknownServerNotification',
-    )(function (handler) {
+    )((handler) => {
       return Effect.sync(() => {
         unknownNotificationHandler = handler;
       });

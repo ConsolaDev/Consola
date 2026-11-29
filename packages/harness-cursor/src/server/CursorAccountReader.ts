@@ -25,7 +25,7 @@ export const layer = Layer.effect(
     const context = yield* Effect.context<Digest.Digest | HttpClient.HttpClient>();
     const read = yield* makeCursorAccountUsageReader;
     return CursorAccountReader.of({
-      read: Effect.fn('CursorAccountReader.read')(function (credentialSource, sinceMs, untilMs) {
+      read: Effect.fn('CursorAccountReader.read')((credentialSource, sinceMs, untilMs) => {
         return read(credentialSource, sinceMs, untilMs).pipe(Effect.provideContext(context));
       }),
     });

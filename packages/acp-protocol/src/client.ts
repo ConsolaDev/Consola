@@ -1296,34 +1296,34 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
             }),
       cancel: (payload) => transport.notify(AGENT_METHODS.session_cancel, payload),
     },
-    handleRequestPermission: Effect.fn('AcpClient.handleRequestPermission')(function (handler) {
+    handleRequestPermission: Effect.fn('AcpClient.handleRequestPermission')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.requestPermission = handler;
         return Effect.void;
       });
     }),
-    handleElicitation: Effect.fn('AcpClient.handleElicitation')(function (handler) {
+    handleElicitation: Effect.fn('AcpClient.handleElicitation')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.elicitation = handler;
         return Effect.void;
       });
     }),
-    handleMcpConnect: Effect.fn('AcpClient.handleMcpConnect')(function (handler) {
+    handleMcpConnect: Effect.fn('AcpClient.handleMcpConnect')((handler) => {
       return Effect.sync(() => {
         coreHandlers.mcpConnect = handler;
       });
     }),
-    handleMcpMessage: Effect.fn('AcpClient.handleMcpMessage')(function (handler) {
+    handleMcpMessage: Effect.fn('AcpClient.handleMcpMessage')((handler) => {
       return Effect.sync(() => {
         coreHandlers.mcpMessage = handler;
       });
     }),
-    handleMcpDisconnect: Effect.fn('AcpClient.handleMcpDisconnect')(function (handler) {
+    handleMcpDisconnect: Effect.fn('AcpClient.handleMcpDisconnect')((handler) => {
       return Effect.sync(() => {
         coreHandlers.mcpDisconnect = handler;
       });
     }),
-    handleMcpNotification: Effect.fn('AcpClient.handleMcpNotification')(function (handler) {
+    handleMcpNotification: Effect.fn('AcpClient.handleMcpNotification')((handler) => {
       return Effect.sync(() => {
         extNotificationHandlers.set(CLIENT_METHODS.mcp_message, (params) =>
           decodeMessageMcpNotification(params).pipe(
@@ -1333,75 +1333,73 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
         );
       });
     }),
-    handleReadTextFile: Effect.fn('AcpClient.handleReadTextFile')(function (handler) {
+    handleReadTextFile: Effect.fn('AcpClient.handleReadTextFile')((handler) => {
       return Effect.sync(() => {
         coreHandlers.readTextFile = handler;
       });
     }),
-    handleWriteTextFile: Effect.fn('AcpClient.handleWriteTextFile')(function (handler) {
+    handleWriteTextFile: Effect.fn('AcpClient.handleWriteTextFile')((handler) => {
       return Effect.sync(() => {
         coreHandlers.writeTextFile = handler;
       });
     }),
-    handleCreateTerminal: Effect.fn('AcpClient.handleCreateTerminal')(function (handler) {
+    handleCreateTerminal: Effect.fn('AcpClient.handleCreateTerminal')((handler) => {
       return Effect.sync(() => {
         coreHandlers.createTerminal = handler;
       });
     }),
-    handleTerminalOutput: Effect.fn('AcpClient.handleTerminalOutput')(function (handler) {
+    handleTerminalOutput: Effect.fn('AcpClient.handleTerminalOutput')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalOutput = handler;
       });
     }),
-    handleTerminalWaitForExit: Effect.fn('AcpClient.handleTerminalWaitForExit')(function (handler) {
+    handleTerminalWaitForExit: Effect.fn('AcpClient.handleTerminalWaitForExit')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalWaitForExit = handler;
       });
     }),
-    handleTerminalKill: Effect.fn('AcpClient.handleTerminalKill')(function (handler) {
+    handleTerminalKill: Effect.fn('AcpClient.handleTerminalKill')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalKill = handler;
       });
     }),
-    handleTerminalRelease: Effect.fn('AcpClient.handleTerminalRelease')(function (handler) {
+    handleTerminalRelease: Effect.fn('AcpClient.handleTerminalRelease')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalRelease = handler;
       });
     }),
-    handleSessionUpdate: Effect.fn('AcpClient.handleSessionUpdate')(function (handler) {
+    handleSessionUpdate: Effect.fn('AcpClient.handleSessionUpdate')((handler) => {
       return Effect.suspend(() => {
         notificationHandlers.sessionUpdate.handlers.push(handler);
         return flushBufferedNotifications(notificationHandlers.sessionUpdate);
       });
     }),
-    handleElicitationComplete: Effect.fn('AcpClient.handleElicitationComplete')(function (handler) {
+    handleElicitationComplete: Effect.fn('AcpClient.handleElicitationComplete')((handler) => {
       return Effect.suspend(() => {
         notificationHandlers.elicitationComplete.handlers.push(handler);
         return flushBufferedNotifications(notificationHandlers.elicitationComplete);
       });
     }),
-    handleUnknownExtRequest: Effect.fn('AcpClient.handleUnknownExtRequest')(function (handler) {
+    handleUnknownExtRequest: Effect.fn('AcpClient.handleUnknownExtRequest')((handler) => {
       return Effect.suspend(() => {
         unknownExtRequestHandler = handler;
         return Effect.void;
       });
     }),
-    handleUnknownExtNotification: Effect.fn('AcpClient.handleUnknownExtNotification')(
-      function (handler) {
-        return Effect.suspend(() => {
-          unknownExtNotificationHandler = handler;
-          return Effect.void;
-        });
-      },
-    ),
-    handleExtRequest: Effect.fn('AcpClient.handleExtRequest')(function (method, payload, handler) {
+    handleUnknownExtNotification: Effect.fn('AcpClient.handleUnknownExtNotification')((handler) => {
+      return Effect.suspend(() => {
+        unknownExtNotificationHandler = handler;
+        return Effect.void;
+      });
+    }),
+    handleExtRequest: Effect.fn('AcpClient.handleExtRequest')((method, payload, handler) => {
       return Effect.suspend(() => {
         extRequestHandlers.set(method, decodeExtRequestRegistration(method, payload, handler));
         return Effect.void;
       });
     }),
     handleExtNotification: Effect.fn('AcpClient.handleExtNotification')(
-      function (method, payload, handler) {
+      (method, payload, handler) => {
         return Effect.suspend(() => {
           extNotificationHandlers.set(
             method,

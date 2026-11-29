@@ -305,10 +305,10 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
     driver: MUSE_PROVIDER,
-    getCapabilities: Effect.fn('MuseAdapter.getCapabilities')(function () {
+    getCapabilities: Effect.fn('MuseAdapter.getCapabilities')(() => {
       return Effect.succeed(MuseProviderCapabilitiesV2);
     }),
-    planSelectionTransition: Effect.fn('MuseAdapter.planSelectionTransition')(function () {
+    planSelectionTransition: Effect.fn('MuseAdapter.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn('MuseAdapterV2.openSession')(function* (

@@ -153,7 +153,7 @@ export const make = Effect.fn('OpenCode2Server.make')(function* (input: {
       Effect.tap(remember),
     );
     return OpenCode2Server.of({
-      withConnection: Effect.fn('OpenCode2Server.withConnection')(function (use) {
+      withConnection: Effect.fn('OpenCode2Server.withConnection')((use) => {
         return Effect.suspend(() => (latest === undefined ? connect : Effect.succeed(latest))).pipe(
           Effect.flatMap(use),
         );
@@ -173,7 +173,7 @@ export const make = Effect.fn('OpenCode2Server.make')(function* (input: {
     verify: (url) => connectTo(url, password, false).pipe(Effect.flatMap(remember)),
   });
   return OpenCode2Server.of({
-    withConnection: Effect.fn('OpenCode2Server.withConnection')(function (use) {
+    withConnection: Effect.fn('OpenCode2Server.withConnection')((use) => {
       return owner.withServer((server) =>
         latest?.url === server.url
           ? use({ ...latest, processExit: server.exitCode.pipe(Effect.asVoid) })

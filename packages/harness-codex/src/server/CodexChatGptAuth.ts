@@ -987,7 +987,7 @@ export const makeCodexChatGptAuth = Effect.fn('makeCodexChatGptAuth')(function* 
           context.expiresAt,
         ),
       ),
-    removeMethod: Effect.fn('CodexChatGptAuth.removeMethod')(function (methodId) {
+    removeMethod: Effect.fn('CodexChatGptAuth.removeMethod')((methodId) => {
       return lock.withPermit(
         withSessionLock(
           Effect.gen(function* () {

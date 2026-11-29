@@ -52,21 +52,19 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     return {
-      cleanupScheduledTasks: Effect.fn('ResourceCleanupService.cleanupScheduledTasks')(function (
-        threadId: ThreadId,
-      ) {
-        return scheduledTasks
-          .deleteForThread(threadId)
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ResourceCleanupError({ operation: 'scheduled-tasks', threadId, cause }),
-            ),
-          );
-      }),
-      cleanupTerminals: Effect.fn('ResourceCleanupService.cleanupTerminals')(function (
-        threadId: string,
-      ) {
+      cleanupScheduledTasks: Effect.fn('ResourceCleanupService.cleanupScheduledTasks')(
+        (threadId: ThreadId) => {
+          return scheduledTasks
+            .deleteForThread(threadId)
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ResourceCleanupError({ operation: 'scheduled-tasks', threadId, cause }),
+              ),
+            );
+        },
+      ),
+      cleanupTerminals: Effect.fn('ResourceCleanupService.cleanupTerminals')((threadId: string) => {
         return terminals
           .close({ threadId, deleteHistory: true })
           .pipe(
@@ -75,9 +73,7 @@ export const layer = Layer.effect(
             ),
           );
       }),
-      cleanupPreviews: Effect.fn('ResourceCleanupService.cleanupPreviews')(function (
-        threadId: string,
-      ) {
+      cleanupPreviews: Effect.fn('ResourceCleanupService.cleanupPreviews')((threadId: string) => {
         return previews
           .close({ threadId: ThreadId.make(threadId) })
           .pipe(
@@ -102,37 +98,37 @@ export const layer = Layer.effect(
           return yield* new ResourceCleanupError({ operation: 'device', threadId, cause: failure });
         }
       }),
-      cleanupAttachments: Effect.fn('ResourceCleanupService.cleanupAttachments')(function (
-        attachmentIds: readonly string[],
-      ) {
-        return Effect.forEach(
-          attachmentIds,
-          (attachmentId) => {
-            const extension = parseAttachmentFileExtension(attachmentId);
-            const path =
-              resolveAttachmentPathById({
-                attachmentsDir: config.attachmentsDir,
-                attachmentId,
-              }) ??
-              (extension
-                ? resolveAttachmentRelativePath({
-                    attachmentsDir: config.attachmentsDir,
-                    relativePath: `${attachmentId}.${extension}`,
-                  })
-                : null);
-            return path === null
-              ? Effect.void
-              : fileSystem.remove(path, { force: true }).pipe(
-                  Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true })),
-                  Effect.mapError(
-                    (cause) =>
-                      new ResourceCleanupError({ operation: 'attachment', attachmentId, cause }),
-                  ),
-                );
-          },
-          { discard: true, concurrency: 4 },
-        );
-      }),
+      cleanupAttachments: Effect.fn('ResourceCleanupService.cleanupAttachments')(
+        (attachmentIds: readonly string[]) => {
+          return Effect.forEach(
+            attachmentIds,
+            (attachmentId) => {
+              const extension = parseAttachmentFileExtension(attachmentId);
+              const path =
+                resolveAttachmentPathById({
+                  attachmentsDir: config.attachmentsDir,
+                  attachmentId,
+                }) ??
+                (extension
+                  ? resolveAttachmentRelativePath({
+                      attachmentsDir: config.attachmentsDir,
+                      relativePath: `${attachmentId}.${extension}`,
+                    })
+                  : null);
+              return path === null
+                ? Effect.void
+                : fileSystem.remove(path, { force: true }).pipe(
+                    Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true })),
+                    Effect.mapError(
+                      (cause) =>
+                        new ResourceCleanupError({ operation: 'attachment', attachmentId, cause }),
+                    ),
+                  );
+            },
+            { discard: true, concurrency: 4 },
+          );
+        },
+      ),
     };
   }),
 );

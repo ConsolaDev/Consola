@@ -198,7 +198,7 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
-    generateCommitMessage: Effect.fn('TextGeneration.generateCommitMessage')(function (input) {
+    generateCommitMessage: Effect.fn('TextGeneration.generateCommitMessage')((input) => {
       return generate(
         'generateCommitMessage',
         input.modelSelection,
@@ -206,7 +206,7 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generateCommitMessage({ ...input, modelSelection }),
       );
     }),
-    generatePrContent: Effect.fn('TextGeneration.generatePrContent')(function (input) {
+    generatePrContent: Effect.fn('TextGeneration.generatePrContent')((input) => {
       return generate(
         'generatePrContent',
         input.modelSelection,
@@ -214,7 +214,7 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
       );
     }),
-    generateBranchName: Effect.fn('TextGeneration.generateBranchName')(function (input) {
+    generateBranchName: Effect.fn('TextGeneration.generateBranchName')((input) => {
       return generate(
         'generateBranchName',
         input.modelSelection,
@@ -222,7 +222,7 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generateBranchName({ ...input, modelSelection }),
       );
     }),
-    generateReviewGuide: Effect.fn('TextGeneration.generateReviewGuide')(function (input) {
+    generateReviewGuide: Effect.fn('TextGeneration.generateReviewGuide')((input) => {
       return generate(
         'generateReviewGuide',
         input.modelSelection,
@@ -232,7 +232,7 @@ export const make = Effect.gen(function* () {
     }),
     generateTranscriptionPostProcessing: Effect.fn(
       'TextGeneration.generateTranscriptionPostProcessing',
-    )(function (input) {
+    )((input) => {
       return generate(
         'generateTranscriptionPostProcessing',
         input.modelSelection,
@@ -241,33 +241,32 @@ export const make = Effect.gen(function* () {
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
       );
     }),
-    generateThreadTitle: Effect.fn('TextGeneration.generateThreadTitle')(function ({
-      instanceOnly,
-      ...input
-    }) {
-      return generate(
-        'generateThreadTitle',
-        input.modelSelection,
-        input.projectId,
-        (textGeneration, modelSelection) =>
-          Effect.gen(function* () {
-            const linkedContext =
-              input.linkedContext ??
-              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
-                Effect.provideService(
-                  SourceControlProviderRegistry.SourceControlProviderRegistry,
-                  sourceControl,
-                ),
-              ));
-            return yield* textGeneration.generateThreadTitle({
-              ...input,
-              linkedContext,
-              modelSelection,
-            });
-          }),
-        instanceOnly === true,
-      );
-    }),
+    generateThreadTitle: Effect.fn('TextGeneration.generateThreadTitle')(
+      ({ instanceOnly, ...input }) => {
+        return generate(
+          'generateThreadTitle',
+          input.modelSelection,
+          input.projectId,
+          (textGeneration, modelSelection) =>
+            Effect.gen(function* () {
+              const linkedContext =
+                input.linkedContext ??
+                (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+                  Effect.provideService(
+                    SourceControlProviderRegistry.SourceControlProviderRegistry,
+                    sourceControl,
+                  ),
+                ));
+              return yield* textGeneration.generateThreadTitle({
+                ...input,
+                linkedContext,
+                modelSelection,
+              });
+            }),
+          instanceOnly === true,
+        );
+      },
+    ),
   });
 });
 

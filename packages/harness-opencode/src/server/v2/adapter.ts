@@ -5704,7 +5704,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId,
     driver,
-    getCapabilities: Effect.fn('OpencodeAdapter.getCapabilities')(function () {
+    getCapabilities: Effect.fn('OpencodeAdapter.getCapabilities')(() => {
       return Effect.succeed({
         ...OpenCode2ProviderCapabilities,
         turns: {
@@ -5713,7 +5713,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
         },
       });
     }),
-    planSelectionTransition: Effect.fn('OpencodeAdapter.planSelectionTransition')(function () {
+    planSelectionTransition: Effect.fn('OpencodeAdapter.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     // The session borrows the instance's server for as long as it is open, so a
