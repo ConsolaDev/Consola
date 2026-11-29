@@ -57,9 +57,11 @@ contract other people build against (root `AGENTS.md`, "Licensing").
   usage, and `shared`'s Node helpers harnesses share: `HostProcess.ts`,
   `shell.ts`, `AgentScope.ts` (the agent process scope the orchestration hands
   each adapter), `nodeRuntime.ts`, `atomicWrite.ts` with `symlink.ts`,
-  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`.
-  Each file is an entry point of its own: `@consola/harness-core/server/<file>`,
-  as `@t3tools/provider-core/server/<file>` was.
+  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`, and
+  the server's files a harness and the server share (below, "From t3's
+  server"). Each file is an entry point of its own:
+  `@consola/harness-core/server/<file>`, as `@t3tools/provider-core/server/<file>`
+  was.
 
 A browser reads the contract side only. `conversation-client` (42.24) may read
 this package's root, `client` and `shared/` entry points, never `server/`, and
@@ -73,12 +75,32 @@ bundles reaches the Node side.
 `ProviderHostSettings`, never the server's whole `ServerSettings`: the
 configured instances, whether it checks for updates, the four fields that set
 its health refresh (`backgroundActivity`, its legacy profile and intervals),
-and the model favorites and preferences the ACP registry discovers models by.
-`contracts`' `ServerSettings` takes those eight fields from
+the model favorites and preferences the ACP registry discovers models by, and
+when Claude compacts an idle thread (`compactIdleThreads` and `idleCompaction`,
+read by `resolveIdleCompaction` with the instance's own `idleCompaction`; 42.11,
+CON-179, with `IdleCompactionMode`, `LegacyCompactIdleThreads` and
+`globalIdleCompaction`). `contracts`' `ServerSettings` takes those ten fields from
 `ProviderHostSettings.fields`, so the two cannot drift and the server's
 settings satisfy the view. `DEFAULT_PROVIDER_HOST_SETTINGS` is its default, for
 tests. A harness that needs another of the server's settings adds the field
 here, taken by `ServerSettings` the same way.
+
+### What a harness asks of its host
+
+`ProviderHost` (`src/server/ProviderHost.ts`) is the host's port, which t3's
+server fills (`provider/ProviderHostLive.ts`) and a test fills with
+harness-testing's `TestProviderHost`: its folders (`paths`), its settings
+(above), where an attachment's file is (`resolveAttachmentPath`,
+`resolveExtractedTextPath`), its credentials and compatibility policy, and,
+each optional, a server's readiness (`awaitServerReady`), the count of running
+agents that attributes a local server to its thread (`trackAgent`, with
+`AGENT_THREAD_ENV`, the variable an agent's jobs inherit), the save of an MCP
+app's `ui://` document (`snapshotMcpApp`, the orchestration's; without it a
+harness draws no app) and a native process table (`processIdentities`; without
+it a harness reads `ps`). A harness that reaches into the server turns that
+reach into a member here, or into one of the server's services this package
+declares (`ProviderInstallationGate`, `ProviderProcesses`), never into an
+import of the server.
 
 ## Where each file came from
 
@@ -141,12 +163,35 @@ stay until 42.51 (CON-219).
     that decodes a desktop telemetry message, which is `contracts`', stayed in
     `shared` as `shellEnvironmentMessage.test.ts`.
   - left in `shared`, each for the one harness that uses it to take:
-    `claudeCompaction`, `codexAuthHandoff`, `generatedImageMarkdown`,
-    `providerAuthReturnUrl` (Claude's and Codex's), `mcpResponsePayloads`
+    `claudeCompaction` (taken by `harness-claude`, 42.11, for its `client`
+    entry), `codexAuthHandoff`, `generatedImageMarkdown`,
+    `providerAuthReturnUrl` (Codex's), `mcpResponsePayloads`
     (ACP's), `orchestrationTiming` (Muse's), `usageLimits`'
     `CURSOR_USAGE_WINDOWS` (Cursor's), and the test kits `testing/symlinks`
     and `testing/gitRepositoryEnv`, which are `harness-testing`'s (42.6,
     CON-174).
+- **From t3's server** (`vendor/t3code/apps/server/src`), with
+  `harness-claude` (42.11, CON-179): the server's files Claude's adapter read
+  that the server, or another harness, reads too. Whole (`git mv`):
+  `provider/ProviderInstallationGate.ts`, `processRunner.ts`,
+  `provider/resetCreditCoordinator.ts`,
+  `orchestration-v2/Adapters/ProviderTextDeltaCoalescer.ts` and
+  `provider/model-manifest.json`, into `src/server/`; their keys renamed
+  (`@consola/harness-core/server/ProviderInstallationGate`,
+  `…/processRunner`, `…/resetCreditCoordinator`) and every importer in the
+  server and the host pointed here. The part a harness reads (the rest stays
+  in the server, which imports or re-exports it from here):
+  `server/ProviderProcesses.ts` (the `ProviderProcesses` reference of
+  `process/providerProcesses.ts`, which still provides it),
+  `server/providerEventLogging.ts` (`shouldPersistProviderEvent`,
+  `boundProviderEventForLogging` and what they read, of
+  `provider/EventNdjsonLogger.ts`), `server/modelManifest.ts` (the model
+  manifest's catalog schemas, `resolveProviderCatalog`, the bundled manifest
+  and its catalogs, of `provider/ModelManifest.ts`, which keeps the whole
+  manifest, its compatibility policies and Claude's adapter check) and
+  `shared/mcpElicitation.ts` (`toMcpElicitationResponse` and the form helpers
+  it reads, of `provider/CodexMcpElicitation.ts`, which keeps Codex's card, with
+  its own `McpElicitationResponse` in place of codex-protocol's type).
 - **`src/testing/`**: copies of `shared`'s test setup files, which t3's root
   test config ran for `provider-core` (`longTempDir.ts`, `providerEnv.ts`,
   `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which tests
@@ -172,8 +217,8 @@ Every harness and everything that reads a harness's shapes imports it: the
 copied provider packages and lifted server under `vendor/t3code` (and
 `contracts` and `shared` themselves, for what left them),
 `client-runtime`, `@consola/host`, `@consola/harness-testing` (whose test
-provider host is this package's `ProviderHost`) and `@consola/agent-ui`'s copy
-of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
+provider host is this package's `ProviderHost`), the harnesses forked so far
+(`@consola/harness-claude`) and `@consola/agent-ui`'s copy of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
 
 A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
 copy of t3's chat, which read its root and `shared/` entry points, and through
@@ -188,9 +233,11 @@ others). Next are `harness-acp` (42.7, CON-175) and the other harnesses
 (CON-176 to CON-181), each importing only this package, `conversation` and its
 protocol, whose tests run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness
-that reaches into t3's server (Claude's adapter reads `config.ts`,
-`serverSettings.ts`, `processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that
-reach into a port here that the host fills.
+that reaches into t3's server turns that reach into a port here that the host
+fills ("What a harness asks of its host"): `harness-claude` (42.11,
+`packages/harness-claude/AGENTS.md`) did for Claude's adapter, which read the
+server's config, settings, attachment store, process runner, port scanner and
+MCP app snapshot.
 
 ## The rule
 

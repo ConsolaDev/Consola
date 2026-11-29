@@ -15,7 +15,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { ClaudeOrchestratorReplayHarness } from "@consola/harness-claude/testing";
+import { ClaudeOrchestratorReplayHarness } from "./ClaudeOrchestratorReplayHarness.ts";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as Orchestrator from "../Orchestrator.ts";
 import { userFacingDispatchErrorMessage } from "../UserFacingErrors.ts";

@@ -24,7 +24,7 @@ const ANY_PACKAGE = '*';
 const NODE_BUILTINS = 'node:*';
 /**
  * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
- * package's `testing` entry (`@t3tools/provider-claude/testing`), and any `testkit` module of the
+ * package's `testing` entry (`@consola/harness-claude/testing`), and any `testkit` module of the
  * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
  * only.
  * Codex's app-server replay was one too until it left the copy with its package: as
@@ -119,6 +119,27 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
   ).exports,
 ).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
 
+/**
+ * Claude as a harness (MIT), forked out of t3's server: its driver and adapter (`server`), its
+ * settings and its browser-safe client (`client`), and its replay kit (`testing`), read from its
+ * `exports`. Its `client` and `settings` do no I/O, so every ring may name them; its `server` is
+ * Node code (the Claude Agent SDK's, too), which the rings that run t3's runtime may name, never
+ * `core`; its `testing` is a test kit (`TEST_KITS`), which only `testing` and the tests name.
+ */
+const HARNESS_CLAUDE = '@consola/harness-claude';
+const HARNESS_CLAUDE_ENTRIES = Object.keys(
+  (
+    JSON.parse(readFileSync(join(SRC, '../../harness-claude/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+).map((entry) => `${HARNESS_CLAUDE}/${entry.slice(2)}`);
+const HARNESS_CLAUDE_TESTING = `${HARNESS_CLAUDE}/testing`;
+const HARNESS_CLAUDE_CONTRACT = [`${HARNESS_CLAUDE}/client`, `${HARNESS_CLAUDE}/settings`];
+const HARNESS_CLAUDE_RUNTIME = HARNESS_CLAUDE_ENTRIES.filter(
+  (entry) => entry !== HARNESS_CLAUDE_TESTING,
+);
+
 const LAYERS: Layer[] = [
   {
     // Pure decisions. The vendored contracts are types and schemas, so they may be named
@@ -129,7 +150,12 @@ const LAYERS: Layer[] = [
     noGlobals: MACHINE_GLOBALS,
     // The protocol's and the wire's types and readers, and the harnesses' shapes, never the
     // harnesses' Node side.
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_CONTRACT],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_CONTRACT,
+      ...HARNESS_CLAUDE_CONTRACT,
+    ],
   },
   {
     // Effect services over the vendored packages. Free to use them and `core`, never the
@@ -138,14 +164,24 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_CLAUDE_RUNTIME,
+    ],
   },
   {
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_CLAUDE_RUNTIME,
+    ],
   },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
@@ -161,6 +197,7 @@ const LAYERS: Layer[] = [
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
       ...HARNESS_TESTING_ENTRIES,
+      ...HARNESS_CLAUDE_ENTRIES,
     ],
   },
   // The bin: signal handlers first, then the program, loaded from `bin.ts` alone. No package,
@@ -178,7 +215,12 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_CLAUDE_RUNTIME,
+    ],
   },
 ];
 
@@ -409,14 +451,17 @@ const TESTED_MODULE: Readonly<Record<string, string>> = { 'bundle.test.ts': 'bin
 /**
  * The Consola packages `file` may import: its layer's, or, for a test, the layer of the module it
  * sits beside or tests (`bin.test.ts` and `bundle.test.ts` are `bin`'s; `boundary.test.ts` beside
- * no module takes none), and the test kit, `@consola/harness-testing`, as every test could name
- * t3's `provider-testing` before it left the copy.
+ * no module takes none), and the test kits, `@consola/harness-testing` and Claude's replay kit
+ * (`@consola/harness-claude/testing`), as every test could name t3's `provider-testing` and
+ * `provider-claude/testing` before they left the copy.
  */
 function consolaAllowedIn(file: string): string[] {
   const module = TESTED_MODULE[file] ?? file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
   const layer = layerOf(module);
   if (!layer) return [];
-  return isTestFile(file) ? [...layer.consola, ...HARNESS_TESTING_ENTRIES] : layer.consola;
+  return isTestFile(file)
+    ? [...layer.consola, ...HARNESS_TESTING_ENTRIES, HARNESS_CLAUDE_TESTING]
+    : layer.consola;
 }
 
 /**
@@ -523,12 +568,12 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '../core/pass.ts', true],
     ['runtime/x.ts', '@t3tools/contracts', true],
     ['runtime/x.ts', 'effect', true],
-    ['runtime/x.ts', '@t3tools/provider-claude/server', true],
+    ['runtime/x.ts', '@consola/harness-claude/server', true],
     ['runtime/x.ts', 't3/orchestration-v2/Orchestrator.ts', true],
     ['runtime/x.ts', 'node:path', true],
     ['runtime/x.ts', './drivers.ts', true],
     ['runtime/x.ts', '@consola/harness-testing/replayWorkspace', false],
-    ['runtime/x.ts', '@t3tools/provider-claude/testing', false],
+    ['runtime/x.ts', '@consola/harness-claude/testing', false],
     ['runtime/x.ts', '@t3tools/server-orchestration/testing', false],
     ['runtime/x.ts', 't3/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
     ['runtime/x.ts', 't3/mcp/McpSessionRegistry.testkit.ts', false],
@@ -538,13 +583,13 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@consola/acp-protocol/client', false],
     ['runtime/x.ts', '@consola/codex-protocol/replay', false],
     ['runtime/x.test.ts', '@consola/codex-protocol/replay', false],
-    ['runtime/x.test.ts', '@t3tools/provider-claude/testing', true],
-    ['adapters/x.ts', '@t3tools/provider-claude/testing', false],
+    ['runtime/x.test.ts', '@consola/harness-claude/testing', true],
+    ['adapters/x.ts', '@consola/harness-claude/testing', false],
     ['bin.ts', '@consola/harness-testing/replayGate', false],
     ['runtime/x.ts', '../testing/machine.ts', false],
     ['adapters/x.ts', '../testing/machine.ts', false],
     ['bin.ts', './testing/machine.ts', false],
-    ['testing/x.ts', '@t3tools/provider-claude/testing', true],
+    ['testing/x.ts', '@consola/harness-claude/testing', true],
     ['testing/x.ts', 'vite-plus/test', true],
     ['testing/x.ts', '../adapters/ws.ts', false],
     ['testing/x.ts', '../bin.ts', true],
@@ -642,6 +687,19 @@ describe('the dependency rule', () => {
       ].map((specifier): [string, string, boolean] => [file, specifier, false]),
     ),
     ['adapters/x.ts', '@consola/runner-protocol/dist/index.js', false],
+    // Claude as a harness: its contract side in every ring, its Node side where t3's runtime runs,
+    // its replay kit in `testing` and the tests, each entry point by its own name.
+    ['core/x.ts', '@consola/harness-claude/client', true],
+    ['core/x.ts', '@consola/harness-claude/settings', true],
+    ['core/x.ts', '@consola/harness-claude/server', false],
+    ['adapters/x.ts', '@consola/harness-claude/server', true],
+    ['bin.ts', '@consola/harness-claude/server', true],
+    ['bin.ts', '@consola/harness-claude/testing', false],
+    ['testing/x.ts', '@consola/harness-claude/server', true],
+    ['core/x.test.ts', '@consola/harness-claude/testing', true],
+    ['main.ts', '@consola/harness-claude/server', false],
+    ['runtime/x.ts', '@consola/harness-claude', false],
+    ['runtime/x.ts', '@consola/harness-claude/src/server.ts', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],

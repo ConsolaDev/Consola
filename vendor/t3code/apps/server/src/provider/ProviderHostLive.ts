@@ -70,10 +70,13 @@ export const layer = Layer.effect(
       }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),
-      snapshotMcpApp: (input) =>
-        snapshotMcpApp({ attachmentsDir: config.attachmentsDir, ...input }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-        ),
+      // McpAppSnapshot owns the save's span.
+      snapshotMcpApp: Effect.fnUntraced(
+        function* (input) {
+          return yield* snapshotMcpApp({ attachmentsDir: config.attachmentsDir, ...input });
+        },
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
       ...Option.match(nativeTelemetry, {
         onNone: () => ({}),
         onSome: (monitor) =>

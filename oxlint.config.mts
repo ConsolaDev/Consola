@@ -26,6 +26,7 @@ export default defineConfig({
     'packages/acp-protocol/**',
     'packages/codex-protocol/**',
     'packages/conversation/**',
+    'packages/harness-claude/**',
     'packages/harness-core/**',
     'packages/harness-testing/**',
     // Generated and compared byte for byte.

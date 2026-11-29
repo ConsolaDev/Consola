@@ -181,6 +181,63 @@ lines and that dependency, is the one edit this fork made to what stays here.
   matches nothing now; the package's own copy of `tsconfig.effect.json` names
   its files (`src/**/*`) in that place.
 
+### Claude as a harness: `@consola/harness-claude` (42.11, CON-179)
+
+Claude left the lifted server for `packages/harness-claude` (`@consola/harness-claude`,
+`packages/harness-claude/AGENTS.md`), MIT with t3's `LICENSE`, and the entry package that
+re-exported it, `packages/provider-claude` (its six files), is gone. Every Claude file of
+`apps/server/src` moved whole (`git mv`) into its `src/server/`, 43 of them:
+`orchestration-v2/Adapters/` (`ClaudeAdapterV2.ts` with its test and test kit,
+`ClaudeAgentSdkQueryRunner.test.ts`, `ClaudeTaskOutputTail`, `claudeWorkflowProgress`),
+`orchestration-v2/` (`unknownField.ts`, `workflowAgentAnswers.ts`, `workflowAgentTranscript.ts`,
+`workflowFileRead.ts`, which only Claude read), `provider/Claude*` and `provider/claude*`,
+`provider/Drivers/Claude*` and `claudeUsage.ts`, `claude-history-worker.ts`,
+`claudeHistoryWorker.ts`, `claudeModelOptions.ts`, `textGeneration/ClaudeTextGeneration.ts` and
+`process/SpawnWorker.ts` (only Claude spawns through it), with their tests. `shared`'s
+`claudeCompaction.ts` went too, to its `client` entry, and left `shared`'s `exports`.
+
+- **What the server shares with Claude went to `@consola/harness-core`**, one copy for every
+  harness and the server (`packages/harness-core/AGENTS.md`, "From t3's server"): whole,
+  `provider/ProviderInstallationGate.ts`, `processRunner.ts`, `provider/resetCreditCoordinator.ts`,
+  `orchestration-v2/Adapters/ProviderTextDeltaCoalescer.ts` and `provider/model-manifest.json`
+  (5 files); the part Claude read of `process/providerProcesses.ts` (the `ProviderProcesses`
+  reference), `provider/EventNdjsonLogger.ts` (what an event log keeps), `provider/ModelManifest.ts`
+  (the catalogs' schemas, `resolveProviderCatalog`, the bundled manifest) and
+  `provider/CodexMcpElicitation.ts` (`toMcpElicitationResponse`), each of which imports or
+  re-exports it from there; and `contracts`' `IdleCompactionMode`, `LegacyCompactIdleThreads`,
+  `globalIdleCompaction` and `resolveIdleCompaction`, with the two settings `ServerSettings` now
+  takes from `ProviderHostSettings` (`compactIdleThreads`, `idleCompaction`). Every importer
+  here (the server's, `shared`'s, `client-runtime`'s, `contracts`' own test) imports them from
+  `@consola/harness-core`, and `PortScanner.ts` takes `AGENT_THREAD_ENV` from its `ProviderHost`.
+- **Where Claude reached into the server, it asks the host's port.** `ProviderHost` gained
+  `snapshotMcpApp`, `processIdentities` and `AGENT_THREAD_ENV`, and `ProviderHostLive.ts` fills
+  the first two (from `mcpApps/McpAppSnapshot.ts` and the native telemetry client); Claude reads
+  the port for its folders, settings, attachments, MCP app saves and agent tracking, in place of
+  `config.ts`, `serverSettings.ts`, `attachmentStore.ts`, `DocumentText.ts`,
+  `McpAppSnapshot.ts`, `PortScanner.ts` and `NativeTelemetryClient.ts`.
+- **What stays here names Claude by its package.** `provider/builtInDrivers.ts`,
+  `ProviderOrchestrationAdapterInfrastructure.ts`, `orchestration-v2/ProviderTurnStartService.ts`,
+  `provider/ModelManifest.ts` (Claude's adapter check), `usage/UsageLimitSources.ts`,
+  `usage/cliproxyApi.ts` and `terminal/Manager.ts` import `@consola/harness-claude/server`, the
+  Claude fixtures' `input.ts` files `@consola/harness-claude/testing`; `t3`'s manifest names
+  `@consola/harness-claude` in place of the Claude Agent SDK, which no file left here imports.
+  The orchestration (42.14, CON-182) cuts those imports.
+- **The orchestrator's tests of Claude stay**, for the orchestration: the 35 replay scenarios
+  (`orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts`, with every
+  `fixtures/*/claude_*` file), now over `orchestration-v2/testkit/ClaudeOrchestratorReplayHarness.ts`,
+  Consola's, which puts `@consola/harness-claude/testing`'s replay adapter in a provider registry
+  on a host with this server's attachment store (what t3's test kit did inside Claude's), and
+  `orchestration-v2/testkit/ClaudeOrchestration.integration.test.ts`, Consola's, the two cases of
+  `ClaudeAdapterV2.test.ts` that need the server (the read-only allowlist against its MCP
+  toolkits, a todo list projected from task-tool frames).
+- So 48 of the 912 lifted files have left `apps/server` (43 for harness-claude, 5 for
+  harness-core), 864 remain, and the two files of Consola's above joined them. Two entry
+  packages remain, `provider-codex` and `server-orchestration`. The 27 copied packages still
+  here hold 1,329 files. `t3`'s test run is 37 files (15 of Claude's 16 test files left, one joined).
+- `client-runtime`'s `providerClients.ts` takes Claude's entry from `@consola/harness-claude/client`
+  (`claudeClient`), and its `state/contextWindow.ts`, like `agent-ui`'s
+  `MessagesTimeline.logic.ts`, takes the compaction words from there.
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
@@ -232,8 +289,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`
-and `provider-testing`), 27 of them are still here, holding 1,330 files now that the wire's
-and the harnesses' have left `contracts` and `shared` too.
+and `provider-testing`), 27 of them are still here, holding 1,329 files now that the wire's
+and the harnesses' have left `contracts` and `shared` too (Claude's `claudeCompaction.ts` the
+last, with `harness-claude`).
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -337,6 +395,9 @@ they need, and gives them entry packages shaped like `provider-pi`. The rules:
   and the tests pass with it.
 
 ### `@t3tools/provider-claude` (`packages/provider-claude`)
+
+Forked out, with the Claude files it re-exported: `@consola/harness-claude` (above). What
+follows is the package as it was at `c1bc3845`.
 
 Claude's adapter, driver and replay testkit, re-exported.
 

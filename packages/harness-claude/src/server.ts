@@ -1,5 +1,6 @@
 // Claude's Node side: the driver a host registers, the adapter it creates, and the pieces of
-// Claude the server's own code reads (its usage limits, its manifest check, its environment).
+// Claude the server's own code and the host's tests read (its usage limits and reset credits, its
+// manifest check, its environment).
 export { ClaudeDriver, type ClaudeDriverEnv } from "./server/ClaudeDriver.ts";
 export * as ClaudeAdapterV2 from "./server/ClaudeAdapterV2.ts";
 export {
@@ -9,5 +10,6 @@ export {
   type ClaudeAdapterV2DriverEnv,
 } from "./server/ClaudeAdapterV2.ts";
 export { makeClaudeEnvironment } from "./server/ClaudeHome.ts";
+export * as ClaudeResetCredits from "./server/claudeResetCredits.ts";
 export { hasValidClaudeManifestAdapters } from "./server/ClaudeModelManifest.ts";
 export { claudeUsageResponseToLimits, windowLimitsModel } from "./server/claudeUsageLimits.ts";
