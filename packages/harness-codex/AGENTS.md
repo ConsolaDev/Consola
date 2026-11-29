@@ -31,6 +31,8 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   composes (`CodexInstallation`, `CodexManagedTokenBroker`); and the helpers
   t3's server reads beside them (`resolveCodexHomeLayout`,
   `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`).
+  MCP elicitations (`CodexMcpElicitation.ts`) are Codex's card over
+  harness-core's answer (`@consola/harness-core/shared/mcpElicitation`).
 - `./settings`: `CodexSettings`, which stays in harness-core with the other
   harnesses' settings, since `ServerSettings` names it.
 - `./client` (`src/client.ts`): `codexClient`, Codex's provider client entry
@@ -67,8 +69,8 @@ Consola host):
   the extracted text beside one (`resolveExtractedTextPath`), the agent count
   and command stops port discovery reads (`trackAgent`,
   `watchAgentCommandStops`, and the thread variable `AGENT_THREAD_ENV`), the
-  host's store for MCP apps (`mcpApps`: `save` a tool's `ui://` document,
-  `discard` one the row will not show), the image embeds a reply gains for
+  host's store for MCP apps (`snapshotMcpApp` saves a tool's `ui://`
+  document, `discardMcpApp` removes one the row will not show), the image embeds a reply gains for
   the images Codex saved (`appendGeneratedImageEmbeds`, which reads the chat's
   Markdown pipeline, so the host answers it), the web app's URL a managed
   sign-in returns to (`webAppUrl`), its compatibility policy (`compatibility`,
@@ -90,7 +92,7 @@ Consola host):
 The adapter keeps t3's capture (Codex's `mcpAppUi`): when a tool's call names
 a `ui://` resource, it reads the document through app-server
 (`mcpServer/resource/read`) and hands the answer to the host's store
-(`ProviderHost.mcpApps.save`), which saves it with the content security policy
+(`ProviderHost.snapshotMcpApp`), which saves it with the content security policy
 the tool asked for and answers the reference the tool row carries. Saving is
 the orchestration's (`mcpApps/McpAppSnapshot.ts` in t3's server, 42.14), the
 harness only reads.
@@ -145,10 +147,12 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   `generatedImageMarkdown.ts` stayed in `shared`: it reads the chat's Markdown
   pipeline (`markdownPipeline.ts`, `markdownLinks.ts`), which no harness carries,
   so the adapter asks the host (`ProviderHost.appendGeneratedImageEmbeds`).
-- To harness-core, which Claude's harness reads too: MCP elicitation answers
-  (`CodexMcpElicitation.ts`, with its own MCP request and answer shapes in
-  place of codex-protocol's), the text delta coalescer, the reset credit
-  coordinator, the broken runtime refusal and the event logging rules.
+- To harness-core, which Claude's harness reads too (one copy, the same as
+  42.11 takes): the answer to an MCP elicitation (`shared/mcpElicitation.ts`,
+  out of `CodexMcpElicitation.ts`, whose Codex part, the approval card's
+  options, stays here and imports it), the text delta coalescer, the reset
+  credit coordinator, the broken runtime refusal and the event logging rules
+  (`server/providerEventLogging.ts`).
 - **New:** `src/client.ts`, `src/testing.ts`,
   `src/server/CodexReplayTranscripts.testkit.ts` (the transcript builders,
   hoisted from the adapter's tests), and in the test kit the replay provider

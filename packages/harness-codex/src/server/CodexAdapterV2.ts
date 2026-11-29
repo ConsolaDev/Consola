@@ -130,7 +130,7 @@ import { buildCodexAdditionalContext } from "./CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
-} from "@consola/harness-core/server/CodexMcpElicitation";
+} from "./CodexMcpElicitation.ts";
 import {
   codexHomeLaunchArgs,
   materializeCodexShadowHome,
@@ -139,7 +139,7 @@ import {
 import {
   boundProviderEventForLogging,
   shouldPersistProviderEvent,
-} from "@consola/harness-core/server/EventNdjsonLogger";
+} from "@consola/harness-core/server/providerEventLogging";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import { resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";
 import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
@@ -2146,7 +2146,11 @@ export interface CodexAdapterV2Options {
 /** What the adapter reads of its host (`ProviderHost`) as a turn runs. */
 export type CodexAdapterHost = Pick<
   ProviderHost["Service"],
-  "resolveAttachmentPath" | "resolveExtractedTextPath" | "mcpApps" | "appendGeneratedImageEmbeds"
+  | "resolveAttachmentPath"
+  | "resolveExtractedTextPath"
+  | "snapshotMcpApp"
+  | "discardMcpApp"
+  | "appendGeneratedImageEmbeds"
 >;
 
 export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
@@ -4810,9 +4814,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               // The host keeps the document; with no store the row stays a plain tool row.
-              const mcpApps = host.mcpApps;
+              const snapshotMcpApp = host.snapshotMcpApp;
               const reference =
-                mcpApps !== undefined && item.result != null && item.error == null
+                snapshotMcpApp !== undefined && item.result != null && item.error == null
                   ? yield* restore(
                       getNativeThreadId(context.providerThread).pipe(
                         Effect.flatMap((threadId) =>
@@ -4824,7 +4828,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                         ),
                         Effect.timeout(MCP_APP_CAPTURE_TIMEOUT),
                         Effect.flatMap((response) =>
-                          mcpApps.save({
+                          snapshotMcpApp({
                             threadId: context.projectionThreadId,
                             server: item.server,
                             tool: item.tool,
@@ -4848,8 +4852,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const artifacts = yield* buildDynamicToolArtifacts(context, item);
               // Clear before emitting; ingestion rechecks pending work after each event.
               if (!(yield* takePendingMcpAppCapture(nativeTurnId, item.id))) {
-                if (reference !== undefined && mcpApps !== undefined) {
-                  yield* mcpApps.discard(reference.attachmentId);
+                if (reference !== undefined && host.discardMcpApp !== undefined) {
+                  yield* host.discardMcpApp(reference.attachmentId);
                 }
                 return;
               }

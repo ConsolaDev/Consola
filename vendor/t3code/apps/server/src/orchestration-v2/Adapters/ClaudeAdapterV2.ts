@@ -36,7 +36,7 @@ import {
   type ClaudeLedgerUsage,
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
-import { toMcpElicitationResponse } from "@consola/harness-core/server/CodexMcpElicitation";
+import { toMcpElicitationResponse } from "@consola/harness-core/shared/mcpElicitation";
 import {
   type CanUseTool,
   type ElicitationRequest,

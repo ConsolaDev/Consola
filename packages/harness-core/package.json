@@ -38,10 +38,6 @@
       "types": "./src/server/auth.ts",
       "import": "./src/server/auth.ts"
     },
-    "./server/CodexMcpElicitation": {
-      "types": "./src/server/CodexMcpElicitation.ts",
-      "import": "./src/server/CodexMcpElicitation.ts"
-    },
     "./server/collectStreamText": {
       "types": "./src/server/collectStreamText.ts",
       "import": "./src/server/collectStreamText.ts"
@@ -61,10 +57,6 @@
     "./server/errors": {
       "types": "./src/server/errors.ts",
       "import": "./src/server/errors.ts"
-    },
-    "./server/EventNdjsonLogger": {
-      "types": "./src/server/EventNdjsonLogger.ts",
-      "import": "./src/server/EventNdjsonLogger.ts"
     },
     "./server/failure": {
       "types": "./src/server/failure.ts",
@@ -177,6 +169,10 @@
     "./server/ProviderEventLoggers": {
       "types": "./src/server/ProviderEventLoggers.ts",
       "import": "./src/server/ProviderEventLoggers.ts"
+    },
+    "./server/providerEventLogging": {
+      "types": "./src/server/providerEventLogging.ts",
+      "import": "./src/server/providerEventLogging.ts"
     },
     "./server/ProviderHost": {
       "types": "./src/server/ProviderHost.ts",
@@ -329,6 +325,10 @@
     "./shared/KeyedLock": {
       "types": "./src/shared/KeyedLock.ts",
       "import": "./src/shared/KeyedLock.ts"
+    },
+    "./shared/mcpElicitation": {
+      "types": "./src/shared/mcpElicitation.ts",
+      "import": "./src/shared/mcpElicitation.ts"
     },
     "./shared/mediaPreview": {
       "types": "./src/shared/mediaPreview.ts",

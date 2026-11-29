@@ -158,9 +158,10 @@ export const makeReplayProviderHost = Effect.gen(function* () {
   const context = yield* Layer.build(TestProviderHost.layer());
   const base = Context.get(context, ProviderHost.ProviderHost);
   const saved = yield* Ref.make(0);
-  const mcpApps: ProviderHost.ProviderMcpApps = {
-    save: (input) =>
-      Effect.gen(function* () {
+  const snapshotMcpApp: NonNullable<ProviderHost.ProviderHost["Service"]["snapshotMcpApp"]> = (
+    input,
+  ) =>
+    Effect.gen(function* () {
         if (!input.resourceUri.startsWith(MCP_APP_RESOURCE_SCHEME)) return undefined;
         const document = readReplayMcpAppDocument(input.contents, input.resourceUri);
         if (document === undefined) return undefined;
@@ -182,13 +183,12 @@ export const makeReplayProviderHost = Effect.gen(function* () {
             ? { prefersBorder: document.ui.prefersBorder }
             : {}),
         } satisfies McpAppReference;
-      }),
-    discard: (attachmentId) =>
-      fileSystem.remove(replayMcpAppPath(base, attachmentId), { force: true }).pipe(Effect.ignore),
-  };
+      });
   return ProviderHost.ProviderHost.of({
     ...base,
-    mcpApps,
+    snapshotMcpApp,
+    discardMcpApp: (attachmentId) =>
+      fileSystem.remove(replayMcpAppPath(base, attachmentId), { force: true }).pipe(Effect.ignore),
     appendGeneratedImageEmbeds: appendReplayImageEmbeds,
   });
 });

@@ -21,11 +21,21 @@ export interface ProviderHostPaths {
 }
 
 /**
- * Agents launch with this set to their thread, and every job they start inherits it, so a
- * server stays attributed after its launching shell exits or the agent settles. The host's port
- * discovery reads it (t3's `preview/PortScanner.ts`).
+ * Agents launch with this set to their thread, and every job they start inherits it, so a server
+ * one of them starts stays attributed to its thread (`trackAgent`) after the shell that launched
+ * it exits or the agent settles.
  */
 export const AGENT_THREAD_ENV = "T3CODE_THREAD_ID";
+
+/** An MCP tool's `ui://` document, as a harness read it through the CLI's own MCP connection. */
+export interface McpAppSnapshotInput {
+  readonly threadId: ThreadId;
+  readonly server: string;
+  readonly tool: string;
+  readonly resourceUri: string;
+  /** The `contents` of the server's `resources/read` answer, as the CLI returned them. */
+  readonly contents: ReadonlyArray<unknown>;
+}
 
 /** Which of an agent CLI's commands a user stop is about to signal (`watchAgentCommandStops`). */
 export interface AgentCommandStopWatcher {
@@ -34,31 +44,6 @@ export interface AgentCommandStopWatcher {
   readonly onStop: (command: string) => Effect.Effect<void>;
   /** The signal never reached the command, so it is still running or ended by itself. */
   readonly onStopAbandoned: (command: string) => Effect.Effect<void>;
-}
-
-/** An MCP tool's `ui://` document, as the CLI read it back for a tool row (MCP Apps). */
-export interface McpAppDocumentInput {
-  readonly threadId: ThreadId;
-  readonly server: string;
-  readonly tool: string;
-  readonly resourceUri: string;
-  /** The `resources/read` answer's `contents`, as the CLI returned them. */
-  readonly contents: ReadonlyArray<unknown>;
-}
-
-/**
- * Where a harness keeps the MCP apps it captures: the host saves a tool's `ui://` document with
- * the content security policy the tool asked for, as an attachment served as a sandboxed document,
- * and removes one the tool row will not show. The orchestration owns the saving
- * (`mcpApps/McpAppSnapshot.ts` in t3's server); a harness only reads the document through its CLI.
- */
-export interface ProviderMcpApps {
-  /** The saved app, or undefined when the contents hold no app document (or one too large). */
-  readonly save: (
-    input: McpAppDocumentInput,
-  ) => Effect.Effect<McpAppReference | undefined, PlatformError.PlatformError>;
-  /** Removes a saved document by its attachment id; nothing to remove is not an error. */
-  readonly discard: (attachmentId: string) => Effect.Effect<void>;
 }
 
 export interface ProviderCredentials {
@@ -96,6 +81,21 @@ export class ProviderHost extends Context.Service<
      */
     readonly trackAgent?: () => () => void;
     /**
+     * Saves an MCP app's document where the conversation can draw it, with the content security
+     * policy the tool declared, and returns its reference for the tool's output; undefined when
+     * the contents hold no app document (or one too large). Absent, a host draws no MCP app, and
+     * a harness shows the tool as a plain tool row.
+     */
+    readonly snapshotMcpApp?: (
+      input: McpAppSnapshotInput,
+    ) => Effect.Effect<McpAppReference | undefined, PlatformError.PlatformError>;
+    /**
+     * Removes a document `snapshotMcpApp` saved, by its attachment id, when the tool row it was
+     * saved for settled before the harness could attach it (Codex's capture). Nothing to remove is
+     * not an error. Absent, the document stays until its thread is deleted.
+     */
+    readonly discardMcpApp?: (attachmentId: string) => Effect.Effect<void>;
+    /**
      * Tells an agent CLI's adapter which of its commands a user stop is about to signal, so the
      * exit is not reported to the agent as the command finishing by itself. Absent, a command
      * the user stopped reads as one that finished.
@@ -103,8 +103,6 @@ export class ProviderHost extends Context.Service<
     readonly watchAgentCommandStops?: (
       watcher: AgentCommandStopWatcher,
     ) => Effect.Effect<void, never, Scope.Scope>;
-    /** Absent, a tool's MCP app is not captured and its row stays a plain tool row. */
-    readonly mcpApps?: ProviderMcpApps;
     /**
      * Appends a Markdown image embed for each saved image a reply does not already show, read
      * as the chat's Markdown renderer reads the reply (Codex saves the images it generates to

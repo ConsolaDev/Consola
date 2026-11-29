@@ -1,11 +1,12 @@
-// What a harness logs of its CLI's events: which events are kept (deltas and other transient
-// frames are not) and how large one record may be. The server's provider event log
-// (`provider/EventNdjsonLogger.ts`, which writes the records) and the adapters that log their
-// native frames read it from here.
-
+/**
+ * What a provider's event log keeps of an event: whether one is worth writing (streaming deltas
+ * and raw frames are not), and a copy bounded in size, depth and fields, summarized when the event
+ * is larger. Pure, so every harness and the server's NDJSON logger (t3's
+ * `provider/EventNdjsonLogger.ts`) decide the same way.
+ */
 export const MAX_RECORD_CHARACTERS = 64 * 1024;
-const MAX_RECORD_FIELDS = 1_024;
-const MAX_RECORD_DEPTH = 16;
+export const MAX_RECORD_FIELDS = 1_024;
+export const MAX_RECORD_DEPTH = 16;
 
 const transientCanonicalEventTypes = new Set([
   "content.delta",

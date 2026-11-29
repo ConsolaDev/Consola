@@ -79,22 +79,22 @@ export const layer = Layer.effect(
         },
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),
-      // The server saves an MCP app's document beside the thread's other attachments.
-      mcpApps: {
-        save: (input) =>
-          snapshotMcpApp({ ...input, attachmentsDir: config.attachmentsDir }).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-          ),
-        discard: (attachmentId) => {
-          const filePath = resolveAttachmentPathById({
-            attachmentsDir: config.attachmentsDir,
-            attachmentId,
-          });
-          return filePath === null
-            ? Effect.void
-            : fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore);
+      // McpAppSnapshot owns the save's span.
+      snapshotMcpApp: Effect.fnUntraced(
+        function* (input) {
+          return yield* snapshotMcpApp({ attachmentsDir: config.attachmentsDir, ...input });
         },
-      },
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
+      // A saved MCP app is an attachment of its thread's; nothing there is nothing to remove.
+      discardMcpApp: Effect.fn("ProviderHost.discardMcpApp")(function* (attachmentId) {
+        const filePath = resolveAttachmentPathById({
+          attachmentsDir: config.attachmentsDir,
+          attachmentId,
+        });
+        if (filePath === null) return;
+        yield* fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore);
+      }),
       // The chat's Markdown pipeline decides which saved images a reply already shows.
       appendGeneratedImageEmbeds,
       webAppUrl: config.devUrl?.href ?? resolveLocalOrigin(config.host, config.port),

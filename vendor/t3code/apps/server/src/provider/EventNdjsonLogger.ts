@@ -6,6 +6,13 @@ import * as NodePath from "node:path";
 
 import type { ThreadId } from "@consola/conversation";
 import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
+import {
+  boundProviderEventForLogging,
+  type EventNdjsonStream,
+  MAX_RECORD_CHARACTERS,
+  shouldPersistProviderEvent,
+  summarizeProviderEvent,
+} from "@consola/harness-core/server/providerEventLogging";
 import { makeAsyncRotatingFileSink, rotationSidecarBase } from "@t3tools/shared/logging";
 import { errorTag } from "@consola/harness-core/shared/observability";
 import * as Clock from "effect/Clock";
@@ -24,15 +31,13 @@ import {
   toSafeThreadAttachmentSegment,
 } from "../attachmentStore.ts";
 import type * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.ts";
-import {
+
+// What to keep of an event is every harness's to decide (harness-core); this module writes it.
+export {
   boundProviderEventForLogging,
   type EventNdjsonStream,
-  MAX_RECORD_CHARACTERS,
   shouldPersistProviderEvent,
-  summarizeProviderEvent,
-} from "@consola/harness-core/server/EventNdjsonLogger";
-
-export { boundProviderEventForLogging, type EventNdjsonStream, shouldPersistProviderEvent };
+} from "@consola/harness-core/server/providerEventLogging";
 
 const MEBIBYTE = 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -154,6 +159,7 @@ function providerLogPrefix(filePath: string): string {
 function providerLogPath(directory: string, prefix: string, threadSegment: string): string {
   return NodePath.join(directory, `${prefix}${threadSegment}.log`);
 }
+
 
 export const writeBatchedMessages = Effect.fnUntraced(function* (
   sink: AsyncFileSink,
