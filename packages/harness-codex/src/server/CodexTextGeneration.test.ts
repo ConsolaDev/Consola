@@ -1,17 +1,7 @@
-import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  type ServerProvider,
-} from "@consola/harness-core";
-import {
-  ProjectId,
-  ProviderDriverKind,
-  type ModelSelection,
-} from "@consola/conversation";
-import type { ProviderInstance } from "@consola/harness-core/server/driver";
-import * as ProviderInstallationGate from "t3/provider/ProviderInstallationGate.ts";
-import * as ProviderInstanceRegistry from "t3/provider/ProviderInstanceRegistry.ts";
-import * as ServerSettings from "t3/serverSettings.ts";
-import * as SourceControlProviderRegistry from "t3/sourceControl/SourceControlProviderRegistry.ts";
+import type { ChatAttachment } from "@consola/conversation";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -29,10 +19,7 @@ import { expect } from "vite-plus/test";
 import { CodexSettings } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 
-import * as ServerConfig from "t3/config.ts";
 import { makeProcessProbe, processProbeSource } from "../testing/processProbe.ts";
-import * as TextGeneration from "t3/textGeneration/TextGeneration.ts";
-import * as TextGenerators from "t3/textGeneration/TextGenerators.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
 import { writeFakeCli } from "@consola/harness-testing/fakeCli";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -42,9 +29,9 @@ const DEFAULT_TEST_MODEL_SELECTION = createModelSelection(
   "gpt-5.4-mini",
 );
 
-const layerCodexTextGenerationTest = ServerConfig.ServerConfig.layerTest(process.cwd(), {
-  prefix: "t3code-codex-text-generation-test-",
-}).pipe(Layer.provideMerge(NodeServices.layer));
+const layerCodexTextGenerationTest = TestProviderHost.layer().pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
 
 interface FakeCodexInput {
   output: string;
@@ -215,7 +202,7 @@ function withFakeCodexEnv<A, E, R>(
     customModels?: ReadonlyArray<string>;
     managedRuntime?: boolean;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (textGeneration: ProviderTextGeneration) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -620,10 +607,17 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          const { attachmentsDir } = yield* ServerConfig.ServerConfig;
-          const attachmentId = "thread-1-attachment";
-          const imagePath = path.join(attachmentsDir, `${attachmentId}.png`);
-          yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+          const host = yield* ProviderHost.ProviderHost;
+          const attachment: ChatAttachment = {
+            type: "image",
+            id: "thread-1-attachment",
+            name: "bug.png",
+            mimeType: "image/png",
+            sizeBytes: 5,
+          };
+          // Where the host keeps it: Codex reads it there.
+          const imagePath = host.resolveAttachmentPath(attachment)!;
+          yield* fs.makeDirectory(path.dirname(imagePath), { recursive: true });
           yield* fs.writeFile(imagePath, Buffer.from("hello"));
 
           const generated = yield* textGeneration
@@ -631,15 +625,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               modelSelection: DEFAULT_TEST_MODEL_SELECTION,
               cwd: process.cwd(),
               message: "Fix layout bug from screenshot.",
-              attachments: [
-                {
-                  type: "image",
-                  id: attachmentId,
-                  name: "bug.png",
-                  mimeType: "image/png",
-                  sizeBytes: 5,
-                },
-              ],
+              attachments: [attachment],
             })
             .pipe(
               Effect.tap(() =>
@@ -657,283 +643,3 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 });
-
-const PREFLIGHT_PRIMARY_STATES = [
-  "ready",
-  "pending",
-  "exhausted",
-  "not installed",
-  "not installed, fallback disabled for project",
-  "not installed, fallback model cannot generate text",
-  "signed out",
-  "signed out, fallback failed",
-  "cannot generate text",
-  "model cannot generate text",
-  "disabled",
-  "disabled, thread default model cannot generate text",
-  "disabled, fallback disabled for project",
-] as const;
-
-it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (primaryState) =>
-  Effect.gen(function* () {
-    const primary = ProviderInstanceId.make("codex");
-    const fallback = ProviderInstanceId.make("claude_work");
-    const projectId = ProjectId.make("project-a");
-    const selection = {
-      instanceId: primary,
-      model: "chat-model",
-      options: [{ id: "effort", value: "high" }],
-    };
-    const threadDefault = {
-      instanceId: fallback,
-      model: "z-ai/glm-5.3-flash",
-      options: [{ id: "thinking", value: false }],
-    };
-    const calls: ModelSelection[] = [];
-    const instances: ProviderInstance[] = [primary, fallback].map((instanceId) => {
-      const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
-      const snapshot: ServerProvider = {
-        instanceId,
-        driver,
-        enabled: true,
-        installed: true,
-        status: "ready",
-        auth: { status: "authenticated" },
-        version: null,
-        checkedAt: "1970-01-01T00:00:00Z",
-        models: [],
-        slashCommands: [],
-        skills: [],
-        ...(primaryState === "pending" && instanceId === primary
-          ? { installed: false, status: "warning", auth: { status: "unknown" } }
-          : {}),
-        ...(primaryState.startsWith("not installed") && instanceId === primary
-          ? { installed: false, status: "error", auth: { status: "unknown" } }
-          : {}),
-        ...(primaryState.startsWith("signed out") && instanceId === primary
-          ? { status: "error", auth: { status: "unauthenticated" } }
-          : {}),
-        ...(primaryState === "signed out, fallback failed" && instanceId === fallback
-          ? { status: "error", auth: { status: "unknown" } }
-          : {}),
-        ...(primaryState === "cannot generate text" && instanceId === primary
-          ? { supportsTextGeneration: false }
-          : {}),
-        ...(primaryState === "model cannot generate text" && instanceId === primary
-          ? {
-              models: [
-                {
-                  slug: selection.model,
-                  name: selection.model,
-                  isCustom: false,
-                  supportsTextGeneration: false,
-                  capabilities: null,
-                },
-              ],
-            }
-          : {}),
-        ...((primaryState === "not installed, fallback model cannot generate text" ||
-          primaryState === "disabled, thread default model cannot generate text") &&
-        instanceId === fallback
-          ? {
-              models: [
-                {
-                  slug: threadDefault.model,
-                  name: threadDefault.model,
-                  isCustom: true,
-                  supportsTextGeneration: false,
-                  capabilities: null,
-                },
-              ],
-            }
-          : {}),
-        ...(primaryState.startsWith("disabled") && instanceId === primary
-          ? { enabled: false, status: "disabled" }
-          : {}),
-        ...(primaryState === "exhausted" && instanceId === primary
-          ? {
-              usageLimits: {
-                checkedAt: "1970-01-01T00:00:00Z",
-                windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 100 }],
-              },
-            }
-          : {}),
-      };
-      return {
-        instanceId,
-        driverKind: driver,
-        continuationIdentity: { driverKind: driver, continuationKey: instanceId },
-        displayName: undefined,
-        enabled: true,
-        snapshot: { getSnapshot: Effect.succeed(snapshot) } as ProviderInstance["snapshot"],
-        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-        textGeneration: TextGeneration.TextGeneration.of({
-          generateCommitMessage: () => Effect.die("unused"),
-          generatePrContent: () => Effect.die("unused"),
-          generateBranchName: () => Effect.die("unused"),
-          generateReviewGuide: () => Effect.die("unused"),
-          generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateThreadTitle: (input) =>
-            Effect.sync(() => {
-              calls.push(input.modelSelection);
-              return { title: "Generated title" };
-            }),
-        }),
-      };
-    });
-    const service = yield* TextGeneration.make.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-            listInstances: Effect.succeed(instances),
-            getInstance: (id) =>
-              Effect.succeed(instances.find((instance) => instance.instanceId === id)),
-          }),
-          ServerSettings.layerTest({
-            providerInstances: {
-              [fallback]: {
-                driver: ProviderDriverKind.make("claudeAgent"),
-                config: { customModels: [threadDefault.model] },
-              },
-            },
-            defaultModelSelection: threadDefault,
-            ...(primaryState.endsWith("fallback disabled for project")
-              ? {
-                  projectSettingsOverrides: {
-                    [projectId]: { providerInstances: { [fallback]: { enabled: false } } },
-                  },
-                }
-              : {}),
-          }),
-          Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
-          Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-            resolveLink: () => Effect.die("unused"),
-          }),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    );
-    const generated = yield* service
-      .generateThreadTitle({
-        cwd: "/tmp",
-        message: "hello",
-        linkedContext: "",
-        modelSelection:
-          primaryState === "disabled, thread default model cannot generate text"
-            ? threadDefault
-            : selection,
-        projectId,
-      })
-      .pipe(Effect.exit);
-    if (primaryState === "disabled, fallback disabled for project") {
-      expect(Exit.isFailure(generated)).toBe(true);
-      expect(calls).toEqual([]);
-      return;
-    }
-    expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
-    expect(calls).toEqual([
-      primaryState === "ready" ||
-      primaryState === "pending" ||
-      primaryState === "not installed, fallback disabled for project" ||
-      primaryState === "signed out, fallback failed"
-        ? selection
-        : primaryState === "not installed, fallback model cannot generate text" ||
-            primaryState === "disabled, thread default model cannot generate text"
-          ? {
-              instanceId: fallback,
-              model:
-                DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")],
-            }
-          : threadDefault,
-    ]);
-  }),
-);
-
-it.effect(
-  "a review guide aimed at a text generator falls back to an agent that can read the checkout",
-  () =>
-    Effect.gen(function* () {
-      const claude = ProviderInstanceId.make("claudeAgent");
-      const driver = ProviderDriverKind.make("claudeAgent");
-      const calls: ModelSelection[] = [];
-      const instance = {
-        instanceId: claude,
-        driverKind: driver,
-        continuationIdentity: { driverKind: driver, continuationKey: claude },
-        displayName: undefined,
-        enabled: true,
-        snapshot: {
-          getSnapshot: Effect.succeed<ServerProvider>({
-            instanceId: claude,
-            driver,
-            enabled: true,
-            installed: true,
-            status: "ready",
-            auth: { status: "authenticated" },
-            version: null,
-            checkedAt: "1970-01-01T00:00:00Z",
-            models: [],
-            slashCommands: [],
-            skills: [],
-          }),
-        } as ProviderInstance["snapshot"],
-        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-        textGeneration: TextGeneration.TextGeneration.of({
-          generateCommitMessage: () => Effect.die("unused"),
-          generatePrContent: () => Effect.die("unused"),
-          generateBranchName: () => Effect.die("unused"),
-          generateThreadTitle: () => Effect.die("unused"),
-          generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateReviewGuide: (input) =>
-            Effect.sync(() => {
-              calls.push(input.modelSelection);
-              return {} as TextGeneration.ReviewGuideGenerationResult;
-            }),
-        }),
-      } satisfies ProviderInstance;
-      const serviceWith = (instances: ReadonlyArray<ProviderInstance>) =>
-        TextGeneration.make.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-                listInstances: Effect.succeed(instances),
-                getInstance: (id) =>
-                  Effect.succeed(instances.find((candidate) => candidate.instanceId === id)),
-              }),
-              ServerSettings.layerTest({}),
-              Layer.mock(TextGenerators.TextGenerators)({
-                runner: (id) =>
-                  Effect.succeed(
-                    id === "openrouter"
-                      ? () => Effect.die("a text generator cannot investigate")
-                      : undefined,
-                  ),
-              }),
-              Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-                resolveLink: () => Effect.die("unused"),
-              }),
-              ProviderInstallationGate.layer,
-            ),
-          ),
-        );
-      const input = {
-        cwd: "/tmp",
-        projectCwd: "/tmp",
-        number: 1,
-        title: "Change",
-        description: "",
-        baseBranch: "main",
-        baseCommit: "abc",
-        settledReview: "",
-        modelSelection: { instanceId: ProviderInstanceId.make("openrouter"), model: "some/model" },
-      };
-      yield* (yield* serviceWith([instance])).generateReviewGuide(input);
-      expect(calls.map((selection) => selection.instanceId)).toEqual([claude]);
-
-      // With no agent ready, it says what is missing instead of looking up a provider by that id.
-      const failure = yield* Effect.flip((yield* serviceWith([])).generateReviewGuide(input));
-      expect(failure.detail).toMatch(
-        /^Review guides need a coding agent that can read the checkout/,
-      );
-    }),
-);

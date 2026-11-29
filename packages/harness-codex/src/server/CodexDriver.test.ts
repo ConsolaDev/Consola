@@ -26,14 +26,10 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as BackgroundPolicy from "t3/background/BackgroundPolicy.ts";
-import * as ServerConfig from "t3/config.ts";
-import * as ServerSettings from "t3/serverSettings.ts";
 import * as ResetCreditCoordinator from "@consola/harness-core/server/resetCreditCoordinator";
 import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as ModelManifest from "t3/provider/ModelManifest.ts";
 import {
   createProviderVersionAdvisory,
   resolveLatestProviderVersion,
@@ -43,17 +39,17 @@ import { CodexDriver } from "./CodexDriver.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import * as PortScanner from "t3/preview/PortScanner.ts";
 import * as ProviderCredentialStore from "@consola/harness-core/server/ProviderCredentialStore";
-import * as ProviderHostLive from "t3/provider/ProviderHostLive.ts";
+import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 
-const layerDeps = ServerConfig.layerTest(process.cwd(), {
-  prefix: "t3-codex-driver-maintenance-",
-}).pipe(
+// The host for a driver: harness-testing's, with no background work (t3's tests ran the server's
+// provider host over its test config, settings and model manifest, with that policy).
+const layerDeps = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(IdAllocator.layer),
   Layer.provideMerge(McpProviderSessions.layer),
-  Layer.provideMerge(PortScanner.layerTest),
   Layer.provideMerge(
     Layer.mock(CodexAdapterV2.CodexAppServerClientFactory)({
       open: () => Effect.die("Maintenance resolution must not open a Codex session"),
@@ -76,12 +72,14 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
       getEnvironmentId: Effect.succeed(EnvironmentId.make("00000000-0000-4000-8000-000000000001")),
     }),
   ),
-  Layer.provideMerge(ServerSettings.layerTest()),
-  Layer.provideMerge(ModelManifest.layerTest),
   Layer.provideMerge(ResetCreditCoordinator.layerTest),
+  // No model catalog: the driver publishes what Codex itself lists (t3's tests had its bundled
+  // manifest's, which names models these tests never read).
   Layer.provideMerge(
-    Layer.mock(BackgroundPolicy.BackgroundPolicy)({
-      shouldRunScopeWork: () => Effect.succeed(false),
+    Layer.succeed(ModelCatalog.ModelCatalog, {
+      current: () => Effect.undefined,
+      bundled: () => undefined,
+      refreshInBackground: Effect.void,
     }),
   ),
   Layer.provideMerge(
@@ -98,7 +96,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
     ),
   ),
 );
-const layerTest = ProviderHostLive.layer.pipe(Layer.provideMerge(layerDeps));
+const layerTest = layerDeps;
 
 // The `#!/bin/sh` stub below cannot be resolved as an executable on Windows.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
@@ -160,7 +158,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
           version: "0.156.1",
         };
         const installation = yield* CodexInstallation.CodexInstallation;
-        const serverConfig = yield* ServerConfig.ServerConfig;
+        const serverConfig = (yield* ProviderHost.ProviderHost).paths;
         const sharedHome = NodePath.join(serverConfig.stateDir, "shared-codex-home");
         const launches: Array<
           Parameters<CodexAdapterV2.CodexAppServerClientFactoryShape["open"]>[0]

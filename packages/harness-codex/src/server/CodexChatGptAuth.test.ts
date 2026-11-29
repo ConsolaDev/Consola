@@ -2,7 +2,6 @@
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Scope from "effect/Scope";
-import * as ServerConfig from "t3/config.ts";
 import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "node:crypto";
@@ -22,7 +21,8 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import * as ServerSecretStore from "@consola/harness-core/server/ServerSecretStore";
 import * as ServerEnvironment from "@consola/harness-core/server/ServerEnvironment";
 import * as ProviderCredentialStore from "@consola/harness-core/server/ProviderCredentialStore";
-import * as AnalyticsService from "t3/telemetry/AnalyticsService.ts";
+import * as ProviderAnalytics from "@consola/harness-core/server/ProviderAnalytics";
+import * as FileSystem from "effect/FileSystem";
 import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
 
 const assertSameCallback = (actual: string | null, expected: string | null) => {
@@ -33,6 +33,27 @@ const assertSameCallback = (actual: string | null, expected: string | null) => {
   assert.strictEqual(left.pathname, right.pathname);
 };
 const environmentIds = new WeakMap<Map<string, Uint8Array>, EnvironmentId>();
+/**
+ * A secret store in memory whose folder (where sign-in leases take their lock files) is a
+ * temporary one: what the server's store under its secrets folder gives the broker's renewals.
+ */
+const layerMemorySecretStore = Layer.effect(
+  ServerSecretStore.ServerSecretStore,
+  Effect.gen(function* () {
+    const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+      prefix: "t3-renewal-test-secrets-",
+    });
+    const values = new Map<string, Uint8Array>();
+    return ServerSecretStore.ServerSecretStore.of({
+      directory,
+      get: (name) => Effect.sync(() => Option.fromUndefinedOr(values.get(name))),
+      set: (name, value) => Effect.sync(() => void values.set(name, value)),
+      create: (name, value) => Effect.sync(() => void values.set(name, value)),
+      getOrCreateRandom: (name) => Effect.die(`unused: ${name}`),
+      remove: (name) => Effect.sync(() => void values.delete(name)),
+    });
+  }).pipe(Effect.orDie),
+);
 const instanceId = ProviderInstanceId.make("managed-codex-test");
 const makeHarnessFor = Effect.fnUntraced(function* (
   instanceId: ProviderInstanceId,
@@ -228,7 +249,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     event: string;
     properties: Readonly<Record<string, unknown>> | undefined;
   }[] = [];
-  const analytics = AnalyticsService.AnalyticsService.of({
+  const analytics = ProviderAnalytics.ProviderAnalytics.of({
     record: (event, properties) =>
       failAnalytics
         ? Effect.die("analytics unavailable")
@@ -236,15 +257,13 @@ const makeHarnessFor = Effect.fnUntraced(function* (
             analyticsEvents.push({ event, properties });
             return true;
           }),
-    flush: Effect.void,
-    recordOwners: () => Effect.void,
   });
   const auth = yield* makeCodexChatGptAuth({
     instanceId,
     discoveryUrl: `${origin}/discovery`,
     resource: `${origin}/v1`,
   }).pipe(
-    Effect.provideService(AnalyticsService.AnalyticsService, analytics),
+    Effect.provideService(ProviderAnalytics.ProviderAnalytics, analytics),
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
   );
@@ -315,7 +334,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
         },
         "owner",
         { discoveryUrl: `${origin}/discovery`, resource: `${origin}/v1` },
-      ).pipe(Stream.provideService(AnalyticsService.AnalyticsService, analytics)),
+      ).pipe(Stream.provideService(ProviderAnalytics.ProviderAnalytics, analytics)),
     finishCallback: (state: { authorizationUrl: string | null }) =>
       Effect.promise(() => fetch(prepareCallback(state))),
     destination: Effect.gen(function* () {
@@ -337,7 +356,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
         discoveryUrl: `${origin}/discovery`,
         resource: `${origin}/v1`,
       }).pipe(
-        Effect.provideService(AnalyticsService.AnalyticsService, analytics),
+        Effect.provideService(ProviderAnalytics.ProviderAnalytics, analytics),
         Effect.provideService(ServerSecretStore.ServerSecretStore, destinationStore),
         Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
       );
@@ -1844,7 +1863,6 @@ const makeRenewalBroker = Effect.gen(function* () {
       },
     };
   }).pipe(
-    Effect.provide(ServerSecretStore.layer),
     Effect.provideService(HttpClient.HttpClient, http),
     Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
       getEnvironmentId: Effect.succeed(environmentId),
@@ -1877,8 +1895,9 @@ const brokerClient = (endpoint: string, request: unknown) =>
 const provideBroker = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.scoped,
+    // The store outlives the broker's handle, as the server's secrets folder outlived a test.
     Effect.provide(
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-renewal-test-" }).pipe(
+      layerMemorySecretStore.pipe(
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
       ),
     ),

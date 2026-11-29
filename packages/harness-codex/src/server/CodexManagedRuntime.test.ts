@@ -17,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import * as ServerConfig from "t3/config.ts";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import * as ServerSecretStore from "@consola/harness-core/server/ServerSecretStore";
 import * as ServerEnvironment from "@consola/harness-core/server/ServerEnvironment";
 import * as CodexInstallation from "./CodexInstallation.ts";
@@ -221,7 +221,8 @@ it.live.each(
         Effect.provide(CodexManagedTokenBroker.layer),
         Effect.provideService(HostProcess.Arguments, [
           process.execPath,
-          NodeURL.fileURLToPath(new URL("t3/bin.ts", import.meta.url)),
+          // t3's CLI entry, which runs the token helper; it is not here (vite.config.ts, NOT_RUN_HERE).
+          NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url)),
         ]),
         Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
         Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -273,9 +274,9 @@ it.live.each(
     }).pipe(
       Effect.scoped,
       Effect.provide(
-        ServerConfig.layerTest(process.cwd(), {
-          prefix: "t3-managed-runtime-",
-        }).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+        TestProviderHost.layer().pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
       ),
     ),
 );

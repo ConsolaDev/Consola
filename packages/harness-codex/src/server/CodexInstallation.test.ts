@@ -1,7 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
-import * as ModelManifest from "t3/provider/ModelManifest.ts";
+import type { ServerProviderCompatibilityAdvisory } from "@consola/harness-core";
+import { satisfiesSemverRange } from "@consola/harness-core/shared/semver";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as Digest from "effect/crypto/Digest";
@@ -30,10 +32,44 @@ const asset = {
   url: "https://github.com/openai/codex/releases/download/test/package.tar.gz",
   archiveBytes: archive.length,
 };
+type CodexCompatibilityRanges = ReadonlyArray<{
+  readonly range: string;
+  readonly status: ServerProviderCompatibilityAdvisory["status"];
+}>;
+/** Codex's ranges in t3's bundled model manifest at the last copy (`model-manifest.json`). */
+const BUNDLED_CODEX_RANGES: CodexCompatibilityRanges = [
+  { range: ">=0.156.0", status: "supported" },
+  { range: ">=0.149.0 <0.156.0", status: "unsupported" },
+  { range: "<0.149.0", status: "broken" },
+];
+const COMPATIBILITY_MESSAGES: Partial<Record<ServerProviderCompatibilityAdvisory["status"], string>> = {
+  broken: "This provider version is known to be incompatible with this T3 Code release.",
+  unsupported: "This provider version is outside the supported range for this T3 Code release.",
+  graceful: "This provider version has limited compatibility with this T3 Code release.",
+};
+/** The host's compatibility lookup over Codex's ranges, rated as t3's model manifest rates them. */
+const compatibilityLookup =
+  (ranges: Effect.Effect<CodexCompatibilityRanges>) => (_driver: unknown, version: string) =>
+    ranges.pipe(
+      Effect.map((current): ServerProviderCompatibilityAdvisory => {
+        const stable = version.replace(/^v/, "");
+        const status = /^\d+\.\d+\.\d+$/.test(stable)
+          ? (current.find((entry) => satisfiesSemverRange(stable, entry.range))?.status ??
+            "unknown")
+          : "unknown";
+        return {
+          status,
+          message: COMPATIBILITY_MESSAGES[status] ?? null,
+          recommendedVersion: null,
+          recommendedRange: null,
+        };
+      }),
+    );
 const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
   input: {
     options?: Partial<CodexInstallation.CodexInstallationOptions>;
-    manifestCurrent?: Effect.Effect<ModelManifest.ModelManifestData>;
+    /** Codex's compatibility ranges as the host's policy has them now. */
+    compatibility?: Effect.Effect<CodexCompatibilityRanges>;
     body?: Stream.Stream<Uint8Array, HttpClientError.HttpClientError>;
     downloadStatus?: number;
     baseDir?: string;
@@ -93,13 +129,13 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
     validate: () => Effect.void,
     ...input.options,
   }).pipe(
-    Effect.provideService(ModelManifest.ModelManifest, {
-      current: input.manifestCurrent ?? Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      forceRefresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refreshOnDemand: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refreshInBackground: Effect.void,
-    }),
+    Effect.provide(
+      TestProviderHost.layer({
+        compatibility: compatibilityLookup(
+          input.compatibility ?? Effect.succeed(BUNDLED_CODEX_RANGES),
+        ),
+      }),
+    ),
     Effect.provideService(HostProcess.Platform, input.platform ?? "darwin"),
     Effect.provideService(HostProcess.Architecture, "arm64"),
     Effect.provideService(HostProcess.Environment, {
@@ -281,25 +317,16 @@ it.effect("rechecks compatibility after the local executable is replaced", () =>
 
 it.effect("rechecks a cached local executable when the shared manifest policy changes", () =>
   Effect.gen(function* () {
-    let manifest = ModelManifest.BUNDLED_MODEL_MANIFEST;
+    let ranges = BUNDLED_CODEX_RANGES;
     const h = yield* makeHarness({
       local: { version: "0.156.0" },
-      manifestCurrent: Effect.sync(() => manifest),
+      compatibility: Effect.sync(() => ranges),
     });
     expect((yield* h.installation.resolve()).source).toBe("local");
-    manifest = {
-      ...manifest,
-      compatibility: [
-        {
-          driver: "codex",
-          t3CodeRange: ">=0.0.42",
-          ranges: [
+    ranges = [
             { range: ">=0.156.1", status: "supported" },
             { range: "<0.156.1", status: "broken" },
-          ],
-        },
-      ],
-    };
+          ];
     yield* h.installation.start;
     expect((yield* terminalState(h.installation)).phase).toBe("succeeded");
     expect((yield* h.installation.resolve()).source).toBe("managed");
@@ -311,14 +338,11 @@ it.effect("rechecks a cached local executable when the shared manifest policy ch
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("uses bundled Codex compatibility when the remote manifest omits its policy", () =>
+it.effect("takes a local Codex the host's bundled policy supports", () =>
   Effect.gen(function* () {
     const h = yield* makeHarness({
       local: { version: "0.156.0" },
-      manifestCurrent: Effect.succeed({
-        ...ModelManifest.BUNDLED_MODEL_MANIFEST,
-        compatibility: [],
-      }),
+      compatibility: Effect.succeed(BUNDLED_CODEX_RANGES),
     });
     expect((yield* h.installation.start).source).toBe("local");
     expect(h.downloads()).toBe(0);
@@ -544,16 +568,7 @@ it.effect.each(["cached update", "reverify"] as const)(
       const h = yield* makeHarness({
         baseDir,
         platform: "win32",
-        manifestCurrent: Effect.succeed({
-          ...ModelManifest.BUNDLED_MODEL_MANIFEST,
-          compatibility: [
-            {
-              driver: "codex",
-              t3CodeRange: ">=0.0.0",
-              ranges: [{ range: ">=0.156.0", status: "supported" }],
-            },
-          ],
-        }),
+        compatibility: Effect.succeed([{ range: ">=0.156.0", status: "supported" }]),
         options: {
           releaseAsset: operation === "reverify" ? null : { ...asset, target, sha256: checksum },
           validate: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
@@ -731,28 +746,19 @@ it.effect("does not install a cached update the manifest has since withdrawn", (
     const checksum = Hex.encode(
       yield* digest.digest(Digest.sha256, upstreamArchive).pipe(Effect.orDie),
     );
-    let manifest = ModelManifest.BUNDLED_MODEL_MANIFEST;
+    let ranges = BUNDLED_CODEX_RANGES;
     const h = yield* makeHarness({
       responses: upstreamResponses(checksum),
-      manifestCurrent: Effect.sync(() => manifest),
+      compatibility: Effect.sync(() => ranges),
     });
     yield* h.installation.start;
     yield* terminalState(h.installation);
     yield* h.installation.checkForUpdate;
     expect((yield* h.installation.state).version).toBe(upstreamVersion);
-    manifest = {
-      ...manifest,
-      compatibility: [
-        {
-          driver: "codex",
-          t3CodeRange: ">=0.0.42",
-          ranges: [
+    ranges = [
             { range: ">=0.160.0", status: "unsupported" },
             { range: ">=0.156.0 <0.160.0", status: "supported" },
-          ],
-        },
-      ],
-    };
+          ];
     const downloads = h.downloads();
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
@@ -771,10 +777,10 @@ it.effect("returns a managed install the manifest withdraws to the pinned releas
     const checksum = Hex.encode(
       yield* digest.digest(Digest.sha256, upstreamArchive).pipe(Effect.orDie),
     );
-    let manifest = ModelManifest.BUNDLED_MODEL_MANIFEST;
+    let ranges = BUNDLED_CODEX_RANGES;
     const h = yield* makeHarness({
       responses: upstreamResponses(checksum),
-      manifestCurrent: Effect.sync(() => manifest),
+      compatibility: Effect.sync(() => ranges),
     });
     yield* h.installation.checkForUpdate;
     yield* h.installation.start;
@@ -784,19 +790,10 @@ it.effect("returns a managed install the manifest withdraws to the pinned releas
       installedVersion: upstreamVersion,
     });
 
-    manifest = {
-      ...manifest,
-      compatibility: [
-        {
-          driver: "codex",
-          t3CodeRange: ">=0.0.42",
-          ranges: [
+    ranges = [
             { range: ">=0.160.0", status: "unsupported" },
             { range: ">=0.156.0 <0.160.0", status: "supported" },
-          ],
-        },
-      ],
-    };
+          ];
     yield* h.installation.checkForUpdate;
     expect(yield* h.installation.state).toMatchObject({
       installedVersion: upstreamVersion,
@@ -820,28 +817,19 @@ it.effect.each(["update", "reinstall"] as const)(
       const checksum = Hex.encode(
         yield* digest.digest(Digest.sha256, upstreamArchive).pipe(Effect.orDie),
       );
-      let manifest = ModelManifest.BUNDLED_MODEL_MANIFEST;
+      let ranges = BUNDLED_CODEX_RANGES;
       let withdraw = operation === "update";
       const h = yield* makeHarness({
         responses: upstreamResponses(checksum),
-        manifestCurrent: Effect.sync(() => manifest),
+        compatibility: Effect.sync(() => ranges),
         options: {
           validate: (_executable, version) =>
             Effect.sync(() => {
               if (withdraw && version === upstreamVersion)
-                manifest = {
-                  ...ModelManifest.BUNDLED_MODEL_MANIFEST,
-                  compatibility: [
-                    {
-                      driver: "codex",
-                      t3CodeRange: ">=0.0.42",
-                      ranges: [
+                ranges = [
                         { range: ">=0.160.0", status: "unsupported" },
                         { range: ">=0.156.0 <0.160.0", status: "supported" },
-                      ],
-                    },
-                  ],
-                };
+                      ];
             }),
         },
       });
