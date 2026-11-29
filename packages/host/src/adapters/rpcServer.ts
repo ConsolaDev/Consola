@@ -82,6 +82,7 @@ import {
 import { rpcInitialItems } from '@consola/orchestration/rpcInitialItems.ts';
 import { redactServerSettingsForClient } from '@consola/orchestration/serverSettings.ts';
 import { providerSecretFieldsOf } from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import { hostRefusalWords } from '../core/commandPolicy.ts';
 import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
@@ -609,14 +610,17 @@ const layerHandlers = (
               if (
                 error._tag === 'NotOfferedError' ||
                 error._tag === 'HostIdRefused' ||
+                error._tag === 'QueuedRunRefused' ||
                 error._tag === 'SessionClosed' ||
                 error._tag === 'AttachmentRefused'
               ) {
                 return refused(error.message);
               }
               // As t3's `ws.ts`: the orchestrator's refusal in t3's own words, in `message` and
-              // `detail`, or its generic message when it has none.
-              const detail = userFacingDispatchErrorMessage(error.cause);
+              // `detail`, or its generic message when it has none; t3's words for the queue's
+              // commands where they name what Consola does not offer (`hostRefusalWords`).
+              const t3Words = userFacingDispatchErrorMessage(error.cause);
+              const detail = t3Words === undefined ? undefined : hostRefusalWords(t3Words);
               return new OrchestrationV2DispatchCommandError({
                 commandId: command.commandId,
                 commandType: command.type,

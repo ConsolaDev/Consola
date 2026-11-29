@@ -701,12 +701,18 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
  * runs it with `composerCommand`, through `Conversation.command`. The composer names every
  * `commandId` itself, so a retry it offers (after the 60-second timeout, or a lost socket the
  * client gave up resending on) runs the same command again, never a second one.
+ *
+ * Besides a message, a stop and the answers to what a turn waits on, it lets the queue behind a
+ * turn go (`resume-queue`: the queue a stop held, `queue.resume`, or with `runId` one run of it,
+ * `queued-run.start`) and removes a queued message (`remove-queued-message`, `queued-run.cancel`).
  */
 export type ComposerCommand =
   | { readonly type: "send-message"; readonly input: StartThreadTurnInput }
   | { readonly type: "interrupt"; readonly input: InterruptThreadTurnInput }
   | { readonly type: "answer-approval"; readonly input: RespondToThreadApprovalInput }
-  | { readonly type: "answer-questions"; readonly input: RespondToThreadUserInputInput };
+  | { readonly type: "answer-questions"; readonly input: RespondToThreadUserInputInput }
+  | { readonly type: "resume-queue"; readonly input: ResumeThreadQueueInput }
+  | { readonly type: "remove-queued-message"; readonly input: CancelQueuedRunInput };
 
 /** Runs the operation a composer's command names, with its input (`ComposerCommand`). */
 export const composerCommand = Effect.fn("EnvironmentCommands.composerCommand")(function* (
@@ -721,5 +727,9 @@ export const composerCommand = Effect.fn("EnvironmentCommands.composerCommand")(
       return yield* respondToThreadApproval(command.input);
     case "answer-questions":
       return yield* respondToThreadUserInput(command.input);
+    case "resume-queue":
+      return yield* resumeThreadQueue(command.input);
+    case "remove-queued-message":
+      return yield* cancelQueuedRun(command.input);
   }
 });

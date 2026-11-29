@@ -41,8 +41,8 @@ import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import {
   claimsHostId,
   decideCommand,
+  decideQueuedRun,
   HOST_ID_PREFIX,
-  hostCommandId,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { makeAttachmentUploads, withStoredAttachments } from './attachmentUploads.ts';
@@ -83,8 +83,9 @@ export type ThreadHandle = {
   events(afterSequence?: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
   /**
    * Runs one of the commands the host offers (`decideCommand`); refuses every other, and one that
-   * takes an id the host keeps for its own (`claimsHostId`), and every command once the session
-   * is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
+   * takes an id the host keeps for its own (`claimsHostId`), a removal or start of a queued run
+   * whose message is not a person's (`decideQueuedRun`, `QueuedRunRefused`), and every command
+   * once the session is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
    * were stored at (a command id already accepted is not run again, and answers its first
    * sequence).
    */
@@ -92,7 +93,12 @@ export type ThreadHandle = {
     command: OrchestrationV2Command,
   ): Effect.Effect<
     { readonly sequence: number },
-    NotOfferedError | HostIdRefused | SessionClosed | AttachmentRefused | ThreadRuntimeError
+    | NotOfferedError
+    | HostIdRefused
+    | QueuedRunRefused
+    | SessionClosed
+    | AttachmentRefused
+    | ThreadRuntimeError
   >;
   /**
    * The session's uploaded attachments (`attachments.upload`, CON-232): a message or an answer
@@ -339,6 +345,18 @@ export class SessionClosed extends Schema.TaggedError<SessionClosed>()('SessionC
 }
 
 /**
+ * A client's `queued-run.cancel` or `queued-run.start` names a queued run whose message is not a
+ * person's (`decideQueuedRun`): the host's own, a subagent's report or a provider's notification.
+ */
+export class QueuedRunRefused extends Schema.TaggedError<QueuedRunRefused>()('QueuedRunRefused', {
+  commandType: Schema.String,
+}) {
+  override get message(): string {
+    return 'That queued message is one the host delivers itself (an agent’s report, a follow-up or a notification), so it cannot be removed or run from here.';
+  }
+}
+
+/**
  * A client's command named an attachment this host did not store for its thread
  * (`AttachmentUploads.resolve`): one never uploaded here, one another thread's, or one that went
  * unsent long enough to be dropped.
@@ -447,21 +465,24 @@ export interface OpenPolicy {
   /** The mode its thread opens in, unless its addition names one (`HOST_RUNTIME_MODE`). */
   readonly runtimeMode: RuntimeMode;
   /**
-   * Where t3 generates its thread's title (`titleModelSelection`): `settings` points the
-   * composition's own title model at the session's instance (one session per composition: the
-   * session host's), `project` the session's project alone (`projectSettingsOverrides`, which t3
-   * reads per project), so many sessions on many instances each title on their own.
+   * Whether the open points the composition's own text model at the session's instance (t3's
+   * `textGenerationModelSelection`, Codex by default whatever a thread runs on, which t3's branch
+   * names and commit messages also read): `settings` for a composition of one session (the session
+   * host's), `none` for one of many sessions on many instances (the machine host's), whose
+   * settings the open leaves alone. Either way the thread titles on its own instance (the
+   * orchestration's `ThreadTitleModel`, which every composition here fills: `orchestration.ts`).
    */
-  readonly titles: 'settings' | 'project';
+  readonly textModel: 'settings' | 'none';
   /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
   readonly endEventsAfter?: number;
 }
 
 /**
- * Opens a session on a built composition in the caller's scope: points its title model at the
- * session's provider (`OpenPolicy.titles`), files the session's folder as its project and creates
- * its thread, unless the record already holds the thread (a session opened again over a record on
- * disk, which is followed as it is), then follows it. Closing that scope stops the stream that
+ * Opens a session on a built composition in the caller's scope: points the composition's text
+ * model at the session's provider where the composition is the session's alone
+ * (`OpenPolicy.textModel`), files the session's folder as its project and creates its thread,
+ * unless the record already holds the thread (a session opened again over a record on disk,
+ * which is followed as it is), then follows it. Closing that scope stops the stream that
  * keeps the snapshot current and what the addition opened; the composition, its provider
  * sessions and its record are the composition's scope's.
  */
@@ -502,29 +523,16 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       onSome: (project) => project.id,
     });
 
-  // t3 titles a thread with `textGenerationModelSelection`, Codex by default, whatever the
-  // thread runs on, so titles go to the session's own instance (`OpenPolicy.titles`): for the
-  // composition (a selection already on that instance, the state folder's own, is kept), or for
-  // its project, unless the project titles on an instance already (the folder's first session's).
-  const titles = titleModelSelection(spec);
-  const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
-  if (policy.titles === 'settings') {
+  // t3's text model, Codex by default whatever the thread runs on, goes to the session's own
+  // instance where the composition is the session's alone (`OpenPolicy.textModel`); a selection
+  // already on that instance, the state folder's own, is kept. Titles go to the thread's own
+  // instance in any composition (`ThreadTitleModel`).
+  if (policy.textModel === 'settings') {
+    const titles = titleModelSelection(spec);
+    const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
     if (settingsNow.textGenerationModelSelection.instanceId !== titles.instanceId) {
       yield* settings
         .updateSettings({ textGenerationModelSelection: titles })
-        .pipe(Effect.mapError(failed('open')), toStderr);
-    }
-  } else {
-    const overrides = settingsNow.projectSettingsOverrides;
-    const own = overrides[projectId];
-    if (own?.textGenerationModelSelection === undefined) {
-      yield* settings
-        .updateSettings({
-          projectSettingsOverrides: {
-            ...overrides,
-            [projectId]: { ...own, textGenerationModelSelection: titles },
-          },
-        })
         .pipe(Effect.mapError(failed('open')), toStderr);
     }
   }
@@ -669,40 +677,6 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     },
   };
 
-  // Titles go to the folder's project (`OpenPolicy.titles` `project`), which titles on the
-  // instance of the first session that filed it: a session there on another instance (another
-  // account, maybe another vendor) would have its first message titled on that one. Until the
-  // orchestration takes a title model per thread (CON-235), such a session asks no one for a
-  // title: its thread keeps the one its first message seeds, as where a harness has no title
-  // generation.
-  const titlesElsewhere = settings.getSettings.pipe(
-    Effect.map((now) => {
-      if (policy.titles !== 'project') return false;
-      const chosen = now.projectSettingsOverrides[projectId]?.textGenerationModelSelection;
-      return chosen !== undefined && chosen.instanceId !== titles.instanceId;
-    }),
-  );
-  // A first message's seed, set as the thread's title by the host (so t3 starts no title
-  // generation), and the message without it.
-  const seedOnly = Effect.fn('ThreadHandle.seedOnly')(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
-  ) {
-    const { titleSeed, ...unseeded } = command;
-    const seed = titleSeed?.trim() ?? '';
-    const untitled =
-      current.projection.thread.title === 'New thread' &&
-      !current.projection.turnItems.some((item) => item.type === 'user_message');
-    if (seed !== '' && untitled) {
-      yield* orchestrator.dispatch({
-        type: 'thread.metadata.update',
-        commandId: CommandId.make(hostCommandId(sessionId, `title:${command.commandId}`)),
-        threadId,
-        title: seed,
-      });
-    }
-    return unseeded;
-  });
-
   // Closing the session refuses every command from then on, and waits for one under way, before
   // anything else the session opened stops (this finalizer, added last, runs first).
   const closed = yield* Deferred.make<void>();
@@ -733,6 +707,27 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       return yield* dispatching.withPermits(1)(
         Effect.gen(function* () {
           if (isClosed) return yield* new SessionClosed({ sessionId });
+          if (command.type === 'queued-run.cancel' || command.type === 'queued-run.start') {
+            // Read now, not from `snapshot()`, which may not hold a run the client just saw queued.
+            const { projection } = yield* orchestrator
+              .getThreadSnapshot(threadId)
+              .pipe(Effect.mapError(failed('dispatch')));
+            const run = projection.runs.find((candidate) => candidate.id === command.runId);
+            const message = projection.messages.find(
+              (candidate) => candidate.id === run?.userMessageId,
+            );
+            // A run the thread does not hold is t3's to refuse.
+            if (
+              run !== undefined &&
+              decideQueuedRun({
+                messageId: run.userMessageId,
+                delegatedCompletion: message?.delegatedCompletion !== undefined,
+                notification: message?.notification !== undefined,
+              }) === 'not-the-persons'
+            ) {
+              return yield* new QueuedRunRefused({ commandType: command.type });
+            }
+          }
           const checked = yield* withStoredAttachments(attachments, command);
           if (!checked.ok) {
             return yield* new AttachmentRefused({
@@ -740,15 +735,8 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               reason: checked.message,
             });
           }
-          const stored = checked.command;
-          const sent =
-            stored.type === 'message.dispatch' &&
-            stored.titleSeed !== undefined &&
-            (yield* titlesElsewhere.pipe(Effect.mapError(failed('dispatch'))))
-              ? yield* seedOnly(stored).pipe(Effect.mapError(failed('dispatch')), toStderr)
-              : stored;
           const result = yield* orchestrator
-            .dispatch(sent)
+            .dispatch(checked.command)
             .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
           yield* attachments.sent(checked.named);
           return { sequence: result.sequence };
@@ -784,8 +772,8 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
 /**
  * Each `open` builds t3's production orchestration (`layerOrchestration`) for the session's
  * harness in the caller's scope (the open's, never the layer's: `Layer.succeed` holds no
- * resource), and opens the session on it (`openSessionIn`, its title model on the session's
- * provider). Closing that scope stops the provider session, the stream that keeps the snapshot
+ * resource), and opens the session on it (`openSessionIn`, the composition's text model on the
+ * session's provider). Closing that scope stops the provider session, the stream that keeps the snapshot
  * current and the thread (t3's in-memory store).
  */
 const make = (
@@ -812,7 +800,7 @@ const make = (
     );
     return yield* openSessionIn(context, spec, addition, {
       runtimeMode,
-      titles: 'settings',
+      textModel: 'settings',
       ...(endEventsAfter === undefined ? {} : { endEventsAfter }),
     });
   });

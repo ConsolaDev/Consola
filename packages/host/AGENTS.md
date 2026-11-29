@@ -301,7 +301,8 @@ program; a program builds on it at three seams:
   session's, or `layerComposition(options)`: its instances and its record, below)
   in the caller's scope, and `openSessionIn(composition, spec, addition, policy)`
   opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode and
-  where its titles go). `ThreadRuntime.open` does both per session; the machine
+  whether it points the composition's text model at the session's instance,
+  "Titles" below). `ThreadRuntime.open` does both per session; the machine
   host builds one composition and opens many sessions on it.
 
 What the core runs is Consola's packages, forked out of t3 (`conversation`,
@@ -342,7 +343,8 @@ projection of its own.
   `ProviderRegistry` (its provider list) over it.
   Codex's installation service (`@consola/harness-codex`'s
   `CodexInstallation`) is composed only for a Codex session
-  (`layerNoCodexInstallation`, "Stand-ins").
+  (`layerNoCodexInstallation`, "Stand-ins"), and built there on its first
+  use (`layerLazy`).
   `startOrchestration` runs t3's startup order (`serverRuntimeStartup.ts`):
   settings, recovery, delegated tasks, then the effect worker; closing the
   scope shuts the providers down. `layerComposition(options)` is the same
@@ -353,7 +355,7 @@ projection of its own.
   in memory or t3's SQLite file in the state folder (`record: 'file'`).
 - `threadRuntime.ts`: `ThreadRuntime.open(spec)` builds that for the session's
   harness in the caller's scope (`buildComposition`) and opens the session on it
-  (`openSessionIn`): points t3's thread titles at the session's provider (below),
+  (`openSessionIn`): points t3's text model at the session's provider (below),
   files the session's folder as its project (t3 takes a turn's cwd from its
   project, and keeps one project per folder, so a session in a folder the
   record already has a project for joins it) and dispatches `thread.create`,
@@ -366,16 +368,19 @@ projection of its own.
 - `drivers.ts`: `HOST_DRIVERS`, t3's drivers for the five harnesses (never
   Cursor; Antigravity's harness is not registered), each wrapped by
   `withoutCliCredentialsDriver`; `hostDriverFor`, the one of them a harness
-  runs; each harness's default model; `titleModelSelection`, where its titles
-  go; and what the orchestration, which names no harness, asks of the
-  harnesses the host registers (`packages/orchestration/AGENTS.md`, "It names
-  no harness"): their settings forms (`HOST_SETTINGS_FORMS`, one per driver,
-  for `ProviderSettingsCatalog`), what they know of their own failures
-  (`HOST_TURN_FAILURES`, for `ProviderTurnFailures`: Claude's refusals before a
-  prompt, Codex's unanswered requests and failure codes, an ACP agent's failed
-  session reload, each a predicate its harness exports) and their manifest
-  rules (`HOST_MANIFEST_CHECKS`: Claude's adapter metadata). `orchestration.ts`
-  provides the three (`layerHarnessKnowledge`). The unguarded list is not
+  runs; each harness's default model; `titleModelSelection`, the text model a
+  session host's open writes ("Titles" below); and what the orchestration,
+  which names no harness, asks of the harnesses the host registers
+  (`packages/orchestration/AGENTS.md`, "It names no harness"): their settings
+  forms (`HOST_SETTINGS_FORMS`, one per driver, for `ProviderSettingsCatalog`),
+  what they know of their own failures (`HOST_TURN_FAILURES`, for
+  `ProviderTurnFailures`: Claude's refusals before a prompt, Codex's unanswered
+  requests and failure codes, an ACP agent's failed session reload, each a
+  predicate its harness exports) and their manifest rules
+  (`HOST_MANIFEST_CHECKS`: Claude's adapter metadata). `orchestration.ts`
+  provides the three (`layerHarnessKnowledge`), with where a thread's title
+  goes (the orchestration's `ThreadTitleModel`, `ON_THREAD_INSTANCE`: "Titles"
+  below). The unguarded list is not
   exported, and `layerOrchestration` takes no drivers: it hydrates
   `hostDriverFor(harness)` alone, through the orchestration's
   `ProviderInstanceRegistryHydration.layer`, handing it the drivers' harness
@@ -434,9 +439,18 @@ type ThreadServerView = {
   snapshot, read `snapshotSequence()` and `snapshot()` together and pass that
   sequence: no event is missed or repeated (Review Focus 2).
 - `dispatch` asks `decideCommand` first and refuses anything not offered with
-  `NotOfferedError`, before t3 sees it, and a command that takes an id the host
-  keeps for its own (`claimsHostId`, "Agent runs") with `HostIdRefused`, and
-  every command once the session is closed with `SessionClosed`. It answers t3's dispatch result, the
+  `NotOfferedError`, before t3 sees it. What is offered (`OFFERED_COMMANDS`) is
+  a message, a stop, an answer, the thread's model, and the queue behind a
+  turn: `queue.resume` and `queued-run.start` (letting the queue a stop held
+  go, or one run of it) and `queued-run.cancel` (removing a queued message),
+  which `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's
+  stop held. Editing a queued message and steering with one are not. A command
+  that takes an id the host keeps for its own (`claimsHostId`, "Agent runs") is
+  refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
+  whose run carries a message that is not a person's (`decideQueuedRun`: the
+  host's own, a subagent's report, a provider's notification; read from a
+  fresh snapshot) with `QueuedRunRefused`; and every command once the session
+  is closed with `SessionClosed`. It answers t3's dispatch result, the
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
 - `closed` completes once the scope the session was opened in closes, before
@@ -599,7 +613,10 @@ port does not close an idle chat.
   and folder are served (and, read-only, an agent run's dispatched agents'
   threads, "Agent runs"): another thread id is t3's typed not-found error. A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
-  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`.
+  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
+  except where t3's words for the queue's commands name what Consola does not
+  offer (t3's Continue, for a thread a usage limit stopped) or a run's id
+  (`hostRefusalWords`, `core/commandPolicy.ts`).
 - **Every other method** answers `NotOfferedByHost` (`{ method }`, message
   `This host does not offer <method>.`). Each method declares t3's own
   failures, and t3's unchanged client decodes only those, so the refusal
@@ -963,7 +980,8 @@ exists in the session's composition, so:
 
 - only the session's CLI is probed (no `codex` runs in a Claude session: t3's
   Codex installation service, which runs `codex --version` as it is built, is
-  composed only for a Codex session, "Stand-ins");
+  composed only for a Codex session, and built there only on its first use,
+  "Stand-ins");
 - t3's provider list (`ProviderRegistry`, which `subscribeServerConfig` and
   `server.refreshProviders` serve, and the composer's model picker reads) names
   only the session's provider, so the picker offers no other provider to switch
@@ -1005,16 +1023,23 @@ configured `binaryPath`), its driver:
 
 It also reads Claude's account metadata (above).
 
-**Titles.** A thread's first message asks t3's title model
-(`textGenerationModelSelection`) for a title. t3 defaults it to Codex whatever
-the thread runs on, so `open` sets it, through t3's own settings service
-(`updateSettings`, which writes `<stateDir>/userdata/settings.json`), to the
-session's own instance (its `modelSelection.instanceId`, or the harness's
-default one) on the model t3 picks for that driver's text generation
-(`titleModelSelection`: t3's per-driver text model, else the driver's default
-model; for Claude `claude-haiku-5-5`). A selection the state folder already
-puts on that instance is kept. The session's driver then generates the title
-as t3 has it do. Claude: `claude -p --output-format json --json-schema …
+**Titles.** A thread's first message asks for a title. t3 asks its title model
+(`textGenerationModelSelection`, its project's, else the server's), Codex by
+default whatever the thread runs on; every composition here hands the
+orchestration a title model per thread instead (`ThreadTitleModel`,
+`ON_THREAD_INSTANCE`, `packages/orchestration/AGENTS.md`), which comes first:
+the thread's own instance, on the configured model when that is on the
+instance, else on the model t3 picks for the driver's text generation (t3's
+per-driver text model, else the driver's default model; for Claude
+`claude-haiku-5-5`). Where that instance cannot title, t3's fallback may try
+the instance's other models, never another instance. The session host's `open`
+also sets t3's own text model, through t3's settings service (`updateSettings`,
+which writes `<stateDir>/userdata/settings.json`), to the session's instance
+(its `modelSelection.instanceId`, or the harness's default one) on that same
+model (`titleModelSelection`; `OpenPolicy.textModel` `settings`), as t3's
+other text generation reads it; a selection the state folder already puts on
+that instance is kept. The machine host's opens leave it alone (`none`). The
+session's driver then generates the title as t3 has it do. Claude: `claude -p --output-format json --json-schema …
 --model <title model> --settings {…,"disableAllHooks":true} --tools ""
 --disable-slash-commands --strict-mcp-config --permission-mode dontAsk` (the
 settings are the instance's launch-argument settings with hooks off, and
@@ -1026,8 +1051,7 @@ probe), the message on stdin, in the session's folder
 read-only …` (`CodexTextGeneration.ts`). Where t3 has no title
 generation for a harness (the ACP registry's is `makeUnsupportedTextGeneration`),
 or the session's instance cannot run it, t3's title generation fails, logs a
-warning, and the thread keeps the title seeded from the first message. t3's
-fallback to another provider's title model finds no other instance to use.
+warning, and the thread keeps the title seeded from the first message.
 
 ### What a turn does on the person's machine
 
@@ -1078,7 +1102,11 @@ version that keeps what is built on it working.
   is built (`codex --version`, `codex app-server --help`; `reuseLocal`,
   `CodexInstallation.ts`). Only
   Codex's driver (and t3's managed Codex, never hydrated) reads it; this one
-  runs nothing, finds no Codex and installs none.
+  runs nothing, finds no Codex and installs none. A Codex session, and the
+  machine host, get Codex's own built on its first use
+  (`CodexInstallation.layerLazy`): its folder and its compatibility policy
+  answer without building it, and only a managed Codex asks for the rest, so
+  the host's Codex never runs that probe.
 - `layerMcp` for `McpSessionRegistry` and `McpProviderSessions`: t3 gives each
   provider session an MCP server of its own tools, served by its HTTP server
   (`McpSessionRegistry.layer` needs `HttpServer`). The host serves none, so it
@@ -1389,6 +1417,15 @@ and nobody approves.
   command whose command id or message id starts with it is refused, whatever its type
   (`claimsHostId`, in `ThreadHandle.dispatch`), with t3's dispatch error; which types are offered
   is unchanged. t3's client makes its ids from UUIDs.
+- **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
+  queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
+  as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
+  `QueuedRunRefused`, when its run carries a message under the prefix, a subagent's report or a
+  provider's notification (`decideQueuedRun`, checked in `ThreadHandle.dispatch` against a fresh
+  snapshot): removed, the orchestrator would never read it; started, it would run out of its
+  order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
+  hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
+  no Remove on such a message (its `composerFacts`' `own`).
 - **What a browser reads**: the dispatched agents' threads, read-only
   (`subscribeThread`, `subscribeCommandOutput`, the bounded snapshot; `readableThread`), and
   their rows after the session's in the shell. Commands still reach only the session's thread.
@@ -1397,7 +1434,8 @@ Tests: `session/core/agentRun.test.ts`, `session/core/followUp.test.ts`,
 `session/runtime/agentRun.test.ts` (a fake orchestrator: exactly-once delivery, the cap,
 refusals, a follow-up once and after the prompt, and never swallowed under a used key),
 `core/commandPolicy.test.ts` and `rpcServer.test.ts` (a client's command under the host's prefix
-refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
+refused), `core/commandPolicy.test.ts` and `runtime/threadRuntime.test.ts` (a client's removal or
+start of a queued report the host dispatched refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
 alone, and through `listenSessionHost` with a pass signed as the cell signs one), and
 `session/adapters/stdoutEvents.test.ts` (the `simple` replay as an agent run, without the MCP
 server its recording lacks: `openSessionForTests(spec, { agentRunMcp: false })`).
@@ -1625,15 +1663,13 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`layerComposition(machineComposition(stateDir))`, the core's `buildComposition`) in the
   process's scope, and opens each session on it (`openSessionIn`) in a scope of the session's own,
   in `HOST_RUNTIME_MODE`. A new thread goes in its folder's project: t3 keeps one project per
-  folder, so a second session in a folder joins the project the first filed. Titles go to the
-  folder's project (`OpenPolicy.titles` `project`, t3's `projectSettingsOverrides`), on the first
-  session's instance there. **Until the orchestration takes a title model per thread**
-  (CON-235), a session in a folder whose project titles on another instance (another account,
-  maybe another vendor) asks no one for a title: the handle sends its first message without its
-  seed and sets the seed as the thread's title itself (`thread.metadata.update` under the host's
-  own id), so t3 starts no title generation and the thread keeps the title its first message
-  seeds, as where a harness has no title generation. A session whose thread's event stream ends
-  is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
+  folder, so a second session in a folder joins the project the first filed. t3 would title every
+  thread of a project on one model, so the second session's first message would go to the first
+  one's instance (another account, maybe another vendor); each thread titles on its own instance
+  instead (the orchestration's `ThreadTitleModel`, "Titles" above), and one its instance cannot
+  title is asked of no other instance. An open writes no title model into t3's settings
+  (`OpenPolicy.textModel` `none`): the composition's is no one session's. A session whose
+  thread's event stream ends is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
   under way is waited for, its sockets close), then lets its provider sessions go (t3's `detach`,
   which ends a CLI no other thread uses), read from the record; its thread stays in the record.
   Stopping the process closes every session, then the composition.
@@ -1657,10 +1693,12 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   rather than open the same record.
 - **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
   folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
-  Building the composition composes Codex's installation service, which runs `codex --version`
-  from the `PATH` once as the machine host starts, whether or not a Codex harness is configured
-  (a lazy one is CON-236). Everything in "What `open` does" and "What a turn does on the
-  person's machine" holds for each session.
+  The composition composes Codex's installation service built on its first use
+  (`CodexInstallation.layerLazy`, CON-236): t3's runs `codex --version` from the `PATH` as it is
+  built, and the host's Codex, never a managed one, asks only for its compatibility policy, which
+  runs nothing. So the machine host runs no `codex` until a Codex harness is opened, and then only
+  that record's binary, with its config folder. Everything in "What `open` does" and "What a turn
+  does on the person's machine" holds for each session.
 - **Folder trust (42.35, CON-203) is not enforced yet** (CON-234, before CON-205). Decided: a conversation loads the
   folder's `.claude` settings, hooks and project MCP servers only where the harness's CLI already
   trusts the folder, otherwise Consola asks the person first, keeps the answer itself, and the
@@ -1692,10 +1730,14 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`testing/replayMachine.ts`, each instance replaying its own copy,
   `replayClaudeDriverPerInstance`), two sessions on two harness instances with binaries and
   config folders of their own, a message to each over its socket (`testing/t3Client.ts`
-  `connectMachineSession`, `ws`'s `ws+unix:` URL), the second session's title its seed, a restart
+  `connectMachineSession`, `ws`'s `ws+unix:` URL), each session titled on its own instance, which
+  was asked once (each instance names itself and counts its asks in its titles, `replayTitleOn`),
+  a restart
   on the production composition (`replayMachine.ts none`), both conversations read back, a close,
-  and each record's binary seen running with its own config folder alone; a session resumed after
-  a restart (t3's `multi_turn_restart`, one part of the recording per host process,
+  and each record's binary seen running with its own config folder alone, and nothing from the
+  `PATH`; a Codex harness on the production composition, no `codex` run before it is opened and
+  only the record's own after, its version probe and the `app-server` its turn starts; a session
+  resumed after a restart (t3's `multi_turn_restart`, one part of the recording per host process,
   `replayMachine.ts multi_turn_restart:1` then `:2`, the second `query.open` resuming the CLI's
   conversation) whose second turn runs, a reopen on another harness or folder refused, and a
   socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings

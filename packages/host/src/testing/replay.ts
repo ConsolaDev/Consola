@@ -33,6 +33,14 @@ export const REPLAY_TIMEOUT_MS = 60_000;
 /** The title the replay's text generation gives every thread. */
 export const REPLAY_TITLE = 'Sprocket replay title';
 
+/**
+ * The title an instance of `replayClaudeDriverPerInstance` gives the `asked`th thread title it is
+ * asked for (from 1): a thread's title says which instance titled it, and how many titles that
+ * instance had been asked for by then.
+ */
+export const replayTitleOn = (instanceId: string, asked: number) =>
+  `${REPLAY_TITLE} on ${instanceId}, ${asked}`;
+
 /** t3's settings for a test: no update checks, so nothing asks npm or GitHub. */
 const TEST_SETTINGS = { enableProviderUpdateChecks: false };
 
@@ -88,7 +96,16 @@ export const replayClaudeDriver = (
   mcp?: ClaudeReplayMcp,
 ): AnyProviderDriver<HostDriversEnv> => ({
   ...hostClaudeDriver,
-  create: (input) => replayInstance(hostClaudeDriver.create(input), transcript, titleRequests, mcp),
+  create: (input) =>
+    replayInstance(
+      hostClaudeDriver.create(input),
+      transcript,
+      (request) => {
+        titleRequests.push(request.modelSelection);
+        return REPLAY_TITLE;
+      },
+      mcp,
+    ),
 });
 
 /**
@@ -96,11 +113,13 @@ export const replayClaudeDriver = (
  * replays its own copy of the recording, every UUID in it moved by the instance's place in the
  * order the instances were made (the first plays it as recorded). t3 keys a provider's turn items
  * by the native ids the CLI gave them, so one recording played in two threads of one record would
- * write both answers under one id, which no real CLI does.
+ * write both answers under one id, which no real CLI does. Each instance titles a thread
+ * `replayTitleOn(its id, how many it has been asked for)`, counted for the driver's lifetime.
  */
 export const replayClaudeDriverPerInstance = (
   transcript: ReplayTranscript,
 ): AnyProviderDriver<HostDriversEnv> => {
+  const asked = new Map<string, number>();
   const order: string[] = [];
   const shifted = (instanceId: string): ReplayTranscript => {
     if (!order.includes(instanceId)) order.push(instanceId);
@@ -116,14 +135,23 @@ export const replayClaudeDriverPerInstance = (
   return {
     ...hostClaudeDriver,
     create: (input) =>
-      replayInstance(hostClaudeDriver.create(input), shifted(input.instanceId), [], undefined),
+      replayInstance(
+        hostClaudeDriver.create(input),
+        shifted(input.instanceId),
+        () => {
+          const count = (asked.get(input.instanceId) ?? 0) + 1;
+          asked.set(input.instanceId, count);
+          return replayTitleOn(input.instanceId, count);
+        },
+        undefined,
+      ),
   };
 };
 
 const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   created: Effect.Effect<ProviderInstance, E, R>,
   transcript: ReplayTranscript,
-  titleRequests: ModelSelection[],
+  titled: (request: ThreadTitleGenerationInput) => string,
   mcp: ClaudeReplayMcp | undefined,
 ) {
   const instance = yield* created;
@@ -145,10 +173,7 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
     textGeneration: {
       ...instance.textGeneration,
       generateThreadTitle: (request: ThreadTitleGenerationInput) =>
-        Effect.sync(() => {
-          titleRequests.push(request.modelSelection);
-          return { title: REPLAY_TITLE };
-        }),
+        Effect.sync(() => ({ title: titled(request) })),
     },
   };
 });
