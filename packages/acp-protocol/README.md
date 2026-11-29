@@ -119,8 +119,9 @@ write fails…").
 
 `pnpm --filter @consola/acp-protocol typecheck` (effect-tsgo, with t3's Effect rules in
 `tsconfig.json`) and `… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck`
-and CI's `package` job. Biome, Oxlint and CodeQL skip this package until 42.52 (Linear CON-220)
-brings the forks under Consola's checks.
+and CI's `package` job. Since 42.52 (Linear CON-220), Biome, Oxlint and CodeQL read this
+package like Consola's own code, but for `src/_generated`, which keeps its generator's
+formatting (`vp fmt`) so that `generate:check` can compare it byte for byte.
 
 Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3 and in
 `@consola/agent-ui`. pnpm links Vitest's optional browser provider once, for the first package
