@@ -621,9 +621,9 @@ holds the harness packages (`@consola/harness-<name>`) to an allow-list too, nam
 same way: a browser bundle may import only harness-core's contract side (its root, `client`,
 `modelShortName` and `shared/` entry points) and each other harness's client entry points
 (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`, which t3's `client-runtime` reads for
-Codex, OpenCode, Pi, Grok, Kiro, FX and the ACP registry), each held to no I/O by its package's
-boundary test. Every other entry is a harness's Node side (`server…`, the `testing` of Codex,
-OpenCode and the four ACP harnesses) and is refused, and so is every entry of
+Codex, OpenCode, Pi, Grok, Kiro, FX, the ACP registry and Antigravity), each held to no I/O by
+its package's boundary test. Every other entry is a harness's Node side (`server…`, the
+`testing` of Codex, OpenCode and the four ACP harnesses) and is refused, and so is every entry of
 `@consola/harness-testing` (fake CLIs, the test provider host, replays, fixture helpers), whatever
 its name. So is a relative or absolute path into a harness's other files (`refusedHarnessFile`:
 for harness-core its `server/`, `testing/` and tests; for harness-testing every file; for any
@@ -645,10 +645,10 @@ instead of repeated):
   stylesheet holds), t3code's copied `@t3tools/*` packages (`vendor/t3code`, under t3's
   `LICENSE`), and the repository's own packages the bundle reaches by their real path,
   forked out of that copy (`@consola/conversation`, `@consola/harness-core`, and
-  `@consola/harness-acp-registry`, `@consola/harness-codex`, `@consola/harness-fx`,
-  `@consola/harness-grok`, `@consola/harness-kiro`, `@consola/harness-opencode` and
-  `@consola/harness-pi`, whose client
-  sides `client-runtime` reads, each under the t3 `LICENSE` it ships;
+  `@consola/harness-acp-registry`, `@consola/harness-antigravity`, `@consola/harness-codex`,
+  `@consola/harness-fx`, `@consola/harness-grok`, `@consola/harness-kiro`,
+  `@consola/harness-opencode` and `@consola/harness-pi`, whose client sides `client-runtime`
+  reads, each under the t3 `LICENSE` it ships;
   `packageDirOf`). The text is the package's own `LICENSE`, `COPYING` or `NOTICE` files and
   `LICENSES/` folder; for a package that ships none (four today), its licence's SPDX text with
   the copyright line its readme or `author` names (`build/spdxTexts.ts`, MIT and ISC only);

@@ -104,7 +104,8 @@ export function resolveProviderCompatibility(
   };
 }
 
-// A harness refuses a broken runtime itself (Codex's adapter), so the refusal is harness-core's.
+// The adapter registry imports it from here; Codex and Antigravity, now packages of their own,
+// from harness-core.
 export { brokenRuntimeError } from "@consola/harness-core/server/compatibility";
 
 export function applyProviderCompatibility(

@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest or free-space query.
 import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import * as ModelManifest from "./ModelManifest.ts";
 import { cliArchiveTarCommand } from "@consola/harness-core/shared/cliRelease";
 import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import {
@@ -9,6 +8,7 @@ import {
 } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@consola/harness-core/server/nodeRuntime";
 import { resolveCommandPath } from "@consola/harness-core/server/shell";
 import * as Clock from "effect/Clock";
@@ -38,15 +38,13 @@ import * as NodeFSP from "node:fs/promises";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import { lock } from "proper-lockfile";
 
-import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import {
   ANTIGRAVITY_CLI_MANIFEST_BASE,
   antigravityCliTarget,
   parseAntigravityCliRelease,
   type AntigravityCliReleaseAsset,
 } from "./antigravityCliRelease.ts";
-import { makeAntigravityAcpRuntime } from "./acp/AntigravityAcpSupport.ts";
+import { makeAntigravityAcpRuntime } from "./AntigravityAcpSupport.ts";
 import {
   buildAntigravityAcpSpawnInput,
   prepareAntigravityProfile,
@@ -127,15 +125,14 @@ interface AntigravityInstallationService {
 export class AntigravityInstallation extends Context.Service<
   AntigravityInstallation,
   AntigravityInstallationService
->()("t3/provider/AntigravityInstallation") {
+>()("@consola/harness-antigravity/server/AntigravityInstallation") {
   static readonly layer = Layer.effect(
     AntigravityInstallation,
     Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const settings = yield* ServerSettings.ServerSettingsService;
+      const host = yield* ProviderHost.ProviderHost;
       return yield* makeAntigravityInstallation({
-        baseDir: config.baseDir,
-        updateChecksEnabled: settings.getSettings.pipe(
+        baseDir: host.paths.baseDir,
+        updateChecksEnabled: host.settings.get.pipe(
           Effect.map((value) => value.enableProviderUpdateChecks),
           Effect.orElseSucceed(() => false),
         ),
@@ -179,7 +176,7 @@ function isRunning(state: ProviderInstallState) {
 export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.make")(function* (
   options: AntigravityInstallationOptions,
 ) {
-  const manifestService = yield* ModelManifest.ModelManifest;
+  const host = yield* ProviderHost.ProviderHost;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
@@ -233,7 +230,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const compatibility = Effect.fn("AntigravityInstallation.compatibility")(function* (
     version: string,
   ) {
-    return ModelManifest.providerCompatibility(yield* manifestService.current, DRIVER, version);
+    return yield* host.compatibility(DRIVER, version);
   });
   const isWithdrawn = Effect.fn("AntigravityInstallation.isWithdrawn")(function* (version: string) {
     const status = (yield* compatibility(version))?.status;

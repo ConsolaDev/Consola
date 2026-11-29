@@ -14,12 +14,12 @@ import { type AcpError, AcpRequestError } from "@consola/acp-protocol/errors";
 import {
   antigravityThinkingConfig,
   applyAntigravityAcpModelSelection,
-} from "../provider/acp/AntigravityAcpSupport.ts";
-import { removeAntigravitySessionFiles } from "../provider/acp/AntigravitySessionFiles.ts";
+} from "./AntigravityAcpSupport.ts";
+import { removeAntigravitySessionFiles } from "./AntigravitySessionFiles.ts";
 import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   isAntigravitySignInRequiredError,
-} from "../provider/antigravityAuthSupport.ts";
+} from "./antigravityAuthSupport.ts";
 import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import { collectSessionConfigOptionValues } from "@consola/harness-acp/server/runtimeModel";
 import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
