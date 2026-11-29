@@ -18,7 +18,7 @@ import {
   MessagePortConnection,
   Wakeups,
 } from '@consola/conversation-client/connection';
-import type { HostPort, PortProvider } from '@consola/conversation-client/connection';
+import type { PortProvider } from '@consola/conversation-client/connection';
 import { startThreadTurn } from '@consola/conversation-client/operations';
 import { followThread } from '@consola/conversation-client/state/thread';
 import * as Effect from 'effect/Effect';
@@ -281,7 +281,7 @@ describe('a conversation from a window, through main, on the machine host', () =
               }
               post(frame);
             };
-            return handed as unknown as HostPort;
+            return handed;
           },
           catch: (error) =>
             new ConnectionTransientError({ reason: 'network', detail: String(error) }),

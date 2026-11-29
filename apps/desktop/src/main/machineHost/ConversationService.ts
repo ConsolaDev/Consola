@@ -263,8 +263,9 @@ export class ConversationService {
     if (!pending) return refused('No folder question is waiting for this session.');
     this.deps.answers.set(pending.folder, answer);
     // Every question for this folder is answered now.
-    for (const [id, other] of this.pending)
+    for (const [id, other] of this.pending) {
       if (other.folder === pending.folder) this.pending.delete(id);
+    }
     if (answer === 'no') await this.closeFolderLoading(pending.folder);
     return { status: 'answered' };
   }

@@ -318,6 +318,6 @@ export class MachineHostProcess {
   }
 
   private log(line: string): void {
-    (this.options.log ?? ((text: string) => console.log(`[machine host] ${text}`)))(line);
+    (this.options.log ?? ((text: string) => console.info(`[machine host] ${text}`)))(line);
   }
 }

@@ -159,8 +159,9 @@ export function readOpenAnswer(answer: Answer): MachineOpenAnswer {
   const body = json(answer.body);
   if (answer.status === 201) {
     const session = readSessionView(body);
-    if (!session)
+    if (!session) {
       throw new MachineHostCallFailed('The machine host opened a session it did not describe.');
+    }
     return { status: 'opened', session };
   }
   if (answer.status >= 400 && answer.status < 500) {
@@ -201,8 +202,9 @@ export async function listMachineSessions(socketPath: string): Promise<MachineSe
   }
   return body.sessions.map((entry) => {
     const view = readSessionView(entry);
-    if (!view)
+    if (!view) {
       throw new MachineHostCallFailed('The machine host listed a session it did not describe.');
+    }
     return view;
   });
 }
