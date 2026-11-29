@@ -307,6 +307,7 @@ export function McpConnectionDialog({
               <input
                 ref={displayNameInput}
                 {...fieldProps('displayName')}
+                name="mcp-connection-label"
                 className="input"
                 value={draft.displayName}
                 placeholder="Linear"
@@ -383,10 +384,15 @@ export function McpConnectionDialog({
               <input
                 ref={keyInput}
                 {...fieldProps('apiKey')}
+                name="mcp-secret"
                 className="input mcp-mono"
                 type="password"
                 value={draft.apiKey}
-                autoComplete="off"
+                // `off` is ignored on a password field: this is a new secret, never a login.
+                autoComplete="new-password"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
                 spellCheck={false}
                 disabled={pending}
                 onChange={(event) => change({ ...draft, apiKey: event.target.value })}
