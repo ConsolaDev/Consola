@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { MessageChannel } from 'node:worker_threads';
+import type { MessagePort } from 'node:worker_threads';
 import { BrowserWindow, MessageChannelMain, app } from 'electron';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
@@ -16,9 +18,12 @@ import { getLoginEnv } from '../LoginEnvironment';
 import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
+import { ConversationFollowers } from './ConversationFollowers';
 import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
+import { FOLLOWER_BUNDLE } from './followerContract';
+import type { ConversationFollowerModule } from './followerContract';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
 import { machineHostFolders, machineHostProgram } from './hostProgram';
 import { MachineHostProcess } from './MachineHostProcess';
@@ -49,6 +54,8 @@ export interface ConversationRecordsAccess {
 export interface Conversations {
   service: ConversationService;
   host: MachineHostProcess;
+  /** Main's own followers of every conversation open on the host (42.38). */
+  followers: ConversationFollowers;
   /**
    * Whether a session a window asks for starts as a conversation on the machine host
    * (`startsAsConversation`): main's decision, as it creates the session.
@@ -81,6 +88,44 @@ function windowOf(
       frame.postMessage(IPC_CHANNELS.CONVERSATION_PORT, { requestId }, [transferred]);
     },
   };
+}
+
+/** Adapts Node's `MessagePort` (one end of a follower's channel) to what a relay uses. */
+function nodeRelayPortOf(port: MessagePort): RelayPort {
+  return {
+    postMessage: (message) => port.postMessage(message),
+    start: () => port.start(),
+    close: () => port.close(),
+    on: (event, listener) =>
+      event === 'message'
+        ? port.on('message', (data: unknown) => listener({ data }))
+        : port.on('close', () => listener({ data: undefined })),
+  };
+}
+
+/**
+ * Main's conversation follower, bundled beside this file (`scripts/bundle-follower.mjs`), or null
+ * when the bundle is not there (a build that skipped it): conversations then read as `exited` to
+ * attention, as before 42.38, and the reason is logged once.
+ */
+export function loadFollowerModule(
+  load: (file: string) => unknown = (file) =>
+    // oxlint-disable-next-line typescript/no-require-imports -- the bundle is CommonJS built beside main's output, found by path at run time
+    require(file),
+): ConversationFollowerModule | null {
+  const file = path.join(__dirname, FOLLOWER_BUNDLE);
+  try {
+    const loaded = load(file) as Partial<ConversationFollowerModule> | null;
+    if (typeof loaded?.followConversation === 'function') {
+      return { followConversation: loaded.followConversation };
+    }
+    console.warn(`[conversations] ${file} exports no follower; conversations go unfollowed.`);
+  } catch (error) {
+    console.warn(
+      `[conversations] No conversation follower at ${file}; conversations go unfollowed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return null;
 }
 
 /** Adapts Electron's `MessagePortMain` to what a relay uses. */
@@ -148,6 +193,22 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     relay: openRelay,
   });
 
+  // Main follows every conversation open on the host, with or without a window on it.
+  const followerModule = loadFollowerModule();
+  const followers = new ConversationFollowers({
+    opened: () => service.openSessions(),
+    onOpenedChange: (listener) => service.onOpenedChange(listener),
+    host,
+    channel: () => {
+      const { port1, port2 } = new MessageChannel();
+      return { local: nodeRelayPortOf(port1), remote: port2 };
+    },
+    relay: openRelay,
+    follow: (options) =>
+      followerModule ? followerModule.followConversation(options) : { close: () => undefined },
+  });
+  if (followerModule) followers.start();
+
   const stopEndingWithHost = host.onExit(() => service.hostEnded());
   const stopPruning = records.workspaces.onChange((all) => {
     const live = new Map<string, string>();
@@ -206,6 +267,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   return {
     service,
     host,
+    followers,
     // A host that is there to start: packaged, staged in development, or a test's. One that is
     // starting or restarting counts; a missing one leaves new sessions terminals, as before.
     startsAsConversation: (fields) =>
@@ -216,6 +278,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       ),
     detachWindow: (contentsId) => service.detachWindow(contentsId),
     dispose: () => {
+      followers.dispose();
       stopEndingWithHost();
       stopPruning();
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_OPEN_PORT);

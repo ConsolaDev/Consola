@@ -175,6 +175,7 @@ export class ConversationService {
   private readonly pending = new Map<string, Pending>();
   private readonly relaysByWindow = new Map<number, Set<Relay>>();
   private readonly relaysBySession = new Map<string, Set<Relay>>();
+  private readonly openedListeners = new Set<() => void>();
 
   constructor(private readonly deps: ConversationServiceDeps) {}
 
@@ -249,7 +250,9 @@ export class ConversationService {
       return refused('The machine host opened another session than the one asked for.');
     }
     this.pending.delete(sessionId);
+    const known = this.opened.has(hostSessionId);
     this.opened.set(hostSessionId, { sessionId, folder, instanceId: opened.session.instanceId });
+    if (!known) this.openedChanged();
 
     // The awaits above are a window: a session deleted, or a window gone elsewhere, gets no port.
     const still = this.heldBy(window, sessionId);
@@ -322,18 +325,39 @@ export class ConversationService {
     for (const [hostSessionId, opened] of gone) {
       this.opened.delete(hostSessionId);
       this.closeRelaysOf(opened.sessionId);
+      this.openedChanged();
       if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
     }
   }
 
   /** The host ended: nothing main opened is open any more (its sockets closed with it). */
   public hostEnded(): void {
+    if (this.opened.size === 0) return;
     this.opened.clear();
+    this.openedChanged();
   }
 
-  /** The sessions main has open on the host, by host id (for main's own followers, later). */
+  /** The sessions main has open on the host, by host id: what main's followers follow. */
   public openSessions(): ReadonlyMap<string, Readonly<Opened>> {
     return this.opened;
+  }
+
+  /** Hears every change of `openSessions()`, after it is made. Answers the way to stop. */
+  public onOpenedChange(listener: () => void): () => void {
+    this.openedListeners.add(listener);
+    return () => {
+      this.openedListeners.delete(listener);
+    };
+  }
+
+  private openedChanged(): void {
+    for (const listener of [...this.openedListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        this.log(`A listener of the open sessions failed: ${words(error)}`);
+      }
+    }
   }
 
   private async closeFolderLoading(folder: string): Promise<void> {
@@ -346,6 +370,7 @@ export class ConversationService {
     for (const [hostSessionId, opened] of loading) {
       this.opened.delete(hostSessionId);
       this.closeRelaysOf(opened.sessionId);
+      this.openedChanged();
       if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
     }
   }

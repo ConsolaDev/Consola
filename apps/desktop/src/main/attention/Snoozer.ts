@@ -275,6 +275,19 @@ export class Snoozer {
     if (isPersonKey(data) && this.deps.isAsking(instanceId)) this.answering.add(instanceId);
   }
 
+  /**
+   * The person sent a conversation a message, or answered its question, from its composer
+   * (42.38): as Enter in a terminal, it ends the conversation's snooze. An agent's or an app's
+   * message never reaches here.
+   */
+  public personActed(instanceId: string): void {
+    if (this.stopped) return;
+    const tree = this.snoozedTreeOfInstance(instanceId);
+    if (!tree) return;
+    this.answering.delete(instanceId);
+    this.wakeTrees([tree], 'hold');
+  }
+
   /** A turn failed or the CLI quit on an error. Old news, from before the snooze, is ignored. */
   public turnFailed(sessionId: string, info: { at: number }): void {
     if (this.stopped) return;

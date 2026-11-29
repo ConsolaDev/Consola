@@ -249,6 +249,7 @@ import { RunSource } from './automations/RunSource';
 import { AttentionEndpoint } from './attention/AttentionEndpoint';
 import { HookSignals } from './attention/hookSignals';
 import type { AttentionSignal } from './attention/hookSignals';
+import { ConversationAttention } from './attention/ConversationAttention';
 import { isPersonKey } from './attention/personInput';
 import { SteadyStatus } from './attention/steadyStatus';
 import { ViewingTracker } from './attention/ViewingTracker';
@@ -1370,6 +1371,29 @@ export function setupIpcHandlers(): boolean {
       ? "This session's conversation runs on the Mac's machine host, not in a terminal."
       : null;
   app.on('will-quit', () => attentionEndpoint.close());
+  // A conversation on the machine host has no screen and no hooks: main follows its thread, which
+  // says where its turn stands (42.38). The same receivers hear it as hear a terminal's steady
+  // status, and every read of a session's status prefers it (`sessionStatus`).
+  const conversationAttention = new ConversationAttention({
+    getWorkspaces: () => workspaces.getAll(),
+    emit: (instanceId, status) => {
+      turnActivity.statusChanged(instanceId, status);
+      attentionSessions.statusChanged(instanceId, status);
+      usageLimitService?.statusChanged(instanceId, status);
+    },
+    usageLimits: {
+      threadStopped: (instanceId, stop) => usageLimitService?.threadStopped(instanceId, stop),
+      threadCleared: (instanceId) => usageLimitService?.threadCleared(instanceId),
+    },
+    snoozer: {
+      turnFailed: (sessionId, info) => snoozer?.turnFailed(sessionId, info),
+      personActed: (instanceId) => snoozer?.personActed(instanceId),
+    },
+    namer: {
+      conversationChanged: (sessionId, facts) =>
+        sessionNamer.conversationChanged(sessionId, facts),
+    },
+  });
   const attentionSessions = new SessionSource({
     hookInputs: (instanceId) => hookSignals.get(instanceId),
     getWorkspaces: () => workspaces.getAll(),
@@ -1427,6 +1451,8 @@ export function setupIpcHandlers(): boolean {
     attention: () => attention.snapshot(),
     isShown: (instanceId) => viewing.isShown(instanceId),
     hasFirstMessage: async (session) => {
+      // A conversation's first message is its thread's, which only its follower reads.
+      if (session.onMachineHost) return conversationAttention.hasFirstMessage(session.instanceId);
       // Without its harness record there is no saying where the transcript is.
       const harness = harnesses.getAll().find((candidate) => candidate.id === session.harnessId);
       if (!harness) return null;
@@ -1742,6 +1768,10 @@ export function setupIpcHandlers(): boolean {
     },
   });
   manager.addStatusListener((instanceId, status) => sessionNamer.statusChanged(instanceId, status));
+  // Every conversation main follows on the machine host, as its follower reads it.
+  conversations?.followers.onFacts((sessionId, facts, since) =>
+    conversationAttention.facts(sessionId, facts, since),
+  );
   // A notice on screen prompts a read of the harness's limits.
   manager.addLimitNoticeListener((instanceId, showing) =>
     usageLimitService?.noticeChanged(instanceId, showing),
@@ -1898,6 +1928,9 @@ export function setupIpcHandlers(): boolean {
   // flags — so what a tool sees and what the fleet UI shows can never
   // disagree. A terminal that is gone (never mounted, or closed) is exited.
   const sessionStatus = (instanceId: string): TerminalStatus => {
+    // A conversation's status is its thread's (42.38); it never has a terminal.
+    const conversation = conversationAttention.status(instanceId);
+    if (conversation !== undefined) return conversation;
     const terminal = manager.get(instanceId);
     if (!terminal) return 'exited';
     return deriveTerminalStatus({

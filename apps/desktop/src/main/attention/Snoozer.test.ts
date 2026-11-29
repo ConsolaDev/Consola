@@ -311,6 +311,16 @@ describe('Snoozer waking early', () => {
     expect(ledger.get('x')?.settleHoldAt).toBe(T0);
   });
 
+  it('the person’s act in a conversation wakes it with no mark, as Enter does (42.38)', () => {
+    snoozer.snooze('w1', ['p'], T0 + DAY, { by: 'person' });
+    snoozer.personActed('inst-x');
+    expect(attention('p')).toBe('snoozed');
+    // A child's act brings its whole tree back.
+    snoozer.personActed('inst-k');
+    expect(attention('p')).toBe('ready');
+    expect(ledger.get('p')?.wakeCause).toBeUndefined();
+  });
+
   it('a key at a question wakes it when the question goes away, and not before', () => {
     status('inst-x', 'needs-attention');
     snoozer.snooze('w1', ['x'], T0 + DAY, { by: 'person' });

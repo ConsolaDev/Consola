@@ -25,6 +25,8 @@ interface StoredLimit extends SessionUsageLimit {
   conversationId: string;
   /** The Snoozer has not yet been offered this stop. True once per stop, so an Undo is never snoozed again. */
   newStop: boolean;
+  /** The conversation's run that stopped, for a stop its thread recorded: one stop per run. */
+  runId?: string;
 }
 
 export interface UsageLimitsStateFile {
@@ -54,11 +56,13 @@ export interface UsageLimitServiceDeps {
  * Which sessions stopped on a usage limit, and when each may go on.
  *
  * Two questions, kept apart. When a session stopped comes from the session:
- * its CLI's hook (`turn-failed` with `limit`), or the CLI's own notice on its
- * screen. When the limit resets comes only from asking the harness's CLI
- * (`UsageLimitReporting.read`); no session lends another its reset, and no
- * time is ever read off a screen or guessed. A hook is the CLI saying so, so
- * it limits the session even before (or without) a time; a notice is words
+ * its CLI's hook (`turn-failed` with `limit`), the CLI's own notice on its
+ * screen, or, for a conversation on the machine host, its thread (a turn
+ * that failed on a usage limit, `threadStopped`). When the limit resets comes
+ * only from asking the harness's CLI (`UsageLimitReporting.read`); no session
+ * lends another its reset, and no time is ever read off a screen or a thread,
+ * or guessed. A hook or a thread is the harness saying so, so it limits the
+ * session even before (or without) a time; a notice is words
  * on a screen the agent might have printed itself, so it limits only once
  * the CLI confirms a used-up window that binds the session.
  *
@@ -108,7 +112,7 @@ export class UsageLimitService {
 
   public state(): UsageLimitsState {
     const sessions: UsageLimitsState['sessions'] = {};
-    for (const [sessionId, { conversationId: _c, newStop: _n, ...limit }] of this.sessions) {
+    for (const [sessionId, { conversationId: _c, newStop: _n, runId: _r, ...limit }] of this.sessions) {
       sessions[sessionId] = limit;
     }
     return { sessions, harnesses: Object.fromEntries(this.harnesses) };
@@ -149,6 +153,37 @@ export class UsageLimitService {
     this.changed();
     this.deps.snoozer.usageLimitStopped(session.id, { at });
     void this.learn(session.id, at, 'hook');
+  }
+
+  /**
+   * A conversation's thread recorded a turn that failed on a usage limit (42.38): the session is
+   * limited now, time or none, once per run. When it resets is asked of the harness's CLI, as
+   * for a hook; the thread's own reset time is never read.
+   */
+  public threadStopped(instanceId: string, stop: { runId: string; at: number }): void {
+    const located = findSessionByInstanceId(this.deps.getWorkspaces(), instanceId);
+    if (!located) return;
+    const { session } = located;
+    const current = this.sessions.get(session.id);
+    if (current?.runId === stop.runId && current.conversationId === session.claudeSessionId) return;
+    this.sessions.set(session.id, {
+      stoppedAt: stop.at,
+      signal: 'thread',
+      conversationId: session.claudeSessionId,
+      newStop: true,
+      runId: stop.runId,
+    });
+    this.changed();
+    this.deps.snoozer.usageLimitStopped(session.id, { at: stop.at });
+    void this.learn(session.id, stop.at, 'thread');
+  }
+
+  /** A conversation's later turn ran: a limit its thread recorded is over. */
+  public threadCleared(instanceId: string): void {
+    const located = findSessionByInstanceId(this.deps.getWorkspaces(), instanceId);
+    if (!located || this.sessions.get(located.session.id)?.signal !== 'thread') return;
+    this.sessions.delete(located.session.id);
+    this.changed();
   }
 
   /** What the hooks say the turn did next: a turn that ended, or the CLI done waiting, ends the limit. */
@@ -208,21 +243,21 @@ export class UsageLimitService {
   private async learn(
     sessionId: string,
     stoppedAt: number,
-    signal: 'hook' | 'notice',
+    signal: SessionUsageLimit['signal'],
   ): Promise<void> {
     const located = findSessionById(this.deps.getWorkspaces(), sessionId);
     if (!located) return;
     const { session } = located;
     const target = this.deps.harnessOf(session);
     if (!target?.driver.usageLimits) {
-      if (signal === 'hook') this.explain(session, 'its CLI reports no usage limits to Consola');
+      if (signal !== 'notice') this.explain(session, 'its CLI reports no usage limits to Consola');
       return;
     }
     const limits = await this.deps.cache.ask(target.driver, target.config);
     const now = this.now();
     if (limits) this.noteHarness(target.harnessId, limits, now);
     if (!limits) {
-      if (signal === 'hook') this.explain(session, 'the CLI did not answer');
+      if (signal !== 'notice') this.explain(session, 'the CLI did not answer');
       return;
     }
     const model = session.model;
@@ -411,7 +446,7 @@ function normalize(value: unknown): StoredLimit | null {
   if (typeof value !== 'object' || value === null) return null;
   const row = value as Record<string, unknown>;
   if (typeof row.stoppedAt !== 'number' || !Number.isFinite(row.stoppedAt)) return null;
-  if (row.signal !== 'hook' && row.signal !== 'notice') return null;
+  if (row.signal !== 'hook' && row.signal !== 'notice' && row.signal !== 'thread') return null;
   if (typeof row.conversationId !== 'string') return null;
   const limit: StoredLimit = {
     stoppedAt: row.stoppedAt,
@@ -423,5 +458,6 @@ function normalize(value: unknown): StoredLimit | null {
     limit.resetsAt = row.resetsAt;
   }
   if (typeof row.window === 'string') limit.window = row.window;
+  if (typeof row.runId === 'string') limit.runId = row.runId;
   return limit;
 }

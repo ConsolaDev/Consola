@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import { ConversationFollowers } from './ConversationFollowers';
+import type { ConversationFacts, FollowConversationOptions } from './followerContract';
+import type { Relay, RelayPort } from './relay';
+
+const FACTS: ConversationFacts = {
+  status: 'working',
+  limitStop: null,
+  failure: null,
+  firstMessage: 'hi',
+  generatedTitle: null,
+  personActions: 1,
+  hasRuns: true,
+};
+
+/** A relay that records its socket's session, and closes when told. */
+function fakeRelay(sessionId: string, made: { sessionId: string; closed: boolean }[]): Relay {
+  const entry = { sessionId, closed: false };
+  made.push(entry);
+  let done: () => void = () => {};
+  const closed = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  return {
+    close: () => {
+      entry.closed = true;
+      done();
+    },
+    closed,
+  };
+}
+
+function setup() {
+  const opened = new Map<string, { sessionId: string }>();
+  const openedListeners = new Set<() => void>();
+  const relays: { sessionId: string; closed: boolean }[] = [];
+  const started: FollowConversationOptions[] = [];
+  const closed: string[] = [];
+  const told: [string, ConversationFacts | null, number][] = [];
+  let hostReady: () => Promise<string> = () => Promise.resolve('/tmp/consola-sprocket/host.sock');
+  const followers = new ConversationFollowers({
+    opened: () => opened,
+    onOpenedChange: (listener) => {
+      openedListeners.add(listener);
+      return () => openedListeners.delete(listener);
+    },
+    host: { ready: () => hostReady() },
+    channel: () => ({ local: {} as RelayPort, remote: { port: true } }),
+    relay: async ({ sessionId }) => fakeRelay(sessionId, relays),
+    follow: (options) => {
+      started.push(options);
+      return { close: () => closed.push(options.hostSessionId) };
+    },
+    now: () => 42,
+  });
+  followers.onFacts((sessionId, facts, since) => told.push([sessionId, facts, since]));
+  const change = () => {
+    for (const listener of openedListeners) listener();
+  };
+  return {
+    opened,
+    change,
+    followers,
+    relays,
+    started,
+    closed,
+    told,
+    setHostReady: (ready: () => Promise<string>) => {
+      hostReady = ready;
+    },
+  };
+}
+
+describe('ConversationFollowers', () => {
+  it('follows every session open on the host, and stops with it', async () => {
+    const t = setup();
+    t.opened.set('host-a', { sessionId: 'a' });
+    t.followers.start();
+    expect(t.started.map((options) => options.hostSessionId)).toEqual(['host-a']);
+
+    t.started[0]?.onFacts(FACTS);
+    expect(t.followers.facts('a')).toEqual(FACTS);
+    expect(t.told).toEqual([['a', FACTS, 42]]);
+
+    // A port per attempt, relayed to the session's own socket.
+    const port = await t.started[0]?.openPort(new AbortController().signal);
+    expect(port).toEqual({ port: true });
+    expect(t.relays).toEqual([{ sessionId: 'host-a', closed: false }]);
+
+    t.opened.set('host-b', { sessionId: 'b' });
+    t.change();
+    expect(t.started.map((options) => options.hostSessionId)).toEqual(['host-a', 'host-b']);
+
+    // The host ended (or the session closed): the follower and its relays stop, and what it
+    // last said no longer holds.
+    t.opened.delete('host-a');
+    t.change();
+    expect(t.closed).toEqual(['host-a']);
+    expect(t.relays[0]?.closed).toBe(true);
+    expect(t.told.at(-1)).toEqual(['a', null, 42]);
+    expect(t.followers.facts('a')).toBeNull();
+
+    // A follower that never read anything stops without a word.
+    t.opened.clear();
+    t.change();
+    expect(t.closed).toEqual(['host-a', 'host-b']);
+    expect(t.told.filter(([sessionId]) => sessionId === 'b')).toEqual([]);
+  });
+
+  it('follows a conversation the record replaced afresh', () => {
+    const t = setup();
+    t.opened.set('host-a', { sessionId: 'a' });
+    t.followers.start();
+    t.opened.set('host-a', { sessionId: 'other' });
+    t.change();
+    expect(t.closed).toEqual(['host-a']);
+    expect(t.started.map((options) => options.hostSessionId)).toEqual(['host-a', 'host-a']);
+  });
+
+  it('opens no port for a session that is no longer open', async () => {
+    const t = setup();
+    t.opened.set('host-a', { sessionId: 'a' });
+    t.followers.start();
+    let ready: (socket: string) => void = () => {};
+    t.setHostReady(
+      () =>
+        new Promise<string>((resolve) => {
+          ready = resolve;
+        }),
+    );
+    const asking = t.started[0]?.openPort(new AbortController().signal);
+    t.opened.delete('host-a');
+    t.change();
+    ready('/tmp/consola-sprocket/host.sock');
+    await expect(asking).rejects.toThrow('not open');
+    expect(t.relays).toEqual([]);
+  });
+
+  it('opens nothing for an ask given up before the host answered', async () => {
+    const t = setup();
+    t.opened.set('host-a', { sessionId: 'a' });
+    t.followers.start();
+    const asking = new AbortController();
+    const port = t.started[0]?.openPort(asking.signal);
+    asking.abort();
+    await expect(port).rejects.toThrow('not open');
+    expect(t.relays).toEqual([]);
+  });
+
+  it('stops every follower when disposed, and hears no more changes', () => {
+    const t = setup();
+    t.opened.set('host-a', { sessionId: 'a' });
+    t.followers.start();
+    t.followers.dispose();
+    expect(t.closed).toEqual(['host-a']);
+    t.opened.set('host-b', { sessionId: 'b' });
+    t.change();
+    expect(t.started).toHaveLength(1);
+  });
+});
