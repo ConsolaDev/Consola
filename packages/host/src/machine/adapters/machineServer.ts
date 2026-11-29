@@ -23,9 +23,11 @@ import { SOCKET_FRAME_MAX_BYTES } from '@consola/conversation/socketFrameParts';
 import type { FolderQuestion, MachineRefusal } from '@consola/runner-protocol';
 import * as ByteSize from 'effect/ByteSize';
 import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 import type * as Scope from 'effect/Scope';
 import * as HttpIncomingMessage from 'effect/http/HttpIncomingMessage';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
@@ -48,6 +50,7 @@ import {
 } from '../core/requests.ts';
 import type { AppDocumentPath, OpenSessionView } from '../core/requests.ts';
 import type { MachineSession, MachineSessions } from '../runtime/machineSessions.ts';
+import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 
 export interface MachineServerOptions {
   /** The socket's path, in Consola's state folder. */
@@ -109,6 +112,23 @@ const jsonBody = Effect.gen(function* () {
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 /**
+ * How long an ask for an app document waits for the thread's snapshot to name it. A client reads
+ * the thread's events on its own subscription, which can run ahead of the snapshot's refresh, so
+ * the tool row that drew the app may be on screen a moment before `snapshot()` holds it.
+ */
+export const APP_DOCUMENT_WAIT = Duration.seconds(3);
+
+/** The app a tool row of the thread names `attachmentId` for, once its snapshot holds the row. */
+const appNamedBy = (handle: ThreadHandle, attachmentId: string) =>
+  handle.snapshots().pipe(
+    Stream.map((projection) => savedAppOf(projection.turnItems, attachmentId)),
+    Stream.filter((app) => app !== undefined),
+    Stream.runHead,
+    Effect.timeoutOption(APP_DOCUMENT_WAIT),
+    Effect.map((found) => Option.getOrUndefined(Option.flatten(found))),
+  );
+
+/**
  * An MCP app's document the orchestration saved for an open session's thread, as
  * `mcpAppDocumentResponse` answers it, with the policy the tool row that names it declared and
  * nothing of the host's own; a `404` for a session that is not open, a document no tool row of
@@ -122,7 +142,7 @@ const savedAppDocument = Effect.fn('savedAppDocument')(function* (
   const session = sessions.get(sessionId);
   if (session === undefined) return refused(404, `No session ${sessionId} is open.`);
   const none = refused(404, `Session ${sessionId} has no app document ${attachmentId}.`);
-  const app = savedAppOf(session.handle.snapshot().turnItems, attachmentId);
+  const app = yield* appNamedBy(session.handle, attachmentId);
   if (app === undefined) return none;
   const bytes = yield* session.handle.appDocument(attachmentId);
   const html = bytes === null ? undefined : savedDocumentText(bytes);

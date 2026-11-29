@@ -1145,9 +1145,9 @@ describe('the machine host', () => {
       // orchestration saves for the drawing session's thread.
       const started = await startMachine(stateDir, socketPath, MCP_APP_REPLAY_FIXTURE);
       for (const sessionId of [drawing, other]) {
-        expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open(sessionId))).status).toBe(
-          201,
-        );
+        expect(
+          (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open(sessionId))).status,
+        ).toBe(201);
       }
       const projection = await converse(
         socketPath,
