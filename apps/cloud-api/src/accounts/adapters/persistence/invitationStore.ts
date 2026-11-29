@@ -221,9 +221,14 @@ export function createInvitationStore(db: Database, hooks: InvitationHooks = {})
     },
 
     async renew({ workspaceId, invitationId, tokenHash, senderId, expiresAt }) {
+      const change: Partial<typeof schema.invitation.$inferInsert> = {
+        tokenHash,
+        inviterId: senderId,
+      };
+      if (expiresAt) change.expiresAt = expiresAt;
       const renewed = await db
         .update(schema.invitation)
-        .set({ tokenHash, inviterId: senderId, ...(expiresAt ? { expiresAt } : {}) })
+        .set(change)
         .where(pendingOne(workspaceId, invitationId))
         .returning({ id: schema.invitation.id });
       if (renewed.length === 0) return 'not-pending';

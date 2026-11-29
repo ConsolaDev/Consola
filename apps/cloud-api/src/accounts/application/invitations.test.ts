@@ -158,15 +158,13 @@ beforeEach(async () => {
     { id: sam.id, name: sam.name, email: sam.email, emailVerified: true },
   ]);
   for (const id of ['acme', 'sprocket']) {
-    await db
-      .insert(schema.organization)
-      .values({
-        id,
-        name: id === 'acme' ? 'Acme' : 'Sprocket',
-        slug: id,
-        region: 'eu',
-        createdAt: new Date(),
-      });
+    await db.insert(schema.organization).values({
+      id,
+      name: id === 'acme' ? 'Acme' : 'Sprocket',
+      slug: id,
+      region: 'eu',
+      createdAt: new Date(),
+    });
   }
   await member('acme', dana.id, 'owner');
   await member('acme', lee.id, 'admin');

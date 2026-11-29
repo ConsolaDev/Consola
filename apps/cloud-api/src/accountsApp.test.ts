@@ -1605,11 +1605,13 @@ describe('invites', () => {
       teamIds: [general.id, platform, general.id, platform],
     });
 
-    expect((await heldTeams()).map((hold) => [hold.invitationId, hold.teamId]).sort()).toEqual(
+    const byTeam = (a: { teamId: string }, b: { teamId: string }) =>
+      a.teamId.localeCompare(b.teamId);
+    expect((await heldTeams()).sort(byTeam)).toEqual(
       [
-        [invitation.id, general.id],
-        [invitation.id, platform],
-      ].sort(),
+        { invitationId: invitation.id, teamId: general.id },
+        { invitationId: invitation.id, teamId: platform },
+      ].sort(byTeam),
     );
     expect((await teamsSeenBy(dana, workspaceId)).map((team) => team.invitationIds)).toEqual([
       [invitation.id],
