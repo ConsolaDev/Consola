@@ -2123,13 +2123,16 @@ describe('invites', () => {
       answer(`${MINE}/${id}/decline`, `${MINE_ONE}/decline`, who);
     const mine = (who: Who) => get(MINE, who.headers);
 
-    /** Invites `email` to Dana's Acme, and answers the invite and its link's token. */
+    /** An invite as the tests send it: the address, the role and the teams to hold. */
+    type Invite = { email: string; role: string; teamIds?: string[] };
+
+    /** Invites someone to the workspace as `who`, and answers the invite and its link's token. */
     async function invitedTo(
-      dana: Who,
+      who: Who,
       workspaceId: string,
-      body: Record<string, unknown> = { email: 'cleo@example.test', role: 'member' },
+      body: Invite = { email: 'cleo@example.test', role: 'member' },
     ) {
-      const made = await invited(dana, workspaceId, body);
+      const made = await invited(who, workspaceId, body);
       return { id: made.invitation.id, token: tokenOf(made.link) };
     }
 
@@ -2245,13 +2248,15 @@ describe('invites', () => {
       const members = (await get('/api/me/workspace/members', cleo.headers)).body.members.map(
         (member: { id: string; role: string }) => [member.id, member.role],
       );
-      expect(members.sort()).toEqual(
-        [
+      // Who joined first is a second's matter here (`addMember` writes Lee and Sam a second on).
+      expect(members).toHaveLength(4);
+      expect(members).toEqual(
+        expect.arrayContaining([
           [dana.personId, 'owner'],
           [lee.personId, 'admin'],
           [sam.personId, 'member'],
           [cleo.personId, 'admin'],
-        ].sort(),
+        ]),
       );
       expect(await teamPlaces(dana, workspaceId)).toEqual([
         ['General', [dana.personId, cleo.personId], []],
@@ -2473,7 +2478,7 @@ describe('invites', () => {
       const listed = await mine(cleo);
       expect(listed.status).toBe(200);
       expect(
-        listed.body.invitations.map((each: Record<string, unknown>) => ({
+        listed.body.invitations.map((each: { expiresAt: string }) => ({
           ...each,
           expiresAt: typeof each.expiresAt,
         })),
@@ -2503,11 +2508,13 @@ describe('invites', () => {
       expect(await declineMine(toSprocket.id, cleo)).toEqual({ status: 204, body: undefined });
       expect(await mine(cleo)).toEqual({ status: 200, body: { invitations: [] } });
       expect((await get('/api/me', cleo.headers)).body.workspace.id).toBe(workspaceId);
-      expect((await storedInvitations()).map((row) => [row.id, row.status]).sort()).toEqual(
-        [
+      const statuses = (await storedInvitations()).map((row) => [row.id, row.status]);
+      expect(statuses).toHaveLength(2);
+      expect(statuses).toEqual(
+        expect.arrayContaining([
           [toAcme.id, 'accepted'],
           [toSprocket.id, 'rejected'],
-        ].sort(),
+        ]),
       );
     });
 

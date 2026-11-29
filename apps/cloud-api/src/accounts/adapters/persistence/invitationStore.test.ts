@@ -571,15 +571,13 @@ describe('an invitation, as its invitee reads it', () => {
   });
 
   it('lists an address’s pending invitations in every workspace, whatever its case, newest first', async () => {
-    await db
-      .insert(schema.organization)
-      .values({
-        id: 'globex',
-        name: 'Globex',
-        slug: 'globex',
-        region: 'eu',
-        createdAt: new Date(),
-      });
+    await db.insert(schema.organization).values({
+      id: 'globex',
+      name: 'Globex',
+      slug: 'globex',
+      region: 'eu',
+      createdAt: new Date(),
+    });
     const { store } = storeKnowing([]);
     const inAcme = await created(store, { at: new Date(AT.getTime() - HOUR) });
     const revoked = await created(store, {
