@@ -75,7 +75,10 @@ There is no root export; import the narrowest subpath, as in t3.
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
   `resendAfterSocketLoss`; and a composer's commands as data
   (`ComposerCommand`: a message, a stop, an approval's answer, a question's
-  answers), which `@consola/conversation-ui`'s composer names by type alone
+  answers, letting the queue a stop held go, `resume-queue` (`queue.resume`,
+  or `queued-run.start` with a `runId`), and removing a queued message,
+  `remove-queued-message` (`queued-run.cancel`)), which
+  `@consola/conversation-ui`'s composer names by type alone
   (this module reaches the socket client) and the app runs with
   `composerCommand`, through `Conversation.command`. The composer names every
   `commandId` itself, so its retry sends the same command again.

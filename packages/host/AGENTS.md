@@ -234,13 +234,16 @@ root), and which the host lists in `devDependencies` alone. A test file takes
 the list of the module it sits beside (`adapters/x.test.ts` `adapters`'s,
 `session/adapters/x.test.ts` `session/adapters`'s, `session/bin.test.ts`
 `session/bin`'s), or of the one it tests (`session/bundle.test.ts` `session/bin`'s,
+`machine/machineBundle.test.ts` and `machine/machineStage.test.ts` `machine/bin`'s,
 `TESTED_MODULE`), and the test kits. Each is its layer's `consola` list in
 `LAYERS`, with a case in the table for every ring. No file names the runner
 (`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
-is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
-scripts ("The bundle and the session template"); `scripts/build-template.ts`
+is the runner's. `scripts/`, outside `src/` and the rings, holds the build
+scripts ("The bundle and the session template", "The machine host"); `scripts/build-template.ts`
 imports `@consola/sandbox/e2b` to build the session template, so
-`@consola/sandbox` is a devDependency of the host.
+`@consola/sandbox` is a devDependency of the host. No ring imports a script; a
+test may (`machine/machineStage.test.ts` runs `scripts/stage-machine.ts`'s
+functions), the one path out of `src/` the boundary test lets a file take.
 
 No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
 as `t3`), tests included, and `package.json`'s `dependencies` name none of it
@@ -445,9 +448,18 @@ type ThreadServerView = {
   snapshot, read `snapshotSequence()` and `snapshot()` together and pass that
   sequence: no event is missed or repeated (Review Focus 2).
 - `dispatch` asks `decideCommand` first and refuses anything not offered with
-  `NotOfferedError`, before t3 sees it, and a command that takes an id the host
-  keeps for its own (`claimsHostId`, "Agent runs") with `HostIdRefused`, and
-  every command once the session is closed with `SessionClosed`. It answers t3's dispatch result, the
+  `NotOfferedError`, before t3 sees it. What is offered (`OFFERED_COMMANDS`) is
+  a message, a stop, an answer, the thread's model, and the queue behind a
+  turn: `queue.resume` and `queued-run.start` (letting the queue a stop held
+  go, or one run of it) and `queued-run.cancel` (removing a queued message),
+  which `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's
+  stop held. Editing a queued message and steering with one are not. A command
+  that takes an id the host keeps for its own (`claimsHostId`, "Agent runs") is
+  refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
+  whose run carries a message that is not a person's (`decideQueuedRun`: the
+  host's own, a subagent's report, a provider's notification; read from a
+  fresh snapshot) with `QueuedRunRefused`; and every command once the session
+  is closed with `SessionClosed`. It answers t3's dispatch result, the
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
 - `closed` completes once the scope the session was opened in closes, before
@@ -622,7 +634,10 @@ port does not close an idle chat.
   and folder are served (and, read-only, an agent run's dispatched agents'
   threads, "Agent runs"): another thread id is t3's typed not-found error. A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
-  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`.
+  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
+  except where t3's words for the queue's commands name what Consola does not
+  offer (t3's Continue, for a thread a usage limit stopped) or a run's id
+  (`hostRefusalWords`, `core/commandPolicy.ts`).
 - **Every other method** answers `NotOfferedByHost` (`{ method }`, message
   `This host does not offer <method>.`). Each method declares t3's own
   failures, and t3's unchanged client decodes only those, so the refusal
@@ -1388,6 +1403,15 @@ and nobody approves.
   command whose command id or message id starts with it is refused, whatever its type
   (`claimsHostId`, in `ThreadHandle.dispatch`), with t3's dispatch error; which types are offered
   is unchanged. t3's client makes its ids from UUIDs.
+- **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
+  queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
+  as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
+  `QueuedRunRefused`, when its run carries a message under the prefix, a subagent's report or a
+  provider's notification (`decideQueuedRun`, checked in `ThreadHandle.dispatch` against a fresh
+  snapshot): removed, the orchestrator would never read it; started, it would run out of its
+  order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
+  hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
+  no Remove on such a message (its `composerFacts`' `own`).
 - **What a browser reads**: the dispatched agents' threads, read-only
   (`subscribeThread`, `subscribeCommandOutput`, the bounded snapshot; `readableThread`), and
   their rows after the session's in the shell. Commands still reach only the session's thread.
@@ -1396,7 +1420,8 @@ Tests: `session/core/agentRun.test.ts`, `session/core/followUp.test.ts`,
 `session/runtime/agentRun.test.ts` (a fake orchestrator: exactly-once delivery, the cap,
 refusals, a follow-up once and after the prompt, and never swallowed under a used key),
 `core/commandPolicy.test.ts` and `rpcServer.test.ts` (a client's command under the host's prefix
-refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
+refused), `core/commandPolicy.test.ts` and `runtime/threadRuntime.test.ts` (a client's removal or
+start of a queued report the host dispatched refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
 alone, and through `listenSessionHost` with a pass signed as the cell signs one), and
 `session/adapters/stdoutEvents.test.ts` (the `simple` replay as an agent run, without the MCP
 server its recording lacks: `openSessionForTests(spec, { agentRunMcp: false })`).
@@ -1662,7 +1687,12 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   on any socket, refuses to start (`Another machine host has the state folder <dir> open.`)
   rather than open the same record.
 - **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
-  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
+  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`,
+  always set (Claude's `makeClaudeQueryOptions`: the record's binary, else the person's own
+  `claude` on the `PATH`), so the SDK never looks for a Claude Code of its own. A Mac with no
+  `claude` there says so in the turn's error, in words (Claude's `ClaudeCodeNotFoundError`): Claude
+  Code is not installed on the `PATH`, or at the record's binary path, and to install it or set the
+  harness's binary path, rather than that a CLI exited.
   The composition composes Codex's installation service built on its first use
   (`CodexInstallation.layerLazy`, CON-236): t3's runs `codex --version` from the `PATH` as it is
   built, and the host's Codex, never a managed one, asks only for its compatibility policy, which
@@ -1692,7 +1722,29 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   SDK's JavaScript beside the bundle as an ordinary production dependency (42.34, CON-202), never
   inside it, and never the SDK's own Claude Code executables (the workspace's overrides never
   install them). `@ff-labs/fff-node` and `ffi-rs` are external too, as in the session host's
-  bundle, and so must sit beside it.
+  bundle, and so must sit beside it. What is external is `MACHINE_RUN_TIME_PACKAGES`
+  (`scripts/stage-machine.ts`).
+- **The stage**, as the installer carries it: `node scripts/stage-machine.ts --out <dir>
+  [--platform darwin] [--arch arm64|x64]` (this machine's by default) writes the bundle's two files
+  (no metafile), and in `node_modules/`, as real files in a flat layout, each run-time package with
+  what it loads, at the version the workspace package that depends on it resolves (the lockfile's,
+  with pnpm's patches applied, fff-node's included): its `dependencies`, and the
+  `optionalDependencies` whose `os`, `cpu` and `libc` fit the target (each native build). It takes
+  them from the workspace's own install and downloads nothing: an optional package the target needs
+  that the install lacks (another architecture's native build, which the lockfile names with its
+  platform) stops it, naming the install that adds it (`pnpm install --frozen-lockfile
+  --cpu=arm64,x64`). It fails closed: an optional package neither installed nor in the lockfile
+  stops it as well, unless the lockfile's `overrides:` drop it with `'-'` (`droppedByOverride`, as
+  the workspace drops the SDK's own executables; a selector with a version range counts as no
+  drop). `planMachineStage` says what a stage carries without writing it, which the desktop's
+  `afterPack` requires in the packed app. A package's peers are not carried: none of them loads one (the SDK's `sdk.mjs`
+  holds its own), and `machineBundle.test.ts` runs a Claude turn from a stage. It refuses any
+  `@anthropic-ai/claude-agent-sdk-<platform>`, and a folder that holds anything but an earlier
+  stage. `package.json` names the run-time packages as its dependencies. The desktop's packaging
+  runs it once per architecture it packs (`apps/desktop/scripts/machine-host-pack.mjs`, root
+  `AGENTS.md`, "Build Outputs"), and the app carries the stage in
+  `Contents/Resources/machine-host/`, where Electron's own Node (`ELECTRON_RUN_AS_NODE`, Node 24
+  in Electron 43) starts it.
 - **Tests.** `adapters/socketPath.test.ts` (the socket's modes, a socket admitted with no end, the
   paths it refuses, a dead host's socket taken over), `core/socketPath.test.ts`,
   `machine/core/harnessRecord.test.ts`, and `machine/adapters/machineServer.test.ts`, the machine
@@ -1713,8 +1765,16 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings
   and its lock; and the refusals (a harness it does not run, a bad body, a chunked one past the
   cap). `machine/machineBundle.test.ts` builds the
-  bundle, reads its metafile, runs it from a folder laid out as the installer will and sees it
-  refuse to start without the SDK beside it.
+  bundle, reads its metafile, stages it for this machine (real files, no metafile, the run-time
+  packages, none of the SDK's own executables) and runs it from there: it starts and stops, it
+  refuses to start without the SDK beside it, and a Claude session on a record that pins nothing
+  runs a turn through the SDK the stage carries, on the fake `claude` on the `PATH`, or, with none
+  there, ends its turn saying Claude Code is not installed. `machine/machineStage.test.ts` stages
+  from a workspace of its own: a native build for the target and not another's, a target the
+  install lacks refused with the install that adds it, an optional package in no install and not
+  in the lockfile refused unless an override drops it (the workspace's own lockfile read too), the
+  plan equal to the stage, the SDK's own executables never carried, an earlier stage replaced and
+  nothing else cleared.
 
 ## Running it
 
@@ -1725,6 +1785,7 @@ node packages/host/src/session/main.ts session --dev --harness claude --cwd <fol
 pnpm --filter @consola/host bundle      # dist/session/consola-host.mjs ("The bundle and the session template")
 node packages/host/src/machine/main.ts --state-dir <dir>   # the machine host, on <dir>/socket/host.sock
 pnpm --filter @consola/host bundle:machine   # dist/machine/consola-machine-host.mjs ("The machine host")
+node packages/host/scripts/stage-machine.ts --out <dir>   # that bundle as the installer carries it
 ```
 
 The host loads its Consola dependency, `@consola/runner-protocol`, from its built `dist/`, and
@@ -1822,15 +1883,17 @@ t3 that it builds on keep t3's MIT licence (each with t3's `LICENSE`).
   in the provider snapshot. It reads Claude's `settings.json` files, whose
   `env` may hold an API key, and keeps only their non-secret `env` keys
   (`readClaudeSettingsEnv`, above). It passes `pathToClaudeCodeExecutable` for Claude,
-  never the SDK's bundled copy.
+  always, never leaving the SDK to find a Claude Code of its own.
 - The Cursor SDK (`@cursor/sdk`) is never bundled into anything the host builds.
-- The machine host's bundle holds no closed-source SDK: the desktop installer
-  carries the Claude Agent SDK's JavaScript beside it, as an ordinary
-  dependency (42.34, CON-202), never its native executables.
 - `@anthropic-ai/claude-agent-sdk` is a closed-source SDK Consola uses as an
-  ordinary dependency and never hands out (root `AGENTS.md`, "Licensing").
-  The host's bundle holds it ("The bundle and the session template"),
-  which is allowed because the bundle and the `consola-session` template
-  live only in Consola's own E2B account. Local builds are fine.
+  ordinary dependency of `@consola/harness-claude` (root `AGENTS.md`,
+  "Licensing"). The machine host's bundle holds none of it: the desktop
+  installer carries its JavaScript beside the bundle, as an ordinary
+  production dependency (the stage, "The machine host"; 42.34, CON-202). The
+  session host's bundle holds it inline ("The bundle and the session
+  template"), which only Consola's own deployments may do: that bundle and the
+  `consola-session` template live only in Consola's own E2B account and are
+  never published. Neither ever carries the SDK's own Claude Code
+  executables. Local builds are fine.
 - Fixtures and examples use Acme, Sprocket and the `sprocket` org, never real
   names.

@@ -26,7 +26,8 @@ The libraries:
     with the @cursor/sdk-<platform> packages it installs.
 
 This permission does not license the libraries themselves. Each stays under
-its own terms, which you accept from its publisher when you install it.
+its own terms, set by its publisher, whether you install it yourself or
+receive it with Consola.
 
 As section 7 allows, you may remove this permission from your copy of
 Consola, or from any part of it.

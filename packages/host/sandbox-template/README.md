@@ -6,8 +6,10 @@ Consola's own E2B account, and runs its start script there.
 People never see E2B.
 
 The template and the host's bundle in it are Consola's alone. The bundle holds
-the Claude Agent SDK, a closed-source SDK Consola uses but never hands out, so
-neither is ever published, shared or released (root `AGENTS.md`, "Licensing").
+the Claude Agent SDK, a closed-source SDK, inline, which only Consola's own
+deployments may do (the desktop installer carries the SDK beside the machine
+host's bundle, as a dependency, instead), so neither is ever published, shared
+or released (root `AGENTS.md`, "Licensing").
 
 ## What it holds
 
