@@ -1,3 +1,7 @@
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
@@ -190,3 +194,31 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     );
   },
 );
+
+describe("sweepStaleLinuxCgroupSiblings", () => {
+  it("removes a dead host's empty cgroups, made under Consola's prefix or t3's", () => {
+    const parent = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "consola-acp-sweep-"));
+    try {
+      for (const name of [
+        "consola-acp-4001-a", // a dead host's, empty: swept
+        "t3-acp-4002-b", // a dead host's from before the rename, empty: swept
+        "consola-acp-4003-c", // a live host's: kept
+        "t3-acp-4004-d", // a dead host's, still populated: kept
+        "consola-acp-77-e", // this host's own: kept
+        "other-acp-4005-f", // not an ACP runtime's: kept
+      ]) {
+        NodeFS.mkdirSync(NodePath.join(parent, name));
+      }
+      const removed: Array<string> = [];
+      AcpSessionRuntime.sweepStaleLinuxCgroupSiblings(parent, {
+        currentPid: 77,
+        isProcessAlive: (pid) => pid === 4003,
+        readPopulated: (sibling) => (NodePath.basename(sibling) === "t3-acp-4004-d" ? "1" : "0"),
+        remove: (sibling) => removed.push(NodePath.basename(sibling)),
+      });
+      assert.deepStrictEqual([...removed].sort(), ["consola-acp-4001-a", "t3-acp-4002-b"]);
+    } finally {
+      NodeFS.rmSync(parent, { recursive: true, force: true });
+    }
+  });
+});

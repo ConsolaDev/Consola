@@ -143,6 +143,9 @@ told (`consola`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
 "Vendored t3code"): above all the MCP server t3's adapters give an agent
 (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
 records hold. So do the option ids `_t3/session-mode` and `_t3/empty` (above).
+On Linux, an agent's cgroup is `consola-acp-<pid>-…`, and the sweep of a dead
+host's empty cgroups also removes the `t3-acp-<pid>-…` ones a host from before
+42.51 made.
 
 ## The rule
 

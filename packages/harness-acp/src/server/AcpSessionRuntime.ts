@@ -331,7 +331,12 @@ export function resolveLinuxCgroupTargetCommand(
   return undefined;
 }
 
-const STALE_ACP_CGROUP_SIBLING = /^t3-acp-(\d+)-/;
+/**
+ * A child cgroup an ACP runtime made (`consola-acp-<pid>-…`, below), or one a host from before
+ * 42.51 (CON-219) made under t3's prefix (`t3-acp-<pid>-…`): a dead host's empty ones are swept
+ * whichever name they were made under.
+ */
+const STALE_ACP_CGROUP_SIBLING = /^(?:consola|t3)-acp-(\d+)-/;
 
 export interface SweepStaleLinuxCgroupSiblingsOptions {
   readonly currentPid?: number;
