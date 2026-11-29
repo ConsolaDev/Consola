@@ -4,16 +4,25 @@
  * reached the way a page reaches one, over HTTP and a WebSocket, signed in with a pass, as
  * `@consola/host`'s `src/testing/t3Client.ts` connects t3's own client. It sends the fixture's
  * message, follows the thread to its end, then drops the socket and follows the same thread on
- * the next one, from its last sequence.
+ * the next one, from its last sequence. Another follows a session live to its end, stops its host
+ * (which keeps the session's record as it stops), and finds the same projection once the
+ * conversation has switched to the record, and again from the record alone.
  */
-import { EnvironmentId, MessageId, ThreadId } from "@consola/conversation";
+import {
+  EnvironmentId,
+  MessageId,
+  OrchestrationV2ThreadProjection,
+  ThreadId,
+} from "@consola/conversation";
 import { loadReplay } from "@consola/host/src/testing/replay.ts";
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -26,7 +35,15 @@ import { HostConnectionTarget } from "./connection/model.ts";
 import * as EnvironmentSupervisor from "./connection/supervisor.ts";
 import * as Wakeups from "./connection/wakeups.ts";
 import { startThreadTurn } from "./operations/commands.ts";
+import { errorDisplayMessage } from "./errors/translatable.ts";
 import { getInitialServerConfig } from "./rpc/client.ts";
+import {
+  type Conversation,
+  type ConversationRecordSource,
+  type ConversationState,
+  openLiveConversation,
+  openStoredConversation,
+} from "./state/conversation.ts";
 import { followThread } from "./state/thread.ts";
 import { ASSISTANT_TEXT, type ReplayHost, startReplayHost } from "./testing/replayHost.ts";
 
@@ -57,6 +74,32 @@ const clientLayer = (host: ReplayHost, pass: Effect.Effect<string> = Effect.succ
   );
 
 const answered = (text: string | null) => text !== null && text.includes(ASSISTANT_TEXT);
+
+/** A projection as a view reads it, in the wire's JSON, so two can be compared as data. */
+const projectionJson = Schema.encodeSync(
+  Schema.toCodecJson(Schema.NullOr(OrchestrationV2ThreadProjection)),
+);
+
+/** A record's JSON text, parsed as the app's client parses the route's answer. */
+const decodeJsonText = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+const stateWhere = (conversation: Conversation, holds: (state: ConversationState) => boolean) =>
+  SubscriptionRef.changes(conversation.state).pipe(
+    Stream.filter(holds),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+  );
+
+/** The conversation's state once its thread has stored nothing new for a second. */
+const quiet = Effect.fn("quiet")(function* (conversation: Conversation) {
+  let seen = (yield* SubscriptionRef.get(conversation.state)).stream.sequence;
+  while (true) {
+    yield* Effect.sleep(Duration.seconds(1));
+    const now = yield* SubscriptionRef.get(conversation.state);
+    if (now.stream.sequence === seen) return now;
+    seen = now.stream.sequence;
+  }
+});
 
 describe("a conversation with a session's host", () => {
   it.live(
@@ -147,6 +190,108 @@ describe("a conversation with a session's host", () => {
           ).toHaveLength(1);
           expect(resumed.stream.projection?.turnItems.map((item) => item.id)).toEqual(
             ended.turnItems.map((item) => item.id),
+          );
+        }).pipe(Effect.provide(clientLayer(host)), Effect.timeout(WAIT));
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+
+  it.live(
+    "follows a session live, and once it has ended shows it from its record, with the same projection",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-stored-record";
+        const host = yield* startReplayHost(sessionId, { keepRecord: true });
+        const { text, variant } = yield* loadReplay("simple");
+        const threadId = ThreadId.make(sessionId);
+        const turn = (n: number) =>
+          startThreadTurn({
+            threadId,
+            message: {
+              messageId: MessageId.make(`message:${sessionId}:${n}`),
+              role: "user",
+              text,
+              attachments: [],
+            },
+            modelSelection: variant.modelSelection,
+            titleSeed: text,
+          });
+
+        // The record route, played: copying until the host has stopped and kept the session's
+        // record, then that record, sealed by its runner, as cloud-api hands it over.
+        const reads = yield* Ref.make(0);
+        const source: ConversationRecordSource = {
+          read: Effect.gen(function* () {
+            yield* Ref.update(reads, (count) => count + 1);
+            const kept = yield* host.keptRecord;
+            if (kept === null) return { state: "copying" };
+            return {
+              state: "sealed",
+              sealedBy: "runner",
+              refusal: null,
+              record: yield* decodeJsonText(kept).pipe(Effect.orDie),
+              droppedAppDocuments: [],
+            };
+          }),
+        };
+
+        yield* Effect.gen(function* () {
+          const conversation = yield* openLiveConversation(threadId, {
+            source,
+            interval: "200 millis",
+          });
+          yield* stateWhere(conversation, (state) => state.thread === "live");
+          yield* conversation.command(turn(1));
+
+          // Live, to its end: the run completes and the answer is there; then nothing more comes
+          // (a title is still written after the run).
+          yield* stateWhere(
+            conversation,
+            (state) =>
+              state.stream.projection?.runs.some((run) => run.status === "completed") === true &&
+              state.stream.projection.turnItems.some(
+                (item) => item.type === "assistant_message" && answered(item.text),
+              ),
+          );
+          const seen = yield* quiet(conversation);
+          expect(seen.phase).toBe("live");
+          expect(seen.projectionFrom).toBe("host");
+          expect(seen.record).toEqual({ kind: "not-read" });
+          // Nothing reads the record while the session runs.
+          expect(yield* Ref.get(reads)).toBe(0);
+
+          // The session ends: its host stops and keeps its record, and the app says so.
+          yield* host.stop;
+          yield* conversation.ended(yield* DateTime.now);
+
+          // An ended conversation takes no message, in words, and sends nothing.
+          const refused = yield* conversation.command(turn(2)).pipe(Effect.flip);
+          expect(refused._tag).toBe("ConversationEndedError");
+          expect(errorDisplayMessage(refused)).toContain("has ended");
+
+          // Once sealed, the record is the source, and the projection is the one seen live.
+          const stored = yield* stateWhere(conversation, (state) => state.phase === "stored");
+          expect(stored.projectionFrom).toBe("record");
+          expect(stored.thread).toBeNull();
+          expect(stored.record).toMatchObject({ kind: "sealed", sealedBy: "runner", cutOff: null });
+          expect(stored.stream.sequence).toBe(seen.stream.sequence);
+          expect(projectionJson(stored.stream.projection)).toEqual(
+            projectionJson(seen.stream.projection),
+          );
+          expect(
+            stored.stream.projection?.turnItems.some(
+              (item) => item.type === "assistant_message" && answered(item.text),
+            ),
+          ).toBe(true);
+
+          // A page opened after the end reads it from the record alone, the same.
+          const reopened = yield* openStoredConversation(threadId, {
+            source,
+            endedAt: yield* DateTime.now,
+          });
+          const again = yield* stateWhere(reopened, (state) => state.phase === "stored");
+          expect(projectionJson(again.stream.projection)).toEqual(
+            projectionJson(seen.stream.projection),
           );
         }).pipe(Effect.provide(clientLayer(host)), Effect.timeout(WAIT));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
