@@ -354,7 +354,10 @@ It holds no database and no keys: it asks the API's relay routes
 what a run's token reaches, and every connection it makes goes through one
 guard (`adapters/net/guardedFetch.ts`: https only, public addresses only,
 the address checked the address connected, no redirect, a size and a time).
-It imports no workspace package.
+An MCP app goes through it as its agent does: it reads only the `ui://`
+document of a tool the run was given, from that tool's server, holds the
+app's calls to the run's grant, and refuses a tool only an app may call
+(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package.
 
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four

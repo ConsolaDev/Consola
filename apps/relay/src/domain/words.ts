@@ -72,6 +72,7 @@ export const UPSTREAM_WORDS = {
   handshakeRefused: 'The server answered MCP’s handshake with an error.',
   listRefused: 'The server answered the request for its tools with an error.',
   callRefused: 'The server answered the call with an error.',
+  readRefused: 'The server answered the request for the app’s document with an error.',
   looped: 'The server lists its tools in a loop: it gave a page it had given already.',
   tooManyRequests: `The server sent more than ${LIMITS.serverRequests} requests of its own in one answer, more than the relay answers.`,
 } as const;
@@ -105,6 +106,17 @@ export const RUN_WORDS = {
   tooManyCalls: `This run has ${LIMITS.callsPerRun} calls open already, the most the relay runs at once. Wait for one to finish.`,
   tooManyOpens: `This run has ${LIMITS.callsPerRun} requests open to its servers already, the most the relay runs at once. Try again shortly.`,
   relayFailed: 'The relay failed to make the call.',
+  /**
+   * A call to a tool only an app may call (`appOf`'s `appOnly`): whether a grant reaches those is
+   * not decided yet, so none does.
+   */
+  appOnly: (tool: string) =>
+    TOOL_NAME_PATTERN.test(tool)
+      ? `\`${tool}\` is a tool only an app may call, and Consola gives no run those yet.`
+      : 'That tool is one only an app may call, and Consola gives no run those yet.',
+  /** A read of anything but the `ui://` document of a tool the run was given. */
+  notAnAppDocument:
+    'The relay reads only the app document (`ui://`) of a tool this factory’s file gives this agent.',
   oneMessage: 'The relay takes one JSON-RPC message a request, not a batch: send each on its own.',
   /** A failure, with the server's own words after it, marked as the server's. */
   serverSaid: (words: string, said: string) => `${words} The server said: ${said}`,
