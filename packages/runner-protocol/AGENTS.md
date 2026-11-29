@@ -19,7 +19,8 @@ each other, written once so that no side keeps its own copy:
   `session.update` (`status`, `hostUrl`, `hostHeaders`, `title`, `error`,
   `agentRun`), and a record's `record.batch` and `record.seal`. Cell
   to runner: `session.start` (with `agentRun` for an agent run, below),
-  `session.stop`, and a record's `record.ack` and `record.refused`. Read with
+  `session.stop`, and a record's `record.ack`, `record.resend` and
+  `record.refused`. Read with
   `readRunnerMessage` and `readCellMessage`.
   `session.start`'s `repository` is optional: left out, the session has none
   (below, "Agent runs");
@@ -50,8 +51,8 @@ each other, written once so that no side keeps its own copy:
 - how that record is copied out of the sandbox (`src/conversationRecordCopy.ts`,
   with its lines in `src/hostLine.ts` and its messages in `src/messages.ts`):
   the host's record lines, the runner's numbered batches and seal, the cell's
-  acks, their caps, and the rule the cell judges each numbered message by
-  ("Copying a record out", below).
+  answers, their caps, the bound on a copy that never moves, and the rule the
+  cell judges each numbered message by ("Copying a record out", below).
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
@@ -142,8 +143,8 @@ object, a `HostLine`, and the host prints nothing else there:
   below) as it changes, its fields beside `type`.
 - The session's record, in order: `record-head` with its `head`,
   `record-event` with each `event`, `record-app-document` with each
-  `document`, and `record-done` with what the host says of its `copy`
-  ("Copying a record out", below).
+  `document`, and `record-done` with what the host says of its `copy` and how
+  many event and document lines it printed ("Copying a record out", below).
 
 `readHostLine` reads one line, parsed from JSON, as strictly as the other
 readers, but what a record line carries of the record, which it reads as the
@@ -300,56 +301,103 @@ session runs, in two hops, and none of them opens an event:
    stores, what is stored when it starts printing and each new one after, in
    order, with none left out; `record-app-document` (`{ document }`) for each
    MCP app document the session saves, as it saves it; and `record-done` once
-   (`{ copy }`, one of `HOST_RECORD_COPY_OUTCOMES`): `whole`, `fell-behind`
-   (it could not keep up, and stopped rather than hold up a turn) or
-   `too-large` (the next event would not fit in a line, or the record would
-   pass its cap). After `record-done` nothing of the record is printed. So a
-   record's events are always the first of its thread's: once a host leaves
-   one out, it prints no more. A record line is at most
-   `CONVERSATION_RECORD_LINE_MAX_BYTES` in UTF-8 (the frame limit less 64 KiB),
-   which a runner reads whole, so an event a host prints in one line fits in a
-   batch of its own. The host writes no end.
+   (`HostRecordDone`: `{ copy, events, appDocuments }`). `copy` is one of
+   `HOST_RECORD_COPY_OUTCOMES`: `whole`, `fell-behind` (it could not keep up,
+   and stopped rather than hold up a turn) or `too-large` (the next event
+   would not fit in a line, or the record would pass its cap). `events` and
+   `appDocuments` count the `record-event` and `record-app-document` lines it
+   printed, so a line the runner did not take (one too long to read, one the
+   reader refused) or one the agent added is noticed. After `record-done`
+   nothing of the record is printed. So a record's events are always the first
+   of its thread's: once a host leaves one out, it prints no more. A record
+   line is at most `CONVERSATION_RECORD_LINE_MAX_BYTES` (the frame limit less
+   64 KiB), counted in bytes of UTF-8 as the pipe carries them, never in UTF-16
+   code units: a runner reads every line up to that many bytes. An honest
+   host's event that fits in a line fits in a batch of its own. The host writes
+   no end.
 2. **The runner to the cell**, over the socket, as numbered messages: each
    `record.batch` (`{ sessionId, sequence, part }`) carries what the record
    gained since the last (`ConversationRecordPart`: the `head` in the first
    batch alone, then `events` and `appDocuments`, each a list), and a
    `record.seal` (`{ sessionId, sequence, end }`) ends it. They are numbered
    from 0 per session, the seal last, so its `sequence` is the number of
-   batches before it. The runner writes the end when the session ends, its
-   `cutOff` from the host's `record-done` (`cutOffForHostCopy`: `whole` is
-   null, `fell-behind` `copy-fell-behind`, `too-large` `too-large`, and none
-   `unfinished`), or `too-large` when it stopped the copy at the cap itself.
+   batches before it. The runner measures every batch it builds
+   (`conversationRecordBatchBytes`), one event alone included, and never sends
+   one over `CONVERSATION_RECORD_BATCH_MAX_BYTES`: writing a line's JSON again
+   can make it longer than the line was (a number printed `1e20` comes back 21
+   bytes long, a byte that is no UTF-8 comes back as U+FFFD, three), and the
+   agent can print any line. An event that cannot fit in a batch ends the copy,
+   sealed `too-large`. A batch over the frame limit would have the cell close
+   the socket (1009), and its resend after the next `hello` close it again: one
+   sandbox would take the workspace's runner socket down. The runner writes the
+   end when the session ends, its `cutOff` from the host's `record-done` and
+   the lines it took (`cutOffForHostCopy`: no `record-done` is `unfinished`;
+   counts other than the lines it took are `copy-fell-behind`; otherwise
+   `whole` is null, `fell-behind` `copy-fell-behind` and `too-large`
+   `too-large`), or `too-large` when it cut the copy itself (an event that
+   could not fit in a batch, the record's cap).
 
 Like every line, a record line may be the agent's (above, "The lines are
 untrusted"): the runner reads each stream for its own sandbox's session, so a
 line can only ever add to that session's record, and a record the agent
 spoils is its own session's alone.
 
-**The cell's answers.** `record.ack` (`{ sessionId, sequence }`) says the cell
-holds every message of that record up to and including `sequence`, and is
-sent only once the message is kept where the cell keeps records, never once
-it is read: a runner counts a message kept on its ack alone, never on a pong
-or on the socket staying open, so nothing the cell dropped (on a socket whose
-`hello` was being judged, or that another replaced: CON-108's gap) is ever
-counted as kept. `record.refused` (`{ sessionId, sequence, reason }`, the
-reader's reason, at most `RECORD_REFUSAL_REASON_MAX` characters) says the cell
-keeps nothing more of that record: the runner drops what it holds of it and
-sends no more.
+**The cell's answers**, each the answer of `judgeConversationRecordMessage`
+(below):
+
+- `record.ack` (`{ sessionId, sequence }`): the cell holds every message of
+  that record up to and including `sequence`. It is cumulative, and sent only
+  once the message is kept where the cell keeps records, the message and the
+  copy's state in one transaction, never once it is read: a runner counts a
+  message kept on an ack alone, never on a pong or on the socket staying open,
+  so nothing the cell dropped (on a socket whose `hello` was being judged, or
+  that another replaced: CON-108's gap) is ever counted as kept. A repeat, and
+  any message below a sealed record's last, is answered with the ack of the
+  last message the cell holds.
+- `record.resend` (`{ sessionId, sequence }`): a message came past the next
+  one the cell takes, so one before it never reached the copy (a store that
+  failed, say): the cell holds every message below `sequence` and none from it
+  on, and the runner sends every message from `sequence` again, in order. A gap
+  is not a refusal: nothing was lost on the runner's side, and the copy goes
+  on. One comes for each message the cell read past the gap, so a runner
+  resends once per gap: it ignores a `record.resend` from the number it last
+  resent from until an ack moves past it (should that resend fail again, the
+  overdue resend below covers it).
+- `record.refused` (`{ sessionId, sequence, reason }`, the judge's reason, at
+  most `RECORD_REFUSAL_REASON_MAX` characters): the cell can never keep this
+  record's copy. It keeps nothing more of it and seals what it holds at once,
+  `too-large` for the cap and `unfinished` otherwise; the runner drops what it
+  holds of it and sends no more.
+
+**A record the cell cannot keep.** What the judge refuses, and what the cell's
+store refuses for good, the cell refuses, and seals the record at once (with
+no batch held there is no record to seal). A store that fails for now answers
+nothing, and the runner resends. A copy that never moves is bounded on the
+runner's side: a runner gives a copy up once its oldest unacknowledged message
+has gone unacknowledged for `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time
+connected to the cell, dropping what it holds of it and logging it with the
+session's id. A message the cell's reader refuses names no session it can
+trust, and is dropped unanswered; the same bound ends it.
 
 **Resending.** A runner holds every message the cell has not acknowledged, and
-sends them again, in order, after each `hello`, and again when an answer is
-overdue (the database may be down). The cell drops a repeat (the same content
-under a number it holds) and acknowledges it again, so a resend costs nothing.
-From a record's first batch until its seal is acknowledged (or the copy
-refused), the runner lists its session in `hello`'s `copyingSessionIds`, from
-the very moment the session ends, as it adds the end to `endedSessions`. So a
-cell holding a record unsealed knows whether a runner will still seal it: one
-whose session is in neither `runningSessionIds` nor `copyingSessionIds` of the
-runner's latest `hello` (its runner restarted, and lost it) no runner will,
-and the cell seals it itself, `unfinished` (`conversationRecordEnd`), with
-what it holds.
+sends them again, in order, after each `hello`, when a `record.resend` asks
+(above), and when an answer is overdue (the database may be down). The cell
+drops a repeat (the same content under a number it holds) and acknowledges it,
+so a resend costs nothing.
 
-**Reading them.** `readRunnerMessage` and `readCellMessage` read the four
+**Who will seal a record** (`hello`'s `copyingSessionIds`). A runner lists a
+session in `copyingSessionIds` from, at the latest, the moment it leaves
+`runningSessionIds`, until the cell acknowledges its seal or the runner drops
+its copy (refused, or given up). As it judges a `hello`, and only then, the
+cell seals a record it holds unsealed whose session that `hello` lists in
+neither `runningSessionIds` nor `copyingSessionIds`: no runner will seal it
+(its runner restarted and lost it, or gave it up), so the cell seals it itself,
+`unfinished` (`conversationRecordEnd`), with what it holds. Never at another
+moment: a session started after that `hello` is in neither list, and a cell
+that sealed a record at its session's end would seal it mid-copy and refuse
+the runner's own seal.
+
+**Reading them.** `readRunnerMessage` and `readCellMessage` read the five
 messages as strictly as the others, but what they carry of the record: a
 part's `head` and a seal's `end` go through `readConversationRecordHead` and
 `readConversationRecordEnd`, and a part's own fields are read the same way
@@ -364,23 +412,36 @@ part that holds nothing, a `sessionId` longer than
 `CONVERSATION_RECORD_ID_MAX`, a seal numbered 0, and a batch over
 `CONVERSATION_RECORD_BATCH_MAX_BYTES`: the socket's frame limit, counted as
 `conversationRecordBatchBytes` counts it (the message's JSON in UTF-8, which a
-runner uses to make its batches fit).
+runner measures every batch with).
 
 **Judging the next one** (`judgeConversationRecordMessage`). The cell holds,
 per record, a `ConversationRecordCopy` (`held`: how many messages, so the next
-is numbered `held`; `bytes`: what its batches take; `sealed`), starting from
-`EMPTY_CONVERSATION_RECORD_COPY`, and judges each message it reads against it,
-with the message it holds at that number when it holds one (compared as JSON,
-whatever order a database keeps its keys in). The answer is `keep` (keep it,
-then ack it, with the copy that holds it) or `repeat` (keep nothing, ack it
-again), or refused, with a reason that names the field: a gap (a batch past
-the next number), a repeat with other content (a message under a number the
-copy holds that is not the one it holds: another part, another end, a batch
-where the seal is, a seal where a batch is), a batch after the seal, a seal
-with batches missing (past the next number), and a batch that would take the
-record past `CONVERSATION_RECORD_MAX_BYTES` (32 MiB, its batches together: what
-a browser reads back whole to show an ended conversation). A runner never
-sends that batch: it stops the copy and seals the record `too-large`.
+is numbered `held`; `bytes`: what its batches take; `sealed`, by the runner's
+seal or by the cell itself, which leaves `held` as it was), starting from
+`EMPTY_CONVERSATION_RECORD_COPY`, and judges each message it reads against it.
+For a message below `held` of an unsealed copy it hands the judge the message
+it holds there (compared as JSON, whatever order a database keeps its keys
+in); a sealed record needs none, so the cell may drop its batches once the
+record is put together. The step says what to do and what to answer:
+
+- `keep` the next one (`held`): keep it with `copy`, the copy that holds it, in
+  one transaction, then send its ack;
+- `repeat`: the same content under a number the copy holds, or any message
+  below a sealed record's last, which is not compared; keep nothing, and send
+  the ack of the last message held;
+- `ahead`, a gap: a message past the next; keep nothing, and send a resend
+  from `held`;
+- `refuse`, with a reason that names the field: a repeat with other content (a
+  message under a number the copy holds that is not the one it holds: another
+  part, another end, a batch where a seal is, a seal where a batch is, which
+  leaves batches missing), anything at or past a sealed record's next number
+  (a batch or a seal after the seal), and a batch that would take the record
+  past `CONVERSATION_RECORD_MAX_BYTES` (32 MiB, its batches together: what a
+  browser reads back whole to show an ended conversation). Keep nothing more,
+  send the refusal, and seal what the copy holds with `sealWith`: `too-large`
+  for the cap, `unfinished` otherwise, nothing for a record sealed already or
+  one that holds no batch. A runner never sends a batch past the cap: it stops
+  the copy and seals the record `too-large`.
 
 **Putting it together** (`sealConversationRecordParts`): the parts of the
 batches the cell holds, in order, and the end (the seal's, or the cell's own),

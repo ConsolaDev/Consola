@@ -131,7 +131,10 @@ describe('readHostLine', () => {
       { type: 'record-event', event: null },
       { type: 'record-event', event: [[['a kind no reader here names']]] },
       { type: 'record-app-document', document },
-      ...HOST_RECORD_COPY_OUTCOMES.map((copy): HostLine => ({ type: 'record-done', copy })),
+      ...HOST_RECORD_COPY_OUTCOMES.map(
+        (copy): HostLine => ({ type: 'record-done', copy, events: 12, appDocuments: 1 }),
+      ),
+      { type: 'record-done', copy: 'whole', events: 0, appDocuments: 0 },
     ])('reads %j', (line) => {
       expect(readHostLine(wire(line))).toEqual({ ok: true, value: line });
     });
@@ -178,12 +181,41 @@ describe('readHostLine', () => {
         'sha256',
       ],
       ['a document that is no object', { type: 'record-app-document', document: 'x' }, 'document'],
-      ['a done line with no word', { type: 'record-done' }, 'copy'],
-      ["a done line in the seal's words", { type: 'record-done', copy: 'unfinished' }, 'copy'],
+      ['a done line with no word', { type: 'record-done', events: 1, appDocuments: 0 }, 'copy'],
+      [
+        "a done line in the seal's words",
+        { type: 'record-done', copy: 'unfinished', events: 1, appDocuments: 0 },
+        'copy',
+      ],
       [
         'a done line that ends the record',
-        { type: 'record-done', copy: 'whole', cutOff: null },
+        { type: 'record-done', copy: 'whole', events: 1, appDocuments: 0, cutOff: null },
         'cutOff',
+      ],
+      [
+        'a done line with no event count',
+        { type: 'record-done', copy: 'whole', appDocuments: 0 },
+        'events',
+      ],
+      [
+        'a done line with no document count',
+        { type: 'record-done', copy: 'whole', events: 1 },
+        'appDocuments',
+      ],
+      [
+        'a negative count',
+        { type: 'record-done', copy: 'whole', events: -1, appDocuments: 0 },
+        'events',
+      ],
+      [
+        'a count that is not whole',
+        { type: 'record-done', copy: 'whole', events: 1, appDocuments: 0.5 },
+        'appDocuments',
+      ],
+      [
+        'a count as text',
+        { type: 'record-done', copy: 'whole', events: '1', appDocuments: 0 },
+        'events',
       ],
     ])('refuses %s, naming the field', (_case, value, field) => {
       expect(readHostLine(wire(value))).toEqual({
@@ -199,7 +231,8 @@ describe('readHostLine', () => {
           type: 'record-app-document',
           document: { ...document, attachmentId: 7, sha256: 'hunter2' },
         },
-        { type: 'record-done', copy: 'hunter2' },
+        { type: 'record-done', copy: 'hunter2', events: 1, appDocuments: 0 },
+        { type: 'record-done', copy: 'whole', events: 'hunter2', appDocuments: 0 },
       ]) {
         const read = readHostLine(wire(value));
         expect(read.ok).toBe(false);

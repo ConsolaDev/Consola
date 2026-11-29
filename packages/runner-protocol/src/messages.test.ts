@@ -328,11 +328,12 @@ describe("a record's batches, its seal and their answers", () => {
   };
   const seal = { type: 'record.seal', sessionId: SESSION, sequence: 2, end };
   const ack = { type: 'record.ack', sessionId: SESSION, sequence: 1 };
+  const resend = { type: 'record.resend', sessionId: SESSION, sequence: 2 };
   const refusal = {
     type: 'record.refused',
     sessionId: SESSION,
     sequence: 3,
-    reason: '`sequence` leaves a gap: a batch before it is missing',
+    reason: '`sequence` comes after the seal: no batch follows a sealed record',
   };
 
   it('reads the first batch, with the head, and a later one, without', () => {
@@ -376,11 +377,17 @@ describe("a record's batches, its seal and their answers", () => {
     expect(readRunnerMessage(wire(cut))).toEqual({ ok: true, value: cut });
   });
 
-  it("reads the cell's ack and its refusal", () => {
+  it("reads the cell's ack, its resend and its refusal", () => {
     expect(readCellMessage(wire(ack))).toEqual({ ok: true, value: ack });
     expect(readCellMessage(wire({ ...ack, sequence: 0 }))).toEqual({
       ok: true,
       value: { ...ack, sequence: 0 },
+    });
+    expect(readCellMessage(wire(resend))).toEqual({ ok: true, value: resend });
+    // A resend from the first: the cell holds nothing of the record.
+    expect(readCellMessage(wire({ ...resend, sequence: 0 }))).toEqual({
+      ok: true,
+      value: { ...resend, sequence: 0 },
     });
     expect(readCellMessage(wire(refusal))).toEqual({ ok: true, value: refusal });
   });
@@ -450,6 +457,10 @@ describe("a record's batches, its seal and their answers", () => {
     ['an ack with a negative number', { ...ack, sequence: -1 }, 'sequence'],
     ['an ack for no session', { ...ack, sessionId: '' }, 'sessionId'],
     ['an ack with an extra field', { ...ack, batches: 2 }, 'batches'],
+    ['a resend with no number', { ...resend, sequence: undefined }, 'sequence'],
+    ['a resend with a negative number', { ...resend, sequence: -1 }, 'sequence'],
+    ['a resend for no session', { ...resend, sessionId: '' }, 'sessionId'],
+    ['a resend with an extra field', { ...resend, reason: 'x' }, 'reason'],
     ['a refusal with no reason', { ...refusal, reason: undefined }, 'reason'],
     ['a refusal with an empty reason', { ...refusal, reason: ' ' }, 'reason'],
     [
@@ -467,6 +478,7 @@ describe("a record's batches, its seal and their answers", () => {
     expect(readCellMessage(wire(first)).ok).toBe(false);
     expect(readCellMessage(wire(seal)).ok).toBe(false);
     expect(readRunnerMessage(wire(ack)).ok).toBe(false);
+    expect(readRunnerMessage(wire(resend)).ok).toBe(false);
     expect(readRunnerMessage(wire(refusal)).ok).toBe(false);
   });
 

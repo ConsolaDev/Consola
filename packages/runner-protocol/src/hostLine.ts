@@ -8,7 +8,7 @@ import type {
   ConversationRecordAppDocument,
   ConversationRecordHead,
 } from './conversationRecord.js';
-import { fieldProblem, isRecord, read, refused } from './read.js';
+import { fieldProblem, isRecord, isWholeNumber, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -30,6 +30,18 @@ export const HOST_RECORD_COPY_OUTCOMES = ['whole', 'fell-behind', 'too-large'] a
 export type HostRecordCopyOutcome = (typeof HOST_RECORD_COPY_OUTCOMES)[number];
 
 /**
+ * A host's last word on its copy of the record (its `record-done` line, beside `type`): what it
+ * says of it (`copy`) and how many `record-event` and `record-app-document` lines it printed, so
+ * a runner that took fewer (a line too long to read, one the reader refused) or more (lines the
+ * agent printed) never seals the record whole (`cutOffForHostCopy`).
+ */
+export type HostRecordDone = {
+  readonly copy: HostRecordCopyOutcome;
+  readonly events: number;
+  readonly appDocuments: number;
+};
+
+/**
  * One line of a session host's stdout, one JSON object on one line. The host prints these and
  * nothing else there (its logs go to stderr): it is how a runner, or a person running the host,
  * learns what the host is doing.
@@ -45,11 +57,12 @@ export type HostRecordCopyOutcome = (typeof HOST_RECORD_COPY_OUTCOMES)[number];
  *   `record-head` once (`conversationRecordHead`), then `record-event` for each event the session's
  *   own thread stores, what is stored when it starts and each new one after, in order, with none
  *   left out, and `record-app-document` for each MCP app document the session saves; then
- *   `record-done` once, saying whether the copy is whole (`HostRecordCopyOutcome`), when the
- *   session stops or when the copy stops early, with nothing of the record after it. So a record's
- *   events are always the first of its thread's: once the host leaves one out, it prints no more.
- *   A record line is at most `CONVERSATION_RECORD_LINE_MAX_BYTES`. The host never writes the
- *   record's end: the runner seals it.
+ *   `record-done` once (`HostRecordDone`), saying whether the copy is whole and how many event
+ *   and document lines it printed, when the session stops or when the copy stops early, with
+ *   nothing of the record after it. So a record's events are always the first of its thread's:
+ *   once the host leaves one out, it prints no more. A record line is at most
+ *   `CONVERSATION_RECORD_LINE_MAX_BYTES` of UTF-8. The host never writes the record's end: the
+ *   runner seals it.
  *
  * Anything that runs in the sandbox can print the same lines, the agent included, so a line is
  * what the sandbox said, never proof that the host said it.
@@ -65,7 +78,7 @@ export type HostLine =
   /** One stored event, a JSON value the line never opens. */
   | { type: 'record-event'; event: unknown }
   | { type: 'record-app-document'; document: ConversationRecordAppDocument }
-  | { type: 'record-done'; copy: HostRecordCopyOutcome };
+  | ({ type: 'record-done' } & HostRecordDone);
 
 /** Every `type` a `HostLine` has. A reader refuses any other. */
 export const HOST_LINE_TYPES: ReadonlyArray<HostLine['type']> = [
@@ -168,14 +181,22 @@ function readRecordAppDocument(line: Line): ReadResult<HostLine> {
   return read({ type: 'record-app-document', document: document.value });
 }
 
+const isCount = (value: unknown): value is number => isWholeNumber(value) && value >= 0;
+
 function readRecordDone(line: Line): ReadResult<HostLine> {
-  const fields = fieldProblem(line, ['type', 'copy'], 'the `record-done` line');
+  const fields = fieldProblem(
+    line,
+    ['type', 'copy', 'events', 'appDocuments'],
+    'the `record-done` line',
+  );
   if (fields !== null) return refused(fields);
-  const { copy } = line;
+  const { copy, events, appDocuments } = line;
   if (!isOneOf(HOST_RECORD_COPY_OUTCOMES, copy)) {
     return refused("`copy` is not what a host says of its record's copy");
   }
-  return read({ type: 'record-done', copy });
+  if (!isCount(events)) return refused('`events` is not a count of lines');
+  if (!isCount(appDocuments)) return refused('`appDocuments` is not a count of lines');
+  return read({ type: 'record-done', copy, events, appDocuments });
 }
 
 /**

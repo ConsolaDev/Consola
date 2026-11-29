@@ -293,7 +293,7 @@ export const runRunner = (
         if (message.type === 'session.stop') {
           return sessions.stop(message.sessionId).pipe(Effect.forkDetach, Effect.asVoid);
         }
-        // A record's ack or refusal: the runner copies no record until 42.22 (CON-190).
+        // A record's ack, resend or refusal: the runner copies no record until 42.22 (CON-190).
         return log(`a ${message.type} from the cell, dropped: the runner copies no record yet`);
       },
     });

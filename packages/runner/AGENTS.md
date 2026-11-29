@@ -321,7 +321,8 @@ host's `runner` is gone, and a leftover one is an unexpected argument.
   so two runners sharing a secret never take the socket from each other in a
   loop. Frames over 4 MiB close the socket (1009); a frame
   `readCellMessage` refuses is logged with its reason and dropped, and so is a
-  record's `record.ack` or `record.refused`, logged by its type, until the
+  record's `record.ack`, `record.resend` or `record.refused`, logged by its
+  type, until the
   runner copies records out (42.22, CON-190;
   `packages/runner-protocol/AGENTS.md`, "Copying a record out"). A failure of
   the runner's own while connected ends that connection, never the dialling.

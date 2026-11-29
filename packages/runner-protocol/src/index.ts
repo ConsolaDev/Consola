@@ -47,6 +47,7 @@ export {
   sealConversationRecord,
 } from './conversationRecord.js';
 export {
+  CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
   type ConversationRecordCopy,
@@ -54,6 +55,7 @@ export {
   cutOffForHostCopy,
   EMPTY_CONVERSATION_RECORD_COPY,
   judgeConversationRecordMessage,
+  type RefusedRecordCutOff,
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';
 export {
@@ -80,6 +82,7 @@ export {
   HOST_SESSION_STATUSES,
   type HostLine,
   type HostRecordCopyOutcome,
+  type HostRecordDone,
   type HostSessionStatus,
   readHostLine,
 } from './hostLine.js';
@@ -101,6 +104,7 @@ export {
   type RecordAck,
   type RecordBatch,
   type RecordRefusal,
+  type RecordResend,
   type RecordSeal,
   readCellMessage,
   readRunnerMessage,

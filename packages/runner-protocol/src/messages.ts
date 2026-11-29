@@ -86,11 +86,16 @@ export type RunnerHello = {
   /** The sessions that ended since the runner last spoke to the cell. */
   endedSessions: EndedSession[];
   /**
-   * The sessions whose record the runner is still copying out (`RecordBatch`): from the record's
-   * first batch until the cell acknowledges its seal, or refuses the copy. A record of a session
-   * this lists is the runner's to seal; one the cell holds unsealed that it does not list, for a
-   * session it does not list as running either, no runner will seal, and the cell seals it
-   * itself (`unfinished`). Absent from a runner that copies no records.
+   * The sessions whose record the runner is still copying out (`RecordBatch`). A runner lists a
+   * session in `copyingSessionIds` from, at the latest, the moment it leaves `runningSessionIds`,
+   * until the cell acknowledges its seal or the runner drops its copy (refused, or given up).
+   *
+   * As it judges a `hello`, and only then, the cell seals a record it holds unsealed whose session
+   * that `hello` lists in neither `runningSessionIds` nor `copyingSessionIds`: no runner will seal
+   * it, so the cell seals it itself, `unfinished`. Never at another moment: a session started
+   * after that `hello` is in neither list, and a cell that sealed a record at its session's end
+   * would seal it mid-copy and refuse the runner's own seal. Absent from a runner that copies no
+   * records.
    */
   copyingSessionIds?: string[];
 };
@@ -177,8 +182,10 @@ export type SessionStop = { type: 'session.stop'; sessionId: string };
 
 /**
  * The cell holds every numbered message of the session's record up to and including `sequence`,
- * kept where it keeps records: an ack is sent only once the message is kept, never once it is
- * read, so a runner that counts a message kept on its ack never loses one the cell dropped.
+ * kept where it keeps records: cumulative, and sent only once the message is kept (the message and
+ * the copy's state in one transaction), never once it is read, so a runner that counts a message
+ * kept on its ack never loses one the cell dropped. A repeat, and any message below a sealed
+ * record's last, is answered with the ack of the last message the cell holds.
  */
 export type RecordAck = {
   readonly type: 'record.ack';
@@ -187,9 +194,23 @@ export type RecordAck = {
 };
 
 /**
- * The cell refuses the session's record from `sequence` on, and keeps nothing more of it: the
- * runner drops what it holds of it and sends no more. `reason` is the reader's, which names a field
- * and never its contents, at most `RECORD_REFUSAL_REASON_MAX` characters.
+ * The cell holds every message of the session's record below `sequence` and none from it on: a
+ * message came past the next one it takes (one before it was lost, a store that failed, say), so
+ * the runner sends every message from `sequence` again, in order. It is how a gap is answered:
+ * nothing was refused, and the copy goes on. Several can come for one gap, one for each message
+ * the cell read past it; a runner resends once per gap.
+ */
+export type RecordResend = {
+  readonly type: 'record.resend';
+  readonly sessionId: string;
+  readonly sequence: number;
+};
+
+/**
+ * The cell refuses the session's record from `sequence` on: it keeps nothing more of it, and seals
+ * what it holds at once. The runner drops what it holds of it and sends no more. `reason` is the
+ * judge's or the reader's, which names a field and never its contents, at most
+ * `RECORD_REFUSAL_REASON_MAX` characters.
  */
 export type RecordRefusal = {
   readonly type: 'record.refused';
@@ -198,7 +219,7 @@ export type RecordRefusal = {
   readonly reason: string;
 };
 
-export type CellMessage = SessionStart | SessionStop | RecordAck | RecordRefusal;
+export type CellMessage = SessionStart | SessionStop | RecordAck | RecordResend | RecordRefusal;
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
@@ -494,13 +515,29 @@ function readStop(message: Record<string, unknown>): ReadResult<SessionStop> {
   return read({ type: 'session.stop', sessionId });
 }
 
-function readAck(message: Record<string, unknown>): ReadResult<RecordAck> {
-  const fields = fieldProblem(message, ['type', 'sessionId', 'sequence'], 'the ack');
+/** An ack or a resend: a session and a message's number, both answers of the same shape. */
+function readNumbered(
+  message: Record<string, unknown>,
+  what: string,
+): ReadResult<{ sessionId: string; sequence: number }> {
+  const fields = fieldProblem(message, ['type', 'sessionId', 'sequence'], what);
   if (fields !== null) return refused(fields);
   const { sessionId, sequence } = message;
   if (!isRecordSessionId(sessionId)) return refused("`sessionId` is not a session's id");
   if (!isSequenceFrom(sequence, 0)) return refused('`sequence` is not a whole number from 0');
-  return read({ type: 'record.ack', sessionId, sequence });
+  return read({ sessionId, sequence });
+}
+
+function readAck(message: Record<string, unknown>): ReadResult<RecordAck> {
+  const numbered = readNumbered(message, 'the ack');
+  if (!numbered.ok) return numbered;
+  return read({ type: 'record.ack', ...numbered.value });
+}
+
+function readResend(message: Record<string, unknown>): ReadResult<RecordResend> {
+  const numbered = readNumbered(message, 'the resend');
+  if (!numbered.ok) return numbered;
+  return read({ type: 'record.resend', ...numbered.value });
 }
 
 function readRefusal(message: Record<string, unknown>): ReadResult<RecordRefusal> {
@@ -525,6 +562,7 @@ export function readCellMessage(json: unknown): ReadResult<CellMessage> {
   if (json.type === 'session.start') return readStart(json);
   if (json.type === 'session.stop') return readStop(json);
   if (json.type === 'record.ack') return readAck(json);
+  if (json.type === 'record.resend') return readResend(json);
   if (json.type === 'record.refused') return readRefusal(json);
   return refused('`type` is not a cell message');
 }

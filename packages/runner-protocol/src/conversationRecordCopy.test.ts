@@ -6,6 +6,7 @@ import {
   sealConversationRecord,
 } from './conversationRecord.js';
 import {
+  CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
   cutOffForHostCopy,
@@ -15,7 +16,7 @@ import {
 } from './conversationRecordCopy.js';
 import type { ConversationRecordCopy } from './conversationRecordCopy.js';
 import { readHostLine } from './hostLine.js';
-import type { HostLine } from './hostLine.js';
+import type { HostLine, HostRecordDone } from './hostLine.js';
 import {
   CONVERSATION_RECORD_BATCH_MAX_BYTES,
   conversationRecordBatchBytes,
@@ -53,26 +54,25 @@ const batch0 = batch(0, { head, events: [event(2)], appDocuments: [] });
 const batch1 = batch(1, { events: [event(5), event(6)], appDocuments: [document(1)] });
 const batch2 = batch(2, { events: [event(9)], appDocuments: [] });
 
+const ack = (sequence: number) => ({ type: 'record.ack', sessionId: SESSION, sequence });
+
 /** A copy that took `messages` in order, each kept. */
 function copyOf(...messages: Array<RecordBatch | RecordSeal>): ConversationRecordCopy {
   let copy = EMPTY_CONVERSATION_RECORD_COPY;
   for (const message of messages) {
     const step = judgeConversationRecordMessage(copy, message, null);
-    if (!step.ok || step.value.kind !== 'keep') throw new Error(JSON.stringify(step));
-    copy = step.value.copy;
+    if (step.kind !== 'keep') throw new Error(JSON.stringify(step));
+    copy = step.copy;
   }
   return copy;
 }
 
 describe('judgeConversationRecordMessage', () => {
-  it('keeps the batches in order, then the seal, counting what the batches take', () => {
-    const one = judgeConversationRecordMessage(EMPTY_CONVERSATION_RECORD_COPY, batch0, null);
-    expect(one).toEqual({
-      ok: true,
-      value: {
-        kind: 'keep',
-        copy: { held: 1, bytes: conversationRecordBatchBytes(batch0), sealed: false },
-      },
+  it('keeps the batches in order, then the seal, counting what the batches take, each acked', () => {
+    expect(judgeConversationRecordMessage(EMPTY_CONVERSATION_RECORD_COPY, batch0, null)).toEqual({
+      kind: 'keep',
+      copy: { held: 1, bytes: conversationRecordBatchBytes(batch0), sealed: false },
+      answer: ack(0),
     });
     const copy = copyOf(batch0, batch1);
     expect(copy).toEqual({
@@ -81,16 +81,17 @@ describe('judgeConversationRecordMessage', () => {
       sealed: false,
     });
     expect(judgeConversationRecordMessage(copy, sealAt(2), null)).toEqual({
-      ok: true,
-      value: { kind: 'keep', copy: { ...copy, held: 3, sealed: true } },
+      kind: 'keep',
+      copy: { ...copy, held: 3, sealed: true },
+      answer: ack(2),
     });
   });
 
-  it('drops a repeat with the same content, its keys in any order, sealed or not', () => {
-    const copy = copyOf(batch0, batch1);
+  it('drops a repeat with the same content, its keys in any order, acking the last it holds', () => {
+    const copy = copyOf(batch0, batch1, batch2);
     expect(judgeConversationRecordMessage(copy, batch1, batch1)).toEqual({
-      ok: true,
-      value: { kind: 'repeat' },
+      kind: 'repeat',
+      answer: ack(2),
     });
     // The part as a database may give it back: the same JSON, its keys in another order.
     const stored = {
@@ -102,31 +103,43 @@ describe('judgeConversationRecordMessage', () => {
       },
     };
     expect(judgeConversationRecordMessage(copy, batch0, stored)).toEqual({
-      ok: true,
-      value: { kind: 'repeat' },
-    });
-    const sealed = copyOf(batch0, batch1, sealAt(2));
-    expect(judgeConversationRecordMessage(sealed, sealAt(2), sealAt(2))).toEqual({
-      ok: true,
-      value: { kind: 'repeat' },
-    });
-    expect(judgeConversationRecordMessage(sealed, batch1, batch1)).toEqual({
-      ok: true,
-      value: { kind: 'repeat' },
+      kind: 'repeat',
+      answer: ack(2),
     });
   });
 
-  it.each<[string, () => ReturnType<typeof judgeConversationRecordMessage>, string]>([
-    [
-      'a gap: a batch past the next',
-      () => judgeConversationRecordMessage(copyOf(batch0), batch2, null),
-      'sequence',
-    ],
-    [
-      'a first batch missing',
-      () => judgeConversationRecordMessage(EMPTY_CONVERSATION_RECORD_COPY, batch1, null),
-      'sequence',
-    ],
+  it("acks anything below a sealed record's last without comparing it, which needs no batch kept", () => {
+    const sealed = copyOf(batch0, batch1, sealAt(2));
+    for (const message of [sealAt(2), batch1, batch(1, batch2.part), sealAt(1)]) {
+      expect(judgeConversationRecordMessage(sealed, message, null)).toEqual({
+        kind: 'repeat',
+        answer: ack(2),
+      });
+    }
+  });
+
+  it('answers a gap with a resend from the next it takes, refusing nothing', () => {
+    // Batch 1 never reached the copy (its store failed), so batch 2 and the seal are past it.
+    const copy = copyOf(batch0);
+    for (const message of [batch2, sealAt(3)]) {
+      expect(judgeConversationRecordMessage(copy, message, null)).toEqual({
+        kind: 'ahead',
+        answer: { type: 'record.resend', sessionId: SESSION, sequence: 1 },
+      });
+    }
+    // Nothing held yet: a resend from the first.
+    expect(judgeConversationRecordMessage(EMPTY_CONVERSATION_RECORD_COPY, batch1, null)).toEqual({
+      kind: 'ahead',
+      answer: { type: 'record.resend', sessionId: SESSION, sequence: 0 },
+    });
+    // The resent batch 1 then goes on as if nothing had happened.
+    const resent = judgeConversationRecordMessage(copy, batch1, null);
+    expect(resent).toMatchObject({ kind: 'keep', answer: ack(1) });
+  });
+
+  it.each<
+    [string, () => ReturnType<typeof judgeConversationRecordMessage>, string, string | null, number]
+  >([
     [
       'a repeat with other content',
       () =>
@@ -136,6 +149,42 @@ describe('judgeConversationRecordMessage', () => {
           batch1,
         ),
       'part',
+      'unfinished',
+      1,
+    ],
+    [
+      'a seal below the batches held, which leaves batches missing',
+      () => judgeConversationRecordMessage(copyOf(batch0, batch1, batch2), sealAt(2), batch2),
+      'batches',
+      'unfinished',
+      2,
+    ],
+    [
+      // Only a copy kept out of step with its messages, never marked sealed, can hold a seal there.
+      'a batch where an unsealed copy holds a seal',
+      () =>
+        judgeConversationRecordMessage(
+          { held: 3, bytes: 1, sealed: false },
+          batch(2, batch2.part),
+          sealAt(2),
+        ),
+      'seal',
+      'unfinished',
+      2,
+    ],
+    [
+      'a repeat whose held message was not given',
+      () => judgeConversationRecordMessage(copyOf(batch0, batch1), batch1, null),
+      'sequence',
+      'unfinished',
+      1,
+    ],
+    [
+      'a repeat given another number to compare with',
+      () => judgeConversationRecordMessage(copyOf(batch0, batch1), batch1, batch0),
+      'sequence',
+      'unfinished',
+      1,
     ],
     [
       'a batch after the seal',
@@ -146,51 +195,15 @@ describe('judgeConversationRecordMessage', () => {
           null,
         ),
       'seal',
-    ],
-    [
-      'a batch at the number of the seal',
-      () =>
-        judgeConversationRecordMessage(
-          copyOf(batch0, batch1, sealAt(2)),
-          batch(2, batch2.part),
-          sealAt(2),
-        ),
-      'seal',
+      null,
+      3,
     ],
     [
       'a seal after the seal',
       () => judgeConversationRecordMessage(copyOf(batch0, batch1, sealAt(2)), sealAt(3), null),
       'seal',
-    ],
-    [
-      'a seal with batches missing',
-      () => judgeConversationRecordMessage(copyOf(batch0), sealAt(2), null),
-      'missing',
-    ],
-    [
-      'a seal below the batches held',
-      () => judgeConversationRecordMessage(copyOf(batch0, batch1, batch2), sealAt(2), batch2),
-      'batches',
-    ],
-    [
-      'a seal again with another end',
-      () =>
-        judgeConversationRecordMessage(
-          copyOf(batch0, sealAt(1)),
-          sealAt(1, { ...end, cutOff: 'unfinished' }),
-          sealAt(1),
-        ),
-      'end',
-    ],
-    [
-      'a repeat whose held message was not given',
-      () => judgeConversationRecordMessage(copyOf(batch0, batch1), batch1, null),
-      'sequence',
-    ],
-    [
-      'a repeat given another number to compare with',
-      () => judgeConversationRecordMessage(copyOf(batch0, batch1), batch1, batch0),
-      'sequence',
+      null,
+      3,
     ],
     [
       'a seal before any batch, judged by hand',
@@ -201,12 +214,28 @@ describe('judgeConversationRecordMessage', () => {
           null,
         ),
       'first batch',
+      null,
+      0,
     ],
-  ])('refuses %s, naming the field', (_name, judge, words) => {
-    expect(judge()).toEqual({ ok: false, reason: expect.stringContaining(words) });
-  });
+  ])(
+    'refuses %s, naming the field, and says how to seal what it holds',
+    (_name, judge, words, sealWith, sequence) => {
+      const step = judge();
+      expect(step).toEqual({
+        kind: 'refuse',
+        reason: expect.stringContaining(words),
+        sealWith,
+        answer: {
+          type: 'record.refused',
+          sessionId: SESSION,
+          sequence,
+          reason: expect.stringContaining(words),
+        },
+      });
+    },
+  );
 
-  it('refuses the batch that would take the record past its size cap, and keeps the one that fills it', () => {
+  it('refuses the batch that would take the record past its size cap, sealing it too-large', () => {
     const bytes = conversationRecordBatchBytes(batch1);
     const full: ConversationRecordCopy = {
       held: 1,
@@ -214,16 +243,15 @@ describe('judgeConversationRecordMessage', () => {
       sealed: false,
     };
     expect(judgeConversationRecordMessage(full, batch1, null)).toEqual({
-      ok: true,
-      value: {
-        kind: 'keep',
-        copy: { held: 2, bytes: CONVERSATION_RECORD_MAX_BYTES, sealed: false },
-      },
+      kind: 'keep',
+      copy: { held: 2, bytes: CONVERSATION_RECORD_MAX_BYTES, sealed: false },
+      answer: ack(1),
     });
     const over = { ...full, bytes: full.bytes + 1 };
-    expect(judgeConversationRecordMessage(over, batch1, null)).toEqual({
-      ok: false,
+    expect(judgeConversationRecordMessage(over, batch1, null)).toMatchObject({
+      kind: 'refuse',
       reason: expect.stringContaining(String(CONVERSATION_RECORD_MAX_BYTES)),
+      sealWith: 'too-large',
     });
   });
 });
@@ -282,19 +310,38 @@ describe('sealConversationRecordParts', () => {
 });
 
 describe('cutOffForHostCopy', () => {
+  const done = (copy: HostRecordDone['copy']): HostRecordDone => ({
+    copy,
+    events: 3,
+    appDocuments: 1,
+  });
+  const taken = { events: 3, appDocuments: 1 };
+
   it("writes the record's cut-off from what its host last said, unfinished when it said nothing", () => {
-    expect(cutOffForHostCopy('whole')).toBeNull();
-    expect(cutOffForHostCopy('fell-behind')).toBe('copy-fell-behind');
-    expect(cutOffForHostCopy('too-large')).toBe('too-large');
-    expect(cutOffForHostCopy(null)).toBe('unfinished');
+    expect(cutOffForHostCopy(done('whole'), taken)).toBeNull();
+    expect(cutOffForHostCopy(done('fell-behind'), taken)).toBe('copy-fell-behind');
+    expect(cutOffForHostCopy(done('too-large'), taken)).toBe('too-large');
+    expect(cutOffForHostCopy(null, taken)).toBe('unfinished');
+    expect(cutOffForHostCopy(null, { events: 0, appDocuments: 0 })).toBe('unfinished');
+  });
+
+  it('never seals a copy whole when the runner took other lines than the host printed', () => {
+    for (const other of [
+      { events: 2, appDocuments: 1 }, // a line too long to read, dropped
+      { events: 3, appDocuments: 0 }, // a document line the reader refused
+      { events: 4, appDocuments: 1 }, // a line the agent printed
+    ]) {
+      expect(cutOffForHostCopy(done('whole'), other)).toBe('copy-fell-behind');
+      expect(cutOffForHostCopy(done('too-large'), other)).toBe('copy-fell-behind');
+    }
   });
 });
 
-describe('the caps', () => {
-  it('leaves an event that fits in a line room in a batch of its own', () => {
+describe('the caps and the bound', () => {
+  it("leaves an honest host's longest event room in a batch of its own", () => {
     const prefix = '{"type":"record-event","event":';
-    // The longest event an honest host prints in one line: JSON.stringify's own text, which a
-    // runner writes back unchanged.
+    // The longest event an honest host prints in one line: JSON.stringify's own text, which comes
+    // back unchanged when it is written again.
     const text = 'x'.repeat(CONVERSATION_RECORD_LINE_MAX_BYTES - utf8Length(prefix) - 3);
     const line = `${prefix}"${text}"}`;
     expect(utf8Length(line)).toBe(CONVERSATION_RECORD_LINE_MAX_BYTES);
@@ -311,15 +358,28 @@ describe('the caps', () => {
     );
   });
 
-  it('holds a record of several full batches', () => {
+  it('can make a batch longer than the line it came from, so a runner measures every batch', () => {
+    // Ten numbers as the agent may print them: each comes back 21 bytes long.
+    const line = `{"type":"record-event","event":[${Array(10).fill('1e20').join(',')}]}`;
+    const read = readHostLine(JSON.parse(line));
+    if (!read.ok || read.value.type !== 'record-event') throw new Error('not a record-event line');
+    const written = JSON.stringify(read.value.event);
+    expect(utf8Length(written)).toBeGreaterThan(4 * utf8Length(line.slice(31, -1)));
+    expect(
+      conversationRecordBatchBytes(batch(1, { events: [read.value.event], appDocuments: [] })),
+    ).toBeGreaterThan(utf8Length(line));
+  });
+
+  it('holds a record of several full batches, and gives a stalled copy up after an hour', () => {
     expect(CONVERSATION_RECORD_MAX_BYTES).toBeGreaterThanOrEqual(
       8 * CONVERSATION_RECORD_BATCH_MAX_BYTES,
     );
+    expect(CONVERSATION_RECORD_GIVE_UP_MS).toBe(60 * 60 * 1000);
   });
 });
 
 describe('a record copied from a host to the cell', () => {
-  it('reads back as the record of what the host printed', () => {
+  it('reads back as the record of what the host printed, a lost store resent', () => {
     // What a host prints, as the runner reads it from the sandbox's stdout.
     const printed: HostLine[] = [
       { type: 'record-head', head },
@@ -327,7 +387,7 @@ describe('a record copied from a host to the cell', () => {
       { type: 'record-event', event: event(5) },
       { type: 'record-app-document', document: document(1) },
       { type: 'record-event', event: event(6) },
-      { type: 'record-done', copy: 'whole' },
+      { type: 'record-done', copy: 'whole', events: 3, appDocuments: 1 },
     ];
     const lines = printed.map((line) => {
       const read = readHostLine(wire(line));
@@ -336,7 +396,8 @@ describe('a record copied from a host to the cell', () => {
     });
 
     // The runner: a batch of the head and the first event, one of the rest, then the seal.
-    let done: HostLine | undefined;
+    let done: HostRecordDone | null = null;
+    const taken = { events: 0, appDocuments: 0 };
     const parts: Array<{ events: unknown[]; appDocuments: unknown[]; head?: typeof head }> = [
       { events: [], appDocuments: [] },
       { events: [], appDocuments: [] },
@@ -345,37 +406,56 @@ describe('a record copied from a host to the cell', () => {
       const part = parts[index < 2 ? 0 : 1];
       if (part === undefined) throw new Error('no part');
       if (line.type === 'record-head') part.head = line.head;
-      if (line.type === 'record-event') part.events.push(line.event);
-      if (line.type === 'record-app-document') part.appDocuments.push(line.document);
+      if (line.type === 'record-event') {
+        part.events.push(line.event);
+        taken.events += 1;
+      }
+      if (line.type === 'record-app-document') {
+        part.appDocuments.push(line.document);
+        taken.appDocuments += 1;
+      }
       if (line.type === 'record-done') done = line;
     }
-    const cutOff = cutOffForHostCopy(done?.type === 'record-done' ? done.copy : null);
+    const cutOff = cutOffForHostCopy(done, taken);
+    expect(cutOff).toBeNull();
     const sent = [
       { type: 'record.batch', sessionId: SESSION, sequence: 0, part: parts[0] },
       { type: 'record.batch', sessionId: SESSION, sequence: 1, part: parts[1] },
       { type: 'record.seal', sessionId: SESSION, sequence: 2, end: { ...end, cutOff } },
     ];
 
-    // The cell: each message read and judged, the second batch sent twice, as after a reconnect.
+    // The cell. The first store of batch 1 fails, so the seal comes ahead of it and asks for a
+    // resend; the runner resends batch 1 and the seal, then the seal again, as after a reconnect.
     let copy = EMPTY_CONVERSATION_RECORD_COPY;
     const kept: Array<RecordBatch | RecordSeal> = [];
-    for (const message of [sent[0], sent[1], sent[1], sent[2]]) {
+    const answers: unknown[] = [];
+    let failNextStore = true;
+    for (const message of [sent[0], sent[1], sent[2], sent[1], sent[2], sent[2]]) {
       const read = readRunnerMessage(wire(message));
       if (!read.ok) throw new Error(read.reason);
       if (read.value.type !== 'record.batch' && read.value.type !== 'record.seal') {
         throw new Error('not a record message');
       }
-      const step = judgeConversationRecordMessage(
-        copy,
-        read.value,
-        kept[read.value.sequence] ?? null,
-      );
-      if (!step.ok) throw new Error(step.reason);
-      if (step.value.kind === 'keep') {
+      const heldThere = copy.sealed ? null : (kept[read.value.sequence] ?? null);
+      const step = judgeConversationRecordMessage(copy, read.value, heldThere);
+      if (step.kind === 'refuse') throw new Error(step.reason);
+      if (step.kind === 'keep') {
+        if (read.value.sequence === 1 && failNextStore) {
+          failNextStore = false; // the store failed: nothing kept, nothing answered
+          continue;
+        }
         kept.push(read.value);
-        copy = step.value.copy;
+        copy = step.copy;
       }
+      answers.push(step.answer);
     }
+    expect(answers).toEqual([
+      ack(0),
+      { type: 'record.resend', sessionId: SESSION, sequence: 1 },
+      ack(1),
+      ack(2),
+      ack(2),
+    ]);
     expect(copy.sealed).toBe(true);
     const batches = kept.filter(
       (message): message is RecordBatch => message.type === 'record.batch',
