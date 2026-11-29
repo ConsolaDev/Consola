@@ -10,6 +10,7 @@ import {
   getCloudSession,
   listCloudSessions,
   postCloudSession,
+  postCloudSessionAppDocumentAddress,
   postCloudSessionPass,
 } from './company/adapters/http/contract.js';
 import {
@@ -272,8 +273,17 @@ describe("the session gateway's saved app documents", () => {
         },
       }),
     );
-    const documentOf = (id: string, headers: Record<string, string> = asGateway()) =>
-      app.request(`/api/gateway/sessions/${sessionId}/app-documents/${id}`, { headers });
+    const documentOf = (
+      id: string,
+      headers: Record<string, string> = asGateway(),
+      personId: string | null = person.personId,
+    ) =>
+      app.request(
+        `/api/gateway/sessions/${sessionId}/app-documents/${id}${
+          personId === null ? '' : `?personId=${encodeURIComponent(personId)}`
+        }`,
+        { headers },
+      );
     // Not before the record is sealed: what is kept is what the app checked as it sealed it.
     await waitFor(() => expect(received.some((m) => m.type === 'record.ack')).toBe(true));
     expect((await documentOf(document.attachmentId)).status).toBe(404);
@@ -301,6 +311,101 @@ describe("the session gateway's saved app documents", () => {
     const unknown = await documentOf(`${sessionId}-html-2`);
     expect(unknown.status).toBe(404);
     expect(await answerOf(getGatewayAppDocument, unknown)).toEqual({ error: 'not_found' });
+    // Only for a person who sees the session, read live: another member, someone who is none.
+    const other = await harness.member('owner', { workspace: person.workspaceId });
+    for (const personId of [other.personId, 'person-nobody-knows']) {
+      const unseen = await documentOf(document.attachmentId, asGateway(), personId);
+      expect(unseen.status).toBe(404);
+      expect(await answerOf(getGatewayAppDocument, unseen)).toEqual({ error: 'not_found' });
+    }
+    const nobody = await documentOf(document.attachmentId, asGateway(), null);
+    expect(nobody.status).toBe(400);
+    expect(await answerOf(getGatewayAppDocument, nobody)).toEqual({ error: 'invalid_request' });
+  });
+
+  it("give a person's page the document's address on the session's app origin, with a grant the gateway reads", async () => {
+    const { app, person, sessionId, runner, received } = await sessionRunning({
+      APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+    });
+    const attachmentId = `${sessionId}-html-1`;
+    runner.send(
+      JSON.stringify({
+        type: 'record.batch',
+        sessionId,
+        sequence: 0,
+        part: {
+          head: {
+            format: 'consola.conversation-record',
+            version: 1,
+            threadId: sessionId,
+            startedAt: '2026-11-29T10:00:00.000Z',
+          },
+          events: [{ n: 1 }],
+          appDocuments: [{ attachmentId, sha256, bytes: Buffer.byteLength(HTML, 'utf8') }],
+          appDocumentChunks: [{ sha256, index: 0, text: HTML }],
+        },
+      }),
+    );
+    runner.send(
+      JSON.stringify({
+        type: 'record.seal',
+        sessionId,
+        sequence: 1,
+        end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
+      }),
+    );
+    await waitFor(() =>
+      expect(received.some((m) => m.type === 'record.ack' && m.sequence === 1)).toBe(true),
+    );
+    const ask = () =>
+      app.request(`/api/cloud-sessions/${sessionId}/app-documents/${attachmentId}/address`, {
+        method: 'POST',
+        headers: person.headers,
+      });
+    const answered = await ask();
+    expect(answered.status).toBe(200);
+    const { url, expiresAt } = (await answerOf(postCloudSessionAppDocumentAddress, answered)) as {
+      url: string;
+      expiresAt: number;
+    };
+    // The session's own app origin: its id and the tag its gateway address has, under the app
+    // documents' host, never the page's or the session's gateway address.
+    const key = Buffer.from(
+      hkdfSync('sha256', GATEWAY_SECRET, Buffer.alloc(0), 'consola session gateway address v1', 32),
+    );
+    const tag = createHmac('sha256', key).update(sessionId).digest('hex').slice(0, 20);
+    const address = new URL(url);
+    expect(address.origin).toBe(`http://${sessionId}-${tag}.apps.localhost:3200`);
+    expect(address.pathname).toBe(`/${attachmentId}`);
+    // A grant, never a pass: its own `typ` and `aud`, for this person and this one document.
+    const [header = '', payload = ''] = (address.searchParams.get('grant') ?? '').split('.');
+    const decoded = (part: string) =>
+      JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
+    expect(decoded(header)).toEqual({ alg: 'EdDSA', typ: 'consola-app-document+jwt' });
+    const claims = decoded(payload);
+    expect(claims).toMatchObject({
+      aud: 'consola-app-document',
+      sub: person.personId,
+      sid: sessionId,
+      att: attachmentId,
+    });
+    expect(Number(claims.exp) - Number(claims.iat)).toBe(60);
+    expect(expiresAt).toBe(claims.exp);
+    // What the gateway then asks, for the grant's person.
+    const served = await app.request(
+      `/api/gateway/sessions/${sessionId}/app-documents/${attachmentId}?personId=${person.personId}`,
+      { headers: asGateway() },
+    );
+    expect(served.status).toBe(200);
+
+    // Once removed, the person gets no address, and the gateway's read for them finds nothing.
+    await harness.removeMember(person.personId, person.workspaceId);
+    expect((await ask()).status).toBe(403);
+    const gone = await app.request(
+      `/api/gateway/sessions/${sessionId}/app-documents/${attachmentId}?personId=${person.personId}`,
+      { headers: asGateway() },
+    );
+    expect(gone.status).toBe(404);
   });
 });
 

@@ -20,7 +20,7 @@ import { cloudSessions, conversationRecords } from '../adapters/persistence/tabl
 import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
 import type { CloudSessionStore, ConversationRecordStore, RecordCopyPorts } from './ports.js';
 import { gatewayAppDocument } from './gateway.js';
-import { callerAs } from './membership.test-helpers.js';
+import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import {
   getSessionRecord,
   NOT_THE_RUNNERS_SESSION,
@@ -55,6 +55,13 @@ beforeEach(async () => {
 afterEach(async () => {
   await close();
 });
+
+/** What the gateway's route reads a document with, for person-1, a member of acme. */
+function seeing() {
+  const membership = fakeMembership();
+  membership.put('acme', 'person-1', 'member');
+  return { records, sessions, membership };
+}
 
 async function holds(id: string, status: CloudSessionStatus, over: Partial<CloudSession> = {}) {
   await sessions.insert({
@@ -443,15 +450,15 @@ describe("a record's MCP app documents", () => {
     // The record names the documents, never holds them.
     expect(JSON.stringify(answer)).not.toContain('catalog</p>');
     for (const id of ['s-1-html-1', 's-1-html-2']) {
-      expect(await gatewayAppDocument({ records }, 's-1', id)).toEqual({
+      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({
         kind: 'ok',
         document: { ...entry(id), text: HTML },
       });
     }
     for (const id of ['s-1-html-3', 's-1-html-4', 's-1-html-9']) {
-      expect(await gatewayAppDocument({ records }, 's-1', id)).toEqual({ kind: 'not_found' });
+      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({ kind: 'not_found' });
     }
-    expect(await gatewayAppDocument({ records }, 's-2', 's-1-html-1')).toEqual({
+    expect(await gatewayAppDocument(seeing(), 's-2', 's-1-html-1', 'person-1')).toEqual({
       kind: 'not_found',
     });
     expect(lines).toEqual([
@@ -464,7 +471,7 @@ describe("a record's MCP app documents", () => {
     const plain = entry('s-1-html-1', HTML, { csp: undefined });
     await receive(withChunks(0, [JSON.parse(JSON.stringify(plain))], chunks(HTML)));
     await receive(seal('s-1', 1));
-    const served = await gatewayAppDocument({ records }, 's-1', 's-1-html-1');
+    const served = await gatewayAppDocument(seeing(), 's-1', 's-1-html-1', 'person-1');
     expect(served).toEqual({
       kind: 'ok',
       document: {
@@ -475,7 +482,31 @@ describe("a record's MCP app documents", () => {
       },
     });
     await db.delete(cloudSessions).where(eq(cloudSessions.id, 's-1'));
-    expect(await gatewayAppDocument({ records }, 's-1', 's-1-html-1')).toEqual({
+    expect(await gatewayAppDocument(seeing(), 's-1', 's-1-html-1', 'person-1')).toEqual({
+      kind: 'not_found',
+    });
+  });
+
+  it('serves the gateway a document only for a person who still sees the session, read live', async () => {
+    await holds('s-1', 'stopped');
+    await receive(withChunks(0, [entry('s-1-html-1')], chunks(HTML)));
+    await receive(seal('s-1', 1));
+    const ports = seeing();
+    expect(await gatewayAppDocument(ports, 's-1', 's-1-html-1', 'person-1')).toMatchObject({
+      kind: 'ok',
+    });
+    // Another member of the workspace: the session is person-1's own.
+    ports.membership.put('acme', 'person-2', 'owner');
+    expect(await gatewayAppDocument(ports, 's-1', 's-1-html-1', 'person-2')).toEqual({
+      kind: 'not_found',
+    });
+    // Someone who never was a member, and person-1 once removed: a grant outlives no removal.
+    expect(await gatewayAppDocument(ports, 's-1', 's-1-html-1', 'person-3')).toEqual({
+      kind: 'not_found',
+    });
+    ports.membership.remove('acme', 'person-1');
+    ports.membership.put('globex', 'person-1', 'owner');
+    expect(await gatewayAppDocument(ports, 's-1', 's-1-html-1', 'person-1')).toEqual({
       kind: 'not_found',
     });
   });

@@ -8,8 +8,12 @@ import {
   startSession,
   stopSession,
 } from '../../application/cloudSessions.js';
-import type { CloudSessionPorts, ConversationRecordStore } from '../../application/ports.js';
-import { getSessionRecord } from '../../application/sessionRecords.js';
+import type {
+  AppDocumentAddressPorts,
+  CloudSessionPorts,
+  ConversationRecordStore,
+} from '../../application/ports.js';
+import { appDocumentAddress, getSessionRecord } from '../../application/sessionRecords.js';
 import type { SessionRecordAnswer } from '../../application/sessionRecords.js';
 import { behindCaller } from './caller.js';
 import type { CallerCheck } from './caller.js';
@@ -19,6 +23,7 @@ import {
   getCloudSessionRecord,
   listCloudSessions,
   postCloudSession,
+  postCloudSessionAppDocumentAddress,
   postCloudSessionPass,
   postCloudSessionStop,
 } from './contract.js';
@@ -69,9 +74,14 @@ function sealedRecordBody(answer: Extract<SessionRecordAnswer, { kind: 'sealed' 
  */
 export function cloudSessionRoutes(
   app: OpenAPIHono,
-  deps: { caller: CallerCheck; ports: CloudSessionPorts; records: ConversationRecordStore },
+  deps: {
+    caller: CallerCheck;
+    ports: CloudSessionPorts;
+    records: ConversationRecordStore;
+    appDocuments: AppDocumentAddressPorts['appDocuments'];
+  },
 ): void {
-  const { caller, ports, records } = deps;
+  const { caller, ports, records, appDocuments } = deps;
   app.openapi(behindCaller(caller, getCloudSessionOptions), (c) => {
     const answer = sessionOptions(ports, c.var.caller);
     if (answer.kind === 'no_runner') return c.json(NO_RUNNER, 503);
@@ -165,6 +175,25 @@ export function cloudSessionRoutes(
         return c.json(NOT_FOUND, 404);
       case 'no_runner':
         return c.json(NO_RUNNER, 503);
+    }
+  });
+
+  app.openapi(behindCaller(caller, postCloudSessionAppDocumentAddress), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const { sessionId, attachmentId } = c.req.valid('param');
+    const answer = await appDocumentAddress(
+      { sessions: ports.sessions, clock: ports.clock, records, appDocuments },
+      c.var.caller,
+      sessionId,
+      attachmentId,
+    );
+    switch (answer.kind) {
+      case 'ok':
+        return c.json({ url: answer.url, expiresAt: answer.expiresAt }, 200);
+      case 'not_found':
+        return c.json(NOT_FOUND, 404);
+      case 'no_app_origin':
+        return c.json({ error: 'no_app_origin' } as const, 503);
     }
   });
 }

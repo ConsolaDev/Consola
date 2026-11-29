@@ -1,6 +1,6 @@
 import type { HostHeaders } from '@consola/runner-protocol';
 import { hostAddressAllowed } from '../domain/hostAddress.js';
-import { maySocketStay } from '../domain/sessionGateway.js';
+import { maySeeAppDocument, maySocketStay } from '../domain/sessionGateway.js';
 import type { SocketCheck } from '../domain/sessionGateway.js';
 import { openHostHeaders } from './hostHeaders.js';
 import type { KeptAppDocument } from '../domain/sessionRecord.js';
@@ -23,16 +23,24 @@ export type GatewayAppDocumentAnswer =
 
 /**
  * A saved MCP app document of a session's sealed record, by the attachment id its entry names
- * (and the tool's item names), for the session gateway alone. It says nothing of who may see it:
- * the gateway checks the asking page's pass for the session itself. `not_found` for a session
- * whose record keeps no document under that id (none sealed, or one left out). The gateway checks
- * the text against `sha256` again before it serves it.
+ * (and the tool's item names), for the session gateway alone, to serve `personId`: the person the
+ * app granted the document to (the grant's `sub`, which the gateway checked offline). Who may see
+ * it is read again here, live, as a socket's check reads it (`maySeeAppDocument`: the person still
+ * sees the session and is still a member of its workspace), so a grant outlives no removal.
+ * `not_found` for a person who may not, as if it did not exist, and for a session whose record
+ * keeps no document under that id (none sealed, or one left out). The gateway checks the text
+ * against `sha256` again before it serves it.
  */
 export async function gatewayAppDocument(
-  ports: Pick<GatewayPorts, 'records'>,
+  ports: Pick<GatewayPorts, 'records' | 'sessions' | 'membership'>,
   sessionId: string,
   attachmentId: string,
+  personId: string,
 ): Promise<GatewayAppDocumentAnswer> {
+  const [session = null] = await ports.sessions.findMany([sessionId]);
+  const member =
+    session !== null && (await ports.membership.roleOf(personId, session.workspaceId)) !== null;
+  if (!maySeeAppDocument(session, personId, member)) return { kind: 'not_found' };
   const kept = await ports.records.appDocumentOf(sessionId, attachmentId);
   if (kept === null) return { kind: 'not_found' };
   const { content, ...entry } = kept;

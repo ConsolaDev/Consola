@@ -2907,6 +2907,7 @@ describe('routes', () => {
       'GET /api/cloud-sessions/:sessionId/record',
       'POST /api/cloud-sessions/:sessionId/stop',
       'POST /api/cloud-sessions/:sessionId/pass',
+      'POST /api/cloud-sessions/:sessionId/app-documents/:attachmentId/address',
       'GET /api/connections',
       'POST /api/connections/github/install',
       'GET /api/github/callback',

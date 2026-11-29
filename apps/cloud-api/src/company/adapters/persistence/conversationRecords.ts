@@ -223,6 +223,20 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
       };
     },
 
+    async hasAppDocument(workspaceId, sessionId, attachmentId) {
+      const [row] = await db
+        .select({ attachmentId: conversationRecordAppDocuments.attachmentId })
+        .from(conversationRecordAppDocuments)
+        .where(
+          and(
+            eq(conversationRecordAppDocuments.workspaceId, workspaceId),
+            eq(conversationRecordAppDocuments.sessionId, sessionId),
+            eq(conversationRecordAppDocuments.attachmentId, attachmentId),
+          ),
+        );
+      return row !== undefined;
+    },
+
     async recordTextOf(workspaceId, sessionId) {
       const [row] = await db
         .select({ record: conversationRecords.record })
