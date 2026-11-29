@@ -1528,8 +1528,8 @@ own the same way.
   script), which the runner runs before it stops a ready session's sandbox
   (`SESSION_FINISH_ARGV`): it sends that pid SIGTERM, so the host prints its
   record's `record-done` as it stops ("The record"), and exits 0; with no pid
-  file, or a pid that is no number or no process, it signals nothing and exits
-  1. A template built before it has no such script, and its stops seal
+  file, or a pid that is no positive whole number (`0` would signal its own
+  process group) or no process, it signals nothing and exits 1. A template built before it has no such script, and its stops seal
   `unfinished`. `scripts/build-template.ts` stages it with the start script.
 - **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
