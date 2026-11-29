@@ -117,8 +117,11 @@ const REPLAY_APP_SESSION_HOST = [
   MCP_APP_REPLAY_FIXTURE,
   'full-access',
 ];
-/** The policy the stand-in's scrape declares, which travels with its document. */
-const SCRAPE_POLICY = { connectDomains: ['https://catalog-portal.sprocket.test'] };
+/**
+ * The policy the stand-in's scrape declares, which travels with its document. No `test` in it:
+ * the runner's stand-in secrets are `test`, which it scrubs out of an entry as out of any line.
+ */
+const SCRAPE_POLICY = { connectDomains: ['https://catalog-portal.sprocket.example'] };
 /** The session gateway as `pnpm --filter @consola/session-gateway build` writes it. */
 const GATEWAY_MAIN = join(
   dirname(resolve('@consola/session-gateway/package.json')),
@@ -1207,7 +1210,7 @@ describe("a cloud session's MCP app", () => {
       // policy (`mcpAppDocumentResponse`, as every server of saved documents answers one).
       const drawn = mcpAppDocumentResponse({ html: saved.text, csp: saved.csp });
       expect(drawn.headers['Content-Security-Policy']).toContain(
-        'https://catalog-portal.sprocket.test',
+        'https://catalog-portal.sprocket.example',
       );
       expect(drawn.body).toContain('Sprocket scrape');
       expectNothingSecretPrinted([issued.body.pass, ...client.passes], client);

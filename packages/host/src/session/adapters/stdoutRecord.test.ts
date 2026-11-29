@@ -450,7 +450,7 @@ describe("the record's app documents", () => {
             const [entry] = sealed.appDocuments;
             expect(entry).toMatchObject({
               attachmentId: app.attachmentId,
-              csp: { connectDomains: ['https://catalog-portal.sprocket.test'] },
+              csp: { connectDomains: ['https://catalog-portal.sprocket.example'] },
             });
             // What the cell keeps beside the record is what the orchestration saved, byte for byte.
             const saved = yield* handle.appDocument(app.attachmentId);

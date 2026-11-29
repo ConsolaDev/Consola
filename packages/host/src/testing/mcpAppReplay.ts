@@ -38,7 +38,7 @@ export const replayScrapeApp = (
   ],
   documents: { 'ui://firecrawl/scrape.html': document },
   policies: {
-    'ui://firecrawl/scrape.html': { connectDomains: ['https://catalog-portal.sprocket.test'] },
+    'ui://firecrawl/scrape.html': { connectDomains: ['https://catalog-portal.sprocket.example'] },
   },
   results: { firecrawl_map: { content: [{ type: 'text', text: 'mapped' }] } },
 });
