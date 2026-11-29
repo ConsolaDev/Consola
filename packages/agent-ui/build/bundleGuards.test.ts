@@ -143,8 +143,10 @@ describe('serverSdkGuard, in the package build', () => {
   for (const source of [
     '@consola/harness-core/server/HostProcess',
     '@consola/harness-core/server/shell',
+    '@consola/harness-codex/server',
+    '@consola/harness-codex/testing',
   ]) {
-    it(`fails a build whose file imports harness-core's Node side (${source})`, {
+    it(`fails a build whose file imports a harness's Node side (${source})`, {
       timeout: BUILD_TIMEOUT,
     }, async () => {
       const entry = join(root, `import-${source.replaceAll(/\W/g, '-')}.ts`);

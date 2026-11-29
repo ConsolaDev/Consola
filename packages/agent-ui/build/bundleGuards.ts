@@ -5,9 +5,11 @@
  * - `serverSdkGuard` fails the build, naming the importing file, on any import of the Cursor SDK
  *   or the Claude Agent SDK, subpaths included. Both are closed-source SDKs that
  *   Consola never hands out, and both are server code, so a browser bundle holding one is a
- *   mistake. It refuses `@consola/harness-core/server/…` the same way: a harness's Node side,
- *   which may import Node's builtins, while a browser reads only the package's contract side (its
- *   root, `client` and `shared/` entry points, which its boundary test holds to doing no I/O).
+ *   mistake. It refuses `@consola/harness-core/server/…` the same way, and every harness's
+ *   `server` and `testing` entries (`@consola/harness-codex/server`): a harness's Node side,
+ *   which may import Node's builtins, while a browser reads only harness-core's contract side
+ *   (its root, `client` and `shared/` entry points, which its boundary test holds to doing no
+ *   I/O) and each harness's `client` entry, which its own boundary test holds to that side.
  *   It must be asked before Vite's
  *   resolver, which answers an installed package first: a top-level plugin with
  *   `enforce: 'pre'` (and in `worker.plugins`), never in `build.rolldownOptions.plugins`. CI's
@@ -33,14 +35,18 @@ import { SPDX_TEXTS } from './spdxTexts.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
 
 const SERVER_SDK = /^(@cursor\/sdk|@anthropic-ai\/claude-agent-sdk)(\/|$)/;
-/** harness-core's Node side: everything under its `server/` entry points. */
-const HARNESS_NODE_SIDE = /^@consola\/harness-core\/server(\/|$)/;
+/**
+ * A harness's Node side: harness-core's `server/` entry points, and each harness package's
+ * `server` and `testing` entries (`@consola/harness-codex/server`).
+ */
+const HARNESS_NODE_SIDE = /^@consola\/harness-[a-z0-9-]+\/(server|testing)(\/|$)/;
 
 /** The message of a refused import. */
 export const refusedImport = (source: string, importer: string | undefined): string =>
   HARNESS_NODE_SIDE.test(source)
     ? `${importer ?? '(an entry)'} imports ${source}. A harness's Node side must not reach the ` +
-      `browser bundle, only harness-core's contract side (@consola/agent-ui AGENTS.md, "Build").`
+      `browser bundle, only harness-core's contract side and a harness's client entry ` +
+      `(@consola/agent-ui AGENTS.md, "Build").`
     : `${importer ?? '(an entry)'} imports ${source}. A server SDK must not reach the browser ` +
       `bundle (@consola/agent-ui AGENTS.md, "Build").`;
 

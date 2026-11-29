@@ -119,6 +119,15 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
   ).exports,
 ).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
 
+/**
+ * The Codex harness (MIT), forked out of t3's lifted server: Codex's driver and adapter, and the
+ * installation service and token listener a Codex session composes. Its Node side
+ * (`@consola/harness-codex/server`) is what the runtime registers and composes, so the rings that
+ * run t3's runtime may name it, never `core` or the adapters. Its `testing` entry is a test kit
+ * (`TEST_KITS`), and the protocol it speaks, `@consola/codex-protocol`, no ring names.
+ */
+const HARNESS_CODEX_SERVER = '@consola/harness-codex/server';
+
 const LAYERS: Layer[] = [
   {
     // Pure decisions. The vendored contracts are types and schemas, so they may be named
@@ -138,7 +147,12 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      HARNESS_CODEX_SERVER,
+    ],
   },
   {
     at: 'adapters',
@@ -161,6 +175,7 @@ const LAYERS: Layer[] = [
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
       ...HARNESS_TESTING_ENTRIES,
+      HARNESS_CODEX_SERVER,
     ],
   },
   // The bin: signal handlers first, then the program, loaded from `bin.ts` alone. No package,
@@ -622,6 +637,17 @@ describe('the dependency rule', () => {
     ['x.test.ts', '@consola/harness-testing/fakeCli', false],
     ['testing/x.ts', '@consola/harness-testing', false],
     ['testing/x.ts', '@consola/harness-testing/src/fakeCli.ts', false],
+    // The Codex harness's Node side where t3's runtime runs; its test kit and protocol nowhere.
+    ['runtime/x.ts', '@consola/harness-codex/server', true],
+    ['runtime/x.test.ts', '@consola/harness-codex/server', true],
+    ['testing/x.ts', '@consola/harness-codex/server', true],
+    ['core/x.ts', '@consola/harness-codex/server', false],
+    ['adapters/x.ts', '@consola/harness-codex/server', false],
+    ['bin.ts', '@consola/harness-codex/server', false],
+    ['runtime/x.ts', '@consola/harness-codex/client', false],
+    ['runtime/x.ts', '@consola/harness-codex/testing', false],
+    ['runtime/x.test.ts', '@consola/harness-codex/testing', false],
+    ['runtime/x.ts', '@consola/harness-codex/src/server.ts', false],
     ...[
       'core/x.ts',
       'runtime/x.ts',
