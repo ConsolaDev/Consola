@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LIMITS } from '../domain/limits.js';
 import { fakeClock } from '../testing/fakeClock.js';
 import type { CallReport, ReportAnswer, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
+import { createReporter } from './reporter.js';
 import { createResolveCache } from './resolveCache.js';
 
 /**
@@ -170,5 +171,113 @@ describe('the resolve cache', () => {
     api.answerReports('refused');
     expect(await cache.report([])).toBe('refused');
     expect(api.reported).toEqual([[]]);
+  });
+});
+
+/** A call the relay made, the `index`th of a run, to report. */
+const call = (index: number): CallReport => ({
+  workspaceId: 'workspace-sprocket',
+  sessionId: 'session-1',
+  connectionId: 'connection-linear',
+  server: SERVER,
+  tool: `tool_${index}`,
+  startedAtMs: Date.parse('2026-11-29T09:00:00.000Z') + index,
+  durationMs: 12,
+  outcome: 'ok',
+  refusal: null,
+  responseBytes: 40,
+  liveHash: null,
+});
+
+const calls = (from: number, count: number): CallReport[] =>
+  Array.from({ length: count }, (_, index) => call(from + index));
+
+describe('the reporter', () => {
+  it('sends the calls every five seconds, in the order made', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, 3)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs - 1);
+    expect(api.reported).toEqual([]);
+    await clock.advance(1);
+    expect(api.reported).toEqual([calls(0, 3)]);
+    // Nothing more to send: no report, and no timer left set.
+    await clock.advance(LIMITS.reportEveryMs * 3);
+    expect(api.reported).toHaveLength(1);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('sends a full batch at once, and no more than a batch in one report', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, LIMITS.reportBatch + 1)) reporter.add(each);
+    await clock.advance(0);
+    expect(api.reported.map((batch) => batch.length)).toEqual([LIMITS.reportBatch, 1]);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch + 1));
+  });
+
+  it('keeps the calls a report did not carry, and sends them again', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    api.answerReports('unavailable');
+    for (const each of calls(0, 2)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toEqual([calls(0, 2)]);
+    reporter.add(call(2));
+    api.answerReports('recorded');
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toEqual([calls(0, 2), calls(0, 3)]);
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toHaveLength(2);
+    // Said once as the API stopped taking them, once as it took them again: counts, nothing more.
+    expect(lines).toEqual([
+      'the API did not take a report of 2 calls; the relay keeps them and sends them again',
+      'the API takes reports again',
+    ]);
+  });
+
+  it('keeps 1000 calls at most while the API takes none, dropping the oldest by count', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    api.answerReports('unavailable');
+    for (const each of calls(0, 1005)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    api.answerReports('recorded');
+    api.reported.length = 0;
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual(calls(5, 1000));
+    expect(lines).toContain('dropped the 5 oldest calls the API has not taken, past the 1000 kept');
+  });
+
+  it('drops a report the API refused as a whole, saying how many', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    api.answerReports('refused');
+    for (const each of calls(0, 2)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    await clock.advance(LIMITS.reportEveryMs * 2);
+    expect(api.reported).toEqual([calls(0, 2)]);
+    expect(lines).toEqual(['the API refused a report of 2 calls as a whole; they are dropped']);
+  });
+
+  it('sends what it holds as it closes, and nothing after', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, 2)) reporter.add(each);
+    await reporter.close();
+    expect(api.reported).toEqual([calls(0, 2)]);
+    expect(clock.pending()).toBe(0);
+    reporter.add(call(9));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toHaveLength(1);
   });
 });
