@@ -96,15 +96,33 @@ async function setUp(
 }
 
 /** An agent's CLI on the run door, with a run's token. */
-async function agent(relay: RunningRelay, token = TOKEN, name = 'linear') {
+async function agent(
+  relay: RunningRelay,
+  token = TOKEN,
+  name = 'linear',
+  options: { fetch?: typeof fetch } = {},
+) {
+  const settings: ConstructorParameters<typeof StreamableHTTPClientTransport>[1] = {
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+  };
+  if (options.fetch !== undefined) settings.fetch = options.fetch;
   const transport = new StreamableHTTPClientTransport(
     new URL(`http://127.0.0.1:${relay.runPort}/mcp/${name}`),
-    { requestInit: { headers: { authorization: `Bearer ${token}` } } },
+    settings,
   );
   const client = new Client({ name: 'claude-code', version: '0.0.0' }, { capabilities: {} });
   await client.connect(transport);
   closers.push(() => client.close());
   return { client, transport };
+}
+
+/** Waits for `condition`, a few milliseconds at a time, failing with `what` past ten seconds. */
+async function until(condition: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`gave up waiting for ${what}`);
+    await new Promise((later) => setTimeout(later, 5));
+  }
 }
 
 async function mcpErrorOf(work: Promise<unknown>): Promise<McpError> {
@@ -383,15 +401,22 @@ describe('the relay', () => {
   it('ends a session idle for ten minutes, with its server’s, and the agent’s next request is 404', async () => {
     const clock = fakeClock(Date.now());
     const { relay, server } = await setUp({ clock });
-    const { transport } = await agent(relay);
-    const settled = () => new Promise((done) => setTimeout(done, 100));
-    // The agent's standing stream opens a moment after it connects: before the clock moves.
-    await settled();
-    // The first sweeps find it in use; the one past ten idle minutes ends it.
+    // The agent's standing stream opens a moment after it connects: the relay has answered it
+    // before the clock moves, so its start is the session's last use.
+    let standing = false;
+    const watching: typeof fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      if ((init?.method ?? 'GET') === 'GET') standing = true;
+      return answer;
+    };
+    const { transport } = await agent(relay, TOKEN, 'linear', { fetch: watching });
+    await until(() => standing, 'the agent’s standing stream');
+    // The sweeps up to ten minutes find it in use; the one past them ends it. Each sweep sets the
+    // next once it is done (it may ask the API first): wait for it to be set.
     await clock.advance(LIMITS.idleSessionMs);
-    await settled();
+    await until(() => clock.pending() > 0 || server.ended.length > 0, 'the next sweep');
     await clock.advance(SWEEP_EVERY_MS);
-    await settled();
+    await until(() => server.ended.length > 0, 'the server’s session to end');
     expect(server.ended).toHaveLength(1);
     const after = await post(
       `http://127.0.0.1:${relay.runPort}/mcp/linear`,
