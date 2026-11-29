@@ -105,8 +105,8 @@ workspace's runner, which starts every cloud session's sandbox), `packages/host`
 (`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
-app, the session gateway, the runner on local sandboxes and t3's client, with
-no credential), the packages forked out of t3code (`packages/acp-protocol`,
+app, the session gateway, the runner on local sandboxes and
+`conversation-client`, with no credential), the packages forked out of t3code (`packages/acp-protocol`,
 `@consola/acp-protocol`, and `packages/codex-protocol`,
 `@consola/codex-protocol`, both MIT) and the copied
 t3code packages under `vendor/t3code/` ("Vendored t3code", below). Turborepo

@@ -249,4 +249,5 @@ sockets' check are tested alone (`domain/domain.test.ts`,
 refused, the API's answers read strictly).
 
 `packages/cloud-session-e2e` runs a session end to end through this gateway,
-against the built cloud app and a runner on local sandboxes.
+against the built cloud app and a runner on local sandboxes, with
+`@consola/conversation-client` connecting as a page does.
