@@ -279,15 +279,17 @@ export function openSessionChat(
   const thread = () => view.conversation?.stream.projection?.thread;
   const showModels = () => show({ models: modelsOf(providers, thread()?.providerInstanceId) });
 
-  // Each failure is logged once, as it first shows: the client's words, never a pass.
-  let logged: unknown = null;
+  // A failure is logged as it first shows, and again only once it says something else: the
+  // client's words, which hold no pass and no address.
+  let logged: string | null = null;
   const onConnection = (state: SupervisorConnectionState) => {
     const connection = connectionOf(state);
-    if (state.lastFailure !== null && state.lastFailure !== logged) {
-      logged = state.lastFailure;
-      console.warn(
-        `A session's chat could not connect (${state.phase}): ${String(errorDisplayMessage(state.lastFailure))}`,
-      );
+    if (connection.kind === 'retrying' || connection.kind === 'blocked') {
+      const line = `A session's chat could not connect (${connection.kind}): ${connection.words}`;
+      if (line !== logged) console.warn(line);
+      logged = line;
+    } else if (connection.kind === 'connected') {
+      logged = null;
     }
     if (connection.kind !== view.connection.kind || !sameWords(connection, view.connection)) {
       show({ connection });
