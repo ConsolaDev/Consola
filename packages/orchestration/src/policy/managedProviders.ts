@@ -50,8 +50,10 @@ const PIN_BYPASS_FIELDS: ReadonlyMap<
 ]);
 
 /**
- * The drivers a policy may name, by the names users see: the settings forms of the harnesses the
- * host registers (`ProviderSettingsCatalog`). A policy naming any other is refused.
+ * The drivers a policy acts on, by the names users see: the settings forms of the harnesses the
+ * host registers (`ProviderSettingsCatalog`). What a policy says of any other driver is skipped
+ * (`makeManagedProviders`' `skipped`), as a saved instance of a driver the host did not register
+ * is never hydrated: a policy written for a machine with more harnesses still applies here.
  */
 const knownDriversOf = (
   catalog: ReadonlyArray<ProviderSettingsForm>,
@@ -294,14 +296,22 @@ export function makeManagedProviders(
   platform: NodeJS.Platform,
   catalog: ReadonlyArray<ProviderSettingsForm>,
 ):
-  | { readonly _tag: "Valid"; readonly providers: ManagedProviders }
+  | {
+      readonly _tag: "Valid";
+      readonly providers: ManagedProviders;
+      /** What the policy names of drivers the host did not register, each skipped, for a warning. */
+      readonly skipped: ReadonlyArray<string>;
+    }
   | { readonly _tag: "Invalid"; readonly reason: string } {
   const knownDrivers = knownDriversOf(catalog);
   // Windows reads a variable name without regard to case, so there a lock covers every spelling.
   const variableKey = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
+  const skipped: string[] = [];
+  // An allowed driver the host did not register stays in the list, which only ever narrows: no
+  // instance of it runs here, and a list naming only such drivers still allows none of the others.
   for (const driver of limits.allowedDrivers ?? []) {
     if (!knownDrivers.has(driver)) {
-      return { _tag: "Invalid", reason: `"${driver}" in allowedDrivers is not a known provider` };
+      skipped.push(`"${driver}" in allowedDrivers is not a provider this host registers`);
     }
   }
   const pins = new Map<ProviderDriverKind, ManagedProviderInstance>();
@@ -309,7 +319,10 @@ export function makeManagedProviders(
     const driver = ProviderDriverKind.make(rawDriver);
     const known = knownDrivers.get(driver);
     if (known === undefined) {
-      return { _tag: "Invalid", reason: `"${driver}" in instances is not a known provider` };
+      // No instance of it is hydrated here, so the pin has nothing to hold; kept, it would add a
+      // default instance of a driver the host cannot run.
+      skipped.push(`"${driver}" in instances is not a provider this host registers`);
+      continue;
     }
     const unsupported = pinnedFields(pin).find((field) => !known.configFields.has(field));
     if (unsupported !== undefined) {
@@ -609,5 +622,6 @@ export function makeManagedProviders(
       vetWrite,
       lockedInstanceFields,
     },
+    skipped,
   };
 }

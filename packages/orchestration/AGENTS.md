@@ -55,9 +55,16 @@ server named every harness; where it did, it now asks the host:
     form (its client entry's driver kind, label, settings schema and default
     instance, and a secret's destination field): which instance fields are
     secrets (`settingsSecrets.ts`, which keeps them out of the settings file
-    and redacts them for clients) and which drivers a managed policy may name
-    (`policy/managedProviders.ts`). By default none, so a host hands in a form
-    for every driver it registers.
+    and redacts them for clients) and which drivers a managed policy acts on
+    (`policy/managedProviders.ts`; what a policy says of any other driver, in
+    `allowedDrivers` or `instances`, is skipped with a logged warning, as a
+    saved instance of a driver the host did not register is never hydrated, so
+    a policy written for a machine with more harnesses still applies). By
+    default none, so a host hands in a form for every driver it registers. An
+    instance of a driver with no form here has no secret fields, so an
+    unregistered harness's API key in the settings file (an Antigravity
+    instance's `apiKey`, say) is neither moved to the secret store nor
+    redacted for clients.
   - `provider/ModelManifest.ts`'s `ModelManifestChecks`: a harness's rule for
     its part of a fetched or cached manifest (Claude's adapter metadata). The
     bundled manifest is not checked here.
@@ -160,8 +167,9 @@ need the orchestrator (`ClaudeOrchestration.integration.test.ts`,
 `CodexReplayRuns.integration.test.ts`), the registry's merges of Antigravity's
 snapshots (`provider/ProviderRegistry.antigravity.test.ts`, from t3's
 `AntigravityProvider.test.ts` at `c1bc3845`), text generation's routing
-(`textGeneration/TextGeneration.test.ts`) and the manifest's fallback to its
-bundled policy (`provider/ModelManifest.test.ts`).
+(`textGeneration/TextGeneration.test.ts`), the manifest's fallback to its
+bundled policy (`provider/ModelManifest.test.ts`) and a managed policy that
+names drivers the host does not register (`policy/managedProviders.test.ts`).
 
 The toolchain is t3's, as the harnesses': Effect 4, Vite+ for tests and
 `effect-tsgo` for types, over the vendored `tsconfig.base.json` with a copy of

@@ -565,7 +565,9 @@ entry files) are gone, and `pnpm-workspace.yaml` no longer lists `vendor/t3code/
   registry, over `@consola/harness-antigravity`'s new `./testing` kit; the ports
   (`orchestration-v2/ProviderTurnFailures.ts`, `provider/ProviderSettingsCatalog.ts`,
   `ModelManifest.ts`'s `ModelManifestChecks`, `terminal/Manager.ts`'s
-  `TerminalProviderEnvironment`); and the package's own `vite.config.ts`, `tsconfig.json`,
+  `TerminalProviderEnvironment`); `policy/managedProviders.test.ts` (a managed policy naming
+  drivers the host does not register is applied, those parts skipped with a warning, where t3
+  refused the whole file); and the package's own `vite.config.ts`, `tsconfig.json`,
   `tsconfig.effect.json`, setup files (`src/testing/`) and boundary test.
 
 - One copied file changed: `packages/ssh/src/launcherTestHarness.ts`, whose launcher test runs
@@ -573,7 +575,7 @@ entry files) are gone, and `pnpm-workspace.yaml` no longer lists `vendor/t3code/
   `../../packages/orchestration/src/cli/sshHelper.ts` (from this folder), where it moved. The
   helper stays in the orchestration only for that test (42.54 takes both).
 
-So no lifted file is left in this folder: the package holds 725 files under `src/` (23 of them
+So no lifted file is left in this folder: the package holds 726 files under `src/` (24 of them
 tests) where the tree held 793. Of the 31 copied packages, the 18 still here hold 1,073 files,
 as before; the three the lifted files pulled in (`ssh`, `tailscale`, `issue-tracker-jira`) stay,
 though nothing imports the Jira tracker any more (42.54, CON-222).

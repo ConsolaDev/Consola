@@ -1,6 +1,7 @@
 /**
  * ManagedPolicy - the administrator's machine-wide policy file, read once at startup. A file this
- * build cannot fully enforce stops the server instead of leaving it looking managed.
+ * build cannot fully enforce stops the server instead of leaving it looking managed. What it says
+ * of a driver the host did not register is skipped with a warning: no instance of one runs here.
  *
  * @module ManagedPolicy
  */
@@ -113,6 +114,9 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
         );
   if (providers?._tag === "Invalid") {
     return yield* new ManagedPolicyFileError({ path, reason: providers.reason });
+  }
+  for (const reason of providers?.skipped ?? []) {
+    yield* Effect.logWarning("Skipped part of the managed policy", { path, reason });
   }
   const lockedInstanceFields = providers?.providers.lockedInstanceFields ?? {};
   return ManagedPolicy.of({
