@@ -23,9 +23,12 @@ import { describe, expect, it } from 'vite-plus/test';
  * Nothing from `vendor/t3code` (no `@t3tools/*`), no other workspace package, no `node:` builtin,
  * no SDK, and no global that reaches the machine (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, the
  * clock, the timers, storage, `window`, and what else reaches the network or another page:
- * `Image`, `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`, `BroadcastChannel`). The client does its I/O only through the services the
+ * `Image`, `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`, `BroadcastChannel`,
+ * `MessageChannel`, `MessagePort`). The client does its I/O only through the services the
  * app hands in: `Socket.WebSocketConstructor` for its socket, `HttpClient.HttpClient` for the
- * host's routes before the socket, `SecureRandom` for a command's id, and Effect's own clock and
+ * host's routes before the socket, or a port the app relays to its host (the MessagePort driver's
+ * `PortProvider`, read through its own `HostPort` type, never the global's name), `SecureRandom`
+ * for a command's id, and Effect's own clock and
  * random for its timers and its backoff, which a test replaces. `TIMER_FILES` names the one file
  * that keeps a page timer, and why.
  *
@@ -51,7 +54,8 @@ const ALL = '*';
  * through them while naming no global. A module that also holds members that reach the machine
  * is listed with the members the client uses alone: `effect/socket/Socket`, whose
  * `layerWebSocketConstructorGlobal` calls `globalThis.WebSocket` (the client opens its socket
- * with the constructor it is handed, `WebSocketConstructor`); `effect/crypto/SecureRandom`, whose
+ * with the constructor it is handed, `WebSocketConstructor`, or makes one over the port it is
+ * handed, with `make` and the socket's errors); `effect/crypto/SecureRandom`, whose
  * `layerWebCrypto` and synchronous ids read `globalThis.crypto`; `effect/DateTime`, whose `now`
  * and `nowUnsafe` read the clock; `effect/http/HttpClient`, the service alone; and
  * `effect/rpc/RpcClient`, whose HTTP and worker protocols reach the network and other threads.
@@ -105,8 +109,15 @@ const EFFECT_MODULES: Readonly<Record<string, typeof ALL | readonly string[]>> =
   'effect/rpc/RpcSerialization': ['layerJson'],
   'effect/socket/Socket': [
     'Socket',
+    'SocketCloseError',
+    'SocketError',
     'SocketErrorReason',
+    'SocketReadError',
+    'SocketUpgradeError',
+    'SocketWriteError',
     'WebSocketConstructor',
+    'Writer',
+    'isCloseEvent',
     'layerWebSocket',
     'make',
   ],
@@ -192,6 +203,8 @@ const MACHINE_GLOBALS = [
   'open',
   'postMessage',
   'BroadcastChannel',
+  'MessageChannel',
+  'MessagePort',
   'Image',
   'RTCPeerConnection',
   'WebTransport',
