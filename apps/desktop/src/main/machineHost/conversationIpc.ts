@@ -21,9 +21,9 @@ import { ConversationService, hostSessionIdOf, startsAsConversation } from './Co
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
-import { machineHostFolders, machineHostProgram } from './hostProgram';
+import { machineHostFolders, machineHostLogFile, machineHostProgram } from './hostProgram';
 import { MachineHostProcess } from './MachineHostProcess';
-import { machineHostCalls } from './machineHostClient';
+import { loadRunnerProtocol, machineHostCalls } from './machineHostClient';
 import { openRelay } from './relay';
 import type { RelayPort } from './relay';
 
@@ -122,8 +122,17 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     stateDir: folders.stateDir,
     socketPath: folders.socketPath,
     env: getLoginEnv,
-    logFile: path.join(app.getPath('logs'), 'machine-host.log'),
+    logFile: machineHostLogFile({
+      installed: app.isPackaged && !isTest,
+      logs: app.getPath('logs'),
+      userData,
+    }),
   });
+  // `@consola/runner-protocol` (ESM) is loaded now, never as main's modules load: should
+  // `require` fail on it inside `app.asar`, only conversations stop, and say why.
+  void loadRunnerProtocol().catch((error: unknown) =>
+    console.error(`[conversations] ${error instanceof Error ? error.message : String(error)}`),
+  );
   const answers = new FolderAnswerStore(
     new JsonStateFile<FolderAnswersStateFile>(path.join(userData, 'folder-answers.json')),
   );
@@ -180,6 +189,9 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     });
   };
 
+  // How many ports main handed a window per session, for a test that a conversation stayed
+  // connected while its pane was away, rather than opened again.
+  const portsGiven = new Map<string, number>();
   guardedIpc.handle(
     IPC_CHANNELS.CONVERSATION_OPEN_PORT,
     async (event, sessionId: unknown, requestId: unknown): Promise<ConversationPortAnswer> => {
@@ -196,7 +208,11 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       }
       const window = windowOf(event.sender, event.senderFrame);
       watch(event.sender, window.id);
-      return service.openPort(window, sessionId, requestId);
+      const answer = await service.openPort(window, sessionId, requestId);
+      if (isTest && answer.status === 'port') {
+        portsGiven.set(sessionId, (portsGiven.get(sessionId) ?? 0) + 1);
+      }
+      return answer;
     },
   );
   guardedIpc.handle(
@@ -223,17 +239,22 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   const stopHost = () => void host.stop();
   app.on('will-quit', stopHost);
   if (isTest) exposeToTests('machineHost', { pid: () => host.pid, status: () => host.status });
+  if (isTest) {
+    exposeToTests('conversations', { portsGiven: (id: string) => portsGiven.get(id) ?? 0 });
+  }
 
   return {
     service,
     host,
-    // A host that is there to start: packaged, staged in development, or a test's. One that is
-    // starting or restarting counts; a missing one leaves new sessions terminals, as before.
+    // A host that is there to start (packaged, staged in development, or a test's) and can be
+    // counted on: one starting, or starting again after it ended once it was up, counts. A missing
+    // host, one whose last start ended before it was ready, and one main gave up on leave new
+    // sessions terminals, so the person can always make a session that works.
     startsAsConversation: (fields) =>
       startsAsConversation(
         fields,
         records.harnesses.getAll().find((harness) => harness.id === fields.harnessId),
-        'program' in program(),
+        'program' in program() && !host.failing,
       ),
     detachWindow: (contentsId) => {
       service.detachWindow(contentsId);

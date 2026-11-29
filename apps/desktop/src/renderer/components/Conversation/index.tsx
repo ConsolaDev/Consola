@@ -1,7 +1,8 @@
 import { Component, lazy, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '../../../shared/workspace';
-import { keepConversationsOf } from '../../services/conversationRegistry';
+import { keepConversationsOf, keepSessionsOf } from '../../services/conversationRegistry';
+import { useWorkspaceStore } from '../../stores/workspaceStore';
 import type { Workspace } from '../../../shared/workspace';
 import './styles.css';
 
@@ -30,19 +31,30 @@ export function SessionConversationPane({
   );
 }
 
+/** The ids of the conversation sessions among these. */
+const conversationIds = (sessions: readonly Session[]): Set<string> =>
+  new Set(sessions.filter((session) => session.onMachineHost).map((session) => session.id));
+
 /**
  * Lets go of the conversations this window holds for sessions it no longer shows the workspace
- * of: a session deleted, or the window on another workspace (`keepConversationsOf`).
+ * of: a session deleted, or the window on another workspace (`keepConversationsOf`). What is kept
+ * per session beside them (a composer's draft) goes only once its session is gone from every
+ * workspace (`keepSessionsOf`), read from the store as it changes, so the window's layout does
+ * not render again for another workspace's change.
  */
 export function useConversationHousekeeping(workspace: Workspace | undefined): void {
   const sessions = workspace?.sessions;
   useEffect(() => {
-    keepConversationsOf(
-      new Set(
-        (sessions ?? []).filter((session) => session.onMachineHost).map((session) => session.id),
-      ),
-    );
+    keepConversationsOf(conversationIds(sessions ?? []));
   }, [sessions]);
+  useEffect(() => {
+    const keep = (workspaces: readonly Workspace[]) =>
+      keepSessionsOf(conversationIds(workspaces.flatMap((candidate) => candidate.sessions)));
+    keep(useWorkspaceStore.getState().workspaces);
+    return useWorkspaceStore.subscribe((state, previous) => {
+      if (state.workspaces !== previous.workspaces) keep(state.workspaces);
+    });
+  }, []);
 }
 
 class PaneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {

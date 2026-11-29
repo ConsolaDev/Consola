@@ -4,8 +4,12 @@ import {
   CallToolRequestSchema,
   CallToolResultSchema,
   ErrorCode,
+  ListResourceTemplatesRequestSchema,
+  ListResourcesRequestSchema,
   ListToolsRequestSchema,
   ListToolsResultSchema,
+  ReadResourceRequestSchema,
+  ReadResourceResultSchema,
   isInitializeRequest,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { Clock, Hasher, Log, Progress, TokenCheck } from '../../application/ports.js';
@@ -38,10 +42,13 @@ import { RUN_WORDS } from '../../domain/words.js';
  *   session with the server before the SDK answers, so a server that cannot be reached is a 502
  *   with the door's words (503 while the API does not answer), and the CLI marks the server
  *   failed in seconds rather than listing nothing.
- * - **Only tools.** The SDK's `Server` declares `tools` (with `listChanged`) and nothing else, and
- *   answers every other method (`resources/*`, `prompts/*`, `completion/*`, `logging/setLevel`)
- *   "method not found" itself. A refusal is a JSON-RPC error whose message is the door's words
- *   alone (a plain `Error` with a `code`; an `McpError` would put "MCP error -32602:" before them).
+ * - **Tools, and an app's document.** The SDK's `Server` declares `tools` (with `listChanged`) and
+ *   `resources` with nothing more, since the SDK serves `resources/read` only for a server that
+ *   declares them and an MCP app's `ui://` document is read so (the door admits nothing else).
+ *   It lists no resource and no template, asking the server nothing, and answers every other
+ *   method (`resources/subscribe`, `prompts/*`, `completion/*`, `logging/setLevel`) "method not
+ *   found" itself. A refusal is a JSON-RPC error whose message is the door's words alone (a plain
+ *   `Error` with a `code`; an `McpError` would put "MCP error -32602:" before them).
  * - **A session the door ended closes** once the answer that found it out is sent, so the CLI's
  *   next request is a 404 and it opens another.
  * - **Sessions end**, since the CLI never sends `DELETE`: one with no request open (its standing
@@ -84,10 +91,17 @@ const PATH = /^\/mcp\/([^/]+)$/;
 /** A bearer token, of the shape a run's token has (`RUN_TOKEN_PATTERN`). */
 const BEARER = /^Bearer (\S+)$/i;
 const SERVER_INFO = { name: 'consola-relay', version: '0.0.0' };
+/** What the door offers an agent's CLI: tools, and the `resources/read` an app's document takes. */
+const CAPABILITIES = { tools: { listChanged: true }, resources: {} };
 
 /** How a refusal reaches the agent: its words alone, with a JSON-RPC code. */
 function refusalError(refusal: Refusal): Error {
-  const code = refusal.code === 'not_granted' ? ErrorCode.InvalidParams : -32_000;
+  const code =
+    refusal.code === 'not_granted' ||
+    refusal.code === 'app_only' ||
+    refusal.code === 'not_an_app_document'
+      ? ErrorCode.InvalidParams
+      : -32_000;
   return Object.assign(new Error(refusal.words), { code });
 }
 
@@ -282,7 +296,7 @@ export function createRunServer(options: {
 
   /** The SDK's server for one session, answering tools through the door's session. */
   const serverFor = (session: RunSession): Server => {
-    const mcp = new Server(SERVER_INFO, { capabilities: { tools: { listChanged: true } } });
+    const mcp = new Server(SERVER_INFO, { capabilities: CAPABILITIES });
     mcp.setRequestHandler(ListToolsRequestSchema, async () => {
       const tools = await session.listTools();
       if (tools instanceof Refusal) throw refusalError(tools);
@@ -307,6 +321,15 @@ export function createRunServer(options: {
       if (result instanceof Refusal) throw refusalError(result);
       return CallToolResultSchema.parse(result);
     });
+    // An MCP app's document; the door refuses any other read, in words, and sends it nowhere.
+    mcp.setRequestHandler(ReadResourceRequestSchema, async (request, extra) => {
+      const result = await session.readResource(request.params.uri, extra.signal);
+      if (result instanceof Refusal) throw refusalError(result);
+      return ReadResourceResultSchema.parse(result);
+    });
+    // The resources a run reaches are its tools' documents alone, which no list names.
+    mcp.setRequestHandler(ListResourcesRequestSchema, () => ({ resources: [] }));
+    mcp.setRequestHandler(ListResourceTemplatesRequestSchema, () => ({ resourceTemplates: [] }));
     return mcp;
   };
 

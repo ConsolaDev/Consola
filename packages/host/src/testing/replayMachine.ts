@@ -14,10 +14,12 @@
  * recording is left unplayed fails as it stops. With `CONSOLA_TEST_OUTBOUND_FILE=<file>`, every
  * frame an instance's adapter sends the SDK is appended to that file as a JSON line, so a test
  * reads the prompt a harness built (an image block read from the stored file) even when it is
- * not the recording's. With `CONSOLA_TEST_MCP_APP=<file>`, every instance's CLI answers its MCP
- * connection for the stand-in server that file holds (`mcpAppReplay.ts`), as `replaySession.ts`'
- * does, so a tool of that server that names a `ui://` document is drawn as an app; the MCP app
- * fixture (`MCP_APP_REPLAY_FIXTURE`) with no file replays `replayScrapeApp()`.
+ * not the recording's. With `CONSOLA_TEST_REPLAY_PACE_MS=<n>`, each recorded frame waits n ms
+ * before it is emitted (`pacedTranscript`), so a turn streams for a while. With
+ * `CONSOLA_TEST_MCP_APP=<file>`, every instance's CLI answers its MCP connection for the stand-in
+ * server that file holds (`mcpAppReplay.ts`), as `replaySession.ts`' does, so a tool of that
+ * server that names a `ui://` document is drawn as an app; the MCP app fixture
+ * (`MCP_APP_REPLAY_FIXTURE`) with no file replays `replayScrapeApp()`.
  */
 import { appendFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -35,7 +37,12 @@ import {
   replayScrapeApp,
   withMcpAppCapabilities,
 } from './mcpAppReplay.ts';
-import { loadReplay, replayClaudeDriverPerInstance, transcriptPart } from './replay.ts';
+import {
+  loadReplay,
+  pacedTranscript,
+  replayClaudeDriverPerInstance,
+  transcriptPart,
+} from './replay.ts';
 
 const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
 const outboundFile = process.env.CONSOLA_TEST_OUTBOUND_FILE;
@@ -51,6 +58,7 @@ const mcpApp =
     : fixture === MCP_APP_REPLAY_FIXTURE
       ? replayScrapeApp()
       : undefined;
+const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 runMachineProcess(
   fixture === 'none'
@@ -58,8 +66,10 @@ runMachineProcess(
     : Effect.scoped(
         Effect.gen(function* () {
           const { transcript } = yield* loadReplay(fixture);
-          const recorded =
-            part === undefined ? transcript : transcriptPart(transcript, Number(part));
+          const recorded = pacedTranscript(
+            part === undefined ? transcript : transcriptPart(transcript, Number(part)),
+            paceMs,
+          );
           const played = mcpApp === undefined ? recorded : withMcpAppCapabilities(recorded);
           return yield* machineCommand(argv, (options) =>
             makeMachineSessionsForTests(

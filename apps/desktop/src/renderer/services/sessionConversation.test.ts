@@ -12,6 +12,7 @@ import {
   openSessionConversation,
   portProviderOf,
 } from './sessionConversation';
+import type { SessionConversation, SessionConversationView } from './sessionConversation';
 
 const question: ConversationFolderQuestion = {
   cwd: '/Users/sprocket/catalog-portal',
@@ -165,5 +166,54 @@ describe("an MCP app's document, as the window asks main for it (42.43, CON-211)
         input: { appItemId: 'x', name: 'y' },
       } as never),
     ).rejects.toThrow(/closed/);
+  });
+});
+
+/** Waits until the conversation's view is what `ready` asks for. */
+const until = (
+  conversation: SessionConversation,
+  ready: (view: SessionConversationView) => boolean,
+): Promise<SessionConversationView> =>
+  new Promise((resolve, reject) => {
+    const settle = () => {
+      if (!ready(conversation.view())) return;
+      clearTimeout(timer);
+      stop();
+      resolve(conversation.view());
+    };
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error(`The view stayed ${JSON.stringify(conversation.view().access)}.`));
+    }, 5000);
+    const stop = conversation.subscribe(settle);
+    settle();
+  });
+
+describe('a refusal, which may not last', () => {
+  it("asks main again on the person's Try again", async () => {
+    const words = "This session's folder is not there: /Users/sprocket/catalog-portal";
+    const answers: OpenedConversation[] = [
+      { status: 'refused', reason: words },
+      { status: 'question', question },
+    ];
+    const openPort = vi.fn(
+      async (): Promise<OpenedConversation> =>
+        answers.shift() ?? { status: 'refused', reason: words },
+    );
+    const conversation = openSessionConversation(
+      { id: 'session-1', claudeSessionId: 'thread-1' },
+      { openPort, answerFolder: vi.fn(), appDocumentAddress: vi.fn() },
+    );
+    try {
+      const refused = await until(conversation, (view) => view.access.kind === 'refused');
+      expect(refused.access).toEqual({ kind: 'refused', words });
+
+      conversation.retry();
+      const asked = await until(conversation, (view) => view.access.kind === 'question');
+      expect(asked.access).toMatchObject({ kind: 'question', question });
+      expect(openPort).toHaveBeenCalledTimes(2);
+    } finally {
+      conversation.close();
+    }
   });
 });

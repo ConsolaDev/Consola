@@ -1,14 +1,23 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MachineHostProcess, MachineHostUnavailable } from './MachineHostProcess';
+import { MachineHostProcess, MachineHostUnavailable, oldLogOf } from './MachineHostProcess';
 
 /**
  * A stand-in for the machine host: it records each start (its arguments and the variables main
  * sets) and prints the ready line for the socket it was given, then behaves as `FAKE_HOST` says:
- * `serve` until SIGTERM, `crash` a moment after it is ready, `garble` its first line, or `stubborn`
- * (ignore SIGTERM).
+ * `serve` until SIGTERM, `crash` a moment after it is ready, `garble` its first line, `stubborn`
+ * (ignore SIGTERM), or `refused` (say why on stderr, as the host does, and exit before its ready
+ * line).
  */
 const FAKE_HOST = `
 import { appendFileSync } from 'node:fs';
@@ -21,6 +30,10 @@ appendFileSync(process.env.FAKE_HOST_RECORD, JSON.stringify({
   cwd: process.cwd(),
 }) + '\\n');
 const mode = process.env.FAKE_HOST;
+if (mode === 'refused') {
+  process.stderr.write("consola-machine-host: The socket's folder /tmp/consola-501-sprocket belongs to another user.\\n");
+  process.exit(1);
+}
 if (mode === 'garble') process.stdout.write('hello\\n');
 else process.stdout.write(JSON.stringify({ type: 'ready', socket }) + '\\n');
 if (mode === 'stubborn') process.on('SIGTERM', () => undefined);
@@ -153,6 +166,69 @@ describe('MachineHostProcess', () => {
     const pid = host.pid as number;
     await host.stop();
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  it('gives up on a host that cannot start, saying why in its own last words', async () => {
+    for (const withLog of [false, true]) {
+      const { dir, options, starts } = setUp('refused');
+      const logFile = join(dir, 'logs', 'machine-host.log');
+      const host = new MachineHostProcess({
+        ...options,
+        giveUpAfter: 3,
+        ...(withLog ? { logFile } : {}),
+      });
+      hosts.push(host);
+      const waiting = host.ready(10_000);
+      host.start();
+      await expect(waiting).rejects.toThrow(MachineHostUnavailable);
+      expect(host.status).toBe('failed');
+      expect(host.failing).toBe(true);
+      expect(host.problem).toBe(
+        `The machine host stopped before it was ready 3 times in a row, so Consola no longer starts it: The socket's folder /tmp/consola-501-sprocket belongs to another user. Quit and open Consola again to try once more.${withLog ? ` Its log is ${logFile}.` : ''}`,
+      );
+      await expect(host.ready()).rejects.toThrow('3 times in a row');
+      // It is not started again.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(starts()).toHaveLength(3);
+    }
+  });
+
+  it('is failing from a start that ends before it is ready until a start is ready', async () => {
+    let launches = 0;
+    const seen: boolean[] = [];
+    const { options } = setUp('refused');
+    const flaky: MachineHostProcess = new MachineHostProcess({
+      ...options,
+      env: () => {
+        launches += 1;
+        return { ...options.env(), FAKE_HOST: launches === 1 ? 'refused' : 'serve' };
+      },
+      // As it schedules the start again: the first start ended before its ready line.
+      log: (line) => {
+        if (line.includes('starting it again')) seen.push(flaky.failing);
+      },
+    });
+    hosts.push(flaky);
+    expect(flaky.failing).toBe(false);
+    flaky.start();
+    expect(flaky.failing).toBe(false);
+    await flaky.ready();
+    expect(seen).toEqual([true]);
+    expect(flaky.failing).toBe(false);
+  });
+
+  it('caps its log: past the cap it moves to the old log, at a start', async () => {
+    const { dir, options } = setUp('serve');
+    const logFile = join(dir, 'logs', 'machine-host.log');
+    const host = new MachineHostProcess({ ...options, logFile, logMaxBytes: 1024 });
+    hosts.push(host);
+    mkdirSync(join(dir, 'logs'));
+    writeFileSync(logFile, 'sprocket\n'.repeat(400));
+    host.start();
+    await host.ready();
+    expect(oldLogOf(logFile)).toBe(join(dir, 'logs', 'machine-host.old.log'));
+    expect(readFileSync(oldLogOf(logFile), 'utf8')).toBe('sprocket\n'.repeat(400));
+    expect(statSync(logFile).size).toBeLessThan(1024);
   });
 
   it('says why when there is no program, and starts one that appears later', async () => {

@@ -145,11 +145,28 @@ const describe = (cause: Cause.Cause<unknown>): string => {
 };
 
 /**
- * Runs `program` as the machine host's process: logs to stderr; SIGTERM and SIGINT interrupt it
- * (every session closes, then the composition), then the process exits 0, or 1 past
- * `SHUTDOWN_GRACE`; a failure exits 1 with its message on stderr.
+ * The variables that only start the host, and that none of its children may see:
+ * `ELECTRON_RUN_AS_NODE`, with which desktop main runs it on Electron's own Node. Left in its
+ * environment, every CLI it starts and every command an agent runs would get it (Codex hands its
+ * environment on whole), and an Electron app among them (`electron .`, a dev server's, an
+ * editor's) would run as plain Node and exit.
+ */
+export const LAUNCH_ONLY_VARIABLES: readonly string[] = ['ELECTRON_RUN_AS_NODE'];
+
+/** Takes `LAUNCH_ONLY_VARIABLES` out of `env`, the process's own as the host starts. */
+export const forgetLaunchVariables = (env: NodeJS.ProcessEnv): void => {
+  for (const name of LAUNCH_ONLY_VARIABLES) delete env[name];
+};
+
+/**
+ * Runs `program` as the machine host's process: first takes the variables that only started it
+ * out of its environment (`forgetLaunchVariables`), before anything it runs can inherit them;
+ * logs to stderr; SIGTERM and SIGINT interrupt it (every session closes, then the composition),
+ * then the process exits 0, or 1 past `SHUTDOWN_GRACE`; a failure exits 1 with its message on
+ * stderr.
  */
 export const runMachineProcess = <E>(program: Effect.Effect<void, E>): void => {
+  forgetLaunchVariables(process.env);
   let armed = false;
   const armForcedExit = () => {
     if (armed) return;

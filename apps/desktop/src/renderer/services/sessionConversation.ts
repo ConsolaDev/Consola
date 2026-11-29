@@ -63,9 +63,11 @@ import type { HeldConversation } from './conversationRegistry';
  *   view shows the question (`access.kind === 'question'`); the person's answer goes to main
  *   (`answerFolder`), which keeps it by the folder, and only then is the port asked for again.
  *   Nothing here answers it: no default, no timer, no message from the page.
- * - **A refusal is final** in main's words (a session that runs in a terminal, a folder answered
- *   no after its conversation began loading it): the connection stays blocked, and says so.
- *   A host that is not there yet (starting, restarting) is tried again with backoff.
+ * - **A refusal waits for the person** in main's words (a session that runs in a terminal, a
+ *   folder answered no after its conversation began loading it, a folder not there): the
+ *   connection stays blocked, and says so, until the person's Try again (`retry`), which the pane
+ *   also calls when it is shown again, since some refusals do not last. A host that is not there
+ *   yet (starting, restarting) is tried again with backoff.
  * - **It outlives its view.** The pane unmounts on every tab switch; the client stays connected,
  *   held by the window (`conversationRegistry.ts`), so the conversation runs on in the host and a
  *   remount draws what it holds and follows on from its last sequence. A host that restarts

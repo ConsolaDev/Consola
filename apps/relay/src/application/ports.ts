@@ -22,6 +22,13 @@ export type CallResult = {
   isError?: boolean;
 };
 
+/**
+ * A resource read's answer as the MCP SDK's `ReadResourceResultSchema` read it (`resources/read`:
+ * here, only an MCP app's `ui://` document). As with a `CallResult`, a value carries every field
+ * the parse kept, the contents' `_meta` (an app's content security policy) among them.
+ */
+export type ReadResult = { contents: unknown[] };
+
 /** How far a call has got, as the server says (MCP's `notifications/progress`, less its token). */
 export type Progress = { progress: number; total?: number; message?: string };
 
@@ -43,6 +50,11 @@ export type Upstream = {
     signal: AbortSignal,
     onProgress?: (progress: Progress) => void,
   ): Promise<CallResult>;
+  /**
+   * Reads one resource of the server (`resources/read`), held to the guard's cap on an answer
+   * and `LIMITS.connectMs`. The use case asks only for an app's `ui://` document.
+   */
+  read(uri: string, signal: AbortSignal): Promise<ReadResult>;
   /** Ends the session with the server and every request still open. Never fails. */
   close(): Promise<void>;
 };

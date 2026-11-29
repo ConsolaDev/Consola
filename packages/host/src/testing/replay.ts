@@ -203,6 +203,20 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
 });
 
 /**
+ * `transcript` with every recorded frame waiting `paceMs` before it is emitted (`afterMs`), so a
+ * turn streams for a while: a test's program reads it from `CONSOLA_TEST_REPLAY_PACE_MS`.
+ */
+export const pacedTranscript = (transcript: ReplayTranscript, paceMs: number): ReplayTranscript =>
+  paceMs > 0
+    ? {
+        ...transcript,
+        entries: transcript.entries.map((entry) =>
+          entry.type === 'emit_inbound' ? { ...entry, afterMs: paceMs } : entry,
+        ),
+      }
+    : transcript;
+
+/**
  * One CLI process's share of a recording that ran the CLI more than once (`multi_turn_restart`:
  * a turn, a restart, then a turn that resumes the first one's conversation): part `n` (from 1) is
  * the entries from the `n`th `query.open` up to the next, so a host that stops between the two
