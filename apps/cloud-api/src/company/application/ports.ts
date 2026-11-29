@@ -16,7 +16,12 @@ import type {
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
-import type { HeldCopy, RecordSealing, SessionRecord } from '../domain/sessionRecord.js';
+import type {
+  HeldCopy,
+  KeptAppDocument,
+  RecordSealing,
+  SessionRecord,
+} from '../domain/sessionRecord.js';
 import type { Sealed } from '../domain/slack.js';
 import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
 import type {
@@ -448,6 +453,11 @@ export type ConversationRecordStore = {
    * null when the workspace holds no sealed record of the session.
    */
   recordTextOf(workspaceId: string, sessionId: string): Promise<string | null>;
+  /**
+   * An MCP app document a sealed record of the session keeps beside it, by the attachment id its
+   * entry names, with its bytes; null when none is kept under that id.
+   */
+  appDocumentOf(sessionId: string, attachmentId: string): Promise<KeptAppDocument | null>;
 };
 
 /**
@@ -458,6 +468,8 @@ export type ConversationRecordStore = {
 export type RecordCopyPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
   records: ConversationRecordStore;
   report: (line: string) => void;
+  /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
+  sha256: (bytes: Uint8Array) => string;
 };
 
 /** What reading a session's record needs: the sessions the caller sees, and their records. */
@@ -477,6 +489,8 @@ export type GatewayPorts = {
   addresses: HostAddressPolicy;
   /** Hears a route refused for an address the deployment does not call, by session id alone. */
   report: (line: string) => void;
+  /** The MCP app documents sealed records keep beside them. */
+  records: Pick<ConversationRecordStore, 'appDocumentOf'>;
 };
 
 /**

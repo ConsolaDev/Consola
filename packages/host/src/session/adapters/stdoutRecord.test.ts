@@ -1,0 +1,501 @@
+import { CommandId, ThreadId } from '@consola/conversation';
+import type {
+  OrchestrationV2StoredEvent,
+  OrchestrationV2ThreadStreamItem,
+} from '@consola/conversation';
+import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
+import type { SessionSpec } from '../../core/sessionSpec.ts';
+import * as ThreadRuntime from '../../runtime/threadRuntime.ts';
+import {
+  foldThreadStream,
+  printedRecord,
+  projectionJson,
+  quietSequence,
+  sealedPrintedRecord,
+} from '../../testing/conversationRecord.ts';
+import { isolateMachine } from '../../testing/machine.ts';
+import {
+  MCP_APP_REPLAY_FIXTURE,
+  replayMcpAnswers,
+  replayScrapeApp,
+  withMcpAppCapabilities,
+} from '../../testing/mcpAppReplay.ts';
+import {
+  loadReplay,
+  REPLAY_TIMEOUT_MS,
+  replayClaudeDriver,
+  sendMessage,
+  sessionSpec,
+  statuses,
+  waitForSnapshot,
+  withState,
+} from '../../testing/replay.ts';
+import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
+import { appDocumentChunks, printRecord } from './stdoutRecord.ts';
+
+/** Every test runs on a machine of its own, with fake CLIs (`../../testing/machine.ts`). */
+isolateMachine();
+
+/** These tests run offline: any request through `fetch` fails the test. */
+const fetched: string[] = [];
+beforeAll(() => {
+  vi.stubGlobal('fetch', (input: string | URL | Request) => {
+    fetched.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    return Promise.reject(new Error('These tests make no network request.'));
+  });
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+afterEach(() => {
+  expect(fetched.splice(0)).toEqual([]);
+});
+
+/** Runs `body` on a session whose Claude driver replays `tool_call_denied_write`. */
+const withReplay = <A, E>(
+  body: (session: {
+    readonly spec: SessionSpec;
+    readonly handle: ThreadRuntime.ThreadHandle;
+    /** Sends the fixture's message, answers its approval with a decline, and waits for the end. */
+    readonly runTurn: Effect.Effect<number, never, Scope.Scope>;
+  }) => Effect.Effect<A, E, Scope.Scope>,
+) =>
+  Effect.gen(function* () {
+    const { variant, transcript, text, cwd } = yield* loadReplay('tool_call_denied_write');
+    return yield* withState((stateDir) =>
+      Effect.gen(function* () {
+        const runtime = yield* ThreadRuntime.ThreadRuntime;
+        const spec = sessionSpec('tool_call_denied_write', cwd, variant.modelSelection);
+        const handle = yield* runtime.open(spec);
+        const runTurn = Effect.gen(function* () {
+          yield* handle
+            .dispatch(sendMessage(spec, text, variant.modelSelection))
+            .pipe(Effect.forkScoped);
+          const waiting = yield* waitForSnapshot(handle, (current) =>
+            current.runtimeRequests.some((request) => request.status === 'pending'),
+          );
+          const request = waiting.runtimeRequests.find(
+            (candidate) => candidate.status === 'pending',
+          );
+          if (request === undefined) return yield* Effect.die(new Error('no request'));
+          yield* handle.dispatch({
+            type: 'runtime-request.respond',
+            commandId: CommandId.make(`command:${spec.sessionId}:respond-1`),
+            threadId: ThreadId.make(spec.sessionId),
+            requestId: request.id,
+            decision: 'decline',
+          });
+          yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+          return yield* quietSequence(handle);
+        }).pipe(Effect.orDie);
+        return yield* body({ spec, handle, runTurn });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          ThreadRuntime.layerForTests({ stateDir }, { drivers: [replayClaudeDriver(transcript)] }),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.runPromise);
+
+/**
+ * Runs `body` on a session whose Claude replays an MCP app (`MCP_APP_REPLAY_FIXTURE`, its scrape
+ * drawn from `document`), once its turn has ended; `appDocument` reads what the orchestration saved.
+ */
+const withAppReplay = <A, E>(
+  document: string,
+  body: (session: {
+    readonly spec: SessionSpec;
+    readonly handle: ThreadRuntime.ThreadHandle;
+  }) => Effect.Effect<A, E, Scope.Scope>,
+) =>
+  Effect.gen(function* () {
+    const { variant, transcript, text, cwd } = yield* loadReplay(MCP_APP_REPLAY_FIXTURE);
+    return yield* withState((stateDir) =>
+      Effect.gen(function* () {
+        const runtime = yield* ThreadRuntime.ThreadRuntime;
+        const spec = sessionSpec(MCP_APP_REPLAY_FIXTURE, cwd, variant.modelSelection);
+        const handle = yield* runtime.open(spec);
+        yield* handle
+          .dispatch(sendMessage(spec, text, variant.modelSelection))
+          .pipe(Effect.forkScoped);
+        yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+        yield* quietSequence(handle);
+        return yield* body({ spec, handle });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          ThreadRuntime.layerForTests(
+            { stateDir },
+            {
+              drivers: [
+                replayClaudeDriver(
+                  withMcpAppCapabilities(transcript),
+                  [],
+                  replayMcpAnswers(replayScrapeApp(document)),
+                ),
+              ],
+              runtimeMode: 'full-access',
+            },
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.runPromise);
+
+/** The app the stored conversation's tool rows name, by their attachment ids. */
+const drawnApps = (projection: { readonly turnItems: readonly unknown[] } | null) =>
+  (projection?.turnItems ?? []).flatMap((item) => {
+    const tool = item as {
+      readonly type?: string;
+      readonly toolName?: string;
+      readonly output?: unknown;
+    };
+    if (tool.type !== 'dynamic_tool') return [];
+    const app = mcpAppFromToolItem({ toolName: tool.toolName, output: tool.output });
+    return app === undefined ? [] : [app];
+  });
+
+/** What a printer wrote: each line's text, as it reached stdout. */
+const collector = () => {
+  const texts: string[] = [];
+  return {
+    texts,
+    write: (text: string) => Effect.sync(() => void texts.push(text)),
+  };
+};
+
+/** What a printer wrote, read as a runner reads it; every text a whole line, `type` first. */
+const copiedFrom = (texts: readonly string[]) => {
+  for (const text of texts) {
+    expect(text.endsWith('\n')).toBe(true);
+    expect(text.startsWith('{"type":"record-')).toBe(true);
+  }
+  const copied = printedRecord(texts);
+  expect(copied.inOrder).toBe(true);
+  return copied;
+};
+
+const sealedProjection = sealedPrintedRecord;
+
+/** The thread's stored events through `through`, as `events()` replays them. */
+const storedThrough = (handle: ThreadRuntime.ThreadHandle, through: number) =>
+  handle.events().pipe(
+    Stream.takeUntil((stored) => stored.sequence >= through),
+    Stream.runCollect,
+    Effect.map((events): OrchestrationV2StoredEvent[] => Array.from(events)),
+  );
+
+describe('printRecord', () => {
+  it(
+    'prints the head, each event as the thread stores it and record-done whole; sealed, it folds to what a client watching saw',
+    () =>
+      withReplay(({ spec, handle, runTurn }) =>
+        Effect.gen(function* () {
+          // A client joining as the session starts, as the host's socket serves it.
+          const joinedAt = handle.snapshotSequence();
+          const joined: OrchestrationV2ThreadStreamItem = {
+            kind: 'snapshot',
+            snapshotSequence: joinedAt,
+            projection: projectThreadProjectionForWire(handle.snapshot()),
+          };
+          const out = collector();
+          const record = yield* printRecord({
+            handle,
+            sessionId: spec.sessionId,
+            write: out.write,
+          });
+
+          const through = yield* runTurn;
+          const after = yield* handle.events(joinedAt).pipe(
+            Stream.takeUntil((stored) => stored.sequence >= through),
+            Stream.runCollect,
+          );
+          const live = foldThreadStream([
+            joined,
+            ...Array.from(
+              after,
+              ({ sequence, event }): OrchestrationV2ThreadStreamItem => ({
+                kind: 'event',
+                sequence,
+                event,
+              }),
+            ),
+          ]);
+          yield* record.done;
+
+          const copied = copiedFrom(out.texts);
+          const stored = yield* storedThrough(handle, through);
+          expect(copied.head?.threadId).toBe(spec.sessionId);
+          expect(copied.head?.startedAt).toBe(DateTime.formatIso(stored[0]!.event.occurredAt));
+          expect(copied.events.map((event) => (event as { sequence: number }).sequence)).toEqual(
+            stored.map((event) => event.sequence),
+          );
+          expect(copied.done).toEqual({ copy: 'whole', events: stored.length, appDocuments: 0 });
+          expect(copied.after).toEqual([]);
+
+          const sealed = sealedProjection(copied);
+          expect(sealed.cutOff).toBeNull();
+          expect(sealed.projection?.runs.map((run) => run.status)).toEqual(['completed']);
+          expect(projectionJson(sealed.projection)).toEqual(projectionJson(live));
+
+          // Once: asked again, and as its scope closes, it prints nothing more.
+          yield* record.done;
+          expect(copiedFrom(out.texts).after).toEqual([]);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'starts with what is stored when it starts, and its scope’s close prints record-done',
+    () =>
+      withReplay(({ spec, handle, runTurn }) =>
+        Effect.gen(function* () {
+          const through = yield* runTurn;
+          const out = collector();
+          yield* printRecord({ handle, sessionId: spec.sessionId, write: out.write }).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                while (copiedFrom(out.texts).events.length < 2) {
+                  yield* Effect.sleep(Duration.millis(10));
+                }
+              }),
+            ),
+            Effect.scoped,
+          );
+          const copied = copiedFrom(out.texts);
+          const stored = yield* storedThrough(handle, through);
+          expect(copied.done).toEqual({ copy: 'whole', events: stored.length, appDocuments: 0 });
+          expect(sealedProjection(copied).projection?.runs.map((run) => run.status)).toEqual([
+            'completed',
+          ]);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'stops at the first event that would take the record past its cap, and says too-large',
+    () =>
+      withReplay(({ spec, handle, runTurn }) =>
+        Effect.gen(function* () {
+          const through = yield* runTurn;
+          const stored = yield* storedThrough(handle, through);
+          const out = collector();
+          const record = yield* printRecord({
+            handle,
+            sessionId: spec.sessionId,
+            write: out.write,
+            // Room for the head and the first few events, not the whole turn.
+            limits: {
+              lineMaxBytes: 4 * 1024 * 1024,
+              recordMaxBytes: 4000,
+              appDocumentsMaxBytes: 2000,
+            },
+          });
+          yield* record.done;
+          const copied = copiedFrom(out.texts);
+          expect(copied.done?.copy).toBe('too-large');
+          expect(copied.done?.events).toBe(copied.events.length);
+          expect(copied.events.length).toBeGreaterThan(0);
+          expect(copied.events.length).toBeLessThan(stored.length);
+          // The first of the thread's, in order, and nothing after.
+          expect(copied.events.map((event) => (event as { sequence: number }).sequence)).toEqual(
+            stored.slice(0, copied.events.length).map((event) => event.sequence),
+          );
+          expect(
+            out.texts.reduce((sum, text) => sum + Buffer.byteLength(text) - 1, 0),
+          ).toBeLessThan(4000 + 200);
+          expect(sealedProjection(copied).cutOff).toBe('too-large');
+
+          // A line over the line's cap ends it the same way.
+          const lines = collector();
+          const tight = yield* printRecord({
+            handle,
+            sessionId: spec.sessionId,
+            write: lines.write,
+            limits: { lineMaxBytes: 10, recordMaxBytes: 32 * 1024 * 1024, appDocumentsMaxBytes: 0 },
+          });
+          yield* tight.done;
+          expect(copiedFrom(lines.texts).done).toEqual({
+            copy: 'too-large',
+            events: 0,
+            appDocuments: 0,
+          });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'says fell-behind when its subscription fails, or when it has not printed what was stored by the catch-up',
+    () =>
+      withReplay(({ spec, handle, runTurn }) =>
+        Effect.gen(function* () {
+          yield* runTurn;
+          // t3 fails a subscriber that falls past its buffer's budget.
+          const failing = collector();
+          const failed = yield* printRecord({
+            handle: {
+              snapshotSequence: handle.snapshotSequence,
+              appDocument: handle.appDocument,
+              events: () =>
+                handle.events().pipe(
+                  Stream.take(3),
+                  Stream.concat(
+                    Stream.fail(
+                      new ThreadRuntime.ThreadRuntimeError({
+                        sessionId: spec.sessionId,
+                        operation: 'events',
+                        cause: new Error('The live event buffer is full.'),
+                      }),
+                    ),
+                  ),
+                ),
+            },
+            sessionId: spec.sessionId,
+            write: failing.write,
+          });
+          yield* failed.done;
+          const copied = copiedFrom(failing.texts);
+          expect(copied.done).toEqual({ copy: 'fell-behind', events: 3, appDocuments: 0 });
+          expect(sealedProjection(copied).cutOff).toBe('copy-fell-behind');
+
+          // Events still to come when the session stops, past the catch-up.
+          const slow = collector();
+          const behind = yield* printRecord({
+            handle: {
+              snapshotSequence: handle.snapshotSequence,
+              appDocument: handle.appDocument,
+              events: () => handle.events().pipe(Stream.take(2), Stream.concat(Stream.never)),
+            },
+            sessionId: spec.sessionId,
+            write: slow.write,
+            catchUp: Duration.millis(100),
+          });
+          yield* behind.done;
+          expect(copiedFrom(slow.texts).done).toEqual({
+            copy: 'fell-behind',
+            events: 2,
+            appDocuments: 0,
+          });
+
+          // No event at all: no head, so no record and no record-done.
+          const none = collector();
+          const nothing = yield* printRecord({
+            handle: { ...handle, events: () => Stream.never },
+            sessionId: spec.sessionId,
+            write: none.write,
+            catchUp: Duration.millis(50),
+          });
+          yield* nothing.done;
+          expect(none.texts).toEqual([]);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe("the record's app documents", () => {
+  it("cuts a document's text into chunks where characters start, and refuses bytes that are not UTF-8", () => {
+    const text = `${'a'.repeat(5)}é€😀${'b'.repeat(3)}`;
+    const bytes = new TextEncoder().encode(text);
+    for (const max of [4, 5, 6, 7, 9]) {
+      const chunks = appDocumentChunks(bytes, max);
+      expect(chunks?.join('')).toBe(text);
+      for (const chunk of chunks ?? []) {
+        expect(new TextEncoder().encode(chunk).byteLength).toBeLessThanOrEqual(max);
+      }
+    }
+    expect(appDocumentChunks(new Uint8Array([0x61, 0xff, 0x62]), 4)).toBeNull();
+    expect(appDocumentChunks(new Uint8Array(0))).toEqual([]);
+  });
+
+  it(
+    'carries a saved app document after the event that names it, its bytes in chunks, and the cell keeps it',
+    () =>
+      // Past a chunk's 512 KiB, with characters of every UTF-8 length at the cuts.
+      withAppReplay(
+        `<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
+        ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const out = collector();
+            const record = yield* printRecord({
+              handle,
+              sessionId: spec.sessionId,
+              write: out.write,
+            });
+            yield* record.done;
+            const copied = copiedFrom(out.texts);
+            expect(copied.appDocuments).toHaveLength(1);
+            expect(copied.appDocumentChunks.length).toBeGreaterThanOrEqual(3);
+            expect(copied.done).toEqual({
+              copy: 'whole',
+              events: copied.events.length,
+              appDocuments: 1,
+            });
+            const sealed = sealedProjection(copied);
+            expect(sealed.cutOff).toBeNull();
+            expect(sealed.droppedAppDocuments).toEqual([]);
+            // The stored conversation's tool row names the app the record keeps, with its policy.
+            const [app] = drawnApps(sealed.projection);
+            if (app === undefined) throw new Error('The stored conversation draws no app.');
+            const [entry] = sealed.appDocuments;
+            expect(entry).toMatchObject({
+              attachmentId: app.attachmentId,
+              csp: { connectDomains: ['https://catalog-portal.sprocket.example'] },
+            });
+            // What the cell keeps beside the record is what the orchestration saved, byte for byte.
+            const saved = yield* handle.appDocument(app.attachmentId);
+            expect(saved).not.toBeNull();
+            expect(sealed.documents.get(app.attachmentId)).toBe(
+              new TextDecoder().decode(saved ?? new Uint8Array()),
+            );
+            expect(entry?.bytes).toBe(saved?.byteLength);
+          }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'prints a document whose bytes do not fit as its entry alone, which the cell leaves out and names',
+    () =>
+      withAppReplay(
+        '<!doctype html><html><body>Sprocket scrape</body></html>',
+        ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const out = collector();
+            const record = yield* printRecord({
+              handle,
+              sessionId: spec.sessionId,
+              write: out.write,
+              limits: {
+                lineMaxBytes: 4 * 1024 * 1024,
+                recordMaxBytes: 32 * 1024 * 1024,
+                appDocumentsMaxBytes: 0,
+              },
+            });
+            yield* record.done;
+            const copied = copiedFrom(out.texts);
+            expect(copied.appDocuments).toHaveLength(1);
+            expect(copied.appDocumentChunks).toEqual([]);
+            const sealed = sealedProjection(copied);
+            // The record is whole: only the document is left out, and the record says so.
+            expect(sealed.cutOff).toBeNull();
+            expect(sealed.appDocuments).toEqual([]);
+            expect(sealed.droppedAppDocuments).toEqual([
+              { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
+            ]);
+            expect(drawnApps(sealed.projection)).toHaveLength(1);
+          }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});

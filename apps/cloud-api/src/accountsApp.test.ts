@@ -2932,6 +2932,7 @@ describe('routes', () => {
       'DELETE /api/mcp-connections/:connectionId',
       'GET /api/factories/:factoryId/mcp-connections',
       'GET /api/gateway/sessions/:sessionId/route',
+      'GET /api/gateway/sessions/:sessionId/app-documents/:attachmentId',
       'POST /api/gateway/sockets/check',
       'POST /api/relay/resolve',
       'POST /api/relay/calls',

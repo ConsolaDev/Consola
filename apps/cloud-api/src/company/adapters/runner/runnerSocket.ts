@@ -174,6 +174,7 @@ export function createRunnerSocket(deps: {
     clock: ports.clock,
     records: deps.records,
     report,
+    sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
   };
   const routes = new Hono();
   const nodeWebSocket = createNodeWebSocket({ app: routes });

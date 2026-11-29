@@ -503,9 +503,10 @@ sees a message refused, and reads the
 record through a played route (`copying` until the host has kept it, then
 `sealed`): once the conversation has switched, its projection is the one seen
 live, in the wire's JSON and at the same sequence, and so is a conversation
-opened from the record alone. Until the session host prints its record
-(42.23, CON-191), that record is the host's stored events sealed by the test,
-as the host's own record tests make it. `gateway.test.ts` is a
+opened from the record alone. With no runner here to copy what the session
+host prints (42.23, CON-191), that record is the host's stored events sealed by
+the test, as the host's own record tests make it; `@consola/cloud-session-e2e`
+reads the one the host printed, through a runner and the app. `gateway.test.ts` is a
 cloud session's path: the session gateway's own code (`startGateway`, its test
 API standing in for cloud-api's gateway routes) in front of a replay host
 that takes passes signed by a key the test makes (`startReplayHost`'s

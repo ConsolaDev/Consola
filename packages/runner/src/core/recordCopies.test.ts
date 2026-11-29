@@ -2,6 +2,7 @@ import {
   conversationRecordBatchBytes,
   conversationRecordHead,
   EMPTY_CONVERSATION_RECORD_COPY,
+  gatherAppDocumentTexts,
   judgeConversationRecordMessage,
   readRunnerMessage,
   sealConversationRecordParts,
@@ -39,6 +40,10 @@ const DOCUMENT: ConversationRecordAppDocument = {
 const documentLine = (document = DOCUMENT): RecordLine => ({
   type: 'record-app-document',
   document,
+});
+const chunkLine = (index: number, text: string, sha256 = DOCUMENT.sha256): RecordLine => ({
+  type: 'record-app-document-chunk',
+  chunk: { sha256, index, text },
 });
 const doneLine = (
   copy: 'whole' | 'fell-behind' | 'too-large',
@@ -767,6 +772,55 @@ describe('RecordCopies on a connection: the budget out, and resending', () => {
   });
 });
 
+describe("RecordCopies and an app document's bytes", () => {
+  it('carries its chunks unchanged in the batch after its entry, for the cell to join by hash', () => {
+    const copies = connected();
+    const sent: string[] = [];
+    const say = (step: RecordStep) => sent.push(...step.send);
+    say(copies.take(SESSION, headLine(), 0));
+    say(copies.take(SESSION, eventLine(event(1)), 0));
+    say(copies.take(SESSION, documentLine(), 0));
+    say(copies.take(SESSION, chunkLine(0, '<!doctype html><p>Sprocket'), 0));
+    say(copies.take(SESSION, chunkLine(1, '’s catalog</p>'), 0));
+    say(copies.take(SESSION, doneLine('whole', 1, 1), 0));
+    say(copies.end(SESSION, ENDED_AT, 1));
+    const [batch, seal] = sentIn({ send: sent, log: [] });
+    if (batch?.type !== 'record.batch') throw new Error('no batch');
+    expect(batch.part.appDocuments).toEqual([DOCUMENT]);
+    expect(gatherAppDocumentTexts([batch.part]).get(DOCUMENT.sha256)).toEqual({
+      ok: true,
+      value: '<!doctype html><p>Sprocket’s catalog</p>',
+    });
+    // Chunks are not lines the host counts: the record is whole.
+    expect(seal).toMatchObject({ type: 'record.seal', end: { cutOff: null } });
+    // A batch with no chunk carries no key for them, as before.
+    expect(sent.join('\n').match(/appDocumentChunks/g)).toHaveLength(1);
+  });
+
+  it('leaves out a chunk that fits in no batch, and the copy goes on', () => {
+    const copies = connected({ batchMaxBytes: 600, batchWaitMs: 0 });
+    const sent: string[] = [];
+    const say = (step: RecordStep) => {
+      sent.push(...step.send);
+      return step;
+    };
+    say(copies.take(SESSION, headLine(), 0));
+    say(copies.take(SESSION, documentLine(), 0));
+    const big = say(copies.take(SESSION, chunkLine(0, 'x'.repeat(700)), 0));
+    expect(big.log.join('\n')).toContain('fits in no batch');
+    say(copies.take(SESSION, eventLine(event(2)), 0));
+    say(copies.take(SESSION, doneLine('whole', 1, 1), 0));
+    say(copies.end(SESSION, ENDED_AT, 1));
+    const messages = sentIn({ send: sent, log: [] });
+    expect(messages.at(-1)).toMatchObject({ type: 'record.seal', end: { cutOff: null } });
+    const parts = messages.flatMap((message) =>
+      message.type === 'record.batch' ? [message.part] : [],
+    );
+    expect(parts.flatMap((part) => part.events)).toEqual([event(2)]);
+    expect(gatherAppDocumentTexts(parts).size).toBe(0);
+  });
+});
+
 describe("RecordCopies and the runner's secrets", () => {
   const GIT_TOKEN = 'ghp_sprocketGitToken0123';
   const API_KEY = 'sk-ant-sprocket-0123';
@@ -830,6 +884,46 @@ describe("RecordCopies and the runner's secrets", () => {
     expect(Object.hasOwn(first as object, '__proto__')).toBe(true);
     // The counts are the lines', which the scrub leaves alone: the record is whole.
     expect(seal).toMatchObject({ type: 'record.seal', end: { cutOff: null } });
+  });
+
+  it("never changes a chunk of a document's bytes: one that holds a secret, alone or across two chunks, is left out", () => {
+    const copies = new RecordCopies({ secrets: SECRETS });
+    copies.greeted(0);
+    const sent: string[] = [];
+    const logged: string[] = [];
+    const say = (step: RecordStep) => {
+      sent.push(...step.send);
+      logged.push(...step.log);
+    };
+    const other = 'b'.repeat(64);
+    say(copies.take(SESSION, headLine(), 0));
+    say(copies.take(SESSION, documentLine(), 0));
+    // A secret in one chunk.
+    say(copies.take(SESSION, chunkLine(0, `<p>${API_KEY}</p>`), 0));
+    say(
+      copies.take(
+        SESSION,
+        documentLine({ ...DOCUMENT, attachmentId: 'attachment-2', sha256: other }),
+        0,
+      ),
+    );
+    // A secret cut across two chunks: neither holds it alone.
+    const half = Math.floor(GIT_TOKEN.length / 2);
+    say(copies.take(SESSION, chunkLine(0, `<p>${GIT_TOKEN.slice(0, half)}`, other), 0));
+    say(copies.take(SESSION, chunkLine(1, `${GIT_TOKEN.slice(half)}</p>`, other), 0));
+    say(copies.take(SESSION, doneLine('whole', 0, 2), 0));
+    say(copies.end(SESSION, ENDED_AT, 1));
+    const text = sent.join('\n');
+    expect(text).not.toContain(API_KEY);
+    expect(text).not.toContain(GIT_TOKEN.slice(half));
+    expect(logged.filter((line) => line.includes('holds a secret'))).toHaveLength(2);
+    const parts = sentIn({ send: sent, log: [] }).flatMap((message) =>
+      message.type === 'record.batch' ? [message.part] : [],
+    );
+    // The first half went, but its document's bytes never come whole: the cell leaves it out.
+    const texts = gatherAppDocumentTexts(parts);
+    expect(texts.get(DOCUMENT.sha256)).toBeUndefined();
+    expect(texts.get(other)).toEqual({ ok: true, value: `<p>${GIT_TOKEN.slice(0, half)}` });
   });
 
   it('measures what it holds after the scrub', () => {

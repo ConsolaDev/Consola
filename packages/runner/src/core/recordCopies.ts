@@ -2,7 +2,8 @@
  * How the runner copies each session's record out to the cell, apart from what it touches
  * (`@consola/runner-protocol`'s `AGENTS.md`, "Copying a record out", is the rule; this is the
  * runner's side of it). A session's host prints its record on stdout as lines (`record-head`,
- * `record-event`, `record-app-document`, `record-done`); the runner gathers what each line adds
+ * `record-event`, `record-app-document`, `record-app-document-chunk`, `record-done`); the runner
+ * gathers what each line adds
  * into numbered batches (`record.batch`), each under the socket's frame limit, and seals the
  * record when the session ends (`record.seal`, its end the runner's to write). It holds every
  * message the cell has not acknowledged, and sends it again after each `hello` and when the cell
@@ -18,7 +19,10 @@
  * the cell does, from the batches and the seal. What a line carries (the head, each event, each
  * app document's entry) is scrubbed of the runner's secrets before it is held, in every string and
  * key, as everything else a sandbox prints is before the cell hears it: the agent can print a
- * token into its conversation. A copy is keyed by the session whose sandbox printed the lines,
+ * token into its conversation. A chunk of a document's bytes is never changed, since the cell
+ * checks the bytes against their hash: one that holds a secret, or whose start ends one the chunk
+ * before it began, is left out instead, so the cell has no whole bytes for that document and leaves
+ * it out too. A chunk that fits in no batch is left out the same way, and never cuts the copy. A copy is keyed by the session whose sandbox printed the lines,
  * never by anything a line says, so a line can only ever add to its own session's record; and
  * every message is read back as the cell will read it before it goes, so a head naming another
  * session's thread ends the copy here instead of costing the cell anything.
@@ -39,6 +43,7 @@ import {
   readRunnerMessage,
 } from '@consola/runner-protocol';
 import type {
+  ConversationRecordAppDocumentChunk,
   ConversationRecordCutOff,
   HostLine,
   HostRecordDone,
@@ -139,13 +144,21 @@ export type RecordStep = {
 /** The record's lines: the only host lines a copy takes. */
 export type RecordLine = Extract<
   HostLine,
-  { type: 'record-head' | 'record-event' | 'record-app-document' | 'record-done' }
+  {
+    type:
+      | 'record-head'
+      | 'record-event'
+      | 'record-app-document'
+      | 'record-app-document-chunk'
+      | 'record-done';
+  }
 >;
 
 const RECORD_LINE_TYPES: ReadonlySet<string> = new Set([
   'record-head',
   'record-event',
   'record-app-document',
+  'record-app-document-chunk',
   'record-done',
 ]);
 
@@ -169,7 +182,7 @@ type HeldMessage = {
   inFlight: boolean;
 };
 
-type ItemKind = 'events' | 'appDocuments';
+type ItemKind = 'events' | 'appDocuments' | 'appDocumentChunks';
 
 /** One session's copy. */
 type Copy = {
@@ -180,9 +193,16 @@ type Copy = {
   pending: {
     events: string[];
     appDocuments: string[];
+    appDocumentChunks: string[];
     eventsBytes: number;
     documentsBytes: number;
+    chunksBytes: number;
   };
+  /**
+   * The end of the last chunk taken of each document's bytes, by hash, as long as a secret could
+   * run past it: a chunk is checked joined to it, so a secret cut across two chunks is seen.
+   */
+  chunkTails: Map<string, string>;
   /** When the first of `pending` came (the head, for batch 0), or null when it holds nothing. */
   pendingSince: number | null;
   /** How many messages it built: the next one's number. */
@@ -222,9 +242,14 @@ type Copy = {
 const emptyPending = (): Copy['pending'] => ({
   events: [],
   appDocuments: [],
+  appDocumentChunks: [],
   eventsBytes: 0,
   documentsBytes: 0,
+  chunksBytes: 0,
 });
+
+/** What a batch's chunks add to its part beside their items: their key, only when it has some. */
+const CHUNKS_KEY_BYTES = utf8Length(',"appDocumentChunks":[]');
 
 /** A list of items in JSON, given their bytes and how many: their commas between. */
 const listBytes = (bytes: number, count: number): number => bytes + Math.max(0, count - 1);
@@ -240,10 +265,13 @@ const batchText = (
   head: string | null,
   events: readonly string[],
   appDocuments: readonly string[],
+  appDocumentChunks: readonly string[] = [],
 ): string => {
   const opening = JSON.stringify({ type: 'record.batch', sessionId, sequence }).slice(0, -1);
   const withHead = sequence === 0 && head !== null ? `"head":${head},` : '';
-  return `${opening},"part":{${withHead}"events":[${events.join(',')}],"appDocuments":[${appDocuments.join(',')}]}}`;
+  const chunks =
+    appDocumentChunks.length === 0 ? '' : `,"appDocumentChunks":[${appDocumentChunks.join(',')}]`;
+  return `${opening},"part":{${withHead}"events":[${events.join(',')}],"appDocuments":[${appDocuments.join(',')}]${chunks}}}`;
 };
 
 class Steps {
@@ -358,6 +386,9 @@ export class RecordCopies {
         break;
       case 'record-app-document':
         if (copy.head !== null) this.takeItem(copy, 'appDocuments', line.document, nowMs, steps);
+        break;
+      case 'record-app-document-chunk':
+        if (copy.head !== null) this.takeChunk(copy, line.chunk, nowMs, steps);
         break;
       case 'record-done': {
         const { type: _type, ...done } = line;
@@ -502,6 +533,7 @@ export class RecordCopies {
       sessionId,
       head: null,
       pending: emptyPending(),
+      chunkTails: new Map(),
       pendingSince: null,
       built: 0,
       recordBytes: 0,
@@ -572,13 +604,16 @@ export class RecordCopies {
     const shell = utf8Length(batchText(copy.sessionId, copy.built, copy.head, [], []));
     const events = kind === 'events' ? 1 : 0;
     const documents = kind === 'appDocuments' ? 1 : 0;
+    const chunks = pending.appDocumentChunks.length + (kind === 'appDocumentChunks' ? 1 : 0);
+    const chunksBytes = pending.chunksBytes + (kind === 'appDocumentChunks' ? itemBytes : 0);
     return (
       shell +
       listBytes(pending.eventsBytes + events * itemBytes, pending.events.length + events) +
       listBytes(
         pending.documentsBytes + documents * itemBytes,
         pending.appDocuments.length + documents,
-      )
+      ) +
+      (chunks === 0 ? 0 : CHUNKS_KEY_BYTES + listBytes(chunksBytes, chunks))
     );
   }
 
@@ -593,7 +628,8 @@ export class RecordCopies {
     return (
       (copy.built === 0 && copy.head !== null) ||
       copy.pending.events.length > 0 ||
-      copy.pending.appDocuments.length > 0
+      copy.pending.appDocuments.length > 0 ||
+      copy.pending.appDocumentChunks.length > 0
     );
   }
 
@@ -604,7 +640,13 @@ export class RecordCopies {
    * nothing more is taken, and the seal says `too-large`. It is held as its JSON, scrubbed of the
    * runner's secrets, and measured as it is held.
    */
-  private takeItem(copy: Copy, kind: ItemKind, raw: unknown, nowMs: number, steps: Steps): void {
+  private takeItem(
+    copy: Copy,
+    kind: 'events' | 'appDocuments',
+    raw: unknown,
+    nowMs: number,
+    steps: Steps,
+  ): void {
     const prepared = this.prepared(raw);
     const itemBytes = prepared?.bytes ?? Number.POSITIVE_INFINITY;
     if (prepared === null || !this.fits(copy, this.bytesWith(copy, kind, itemBytes))) {
@@ -630,6 +672,53 @@ export class RecordCopies {
     copy.pendingSince ??= nowMs;
   }
 
+  /**
+   * Takes a chunk of a document's bytes into the next batch, never changed: one that holds a
+   * secret, joined to the end of the chunk before it of the same bytes (so a secret cut across two
+   * is seen), or that fits in no batch, is left out and logged, and the copy goes on. The cell then
+   * has no whole bytes for that document and leaves it out, naming it. Chunks are not counted in
+   * `taken`: the bytes are checked against their hash, not by a count.
+   */
+  private takeChunk(
+    copy: Copy,
+    chunk: ConversationRecordAppDocumentChunk,
+    nowMs: number,
+    steps: Steps,
+  ): void {
+    const joined = (copy.chunkTails.get(chunk.sha256) ?? '') + chunk.text;
+    if (this.scrubber.mayHold(joined)) {
+      copy.chunkTails.delete(chunk.sha256);
+      steps.log.push(
+        `session ${copy.sessionId}: a chunk of an app document's bytes holds a secret; it is left out, and so is the document`,
+      );
+      return;
+    }
+    const prepared = this.prepared(chunk);
+    const itemBytes = prepared?.bytes ?? Number.POSITIVE_INFINITY;
+    if (
+      prepared === null ||
+      !this.fits(copy, this.bytesWith(copy, 'appDocumentChunks', itemBytes))
+    ) {
+      if (prepared !== null && this.hasPending(copy)) this.flush(copy, nowMs, steps);
+      if (copy.dropped) return;
+      if (
+        prepared === null ||
+        !this.fits(copy, this.bytesWith(copy, 'appDocumentChunks', itemBytes))
+      ) {
+        steps.log.push(
+          `session ${copy.sessionId}: a chunk of an app document's bytes fits in no batch, or takes the record past its cap; it is left out, and so is the document`,
+        );
+        return;
+      }
+    }
+    copy.pending.appDocumentChunks.push(prepared.text);
+    copy.pending.chunksBytes += prepared.bytes;
+    const { reach } = this.scrubber;
+    copy.chunkTails.set(chunk.sha256, reach === 0 ? '' : joined.slice(-reach));
+    this.grow(copy, prepared.bytes);
+    copy.pendingSince ??= nowMs;
+  }
+
   /** Builds what is pending into the next batch and holds it. */
   private flush(copy: Copy, nowMs: number, steps: Steps): void {
     if (copy.dropped || !this.hasPending(copy)) {
@@ -643,8 +732,9 @@ export class RecordCopies {
       copy.head,
       pending.events,
       pending.appDocuments,
+      pending.appDocumentChunks,
     );
-    this.grow(copy, -(pending.eventsBytes + pending.documentsBytes));
+    this.grow(copy, -(pending.eventsBytes + pending.documentsBytes + pending.chunksBytes));
     copy.pending = emptyPending();
     copy.pendingSince = null;
     this.hold(copy, 'record.batch', text, nowMs, steps);

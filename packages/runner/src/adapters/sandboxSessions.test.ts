@@ -134,6 +134,7 @@ const harness = Effect.fn('harness')(function* (
     readonly maxLifetime?: Duration.Input;
     readonly exitLineGrace?: Duration.Input;
     readonly stopTimeout?: Duration.Input;
+    readonly hostFinishGrace?: Duration.Input;
     readonly shutdownStopTimeout?: Duration.Input;
     readonly callTimeout?: Duration.Input;
     readonly leaseRenewEvery?: Duration.Input;
@@ -170,6 +171,9 @@ const harness = Effect.fn('harness')(function* (
     maxLifetime: options.maxLifetime ?? Duration.hours(8),
     exitLineGrace: options.exitLineGrace ?? Duration.seconds(30),
     ...(options.stopTimeout === undefined ? {} : { stopTimeout: options.stopTimeout }),
+    // A second: the fake's sandboxes have no finish script unless a test gives one (exit 127),
+    // and a provider whose every command hangs holds a finish no longer than this.
+    hostFinishGrace: options.hostFinishGrace ?? Duration.seconds(1),
     ...(options.shutdownStopTimeout === undefined
       ? {}
       : { shutdownStopTimeout: options.shutdownStopTimeout }),
@@ -1602,6 +1606,136 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(h.sent.map((update) => update.status)).toEqual(['running', 'stopped']);
         expect(h.sent.filter((update) => update.title !== undefined)).toEqual([]);
         expectNoSecret(h);
+      }),
+    ));
+
+  /** A host that prints its record and, once asked to finish, its `record-done`, as SIGTERM has it. */
+  const finishingHost = () => {
+    let finish: () => void = () => undefined;
+    const asked = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const finishes: string[][] = [];
+    return {
+      finishes,
+      programs: {
+        'consola-session-start': async (child: FakeProcess) => {
+          const id = child.env.CONSOLA_SESSION_ID ?? '';
+          child.stdout(line({ type: 'ready', port: 4100 }));
+          child.stdout(line(recordHead(id)));
+          child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+          await Promise.race([asked, child.killed]);
+          // Dropped once the sandbox has stopped: a stop that asked nothing first loses it.
+          child.stdout(line({ type: 'record-done', copy: 'whole', events: 1, appDocuments: 0 }));
+          await child.killed;
+        },
+        'consola-session-finish': (child: FakeProcess) => {
+          finishes.push([...child.argv]);
+          finish();
+          return 0;
+        },
+      },
+    };
+  };
+
+  it("asks a ready host to finish before the cell's stop stops its sandbox, so its record seals whole", () =>
+    run(
+      Effect.gen(function* () {
+        const host = finishingHost();
+        const h = yield* harness({ fake: { programs: host.programs } });
+        yield* h.sessions.start(startOf('session-acme-finish'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(h, 'session-acme-finish');
+        yield* h.sessions.stop('session-acme-finish');
+        expect(host.finishes).toEqual([['consola-session-finish']]);
+        expect(finalsOf(h.sent, 'session-acme-finish')).toEqual([
+          { type: 'session.update', sessionId: 'session-acme-finish', status: 'stopped' },
+        ]);
+        expect(recordOf(h, 'session-acme-finish')).toMatchObject({
+          events: [storedEvent(1)],
+          cutOff: null,
+        });
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+      }),
+    ));
+
+  it('asks it to finish at the lifetime cap, and as the runner stops', () =>
+    run(
+      Effect.gen(function* () {
+        const capped = finishingHost();
+        const h = yield* harness({
+          fake: { programs: capped.programs },
+          maxLifetime: Duration.seconds(3),
+          stopTimeout: Duration.millis(500),
+          hostFinishGrace: Duration.millis(500),
+        });
+        yield* h.sessions.start(startOf('session-acme-cap'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* h.untilEnded('session-acme-cap');
+        expect(capped.finishes).toHaveLength(1);
+        expect(recordOf(h, 'session-acme-cap')).toMatchObject({ cutOff: null });
+
+        const shutdown = finishingHost();
+        const s = yield* harness({ fake: { programs: shutdown.programs } });
+        yield* s.sessions.start(startOf('session-acme-shutdown'));
+        expect(yield* s.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(s, 'session-acme-shutdown');
+        yield* s.sessions.stopAll;
+        expect(shutdown.finishes).toHaveLength(1);
+        expect(recordOf(s, 'session-acme-shutdown')).toMatchObject({ cutOff: null });
+      }),
+    ));
+
+  it('stops the sandbox at once, its record unfinished, when the template has no finish script', () =>
+    run(
+      Effect.gen(function* () {
+        const { programs } = finishingHost();
+        // A template made before the finish script: a program it does not have exits 127.
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': programs['consola-session-start'] } },
+        });
+        yield* h.sessions.start(startOf('session-acme-old'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(h, 'session-acme-old');
+        yield* h.sessions.stop('session-acme-old');
+        expect(recordOf(h, 'session-acme-old')).toMatchObject({ cutOff: 'unfinished' });
+        expect(h.logged).toContain(
+          'session session-acme-old: its host was not asked to finish (exit 127); its sandbox is stopped now',
+        );
+        expect(finalsOf(h.sent, 'session-acme-old')).toEqual([
+          { type: 'session.update', sessionId: 'session-acme-old', status: 'stopped' },
+        ]);
+      }),
+    ));
+
+  it('stops the sandbox anyway once a host asked to finish has not, within the grace', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          hostFinishGrace: Duration.millis(200),
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                await child.killed;
+              },
+              // It answers, but the host never says its record is done.
+              'consola-session-finish': () => 0,
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-slow'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(h, 'session-acme-slow');
+        yield* h.sessions.stop('session-acme-slow');
+        expect(h.logged).toContain(
+          'session session-acme-slow: its host did not finish within 0.2 s; its sandbox is stopped anyway',
+        );
+        expect(recordOf(h, 'session-acme-slow')).toMatchObject({ cutOff: 'unfinished' });
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
       }),
     ));
 

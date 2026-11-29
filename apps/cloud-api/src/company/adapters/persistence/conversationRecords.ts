@@ -1,9 +1,14 @@
 import type { ConversationRecordPart, DroppedAppDocument } from '@consola/runner-protocol';
 import { and, asc, eq } from 'drizzle-orm';
 import type { ConversationRecordStore } from '../../application/ports.js';
-import type { HeldCopy, SessionRecord } from '../../domain/sessionRecord.js';
+import type { HeldCopy, KeptAppDocument, SessionRecord } from '../../domain/sessionRecord.js';
 import type { Database } from './database.js';
-import { cloudSessions, conversationRecordBatches, conversationRecords } from './tables.js';
+import {
+  cloudSessions,
+  conversationRecordAppDocuments,
+  conversationRecordBatches,
+  conversationRecords,
+} from './tables.js';
 
 // The columns are text the app wrote itself, from values the protocol's readers read (a batch's
 // part) or its sealer made (the record): read back as such, never opened further.
@@ -128,6 +133,20 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
           )
           .returning({ sessionId: conversationRecords.sessionId });
         if (sealed.length === 0) return false;
+        // The app documents it keeps, beside it, in the same write.
+        if (outcome.kind === 'record' && outcome.documents.length > 0) {
+          await tx.insert(conversationRecordAppDocuments).values(
+            outcome.documents.map((document) => ({
+              workspaceId: held.workspaceId,
+              sessionId: held.sessionId,
+              attachmentId: document.attachmentId,
+              sha256: document.sha256,
+              bytes: document.bytes,
+              csp: document.csp === undefined ? null : JSON.stringify(document.csp),
+              content: document.content,
+            })),
+          );
+        }
         // Sealed: a later message below its last is acknowledged without being compared.
         await tx
           .delete(conversationRecordBatches)
@@ -176,6 +195,31 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
         refusal: row.refusal,
         droppedAppDocuments: JSON.parse(row.droppedAppDocuments ?? '[]') as DroppedAppDocument[],
         held: row.held,
+      };
+    },
+
+    async appDocumentOf(sessionId, attachmentId) {
+      const [row] = await db
+        .select({
+          attachmentId: conversationRecordAppDocuments.attachmentId,
+          sha256: conversationRecordAppDocuments.sha256,
+          bytes: conversationRecordAppDocuments.bytes,
+          csp: conversationRecordAppDocuments.csp,
+          content: conversationRecordAppDocuments.content,
+        })
+        .from(conversationRecordAppDocuments)
+        .where(
+          and(
+            eq(conversationRecordAppDocuments.sessionId, sessionId),
+            eq(conversationRecordAppDocuments.attachmentId, attachmentId),
+          ),
+        );
+      if (!row) return null;
+      const { csp, content, ...entry } = row;
+      return {
+        ...entry,
+        ...(csp === null ? {} : { csp: JSON.parse(csp) as NonNullable<KeptAppDocument['csp']> }),
+        content: new Uint8Array(content),
       };
     },
 

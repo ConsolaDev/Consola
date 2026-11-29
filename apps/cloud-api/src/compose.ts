@@ -426,6 +426,7 @@ export async function composeApi(
       sessionSecrets,
       addresses: config.sandboxHosts,
       report,
+      records: company.conversationRecords,
     },
   });
 

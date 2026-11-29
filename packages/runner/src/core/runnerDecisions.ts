@@ -74,6 +74,14 @@ export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
  */
 export const SESSION_START_ARGV: readonly string[] = ['consola-session-start'];
 
+/**
+ * The command that asks a session's host to finish before its sandbox is stopped: the template's
+ * finish script (`packages/host/sandbox-template/consola-session-finish`), which sends the host
+ * SIGTERM, so it prints its record's `record-done` as it stops, and exits 0 once it has. A template
+ * made before it has no such script (exit 127), and a sandbox whose host is not running answers 1.
+ */
+export const SESSION_FINISH_ARGV: readonly string[] = ['consola-session-finish'];
+
 /** The variable holding the API key each harness signs in with, and only that one. */
 export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
   claude: 'ANTHROPIC_API_KEY',
@@ -441,6 +449,14 @@ export class JsonScrubber {
   constructor(secrets: readonly string[]) {
     this.forms = secretForms(secrets);
     this.inJson = this.forms.map((form) => JSON.stringify(form).slice(1, -1));
+  }
+
+  /**
+   * How much of a text's end a secret could begin in and run past, in UTF-16 code units: its
+   * longest form, as it is or escaped, less one; 0 with no secret.
+   */
+  get reach(): number {
+    return Math.max(1, ...[...this.forms, ...this.inJson].map((form) => form.length)) - 1;
   }
 
   /**

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -462,6 +463,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       clock: setup.ports.clock,
       records: setup.records,
       report: () => {},
+      sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     return (message: Parameters<typeof receiveRecordMessage>[2]) =>
       receiveRecordMessage(ports, RUNNER, message);

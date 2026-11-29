@@ -1,5 +1,7 @@
 import {
+  appDocumentBytesProblem,
   EMPTY_CONVERSATION_RECORD_COPY,
+  gatherAppDocumentTexts,
   judgeConversationRecordMessage,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
@@ -18,12 +20,16 @@ import { belongsToRunner } from '../domain/cloudSession.js';
 import { consolaEnd, refusalReason, sealedRecordTag } from '../domain/sessionRecord.js';
 import type {
   HeldCopy,
+  KeptAppDocument,
   RecordSealer,
   SealedOutcome,
   SealedRecordFacts,
   SessionRecord,
 } from '../domain/sessionRecord.js';
 import type { RecordCopyPorts, RunnerIdentity, SessionRecordPorts } from './ports.js';
+
+/** The documents a sealed record names. */
+type SealedDocuments = Extract<SealedOutcome, { kind: 'record' }>['record']['appDocuments'];
 
 /** What the app answers a record's numbered message with. */
 export type RecordAnswer = RecordAck | RecordResend | RecordRefusal;
@@ -43,6 +49,12 @@ const refusalOf = (message: RecordBatch | RecordSeal, reason: string): RecordRef
  * drops its batches. A record whose parts cannot be put together is sealed all the same, as
  * `unreadable`, so nothing is judged against it again. Answers what the seal made, or null when
  * the copy moved meanwhile and nothing changed.
+ *
+ * The record's MCP app documents are kept beside it, in the same write: each entry the record
+ * keeps, with the bytes its parts' chunks carry for it (`gatherAppDocumentTexts`), once they are as
+ * long as the entry says and their SHA-256 is its hash. One whose bytes did not come whole, or are
+ * not its own, is left out of the record and named in `droppedAppDocuments`, so its tool shows as
+ * a plain row. The bytes are opaque: nothing here reads the HTML.
  */
 async function sealCopy(
   ports: RecordCopyPorts,
@@ -52,12 +64,25 @@ async function sealCopy(
   how: { sealedBy: RecordSealer; refusal: string | null },
 ): Promise<SealedOutcome | null> {
   const parts = await ports.records.partsOf(held.sessionId);
-  const sealed = sealConversationRecordParts({ parts, end });
+  const texts = gatherAppDocumentTexts(parts);
+  const encoder = new TextEncoder();
+  const sealed = sealConversationRecordParts({
+    parts,
+    end,
+    documentProblem: (document) =>
+      appDocumentBytesProblem(document, texts, (text) => ports.sha256(encoder.encode(text))),
+  });
+  const documents = (record: { readonly appDocuments: SealedDocuments }): KeptAppDocument[] =>
+    record.appDocuments.flatMap((document) => {
+      const text = texts.get(document.sha256);
+      return text?.ok === true ? [{ ...document, content: encoder.encode(text.value) }] : [];
+    });
   const outcome: SealedOutcome = sealed.ok
     ? {
         kind: 'record',
         record: sealed.value.record,
         droppedAppDocuments: sealed.value.droppedAppDocuments,
+        documents: documents(sealed.value.record),
       }
     : { kind: 'unreadable', reason: sealed.reason };
   if (!(await ports.records.seal(held, to, { ...how, outcome }))) return null;

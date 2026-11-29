@@ -57,7 +57,7 @@ if (apiKey === '') {
 
 rmSync(STAGE, { recursive: true, force: true });
 mkdirSync(STAGE, { recursive: true });
-for (const file of ['Dockerfile', 'consola-session-start']) {
+for (const file of ['Dockerfile', 'consola-session-start', 'consola-session-finish']) {
   copyFileSync(join(TEMPLATE, file), join(STAGE, file));
 }
 copyFileSync(BUNDLE, join(STAGE, 'consola-host.mjs'));

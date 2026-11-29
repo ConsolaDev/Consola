@@ -54,9 +54,10 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   `bind.ts`), when the host is idle (`isIdle`, `idle.ts`: no client, no running
   turn, nothing done for the idle minutes), what it runs (`SessionHostSpec`,
   `sessionHostSpec.ts`: the core's `SessionSpec`, which may be an agent run),
-  and an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`,
+  an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`,
   `mcpProtocol.ts`, and `followUp.ts`, a person's follow-up as the orchestrator
-  reads it; "Agent runs").
+  reads it; "Agent runs"), and the record's copy on stdout (`recordCopy.ts`:
+  which line may go next, and what `record-done` says; "The record").
 - `session/runtime/`: an agent run (`agentRun.ts`), its MCP credentials
   (`agentRunMcp.ts`), and how the session host opens its session
   (`agentRunSession.ts`: `openSession`, the core's session with the run added to
@@ -64,7 +65,8 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
 - `session/adapters/`: its server behind a pass (`sessionServer.ts`,
   `listenSessionHost`, over the core's `listenHost`), verifying a pass's
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
-  dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`), and an agent
+  dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`) and the
+  session's record among them (`stdoutRecord.ts`, "The record"), and an agent
   run's `/mcp` (`mcpHttp.ts`) and its follow-ups (`followUpHttp.ts`).
 - `session/main.ts` is the session host's entry: the package's `consola-host`
   bin and the entry its bundle is built from ("The bundle and the session
@@ -113,7 +115,10 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;
   `rpcServer.test.ts` and `threadRuntime.test.ts` compare it with what a client
-  watching the session folded). No other
+  watching the session folded; and the record a host printed on stdout, read
+  line by line as a runner reads it, `printedRecord`, then sealed as a runner
+  seals it, carried as JSON and folded, `sealedPrintedRecord`, which
+  `session/adapters/stdoutRecord.test.ts` and `session/bin.test.ts` read). No other
   ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
   seams, and reach `session/bin.ts` and `machine/bin.ts` (and the machine's
@@ -125,7 +130,10 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `@consola/harness-claude/testing`'s `ClaudeReplayMcp`, with the CLI's
   session held open after the turn (`holdOpen`), as a live CLI waits, so the
   app's calls find it running. `replaySession.ts` reads the server from the
-  file `CONSOLA_TEST_MCP_APP` names, and takes the session's state folder from
+  file `CONSOLA_TEST_MCP_APP` names (or, for that fixture with no file, takes
+  `replayScrapeApp()`, the stand-in whose scrape declares a policy, as a local
+  sandbox's host is handed none of the test's variables:
+  `@consola/cloud-session-e2e`'s MCP app case), and takes the session's state folder from
   `CONSOLA_TEST_STATE_DIR` (where the orchestration saves the app's document,
   `userdata/attachments/<id>.html`); `rpcServer.test.ts` and
   `@consola/conversation-ui`'s browser tests (`src/testing/hostSession.ts`)
@@ -405,6 +413,7 @@ type ThreadHandle = {
   commandOutput(itemId: TurnItemId): Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
   mcpApps: McpAppRequests; // the orchestration's: an MCP app's tool calls, reads and context
   turnItem(itemId: TurnItemId): Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>; // read whole
+  appDocument(attachmentId: string): Effect<Uint8Array | null>; // an MCP app's saved document
   server: ThreadServerView; // what the server-config and provider RPCs read
   shell: ThreadShellView; // the session's rows of t3's shell, for the shell routes
   lastActivityMs(): number;
@@ -476,6 +485,11 @@ type ThreadServerView = {
   `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
   leaves out, such as the result an MCP app's tool returned, which its frame
   hands the app.
+- `appDocument(attachmentId)` is an MCP app's document as the orchestration
+  saved it (`McpAppSnapshot`, under its state folder's `userdata/attachments`,
+  found as its attachment store finds one, `resolveAttachmentPathById`): its
+  bytes, or null when none is saved under that id. The session's record
+  carries it ("The record", below).
 - `ended` fails with `ThreadStreamEnded` once the stream that keeps
   `snapshot()` current (t3's `streamStoredEvents`, which runs as long as the
   orchestration does) ends or fails: from then on the snapshot, and the status
@@ -1131,7 +1145,11 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `{"type":"title","title":"…"}` and
   `{"type":"status","status":"working"|"waiting"|"idle"}` as they change, and
   `{"type":"exit","reason":"idle"}`; for an agent run, `{"type":"agent-run",…}`
-  as its report changes ("Agent runs"). What the runner makes of each line is
+  as its report changes ("Agent runs"); and the session's record, `record-head`,
+  `record-event` lines (each saved MCP app document's `record-app-document` and
+  `record-app-document-chunk` lines among them) and `record-done` ("The
+  record", below). What the runner
+  makes of each line is
   `packages/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
   to stderr
   (`Logger.LogToStderr` over the whole program), and so does every error.
@@ -1149,6 +1167,67 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   said too. t3 titles a
   thread twice on its first message, from the message's title seed and then
   with its generated title, so both are lines.
+- **The record** (`session/adapters/stdoutRecord.ts`, `printRecord`, its
+  decisions `session/core/recordCopy.ts`): the session's own thread as an ended
+  session's record, for the runner to copy out before the sandbox stops
+  (`packages/runner-protocol/AGENTS.md`, "Copying a record out"). Once `ready`
+  (and the dev pass) is written, it follows `ThreadHandle.events()`, which
+  replays what the thread stored and then each new event, never the shell's
+  `events`, which for an agent run holds its dispatched agents' threads too
+  (the record's reader refuses another thread's event): `record-head` with the
+  first event (`threadId` the session's id, `startedAt` that event's time, the
+  thread's creation), then a `record-event` for each, the event as
+  `encodeConversationRecordEvent` encodes it. Each line is
+  `JSON.stringify({ type, … })`, `type` first, as the runner reads a record
+  line up to its cap only when it starts `{"type":"record-`. As the session
+  stops, however it stops (`record.done` before the `exit` line of an idle
+  exit, the printer's scope finalizer for a signal or a failure, which runs
+  before the thread closes), it prints what the thread stored up to
+  `snapshotSequence()` then, within `RECORD_CATCH_UP` (5 s), then `record-done`
+  with the copy and how many event and document lines it printed, and nothing
+  of the record after it. A head is printed with the first event, so a host
+  that stops before one prints no record at all.
+  - **Its MCP app documents** (42.46, CON-214). After the first event whose
+    tool item names an app (`turn-item.updated` of a `dynamic_tool` whose
+    output names one, `mcpAppFromToolItem`), the printer reads the document
+    the orchestration saved (`ThreadHandle.appDocument`) and prints its entry
+    (`record-app-document`: the attachment id, the SHA-256 and length of its
+    bytes, the policy the tool declared, read as the record's reader reads an
+    entry, or not printed at all), then its text in chunks
+    (`record-app-document-chunk`, `appDocumentChunks`: at most 512 KiB of
+    UTF-8 each, cut where a character starts), unless an entry before it
+    printed the same bytes. What fits is `admitAppDocument`'s
+    (`session/core/recordCopy.ts`): the documents' chunk lines may take half
+    the record's cap together (`APP_DOCUMENTS_MAX_BYTES`, 16 MiB), so they
+    never crowd out the conversation's events, and a document never stops the
+    copy. One whose bytes do not fit, or are not UTF-8, has its entry printed
+    alone (a warning on stderr says so), and the cell leaves it out of the
+    record and names it, so its tool shows as a plain row, never silently. A
+    document that is not saved (its tool's row names an id with no file) is
+    logged and printed not at all. Its lines are printed with the event's,
+    uninterruptibly.
+  - **It never holds up a turn.** The events come from t3's bounded
+    subscription (`streamStoredEventsFrom`): t3 publishes to an unbounded hub
+    and buffers what a subscriber has not taken, up to 1,000 events or 8 MiB,
+    and fails a subscriber past that, never the thread. Each line is handed to
+    stdout once the one before it is written, so a pipe the runner reads slowly
+    slows the copy alone. A subscription that fails stops the copy there, and
+    `record-done` says `fell-behind`; so does one that has not printed what was
+    stored when the catch-up runs out.
+  - **The caps.** An event whose line would pass
+    `CONVERSATION_RECORD_LINE_MAX_BYTES` (bytes of UTF-8, without the newline),
+    or that would take the record's lines past `CONVERSATION_RECORD_MAX_BYTES`,
+    stops the copy before it: `record-done` says `too-large`. Either way the
+    events printed are the first of the thread's, in order.
+  - **One line at a time, counted whole.** An event's lines are printed
+    uninterruptibly, so the copy's end waits for the line in hand and
+    `record-done`'s counts are the lines printed.
+  - **On E2B the runner asks first.** E2B's stop destroys the sandbox at once,
+    so the runner asks the host to finish before it: the template's
+    `consola-session-finish` sends the host SIGTERM ("Signals", below), on
+    which it prints `record-done`, and the runner stops the sandbox once it has
+    read it ("The bundle and the session template";
+    `packages/runner/AGENTS.md`, "Copying a session's record out").
 - **Idle exit.** Each second the host asks `isIdle` with the server's
   `connectedClients()`, whether a turn runs (`working`), and the last activity:
   the thread's (`lastActivityMs`) or the last moment a client was connected,
@@ -1165,9 +1244,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   question (`waiting`) does not hold it: with no page connected and no turn
   running, the host exits once the idle minutes pass, and the request, the
   thread and its history (t3's in-memory SQLite) go with it.
-- **Signals.** SIGTERM and SIGINT interrupt the program: its scope closes (the
-  server, the thread, the provider session and the CLI it runs), then the
-  process exits 0 (1, with a message, if that takes over 15 seconds). That
+- **Signals.** SIGTERM and SIGINT interrupt the program: its scope closes
+  (`record-done` first, then the server, the thread, the provider session and
+  the CLI it runs), then the process exits 0 (1, with a message, if that takes over 15 seconds). That
   holds from the first moment: loading the program takes seconds, and the bin
   (`session/main.ts`) listens for both before it loads anything, so a signal that
   comes meanwhile never ends the process by the signal. Node hands it over
@@ -1226,7 +1305,22 @@ message sent through a ticket for the pass, `status` and `title` lines, exit 0 o
 the real bin for `ready`, `dev-pass`, a socket opened with a ticket for the pass, SIGTERM
 with no process left (a fake `claude` that stays running, as the capabilities
 probe's would), the cell's key, the idle exit, and the start failures. Each
-asserts that every stdout line is a `HostLine`.
+asserts that every stdout line is a `HostLine`; the record's lines are read
+apart (`printedRecord`), and the replay's record, done on SIGTERM or before an
+idle exit's `exit` line, seals whole to the turn the session showed.
+`session/adapters/stdoutRecord.test.ts` holds the record's own cases over the
+`tool_call_denied_write` replay: sealed, it folds to what a client watching from
+the start folded; what is stored when it starts; `too-large` at either cap;
+`fell-behind` for a subscription that fails and for a catch-up that runs out;
+and no record for a thread with no event. Over the MCP app replay
+(`withAppReplay`), a document past a chunk's 512 KiB, with characters of
+every UTF-8 length at the cuts, is printed after the event that names it and
+kept by the seal as the cell keeps it (`sealedPrintedRecord` gathers and
+checks the chunks as the cell does), byte for byte what the orchestration
+saved, its policy with it, and the stored conversation's tool row names it;
+and one whose bytes do not fit (`appDocumentsMaxBytes: 0`) is its entry alone,
+left out and named, the record still whole. `session/core/recordCopy.test.ts`
+holds `admitAppDocument`'s rules.
 
 ## Agent runs
 
@@ -1460,9 +1554,18 @@ own the same way.
   `ANTHROPIC_API_KEY`), and then `exec`s `node /opt/consola/consola-host.mjs
   session … --cwd /workspace/repo --bind 0.0.0.0 --port 7420 --pass-public-key
   … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10}`, with `--agent-run
-  "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there). Bound past loopback,
+  "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there), having
+  written its pid (`exec` keeps it, so it is the host's) to
+  `/workspace/.consola/host.pid`. Bound past loopback,
   the host's descriptor names no platform or version ("Before the socket").
   Stdout is the runner's: nothing else is printed there.
+- **The finish script**, `consola-session-finish` (POSIX `sh`, beside the start
+  script), which the runner runs before it stops a ready session's sandbox
+  (`SESSION_FINISH_ARGV`): it sends that pid SIGTERM, so the host prints its
+  record's `record-done` as it stops ("The record"), and exits 0; with no pid
+  file, or a pid that is no number or no process, it signals nothing and exits
+  1. A template built before it has no such script, and its stops seal
+  `unfinished`. `scripts/build-template.ts` stages it with the start script.
 - **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
   Claude's SDK in,

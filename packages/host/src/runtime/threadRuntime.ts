@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - A session's project is named after its folder.
+// @effect-diagnostics nodeBuiltinImport:off - A session's project is named after its folder, and its saved MCP app documents are read from where the orchestration saved them.
+import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { CommandId, ProjectId, ThreadId } from '@consola/conversation';
 import type {
@@ -29,6 +30,7 @@ import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
 import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
 import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
@@ -113,6 +115,13 @@ export type ThreadHandle = {
    * MCP app's tool returned, which its frame hands the app. Null for an item the thread has not.
    */
   turnItem(itemId: TurnItemId): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
+  /**
+   * An MCP app's document as the orchestration saved it (`McpAppSnapshot`, which the tool's item
+   * then names by its attachment id), read from where it saved it: its bytes, or null when no
+   * document is saved under that id (one that names none, or one removed since). The session's
+   * record carries it (`session/adapters/stdoutRecord.ts`).
+   */
+  appDocument(attachmentId: string): Effect.Effect<Uint8Array | null>;
   /** What t3's server-config and provider RPCs read: `ThreadServerView`. */
   readonly server: ThreadServerView;
   /** The thread list's rows for the session, as t3's shell routes read them: `ThreadShellView`. */
@@ -711,6 +720,18 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
         Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
         Effect.mapError(failed('read an item')),
       ),
+    appDocument: (attachmentId) => {
+      const path = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId,
+      });
+      if (path === null) return Effect.succeed(null);
+      // Nothing to read there is no document, and so is a file that cannot be read.
+      return Effect.tryPromise({ try: () => readFile(path), catch: () => null }).pipe(
+        Effect.map((bytes): Uint8Array | null => new Uint8Array(bytes)),
+        Effect.orElseSucceed(() => null),
+      );
+    },
     server: {
       providers: Context.get(context, ProviderRegistry.ProviderRegistry),
       settings: settings.getSettings,
