@@ -508,7 +508,8 @@ header. The workspace is the session's active one, and the role is read from
   events (`POST /api/slack/events/{factoryId}`, signed with the factory's
   signing secret, below, "Requests from Slack"), the runner's socket
   (`GET /api/runner`, behind the runner's secret) and the session gateway's
-  routes (`GET /api/gateway/sessions/{sessionId}/route` and
+  routes (`GET /api/gateway/sessions/{sessionId}/route`,
+  `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}` and
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
   session gateway"), the relay's (`POST /api/relay/resolve` and
   `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
@@ -1956,8 +1957,18 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   `consola`), why the app refused the copy if it did (`refusal`), and the
   record as the JSON text its sealer wrote (`record`, with the app documents
   it leaves out in `dropped_app_documents`), or why its parts could not be put
-  together (`unreadable`); and `conversation_record_batch`, the part each batch
-  carried, as JSON text, until the seal. Text, never `json` or `jsonb`, which
+  together (`unreadable`); `conversation_record_batch`, the part each batch
+  carried, as JSON text, until the seal; and
+  the MCP app documents a sealed record keeps beside it (42.46, CON-214), in
+  two tables: `conversation_record_app_document_content`, a row per distinct
+  document of the record (`sha256`, `bytes`, and its bytes, `content`, `bytea`,
+  since a document may hold NUL), and `conversation_record_app_document`, a row
+  per entry it keeps (`attachment_id`, `sha256`, the declared `csp` as JSON
+  text or null), which refers to its bytes by their hash. t3 saves a fresh
+  document under a new id on every call of an app's tool, so an app called
+  often makes many entries of the same bytes, kept once. Both are written with
+  the seal, in runs a statement can bind (Postgres takes at most 65,535
+  parameters), and gone with the record. Text, never `json` or `jsonb`, which
   refuse the `\u0000` escape an event can hold. Check constraints hold the
   rules on the row as a backstop.
 - **Whose.** A message counts only for a session the app holds as that
@@ -1976,7 +1987,21 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
     being compared. A record whose parts cannot be put together is sealed
     `unreadable` all the same, and its seal refused: the app could never keep
     it. The app documents the record leaves out are logged, by place and
-    reason, and kept with it;
+    reason, and kept with it. A document's bytes come in the parts' chunks
+    (`appDocumentChunks`), which the seal gathers by hash
+    (`gatherAppDocumentTexts`) and checks against each entry, the length and
+    the SHA-256 (`keepAppDocuments`, with `RecordCopyPorts.sha256`, the runner
+    socket's `node:crypto`), each hash's text measured and hashed once however
+    many entries name it: an entry whose bytes did not come, did not come
+    whole or are not its own is left out and named, and so is one past the
+    1,000 entries or the 100 distinct documents a record keeps
+    (`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX`,
+    `CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX`), so an agent that
+    prints entries by the hundred thousand still seals a record, and what the
+    seal writes is bounded by the record's own bytes. Every entry the record
+    keeps is kept, and each distinct document's bytes once, in the seal's
+    transaction. The log line names the first ten left out and counts the
+    rest. The bytes are opaque: nothing reads the HTML;
   - `repeat`: the ack of the last message held; `ahead`, a gap: a
     `record.resend` from the next it takes, never a refusal;
   - `refuse`: what the copy holds is sealed at once (`sealWith`: `too-large`
@@ -2104,6 +2129,20 @@ reached at an address of its own, and the browser never sees its sandbox's.
     the headers cannot be opened or the database does not answer. It says
     nothing of who may use the route: the gateway checks every request's pass
     for the session itself, offline, with the pass key's public half.
+  - `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`
+    (`gatewayAppDocument`, 42.46, CON-214): 200 `GatewayAppDocument`
+    (`{ attachmentId, sha256, bytes, csp?, text }`) for a document a sealed
+    record of the session keeps beside it, the copy its runner carried out of
+    the sandbox, read back from its bytes as the text they were made from; 404
+    `not_found` for none (no sealed record, a document left out, another id,
+    and an id no record keeps, holding U+0000 or a lone surrogate or past
+    `CONVERSATION_RECORD_ID_MAX`, which never reaches the database: a text
+    column would refuse it, and a 503 is one the gateway retries);
+    503 when the database does not answer. It is the one place a saved
+    document leaves the app, and only to the gateway, which checks the text
+    against `sha256` before it serves it on an origin of its own (42.45,
+    CON-213), never from the sandbox. Like the route, it says nothing of who
+    may see it: the gateway checks the page's pass.
   - `POST /api/gateway/sockets/check` (`checkGatewaySockets`), outside the
     origin check (`ORIGIN_EXEMPT`): `{ sockets: [{ sessionId, personId }] }`,
     at most `GATEWAY_SOCKET_CHECKS_MAX` (500), read by `readSocketChecks` (400

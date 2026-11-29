@@ -2,18 +2,27 @@ import { createHmac, hkdfSync } from 'node:crypto';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { checkGatewaySockets, gatewayRoute, readSocketChecks } from '../../application/gateway.js';
+import {
+  checkGatewaySockets,
+  gatewayAppDocument,
+  gatewayRoute,
+  readSocketChecks,
+} from '../../application/gateway.js';
 import type { GatewayPorts, SessionGateway } from '../../application/ports.js';
 import {
   ADDRESS_TAG_LENGTH,
   GATEWAY_ADDRESS_INFO,
   gatewayAddressOf,
 } from '../../domain/sessionGateway.js';
-import { getGatewayRoute, postGatewaySocketCheck } from './gatewayContract.js';
+import {
+  getGatewayAppDocument,
+  getGatewayRoute,
+  postGatewaySocketCheck,
+} from './gatewayContract.js';
 import { secretAdmission } from './secretAdmission.js';
 
 /** Every route `registerGatewayRoutes` registers. */
-export const GATEWAY_ROUTES = [getGatewayRoute, postGatewaySocketCheck];
+export const GATEWAY_ROUTES = [getGatewayRoute, getGatewayAppDocument, postGatewaySocketCheck];
 
 /**
  * The most of a check's body the app reads, in bytes: room for every socket a check may name
@@ -86,6 +95,33 @@ export function registerGatewayRoutes(
         case 'unavailable':
           return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
       }
+    } catch {
+      return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
+    }
+  });
+
+  app.openapi({ ...getGatewayAppDocument, middleware: [admitted] }, async (c) => {
+    const { sessionId, attachmentId } = c.req.valid('param');
+    try {
+      const answer = await gatewayAppDocument(deps.ports, sessionId, attachmentId);
+      if (answer.kind === 'not_found') {
+        return c.json({ error: 'not_found' } as const, 404, NO_STORE);
+      }
+      const { csp, ...document } = answer.document;
+      return c.json(
+        {
+          ...document,
+          ...(csp === undefined
+            ? {}
+            : {
+                csp: Object.fromEntries(
+                  Object.entries(csp).map(([key, domains]) => [key, [...(domains ?? [])]]),
+                ),
+              }),
+        },
+        200,
+        NO_STORE,
+      );
     } catch {
       return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
     }

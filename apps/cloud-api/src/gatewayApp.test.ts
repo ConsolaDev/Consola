@@ -1,4 +1,4 @@
-import { createHmac, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { readCellMessage } from '@consola/runner-protocol';
 import type { CellMessage } from '@consola/runner-protocol';
@@ -14,6 +14,7 @@ import {
 } from './company/adapters/http/contract.js';
 import {
   GATEWAY_SOCKET_CHECK_PATH,
+  getGatewayAppDocument,
   getGatewayRoute,
   postGatewaySocketCheck,
 } from './company/adapters/http/gatewayContract.js';
@@ -237,6 +238,80 @@ describe("the session gateway's route", () => {
     const route = await routeOf(elsewhere.app, elsewhere.sessionId, asGateway());
     expect(route.status).toBe(404);
     expect(logs()).toContain(`Session ${elsewhere.sessionId}:`);
+  });
+});
+
+describe("the session gateway's saved app documents", () => {
+  const HTML = '<!doctype html><html><body>Sprocket’s catalog</body></html>';
+  const sha256 = createHash('sha256').update(HTML, 'utf8').digest('hex');
+
+  it("serve the document an ended session's record keeps, as its runner carried it out, to the gateway alone", async () => {
+    const { app, person, sessionId, runner, received } = await sessionRunning();
+    const document = {
+      attachmentId: `${sessionId}-html-1`,
+      sha256,
+      bytes: Buffer.byteLength(HTML, 'utf8'),
+      csp: { connectDomains: ['https://catalog-portal.sprocket.test'] },
+    };
+    const chunk = (index: number, text: string) => ({ sha256, index, text });
+    runner.send(
+      JSON.stringify({
+        type: 'record.batch',
+        sessionId,
+        sequence: 0,
+        part: {
+          head: {
+            format: 'consola.conversation-record',
+            version: 1,
+            threadId: sessionId,
+            startedAt: '2026-11-29T10:00:00.000Z',
+          },
+          events: [{ n: 1 }],
+          appDocuments: [document],
+          appDocumentChunks: [chunk(0, HTML.slice(0, 20)), chunk(1, HTML.slice(20))],
+        },
+      }),
+    );
+    const documentOf = (id: string, headers: Record<string, string> = asGateway()) =>
+      app.request(`/api/gateway/sessions/${sessionId}/app-documents/${id}`, { headers });
+    // Not before the record is sealed: what is kept is what the app checked as it sealed it.
+    await waitFor(() => expect(received.some((m) => m.type === 'record.ack')).toBe(true));
+    expect((await documentOf(document.attachmentId)).status).toBe(404);
+    runner.send(
+      JSON.stringify({
+        type: 'record.seal',
+        sessionId,
+        sequence: 1,
+        end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
+      }),
+    );
+    await waitFor(() =>
+      expect(received.some((m) => m.type === 'record.ack' && m.sequence === 1)).toBe(true),
+    );
+    const served = await documentOf(document.attachmentId);
+    expect(served.status).toBe(200);
+    expect(served.headers.get('cache-control')).toBe('no-store');
+    expect(await answerOf(getGatewayAppDocument, served)).toEqual({ ...document, text: HTML });
+    // The gateway's secret alone: no person, no other secret.
+    for (const headers of [person.headers, asGateway('another-secret'), {}]) {
+      const refused = await documentOf(document.attachmentId, headers);
+      expect(refused.status).toBe(401);
+      expect(await answerOf(getGatewayAppDocument, refused)).toEqual({ error: 'gateway_refused' });
+    }
+    const unknown = await documentOf(`${sessionId}-html-2`);
+    expect(unknown.status).toBe(404);
+    expect(await answerOf(getGatewayAppDocument, unknown)).toEqual({ error: 'not_found' });
+    // An id no record keeps is none, never a store's failure (503), which the gateway would retry.
+    for (const odd of ['html%00', 'html%ED%A0%80', `h${'x'.repeat(256)}`]) {
+      const none = await documentOf(odd);
+      expect(none.status).toBe(404);
+      expect(await answerOf(getGatewayAppDocument, none)).toEqual({ error: 'not_found' });
+    }
+    const otherSession = await app.request(
+      `/api/gateway/sessions/s%00/app-documents/${document.attachmentId}`,
+      { headers: asGateway() },
+    );
+    expect(otherSession.status).toBe(404);
   });
 });
 

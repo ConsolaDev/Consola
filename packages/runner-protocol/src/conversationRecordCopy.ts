@@ -1,5 +1,11 @@
-import { sealConversationRecord } from './conversationRecord.js';
+import {
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
+  readConversationRecordAppDocumentChunk,
+  sealConversationRecord,
+} from './conversationRecord.js';
 import type {
+  AppDocumentProblem,
+  ConversationRecordAppDocument,
   ConversationRecordCutOff,
   ConversationRecordEnd,
   SealedConversationRecord,
@@ -14,7 +20,7 @@ import type {
   RecordResend,
   RecordSeal,
 } from './messages.js';
-import { refused, sameJson } from './read.js';
+import { read, refused, sameJson, utf8Length } from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -260,6 +266,8 @@ function repeatProblem(
 export function sealConversationRecordParts(input: {
   readonly parts: readonly ConversationRecordPart[];
   readonly end: ConversationRecordEnd;
+  /** What else leaves a document out, as `sealConversationRecord` takes it. */
+  readonly documentProblem?: AppDocumentProblem;
 }): ReadResult<SealedConversationRecord> {
   const [first, ...rest] = input.parts;
   if (first === undefined) return refused('`parts` is empty: a record starts with its head');
@@ -274,7 +282,180 @@ export function sealConversationRecordParts(input: {
     for (const event of part.events) events.push(event);
     for (const document of part.appDocuments) appDocuments.push(document);
   }
-  return sealConversationRecord({ head: first.head, events, appDocuments, end: input.end });
+  return sealConversationRecord({
+    head: first.head,
+    events,
+    appDocuments,
+    end: input.end,
+    ...(input.documentProblem === undefined ? {} : { documentProblem: input.documentProblem }),
+  });
+}
+
+/**
+ * The MCP app documents' texts a record's parts carry beside its entries, by their hash: each the
+ * text its chunks make, joined in the order the parts carry them, or why it cannot be had. A
+ * document's chunks come numbered from 0, each once and in order, and together hold no more than
+ * `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`; a chunk out of place, or one the reader refuses
+ * that still names a hash, leaves that hash with no text, and a chunk that names none is passed
+ * over. Nothing here says the text is the document its entry names: `appDocumentBytesProblem`
+ * checks that, with the digest the caller has. Never throws.
+ */
+export function gatherAppDocumentTexts(
+  parts: readonly ConversationRecordPart[],
+): ReadonlyMap<string, ReadResult<string>> {
+  const pieces = new Map<string, { texts: string[]; bytes: number } | string>();
+  for (const part of parts) {
+    for (const value of part.appDocumentChunks ?? []) {
+      const chunk = readConversationRecordAppDocumentChunk(value);
+      if (!chunk.ok) {
+        const named =
+          typeof value === 'object' && value !== null && 'sha256' in value ? value.sha256 : null;
+        if (typeof named === 'string' && /^[0-9a-f]{64}$/.test(named)) {
+          pieces.set(named, `a chunk of it is unreadable: ${chunk.reason}`);
+        }
+        continue;
+      }
+      const { sha256, index, text } = chunk.value;
+      const held = pieces.get(sha256) ?? { texts: [], bytes: 0 };
+      if (typeof held === 'string') continue;
+      if (index !== held.texts.length) {
+        pieces.set(
+          sha256,
+          `its chunks do not come once each, in order from 0 (${index} came next)`,
+        );
+        continue;
+      }
+      const bytes = held.bytes + utf8Length(text);
+      if (bytes > CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES) {
+        pieces.set(
+          sha256,
+          `its chunks hold more than ${CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES} bytes`,
+        );
+        continue;
+      }
+      pieces.set(sha256, { texts: [...held.texts, text], bytes });
+    }
+  }
+  const texts = new Map<string, ReadResult<string>>();
+  for (const [sha256, held] of pieces) {
+    texts.set(sha256, typeof held === 'string' ? refused(held) : read(held.texts.join('')));
+  }
+  return texts;
+}
+
+/**
+ * The most MCP app documents a sealed record keeps, by their entries: one per call of an app's
+ * tool. t3 saves a fresh document under a new id on every such call, so an app called often makes
+ * many entries of the same bytes, each kept as an entry that refers to bytes the cell keeps once
+ * (`keepAppDocuments`). An entry past it is left out and named, and the record still seals.
+ */
+export const CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX = 1000;
+
+/**
+ * The most distinct MCP app documents (by their bytes' hash) a sealed record keeps. An entry of
+ * bytes past it is left out and named, and the record still seals. Together with
+ * `CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX`, what the cell writes as it seals a record is
+ * bounded by what the record's own bytes hold, however many entries the agent prints.
+ */
+export const CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX = 100;
+
+/** What the cell keeps of a record's documents as it seals it (`keepAppDocuments`). */
+export type AppDocumentKeeper = {
+  /** Which entries are left out, as `sealConversationRecord`'s `documentProblem`. */
+  readonly problem: AppDocumentProblem;
+  /**
+   * The text of each distinct document the entries kept so far name, by its hash, once each: what
+   * the cell keeps beside the record, which every entry of those bytes refers to.
+   */
+  readonly kept: ReadonlyMap<string, string>;
+};
+
+/** The facts of one hash's text: its UTF-8 length and, once asked, whether it is its own digest. */
+type CheckedText = { readonly text: string; readonly bytes: number; digest?: boolean };
+
+/**
+ * Checks entries against the texts the parts carry (`gatherAppDocumentTexts`), each hash's text
+ * measured once and hashed (`sha256Of`, the caller's SHA-256 of a text's UTF-8, in lowercase hex)
+ * at most once, however many entries name it. Why an entry is left out: no text came for its hash,
+ * or not whole, or one that is not as long as the entry says, or whose digest is not its hash.
+ */
+function bytesChecker(
+  texts: ReadonlyMap<string, ReadResult<string>>,
+  sha256Of: (text: string) => string,
+): AppDocumentProblem {
+  const checked = new Map<string, CheckedText | string>();
+  return (document) => {
+    let held = checked.get(document.sha256);
+    if (held === undefined) {
+      const text = texts.get(document.sha256);
+      held =
+        text === undefined
+          ? 'has no bytes beside the record'
+          : text.ok
+            ? { text: text.value, bytes: utf8Length(text.value) }
+            : `has no whole bytes beside the record: ${text.reason}`;
+      checked.set(document.sha256, held);
+    }
+    if (typeof held === 'string') return held;
+    if (held.bytes !== document.bytes) {
+      return 'has bytes beside the record of another length than `bytes` says';
+    }
+    held.digest ??= sha256Of(held.text) === document.sha256;
+    return held.digest ? null : 'has bytes beside the record whose digest is not `sha256`';
+  };
+}
+
+/**
+ * Why the cell leaves out a document whose entry the reader keeps (an `AppDocumentProblem`), from
+ * the texts the parts carry (`gatherAppDocumentTexts`) and the caller's SHA-256 of a text's
+ * UTF-8, in lowercase hex: no text came for its hash, or not whole, or one that is not as long as
+ * the entry says, or whose digest is not its hash. The agent can print any chunk, and the runner
+ * leaves out a chunk that holds one of its secrets, so a document whose bytes were changed or cut
+ * on the way is left out, never kept as something its hash does not name. Null keeps it. One
+ * entry's check: a seal checks a record's entries with `keepAppDocuments`.
+ */
+export function appDocumentBytesProblem(
+  document: ConversationRecordAppDocument,
+  texts: ReadonlyMap<string, ReadResult<string>>,
+  sha256Of: (text: string) => string,
+): string | null {
+  return bytesChecker(texts, sha256Of)(document);
+}
+
+/**
+ * What the cell keeps of a record's documents as it seals it: each entry whose bytes the parts
+ * carry whole and as it says (`appDocumentBytesProblem`'s check), each hash's text measured and
+ * hashed once however many entries name it, up to `caps.entries` entries and `caps.contents`
+ * distinct documents. An entry past either cap is left out, its words saying which. `problem` is
+ * the seal's `documentProblem`, which the reader asks once for each entry it would keep, in order;
+ * `kept` then holds each kept document's text, once. Never throws.
+ */
+export function keepAppDocuments(
+  texts: ReadonlyMap<string, ReadResult<string>>,
+  sha256Of: (text: string) => string,
+  caps: { readonly entries: number; readonly contents: number } = {
+    entries: CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+    contents: CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX,
+  },
+): AppDocumentKeeper {
+  const kept = new Map<string, string>();
+  const bytesProblem = bytesChecker(texts, sha256Of);
+  let entries = 0;
+  const problem: AppDocumentProblem = (document) => {
+    if (entries >= caps.entries) {
+      return `is past the ${caps.entries} app documents a record keeps`;
+    }
+    if (!kept.has(document.sha256) && kept.size >= caps.contents) {
+      return `is past the ${caps.contents} distinct app documents a record keeps`;
+    }
+    const why = bytesProblem(document);
+    if (why !== null) return why;
+    entries += 1;
+    const text = texts.get(document.sha256);
+    if (text?.ok === true) kept.set(document.sha256, text.value);
+    return null;
+  };
+  return { problem, kept };
 }
 
 /**

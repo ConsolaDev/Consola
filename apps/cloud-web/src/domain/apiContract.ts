@@ -6993,6 +6993,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gateway/sessions/{sessionId}/app-documents/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An ended session's saved MCP app document, for the session gateway
+         * @description What the session gateway serves an ended conversation's MCP app from (42.46, CON-214): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. It says nothing of who may see it: the gateway checks the asking page's pass for the session itself, and checks the text against `sha256` before it serves it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                    attachmentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The document the record keeps under that id. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GatewayAppDocument"];
+                    };
+                };
+                /** @description No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "gateway_refused";
+                        };
+                    };
+                };
+                /** @description The session's record keeps no document under that id: no sealed record, or the document was left out of it. */
+                404: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The gateway asks again later. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gateway/sockets/check": {
         parameters: {
             query?: never;
@@ -8658,6 +8744,24 @@ export interface components {
             headers: {
                 [key: string]: string;
             };
+        };
+        /** @description An MCP app document an ended session's record keeps beside it, as the runner carried it out and the app checked it against its entry. */
+        GatewayAppDocument: {
+            /** @description The id the tool's item names the app's document by. */
+            attachmentId: string;
+            /** @description The SHA-256 of the document's bytes (its `text` in UTF-8), in lowercase hex, as the record's entry names it. The gateway checks `text` against it before it serves it. */
+            sha256: string;
+            /** @description The document's length, in bytes of UTF-8. */
+            bytes: number;
+            /** @description The content security policy the tool declared (t3's `McpAppCsp`, as the record's frame reads it), which the document is served with. Left out when it declared none. */
+            csp?: {
+                connectDomains?: string[];
+                resourceDomains?: string[];
+                frameDomains?: string[];
+                baseUriDomains?: string[];
+            };
+            /** @description The document, as the session saved it: untrusted HTML, served only on an origin of its own, never parsed here. */
+            text: string;
         };
         /** @description Each socket asked about, in the order asked, with whether it may stay open. */
         GatewaySocketVerdicts: {

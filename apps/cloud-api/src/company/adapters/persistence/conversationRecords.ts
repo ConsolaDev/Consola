@@ -1,9 +1,48 @@
 import type { ConversationRecordPart, DroppedAppDocument } from '@consola/runner-protocol';
 import { and, asc, eq } from 'drizzle-orm';
 import type { ConversationRecordStore } from '../../application/ports.js';
-import type { HeldCopy, SessionRecord } from '../../domain/sessionRecord.js';
+import type { HeldCopy, KeptAppDocument, SessionRecord } from '../../domain/sessionRecord.js';
 import type { Database } from './database.js';
-import { cloudSessions, conversationRecordBatches, conversationRecords } from './tables.js';
+import {
+  cloudSessions,
+  conversationRecordAppDocumentContents,
+  conversationRecordAppDocuments,
+  conversationRecordBatches,
+  conversationRecords,
+} from './tables.js';
+
+/**
+ * How many of a record's app documents' entries one statement writes: well under Postgres's 65,535
+ * bind parameters, five each.
+ */
+const ENTRIES_PER_INSERT = 500;
+
+/** How many bytes of app documents one statement writes, at most (one document past it alone). */
+const CONTENT_BYTES_PER_INSERT = 8 * 1024 * 1024;
+
+/** `rows` in runs, each of at most `max` rows and, past its first row, `maxSize` of `sizeOf`. */
+function inRuns<Row>(
+  rows: readonly Row[],
+  max: number,
+  sizeOf: (row: Row) => number = () => 0,
+  maxSize = Number.POSITIVE_INFINITY,
+): Row[][] {
+  const runs: Row[][] = [];
+  let run: Row[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const rowSize = sizeOf(row);
+    if (run.length > 0 && (run.length >= max || size + rowSize > maxSize)) {
+      runs.push(run);
+      run = [];
+      size = 0;
+    }
+    run.push(row);
+    size += rowSize;
+  }
+  if (run.length > 0) runs.push(run);
+  return runs;
+}
 
 // The columns are text the app wrote itself, from values the protocol's readers read (a batch's
 // part) or its sealer made (the record): read back as such, never opened further.
@@ -128,6 +167,35 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
           )
           .returning({ sessionId: conversationRecords.sessionId });
         if (sealed.length === 0) return false;
+        // The app documents it keeps, beside it, in the same write: each distinct document's
+        // bytes once, then the entries that refer to them, in runs a statement can bind.
+        if (outcome.kind === 'record') {
+          const contents = outcome.documentContents.map(({ sha256, content }) => ({
+            workspaceId: held.workspaceId,
+            sessionId: held.sessionId,
+            sha256,
+            bytes: content.byteLength,
+            content,
+          }));
+          for (const run of inRuns(
+            contents,
+            ENTRIES_PER_INSERT,
+            (row) => row.bytes,
+            CONTENT_BYTES_PER_INSERT,
+          )) {
+            await tx.insert(conversationRecordAppDocumentContents).values(run);
+          }
+          const entries = outcome.record.appDocuments.map((document) => ({
+            workspaceId: held.workspaceId,
+            sessionId: held.sessionId,
+            attachmentId: document.attachmentId,
+            sha256: document.sha256,
+            csp: document.csp === undefined ? null : JSON.stringify(document.csp),
+          }));
+          for (const run of inRuns(entries, ENTRIES_PER_INSERT)) {
+            await tx.insert(conversationRecordAppDocuments).values(run);
+          }
+        }
         // Sealed: a later message below its last is acknowledged without being compared.
         await tx
           .delete(conversationRecordBatches)
@@ -176,6 +244,45 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
         refusal: row.refusal,
         droppedAppDocuments: JSON.parse(row.droppedAppDocuments ?? '[]') as DroppedAppDocument[],
         held: row.held,
+      };
+    },
+
+    async appDocumentOf(sessionId, attachmentId) {
+      const [row] = await db
+        .select({
+          attachmentId: conversationRecordAppDocuments.attachmentId,
+          sha256: conversationRecordAppDocuments.sha256,
+          bytes: conversationRecordAppDocumentContents.bytes,
+          csp: conversationRecordAppDocuments.csp,
+          content: conversationRecordAppDocumentContents.content,
+        })
+        .from(conversationRecordAppDocuments)
+        .innerJoin(
+          conversationRecordAppDocumentContents,
+          and(
+            eq(
+              conversationRecordAppDocumentContents.workspaceId,
+              conversationRecordAppDocuments.workspaceId,
+            ),
+            eq(
+              conversationRecordAppDocumentContents.sessionId,
+              conversationRecordAppDocuments.sessionId,
+            ),
+            eq(conversationRecordAppDocumentContents.sha256, conversationRecordAppDocuments.sha256),
+          ),
+        )
+        .where(
+          and(
+            eq(conversationRecordAppDocuments.sessionId, sessionId),
+            eq(conversationRecordAppDocuments.attachmentId, attachmentId),
+          ),
+        );
+      if (!row) return null;
+      const { csp, content, ...entry } = row;
+      return {
+        ...entry,
+        ...(csp === null ? {} : { csp: JSON.parse(csp) as NonNullable<KeptAppDocument['csp']> }),
+        content: new Uint8Array(content),
       };
     },
 

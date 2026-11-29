@@ -1,4 +1,12 @@
-import { isId, isRecord, isWholeNumber, read, refused } from './read.js';
+import {
+  isId,
+  isRecord,
+  isStorableText,
+  isWholeNumber,
+  read,
+  refused,
+  utf8Length,
+} from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -88,8 +96,10 @@ export type ConversationRecordAppDocumentPolicy = {
 
 /**
  * An MCP app's saved document (`ui://`), as a record names it. Its bytes are not in the record:
- * they travel and are kept beside it, as a blob named by `sha256`, so a document never has to fit
- * in a part of the record, and whoever serves it checks it against the hash (42.46, CON-214).
+ * they travel beside it (chunks named by `sha256`, printed once for every entry of the same bytes)
+ * and are kept beside it as a blob named by `sha256`, once a record however many entries name it,
+ * so a document never has to fit in a part of the record, and whoever serves it checks it against
+ * the hash (42.46, CON-214).
  *
  * - `attachmentId`: the id the tool item's MCP app reference names;
  * - `sha256` and `bytes`: the saved document's digest in lowercase hex, and its length;
@@ -100,6 +110,36 @@ export type ConversationRecordAppDocument = {
   readonly sha256: string;
   readonly bytes: number;
   readonly csp?: ConversationRecordAppDocumentPolicy;
+};
+
+/**
+ * The most of an MCP app document's text one chunk carries, in bytes of UTF-8: 512 KiB. JSON's
+ * escapes grow a line by six bytes a character at worst (a control character), so a chunk's line
+ * stays within `CONVERSATION_RECORD_LINE_MAX_BYTES`, and its batch within the socket's frame.
+ */
+export const CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES = 512 * 1024;
+
+/** The most chunks one document takes: its cap over a chunk's, rounded up. */
+export const CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX = Math.ceil(
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES / CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
+);
+
+/**
+ * A piece of an MCP app document's bytes. The bytes travel beside the record's entries, never in
+ * the record (42.46, CON-214): the host prints a document's chunks after its entry, and the cell
+ * keeps the document beside the record once it has checked it against its entry.
+ *
+ * - `sha256`: the document's digest, as its entry names it (two entries of the same bytes share
+ *   their chunks);
+ * - `index`: the chunk's place, from 0, the chunks of a document coming in that order;
+ * - `text`: a piece of the document's text. Joined in order, the chunks are the document's text,
+ *   whose UTF-8 is the saved document's bytes: a document is HTML, saved as text, so no chunk
+ *   needs an encoding of its own.
+ */
+export type ConversationRecordAppDocumentChunk = {
+  readonly sha256: string;
+  readonly index: number;
+  readonly text: string;
 };
 
 /** What the host writes as it starts copying the record out. */
@@ -216,10 +256,13 @@ function readDocument(value: unknown, at: string): ReadResult<ConversationRecord
   if (!isRecord(value)) return refused(`\`${at}\` is not an object`);
   const name = (field: string) => (at === '' ? field : `${at}.${field}`);
   const { attachmentId, sha256, bytes } = value;
+  // The cell keeps the id as text, so one no store keeps exactly (a U+0000, a lone surrogate) is
+  // refused here, and its entry left out and named, rather than fail the seal's write for good.
   if (
     typeof attachmentId !== 'string' ||
     attachmentId.trim() === '' ||
-    attachmentId.length > CONVERSATION_RECORD_ID_MAX
+    attachmentId.length > CONVERSATION_RECORD_ID_MAX ||
+    !isStorableText(attachmentId)
   ) {
     return refused(`\`${name('attachmentId')}\` is not an attachment's id`);
   }
@@ -272,6 +315,37 @@ export function readConversationRecordAppDocument(
 }
 
 /**
+ * Reads one chunk of an MCP app document's bytes, wherever a protocol carries it. A field it does
+ * not name is left out; a missing or malformed hash, an index past
+ * `CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX`, and a text that is empty or longer than
+ * `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES` in UTF-8 are refused.
+ */
+export function readConversationRecordAppDocumentChunk(
+  value: unknown,
+): ReadResult<ConversationRecordAppDocumentChunk> {
+  if (!isRecord(value)) return refused('the chunk is not an object');
+  const { sha256, index, text } = value;
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) {
+    return refused('`sha256` is not a SHA-256 digest in lowercase hex');
+  }
+  if (!isWholeNumber(index) || index < 0 || index >= CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX) {
+    return refused(
+      `\`index\` is not a chunk's place from 0 to ${CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX - 1}`,
+    );
+  }
+  if (
+    typeof text !== 'string' ||
+    text === '' ||
+    utf8Length(text) > CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES
+  ) {
+    return refused(
+      `\`text\` is not a chunk's text of 1 to ${CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES} bytes`,
+    );
+  }
+  return read({ sha256, index, text });
+}
+
+/**
  * Reads a record's frame, parsed from JSON, and leaves its `events` unopened: an array of JSON
  * values, given back as it is. An unknown `format` or `version`, a missing head or end field, or
  * one that is not what it names refuses the record, and so does an `events` or `appDocuments`
@@ -306,7 +380,10 @@ export function readConversationRecordFrame(value: unknown): ReadResult<Conversa
  * The documents a reader keeps, and the ones it leaves out and why: an entry it refuses, or one
  * that repeats an earlier one's id (the first is kept).
  */
-function readDocuments(entries: readonly unknown[]): {
+function readDocuments(
+  entries: readonly unknown[],
+  documentProblem?: AppDocumentProblem,
+): {
   readonly kept: ConversationRecordAppDocument[];
   readonly dropped: DroppedAppDocument[];
 } {
@@ -323,8 +400,13 @@ function readDocuments(entries: readonly unknown[]): {
         reason: `\`appDocuments[${index}].attachmentId\` repeats another document's`,
       });
     } else {
-      ids.add(entryRead.value.attachmentId);
-      kept.push(entryRead.value);
+      const problem = documentProblem?.(entryRead.value) ?? null;
+      if (problem === null) {
+        ids.add(entryRead.value.attachmentId);
+        kept.push(entryRead.value);
+      } else {
+        dropped.push({ index, reason: `\`appDocuments[${index}]\` ${problem}` });
+      }
     }
   }
   return { kept, dropped };
@@ -361,6 +443,15 @@ export function conversationRecordEnd(input: {
   return end.value;
 }
 
+/**
+ * Why a sealer leaves out a document its reader would keep, worded to follow the entry's name
+ * (`` `appDocuments[2]` `` and then these words), or null to keep it: the cell leaves out a
+ * document whose bytes it does not hold whole and as its entry says, and any past what it keeps of
+ * a record (`keepAppDocuments`). A seal asks it once for each entry the reader would keep, in the
+ * record's order, and keeps each it answers null for, so it may count what it kept.
+ */
+export type AppDocumentProblem = (document: ConversationRecordAppDocument) => string | null;
+
 /** A sealed record, and the documents the sealer left out of it, as its reader leaves them out. */
 export type SealedConversationRecord = {
   readonly record: ConversationRecordJson;
@@ -373,19 +464,22 @@ export type SealedConversationRecord = {
  * events go in as they are, in order. The documents are the host's, so the agent's to write: one
  * the reader would leave out (an entry it refuses, an id that repeats an earlier one's) is left
  * out here too, and named in `droppedAppDocuments`, so a sealer never writes what the reader
- * drops. A head or an end the reader would refuse refuses the seal. Never throws.
+ * drops, nor one `documentProblem` says to leave out. A head or an end the reader would refuse
+ * refuses the seal. Never throws.
  */
 export function sealConversationRecord(parts: {
   readonly head: ConversationRecordHead;
   readonly events: readonly unknown[];
   readonly appDocuments?: readonly unknown[];
   readonly end: ConversationRecordEnd;
+  /** What else leaves a document out (`AppDocumentProblem`); by default, nothing. */
+  readonly documentProblem?: AppDocumentProblem;
 }): ReadResult<SealedConversationRecord> {
   const head = readHeadOf(parts.head);
   if (!head.ok) return head;
   const end = readEndOf(parts.end);
   if (!end.ok) return end;
-  const documents = readDocuments(parts.appDocuments ?? []);
+  const documents = readDocuments(parts.appDocuments ?? [], parts.documentProblem);
   return read({
     record: {
       format: head.value.format,

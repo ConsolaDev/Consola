@@ -21,6 +21,12 @@ import {
 } from '../../testing/conversationRecord.ts';
 import { isolateMachine } from '../../testing/machine.ts';
 import {
+  MCP_APP_REPLAY_FIXTURE,
+  replayMcpAnswers,
+  replayScrapeApp,
+  withMcpAppCapabilities,
+} from '../../testing/mcpAppReplay.ts';
+import {
   loadReplay,
   REPLAY_TIMEOUT_MS,
   replayClaudeDriver,
@@ -30,7 +36,8 @@ import {
   waitForSnapshot,
   withState,
 } from '../../testing/replay.ts';
-import { printRecord } from './stdoutRecord.ts';
+import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
+import { appDocumentChunks, printRecord } from './stdoutRecord.ts';
 
 /** Every test runs on a machine of its own, with fake CLIs (`../../testing/machine.ts`). */
 isolateMachine();
@@ -96,6 +103,64 @@ const withReplay = <A, E>(
       ),
     );
   }).pipe(Effect.scoped, Effect.runPromise);
+
+/**
+ * Runs `body` on a session whose Claude replays an MCP app (`MCP_APP_REPLAY_FIXTURE`, its scrape
+ * drawn from `document`), once its turn has ended; `appDocument` reads what the orchestration saved.
+ */
+const withAppReplay = <A, E>(
+  document: string,
+  body: (session: {
+    readonly spec: SessionSpec;
+    readonly handle: ThreadRuntime.ThreadHandle;
+  }) => Effect.Effect<A, E, Scope.Scope>,
+) =>
+  Effect.gen(function* () {
+    const { variant, transcript, text, cwd } = yield* loadReplay(MCP_APP_REPLAY_FIXTURE);
+    return yield* withState((stateDir) =>
+      Effect.gen(function* () {
+        const runtime = yield* ThreadRuntime.ThreadRuntime;
+        const spec = sessionSpec(MCP_APP_REPLAY_FIXTURE, cwd, variant.modelSelection);
+        const handle = yield* runtime.open(spec);
+        yield* handle
+          .dispatch(sendMessage(spec, text, variant.modelSelection))
+          .pipe(Effect.forkScoped);
+        yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+        yield* quietSequence(handle);
+        return yield* body({ spec, handle });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          ThreadRuntime.layerForTests(
+            { stateDir },
+            {
+              drivers: [
+                replayClaudeDriver(
+                  withMcpAppCapabilities(transcript),
+                  [],
+                  replayMcpAnswers(replayScrapeApp(document)),
+                ),
+              ],
+              runtimeMode: 'full-access',
+            },
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.runPromise);
+
+/** The app the stored conversation's tool rows name, by their attachment ids. */
+const drawnApps = (projection: { readonly turnItems: readonly unknown[] } | null) =>
+  (projection?.turnItems ?? []).flatMap((item) => {
+    const tool = item as {
+      readonly type?: string;
+      readonly toolName?: string;
+      readonly output?: unknown;
+    };
+    if (tool.type !== 'dynamic_tool') return [];
+    const app = mcpAppFromToolItem({ toolName: tool.toolName, output: tool.output });
+    return app === undefined ? [] : [app];
+  });
 
 /** What a printer wrote: each line's text, as it reached stdout. */
 const collector = () => {
@@ -243,7 +308,11 @@ describe('printRecord', () => {
             sessionId: spec.sessionId,
             write: out.write,
             // Room for the head and the first few events, not the whole turn.
-            limits: { lineMaxBytes: 4 * 1024 * 1024, recordMaxBytes: 4000 },
+            limits: {
+              lineMaxBytes: 4 * 1024 * 1024,
+              recordMaxBytes: 4000,
+              appDocumentsMaxBytes: 2000,
+            },
           });
           yield* record.done;
           const copied = copiedFrom(out.texts);
@@ -266,7 +335,7 @@ describe('printRecord', () => {
             handle,
             sessionId: spec.sessionId,
             write: lines.write,
-            limits: { lineMaxBytes: 10, recordMaxBytes: 32 * 1024 * 1024 },
+            limits: { lineMaxBytes: 10, recordMaxBytes: 32 * 1024 * 1024, appDocumentsMaxBytes: 0 },
           });
           yield* tight.done;
           expect(copiedFrom(lines.texts).done).toEqual({
@@ -290,6 +359,7 @@ describe('printRecord', () => {
           const failed = yield* printRecord({
             handle: {
               stop: handle.stop,
+              appDocument: handle.appDocument,
               events: () =>
                 handle.events().pipe(
                   Stream.take(3),
@@ -317,6 +387,7 @@ describe('printRecord', () => {
           const behind = yield* printRecord({
             handle: {
               stop: handle.stop,
+              appDocument: handle.appDocument,
               events: () => handle.events().pipe(Stream.take(2), Stream.concat(Stream.never)),
             },
             sessionId: spec.sessionId,
@@ -333,7 +404,11 @@ describe('printRecord', () => {
           // No event at all: no head, so no record and no record-done.
           const none = collector();
           const nothing = yield* printRecord({
-            handle: { stop: handle.stop, events: () => Stream.never },
+            handle: {
+              stop: handle.stop,
+              appDocument: handle.appDocument,
+              events: () => Stream.never,
+            },
             sessionId: spec.sessionId,
             write: none.write,
             catchUp: Duration.millis(50),
@@ -341,6 +416,149 @@ describe('printRecord', () => {
           yield* nothing.done;
           expect(none.texts).toEqual([]);
         }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe("the record's app documents", () => {
+  it("cuts a document's text into chunks where characters start, and refuses bytes that are not UTF-8", () => {
+    const text = `${'a'.repeat(5)}é€😀${'b'.repeat(3)}`;
+    const bytes = new TextEncoder().encode(text);
+    for (const max of [4, 5, 6, 7, 9]) {
+      const chunks = appDocumentChunks(bytes, max);
+      expect(chunks?.join('')).toBe(text);
+      for (const chunk of chunks ?? []) {
+        expect(new TextEncoder().encode(chunk).byteLength).toBeLessThanOrEqual(max);
+      }
+    }
+    expect(appDocumentChunks(new Uint8Array([0x61, 0xff, 0x62]), 4)).toBeNull();
+    expect(appDocumentChunks(new Uint8Array(0))).toEqual([]);
+  });
+
+  it('keeps a byte order mark that starts a document, and one a cut puts at the start of a chunk', () => {
+    // A default decoder drops a leading U+FEFF; t3 keeps a document's (`injectMcpAppCsp`).
+    const text = '\uFEFF<p>a</p>\uFEFF<p>b</p>';
+    const bytes = new TextEncoder().encode(text);
+    const cut = new TextEncoder().encode('\uFEFF<p>a</p>').byteLength;
+    const chunks = appDocumentChunks(bytes, cut);
+    expect(chunks?.[1]?.startsWith('\uFEFF')).toBe(true);
+    expect(chunks?.join('')).toBe(text);
+    expect(appDocumentChunks(bytes)).toEqual([text]);
+  });
+
+  it(
+    'carries a saved app document after the event that names it, its bytes in chunks, and the cell keeps it',
+    () =>
+      // Past a chunk's 512 KiB, with characters of every UTF-8 length at the cuts, and a byte
+      // order mark first, which t3 keeps and a default decoder would drop.
+      withAppReplay(
+        `\uFEFF<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
+        ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const out = collector();
+            const record = yield* printRecord({
+              handle,
+              sessionId: spec.sessionId,
+              write: out.write,
+            });
+            yield* record.done;
+            const copied = copiedFrom(out.texts);
+            expect(copied.appDocuments).toHaveLength(1);
+            expect(copied.appDocumentChunks.length).toBeGreaterThanOrEqual(3);
+            expect(copied.done).toEqual({
+              copy: 'whole',
+              events: copied.events.length,
+              appDocuments: 1,
+            });
+            const sealed = sealedProjection(copied);
+            expect(sealed.cutOff).toBeNull();
+            expect(sealed.droppedAppDocuments).toEqual([]);
+            // The stored conversation's tool row names the app the record keeps, with its policy.
+            const [app] = drawnApps(sealed.projection);
+            if (app === undefined) throw new Error('The stored conversation draws no app.');
+            const [entry] = sealed.appDocuments;
+            expect(entry).toMatchObject({
+              attachmentId: app.attachmentId,
+              csp: { connectDomains: ['https://catalog-portal.sprocket.example'] },
+            });
+            // What the cell keeps beside the record is what the orchestration saved, byte for byte.
+            const saved = yield* handle.appDocument(app.attachmentId);
+            expect(saved).not.toBeNull();
+            expect(saved?.slice(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]));
+            expect(sealed.documents.get(app.attachmentId)).toBe(
+              new TextDecoder('utf-8', { ignoreBOM: true }).decode(saved ?? new Uint8Array()),
+            );
+            expect(entry?.bytes).toBe(saved?.byteLength);
+          }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'names a document whose saved file is gone, or cannot be read, with no bytes, which the cell leaves out',
+    () =>
+      withAppReplay(
+        '<!doctype html><html><body>Sprocket scrape</body></html>',
+        ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const out = collector();
+            const record = yield* printRecord({
+              handle: { ...handle, appDocument: () => Effect.succeed(null) },
+              sessionId: spec.sessionId,
+              write: out.write,
+            });
+            yield* record.done;
+            const copied = copiedFrom(out.texts);
+            expect(copied.appDocuments).toEqual([
+              expect.objectContaining({ sha256: '0'.repeat(64), bytes: 0 }),
+            ]);
+            expect(copied.appDocumentChunks).toEqual([]);
+            expect(copied.done).toMatchObject({ copy: 'whole', appDocuments: 1 });
+            const sealed = sealedProjection(copied);
+            expect(sealed.cutOff).toBeNull();
+            expect(sealed.appDocuments).toEqual([]);
+            expect(sealed.droppedAppDocuments).toEqual([
+              { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
+            ]);
+            const [app] = drawnApps(sealed.projection);
+            expect(copied.appDocuments[0]).toMatchObject({ attachmentId: app?.attachmentId });
+          }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'prints a document whose bytes do not fit as its entry alone, which the cell leaves out and names',
+    () =>
+      withAppReplay(
+        '<!doctype html><html><body>Sprocket scrape</body></html>',
+        ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const out = collector();
+            const record = yield* printRecord({
+              handle,
+              sessionId: spec.sessionId,
+              write: out.write,
+              limits: {
+                lineMaxBytes: 4 * 1024 * 1024,
+                recordMaxBytes: 32 * 1024 * 1024,
+                appDocumentsMaxBytes: 0,
+              },
+            });
+            yield* record.done;
+            const copied = copiedFrom(out.texts);
+            expect(copied.appDocuments).toHaveLength(1);
+            expect(copied.appDocumentChunks).toEqual([]);
+            const sealed = sealedProjection(copied);
+            // The record is whole: only the document is left out, and the record says so.
+            expect(sealed.cutOff).toBeNull();
+            expect(sealed.appDocuments).toEqual([]);
+            expect(sealed.droppedAppDocuments).toEqual([
+              { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
+            ]);
+            expect(drawnApps(sealed.projection)).toHaveLength(1);
+          }),
       ),
     REPLAY_TIMEOUT_MS,
   );

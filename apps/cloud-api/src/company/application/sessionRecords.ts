@@ -1,6 +1,8 @@
 import {
   EMPTY_CONVERSATION_RECORD_COPY,
+  gatherAppDocumentTexts,
   judgeConversationRecordMessage,
+  keepAppDocuments,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
 import type {
@@ -25,6 +27,9 @@ import type {
 } from '../domain/sessionRecord.js';
 import type { RecordCopyPorts, RunnerIdentity, SessionRecordPorts } from './ports.js';
 
+/** How many of the documents a seal left out its report names; it counts the rest. */
+const DROPPED_NAMED_MAX = 10;
+
 /** What the app answers a record's numbered message with. */
 export type RecordAnswer = RecordAck | RecordResend | RecordRefusal;
 
@@ -43,6 +48,15 @@ const refusalOf = (message: RecordBatch | RecordSeal, reason: string): RecordRef
  * drops its batches. A record whose parts cannot be put together is sealed all the same, as
  * `unreadable`, so nothing is judged against it again. Answers what the seal made, or null when
  * the copy moved meanwhile and nothing changed.
+ *
+ * The record's MCP app documents are kept beside it, in the same write: each entry the record
+ * keeps, and once for each hash they name, the bytes its parts' chunks carry for it
+ * (`gatherAppDocumentTexts`), once they are as long as the entry says and their SHA-256 is its
+ * hash (`keepAppDocuments`: each hash's text measured and hashed once, however many entries name
+ * it). One whose bytes did not come whole, or are not its own, or that is past the entries or the
+ * distinct documents a record keeps, is left out of the record and named in
+ * `droppedAppDocuments`, so its tool shows as a plain row; the record seals all the same. The
+ * bytes are opaque: nothing here reads the HTML.
  */
 async function sealCopy(
   ports: RecordCopyPorts,
@@ -52,12 +66,20 @@ async function sealCopy(
   how: { sealedBy: RecordSealer; refusal: string | null },
 ): Promise<SealedOutcome | null> {
   const parts = await ports.records.partsOf(held.sessionId);
-  const sealed = sealConversationRecordParts({ parts, end });
+  const encoder = new TextEncoder();
+  const keeper = keepAppDocuments(gatherAppDocumentTexts(parts), (text) =>
+    ports.sha256(encoder.encode(text)),
+  );
+  const sealed = sealConversationRecordParts({ parts, end, documentProblem: keeper.problem });
   const outcome: SealedOutcome = sealed.ok
     ? {
         kind: 'record',
         record: sealed.value.record,
         droppedAppDocuments: sealed.value.droppedAppDocuments,
+        documentContents: [...keeper.kept].map(([sha256, text]) => ({
+          sha256,
+          content: encoder.encode(text),
+        })),
       }
     : { kind: 'unreadable', reason: sealed.reason };
   if (!(await ports.records.seal(held, to, { ...how, outcome }))) return null;
@@ -66,11 +88,14 @@ async function sealCopy(
       `The cell could not put session ${held.sessionId}'s record together: ${outcome.reason}`,
     );
   } else if (outcome.droppedAppDocuments.length > 0) {
-    const dropped = outcome.droppedAppDocuments
-      .map(({ index, reason }) => `#${index}: ${reason}`)
-      .join('; ');
+    // An agent can print many entries: the line names the first few and counts the rest.
+    const { droppedAppDocuments } = outcome;
+    const named = droppedAppDocuments
+      .slice(0, DROPPED_NAMED_MAX)
+      .map(({ index, reason }) => `#${index}: ${reason}`);
+    const more = droppedAppDocuments.length - named.length;
     ports.report(
-      `The cell left ${outcome.droppedAppDocuments.length} app document(s) out of session ${held.sessionId}'s record: ${dropped}`,
+      `The cell left ${droppedAppDocuments.length} app document(s) out of session ${held.sessionId}'s record: ${named.join('; ')}${more > 0 ? `; and ${more} more` : ''}`,
     );
   }
   return outcome;
