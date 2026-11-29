@@ -17,6 +17,13 @@ export type GatewayConfig = {
   hostSuffix: string;
   /** `PASS_PUBLIC_KEY`: the public half of the API's pass key, a JSON Web Key on one line. */
   passPublicKey: Record<string, unknown>;
+  /**
+   * Saved MCP app documents (42.45, CON-213), or null when the gateway serves none:
+   * `APP_DOCUMENTS_URL`, the API's own, whose host after `{session}` is the suffix every session's
+   * app origin ends with (`.apps.localhost`), never the sessions'; and `WEB_URL`, the web app's
+   * origin (the API's `PUBLIC_URL`), the one page that may frame a document. Both, or neither.
+   */
+  appDocuments: { template: string; hostSuffix: string; webOrigin: string } | null;
   /** `PORT` (3200 when unset) and `HOST` (`127.0.0.1` when unset): where the gateway listens. */
   port: number;
   host: string;
@@ -109,6 +116,33 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
     );
   }
 
+  const documentsTemplate = value('APP_DOCUMENTS_URL').replace(/\/$/, '');
+  const webText = value('WEB_URL');
+  let appDocuments: GatewayConfig['appDocuments'] = null;
+  if (documentsTemplate === '' && webText !== '') {
+    problems.push('APP_DOCUMENTS_URL: is required when WEB_URL is set: app documents need both');
+  } else if (documentsTemplate !== '') {
+    const documentsSuffix = hostSuffixOf(documentsTemplate);
+    const webOrigin = originOf(webText);
+    if (documentsSuffix === null) {
+      problems.push(
+        `APP_DOCUMENTS_URL: must be the API’s APP_DOCUMENTS_URL, an http or https origin whose host starts with ${SESSION_PLACEHOLDER}., such as http://${SESSION_PLACEHOLDER}.apps.localhost:3200`,
+      );
+    } else if (documentsSuffix === hostSuffix) {
+      problems.push(
+        'APP_DOCUMENTS_URL: must name another host than SESSION_GATEWAY_URL: app documents need an origin of their own',
+      );
+    }
+    if (webOrigin === null) {
+      problems.push(
+        'WEB_URL: must be the web app’s origin (the API’s PUBLIC_URL), an http or https origin such as http://localhost:5175: the one page that may frame an app document',
+      );
+    }
+    if (documentsSuffix !== null && webOrigin !== null) {
+      appDocuments = { template: documentsTemplate, hostSuffix: documentsSuffix, webOrigin };
+    }
+  }
+
   const portText = value('PORT');
   const port = portText === '' ? DEFAULT_PORT : Number(portText);
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
@@ -123,6 +157,7 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
     addressTemplate: template,
     hostSuffix: hostSuffix as string,
     passPublicKey: passPublicKey as Record<string, unknown>,
+    appDocuments,
     port,
     host,
   };

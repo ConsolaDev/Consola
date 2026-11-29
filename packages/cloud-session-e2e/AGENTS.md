@@ -113,6 +113,27 @@ a local sandbox has too: SIGTERM, on which the stand-in prints its last word),
 as it does on E2B, whose stop destroys the sandbox at once
 (`packages/runner/AGENTS.md`, "A ready host finishes first").
 
+The MCP app's case (42.46, CON-214) starts the runner again with its
+sandboxes replaying t3's `claude_mcp_tool_presentation` fixture on the real
+host (`REPLAY_APP_SESSION_HOST`; `replaySession.ts` takes the stand-in server
+`replayScrapeApp` holds for that fixture, since a local sandbox gets none of
+the test's variables), whose scrape is an MCP app with a declared policy. The
+person's client sends the fixture's message, follows the turn to its end,
+stops the session and reads it back from its record: sealed by the runner,
+whole, no document left out, its one app document named with its hash and the
+scrape's policy, and the stored conversation's tool row naming it. Then the app
+restarts with a gateway configured and app documents' origins
+(`APP_DOCUMENTS_URL`), and gives the person the document's address (42.45,
+CON-213): the session's app origin on the gateway
+(`<id>-<tag>.apps.localhost`), with a grant whose `sub` is the person. Its
+gateway route (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`,
+for that person) refuses a caller with no secret and answers the gateway's:
+the copy the runner carried out, whose SHA-256 and length are its entry's.
+Where `*.localhost` resolves, the gateway as it is built (its `dist/main.js`,
+with `APP_DOCUMENTS_URL` and `WEB_URL`) then serves that address exactly as
+`mcpAppDocumentResponse` answers the document (body and headers, the policy
+and the web app's origin as the one ancestor), and nothing without its grant.
+
 The gateway's case runs a session through the session gateway
 (`apps/session-gateway`, built: its `dist/main.js`). The app starts again on
 its port with `GATEWAY_SECRET` and `SESSION_GATEWAY_URL`

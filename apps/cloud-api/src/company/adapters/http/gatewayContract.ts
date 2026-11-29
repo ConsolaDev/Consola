@@ -72,6 +72,72 @@ export const getGatewayRoute = createRoute({
   },
 });
 
+const AttachmentId = z.string().openapi({ param: { name: 'attachmentId', in: 'path' } });
+
+const Domains = z.array(z.string());
+
+export const GatewayAppDocument = z
+  .strictObject({
+    attachmentId: z.string().openapi({
+      description: "The id the tool's item names the app's document by.",
+    }),
+    sha256: z.string().openapi({
+      description:
+        "The SHA-256 of the document's bytes (its `text` in UTF-8), in lowercase hex, as the record's entry names it. The gateway checks `text` against it before it serves it.",
+    }),
+    bytes: z.number().int().openapi({ description: "The document's length, in bytes of UTF-8." }),
+    csp: z
+      .strictObject({
+        connectDomains: Domains.optional(),
+        resourceDomains: Domains.optional(),
+        frameDomains: Domains.optional(),
+        baseUriDomains: Domains.optional(),
+      })
+      .optional()
+      .openapi({
+        description:
+          "The content security policy the tool declared (t3's `McpAppCsp`, as the record's frame reads it), which the document is served with. Left out when it declared none.",
+      }),
+    text: z.string().openapi({
+      description:
+        'The document, as the session saved it: untrusted HTML, served only on an origin of its own, never parsed here.',
+    }),
+  })
+  .openapi('GatewayAppDocument', {
+    description:
+      "An MCP app document an ended session's record keeps beside it, as the runner carried it out and the app checked it against its entry.",
+  });
+
+export const getGatewayAppDocument = createRoute({
+  method: 'get',
+  path: '/api/gateway/sessions/{sessionId}/app-documents/{attachmentId}',
+  summary: "An ended session's saved MCP app document, for the session gateway",
+  description:
+    "What the session gateway serves an ended conversation's MCP app from (42.46, CON-214; 42.45, CON-213): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. The gateway asks for `personId`, the person a grant it checked names: the document is answered only while they still see the session and are still a member of its workspace, read live, as a socket's check reads it. The gateway checks the text against `sha256` before it serves it.",
+  request: {
+    params: z.object({ sessionId: SessionId, attachmentId: AttachmentId }),
+    query: z.object({
+      personId: z.string().min(1).openapi({
+        description:
+          "The person the gateway serves it to: the `sub` of the app's grant, which the gateway checked.",
+      }),
+    }),
+  },
+  responses: {
+    200: json(GatewayAppDocument, 'The document the record keeps under that id.'),
+    400: json(failure('invalid_request'), 'No `personId` to serve it to.'),
+    401: refused,
+    404: json(
+      failure('not_found'),
+      "The person no longer sees the session or is no longer a member of its workspace, or the session's record keeps no document under that id: no sealed record, or the document was left out of it.",
+    ),
+    503: json(
+      failure('unavailable'),
+      'The database does not answer. The gateway asks again later.',
+    ),
+  },
+});
+
 // Shape only: `readSocketChecks` holds a check to exactly these two fields.
 const SocketCheck = z.object({
   sessionId: z.string().openapi({ description: 'The session the socket reaches.' }),

@@ -1,5 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type {
+  AppDocumentAddressPorts,
   CloudSessionPorts,
   ConversationRecordStore,
   FactoryStore,
@@ -27,6 +28,7 @@ import {
   patchFactory,
   patchTeam,
   postCloudSession,
+  postCloudSessionAppDocumentAddress,
   postCloudSessionPass,
   postCloudSessionStop,
   postFactory,
@@ -64,6 +66,7 @@ export const COMPANY_ROUTES = [
   getCloudSessionRecord,
   postCloudSessionStop,
   postCloudSessionPass,
+  postCloudSessionAppDocumentAddress,
 ];
 
 /** What company's routes need: who is asking, their membership, and the use cases' ports. */
@@ -78,6 +81,11 @@ export type CompanyRouteDeps = {
   cloudSessions: CloudSessionPorts;
   /** Each cloud session's record, as its runner copied it out. */
   records: ConversationRecordStore;
+  /**
+   * Where the session gateway serves saved app documents and what signs their grants, or null
+   * when the deployment serves none (42.45, CON-213).
+   */
+  appDocuments: AppDocumentAddressPorts['appDocuments'];
 };
 
 /**
@@ -97,11 +105,12 @@ export type CompanyRouteDeps = {
  * shape after the caller, and before the route's use case.
  */
 export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps): void {
-  const { whoIsAsking, membership, teams, factories, runs, cloudSessions, records } = deps;
+  const { whoIsAsking, membership, teams, factories, runs, cloudSessions, records, appDocuments } =
+    deps;
   const caller = requireCaller({ whoIsAsking, membership });
 
   teamRoutes(app, { caller, teams, membership });
   factoryRoutes(app, { caller, teams, factories });
   runRoutes(app, { caller, teams, factories, runs });
-  cloudSessionRoutes(app, { caller, ports: cloudSessions, records });
+  cloudSessionRoutes(app, { caller, ports: cloudSessions, records, appDocuments });
 }

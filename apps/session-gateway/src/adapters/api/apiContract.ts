@@ -4290,6 +4290,132 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Where the page may load an MCP app document of an ended session the caller sees: their own, or an agent run of the workspace
+         * @description For a document the session's sealed record keeps (the copy its runner carried out of the sandbox), never one fetched from the sandbox. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs: `requireCaller`'s and the origin check's.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                    attachmentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The document's address, with its grant. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CloudSessionAppDocumentAddress"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The caller sees no such session, or its record keeps no document under that id: none sealed, one left out of it, another id. The tool shows as a plain row. */
+                404: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description This deployment serves no app documents: no `APP_DOCUMENTS_URL`, or no pass key to sign a grant with. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_app_origin";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/connections": {
         parameters: {
             query?: never;
@@ -6993,6 +7119,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gateway/sessions/{sessionId}/app-documents/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An ended session's saved MCP app document, for the session gateway
+         * @description What the session gateway serves an ended conversation's MCP app from (42.46, CON-214; 42.45, CON-213): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. The gateway asks for `personId`, the person a grant it checked names: the document is answered only while they still see the session and are still a member of its workspace, read live, as a socket's check reads it. The gateway checks the text against `sha256` before it serves it.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The person the gateway serves it to: the `sub` of the app's grant, which the gateway checked. */
+                    personId: string;
+                };
+                header?: never;
+                path: {
+                    sessionId: string;
+                    attachmentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The document the record keeps under that id. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GatewayAppDocument"];
+                    };
+                };
+                /** @description No `personId` to serve it to. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "gateway_refused";
+                        };
+                    };
+                };
+                /** @description The person no longer sees the session or is no longer a member of its workspace, or the session's record keeps no document under that id: no sealed record, or the document was left out of it. */
+                404: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The gateway asks again later. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gateway/sockets/check": {
         parameters: {
             query?: never;
@@ -8270,6 +8499,12 @@ export interface components {
             /** @description When the pass expires, in epoch seconds: its `exp`. */
             expiresAt: number;
         };
+        CloudSessionAppDocumentAddress: {
+            /** @description Where the page's frame loads the document: the session gateway's app origin for this session (never the page's, never a session's gateway address), the attachment id, and a grant for the caller and this one document. The document is served there with the policy its tool declared. */
+            url: string;
+            /** @description When the grant expires, in epoch seconds: its `exp`, a minute on. A frame that opens again asks for another. */
+            expiresAt: number;
+        };
         /** @description What the workspace is connected to. */
         Connections: {
             /** @description Whether the person may connect and disconnect: an owner or admin. */
@@ -8658,6 +8893,24 @@ export interface components {
             headers: {
                 [key: string]: string;
             };
+        };
+        /** @description An MCP app document an ended session's record keeps beside it, as the runner carried it out and the app checked it against its entry. */
+        GatewayAppDocument: {
+            /** @description The id the tool's item names the app's document by. */
+            attachmentId: string;
+            /** @description The SHA-256 of the document's bytes (its `text` in UTF-8), in lowercase hex, as the record's entry names it. The gateway checks `text` against it before it serves it. */
+            sha256: string;
+            /** @description The document's length, in bytes of UTF-8. */
+            bytes: number;
+            /** @description The content security policy the tool declared (t3's `McpAppCsp`, as the record's frame reads it), which the document is served with. Left out when it declared none. */
+            csp?: {
+                connectDomains?: string[];
+                resourceDomains?: string[];
+                frameDomains?: string[];
+                baseUriDomains?: string[];
+            };
+            /** @description The document, as the session saved it: untrusted HTML, served only on an origin of its own, never parsed here. */
+            text: string;
         };
         /** @description Each socket asked about, in the order asked, with whether it may stay open. */
         GatewaySocketVerdicts: {

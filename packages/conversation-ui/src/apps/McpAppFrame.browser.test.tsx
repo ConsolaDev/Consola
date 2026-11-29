@@ -352,6 +352,45 @@ describe('an MCP app in its frame', () => {
     expect(ASK_COOLDOWN_MS).toBeGreaterThan(0);
   });
 
+  it('asks a new host again while it shows no app, and never reloads an app drawn for one', async () => {
+    const fake = fakeHost(undefined);
+    const asked: string[] = [];
+    const hostWith = (name: string, url: string | undefined): ConversationAppHost => ({
+      ...fake.host,
+      documentUrl: () => {
+        asked.push(name);
+        return url;
+      },
+    });
+    // No document yet (an ended session's record not sealed): the plain row, asked once.
+    const before = hostWith('before', undefined);
+    const rendered = await render(withApps(before, <TurnItemView item={MCP_APP_TOOL} />), {
+      height: 900,
+    });
+    await expect.poll(() => asked).toEqual(['before']);
+    expect(rendered.container.querySelector('iframe')).toBeNull();
+    expect(rendered.container.textContent).toContain('sprocket.show_dashboard');
+    // The same host asks nothing more.
+    await rendered.rerender(withApps(before, <TurnItemView item={MCP_APP_TOOL} />));
+    await wait(200);
+    expect(asked).toEqual(['before']);
+    // A new one, which has the document now: the row asks it, and the app is drawn.
+    const sealed = hostWith('sealed', served(''));
+    await rendered.rerender(withApps(sealed, <TurnItemView item={MCP_APP_TOOL} />));
+    await fake.said('host: consola');
+    expect(asked).toEqual(['before', 'sealed']);
+    const frame = rendered.container.querySelector('iframe');
+    expect(frame).not.toBeNull();
+    // Another new host while the app is drawn: not asked, and the app stays as it is.
+    await rendered.rerender(
+      withApps(hostWith('later', undefined), <TurnItemView item={MCP_APP_TOOL} />),
+    );
+    await wait(300);
+    expect(asked).toEqual(['before', 'sealed']);
+    expect(rendered.container.querySelector('iframe')).toBe(frame);
+    expect(fake.reports().filter((line) => line === 'host: consola')).toHaveLength(1);
+  });
+
   it('stops an app that leaves its page, and draws the plain tool row', async () => {
     const elsewhere = served(`window.__app.report('second', 'document');`);
     const { container } = await drawApp(`

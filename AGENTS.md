@@ -333,13 +333,28 @@ settings), adding it to its own calls to a host (a follow-up). The gateway is
 a fourth caller that is no person: it presents `GATEWAY_SECRET` to the API's
 gateway routes (`GET /api/gateway/sessions/{sessionId}/route`, a running
 session's host and its headers; `POST /api/gateway/sockets/check`, which
-sockets may stay open, answered from `member` live), checks every request's
+sockets may stay open, answered from `member` live;
+`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`, an ended
+session's saved MCP app document, the copy the runner carried out with its
+record, for the person a grant names, answered only while they still see the
+session, from `member` live), checks every request's
 pass itself, offline, with the public half of the pass key, forwards the
 bytes with the sandbox's headers added, and closes within seconds a socket
-whose session ended or whose person lost access. Its core uses web-standard
+whose session ended or whose person lost access. It also serves those saved
+documents (42.45, CON-213), each session's on an origin of its own
+(`APP_DOCUMENTS_URL`, `<id>-<tag>.apps.<domain>`), never the session's address
+or the web app's: a page asks the API for a document's address
+(`POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`),
+which carries a grant of a minute for that person and that document, signed
+with the pass key under a `typ` and `aud` of its own (`runner-protocol`'s
+`appDocumentGrantClaims`), since a frame loads by address alone; the gateway
+checks the grant offline, the document against its hash, and answers it with
+`mcpAppDocumentResponse` (the tool's stored policy, framed by `WEB_URL`, the
+web app's origin, alone). Its core uses web-standard
 `Request`, `Response` and WebCrypto alone (its `boundary.test.ts`), so it can
 move to a Cloudflare Worker; it imports no workspace package but
-`@consola/runner-protocol`. With no gateway configured, a pass names the
+`@consola/runner-protocol` and, in its `application` alone,
+`@consola/conversation/mcpApp` (one pure module). With no gateway configured, a pass names the
 sandbox's own address, which no browser can reach. A pass says which it names
 (`via`: `gateway` or `host`), and the web app takes the gateway's at its word:
 an address the pass says is the gateway's that does not name the session is

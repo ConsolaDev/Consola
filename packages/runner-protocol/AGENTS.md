@@ -27,6 +27,17 @@ each other, written once so that no side keeps its own copy:
 - the session pass both sides check: `PASS_AUDIENCE`, `PASS_TYPE` (the JWS
   `typ`), `PASS_MAX_LIFETIME_SECONDS`, `PassClaims`, `passClaims` (builds the
   claims, throws on a grant the reader would refuse) and `readPassClaims`;
+- an MCP app document's grant (`src/appDocumentGrant.ts`, 42.45, CON-213),
+  which the cloud app signs and the session gateway checks before it serves an
+  ended session's saved document on its app origin: `APP_DOCUMENT_GRANT_TYPE`
+  and `APP_DOCUMENT_GRANT_AUDIENCE`, a pass's neither, so no pass is ever read
+  as a grant nor a grant as a pass; `APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS`
+  (60); `AppDocumentGrantClaims` (`aud`, `sub` the person, `sid` the session,
+  `att` the attachment id, `iat`, `exp`), built by `appDocumentGrantClaims` and
+  read by `readAppDocumentGrantClaims`; and the address it rides in, since a
+  frame loads by address alone: `appDocumentUrl` (the origin, the attachment
+  id as the path's one segment, the grant in `APP_DOCUMENT_GRANT_PARAM`) and
+  `appDocumentOfPath`, which reads the id back;
 - the lines a session's host prints on its stdout, `HostLine`, read with
   `readHostLine` ("The host's lines", below);
 - the start script's own line, `StartScriptLine` (`exit` with `clone-failed`),
@@ -68,7 +79,9 @@ change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
-skew applies to `iat` only) and `sid`.
+skew applies to `iat` only) and `sid`. A grant is signed and checked the same
+way, by the cell and the session gateway, which also checks `att` against the
+path.
 
 The cloud app's `company` part, the runner, the host and the session gateway
 import it, from any layer (`company`'s `domain` and `application` included);
@@ -155,8 +168,9 @@ object, a `HostLine`, and the host prints nothing else there:
   below) as it changes, its fields beside `type`.
 - The session's record, in order: `record-head` with its `head`,
   `record-event` with each `event`, `record-app-document` with each
-  `document`, and `record-done` with what the host says of its `copy` and how
-  many event and document lines it printed ("Copying a record out", below).
+  `document`, `record-app-document-chunk` with each `chunk` of a document's
+  bytes, and `record-done` with what the host says of its `copy` and how many
+  event and document lines it printed ("Copying a record out", below).
 
 `readHostLine` reads one line, parsed from JSON, as strictly as the other
 readers, but what a record line carries of the record, which it reads as the
@@ -273,10 +287,20 @@ reason: no item and no text of the conversation.
   `attachmentId` (the id the tool item's MCP app reference names), `sha256`
   (lowercase hex) and `bytes` of the document as the session saved it, and
   the `csp` the tool declared, which whoever serves the document sends with
-  it. The document's bytes are not in the record: they travel and are kept
-  beside it, as a blob named by its hash, so a document never has to fit in a
-  part of the record and whoever serves it checks it against the hash (42.46,
-  CON-214). `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` is t3's cap on the
+  it. The cell keeps the id as text, so the reader refuses one that no store
+  keeps exactly (`isStorableText`): one holding U+0000, which a Postgres text
+  column refuses, or a lone surrogate, which it keeps as U+FFFD, so two ids
+  would become one; and one past `CONVERSATION_RECORD_ID_MAX` characters.
+  Such an entry is left out and named, never a seal that fails on every
+  resend. The hash and the policy's domains are ASCII by their patterns. The document's bytes are not in the record: they travel beside its
+  entries, as chunks of its text named by its hash
+  (`ConversationRecordAppDocumentChunk`: `sha256`, `index` from 0, `text`, at
+  most `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES`, 512 KiB of UTF-8, and
+  `CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX` of them), and the cell keeps
+  them beside the record, so a document never has to fit in a part of the
+  record, and whoever serves it checks it against the hash (42.46, CON-214).
+  A document is HTML saved as text, so its chunks joined are its text, whose
+  UTF-8 is its bytes: no chunk needs an encoding of its own. `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` is t3's cap on the
   tool's document (5 MiB) plus 72 KiB for the policy t3 writes into what it
   saves (`injectMcpAppCsp`, about 66 KB at most). A policy is read as t3 reads
   one (`APP_DOCUMENT_POLICY_KEYS`, at most `APP_DOCUMENT_POLICY_DOMAINS_MAX`
@@ -285,8 +309,9 @@ reason: no item and no text of the conversation.
   t3's own checks.
 - **Reading it.** `readConversationRecordFrame` reads the whole frame and gives
   `events` back unopened; `readConversationRecordHead`,
-  `readConversationRecordEnd` and `readConversationRecordAppDocument` read one
-  part, wherever a protocol carries it. An unknown `format` or `version`, a
+  `readConversationRecordEnd`, `readConversationRecordAppDocument` and
+  `readConversationRecordAppDocumentChunk` read one part, wherever a protocol
+  carries it. An unknown `format` or `version`, a
   missing or malformed head or end field, and an `events` or `appDocuments`
   that is not a list refuse the record. A document whose entry is refused, or
   that repeats another's id, is left out and named in `droppedAppDocuments`,
@@ -312,14 +337,20 @@ session runs, in two hops, and none of them opens an event:
    `record-event` (`{ event }`) for each event the session's own thread
    stores, what is stored when it starts printing and each new one after, in
    order, with none left out; `record-app-document` (`{ document }`) for each
-   MCP app document the session saves, as it saves it; and `record-done` once
+   MCP app document the session saves, after the first event that names it,
+   followed by a `record-app-document-chunk` (`{ chunk }`) for each piece of
+   its bytes, unless an entry before it printed the same bytes or they would
+   not fit (the host gives documents half the record's cap, and a document
+   never stops the copy: one whose bytes do not fit has its entry printed
+   alone, which the cell leaves out and names); and `record-done` once
    (`HostRecordDone`: `{ copy, events, appDocuments }`). `copy` is one of
    `HOST_RECORD_COPY_OUTCOMES`: `whole`, `fell-behind` (it could not keep up,
    and stopped rather than hold up a turn) or `too-large` (the next event
    would not fit in a line, or the record would pass its cap). `events` and
    `appDocuments` count the `record-event` and `record-app-document` lines it
    printed, so a line the runner did not take (one too long to read, one the
-   reader refused) or one the agent added is noticed. After `record-done`
+   reader refused) or one the agent added is noticed. Chunks are not counted:
+   a document's bytes are checked against its hash instead. After `record-done`
    nothing of the record is printed. So a record's events are always the first
    of its thread's: once a host leaves one out, it prints no more. A record
    line is at most `CONVERSATION_RECORD_LINE_MAX_BYTES` (the frame limit less
@@ -330,7 +361,9 @@ session runs, in two hops, and none of them opens an event:
 2. **The runner to the cell**, over the socket, as numbered messages: each
    `record.batch` (`{ sessionId, sequence, part }`) carries what the record
    gained since the last (`ConversationRecordPart`: the `head` in the first
-   batch alone, then `events` and `appDocuments`, each a list), and a
+   batch alone, then `events` and `appDocuments`, each a list, and
+   `appDocumentChunks`, the documents' chunks, a list that a part before 42.46
+   left out and that a part's reader keeps only when it is there), and a
    `record.seal` (`{ sessionId, sequence, end }`) ends it. They are numbered
    from 0 per session, the seal last, so its `sequence` is the number of
    batches before it. The runner measures every batch it builds
@@ -496,6 +529,28 @@ every part's events and documents one part after the other, a document the
 reader cannot keep left out and named by its place among the record's
 documents (`droppedAppDocuments`). Refused when there is no part, when the
 first has no head and when a later one has one.
+
+**A record's documents' bytes** are gathered by hash from every part's
+chunks (`gatherAppDocumentTexts`: each document's chunks numbered from 0,
+once each and in order, no more than
+`CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` together; anything else leaves
+that hash with no text), and the seal takes a `documentProblem`
+(`AppDocumentProblem`, asked once for each entry the reader would keep, in
+order, so it may count what it kept): the cell's is `keepAppDocuments`'s,
+which, with its own SHA-256, leaves out a document whose bytes did not come,
+did not come whole, are another length than its entry says or whose digest is
+not its hash (`appDocumentBytesProblem`'s check, each hash's text measured and
+hashed once however many entries name it), and any entry past
+`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX` (1,000) entries or
+`CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX` (100) distinct documents,
+naming each in `droppedAppDocuments`, so its tool shows as a plain row and the
+record still seals. t3 saves a fresh document under a new id on every call of
+an app's tool, so twins (entries of the same bytes) are normal: the cell keeps
+each kept document's bytes once beside the record (`kept`), as a blob named by
+its hash that every entry of those bytes refers to. The runner
+never changes a chunk (a scrub would change the bytes): one that holds a
+secret, or that joined to the end of the one before it does, is left out, so
+the document never comes whole and is left out too.
 
 **The order the sides deploy in.** The side that reads goes first: the cloud
 app (which reads batches and seals), then the runner (which reads the host's

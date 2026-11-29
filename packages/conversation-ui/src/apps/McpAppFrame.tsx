@@ -154,9 +154,23 @@ export function McpAppView({ item, app, appHost, plain }: McpAppViewProps) {
   const [opened, setOpened] = useState(0);
   const [address, setAddress] = useState<URL | null | undefined>(undefined);
   const [stopped, setStopped] = useState<Stopped | null>(null);
+  const [askedOf, setAskedOf] = useState(appHost);
   const theme = useThemeContext().appearance === 'dark' ? 'dark' : 'light';
 
-  // The address is asked once per opening: a new one would reload the app.
+  // A new host may now have the document (an ended session's record sealed, say): a row that
+  // shows no app, while asking or for want of a document, asks it again. An app drawn is never
+  // reloaded for one.
+  if (askedOf !== appHost) {
+    setAskedOf(appHost);
+    if (address === undefined || stopped === 'no-document') {
+      setStopped(null);
+      setAddress(undefined);
+      setOpened((value) => value + 1);
+    }
+  }
+
+  // The address is asked once per opening (above, a new host may open the row again): a new
+  // address would reload the app.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the address is asked once per opening, never again for a new embedding app
   useEffect(() => {
     let current = true;

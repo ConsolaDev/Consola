@@ -103,6 +103,36 @@ export type RecordStanding =
     };
 
 /**
+ * Where an ended session's record stands, as far as its MCP app documents go: sealed, with the
+ * entries of the documents it keeps beside it (42.46, CON-214), or not yet. The client's state is
+ * handed in as it is.
+ */
+export type KeptDocumentsStanding =
+  | { readonly kind: Exclude<RecordStanding['kind'], 'sealed'> }
+  | {
+      readonly kind: 'sealed';
+      readonly appDocuments: ReadonlyArray<{ readonly attachmentId: string }>;
+    };
+
+/**
+ * The attachment ids of the MCP app documents a sealed record keeps (42.45, CON-213), the only
+ * ones the API gives an address for, as one string: equal for equal lists, so the view makes its
+ * app host anew only when they change, once, as the record seals. Null before it is sealed. A
+ * U+0000 parts them, since no kept id holds one (the record's reader refuses it).
+ */
+export function keptAppDocumentsOf(record: KeptDocumentsStanding | undefined): string | null {
+  if (record?.kind !== 'sealed') return null;
+  return record.appDocuments.map((entry) => entry.attachmentId).join(KEPT_SEPARATOR);
+}
+
+/** The ids `keptAppDocumentsOf` put together, apart again: none before the record is sealed. */
+export function keptAppDocumentIds(kept: string | null): ReadonlySet<string> {
+  return new Set(kept === null || kept === '' ? [] : kept.split(KEPT_SEPARATOR));
+}
+
+const KEPT_SEPARATOR = '\u0000';
+
+/**
  * What the page says above an ended session's conversation of where its record stands: a line
  * while it is read (`reading`), one that says the record is not all there or not there at all
  * (`problem`, with Try again when reading again could change it), or a note that what shows is

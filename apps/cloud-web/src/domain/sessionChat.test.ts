@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { recordNoticeOf, shownModel, throughGateway } from './sessionChat';
+import {
+  keptAppDocumentIds,
+  keptAppDocumentsOf,
+  recordNoticeOf,
+  shownModel,
+  throughGateway,
+} from './sessionChat';
 
 describe('whether the chat takes the address as the session gateway’s', () => {
   it('is what the pass says, and only `host` drops the check', () => {
@@ -130,5 +136,35 @@ describe('where an ended session’s record stands, in words', () => {
       words:
         'This conversation may end early: it grew too large to keep whole. 2 apps in this conversation were not kept, so their tools show as plain rows.',
     });
+  });
+});
+
+describe('the app documents a sealed record keeps, which alone the page asks an address for', () => {
+  const sealed = (...ids: string[]) =>
+    ({ kind: 'sealed', appDocuments: ids.map((attachmentId) => ({ attachmentId })) }) as const;
+
+  it('are none before the record is sealed: a running session, or a record still read', () => {
+    for (const record of [
+      undefined,
+      { kind: 'not-read' },
+      { kind: 'waiting' },
+      { kind: 'never-kept' },
+      { kind: 'unavailable' },
+      { kind: 'unreadable' },
+    ] as const) {
+      expect(keptAppDocumentsOf(record)).toBeNull();
+    }
+    expect(keptAppDocumentIds(null)).toEqual(new Set());
+  });
+
+  it('are the entries of a sealed record, the same key for the same list', () => {
+    const kept = keptAppDocumentsOf(sealed('s-1-html-1', 's-1-html 2\n', 's-1-html-😀'));
+    expect(kept).toBe(keptAppDocumentsOf(sealed('s-1-html-1', 's-1-html 2\n', 's-1-html-😀')));
+    expect(keptAppDocumentIds(kept)).toEqual(
+      new Set(['s-1-html-1', 's-1-html 2\n', 's-1-html-😀']),
+    );
+    expect(keptAppDocumentsOf(sealed())).toBe('');
+    expect(keptAppDocumentIds(keptAppDocumentsOf(sealed()))).toEqual(new Set());
+    expect(keptAppDocumentsOf(sealed('s-1-html-1'))).not.toBe(kept);
   });
 });

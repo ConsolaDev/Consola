@@ -1,11 +1,18 @@
+import { createHash } from 'node:crypto';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
-import { conversationRecordHead } from '@consola/runner-protocol';
+import {
+  APP_DOCUMENT_GRANT_PARAM,
+  conversationRecordHead,
+  readAppDocumentGrantClaims,
+} from '@consola/runner-protocol';
+import type { AppDocumentGrantClaims } from '@consola/runner-protocol';
 import { applyRunnerUpdate } from '../../application/cloudSessions.js';
 import { receiveRecordMessage } from '../../application/sessionRecords.js';
 import type {
+  AppDocumentAddressPorts,
   CloudSessionPorts,
   Offer,
   PassSigner,
@@ -26,6 +33,7 @@ import {
   getCloudSessionRecord,
   listCloudSessions,
   postCloudSession,
+  postCloudSessionAppDocumentAddress,
   postCloudSessionPass,
   postCloudSessionStop,
 } from './contract.js';
@@ -67,6 +75,19 @@ const offer: Offer = {
 /** Signs nothing: the pass is a stand-in the test can find in what the route answers. */
 const passes: PassSigner = { sign: async (claims) => `pass-for-${claims.sid}-until-${claims.exp}` };
 
+/** A session's app origin, as the gateway's addresses make it: its id and a stand-in tag. */
+const appOrigin = (sessionId: string) =>
+  `http://${sessionId}-0123456789abcdef0123.apps.localhost:3200`;
+
+/**
+ * The app's saved app documents, as `compose.ts` wires them, with a grant that is its claims as
+ * JSON, so a test reads back what was granted.
+ */
+const appDocuments: NonNullable<AppDocumentAddressPorts['appDocuments']> = {
+  origins: { originOf: appOrigin },
+  grants: { sign: async (claims: AppDocumentGrantClaims) => JSON.stringify(claims) },
+};
+
 /**
  * An app as the composition builds one around company's routes: a body of the wrong shape is
  * 400 `invalid_request`, one that is not JSON 400 too, and one without a JSON content type 415,
@@ -92,7 +113,11 @@ function frontDoor(): OpenAPIHono {
 /** The app, asked as the page that shows the asking person's workspace asks it. */
 type App = { request(path: string, init?: RequestInit): Promise<Response> };
 
-function build(connected: Offer | null = offer, passSigner: PassSigner | null = passes) {
+function build(
+  connected: Offer | null = offer,
+  passSigner: PassSigner | null = passes,
+  documents: AppDocumentAddressPorts['appDocuments'] = appDocuments,
+) {
   let next = 0;
   const channel: RunnerChannel = {
     connected: () => connected,
@@ -125,7 +150,7 @@ function build(connected: Offer | null = offer, passSigner: PassSigner | null = 
   const router = frontDoor();
   const caller = requireCaller({ whoIsAsking: async () => who, membership });
   const records = createConversationRecordStore(db);
-  cloudSessionRoutes(router, { caller, ports, records });
+  cloudSessionRoutes(router, { caller, ports, records, appDocuments: documents });
   const app: App = {
     async request(path, init = {}) {
       const headers = new Headers(init.headers);
@@ -462,6 +487,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       clock: setup.ports.clock,
       records: setup.records,
       report: () => {},
+      sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     return (message: Parameters<typeof receiveRecordMessage>[2]) =>
       receiveRecordMessage(ports, RUNNER, message);
@@ -780,5 +806,115 @@ describe('POST /api/cloud-sessions/:id/pass', () => {
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await answerOf(postCloudSessionPass, response)).toEqual({ error: 'no_runner' });
+  });
+});
+
+describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () => {
+  const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
+  const HTML = '<!doctype html><p>The sprocket catalog</p>';
+  const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+  const entry = (attachmentId: string) => ({
+    attachmentId,
+    sha256: sha256(HTML),
+    bytes: Buffer.byteLength(HTML, 'utf8'),
+    csp: { connectDomains: ['https://catalog-portal.sprocket.example'] },
+  });
+
+  /** session-1, ended, with a sealed record keeping one whole app document, `doc-1`. */
+  async function keeping(built = build()) {
+    await post(built.app, '/api/cloud-sessions', valid);
+    const ports = {
+      sessions: built.ports.sessions,
+      clock: built.ports.clock,
+      records: built.records,
+      report: () => {},
+      sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
+    };
+    const send = (message: Parameters<typeof receiveRecordMessage>[2]) =>
+      receiveRecordMessage(ports, RUNNER, message);
+    await send({
+      type: 'record.batch',
+      sessionId: 'session-1',
+      sequence: 0,
+      part: {
+        head: conversationRecordHead({
+          threadId: 'session-1',
+          startedAt: '2026-11-28T10:00:00.000Z',
+        }),
+        events: [],
+        appDocuments: [entry('doc-1')],
+        appDocumentChunks: [{ sha256: sha256(HTML), index: 0, text: HTML }],
+      },
+    });
+    await send({
+      type: 'record.seal',
+      sessionId: 'session-1',
+      sequence: 1,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+    await post(built.app, '/api/cloud-sessions/session-1/stop');
+    return built;
+  }
+
+  const ask = async (app: App, sessionId = 'session-1', attachmentId = 'doc-1') => {
+    const response = await post(
+      app,
+      `/api/cloud-sessions/${sessionId}/app-documents/${encodeURIComponent(attachmentId)}/address`,
+    );
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    return {
+      status: response.status,
+      body: await answerOf(postCloudSessionAppDocumentAddress, response),
+    };
+  };
+
+  it("is 200 with the session's app origin, the document and a grant for the caller and it alone", async () => {
+    const { app } = await keeping();
+    const { status, body } = await ask(app);
+    expect(status).toBe(200);
+    const { url, expiresAt } = body as { url: string; expiresAt: number };
+    const address = new URL(url);
+    // Never the page's origin, nor the session's gateway address: an origin of its own.
+    expect(address.origin).toBe(appOrigin('session-1'));
+    expect(address.pathname).toBe('/doc-1');
+    const claims = readAppDocumentGrantClaims(
+      JSON.parse(address.searchParams.get(APP_DOCUMENT_GRANT_PARAM) ?? ''),
+    );
+    expect(claims).toEqual({
+      ok: true,
+      value: {
+        aud: 'consola-app-document',
+        sub: 'person-1',
+        sid: 'session-1',
+        att: 'doc-1',
+        iat: 1000,
+        exp: 1060,
+      },
+    });
+    expect(expiresAt).toBe(1060);
+  });
+
+  it('is 404 not_found for a document the record does not keep, or a session not the caller’s', async () => {
+    const built = await keeping();
+    expect(await ask(built.app, 'session-1', 'doc-2')).toEqual({
+      status: 404,
+      body: { error: 'not_found' },
+    });
+    expect(await ask(built.app, 'nope')).toEqual({ status: 404, body: { error: 'not_found' } });
+    built.as('person-2');
+    expect(await ask(built.app)).toEqual({ status: 404, body: { error: 'not_found' } });
+    built.as('person-1', 'globex');
+    expect(await ask(built.app)).toEqual({ status: 404, body: { error: 'not_found' } });
+  });
+
+  it('is 404 not_found while the record is not sealed: a live session has no saved copy yet', async () => {
+    const { app } = build();
+    await post(app, '/api/cloud-sessions', valid);
+    expect(await ask(app)).toEqual({ status: 404, body: { error: 'not_found' } });
+  });
+
+  it('is 503 no_app_origin when the deployment serves no app documents', async () => {
+    const { app } = await keeping(build(offer, passes, null));
+    expect(await ask(app)).toEqual({ status: 503, body: { error: 'no_app_origin' } });
   });
 });

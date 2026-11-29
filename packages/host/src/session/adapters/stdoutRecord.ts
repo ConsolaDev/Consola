@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - An app document's digest is Node's SHA-256.
 /**
  * The session's record on stdout, for its runner to copy out before the sandbox stops
  * (`@consola/runner-protocol`, "Copying a record out"): `record-head` once, then a `record-event`
@@ -16,11 +17,26 @@
  * stopped first (`ThreadHandle.stop`): no command a client sends reaches it from then on, and t3's
  * shutdown stores what it stores as it stops a run (the run cut off, a request left open); then
  * the copy prints through the last event the thread stored, read fresh, before `record-done`.
+ *
+ * An MCP app's document goes into the record after the first event that names it (a tool item
+ * whose output names the app, `mcpAppFromToolItem`), read from where the orchestration saved it
+ * (`ThreadHandle.appDocument`): a `record-app-document` line with its entry (its attachment id, the
+ * SHA-256 and length of its bytes, the policy the tool declared), then, unless an entry before it
+ * printed the same bytes, a `record-app-document-chunk` line for each piece of its text
+ * (`appDocumentChunks`). What fits is `admitAppDocument`'s; one whose bytes do not fit, or are not
+ * text, has its entry printed alone, and the cell leaves it out and names it.
  */
+import { createHash } from 'node:crypto';
 import { encodeConversationRecordEvent } from '@consola/conversation/conversationRecord';
 import type { OrchestrationV2StoredEvent } from '@consola/conversation';
-import { conversationRecordHead } from '@consola/runner-protocol';
-import type { HostLine } from '@consola/runner-protocol';
+import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
+import {
+  CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
+  conversationRecordHead,
+  readConversationRecordAppDocument,
+} from '@consola/runner-protocol';
+import type { ConversationRecordAppDocument, HostLine } from '@consola/runner-protocol';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
@@ -30,6 +46,7 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 import {
+  admitAppDocument,
   admitEvent,
   copyDone,
   fellBehind,
@@ -71,6 +88,53 @@ const headLine = (sessionId: string, first: OrchestrationV2StoredEvent): string 
   }
 };
 
+/**
+ * A document's text in chunks of at most `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES` of
+ * UTF-8, each cut where a character starts, so each is text of its own and the chunks joined are
+ * the document's bytes; or null when the bytes are not UTF-8 (a document is saved as text, so an
+ * honest one always is).
+ */
+export function appDocumentChunks(
+  bytes: Uint8Array,
+  maxBytes: number = CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
+): string[] | null {
+  // `ignoreBOM`: a default decoder drops a byte order mark that starts what it decodes, so a
+  // document that starts with one (t3 keeps it), or a chunk cut just before a U+FEFF, would lose
+  // it, and the cell would find the bytes not the entry's.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const chunks: string[] = [];
+  let start = 0;
+  try {
+    while (start < bytes.length) {
+      let end = Math.min(start + maxBytes, bytes.length);
+      // A continuation byte (10xxxxxx) is inside a character: cut before the byte that starts it.
+      while (end < bytes.length && end > start && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+      if (end === start) return null;
+      chunks.push(decoder.decode(bytes.subarray(start, end)));
+      start = end;
+    }
+  } catch {
+    return null;
+  }
+  return chunks;
+}
+
+/**
+ * The entry of an app document whose bytes cannot be had (not saved, unreadable, or one no entry
+ * with its bytes can hold): its attachment id, with a digest no bytes have (all zeros) and no
+ * length. No chunk ever carries it, so the cell leaves it out and names it, and its tool shows as
+ * a plain row; refused only for an id no entry can name.
+ */
+export const unsavedAppDocument = (attachmentId: string) =>
+  readConversationRecordAppDocument({ attachmentId, sha256: '0'.repeat(64), bytes: 0 });
+
+/** The app an event's tool item names, by the attachment its document is saved as. */
+const appNamedBy = (stored: OrchestrationV2StoredEvent) => {
+  const { event } = stored;
+  if (event.type !== 'turn-item.updated' || event.payload.type !== 'dynamic_tool') return undefined;
+  return mcpAppFromToolItem(event.payload);
+};
+
 /** The record being printed. */
 export type RecordPrinter = {
   /**
@@ -92,7 +156,7 @@ export type RecordPrinter = {
  * `writeHostText` does.
  */
 export const printRecord = (options: {
-  readonly handle: Pick<ThreadHandle, 'events' | 'stop'>;
+  readonly handle: Pick<ThreadHandle, 'events' | 'stop' | 'appDocument'>;
   readonly sessionId: string;
   readonly write: (text: string) => Effect.Effect<void>;
   /** The protocol's (`RECORD_LIMITS`) unless a test makes them smaller. */
@@ -105,6 +169,83 @@ export const printRecord = (options: {
     const limits = options.limits ?? RECORD_LIMITS;
     let copy: RecordCopy | null = null;
     let followed = false;
+    // The documents whose entries were printed, by attachment id, and the bytes printed, by hash.
+    const entered = new Set<string>();
+    const sent = new Set<string>();
+
+    // A document's entry with no bytes after it, when it fits: the cell leaves it out and names it.
+    const printEntryAlone = (document: ConversationRecordAppDocument): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        if (copy === null) return;
+        const entry = encodeHostLine({ type: 'record-app-document', document });
+        const next = admitAppDocument(
+          copy,
+          { entryBytes: lineBytes(entry), chunkBytes: null },
+          limits,
+        );
+        copy = next.copy;
+        if (next.print !== 'nothing') yield* write(entry);
+      });
+
+    // A saved document's lines, after the event that first names it: its entry, then its bytes
+    // when they fit and no entry before it printed them. It never stops the copy.
+    const printAppDocument = (stored: OrchestrationV2StoredEvent): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const app = appNamedBy(stored);
+        if (app === undefined || entered.has(app.attachmentId) || copy === null) return;
+        entered.add(app.attachmentId);
+        const bytes = yield* handle.appDocument(app.attachmentId);
+        const read =
+          bytes === null
+            ? null
+            : readConversationRecordAppDocument({
+                attachmentId: app.attachmentId,
+                sha256: createHash('sha256').update(bytes).digest('hex'),
+                bytes: bytes.byteLength,
+                ...(app.csp === undefined ? {} : { csp: app.csp }),
+              });
+        if (bytes === null || read === null || !read.ok) {
+          // Its bytes cannot be had, or no entry holds them as the tool declared them: it is still
+          // named, with none, so the cell names it left out, never silently, and never keeps its
+          // bytes under another policy than the tool's.
+          yield* Effect.logWarning(
+            read === null || read.ok
+              ? `The record of session ${sessionId} names app document ${app.attachmentId}, which is not saved or cannot be read (a link, or past ${CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES} bytes): its tool shows as a plain row.`
+              : `The record of session ${sessionId} leaves app document ${app.attachmentId} out: ${read.reason}.`,
+          );
+          const unsaved = unsavedAppDocument(app.attachmentId);
+          if (unsaved.ok) yield* printEntryAlone(unsaved.value);
+          return;
+        }
+        const document: ConversationRecordAppDocument = read.value;
+        const entry = encodeHostLine({ type: 'record-app-document', document });
+        const texts = sent.has(document.sha256) ? [] : appDocumentChunks(bytes);
+        const chunks = (texts ?? []).map((text, index) =>
+          encodeHostLine({
+            type: 'record-app-document-chunk',
+            chunk: { sha256: document.sha256, index, text },
+          }),
+        );
+        const next = admitAppDocument(
+          copy,
+          {
+            entryBytes: lineBytes(entry),
+            chunkBytes: texts === null ? null : chunks.map(lineBytes),
+          },
+          limits,
+        );
+        copy = next.copy;
+        if (next.print === 'nothing') return;
+        yield* write(entry);
+        if (next.print === 'entry') {
+          yield* Effect.logWarning(
+            `The record of session ${sessionId} leaves out app document ${app.attachmentId}'s bytes: they do not fit, or are not text. Its tool shows as a plain row.`,
+          );
+          return;
+        }
+        for (const chunk of chunks) yield* write(chunk);
+        sent.add(document.sha256);
+      });
 
     // One event's lines, all or nothing: once a line is handed on, it is counted, so an
     // interruption waits for the line in hand rather than leave `record-done`'s counts wrong.
@@ -138,6 +279,7 @@ export const printRecord = (options: {
           return false;
         }
         yield* write(text);
+        yield* printAppDocument(stored);
         return true;
       }).pipe(Effect.uninterruptible);
 

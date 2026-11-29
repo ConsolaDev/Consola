@@ -382,6 +382,7 @@ const OPEN_ROUTES: Record<string, number> = {
   'GET /api/runner': 401,
   // The session gateway's, behind its own secret: none is configured here, so none is admitted.
   'GET /api/gateway/sessions/:sessionId/route': 401,
+  'GET /api/gateway/sessions/:sessionId/app-documents/:attachmentId': 401,
   [`POST ${GATEWAY_SOCKET_CHECK_PATH}`]: 401,
   // The relay's, behind its own secret: none is configured here, so none is admitted.
   [`POST ${RELAY_RESOLVE_PATH}`]: 401,

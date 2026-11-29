@@ -233,6 +233,23 @@ describe('an ended session record’s frame', () => {
       (entry) => (entry.attachmentId = '  '),
       "`appDocuments[1].attachmentId` is not an attachment's id",
     ],
+    // What no text column keeps exactly: Postgres refuses U+0000, and keeps a lone surrogate as
+    // U+FFFD, so two such ids would clash there.
+    [
+      'an id with U+0000',
+      (entry) => (entry.attachmentId = 'html\u0000-1'),
+      "`appDocuments[1].attachmentId` is not an attachment's id",
+    ],
+    [
+      'an id with a lone surrogate',
+      (entry) => (entry.attachmentId = 'html-\ud800'),
+      "`appDocuments[1].attachmentId` is not an attachment's id",
+    ],
+    [
+      'an id past the longest',
+      (entry) => (entry.attachmentId = 'h'.repeat(257)),
+      "`appDocuments[1].attachmentId` is not an attachment's id",
+    ],
     [
       'no hash',
       (entry) => delete entry.sha256,
@@ -242,6 +259,20 @@ describe('an ended session record’s frame', () => {
       'a hash in uppercase',
       (entry) => (entry.sha256 = 'A'.repeat(64)),
       '`appDocuments[1].sha256` is not a SHA-256 digest in lowercase hex',
+    ],
+    // The hash and the policy reach text columns too: their patterns are ASCII, whole-string.
+    [
+      'a hash with U+0000',
+      (entry) => (entry.sha256 = `${'a'.repeat(63)}\u0000`),
+      '`appDocuments[1].sha256` is not a SHA-256 digest in lowercase hex',
+    ],
+    [
+      'a policy domain with U+0000 or a lone surrogate',
+      (entry) =>
+        (entry.csp = {
+          connectDomains: ['https://sprocket.example\u0000', 'https://\ud800.example'],
+        }),
+      "`appDocuments[1].csp.connectDomains` holds what an MCP app's policy may not",
     ],
     [
       'a size over the cap',
