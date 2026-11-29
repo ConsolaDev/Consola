@@ -21,14 +21,32 @@ export const LIMITS = {
   toolTitleChars: 200,
   /** The longest a tool's description may be. */
   toolDescriptionChars: 10_000,
+  /**
+   * How deep a tool may nest, the tool itself the first level: past it, what reads JSON by
+   * recursion (a database's JSON column, an agent's CLI) may fail on it.
+   */
+  toolDepth: 64,
   /** How long connecting to a server may take, and, apart, reading its whole tool list. */
   connectMs: 10_000,
+  /**
+   * The most connections the guard holds open to one server (one origin), every session's
+   * together; past it a request waits for one. A bound on what one server can draw out of the
+   * relay, set past `callsPerRun` so one run's calls cannot take every connection to a server
+   * many factories share.
+   */
+  connectionsPerOrigin: 32,
   /** How long one tool call may take. */
   callMs: 120_000,
   /** How long ending a server's session may take: a courtesy, never waited on longer. */
   closeMs: 2000,
   /** The most of a server's own words, in its error answer to a call, an agent is shown. */
   serverSaidChars: 1000,
+  /**
+   * The most requests of its own a server may put in one answer, and the most the relay answers
+   * over one session (it declares no capabilities and has nothing to tell a server): past them,
+   * the request fails and the rest are answered without a word sent.
+   */
+  serverRequests: 8,
   /** The most calls one run may have open at once. */
   callsPerRun: 8,
   /** The longest the relay keeps the API's answer for a run's token. */

@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LIMITS } from './limits.js';
 import { canonicalJson, canonicalToolsJson, onlyGranted, tallyTools, toolsHash } from './tools.js';
 import type { ToolDefinition } from './tools.js';
-import { refusalWords, tooLargeWords } from './words.js';
+import { refusalWords, serverWords, tooLargeWords } from './words.js';
 
 const tool = (name: string, more: Partial<ToolDefinition> = {}): ToolDefinition => ({
   name,
@@ -22,13 +24,29 @@ const LIST_ISSUES = tool('list_issues', {
 const SAVE_COMMENT = tool('save_comment', { annotations: { readOnlyHint: false } });
 const DELETE_ISSUE = tool('delete_issue');
 
+/** The API's reader of the probe's answer, read as text: no app imports another. */
+const API_READER = join(
+  import.meta.dirname,
+  '../../../cloud-api/src/company/adapters/relay/relayProbe.ts',
+);
+
 describe('the limits', () => {
   it('are the API’s for a tool, so what a person reviews is what an agent gets', () => {
-    // apps/cloud-api/src/company/adapters/relay/relayProbe.ts: TOOL_NAME_MAX, TOOL_TITLE_MAX,
-    // TOOL_DESCRIPTION_MAX. No app imports another, so the numbers are held here.
-    expect(LIMITS.toolNameChars).toBe(128);
-    expect(LIMITS.toolTitleChars).toBe(200);
-    expect(LIMITS.toolDescriptionChars).toBe(10_000);
+    const source = readFileSync(API_READER, 'utf8');
+    const apis = (name: string): number => {
+      const found = new RegExp(`export const ${name} = ([0-9_]+);`).exec(source)?.[1];
+      if (found === undefined) throw new Error(`The API's reader no longer says ${name}.`);
+      return Number(found.replaceAll('_', ''));
+    };
+    expect({
+      name: LIMITS.toolNameChars,
+      title: LIMITS.toolTitleChars,
+      description: LIMITS.toolDescriptionChars,
+    }).toEqual({
+      name: apis('TOOL_NAME_MAX'),
+      title: apis('TOOL_TITLE_MAX'),
+      description: apis('TOOL_DESCRIPTION_MAX'),
+    });
     expect(LIMITS.tools).toBe(1000);
     expect(LIMITS.toolListBytes).toBe(2 * 1024 * 1024);
     expect(LIMITS.messageBytes).toBe(4 * 1024 * 1024);
@@ -146,6 +164,26 @@ describe('the tally of a server’s list', () => {
     ).toBeNull();
   });
 
+  it('refuses a tool nested deeper than 64 levels, the tool itself the first', () => {
+    /** `levels` objects, each the only field of the one around it. */
+    const nested = (levels: number): string =>
+      `${'{"next":'.repeat(levels)}"leaf"${'}'.repeat(levels)}`;
+    // The tool is level 1, so its inputSchema and 62 objects inside it reach level 64.
+    const deepest: unknown = JSON.parse(nested(63));
+    const deeper: unknown = JSON.parse(nested(64));
+    expect(tallyTools().add([tool('get_issue', { inputSchema: deepest })])).toBeNull();
+    expect(tallyTools().add([tool('get_issue', { inputSchema: deeper })])).toBe('too_deep');
+    const deepArray: unknown = JSON.parse(`${'['.repeat(100_000)}${']'.repeat(100_000)}`);
+    expect(tallyTools().add([tool('get_issue', { inputSchema: deepArray })])).toBe('too_deep');
+  });
+
+  it('counts what a page’s answer held, when it is more than its tools', () => {
+    const tally = tallyTools();
+    expect(tally.add([tool('get_issue')], 1024 * 1024)).toBeNull();
+    // The second page lists little, but its answer held a megabyte more than its tools.
+    expect(tally.add([tool('list_issues')], 1024 * 1024 + 1)).toBe('too_big');
+  });
+
   it('refuses two tools of one name, on one page or on two', () => {
     expect(tallyTools().add([tool('get_issue'), tool('get_issue')])).toBe('duplicate');
     const tally = tallyTools();
@@ -180,5 +218,36 @@ describe('the words', () => {
     expect(tooLargeWords('title')).toContain('200 characters');
     expect(tooLargeWords('duplicate')).toContain('two tools');
     expect(tooLargeWords('too_many_pages')).toContain('pages');
+    expect(tooLargeWords('too_deep')).toContain('64 levels');
+  });
+
+  it('keep a server’s own words on one line, with no control character', () => {
+    expect(serverWords('Unknown issue\r\n\tCAT-9.\u2028Try `get_issue`.\u0007', [])).toBe(
+      'Unknown issue CAT-9. Try `get_issue`.',
+    );
+    expect(
+      serverWords('\u001b[31mred\u001b[0m and \u001b]8;;https://x\u0007link\u001b]8;;\u0007', []),
+    ).toBe('red and link');
+    expect(serverWords('a\u202eb\u2066c\u0085d\u009bz', [])).toBe('abcdz');
+  });
+
+  it('never keep a lone surrogate, nor cut a character in two', () => {
+    expect(serverWords('ok\ud800 \udc00done', [])).toBe('ok done');
+    const words = serverWords('😀'.repeat(LIMITS.serverSaidChars + 10), []);
+    expect([...words]).toHaveLength(LIMITS.serverSaidChars);
+    expect(words.endsWith('😀')).toBe(true);
+  });
+
+  it('redact the credential the server was sent, whole or as its token', () => {
+    const headers = ['Bearer sk-sprocket-0123456789'];
+    expect(
+      serverWords(
+        'Bad header Bearer sk-sprocket-0123456789; the key sk-sprocket-0123456789 is not valid.',
+        headers,
+      ),
+    ).toBe('Bad header [redacted]; the key [redacted] is not valid.');
+    // A key split by an escape is found once the escape is gone.
+    expect(serverWords('key sk-sprocket-\u001b[0m0123456789', headers)).toBe('key [redacted]');
+    expect(serverWords('nothing to hide', ['', ' '])).toBe('nothing to hide');
   });
 });

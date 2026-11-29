@@ -27,6 +27,7 @@ const TOO_LARGE: Record<ToolListProblem, string> = {
   name: `The server lists a tool whose name is not 1 to ${LIMITS.toolNameChars} letters, digits, \`_\`, \`-\` or \`.\`, as MCP asks.`,
   title: `The server lists a tool whose title is longer than ${grouped(LIMITS.toolTitleChars)} characters, more than the relay takes.`,
   description: `The server lists a tool whose description is longer than ${grouped(LIMITS.toolDescriptionChars)} characters, more than the relay takes.`,
+  too_deep: `The server lists a tool nested deeper than ${LIMITS.toolDepth} levels, more than the relay takes.`,
   duplicate: 'The server lists two tools of one name, which no grant or call can tell apart.',
 };
 
@@ -70,13 +71,59 @@ export const UPSTREAM_WORDS = {
   handshakeRefused: 'The server answered MCP’s handshake with an error.',
   listRefused: 'The server answered the request for its tools with an error.',
   callRefused: 'The server answered the call with an error.',
+  looped: 'The server lists its tools in a loop: it gave a page it had given already.',
+  tooManyRequests: `The server sent more than ${LIMITS.serverRequests} requests of its own in one answer, more than the relay answers.`,
 } as const;
+
+/** What a redacted credential reads as. */
+const REDACTED = '[redacted]';
+
+/** Escape sequences a terminal acts on: OSC (up to BEL or ST), CSI, and two-character ones. */
+const ESCAPES =
+  /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[@-_]?/g;
+/** What breaks a line, or spaces it. */
+const BREAKS = /[\t\n\v\f\r\u2028\u2029]/g;
+/** What is no text to read: controls, C1 controls, and the marks that reorder text. */
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+/** A surrogate with no other half. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+/** A credential header's value, and its token when it is `<scheme> <token>`: what to redact. */
+function secretsIn(headerValues: readonly string[]): string[] {
+  const secrets = new Set<string>();
+  for (const value of headerValues) {
+    const whole = value.trim();
+    if (whole.length >= 4) secrets.add(whole);
+    const token = /^\S+\s+(\S+)$/.exec(whole)?.[1];
+    if (token !== undefined && token.length >= 4) secrets.add(token);
+  }
+  // The longest first, so a whole value is redacted before the token inside it.
+  return [...secrets].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * A server's own words, as an agent may be shown them: on one line, with no control character,
+ * escape sequence or mark that reorders text, no lone surrogate, every credential the server was
+ * sent (`headerValues`, whole or as its token) as `[redacted]`, and cut to
+ * `LIMITS.serverSaidChars` whole characters.
+ */
+export function serverWords(text: string, headerValues: readonly string[]): string {
+  let words = text
+    .replaceAll(ESCAPES, '')
+    .replaceAll(BREAKS, ' ')
+    .replaceAll(UNSEEN, '')
+    .replaceAll(LONE_SURROGATE, '')
+    .replaceAll(/ {2,}/g, ' ')
+    .trim();
+  for (const secret of secretsIn(headerValues)) words = words.replaceAll(secret, REDACTED);
+  return [...words].slice(0, LIMITS.serverSaidChars).join('');
+}
 
 /**
  * A server that could not be talked to, and why: its `kind` and fixed words, never the server's.
- * For a `server_error` only, `serverSaid` holds the server's own message, cut to
- * `LIMITS.serverSaidChars`: the run door may show it to the agent, marked as the server's, and
- * nothing else may show or log it.
+ * For a `server_error` only, `serverSaid` holds the server's own message as `serverWords` cleans
+ * it: the run door may show it to the agent, marked as the server's, and nothing else may show or
+ * log it.
  */
 export class UpstreamFailed extends Error {
   readonly kind: UpstreamFailure;
@@ -86,6 +133,6 @@ export class UpstreamFailed extends Error {
     super(words);
     this.name = 'UpstreamFailed';
     this.kind = kind;
-    this.serverSaid = serverSaid === null ? null : serverSaid.slice(0, LIMITS.serverSaidChars);
+    this.serverSaid = serverSaid;
   }
 }

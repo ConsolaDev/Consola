@@ -110,6 +110,7 @@ export type ToolListProblem =
   | 'name'
   | 'title'
   | 'description'
+  | 'too_deep'
   | 'duplicate';
 
 /** How many bytes `text` takes as UTF-8 (a lone surrogate as the three of its replacement). */
@@ -122,6 +123,19 @@ function utf8Bytes(text: string): number {
   return bytes;
 }
 
+/** Whether `value` nests objects or arrays deeper than `levels`, itself the first. No recursion. */
+function nestsDeeperThan(value: unknown, levels: number): boolean {
+  const todo: Array<{ value: unknown; level: number }> = [{ value, level: 1 }];
+  for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
+    const current = next.value;
+    if (typeof current !== 'object' || current === null) continue;
+    if (next.level > levels) return true;
+    const items: readonly unknown[] = Array.isArray(current) ? current : Object.values(current);
+    for (const item of items) todo.push({ value: item, level: next.level + 1 });
+  }
+  return false;
+}
+
 /** What is wrong with one tool, by the rules that need no other: its name, title, description. */
 function toolProblem(tool: ToolDefinition): ToolListProblem | null {
   if (typeof tool.name !== 'string' || !TOOL_NAME_PATTERN.test(tool.name)) return 'name';
@@ -129,19 +143,25 @@ function toolProblem(tool: ToolDefinition): ToolListProblem | null {
   if (tool.description !== undefined && tool.description.length > LIMITS.toolDescriptionChars) {
     return 'description';
   }
+  if (nestsDeeperThan(tool, LIMITS.toolDepth)) return 'too_deep';
   return null;
 }
 
 /** A server's tool list read page by page, held to `LIMITS` as it grows. */
 export type ToolTally = {
-  /** Counts one more page, and answers the first rule it breaks, or null. */
-  add(page: readonly ToolDefinition[]): ToolListProblem | null;
+  /**
+   * Counts one more page, and answers the first rule it breaks, or null. `answerBytes` is what the
+   * page's answer held as it arrived, which counts when it is more than its tools' JSON: what a
+   * parse drops was still read.
+   */
+  add(page: readonly ToolDefinition[], answerBytes?: number): ToolListProblem | null;
 };
 
 /**
  * A tally for one list: at most `LIMITS.tools` tools on at most as many pages, `LIMITS.toolListBytes`
- * of their JSON in all, no name twice, and each tool to its own rules. It stops at the first rule
- * broken, so a list past one is never read further.
+ * in all (of their JSON, or of the answers that carried them when those held more), no name twice,
+ * and each tool to its own rules. It stops at the first rule broken, so a list past one is never
+ * read further.
  */
 export function tallyTools(): ToolTally {
   let tools = 0;
@@ -149,9 +169,10 @@ export function tallyTools(): ToolTally {
   let bytes = 0;
   const names = new Set<string>();
   return {
-    add(page) {
+    add(page, answerBytes = 0) {
       pages += 1;
       if (pages > LIMITS.tools) return 'too_many_pages';
+      let pageBytes = 0;
       for (const tool of page) {
         tools += 1;
         if (tools > LIMITS.tools) return 'too_many';
@@ -159,10 +180,13 @@ export function tallyTools(): ToolTally {
         if (problem !== null) return problem;
         if (names.has(tool.name)) return 'duplicate';
         names.add(tool.name);
-        bytes += utf8Bytes(canonicalJson(tool));
+        const toolBytes = utf8Bytes(canonicalJson(tool));
+        pageBytes += toolBytes;
+        bytes += toolBytes;
         if (bytes > LIMITS.toolListBytes) return 'too_big';
       }
-      return null;
+      bytes += Math.max(0, answerBytes - pageBytes);
+      return bytes > LIMITS.toolListBytes ? 'too_big' : null;
     },
   };
 }
