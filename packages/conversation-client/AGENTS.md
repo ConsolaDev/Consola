@@ -84,7 +84,8 @@ There is no root export; import the narrowest subpath, as in t3.
   execution rows, its status and its limits), `./state/subagent-display`,
   `./state/subagent-runtime`, `./state/command-output` (a command's output
   folded as a terminal shows it), `./user-message` (a sent message's file
-  cards and context chips), `./state/models` (the thread structure and run
+  cards and context chips, and who it is drawn as from: an MCP app's message,
+  `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
   summary types), `./t3ToolSummary`: the presentation helpers a view draws a
   timeline with.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
