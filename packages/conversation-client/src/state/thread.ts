@@ -71,6 +71,11 @@ export interface ConversationThread {
   readonly projections: Stream.Stream<OrchestrationV2ThreadProjection>;
   /** Waits until the thread is live, then answers its projection. */
   readonly live: Effect.Effect<OrchestrationV2ThreadProjection>;
+  /**
+   * Subscribes again now, on the session there is (a person's Try again once the host refused
+   * the thread, `failed`): the next snapshot replaces what was shown. Nothing while there is none.
+   */
+  readonly resubscribe: Effect.Effect<void>;
 }
 
 export const initialConversationThreadState = (threadId: ThreadId): ConversationThreadState => ({
@@ -197,5 +202,7 @@ export const followThread = Effect.fn("ConversationThread.follow")(function* (
     Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: Effect.succeed })),
   );
 
-  return { threadId, state, projections, live } satisfies ConversationThread;
+  const resubscribe = Queue.offer(resubscribes, undefined).pipe(Effect.asVoid);
+
+  return { threadId, state, projections, live, resubscribe } satisfies ConversationThread;
 });

@@ -371,6 +371,54 @@ describe("a conversation with a session's host", () => {
   );
 
   it.live(
+    "says why the host refused a thread, and asks it again when the person tries again",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-refused-thread";
+        const host = yield* startReplayHost(sessionId);
+        const source: ConversationRecordSource = { read: Effect.die("not read while live") };
+
+        yield* Effect.gen(function* () {
+          // A thread this session does not serve: the host refuses it, in its words.
+          const conversation = yield* openLiveConversation(
+            ThreadId.make("thread-sprocket-not-this-sessions"),
+            { source },
+          );
+          const refused = yield* stateWhere(conversation, (state) => state.thread === "failed");
+          expect(refused.phase).toBe("live");
+          expect(refused.error).toEqual(expect.any(String));
+          expect(refused.error).not.toBe("");
+
+          // Try again subscribes again: the thread loads, then is refused once more.
+          const seen: Array<string | null> = [];
+          yield* Effect.gen(function* () {
+            yield* conversation.followAgain;
+            yield* SubscriptionRef.changes(conversation.state).pipe(
+              Stream.map((state) => state.thread),
+              Stream.changes,
+              Stream.tap((thread) => Effect.sync(() => seen.push(thread))),
+              Stream.filter((thread) => thread === "failed"),
+              Stream.drop(1),
+              Stream.runHead,
+            );
+          }).pipe(Effect.timeout(WAIT));
+          expect(seen).toEqual(["failed", "loading", "failed"]);
+          expect((yield* SubscriptionRef.get(conversation.state)).error).toBe(refused.error);
+
+          // Once ended, nothing is asked of the host again, and the host's words go.
+          yield* conversation.ended;
+          yield* conversation.followAgain;
+          expect(yield* SubscriptionRef.get(conversation.state)).toMatchObject({
+            phase: "ended",
+            thread: null,
+            error: null,
+          });
+        }).pipe(Effect.provide(clientLayer(host)), Effect.timeout(WAIT));
+      }).pipe(Effect.scoped),
+    120_000,
+  );
+
+  it.live(
     "asks the app once more when the host refuses its pass, and connects on the next one",
     () =>
       Effect.gen(function* () {
