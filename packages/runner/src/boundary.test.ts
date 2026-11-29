@@ -429,7 +429,7 @@ describe('the dependency rule', () => {
     ['core/x.ts', '../adapters/cellSocket.ts', false],
     ['core/x.ts', '../bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
-    ['core/x.ts', '../../../host/src/bin.ts', false],
+    ['core/x.ts', '../../../host/src/session/bin.ts', false],
     ['adapters/x.ts', '../core/runnerDecisions.ts', true],
     ['adapters/x.ts', './sandboxSessions.ts', true],
     ['adapters/x.ts', 'ws', true],
@@ -478,7 +478,7 @@ describe('the dependency rule', () => {
     ['bin.test.ts', '@consola/host/src/testing/replaySession.ts', true],
     ['adapters/x.test.ts', '@consola/host', true],
     ['bin.ts', '@consola/host', false],
-    ['adapters/x.ts', '@consola/host/src/bin.ts', false],
+    ['adapters/x.ts', '@consola/host/src/session/bin.ts', false],
     ['testing/x.ts', '@consola/host/src/testing/replaySession.ts', false],
     // Agent code, in no file, tests included.
     ...[

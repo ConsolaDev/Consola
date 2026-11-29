@@ -26,8 +26,8 @@ export type SessionHandle = ThreadHandle & {
 
 /**
  * The one exception to `HOST_RUNTIME_MODE`: an agent run's threads, which nobody watches or
- * approves, open in `full-access`. It runs only in a sandbox, which is its boundary (`bin.ts`
- * refuses `--agent-run` with `--dev`).
+ * approves, open in `full-access`. It runs only in a sandbox, which is its boundary
+ * (`session/bin.ts` refuses `--agent-run` with `--dev`).
  */
 export const AGENT_RUN_RUNTIME_MODE: RuntimeMode = 'full-access';
 
