@@ -26,3 +26,24 @@ export {
   type ConversationViewSettings,
   useConversationView,
 } from './context.ts';
+export {
+  ConversationComposer,
+  type ConversationComposerProps,
+  ENDED_LINE,
+} from './composer/ConversationComposer.tsx';
+export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
+export {
+  type ComposerDraft,
+  type DraftUpdate,
+  EMPTY_DRAFT,
+  tooLong,
+  type UnconfirmedMessage,
+} from './composer/draft.ts';
+export {
+  type Answerable,
+  type ComposerFacts,
+  composerFacts,
+  MESSAGE_APPROVAL_DECISIONS,
+  type PendingRequest,
+} from './composer/facts.ts';
+export { DEFAULT_APPROVAL_OPTIONS } from './composer/RequestCards.tsx';

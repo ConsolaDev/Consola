@@ -21,7 +21,8 @@ export interface TimelineRow {
   readonly item: OrchestrationV2TurnItem;
 }
 
-const isQueuedMessage = (item: OrchestrationV2TurnItem): boolean =>
+/** A message still waiting in the queue: the composer shows it until its turn starts. */
+export const isQueuedMessage = (item: OrchestrationV2TurnItem): boolean =>
   item.type === 'user_message' && item.inputIntent === 'queued_turn' && item.status === 'pending';
 
 export function timelineRows(

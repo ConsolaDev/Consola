@@ -575,8 +575,10 @@ and reaching the machine only through the socket, HTTP client or port the app ha
 it, and `agent-ui` does not move onto it. That one is no fork but Consola's own view (42.28),
 which Biome and Oxlint check: the timeline, every item kind drawn from the client's projection,
 each as untrusted Markdown (GitHub's allowlist for raw HTML, images only from origins the app
-names), opening no connection itself (its `boundary.test.ts`, and a bundle guard as an
-embedder's bundler builds it); `packages/conversation-ui/AGENTS.md` says more. A fork keeps
+names), and the composer (42.29), which sends, queues, stops and answers approvals and
+questions as the client's commands through a runner the app hands in, opening no connection
+itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler builds it);
+`packages/conversation-ui/AGENTS.md` says more. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the

@@ -14,7 +14,8 @@ type TagColor = 'gray' | 'blue' | 'amber' | 'red' | 'green';
 const isWaiting = (status: ItemOf<'approval_request'>['status']) =>
   status === 'pending' || status === 'waiting' || status === 'running';
 
-const REQUEST_KINDS: Record<ItemOf<'approval_request'>['requestKind'], string> = {
+/** What an approval asks for, in words. */
+export const REQUEST_KINDS: Record<ItemOf<'approval_request'>['requestKind'], string> = {
   command: 'Run a command',
   'file-read': 'Read a file',
   'file-change': 'Change a file',

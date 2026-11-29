@@ -1,0 +1,141 @@
+/**
+ * What the composer reads from the thread's projection (`ConversationThreadState.stream.projection`):
+ * whether a turn runs (so a message queues and Stop is offered), the messages waiting in the queue
+ * (which the timeline leaves out until their turn starts, `timeline/rows.ts`), and what a turn
+ * waits on the person for: an approval, or an agent's questions. The timeline draws those as read
+ * only; answering them is the composer's.
+ */
+import type {
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2ThreadProjection,
+  ProviderApprovalDecision,
+} from '@consola/conversation';
+import { createOrchestrationV2TurnItemVisibility } from '@consola/conversation/orchestrationV2Timeline';
+
+import type { ItemOf } from '../items/messages.tsx';
+import { isQueuedMessage } from '../timeline/rows.ts';
+
+/**
+ * How a pending request is answered. Both answerable kinds go through the host the same way
+ * (`runtime-request.respond`); they differ in what the orchestrator does with the answer.
+ */
+export type Answerable =
+  /** The provider waits for the answer: every answer it offers is taken. */
+  | { readonly by: 'live' }
+  /**
+   * The provider stopped waiting (an asynchronous question, such as Codex's, or any request still
+   * pending when the host restarted, which recovery turns into this), so the orchestrator sends
+   * the answer on as the person's next message. A question takes any answer; an approval only a
+   * refusal (`MESSAGE_APPROVAL_DECISIONS`), since nothing is left to approve.
+   */
+  | { readonly by: 'message' }
+  /** Not at all: the provider cannot take an answer any more, for `reason`. */
+  | { readonly by: 'nobody'; readonly reason: string };
+
+/** The answers an approval the provider no longer waits on takes (t3's orchestrator's rule). */
+export const MESSAGE_APPROVAL_DECISIONS: ReadonlySet<ProviderApprovalDecision> = new Set([
+  'decline',
+  'cancel',
+]);
+
+export type PendingRequest =
+  | {
+      readonly kind: 'approval';
+      readonly item: ItemOf<'approval_request'>;
+      readonly answerable: Answerable;
+    }
+  | {
+      readonly kind: 'questions';
+      readonly item: ItemOf<'user_input_request'>;
+      readonly answerable: Answerable;
+    };
+
+export interface ComposerFacts {
+  /** A turn is under way (preparing, starting, running, or waiting on the person). */
+  readonly running: boolean;
+  /** The person's messages waiting for the running turn to end, in the order they will run. */
+  readonly queued: ReadonlyArray<ItemOf<'user_message'>>;
+  /**
+   * The queue is held: a stop holds it (`interruptThreadTurn`), and the orchestrator lets it go
+   * with the person's next message, which runs after it.
+   */
+  readonly queueHeld: boolean;
+  /** What the thread waits on the person for, oldest first, one entry per request. */
+  readonly requests: readonly PendingRequest[];
+  /** The thread has no turn yet: its first message seeds its title, as t3's chat sends it. */
+  readonly firstMessage: boolean;
+}
+
+const NO_FACTS: ComposerFacts = {
+  running: false,
+  queued: [],
+  queueHeld: false,
+  requests: [],
+  firstMessage: false,
+};
+
+const ACTIVE_RUN = new Set(['preparing', 'starting', 'running', 'waiting']);
+const WAITING_ITEM = new Set(['pending', 'waiting', 'running']);
+
+const answerableBy = (request: OrchestrationV2RuntimeRequest | undefined): Answerable => {
+  // A request the projection does not list yet is the provider's live one.
+  if (request === undefined) return { by: 'live' };
+  const capability = request.responseCapability;
+  if (capability.type === 'live') return { by: 'live' };
+  if (capability.type === 'message') return { by: 'message' };
+  return { by: 'nobody', reason: capability.reason };
+};
+
+export function composerFacts(projection: OrchestrationV2ThreadProjection | null): ComposerFacts {
+  if (projection === null) return NO_FACTS;
+  const items = projection.visibleTurnItems.map((row) => row.item);
+  const visible = createOrchestrationV2TurnItemVisibility({
+    runs: projection.runs,
+    attempts: projection.attempts,
+    items,
+  });
+  const requestsById = new Map(projection.runtimeRequests.map((request) => [request.id, request]));
+  const queued: Array<ItemOf<'user_message'>> = [];
+  const requests: PendingRequest[] = [];
+  const seen = new Set<string>();
+  /** Whether a request item still waits for its answer, counted once per request. */
+  const stillAsked = (item: ItemOf<'approval_request'> | ItemOf<'user_input_request'>) => {
+    if (!WAITING_ITEM.has(item.status) || seen.has(item.requestId)) return false;
+    const request = requestsById.get(item.requestId);
+    if (request !== undefined && request.status !== 'pending') return false;
+    seen.add(item.requestId);
+    return true;
+  };
+  for (const item of items) {
+    if (!visible(item)) continue;
+    if (item.type === 'user_message' && isQueuedMessage(item)) queued.push(item);
+    if (item.type === 'approval_request' && stillAsked(item)) {
+      requests.push({
+        kind: 'approval',
+        item,
+        answerable: answerableBy(requestsById.get(item.requestId)),
+      });
+    }
+    if (
+      item.type === 'user_input_request' &&
+      item.questionAnswer === undefined &&
+      stillAsked(item)
+    ) {
+      requests.push({
+        kind: 'questions',
+        item,
+        answerable:
+          item.responseMode === 'message'
+            ? { by: 'message' }
+            : answerableBy(requestsById.get(item.requestId)),
+      });
+    }
+  }
+  return {
+    running: projection.runs.some((run) => ACTIVE_RUN.has(run.status)),
+    queued,
+    queueHeld: projection.runs.some((run) => run.status === 'queued' && run.queueHeld === true),
+    requests,
+    firstMessage: projection.runs.length === 0,
+  };
+}
