@@ -91,6 +91,9 @@ the shared adapter the ACP harnesses are built on, forked out of t3's copy),
 `packages/harness-grok`, `packages/harness-kiro`, `packages/harness-fx` and
 `packages/harness-acp-registry` (`@consola/harness-grok` and the rest, MIT, the
 ACP harnesses on it, forked out of t3's copy),
+`packages/harness-antigravity` (`@consola/harness-antigravity`, MIT,
+Antigravity's harness on `harness-acp`, out of t3's lifted server; no host
+registers it yet),
 `packages/runner` (`@consola/runner`, AGPL, a
 workspace's runner, which starts every cloud session's sandbox), `packages/host`
 (`@consola/host`, AGPL),
@@ -479,7 +482,13 @@ OpenCode's SDKs; its OpenCode Go read stays behind t3's usage access, which the 
 every harness) and `provider-pi` (RPC over stdio with `pi --mode rpc`, no SDK), each importing no
 workspace package but `harness-core` and `conversation`. Every harness's client side (`client`,
 `settings`) loads in a browser (its `boundary.test.ts`); `agent-ui`'s build lets in no other
-entry of a harness package, and no path to its other files. And two more (42.10):
+entry of a harness package, and no path to its other files. And
+`packages/harness-antigravity` (`@consola/harness-antigravity`, MIT, t3's `LICENSE`),
+Antigravity's harness (42.13): the Antigravity files of t3's lifted server (its adapter and
+driver over `harness-acp`, sign-in, managed runtime, status probe, skills, usage reader and text
+generation) with t3's tests of them, a browser-safe `client` and `settings`, and a `server`
+entry point that no host registers yet, importing no workspace package but `harness-acp`,
+`acp-protocol`, `harness-core` and `conversation` (its `boundary.test.ts`). And two more (42.10):
 `packages/harness-muse` (`@consola/harness-muse`, MIT, t3's `LICENSE`), t3's `provider-muse`
 over the Muse SDK (MIT), and `packages/harness-cursor`
 (`@consola/harness-cursor`, MIT, t3's `LICENSE`), t3's `provider-cursor` over the Cursor SDK,
@@ -488,8 +497,8 @@ run time ("Licensing"). Each imports no workspace package but `harness-core` and
 and `harness-testing` in its tests, and its client side (`client`, `settings`: its label, icon
 and settings form, and Cursor's usage windows) loads in a browser (its `boundary.test.ts`). The
 host registers neither: t3's lifted server still lists both drivers, so the host's bundle stubs
-`@consola/harness-cursor/server*` and holds no Cursor SDK (`packages/host/AGENTS.md`). A fork
-keeps t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
+`@consola/harness-cursor/server*` and holds no Cursor SDK (`packages/host/AGENTS.md`). A fork keeps
+t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
 copy:
@@ -524,8 +533,9 @@ in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this f
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,
-`harness-opencode`, `harness-pi`, `harness-muse` and `harness-cursor` (above), the forks so far
-are the two generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
+`harness-antigravity`, `harness-opencode`, `harness-pi`, `harness-muse` and `harness-cursor`
+(above), the forks so far are the two generated protocol clients, `packages/acp-protocol` (the
+Agent Client Protocol) and
 `packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
 protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's
 `package` job runs for any package that has it, fails unless the committed code is what that

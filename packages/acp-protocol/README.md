@@ -105,7 +105,15 @@ the 4.1.2 t3 last generated with:
 - The headers name the package and the release; t3 had pruned them by hand.
 
 Its service keys and span names start with `@consola/acp-protocol/` (effect-tsgo's
-`deterministicKeys` rule); its code is otherwise t3's.
+`deterministicKeys` rule); its code is otherwise t3's, but for one change since the fork
+(42.13, Linear CON-181), in `protocol.ts`: a write to the agent that fails ends the connection
+with the agent's exit (`terminationError`, as `client.ts` gives it from the process) when that
+comes within 250 ms on the live clock, the grace the end of the agent's stdout already had
+(`exitedOr`), and with the write's own `AcpTransportError` only after it. An agent that dies
+before it reads its first request (Antigravity's linux-arm64 runtime on a kernel with 16 KiB
+pages) fails that write, and its exit and stderr were lost: the pending request failed with
+"Failed to write an outgoing ACP message" (`protocol.test.ts`, "names the agent's exit when a
+write fails…").
 
 ## Checks
 

@@ -2,7 +2,7 @@ import {
   AcpRegistryDriver,
   type AcpRegistryDriverEnv,
 } from "@consola/harness-acp-registry/server";
-import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
+import { AntigravityDriver, type AntigravityDriverEnv } from "@consola/harness-antigravity/server";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@consola/harness-cursor/server";

@@ -28,6 +28,7 @@ export default defineConfig({
     'packages/conversation/**',
     'packages/harness-acp/**',
     'packages/harness-acp-registry/**',
+    'packages/harness-antigravity/**',
     'packages/harness-core/**',
     'packages/harness-cursor/**',
     'packages/harness-fx/**',

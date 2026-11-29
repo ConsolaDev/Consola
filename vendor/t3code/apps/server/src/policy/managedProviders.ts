@@ -6,7 +6,6 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import {
-  AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
   defaultInstanceIdForDriver,
@@ -19,6 +18,7 @@ import {
   type ProviderInstanceId,
   type RuntimeMode,
 } from "@consola/conversation";
+import { AntigravitySettings } from "@consola/harness-antigravity/settings";
 import { acpRegistryClient } from "@consola/harness-acp-registry/client";
 import { cursorClient } from "@consola/harness-cursor/client";
 import { fxClient } from "@consola/harness-fx/client";

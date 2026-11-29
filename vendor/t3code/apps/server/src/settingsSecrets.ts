@@ -8,7 +8,6 @@ import {
   isSecretReference,
 } from "@t3tools/contracts";
 import {
-  AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
   type ProviderInstanceConfig,
@@ -18,6 +17,7 @@ import {
 } from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
+import { AntigravitySettings } from "@consola/harness-antigravity/settings";
 import { acpRegistryClient } from "@consola/harness-acp-registry/client";
 import { cursorClient } from "@consola/harness-cursor/client";
 import { grokClient } from "@consola/harness-grok/client";

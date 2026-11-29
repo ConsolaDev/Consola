@@ -1159,6 +1159,64 @@ it.layer(NodeServices.layer)("@consola/acp-protocol protocol", (it) => {
     }),
   );
 
+  // The agent has exited: its stdin is closed, so the write fails, and the exit is known a moment
+  // later. The live clock's grace is the stream-end path's.
+  const exitedStdio = () =>
+    Stdio.make({
+      args: Effect.succeed([]),
+      stdin: Stream.never,
+      stdout: () => Sink.forEach(() => Effect.die(new Error("write EPIPE"))),
+      stderr: () => Sink.drain,
+    });
+
+  it.effect("names the agent's exit when a write fails because the agent has exited", () =>
+    Effect.gen(function* () {
+      const exited = new AcpError.AcpProcessExitedError({ signal: "SIGABRT", pid: 4242 });
+      const termination = yield* Deferred.make<AcpError.AcpError>();
+      const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
+        stdio: exitedStdio(),
+        terminationError: Effect.sleep("20 millis").pipe(Effect.as(exited)),
+        serverRequestMethods: new Set(),
+        onTermination: (error) => Deferred.succeed(termination, error).pipe(Effect.asVoid),
+      });
+
+      const pending = yield* transport
+        .request("x/test", { hello: "world" })
+        .pipe(Effect.flip, Effect.orDie);
+
+      assert.strictEqual(yield* Deferred.await(termination), exited);
+      assert.strictEqual(pending, exited);
+      assert.strictEqual(
+        yield* transport.request("x/test", { hello: "later" }).pipe(Effect.flip, Effect.orDie),
+        exited,
+      );
+    }),
+  );
+
+  it.effect("keeps the failed write when the agent has not exited within the grace", () =>
+    Effect.gen(function* () {
+      const termination = yield* Deferred.make<AcpError.AcpError>();
+      const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
+        stdio: exitedStdio(),
+        terminationError: Effect.never,
+        serverRequestMethods: new Set(),
+        onTermination: (error) => Deferred.succeed(termination, error).pipe(Effect.asVoid),
+      });
+
+      const pending = yield* transport
+        .request("x/test", { hello: "world" })
+        .pipe(Effect.flip, Effect.orDie);
+
+      const error = yield* Deferred.await(termination);
+      assert.instanceOf(error, AcpError.AcpTransportError);
+      assert.equal(
+        (error as AcpError.AcpTransportError).detail,
+        "Failed to write an outgoing ACP message",
+      );
+      assert.strictEqual(pending, error);
+    }),
+  );
+
   it.effect(
     "atomically rejects an admitted response when the writer closes before queue offer",
     () =>

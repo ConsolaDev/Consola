@@ -48,9 +48,9 @@ jobs:
           # alerts are triaged in Linear CON-97, not by this gate. The packages
           # forked out of it (packages/acp-protocol, packages/codex-protocol,
           # packages/conversation, packages/harness-acp,
-          # packages/harness-acp-registry, packages/harness-core,
-          # packages/harness-cursor, packages/harness-fx, packages/harness-grok,
-          # packages/harness-kiro, packages/harness-muse,
+          # packages/harness-acp-registry, packages/harness-antigravity,
+          # packages/harness-core, packages/harness-cursor, packages/harness-fx,
+          # packages/harness-grok, packages/harness-kiro, packages/harness-muse,
           # packages/harness-opencode, packages/harness-pi,
           # packages/harness-testing) are left out with it until 42.52 (Linear
           # CON-220) brings the forks under CodeQL, Biome and Oxlint.
@@ -63,6 +63,7 @@ jobs:
               - packages/conversation/**
               - packages/harness-acp/**
               - packages/harness-acp-registry/**
+              - packages/harness-antigravity/**
               - packages/harness-core/**
               - packages/harness-cursor/**
               - packages/harness-fx/**
