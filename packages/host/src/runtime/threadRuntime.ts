@@ -36,6 +36,8 @@ import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegis
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import { claimsHostId, decideCommand, HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
+import { makeAttachmentUploads, withStoredAttachments } from './attachmentUploads.ts';
+import type { AttachmentUploads } from './attachmentUploads.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
 import {
@@ -79,8 +81,14 @@ export type ThreadHandle = {
     command: OrchestrationV2Command,
   ): Effect.Effect<
     { readonly sequence: number },
-    NotOfferedError | HostIdRefused | ThreadRuntimeError
+    NotOfferedError | HostIdRefused | AttachmentRefused | ThreadRuntimeError
   >;
+  /**
+   * The session's uploaded attachments (`attachments.upload`, CON-232): a message or an answer
+   * names only the ones stored here for its thread, and `dispatch` carries the host's own copy of
+   * each.
+   */
+  readonly attachments: AttachmentUploads;
   /**
    * The live output of one of the thread's command rows, from t3's `CommandOutputHub` (the one
    * its provider sessions write to), as t3's `subscribeCommandOutput` serves it.
@@ -291,6 +299,20 @@ export class NotOfferedError extends Schema.TaggedError<NotOfferedError>()('NotO
   }
 }
 
+/**
+ * A client's command named an attachment this host did not store for its thread
+ * (`AttachmentUploads.resolve`): one never uploaded here, one another thread's, or one that went
+ * unsent long enough to be dropped.
+ */
+export class AttachmentRefused extends Schema.TaggedError<AttachmentRefused>()(
+  'AttachmentRefused',
+  { commandType: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 /** A client's command took an id the host keeps for its own commands (`claimsHostId`). */
 export class HostIdRefused extends Schema.TaggedError<HostIdRefused>()('HostIdRefused', {
   commandType: Schema.String,
@@ -390,6 +412,7 @@ const make = (
     const commandOutput = Context.get(context, CommandOutputHub.CommandOutputHub);
     const settings = Context.get(context, ServerSettings.ServerSettingsService);
     const config = Context.get(context, ServerConfig.ServerConfig);
+    const attachments = yield* makeAttachmentUploads(config.attachmentsDir);
 
     // t3 titles a thread with `textGenerationModelSelection`, Codex by default, whatever the
     // thread runs on. The session's provider is the only one hydrated, so titles go there:
@@ -555,12 +578,21 @@ const make = (
         if (claimsHostId(command)) {
           return yield* new HostIdRefused({ commandType: command.type });
         }
+        const checked = yield* withStoredAttachments(attachments, command);
+        if (!checked.ok) {
+          return yield* new AttachmentRefused({
+            commandType: command.type,
+            reason: checked.message,
+          });
+        }
         const result = yield* orchestrator
-          .dispatch(command)
+          .dispatch(checked.command)
           .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
+        yield* attachments.sent(checked.named);
         return { sequence: result.sequence };
       }),
       commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
+      attachments,
       server: {
         providers: Context.get(context, ProviderRegistry.ProviderRegistry),
         settings: settings.getSettings,

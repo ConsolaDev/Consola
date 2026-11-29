@@ -33,6 +33,11 @@ import type {
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadStreamItem,
 } from '@consola/conversation';
+import {
+  ATTACHMENT_UPLOAD_WS_METHODS,
+  AttachmentUploadError,
+  AttachmentUploadRpcGroup,
+} from '@consola/conversation/attachmentUpload';
 import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -104,6 +109,9 @@ import { subscribeHostShell } from './hostShell.ts';
  * - `server.refreshProviders`: the composer's model picker and its workspace snapshot (slash
  *   commands and skills of the session's folder) (`apps/web` `chat/ProviderModelPicker.tsx`,
  *   `chat/useProviderWorkspaceSnapshotRefresh.ts`).
+ * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
+ *   CON-232): an attachment's chunks, which `@consola/conversation-client` sends before the
+ *   message that names it, stored for the thread (`ThreadHandle.attachments`).
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -113,6 +121,7 @@ export const SERVED_METHODS = [
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverProbe,
   WS_METHODS.serverRefreshProviders,
+  ATTACHMENT_UPLOAD_WS_METHODS.upload,
 ] as const;
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
@@ -242,7 +251,10 @@ export const T3_SERVER_VERSION = '0.1.13';
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
-type WsRpc = RpcGroup.Rpcs<typeof WsRpcGroup>;
+/** t3's `WsRpcGroup`, with Consola's upload beside it. */
+const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup);
+
+type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
 type ServedRpc = Extract<WsRpc, { readonly _tag: ServedMethod }>;
 type OtherRpc = Exclude<WsRpc, ServedRpc>;
@@ -250,7 +262,7 @@ type OtherRpc = Exclude<WsRpc, ServedRpc>;
 const servedMethods: ReadonlySet<string> = new Set(SERVED_METHODS);
 const isServed = (rpc: WsRpc): rpc is ServedRpc => servedMethods.has(rpc._tag);
 const isOther = (rpc: WsRpc): rpc is OtherRpc => !isServed(rpc);
-const wsRpcs = Array.from(WsRpcGroup.requests.values());
+const wsRpcs = Array.from(HostRpcGroup.requests.values());
 // Two groups, as t3's `ws.ts` splits its own: typing every handler against every RPC at once
 // costs the type checker handlers × RPCs. The refusals are one handler each for some 250
 // methods, typed against no method (a refusal reads no payload and answers nothing).
@@ -544,7 +556,11 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
           .pipe(
             Effect.map(({ sequence }) => ({ sequence })),
             Effect.mapError((error) => {
-              if (error._tag === 'NotOfferedError' || error._tag === 'HostIdRefused') {
+              if (
+                error._tag === 'NotOfferedError' ||
+                error._tag === 'HostIdRefused' ||
+                error._tag === 'AttachmentRefused'
+              ) {
                 return refused(error.message);
               }
               // As t3's `ws.ts`: the orchestrator's refusal in t3's own words, in `message` and
@@ -564,6 +580,16 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
       const served = ServedRpcGroup.of({
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: subscribeThread,
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: dispatchCommand,
+        // An attachment's chunks, for the session's own thread alone.
+        [ATTACHMENT_UPLOAD_WS_METHODS.upload]: (chunk) =>
+          chunk.threadId === threadId
+            ? runtime.attachments.receive(chunk)
+            : Effect.fail(
+                new AttachmentUploadError({
+                  reason: 'not-this-thread',
+                  message: `This host runs one thread, not ${chunk.threadId}.`,
+                }),
+              ),
         // The session's command rows, or a dispatched agent's (read-only).
         [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
           readableThread(runtime, sessionId, input.threadId)?.commandOutput(input.itemId) ??
@@ -748,7 +774,7 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
   until: Extract<SocketAdmission, { admitted: true }>['until'],
 ) {
   const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-  yield* RpcServer.make(WsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+  yield* RpcServer.make(HostRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
     Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
     Effect.provide(
       Layer.merge(layerHandlers(options, readSettingsClient(url)), layerAuthorization),

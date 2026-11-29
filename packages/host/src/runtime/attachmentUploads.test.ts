@@ -1,0 +1,204 @@
+// @effect-diagnostics nodeBuiltinImport:off - The test reads what the host wrote.
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CommandId, MessageId, ThreadId } from '@consola/conversation';
+import type { OrchestrationV2Command } from '@consola/conversation';
+import type { AttachmentUploadChunk } from '@consola/conversation/attachmentUpload';
+import { resolveAttachmentPath } from '@consola/orchestration/attachmentStore.ts';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as TestClock from 'effect/testing/TestClock';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { UNSENT_KEEP_MS, UPLOAD_IDLE_MS } from '../core/attachmentUpload.ts';
+import { makeAttachmentUploads, withStoredAttachments } from './attachmentUploads.ts';
+
+const THREAD = ThreadId.make('sprocket-session');
+const UPLOAD = '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a';
+const OTHER_UPLOAD = '0b0e5c3a-6a1f-4e2d-8c9b-7f6e5d4c3b2a';
+
+/** A PNG's signature, then `size - 8` bytes of filler: what a PNG starts with is all that is read. */
+const png = (size: number) => {
+  const bytes = new Uint8Array(size);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (let index = 8; index < size; index += 1) bytes[index] = index % 251;
+  return bytes;
+};
+
+const chunkOf = (
+  bytes: Uint8Array,
+  offset: number,
+  length: number,
+  fields: Partial<AttachmentUploadChunk> = {},
+): AttachmentUploadChunk =>
+  ({
+    threadId: THREAD,
+    uploadId: UPLOAD,
+    type: 'image',
+    name: 'catalog-portal.png',
+    mimeType: 'image/png',
+    sizeBytes: bytes.length,
+    offset,
+    data: bytes.subarray(offset, offset + length),
+    ...fields,
+  }) as AttachmentUploadChunk;
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const attachmentsDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'consola-uploads-'));
+  dirs.push(dir);
+  return dir;
+};
+
+const run = <A, E>(effect: Effect.Effect<A, E, import('effect/Scope').Scope>) =>
+  Effect.runPromise(Effect.scoped(effect));
+
+const message = (attachments: unknown[]): OrchestrationV2Command =>
+  ({
+    type: 'message.dispatch',
+    createdBy: 'user',
+    creationSource: 'web',
+    commandId: CommandId.make('command-1'),
+    threadId: THREAD,
+    messageId: MessageId.make('message-1'),
+    text: 'Look at this.',
+    attachments,
+    dispatchMode: { type: 'start_immediately' },
+  }) as OrchestrationV2Command;
+
+describe('AttachmentUploads', () => {
+  it('stores an image sent in chunks where the harnesses read it, and answers it again', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const uploads = yield* makeAttachmentUploads(dir);
+        const bytes = png(70_000);
+        expect(yield* uploads.receive(chunkOf(bytes, 0, 0))).toEqual({
+          status: 'receiving',
+          receivedBytes: 0,
+        });
+        expect(yield* uploads.receive(chunkOf(bytes, 0, 40_000))).toEqual({
+          status: 'receiving',
+          receivedBytes: 40_000,
+        });
+        // A resend after a lost socket writes nothing, and says where to go on from.
+        expect(yield* uploads.receive(chunkOf(bytes, 0, 40_000))).toEqual({
+          status: 'receiving',
+          receivedBytes: 40_000,
+        });
+        const stored = yield* uploads.receive(chunkOf(bytes, 40_000, 30_000));
+        if (stored.status !== 'stored') throw new Error('not stored');
+        expect(stored.attachment).toMatchObject({
+          type: 'image',
+          name: 'catalog-portal.png',
+          mimeType: 'image/png',
+          sizeBytes: 70_000,
+        });
+        expect(stored.attachment.id).toMatch(/^sprocket-session-[0-9a-f-]{36}$/);
+        const path = resolveAttachmentPath({ attachmentsDir: dir, attachment: stored.attachment });
+        expect(path).not.toBeNull();
+        expect(new Uint8Array(readFileSync(path ?? ''))).toEqual(bytes);
+        expect(readdirSync(dir)).toEqual([`${stored.attachment.id}.png`]);
+        // The same upload again, as a message sent again uploads it: the same attachment.
+        expect(yield* uploads.receive(chunkOf(bytes, 0, 0))).toEqual(stored);
+      }),
+    ));
+
+  it('refuses an image whose bytes are not that image, and keeps nothing of it', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const uploads = yield* makeAttachmentUploads(dir);
+        const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+        const exit = yield* uploads.receive(chunkOf(svg, 0, svg.length)).pipe(Effect.exit);
+        const error = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none();
+        expect(Option.getOrUndefined(error)).toMatchObject({ reason: 'not-an-image' });
+        expect(readdirSync(dir)).toEqual([]);
+      }),
+    ));
+
+  it('never writes through a file already at the upload’s place', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const outside = attachmentsDir();
+        symlinkSync(join(outside, 'target'), join(dir, `upload-${UPLOAD}.part`));
+        const uploads = yield* makeAttachmentUploads(dir);
+        const exit = yield* uploads.receive(chunkOf(png(100), 0, 100)).pipe(Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(existsSync(join(outside, 'target'))).toBe(false);
+      }),
+    ));
+
+  it('lets a message name only what it stored for the thread, as it stored it', () =>
+    run(
+      Effect.gen(function* () {
+        const uploads = yield* makeAttachmentUploads(attachmentsDir());
+        const bytes = png(100);
+        const stored = yield* uploads.receive(chunkOf(bytes, 0, 100));
+        if (stored.status !== 'stored') throw new Error('not stored');
+
+        const named = yield* withStoredAttachments(
+          uploads,
+          message([{ ...stored.attachment, source: { kind: 'snap-shot' } }]),
+        );
+        expect(named).toMatchObject({ ok: true, named: [stored.attachment] });
+        expect(named.ok && named.command).toMatchObject({ attachments: [stored.attachment] });
+
+        const unknown = yield* withStoredAttachments(
+          uploads,
+          message([{ ...stored.attachment, id: 'sprocket-session-elsewhere' }]),
+        );
+        expect(unknown).toMatchObject({ ok: false });
+        const otherThread = yield* withStoredAttachments(uploads, {
+          ...message([stored.attachment]),
+          threadId: ThreadId.make('another-session'),
+        } as OrchestrationV2Command);
+        expect(otherThread).toMatchObject({ ok: false });
+        expect(yield* withStoredAttachments(uploads, message([]))).toMatchObject({ ok: true });
+      }),
+    ));
+
+  it('drops an upload gone quiet, and an attachment no message named within the hour', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const uploads = yield* makeAttachmentUploads(dir);
+        const sent = png(100);
+        const unsent = png(200);
+        const quiet = png(300);
+        const first = yield* uploads.receive(chunkOf(sent, 0, 100));
+        const second = yield* uploads.receive(chunkOf(unsent, 0, 200, { uploadId: OTHER_UPLOAD }));
+        if (first.status !== 'stored' || second.status !== 'stored') throw new Error('not stored');
+        yield* uploads.sent([first.attachment]);
+        yield* uploads.receive(
+          chunkOf(quiet, 0, 50, { uploadId: '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d' }),
+        );
+        expect(readdirSync(dir)).toHaveLength(3);
+
+        yield* TestClock.adjust(Duration.millis(Math.max(UPLOAD_IDLE_MS, UNSENT_KEEP_MS) + 1));
+        // Any chunk sweeps: here, one asking about the sent upload.
+        yield* uploads.receive(chunkOf(sent, 0, 0));
+        expect(readdirSync(dir)).toEqual([`${first.attachment.id}.png`]);
+        const refused = yield* withStoredAttachments(uploads, message([second.attachment]));
+        expect(refused).toMatchObject({ ok: false });
+      }).pipe(Effect.provide(TestClock.layer())),
+    ));
+
+  it('leaves no partial file once the host stops', async () => {
+    const dir = attachmentsDir();
+    await run(
+      Effect.gen(function* () {
+        const uploads = yield* makeAttachmentUploads(dir);
+        yield* uploads.receive(chunkOf(png(100), 0, 50));
+        expect(readdirSync(dir)).toEqual([`upload-${UPLOAD}.part`]);
+      }),
+    );
+    expect(readdirSync(dir)).toEqual([]);
+  });
+});
