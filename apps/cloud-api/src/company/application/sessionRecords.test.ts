@@ -490,7 +490,7 @@ describe("a record's MCP app documents", () => {
     await receive(seal('s-1', 2));
     const answer = await answered('s-1');
     expect(answer).toMatchObject({ state: 'sealed', droppedAppDocuments: [] });
-    expect(answer.state === 'sealed' && answer.record.appDocuments).toHaveLength(200);
+    expect(answer.state === 'sealed' && answer.record?.appDocuments).toHaveLength(200);
     expect(await rowsOf('s-1')).toEqual({ entries: 200, contents: 1 });
     for (const id of ['s-1-html-0', 's-1-html-199']) {
       expect(await gatewayAppDocument({ records }, 's-1', id)).toEqual({
@@ -505,7 +505,7 @@ describe("a record's MCP app documents", () => {
     // Past Postgres's 65,535 bind parameters, had each entry been a row of the one statement.
     await holds('s-1', 'stopped');
     const count = 12_000;
-    const perBatch = 3_000;
+    const perBatch = 3000;
     for (let sequence = 0; sequence * perBatch < count; sequence += 1) {
       const entries = Array.from({ length: perBatch }, (_, index) =>
         entry(`s-1-html-${sequence * perBatch + index}`, HTML, { csp: undefined }),
@@ -518,8 +518,8 @@ describe("a record's MCP app documents", () => {
     expect(await receive(seal('s-1', count / perBatch))).toMatchObject({ type: 'record.ack' });
     const answer = await answered('s-1');
     if (answer.state !== 'sealed') throw new Error(`not sealed: ${answer.state}`);
-    expect(answer.record.cutOff).toBeNull();
-    expect(answer.record.appDocuments).toHaveLength(CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX);
+    expect(answer.record?.cutOff).toBeNull();
+    expect(answer.record?.appDocuments).toHaveLength(CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX);
     expect(answer.droppedAppDocuments).toHaveLength(
       count - CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
     );
@@ -536,7 +536,7 @@ describe("a record's MCP app documents", () => {
     expect(lines[0]).toContain(
       `and ${count - CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX - 10} more`,
     );
-    expect(lines[0]?.length).toBeLessThan(2_000);
+    expect(lines[0]?.length).toBeLessThan(2000);
   });
 
   it("keeps a document that starts with a byte order mark, and one at a chunk's cut, through the hash check", async () => {

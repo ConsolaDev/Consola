@@ -349,7 +349,7 @@ export function gatherAppDocumentTexts(
  * many entries of the same bytes, each kept as an entry that refers to bytes the cell keeps once
  * (`keepAppDocuments`). An entry past it is left out and named, and the record still seals.
  */
-export const CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX = 1_000;
+export const CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX = 1000;
 
 /**
  * The most distinct MCP app documents (by their bytes' hash) a sealed record keeps. An entry of
