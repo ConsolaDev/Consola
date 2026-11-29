@@ -620,6 +620,7 @@ describe('the package is a client a browser loads: the wire, harness client side
       'rpc/session.ts',
       'authorization/remote.ts',
       'state/thread.ts',
+      'state/conversation.ts',
       'operations/commands.ts',
       'work-log/presentation.ts',
       'mcpApps/host.ts',
