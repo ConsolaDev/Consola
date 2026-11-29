@@ -12,8 +12,10 @@ import {
   harnessImportAllowed,
   isCopiedT3Package,
   noticesFor,
+  orchestrationImportAllowed,
   packageDirOf,
   refusedHarnessFile,
+  refusedOrchestrationFile,
   clientFilesIn,
   renderNotices,
   sameTextAs,
@@ -196,6 +198,53 @@ describe('serverSdkGuard, in the package build', () => {
       await refusedNaming(entry, entry, file);
     });
   }
+
+  // t3's orchestration is Node code throughout: refused by any entry, and by a path into it.
+  for (const [spelling, source] of [
+    ['its name', '@consola/orchestration/orchestration-v2/Orchestrator.ts'],
+    ['its name', '@consola/orchestration/testing'],
+    ['an absolute path', join(packages, 'orchestration', 'src', 'serverSettings.ts')],
+  ] as const) {
+    it(`fails a build whose file imports t3's orchestration by ${spelling} (${source})`, {
+      timeout: BUILD_TIMEOUT,
+    }, async () => {
+      const entry = join(root, `orchestration-${source.replaceAll(/\W/g, '-')}.ts`);
+      writeFileSync(entry, `import * as node from '${source}';\nexport default node;\n`);
+      await refusedNaming(entry, entry, source);
+    });
+  }
+
+  it("refuses the orchestration by every entry and every file, and nothing beside it", () => {
+    for (const source of [
+      '@consola/orchestration',
+      '@consola/orchestration/testing',
+      '@consola/orchestration/provider/ProviderSettingsCatalog.ts',
+    ]) {
+      expect(orchestrationImportAllowed(source), source).toBe(false);
+    }
+    for (const source of ['@consola/orchestration-ui', '@consola/conversation', 'orchestration']) {
+      expect(orchestrationImportAllowed(source), source).toBe(true);
+    }
+    for (const id of [
+      join(packages, 'orchestration', 'src', 'orchestration-v2', 'Orchestrator.ts'),
+      `${join(packages, 'orchestration', 'src', 'config.ts')}?v=1`,
+      join(packages, 'orchestration', 'package.json'),
+    ]) {
+      expect(refusedOrchestrationFile(id), id).toBe(true);
+    }
+    for (const id of [
+      join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
+      join(packages, 'orchestration-ui', 'src', 'index.ts'),
+      join(packages, 'orchestration'),
+      '\0virtual:module',
+    ]) {
+      expect(refusedOrchestrationFile(id), id).toBe(false);
+    }
+    const resolveId = serverSdkGuard().resolveId as (source: string, importer?: string) => null;
+    expect(() => resolveId('@consola/orchestration/config.ts', 'entry.ts')).toThrow(
+      "entry.ts imports @consola/orchestration/config.ts. t3's orchestration",
+    );
+  });
 
   it("lets a build reach, by a path too, a file a client entry reaches (Cursor's usage windows)", {
     timeout: BUILD_TIMEOUT,
