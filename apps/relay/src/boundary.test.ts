@@ -155,15 +155,7 @@ const LAYERS: Layer[] = [
  * The layers whose first file is still to come (the relay is built in steps). The test below
  * fails once one of them exists, so a name leaves this list as its folder arrives.
  */
-const TO_COME = [
-  'application',
-  'adapters/api',
-  'adapters/mcp',
-  'adapters/node',
-  'compose',
-  'main',
-  'testing',
-];
+const TO_COME = ['application', 'adapters/mcp', 'adapters/node', 'compose', 'main', 'testing'];
 
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test(?:-helpers)?\.(?:[cm]?[jt]s)$/.test(file);
