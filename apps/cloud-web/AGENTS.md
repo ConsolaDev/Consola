@@ -897,6 +897,18 @@ in the Slack thread). Every member opens and may stop one.
   characters) and its phase beside its status.
 - The service reads `origin` strictly (the page links what it names) and the
   report leniently: one it cannot read is none, and the session still shows.
+- **No closed-source agent SDK reaches the bundle.** `vite.config.ts` runs
+  `browserBundleGuard` (`tools/closed-source-sdks.mjs`, the rule every browser
+  build of Consola's runs) first among its plugins, and in `worker.plugins`:
+  the build fails, naming the importing file, on an import of
+  `@anthropic-ai/claude-agent-sdk` or `@cursor/sdk` (subpaths and platform
+  packages included), of a harness's Node side (anything but a harness's
+  `client` and `settings`, and harness-core's contract side), or of the
+  orchestration or the host, on a module it loads from one however it was
+  named, and on an SDK's name in what it writes. CI's `package` job then runs
+  `check:browser-bundle` on `dist/`, a second check that does not depend on
+  the config. `tools/closed-source-sdks.test.mjs` builds fixtures through this
+  config.
 - **The bundle's notices ship with the build** (`build/thirdPartyNotices.ts`,
   a plugin of `vite.config.ts`, ported from agent-ui's): `dist/THIRD-PARTY-NOTICES`
   has an entry for every package the bundle's modules come from, npm's (React,

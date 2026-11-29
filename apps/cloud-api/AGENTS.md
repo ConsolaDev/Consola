@@ -426,8 +426,10 @@ Each part is built in rings, and imports point inward only.
   workspace package it depends on (`CONVERSATION_PACKAGES` in
   `src/boundary.test.ts`: `@consola/conversation` and `conversation-*`,
   `orchestration`, every `harness-*`, the agent CLIs' protocols, `agent-ui`,
-  and the copied t3code packages, `@t3tools/*` and anything under
-  `vendor/t3code/`, until CON-224 removes them). The app keeps a session's record as opaque JSON and reads only
+  the closed-source agent SDKs the harnesses drive and their platform
+  packages (`@anthropic-ai/claude-agent-sdk`, `@cursor/sdk`), and the copied
+  t3code packages, `@t3tools/*` and anything under `vendor/t3code/`, until
+  CON-224 removes them). The app keeps a session's record as opaque JSON and reads only
   its frame, with `@consola/runner-protocol`, so a new kind of item needs no
   deploy of the app (below, "An ended session's record").
 - Test code is exempt from the layer rules, because it wires real pieces
