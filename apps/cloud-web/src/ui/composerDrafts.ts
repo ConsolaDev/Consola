@@ -18,12 +18,17 @@ function subscribe(onChange: () => void): () => void {
   return () => listeners.delete(onChange);
 }
 
+/** The draft held for `sessionId`: an empty one when nothing is held. */
+export function composerDraftOf(sessionId: string): ComposerDraft {
+  return drafts.get(sessionId) ?? EMPTY_DRAFT;
+}
+
 /**
  * Applies `update` to the draft held for `sessionId` now: a send that settles after its view
  * unmounted applies to what the person left there since.
  */
 export function updateComposerDraft(sessionId: string, update: DraftUpdate): void {
-  const next = update(drafts.get(sessionId) ?? EMPTY_DRAFT);
+  const next = update(composerDraftOf(sessionId));
   if (next.text === '' && next.unconfirmed === null) drafts.delete(sessionId);
   else drafts.set(sessionId, next);
   for (const listener of listeners) listener();
@@ -31,7 +36,7 @@ export function updateComposerDraft(sessionId: string, update: DraftUpdate): voi
 
 /** The draft held for `sessionId`, and the composer's `onDraftChange` for it. */
 export function useComposerDraft(sessionId: string): [ComposerDraft, (update: DraftUpdate) => void] {
-  const draft = useSyncExternalStore(subscribe, () => drafts.get(sessionId) ?? EMPTY_DRAFT);
+  const draft = useSyncExternalStore(subscribe, () => composerDraftOf(sessionId));
   const change = useCallback(
     (update: DraftUpdate) => updateComposerDraft(sessionId, update),
     [sessionId],

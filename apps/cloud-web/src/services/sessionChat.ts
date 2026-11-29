@@ -341,7 +341,9 @@ export function openSessionChat(
       return () => listeners.delete(onChange);
     },
     runCommand: (command) =>
-      conversation.then((live) => runtime.runPromise(live.command(composerCommand(command)))),
+      closed
+        ? Promise.reject(new Error('The chat was closed.'))
+        : conversation.then((live) => runtime.runPromise(live.command(composerCommand(command)))),
     modelSelection(slug) {
       const current = thread();
       if (current === undefined) return undefined;
