@@ -28,7 +28,9 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   adapter's module as `CodexAdapterV2` (as t3's server imports it) and its
   `createCodexAdapterV2`, `CODEX_DRIVER_KIND`, `CodexProviderCapabilitiesV2`
   and `normalizeCodexThreadLoadModelSelection`; the services a Codex session
-  composes (`CodexInstallation`, `CodexManagedTokenBroker`); and the helpers
+  composes (`CodexInstallation`, whose `layer` probes the `codex` on the
+  `PATH` as it is built and whose `layerLazy` builds it on its first use,
+  and `CodexManagedTokenBroker`); and the helpers
   t3's server reads beside them (`resolveCodexHomeLayout`,
   `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`), and
   what the host hands the orchestration of Codex's failures, which t3's turn
@@ -147,6 +149,14 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   installation service takes its folder and compatibility from `ProviderHost`
   where it took `ServerConfig` and the model manifest; text generation, the
   managed runtime and the sign-in likewise.
+- The installation service can be built on its first use
+  (`CodexInstallation.layerLazy`, `makeLazyCodexInstallation`; 42.19's review,
+  CON-236): t3's is built as its layer is, and building it probes the `codex`
+  on the `PATH` (`reuseLocal`). The lazy one answers its managed folder and
+  its compatibility (the host's policy, which an unmanaged Codex alone reads)
+  without building it, and builds it once for the rest, in a fiber of its
+  layer's scope: a caller that is interrupted only stops waiting, so no build
+  is left half done (an install it started still running) for a second one.
 - The client version Codex is told at `initialize` is a constant,
   `CODEX_CLIENT_VERSION` (`0.1.13`, t3's server version at the last copy,
   which it read from the server's `package.json`).

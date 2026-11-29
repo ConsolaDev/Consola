@@ -279,11 +279,14 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
       ),
     ),
     Layer.provideMerge(CodexManagedTokenBroker.layer),
-    // t3's probes the machine's `codex` as it is built; only a composition that may run Codex
-    // (a Codex session, or one hydrated from the settings) composes it.
+    // t3's probes the `codex` on the PATH as it is built, so only a composition that may run
+    // Codex (a Codex session, or one hydrated from the settings) composes it, and builds it on
+    // its first use (`layerLazy`): the host's Codex, never managed, asks only its compatibility,
+    // which runs nothing, so a machine host with no Codex harness, or with one, runs no `codex`
+    // but a record's own.
     Layer.provideMerge(
       !('harness' in options.instances) || options.instances.harness === 'codex'
-        ? CodexInstallation.CodexInstallation.layer
+        ? CodexInstallation.CodexInstallation.layerLazy
         : HostStandIns.layerNoCodexInstallation,
     ),
     // t3's own provider host, over the same config, settings and (refusing) secret store.

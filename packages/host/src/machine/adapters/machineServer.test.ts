@@ -343,9 +343,8 @@ describe('the machine host', () => {
       expect(await stopMachine(second)).toBe(0);
 
       // Each record's own binary ran with that record's config folder, and no other's; nothing ran
-      // the `claude` on the PATH. What did run from the PATH is Codex's installation service,
-      // which runs `codex --version` as the production composition is built (`isolateMachine`
-      // checks every such call saw no config folder).
+      // from the PATH, not even the `codex` Codex's installation service probes, which the host
+      // builds only when something needs it (`layerLazy`).
       for (const harness of harnesses) {
         const calls = readCalls(records.get(harness.id) ?? '');
         expect(calls.length).toBeGreaterThan(0);
@@ -353,7 +352,7 @@ describe('the machine host', () => {
           expect(cli).toMatchObject({ home: machine.home(), claudeConfigDir: harness.configDir });
         }
       }
-      expect(machine.calls().filter((call) => call.cli !== 'codex')).toEqual([]);
+      expect(machine.calls()).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );
@@ -440,6 +439,77 @@ describe('the machine host', () => {
         reason: `No session ${sessionId} is open.`,
       });
       expect(await stopMachine(after)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'runs no codex until a Codex harness is opened, and then only the record’s own, for its probe and its turn',
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const cwd = folder('mh-cwd-');
+      const own = folder('mh-clis-');
+      const record = join(own, 'codex.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['codex']);
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: join(own, 'codex'),
+        configDir: join(machine.home(), '.codex-sprocket'),
+        extraArgs: [],
+      };
+      const spec: SessionSpec = { sessionId: 'session-sprocket-codex', harness: 'codex', cwd };
+      const recorded = (args: RegExp) => readCalls(record).some((cli) => args.test(cli.args));
+      const until = (done: () => boolean) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            while (!done()) yield* Effect.sleep(Duration.millis(100));
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: Duration.minutes(1),
+              orElse: () =>
+                Effect.die(new Error(`no such call: ${JSON.stringify(readCalls(record))}`)),
+            }),
+          ),
+        );
+
+      // The production composition, which composes Codex's driver and its installation service:
+      // started, with no Codex harness, it has run no codex, then or a moment later.
+      const started = await startMachine(stateDir, socketPath, 'none');
+      await Effect.runPromise(Effect.sleep(Duration.seconds(2)));
+      expect(machine.calls()).toEqual([]);
+      expect(readCalls(record)).toEqual([]);
+
+      // Opened, the Codex instance probes its CLI: the record's own binary.
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: spec.sessionId,
+        cwd,
+        harness,
+      });
+      expect(opened).toMatchObject({ status: 201, json: { harnessId: harness.id } });
+      await until(() => recorded(/--version/));
+      // A message starts the session's CLI, its app-server (the fake fails it, so the turn does).
+      await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          const { modelSelection } = (yield* projectionOf(client, spec.sessionId)).thread;
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+            sendMessage(spec, 'Say hello to sprocket.', modelSelection),
+          );
+        }),
+      );
+      await until(() => recorded(/^app-server(?! --help)/));
+      expect(await stopMachine(started)).toBe(0);
+
+      for (const cli of readCalls(record)) {
+        expect(cli).toMatchObject({
+          cli: 'codex',
+          home: machine.home(),
+          codexHome: harness.configDir,
+        });
+      }
+      expect(machine.calls()).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );
