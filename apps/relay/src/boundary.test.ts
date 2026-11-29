@@ -106,8 +106,11 @@ const NETWORK_BUILTINS = new Set([
 /** What of `node:http` makes requests, not listeners. */
 const HTTP_CLIENT = ['Agent', 'ClientRequest', 'get', 'globalAgent', 'request'];
 
-/** What of `node:crypto` the listeners use: the hash, and the comparison of two digests. */
-const CRYPTO_USED = ['createHash', 'timingSafeEqual'];
+/**
+ * What of `node:crypto` the listeners use: the hash, the HMAC of a run token's tag, and the
+ * comparison of two digests. Nothing that makes a key or a token.
+ */
+const CRYPTO_USED = ['createHash', 'createHmac', 'timingSafeEqual'];
 
 const SDK = '@modelcontextprotocol/sdk';
 const NODE = 'node:*';

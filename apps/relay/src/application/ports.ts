@@ -71,6 +71,13 @@ export type UpstreamOpener = (
 /** SHA-256 of a text, as 64 lowercase hex digits. An adapter gives it. */
 export type Hasher = (text: string) => string;
 
+/**
+ * Whether a run's token carries the tag the API puts on every token it makes, under
+ * `RELAY_SECRET` (`relayTokenOf` in `apps/cloud-api`): a made-up token is refused by this alone,
+ * before the API is asked. An adapter gives it, comparing in constant time.
+ */
+export type TokenCheck = (token: string) => boolean;
+
 /** The time, and a timer: the use cases make neither. */
 export type Clock = {
   /** The time now, in milliseconds since the epoch. */

@@ -2,7 +2,7 @@ import { createRelayApi } from './adapters/api/relayApi.js';
 import { openUpstream } from './adapters/mcp/upstream.js';
 import { createRunServer } from './adapters/mcp/runServer.js';
 import { guardedFetch } from './adapters/net/guardedFetch.js';
-import { sha256 } from './adapters/node/hasher.js';
+import { runTokenCheck, sha256 } from './adapters/node/hasher.js';
 import { BODY_MAX, createInternalDoor } from './adapters/node/internalDoor.js';
 import { serveRelay } from './adapters/node/server.js';
 import type { Clock, Log } from './application/ports.js';
@@ -73,7 +73,13 @@ export async function startRelay(
     report: (call) => reporter.add(call),
     clock,
   });
-  const run = createRunServer({ door, hash: sha256, clock, log });
+  const run = createRunServer({
+    door,
+    hash: sha256,
+    tokenCheck: runTokenCheck(config.secret),
+    clock,
+    log,
+  });
   const internal = createInternalDoor({
     secret: config.secret,
     probe: (target, signal) => probe(open, sha256, target, signal),

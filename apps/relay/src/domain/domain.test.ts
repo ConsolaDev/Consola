@@ -326,11 +326,11 @@ describe('the run door’s calls', () => {
   });
 
   it('take a run’s token by the shape the API makes it', () => {
-    // 32 bytes in base64url, as the API's `randomBytes(32).toString('base64url')`.
-    const made = Buffer.from(Array.from({ length: 32 }, (_, index) => index * 7)).toString(
+    // 48 bytes in base64url: 32 random and a 16-byte tag, as the API makes one.
+    const made = Buffer.from(Array.from({ length: 48 }, (_, index) => index * 5)).toString(
       'base64url',
     );
-    expect(made).toHaveLength(43);
+    expect(made).toHaveLength(64);
     expect(RUN_TOKEN_PATTERN.test(made)).toBe(true);
     for (const token of [
       made.slice(1),

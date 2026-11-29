@@ -8,7 +8,7 @@ import {
   ListToolsResultSchema,
   isInitializeRequest,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { Clock, Hasher, Log, Progress } from '../../application/ports.js';
+import type { Clock, Hasher, Log, Progress, TokenCheck } from '../../application/ports.js';
 import { Refusal } from '../../application/runDoor.js';
 import type { RunDoor, RunSession } from '../../application/runDoor.js';
 import { RUN_TOKEN_PATTERN, SERVER_NAME_PATTERN } from '../../domain/calls.js';
@@ -23,9 +23,10 @@ import { LIMITS } from '../../domain/limits.js';
  * to, before the SDK sees a request:
  *
  * - **Only `/mcp/{server}`**, a name files give a server; anything else is a 404.
- * - **The run's token** (`Authorization: Bearer <token>`): none is a 401, and so is a token the
- *   API does not know, or a run that ended, each with no body and no `WWW-Authenticate`, so the
- *   CLI marks the server failed and tries no OAuth.
+ * - **The run's token** (`Authorization: Bearer <token>`): none is a 401, and so is one of
+ *   another shape or whose tag the relay's secret did not make (`tokenCheck`), before anything is
+ *   read or asked, and a token the API does not know, or a run that ended, each with no body and
+ *   no `WWW-Authenticate`, so the CLI marks the server failed and tries no OAuth.
  * - **A session is its token's and its server's.** It is kept by its id with the token's hash and
  *   the server's name, and a request under its id with another token or on another server is a
  *   404, as an id that never was: the SDK itself checks the id alone.
@@ -212,10 +213,12 @@ const tooLarge = (): Response =>
 export function createRunServer(options: {
   door: RunDoor;
   hash: Hasher;
+  /** Whether a token's tag is the one the API puts on every token it makes. */
+  tokenCheck: TokenCheck;
   clock: Clock;
   log: Log;
 }): RunServer {
-  const { door, hash, clock, log } = options;
+  const { door, hash, tokenCheck, clock, log } = options;
   const sessions = new Map<string, Held>();
   let closed = false;
 
@@ -438,7 +441,9 @@ export function createRunServer(options: {
       if (server === undefined || !SERVER_NAME_PATTERN.test(server)) return notFound();
       // No run's token, no further: nothing of the body is read, and the API is not asked.
       const token = BEARER.exec(request.headers.get('authorization') ?? '')?.[1];
-      if (token === undefined || !RUN_TOKEN_PATTERN.test(token)) return unauthorized();
+      if (token === undefined || !RUN_TOKEN_PATTERN.test(token) || !tokenCheck(token)) {
+        return unauthorized();
+      }
       if (request.method !== 'POST' && request.method !== 'GET' && request.method !== 'DELETE') {
         return new Response(null, { status: 405, headers: { allow: 'GET, POST, DELETE' } });
       }

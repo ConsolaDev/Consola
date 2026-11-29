@@ -21,9 +21,10 @@ import type { RunServer } from './runServer.js';
  */
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
-/** A run's token, as the API makes one: 32 bytes in base64url. */
+/** A token of a run's shape (48 bytes in base64url); the tests' check takes any but `FORGED`. */
 const runToken = (seed: string): string =>
-  Buffer.from(seed.padEnd(32, '.').slice(0, 32)).toString('base64url');
+  Buffer.from(seed.padEnd(48, '.').slice(0, 48)).toString('base64url');
+const FORGED = runToken('sprocket-forged-tag');
 const TOKEN = runToken('sprocket-run-catalog-portal-1');
 const OTHER = runToken('sprocket-run-catalog-portal-2');
 const ORIGIN = 'http://relay.test';
@@ -104,7 +105,13 @@ afterEach(async () => {
 function setUp(clock: FakeClock = fakeClock()) {
   const { door, state } = fakeDoor();
   const lines: string[] = [];
-  const server = createRunServer({ door, hash: sha256, clock, log: (line) => lines.push(line) });
+  const server = createRunServer({
+    door,
+    hash: sha256,
+    tokenCheck: (token) => token !== FORGED,
+    clock,
+    log: (line) => lines.push(line),
+  });
   closers.push(() => server.close());
   return { server, state, lines, clock };
 }
@@ -297,7 +304,7 @@ describe('the run server', () => {
     for (const [path, token] of [
       ['/mcp/linear', OTHER],
       ['/mcp/sentry', TOKEN],
-      ['/mcp/linear', 'not-a-run-token-at-all-0123456789abcdefghij'],
+      ['/mcp/linear', runToken('not-a-run-token-of-anyone')],
     ] as const) {
       const answer = await ask(server, path, {
         headers: { ...headers, ...bearer(token) },
@@ -384,11 +391,36 @@ describe('the run server', () => {
         open: () => Promise.reject(new DOMException('The request was aborted.', 'AbortError')),
       },
       hash: sha256,
+      tokenCheck: () => true,
       clock: fakeClock(),
       log: () => {},
     });
     const failed = await ask(throwing, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });
     expect(failed.status).toBe(502);
+  });
+
+  it('refuses a token whose tag is not the relay’s before its body, the door or a slot', async () => {
+    const { server, state } = setUp();
+    let pulled = false;
+    const answer = await server.handle(
+      new Request(new URL('/mcp/linear', ORIGIN), {
+        method: 'POST',
+        headers: { ...bearer(FORGED), 'content-type': 'application/json' },
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulled = true;
+              controller.enqueue(new TextEncoder().encode(JSON.stringify(INITIALIZE)));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect([answer.status, pulled, state.opens]).toEqual([401, false, 0]);
+    expect(answer.headers.get('www-authenticate')).toBeNull();
   });
 
   it('refuses a token of another shape before it reads the body or asks the door', async () => {

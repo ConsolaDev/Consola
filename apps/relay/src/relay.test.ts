@@ -13,6 +13,7 @@ import { RUN_WORDS, refusalWords } from './domain/words.js';
 import { RELAY_SECRET, startFakeApi } from './testing/fakeApi.js';
 import type { FakeApi, FakeReach } from './testing/fakeApi.js';
 import { fakeClock } from './testing/fakeClock.js';
+import { forgedRunToken, mintRunToken } from './testing/runTokens.js';
 import { STUB_TOOLS, startStubMcpServer } from './testing/stubMcpServer.js';
 import type { StubMcpServer, StubOptions } from './testing/stubMcpServer.js';
 
@@ -23,9 +24,8 @@ import type { StubMcpServer, StubOptions } from './testing/stubMcpServer.js';
  */
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
-/** A run's token, as the API makes one: 32 bytes in base64url. */
-const runToken = (seed: string): string =>
-  Buffer.from(seed.padEnd(32, '.').slice(0, 32)).toString('base64url');
+/** A run's token, as the API mints one with the relay's secret. */
+const runToken = (seed: string): string => mintRunToken(RELAY_SECRET, seed);
 const TOKEN = runToken('sprocket-run-catalog-portal-1');
 const OTHER = runToken('sprocket-run-catalog-portal-2');
 const KEY = 'Bearer sk-sprocket-0123456789';
@@ -165,6 +165,7 @@ describe('the relay', () => {
     const tried: Array<Record<string, string>> = [
       {},
       { authorization: `Bearer ${runToken('sprocket-run-nobody-has')}` },
+      { authorization: `Bearer ${forgedRunToken('sprocket-run-forged')}` },
       { authorization: 'Bearer not-a-token' },
     ];
     for (const headers of tried) {
@@ -172,37 +173,31 @@ describe('the relay', () => {
       expect(answer.status).toBe(401);
       expect(answer.headers.get('www-authenticate')).toBeNull();
     }
-    // The token of the right shape was asked of the API, once; the others never were.
+    // The token the API minted was asked of it, once; the forged and the malformed never were.
     expect(api.asked.map((each) => each.token)).toEqual([runToken('sprocket-run-nobody-has')]);
     // The SDK's own client is refused the same way.
     await expect(agent(relay, runToken('sprocket-run-nobody-has'))).rejects.toThrow();
   });
 
-  it('a flood of made-up tokens asks the API at most a few at once', async () => {
+  it('a flood of made-up tokens reaches the API not once, and stops no minted token', async () => {
     const { relay, api } = await setUp();
-    api.resolveDelayMs = 500;
+    api.resolveDelayMs = 200;
     const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
-    const flood = 40;
-    const started = Date.now();
-    const answers = await Promise.all(
-      Array.from({ length: flood }, async (_, index) => {
-        const answer = await post(
-          url,
-          { authorization: `Bearer ${runToken(`sprocket-made-up-${index}`)}` },
-          INITIALIZE,
-        );
-        return { status: answer.status, at: Date.now() - started, body: await answer.text() };
-      }),
+    const flood = Array.from({ length: LIMITS.resolvesInFlight * 2 }, (_, index) =>
+      post(
+        url,
+        { authorization: `Bearer ${forgedRunToken(`sprocket-made-up-${index}`)}` },
+        INITIALIZE,
+      ),
     );
-    expect(api.asked.length).toBeLessThanOrEqual(LIMITS.resolvesInFlight);
-    const refused = answers.filter((each) => each.status === 503);
-    expect(refused).toHaveLength(flood - api.asked.length);
-    // Answered at once, in words, not after the API's half second.
-    for (const each of refused) {
-      expect(each.at).toBeLessThan(450);
-      expect(JSON.parse(each.body)).toMatchObject({ error: { message: RUN_WORDS.apiUnavailable } });
-    }
-    expect(answers.filter((each) => each.status === 401)).toHaveLength(api.asked.length);
+    // A run's first resolve, in the middle of the flood: its token is the API's, and goes on.
+    const minted = post(url, { authorization: `Bearer ${TOKEN}` }, INITIALIZE);
+    const answers = await Promise.all(flood);
+    expect(answers.map((answer) => answer.status)).toEqual(answers.map(() => 401));
+    const run = await minted;
+    expect(run.status).toBe(200);
+    await run.body?.cancel();
+    expect(api.asked.map((each) => each.token)).toEqual([TOKEN]);
   });
 
   it('a session id under another token is 404', async () => {

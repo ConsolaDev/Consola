@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UpstreamTarget } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
-import { bearerCheck, sha256 } from './hasher.js';
+import { bearerCheck, runTokenCheck, sha256 } from './hasher.js';
 import { createInternalDoor } from './internalDoor.js';
 import { readCapped, serveRelay } from './server.js';
 import type { Handler } from './server.js';
@@ -47,6 +47,45 @@ describe('the hasher', () => {
     for (const [given, expected] of compared) {
       expect([given.byteLength, expected.byteLength]).toEqual([32, 32]);
     }
+  });
+});
+
+/**
+ * The test vector the API's own test holds too (`apps/cloud-api/src/company/adapters/relay/
+ * relayTokens.test.ts`): with this secret and these 32 bytes, the API's token is this, so the
+ * relay takes what the API makes.
+ */
+const VECTOR = {
+  secret: SECRET,
+  random: Uint8Array.from({ length: 32 }, (_, index) => index),
+  token: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh_eGcYa4bQmzdsRs1gfGNLb',
+};
+
+describe('the run token check', () => {
+  it('takes a token the API made with the relay’s secret, and no other', () => {
+    const check = runTokenCheck(VECTOR.secret);
+    expect(Buffer.from(VECTOR.token, 'base64url').subarray(0, 32)).toEqual(
+      Buffer.from(VECTOR.random),
+    );
+    expect(check(VECTOR.token)).toBe(true);
+    expect(runTokenCheck(`${VECTOR.secret}x`)(VECTOR.token)).toBe(false);
+    const flipped = `${VECTOR.token.slice(0, 63)}${VECTOR.token.endsWith('A') ? 'B' : 'A'}`;
+    expect(check(flipped)).toBe(false);
+    for (const wrong of [
+      '',
+      VECTOR.token.slice(1),
+      `${VECTOR.token}A`,
+      `${VECTOR.token.slice(1)}=`,
+    ]) {
+      expect(check(wrong)).toBe(false);
+    }
+    // The tags are compared in constant time, two 16-byte values.
+    vi.mocked(timingSafeEqual).mockClear();
+    check(flipped);
+    const compared = vi.mocked(timingSafeEqual).mock.calls;
+    expect(compared.map(([given, expected]) => [given.byteLength, expected.byteLength])).toEqual([
+      [16, 16],
+    ]);
   });
 });
 
