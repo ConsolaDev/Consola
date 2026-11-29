@@ -135,6 +135,10 @@ const GATEWAY_MAIN = join(
 // sandbox and scrubs from everything it says. Better Auth signs session cookies with the app's
 // `BETTER_AUTH_SECRET`, and so does the test.
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
+// As long as real ones (at least 32 characters): a short stand-in such as `test` turns up in the
+// record's own words (a policy's `.test` domain), and the runner rightly scrubs it out of them.
+const ANTHROPIC_API_KEY = 'sk-ant-sprocket-e2e-stand-in-0123456789abcdef';
+const GIT_TOKEN = 'ghp_sprocketE2eStandIn0123456789abcdefABCD';
 /** The key the app seals what reaches a session's host with: made for the run. */
 const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
 const AUTH_SECRET = 'auth-secret-sprocket-e2e-0123456789abcdef';
@@ -747,6 +751,8 @@ const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSe
   ].join('\n');
   const secrets = [
     RUNNER_SECRET,
+    ANTHROPIC_API_KEY,
+    GIT_TOKEN,
     AUTH_SECRET,
     GATEWAY_SECRET,
     SESSION_SECRETS_KEY,
@@ -773,8 +779,8 @@ const startRunner = (on: Machine, app: App, sessionHost: readonly string[]): Sta
       ...on.env,
       CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
       CONSOLA_RUNNER_REPOSITORIES: REPOSITORY,
-      ANTHROPIC_API_KEY: 'test',
-      GIT_TOKEN: 'test',
+      ANTHROPIC_API_KEY,
+      GIT_TOKEN,
       CONSOLA_TEST_SESSION_HOST: JSON.stringify(sessionHost),
     },
   );
