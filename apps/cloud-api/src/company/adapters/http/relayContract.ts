@@ -118,7 +118,7 @@ const RelayCallShape = z.strictObject({
   connectionId: z.string(),
   server: z.string().openapi({ description: "The server's name, as the agent's file writes it." }),
   tool: z.union([z.string(), z.null()]).openapi({
-    description: `The tool the agent called, at most ${RELAY_TOOL_NAME_MAX} characters (the relay cuts a longer name); null for a request that named none.`,
+    description: `The tool the agent called, at most ${RELAY_TOOL_NAME_MAX} characters; null for a request that named none (a list), or a name MCP does not allow, which the relay reports as null.`,
   }),
   startedAt: z.string().openapi({ description: 'When the call started, as an ISO date.' }),
   durationMs: z.number().openapi({ description: 'How long it took, in whole milliseconds.' }),

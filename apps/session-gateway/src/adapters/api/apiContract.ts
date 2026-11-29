@@ -8669,7 +8669,7 @@ export interface components {
                 connectionId: string;
                 /** @description The server's name, as the agent's file writes it. */
                 server: string;
-                /** @description The tool the agent called, at most 128 characters (the relay cuts a longer name); null for a request that named none. */
+                /** @description The tool the agent called, at most 128 characters; null for a request that named none (a list), or a name MCP does not allow, which the relay reports as null. */
                 tool: string | null;
                 /** @description When the call started, as an ISO date. */
                 startedAt: string;

@@ -42,8 +42,9 @@ with which credential, until when) and `POST /api/relay/calls` (the calls it
 made, in batches).
 
 `src/compose.ts` builds it and `src/main.ts` starts it (`README.md`); in
-development `pnpm dev:cloud:all` is to start it beside the API (Linear
-CON-227's last step).
+development `pnpm dev:cloud:all` starts it beside the API
+(`tools/dev-relay.mjs`), when the API's `.env` sets the relay's three
+settings.
 
 ## The rules
 
@@ -410,8 +411,8 @@ that speaks it:
   never builds one.
 - `src/adapters/node` is the listeners and the internal door (`server.ts`,
   `internalDoor.ts`), over `node:http`'s server alone, and the hash and the
-  comparison of the secret (`hasher.ts`), over `node:crypto`'s `createHash`
-  and `timingSafeEqual` alone.
+  comparison of the secret and a run token's tag (`hasher.ts`), over
+  `node:crypto`'s `createHash`, `createHmac` and `timingSafeEqual` alone.
 - No adapter reads the environment: `src/config.ts` is a pure parser of it,
   `src/compose.ts` the one place adapters are built, and `src/main.ts` the
   Node entry, the one file that reads `process.env`.
@@ -451,6 +452,13 @@ the API (`ci-scope.mjs`).
 - `RELAY_ALLOW_LOOPBACK`: `true` or `false`, as the API's own: `true` lets a
   connection out go to this machine's loopback (development and tests, against
   a stub server); `false` or unset, never. Any other value refuses to start.
+
+## Before deploying
+
+Nothing deploys the relay yet. Before its first deployment, **both doors
+must stop sharing one `HOST`** (`config.ts`, `adapters/node/server.ts`):
+today only a firewall keeps the internal door off the internet, so add
+`INTERNAL_HOST`, loopback unless set, for the internal door alone.
 
 ## Tests
 

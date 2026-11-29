@@ -96,7 +96,10 @@ export function toolsUnderGrant(
 }
 
 const ID_MAX = 128;
-/** As long as a tool's name may be: the relay cuts a longer one before it reports it. */
+/**
+ * As long as a tool's name may be: the relay reports a name past MCP's pattern (1 to 128 of the
+ * letters MCP allows) as null, never cut.
+ */
 export const RELAY_TOOL_NAME_MAX = 128;
 /** The earliest start a call may claim, and how far past now: a clock off by more is no clock. */
 const EARLIEST_START = Date.parse('2020-01-01T00:00:00.000Z');
@@ -176,9 +179,10 @@ function readCall(value: unknown, now: number): RelayCall | null {
 /**
  * A report's body: exactly `{ calls }`, at most `RELAY_CALLS_MAX` of them, each exactly a
  * `RelayCall`: ids of at most 128 characters, a server's name as files write it, a tool's name of
- * at most `RELAY_TOOL_NAME_MAX` characters or null, a start in ISO 8601 UTC with milliseconds, as `toISOString` writes it, between 2020 and five minutes past `now`, whole non-negative counts, an outcome
- * of `RELAY_CALL_OUTCOMES`, a refusal's code (`snake_case`) or null, and a SHA-256 in hex or null.
- * `now` is the clock's, in milliseconds. Never throws.
+ * at most `RELAY_TOOL_NAME_MAX` characters or null, a start in ISO 8601 UTC with milliseconds (as
+ * `toISOString` writes it) between 2020 and five minutes past `now`, whole non-negative counts,
+ * an outcome of `RELAY_CALL_OUTCOMES`, a refusal's code (`snake_case`) or null, and a SHA-256 in
+ * hex or null. `now` is the clock's, in milliseconds. Never throws.
  */
 export function readRelayCalls(
   body: unknown,
