@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - A build test: it writes a fixture and builds it.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite-plus';
 import { afterAll, describe, expect, it } from 'vite-plus/test';
@@ -9,6 +9,7 @@ import {
   copiedNoticesFor,
   ENTRY_MARK,
   HARNESS_CLIENT_ENTRIES,
+  harnessClientFiles,
   harnessImportAllowed,
   isCopiedT3Package,
   noticesFor,
@@ -172,6 +173,8 @@ describe('serverSdkGuard, in the package build', () => {
     ['an absolute path', join(packages, 'harness-opencode', 'src', 'testing.ts')],
     ['a relative path', join(packages, 'harness-core', 'src', 'server', 'HostProcess.ts')],
     ['an absolute path', join(packages, 'harness-testing', 'src', 'replayGate.ts')],
+    // A sibling of Claude's client files that no client entry reaches.
+    ['a relative path', join(packages, 'harness-claude', 'src', 'server.ts')],
   ] as const) {
     it(`fails a build whose file imports a harness's Node side by ${spelling} (${file})`, {
       timeout: BUILD_TIMEOUT,
@@ -199,6 +202,8 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-opencode/settings',
       '@consola/harness-pi/client',
       '@consola/harness-pi/settings',
+      '@consola/harness-claude/client',
+      '@consola/harness-claude/settings',
       '@consola/conversation/mcpApp',
       'effect/Schema',
     ]) {
@@ -213,6 +218,9 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-opencode/server/v2/OpenCode2Client',
       '@consola/harness-pi/server',
       '@consola/harness-pi/src/client.ts',
+      '@consola/harness-claude/server',
+      '@consola/harness-claude/testing',
+      '@consola/harness-claude/claudeCompaction',
       '@consola/harness-testing/replayWorkspace',
       '@consola/harness-testing/gitRepositoryEnv',
       // The test kit has no client side: a client-named entry of it would be Node code too.
@@ -224,7 +232,7 @@ describe('serverSdkGuard, in the package build', () => {
     }
   });
 
-  it("refuses a harness's file by where it is: a file of a client entry is the only one let in", () => {
+  it("refuses a harness's file by where it is: a client entry's file, and what it reaches, are the only ones let in", () => {
     const at = (name: string, ...file: string[]) => join(packages, name, 'src', ...file);
     for (const id of [
       at('harness-core', 'client.ts'),
@@ -233,6 +241,10 @@ describe('serverSdkGuard, in the package build', () => {
       `${at('harness-opencode', 'settings.ts')}?v=1`,
       at('harness-pi', 'client.ts'),
       at('harness-pi', 'settings.ts'),
+      at('harness-claude', 'client.ts'),
+      at('harness-claude', 'settings.ts'),
+      // Not an entry point: Claude's `client.ts` reads it by a relative import.
+      at('harness-claude', 'claudeCompaction.ts'),
       join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
       join(packages, 'harness-pi', 'package.json'),
       '\0virtual:module',
@@ -247,12 +259,75 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-opencode', 'testing.ts'),
       at('harness-opencode', 'server', 'v2', 'adapter.ts'),
       at('harness-pi', 'server', 'usage.ts'),
+      at('harness-claude', 'server.ts'),
+      at('harness-claude', 'testing.ts'),
+      at('harness-claude', 'server', 'ClaudeAdapterV2.ts'),
+      at('harness-claude', 'server', 'ClaudeAdapterV2.testkit.ts'),
+      at('harness-claude', 'boundary.test.ts'),
       at('harness-testing', 'fakeCli.ts'),
       at('harness-testing', 'client.ts'),
       at('harness-testing', 'symlinks.ts'),
     ]) {
       expect(refusedHarnessFile(id), id).toBe(true);
     }
+  });
+
+  it("takes a harness's client files from its client entries and what they reach, no other file", () => {
+    const dir = join(root, 'harness-sprocket');
+    const write = (file: string, text: string) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    write(
+      'package.json',
+      JSON.stringify({
+        name: '@consola/harness-sprocket',
+        exports: {
+          './client': { import: './src/client.ts' },
+          './settings': './src/settings.ts',
+          './server': { import: './src/server.ts' },
+          './testing': { import: './src/testing.ts' },
+        },
+      }),
+    );
+    // A client entry re-exports a sibling, which reaches two more: an `import type` written as
+    // `.js`, and a dynamic import from a folder below. A specifier in a comment reaches nothing.
+    write('src/client.ts', "export * from './labels.ts';\nexport { icon } from './view/icon';\n");
+    write(
+      'src/labels.ts',
+      "import type { Words } from './words.js';\nexport const label: Words = 'Sprocket';\n",
+    );
+    write('src/words.ts', 'export type Words = string;\n');
+    write(
+      'src/view/icon.ts',
+      "// import './commented.ts';\nexport const icon = () => import('../lazy.ts');\n",
+    );
+    write('src/lazy.ts', 'export {};\n');
+    write('src/commented.ts', 'export const commented = 1;\n');
+    // A bare import, and one that leaves `src/`, which is no file of the harness's client side.
+    write(
+      'src/settings.ts',
+      "import './labels.ts';\nimport '../outside.ts';\nexport const settings = {};\n",
+    );
+    // The Node side reaches a client file; that makes no file of its own a client file.
+    write('src/server.ts', "export * from './server/adapter.ts';\n");
+    write(
+      'src/server/adapter.ts',
+      "import { label } from '../labels.ts';\nexport const adapter = label;\n",
+    );
+    write('src/testing.ts', "export * from './fakeCli.ts';\n");
+    write('src/fakeCli.ts', 'export const fakeCli = 1;\n');
+    // A sibling no client entry reaches, which a browser file could still name by its path.
+    write('src/sibling.ts', 'export const nodeOnly = 1;\n');
+
+    expect([...harnessClientFiles(dir)].sort()).toEqual([
+      'client',
+      'labels',
+      'lazy',
+      'settings',
+      'view/icon',
+      'words',
+    ]);
   });
 
   it('lets a build with no such import through', { timeout: BUILD_TIMEOUT }, async () => {
