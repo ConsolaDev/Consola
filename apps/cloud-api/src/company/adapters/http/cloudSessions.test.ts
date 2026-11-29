@@ -2,7 +2,9 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
+import { conversationRecordHead } from '@consola/runner-protocol';
 import { applyRunnerUpdate } from '../../application/cloudSessions.js';
+import { receiveRecordMessage } from '../../application/sessionRecords.js';
 import type {
   CloudSessionPorts,
   Offer,
@@ -13,6 +15,7 @@ import { fakeMembership } from '../../application/membership.test-helpers.js';
 import type { SignedInPerson } from '../../domain/caller.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
+import { createConversationRecordStore } from '../persistence/conversationRecords.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import type { COMPANY_ROUTES } from './app.js';
 import { requireCaller, WORKSPACE_HEADER } from './caller.js';
@@ -20,6 +23,7 @@ import { cloudSessionRoutes } from './cloudSessions.js';
 import {
   getCloudSession,
   getCloudSessionOptions,
+  getCloudSessionRecord,
   listCloudSessions,
   postCloudSession,
   postCloudSessionPass,
@@ -120,7 +124,8 @@ function build(connected: Offer | null = offer, passSigner: PassSigner | null = 
   as('person-1');
   const router = frontDoor();
   const caller = requireCaller({ whoIsAsking: async () => who, membership });
-  cloudSessionRoutes(router, { caller, ports });
+  const records = createConversationRecordStore(db);
+  cloudSessionRoutes(router, { caller, ports, records });
   const app: App = {
     async request(path, init = {}) {
       const headers = new Headers(init.headers);
@@ -134,6 +139,7 @@ function build(connected: Offer | null = offer, passSigner: PassSigner | null = 
     app,
     router,
     ports,
+    records,
     channel,
     membership,
     as,
@@ -441,6 +447,246 @@ describe('agent runs', () => {
     const elsewhere = await app.request('/api/cloud-sessions/run-1');
     expect(elsewhere.status).toBe(404);
     expect(await answerOf(getCloudSession, elsewhere)).toEqual({ error: 'not_found' });
+  });
+});
+
+describe('GET /api/cloud-sessions/:id/record', () => {
+  const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
+  const head = (threadId: string) =>
+    conversationRecordHead({ threadId, startedAt: '2026-11-28T10:00:00.000Z' });
+
+  /** The record's messages, as runner-1 sends them, kept as the runner socket keeps them. */
+  function copying(setup: ReturnType<typeof build>) {
+    const ports = {
+      sessions: setup.ports.sessions,
+      clock: setup.ports.clock,
+      records: setup.records,
+      report: () => {},
+    };
+    return (message: Parameters<typeof receiveRecordMessage>[2]) =>
+      receiveRecordMessage(ports, RUNNER, message);
+  }
+
+  const read = async (app: App, id = 'session-1') => {
+    const response = await app.request(`/api/cloud-sessions/${id}/record`);
+    return { status: response.status, body: await answerOf(getCloudSessionRecord, response) };
+  };
+
+  it('says none, then copying, then the record its runner sealed, as its sealer wrote it', async () => {
+    const setup = build();
+    const { app } = setup;
+    await post(app, '/api/cloud-sessions', valid);
+    const send = copying(setup);
+    expect(await read(app)).toEqual({ status: 200, body: { state: 'none' } });
+
+    const event = { kind: 'message', text: 'Price the catalog in euros', at: '\u0000' };
+    await send({
+      type: 'record.batch',
+      sessionId: 'session-1',
+      sequence: 0,
+      part: { head: head('session-1'), events: [event], appDocuments: [] },
+    });
+    expect(await read(app)).toEqual({ status: 200, body: { state: 'copying' } });
+
+    await send({
+      type: 'record.seal',
+      sessionId: 'session-1',
+      sequence: 1,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+    expect(await read(app)).toEqual({
+      status: 200,
+      body: {
+        state: 'sealed',
+        sealedBy: 'runner',
+        refusal: null,
+        record: {
+          ...head('session-1'),
+          events: [event],
+          appDocuments: [],
+          endedAt: '2026-11-28T10:15:00.000Z',
+          cutOff: null,
+        },
+        droppedAppDocuments: [],
+      },
+    });
+  });
+
+  it("names the app documents the record leaves out, and serves an agent run's to any member", async () => {
+    const setup = build();
+    const { app, ports, as } = setup;
+    await ports.sessions.insert({
+      id: 'run-1',
+      workspaceId: 'acme',
+      personId: null,
+      repository: null,
+      harness: 'claude',
+      status: 'running',
+      title: 'Reviews · Slack: price the catalog',
+      hostUrl: null,
+      error: null,
+      errorCode: null,
+      runnerId: 'runner-1',
+      createdAt: 2000,
+      endedAt: null,
+      origin: {
+        kind: 'slack',
+        factoryId: 'factory-1',
+        factoryName: 'Reviews',
+        agent: 'orchestrator',
+        via: 'dm',
+        message: {
+          teamId: 'T1',
+          channelId: 'D1',
+          threadTs: '1.1',
+          messageTs: '1.1',
+          permalink: 'https://sprocket.slack.com/archives/D1/p11',
+          title: 'price the catalog',
+        },
+      },
+      agentRun: null,
+    });
+    const send = copying(setup);
+    await send({
+      type: 'record.batch',
+      sessionId: 'run-1',
+      sequence: 0,
+      part: { head: head('run-1'), events: [], appDocuments: [{ attachmentId: 'a-1' }] },
+    });
+    await send({
+      type: 'record.seal',
+      sessionId: 'run-1',
+      sequence: 1,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+    as('person-2');
+    const { status, body } = await read(app, 'run-1');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      state: 'sealed',
+      record: { threadId: 'run-1', appDocuments: [] },
+      droppedAppDocuments: [{ index: 0, reason: expect.stringMatching(/sha256/) }],
+    });
+  });
+
+  /** A sealed record of session-1: one batch holding `event`, then the runner's seal. */
+  async function sealedRecord(setup: ReturnType<typeof build>, event: unknown) {
+    await post(setup.app, '/api/cloud-sessions', valid);
+    const send = copying(setup);
+    await send({
+      type: 'record.batch',
+      sessionId: 'session-1',
+      sequence: 0,
+      part: { head: head('session-1'), events: [event], appDocuments: [] },
+    });
+    await send({
+      type: 'record.seal',
+      sessionId: 'session-1',
+      sequence: 1,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+  }
+
+  it('serves a sealed record as the very text it keeps, spliced in, which the contract reads', async () => {
+    const setup = build();
+    const event = { text: 'Price the catalog in euros', nul: '\u0000', lone: '\ud800', n: 1e21 };
+    await sealedRecord(setup, event);
+    const stored = await setup.records.recordTextOf('acme', 'session-1');
+    if (stored === null) throw new Error('the record is not sealed');
+
+    const response = await setup.app.request('/api/cloud-sessions/session-1/record');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(response.headers.get('etag')).toBe('"record-1-2"');
+    expect(response.headers.get('cache-control')).toBe('private, immutable');
+    const text = await response.text();
+    // Byte for byte what the store holds, never parsed and written again.
+    expect(text.endsWith(`,"record":${stored}}`)).toBe(true);
+    const body = getCloudSessionRecord.responses[200].content['application/json'].schema.parse(
+      JSON.parse(text),
+    );
+    expect(body).toEqual({
+      state: 'sealed',
+      sealedBy: 'runner',
+      refusal: null,
+      droppedAppDocuments: [],
+      record: expect.objectContaining({ threadId: 'session-1', events: [event] }),
+    });
+  });
+
+  it('answers a read that names the sealed record by its tag with 304 and no body', async () => {
+    const setup = build();
+    await sealedRecord(setup, { text: 'hello' });
+    const ask = (ifNoneMatch: string) =>
+      setup.app.request('/api/cloud-sessions/session-1/record', {
+        headers: { 'if-none-match': ifNoneMatch },
+      });
+    for (const named of ['"record-1-2"', 'W/"record-1-2"', '"other", "record-1-2"', '*']) {
+      const response = await ask(named);
+      expect([named, response.status]).toEqual([named, 304]);
+      expect(response.headers.get('etag')).toBe('"record-1-2"');
+      expect(response.headers.get('cache-control')).toBe('private, immutable');
+      expect(await answerOf(getCloudSessionRecord, response)).toBeUndefined();
+    }
+    // Another tag, as an answer of another shape would carry, is answered whole.
+    const stale = await ask('"record-0-2"');
+    expect(stale.status).toBe(200);
+    expect(await answerOf(getCloudSessionRecord, stale)).toMatchObject({ state: 'sealed' });
+  });
+
+  it('gives a record that can still change no tag, and never a 304', async () => {
+    const setup = build();
+    await post(setup.app, '/api/cloud-sessions', valid);
+    for (const step of ['none', 'copying'] as const) {
+      if (step === 'copying') {
+        await copying(setup)({
+          type: 'record.batch',
+          sessionId: 'session-1',
+          sequence: 0,
+          part: { head: head('session-1'), events: [], appDocuments: [] },
+        });
+      }
+      const response = await setup.app.request('/api/cloud-sessions/session-1/record', {
+        headers: { 'if-none-match': '*' },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('etag')).toBeNull();
+      expect(response.headers.get('cache-control')).toBeNull();
+      expect(await answerOf(getCloudSessionRecord, response)).toEqual({ state: step });
+    }
+  });
+
+  it('is 404, never 304, for a session the caller does not see, whatever tag it names', async () => {
+    const setup = build();
+    await sealedRecord(setup, { text: 'hello' });
+    setup.as('person-2');
+    const response = await setup.app.request('/api/cloud-sessions/session-1/record', {
+      headers: { 'if-none-match': '"record-1-2"' },
+    });
+    expect(response.status).toBe(404);
+    expect(await answerOf(getCloudSessionRecord, response)).toEqual({ error: 'not_found' });
+  });
+
+  it('is 404 not_found for a session not the caller’s own, or none', async () => {
+    const setup = build();
+    const { app, as } = setup;
+    await post(app, '/api/cloud-sessions', valid);
+    const send = copying(setup);
+    await send({
+      type: 'record.batch',
+      sessionId: 'session-1',
+      sequence: 0,
+      part: { head: head('session-1'), events: [], appDocuments: [] },
+    });
+    for (const [person, workspace] of [
+      ['person-2', 'acme'],
+      ['person-1', 'sprocket'],
+    ] as const) {
+      as(person, workspace);
+      expect(await read(app)).toEqual({ status: 404, body: { error: 'not_found' } });
+    }
+    as('person-1');
+    expect(await read(app, 'unknown')).toEqual({ status: 404, body: { error: 'not_found' } });
   });
 });
 

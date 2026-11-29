@@ -4,15 +4,19 @@ import type { AgentTeam } from '@consola/factory-spec';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import type {
   AgentRun,
+  ConversationRecordCopy,
+  ConversationRecordPart,
   FollowUp,
   Harness,
   HostHeaders,
   PassClaims,
+  RecordBatch,
   Repository,
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
+import type { HeldCopy, RecordSealing, SessionRecord } from '../domain/sessionRecord.js';
 import type { Sealed } from '../domain/slack.js';
 import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
 import type {
@@ -399,6 +403,67 @@ export type FollowUpPorts = Pick<
 
 /** What a runner's messages need: the sessions, the time, and the sealer of a host's headers. */
 export type RunnerUpdatePorts = Pick<CloudSessionPorts, 'sessions' | 'clock' | 'sessionSecrets'>;
+
+/**
+ * Where the app keeps each cloud session's record as its runner copies it out
+ * (`domain/sessionRecord.ts`): the copy's state (`ConversationRecordCopy`), the parts of the
+ * batches it holds until the seal, then the whole record, as JSON text, never opened. A batch and
+ * the copy that holds it are kept in one transaction, and so are a seal, the record it makes and
+ * the copy that holds it, which drops the batches. Each write is a compare-and-set on the copy it
+ * was judged against, so a write judged against a copy that moved keeps nothing. Every method
+ * throws when the database does not answer.
+ */
+export type ConversationRecordStore = {
+  /** The copy of the session's record the app holds, or null while it holds none. */
+  copyOf(sessionId: string): Promise<HeldCopy | null>;
+  /** The batch an unsealed copy holds at `sequence`, as it was read, or null when it holds none. */
+  batchAt(sessionId: string, sequence: number): Promise<RecordBatch | null>;
+  /**
+   * Keeps `batch`, the next one, with `to`, the copy that holds it, in one transaction, if the
+   * session's copy is still `from` (none yet, for the first batch, which makes it in the session's
+   * workspace). False when the copy moved meanwhile, and nothing was kept.
+   */
+  keepBatch(
+    workspaceId: string,
+    batch: RecordBatch,
+    from: ConversationRecordCopy,
+    to: ConversationRecordCopy,
+  ): Promise<boolean>;
+  /** The parts of the batches the copy holds, in `sequence` order. */
+  partsOf(sessionId: string): Promise<ConversationRecordPart[]>;
+  /**
+   * Seals `held` as `to` (sealed), with what the seal made and how, and drops its batches, in one
+   * transaction, if the copy is still `held.copy`. False when it moved, and nothing changed.
+   */
+  seal(held: HeldCopy, to: ConversationRecordCopy, sealing: RecordSealing): Promise<boolean>;
+  /** The copies the app holds unsealed of the runner's sessions, in its workspace. */
+  listUnsealed(runner: RunnerIdentity): Promise<HeldCopy[]>;
+  /**
+   * Where the session's record stands in the workspace, and a sealed one's facts: never the
+   * record itself, so a page told it holds the answer already costs no read of it.
+   */
+  recordOf(workspaceId: string, sessionId: string): Promise<SessionRecord>;
+  /**
+   * A sealed record as the JSON text its sealer wrote, read and handed on as it is, never parsed;
+   * null when the workspace holds no sealed record of the session.
+   */
+  recordTextOf(workspaceId: string, sessionId: string): Promise<string | null>;
+};
+
+/**
+ * What keeping a session's record as its runner copies it out needs: the sessions (whose runner
+ * a record's messages must come from), where records are kept, the time, and a log that hears
+ * ids, numbers and the reasons the protocol's rules give, never what a record holds.
+ */
+export type RecordCopyPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
+  records: ConversationRecordStore;
+  report: (line: string) => void;
+};
+
+/** What reading a session's record needs: the sessions the caller sees, and their records. */
+export type SessionRecordPorts = Pick<CloudSessionPorts, 'sessions'> & {
+  records: ConversationRecordStore;
+};
 
 /**
  * What the session gateway's routes need: the sessions, who is in which workspace, the opener of

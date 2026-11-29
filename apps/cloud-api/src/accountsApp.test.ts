@@ -2903,6 +2903,7 @@ describe('routes', () => {
       'POST /api/cloud-sessions',
       'GET /api/cloud-sessions',
       'GET /api/cloud-sessions/:sessionId',
+      'GET /api/cloud-sessions/:sessionId/record',
       'POST /api/cloud-sessions/:sessionId/stop',
       'POST /api/cloud-sessions/:sessionId/pass',
       'GET /api/connections',

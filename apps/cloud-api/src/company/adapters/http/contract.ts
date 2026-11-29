@@ -22,6 +22,7 @@ import {
   WAITING_ON,
 } from '../../domain/run.js';
 import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
+import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import { TEAM_NAME_MAX, TEAM_PROBLEMS } from '../../domain/team.js';
 import { callerFailures, changeFailures } from './caller.js';
 
@@ -1236,6 +1237,58 @@ export const CloudSessionPass = z
   })
   .openapi('CloudSessionPass');
 
+export const DroppedAppDocument = z
+  .strictObject({
+    index: z.number().int().openapi({
+      description: "Its place among the documents the record's batches named, from 0.",
+    }),
+    reason: z.string().openapi({ description: 'Why: names the field, never what it held.' }),
+  })
+  .openapi('DroppedAppDocument', {
+    description:
+      'An MCP app document the record leaves out, as its reader would: its tool shows as a plain row.',
+  });
+
+export const CloudSessionRecord = z
+  .discriminatedUnion('state', [
+    z.strictObject({ state: z.literal('none') }).openapi({
+      description:
+        'Consola holds no part of a record for the session: none was copied out yet, or none ever will be (its runner copies none, or never connects again). It may stay so for good.',
+    }),
+    z.strictObject({ state: z.literal('copying') }).openapi({
+      description:
+        'The runner is copying the record out, and has not sealed it yet. It may stay so for good, should its runner never connect again under the same id.',
+    }),
+    z
+      .strictObject({
+        state: z.literal('sealed'),
+        sealedBy: z.enum(RECORD_SEALERS).openapi({
+          description:
+            '`runner`: its runner sealed it. `consola`: Consola sealed it itself, for a copy it refused (`refusal`) or one no runner will seal (its runner restarted, or gave the copy up), with what it held.',
+        }),
+        refusal: z.string().nullable().openapi({
+          description:
+            'Why Consola refused the copy and sealed it, such as the size cap; null when it refused nothing.',
+        }),
+        record: z.record(z.string(), z.unknown()).openapi({
+          description:
+            "The record, as its sealer wrote it: `@consola/runner-protocol`'s frame (`format`, `version`, `threadId`, `startedAt`, `events`, `appDocuments`, `endedAt`, `cutOff`), whose `events` only a reader of a conversation's items opens (`@consola/conversation`'s envelope). Its `cutOff` says whether it is whole. Consola never opens it.",
+        }),
+        droppedAppDocuments: z.array(DroppedAppDocument),
+      })
+      .openapi({ description: 'The whole record, sealed.' }),
+    z
+      .strictObject({
+        state: z.literal('unreadable'),
+        reason: z.string().openapi({ description: 'Why: names the field, never what it held.' }),
+      })
+      .openapi({ description: 'Sealed, but its parts could not be put together into a record.' }),
+  ])
+  .openapi('CloudSessionRecord', {
+    description:
+      "An ended session's record, as its runner copied it out of the sandbox: none, being copied, sealed, or unreadable.",
+  });
+
 /** A pass is a credential: no answer of its route is kept by a cache. */
 const noStore = {
   'Cache-Control': {
@@ -1300,6 +1353,41 @@ export const getCloudSession = createRoute({
   responses: {
     ...callerFailures,
     200: json(CloudSession, 'The session.'),
+    404: sessionNotFound,
+  },
+});
+
+/** What a sealed record's answer carries, since it never changes; another state carries neither. */
+const recordCacheHeaders = {
+  ETag: {
+    schema: { type: 'string' as const },
+    description: "A sealed record's tag, which a later read names in `If-None-Match`.",
+  },
+  'Cache-Control': {
+    schema: { type: 'string' as const, enum: ['private, immutable'] },
+    description: 'A sealed record never changes; it is kept by the browser alone.',
+  },
+};
+
+export const getCloudSessionRecord = createRoute({
+  method: 'get',
+  path: '/api/cloud-sessions/{sessionId}/record',
+  summary:
+    "The record of one of the caller's own cloud sessions, or of one of the workspace's agent runs",
+  description:
+    "What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. A `sealed` or `unreadable` record never changes. `none` and `copying` may: read again while the session runs, and for a grace period after it ends (a few minutes), then stop, since either can stay so for good (a runner that never connects again). A `sealed` answer has an `ETag` and is `Cache-Control: private, immutable`, so a read that names it (`If-None-Match`) is 304, with no body.",
+  request: { params: sessionParams },
+  responses: {
+    ...callerFailures,
+    200: {
+      ...json(CloudSessionRecord, "The session's record, as Consola holds it."),
+      headers: recordCacheHeaders,
+    },
+    304: {
+      description:
+        'The sealed record the request names by its tag (`If-None-Match`) is unchanged, as a sealed record always is: no body.',
+      headers: recordCacheHeaders,
+    },
     404: sessionNotFound,
   },
 });

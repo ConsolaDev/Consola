@@ -305,6 +305,51 @@ those dependencies, is the one edit this fork made to what stays here.
   for OpenCode 2's SDKs, which `@consola/harness-opencode` installs now; they
   name the SDKs, not the package, so they apply unchanged.
 
+### Two more harnesses: `@consola/harness-muse` and `@consola/harness-cursor` (42.10, CON-178)
+
+Two provider packages left this folder whole (`git mv`), each MIT with t3's
+`LICENSE`, under its own `AGENTS.md`:
+
+| Was here as | Is now |
+|---|---|
+| `@t3tools/provider-muse` (`packages/provider-muse`, 29 files) | `@consola/harness-muse` (`packages/harness-muse` in Consola's tree), Muse Code's harness over the Muse SDK (MIT) |
+| `@t3tools/provider-cursor` (`packages/provider-cursor`, 46 files) | `@consola/harness-cursor` (`packages/harness-cursor`), Cursor's harness over the Cursor SDK (closed source) |
+
+Each kept its entry points, and its `tsconfig.json` became Consola's (the
+package's own copy of `tsconfig.effect.json`, as harness-core has). Every
+importer here imports them by their new names, with a `workspace:*`
+dependency in place of `"@t3tools/provider-muse"` and
+`"@t3tools/provider-cursor"`: the lifted server (`t3`:
+`provider/builtInDrivers.ts`,
+`provider/ProviderOrchestrationAdapterInfrastructure.ts`,
+`policy/managedProviders.ts`, `settingsSecrets.ts`) and `client-runtime`
+(`providerClients.ts`). Their import lines and that dependency are the only
+change there. Where the sections below name `@t3tools/provider-cursor/…` (the
+walks of what reaches `@cursor/sdk`, at `c1bc3845`), the same modules are now
+`@consola/harness-cursor/…`, and the host's bundle stubs them under that name.
+
+Each took the helper of `shared` only it used, so neither imports `shared` or
+`contracts`:
+
+- Muse took `formatDuration` from `shared`'s `src/orchestrationTiming.ts`, with
+  its test cases (`packages/harness-muse/src/server/formatDuration.ts`).
+  `orchestrationTiming.ts` and its test keep `deriveSubagentElapsedMs`, which
+  t3's views read, until 42.54 (CON-222).
+- Cursor took `CURSOR_USAGE_WINDOWS` from `shared`'s `src/usageLimits.ts`, onto
+  its client side (`packages/harness-cursor/src/usageWindows.ts`, exported by
+  `@consola/harness-cursor/client`). `usageLimits.ts`' views of Cursor's
+  windows import it from there, so `shared` depends on
+  `@consola/harness-cursor` (`"workspace:*"`).
+- Muse's `driver.test.ts` hands its test host harness-core's
+  `DEFAULT_PROVIDER_HOST_SETTINGS`, not `contracts`' `DEFAULT_SERVER_SETTINGS`,
+  and Cursor's tests take `symlinksSupported` from
+  `@consola/harness-testing/symlinks`, not `shared`'s `testing/symlinks`.
+
+The patches t3 carried for their SDKs, `@muse-code__sdk@1.4.6.patch` and
+`@cursor__sdk@1.5.2.patch` (`patches/`, "Consola's side"), are named in
+`pnpm-workspace.yaml` by package and version, so they apply to the forks'
+installs unchanged.
+
 ### Antigravity's harness: `@consola/harness-antigravity` (42.13, CON-181)
 
 The lifted server's twenty Antigravity files left `apps/server/src` whole
@@ -368,11 +413,11 @@ Asked for:
 | `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` (forked out, above) |
 | `@t3tools/provider-opencode` | `packages/provider-opencode` (forked out, above) |
 | `@t3tools/provider-pi` | `packages/provider-pi` (forked out, above) |
-| `@t3tools/provider-cursor` | `packages/provider-cursor` |
+| `@t3tools/provider-cursor` | `packages/provider-cursor` (forked out, above) |
 | `@t3tools/provider-grok` | `packages/provider-grok` (forked out, above) |
 | `@t3tools/provider-kiro` | `packages/provider-kiro` (forked out, above) |
 | `@t3tools/provider-fx` | `packages/provider-fx` (forked out, above) |
-| `@t3tools/provider-muse` | `packages/provider-muse` |
+| `@t3tools/provider-muse` | `packages/provider-muse` (forked out, above) |
 | `@t3tools/provider-testing` | `packages/provider-testing` (forked out, above) |
 
 Pulled in by those (`workspace:` dependencies, transitively):
@@ -397,9 +442,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
-`provider-testing`, `provider-acp`, the four ACP providers, `provider-opencode` and
-`provider-pi`), 20 of them are still here, holding 1,154 files now that the wire's and the
-harnesses' have left `contracts` and `shared` too.
+`provider-testing`, `provider-acp`, the four ACP providers, `provider-opencode`, `provider-pi`,
+`provider-muse` and `provider-cursor`), 18 of them are still here, holding 1,079 files now that
+the wire's and the harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -411,7 +456,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 23 of them still here.
+are already here. 34 copied packages in all, 21 of them still here.
 
 ## Copied root files
 

@@ -29,6 +29,7 @@ import {
   deleteTeamMember,
   getCloudSession,
   getCloudSessionOptions,
+  getCloudSessionRecord,
   getFactory,
   getFactoryVersion,
   getRun,
@@ -2085,6 +2086,100 @@ describe('a runner and its passes', () => {
 
     expect(logs()).not.toContain(RUNNER_SECRET);
     expect(logs()).not.toContain(String(passJwk.d));
+    socket.terminate();
+    runner.api.closeRunnerSockets();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("keeps a session's record as its runner copies it out, and serves it to whoever sees the session", async () => {
+    const logs = captureLogs();
+    const person = await harness.member('member');
+    const other = await harness.member('member', { workspace: person.workspaceId });
+    const runner = await harness.restart(runnerFor(person.workspaceId));
+    await harness.db.company.insert(cloudSessions).values(held('session-1', 'running', person));
+    const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
+      const started = serve({ fetch: runner.app.fetch, hostname: '127.0.0.1', port: 0 }, () =>
+        resolve(started),
+      );
+      runner.api.injectWebSocket(started);
+    });
+    const port = (server.address() as AddressInfo).port;
+    const received: CellMessage[] = [];
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, {
+      headers: { authorization: `Bearer ${RUNNER_SECRET}` },
+    });
+    socket.on('message', (data) => {
+      const read = readCellMessage(JSON.parse(String(data)));
+      if (read.ok) received.push(read.value);
+    });
+    await new Promise((resolve) => socket.once('open', resolve));
+    const send = (message: unknown) => socket.send(JSON.stringify(message));
+    send({
+      type: 'hello',
+      runnerId: 'runner-1',
+      repositories: ['sprocket/catalog-portal'],
+      harnesses: ['claude'],
+      runningSessionIds: ['session-1'],
+      endedSessions: [],
+    });
+    const record = async (who: Member) => {
+      const response = await runner.app.request('/api/cloud-sessions/session-1/record', {
+        headers: who.headers,
+      });
+      return { status: response.status, body: await answerOf(getCloudSessionRecord, response) };
+    };
+    await waitFor(async () =>
+      expect(await record(person)).toEqual({ status: 200, body: { state: 'none' } }),
+    );
+
+    const head = {
+      format: 'consola.conversation-record',
+      version: 1,
+      threadId: 'session-1',
+      startedAt: '2026-11-28T10:00:00.000Z',
+    };
+    const event = { type: 'message', text: 'what-the-conversation-said' };
+    send({
+      type: 'record.batch',
+      sessionId: 'session-1',
+      sequence: 0,
+      part: { head, events: [event], appDocuments: [] },
+    });
+    await waitFor(() =>
+      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 0 }),
+    );
+    expect(await record(person)).toEqual({ status: 200, body: { state: 'copying' } });
+    send({ type: 'session.update', sessionId: 'session-1', status: 'stopped' });
+    send({
+      type: 'record.seal',
+      sessionId: 'session-1',
+      sequence: 1,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+    await waitFor(() =>
+      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 1 }),
+    );
+    expect(await record(person)).toEqual({
+      status: 200,
+      body: {
+        state: 'sealed',
+        sealedBy: 'runner',
+        refusal: null,
+        record: {
+          ...head,
+          events: [event],
+          appDocuments: [],
+          endedAt: '2026-11-28T10:15:00.000Z',
+          cutOff: null,
+        },
+        droppedAppDocuments: [],
+      },
+    });
+    // Another person's session is no record of theirs, as it is no session of theirs.
+    expect(await record(other)).toEqual({ status: 404, body: { error: 'not_found' } });
+
+    expect(logs()).not.toContain('what-the-conversation-said');
+    expect(logs()).not.toContain(RUNNER_SECRET);
     socket.terminate();
     runner.api.closeRunnerSockets();
     await new Promise<void>((resolve) => server.close(() => resolve()));

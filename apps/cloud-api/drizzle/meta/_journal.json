@@ -40,15 +40,8 @@
     {
       "idx": 5,
       "version": "7",
-      "when": 1795922618288,
-      "tag": "0005_member_unique",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1795922643732,
-      "tag": "0006_invitations",
+      "when": 1795917356408,
+      "tag": "0005_conversation_records",
       "breakpoints": true
     }
   ]

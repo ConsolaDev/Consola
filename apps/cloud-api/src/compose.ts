@@ -228,6 +228,8 @@ export async function composeApi(
           }
         : null,
     ports: { sessions, clock: systemClock, sessionSecrets },
+    // Each session's record, kept as its runner copies it out, and served to whoever sees it.
+    records: company.conversationRecords,
   });
   const cloudSessions: CloudSessionPorts = {
     sessions,
@@ -291,6 +293,7 @@ export async function composeApi(
     factories: company.factories,
     runs: company.runs,
     cloudSessions,
+    records: company.conversationRecords,
   });
 
   registerGitHubRoutes(app, {
