@@ -83,7 +83,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but three, each by
+No file imports another `@consola/*` package, tests included, but four, each by
 its own name or an entry point it exports, never a path inside it
 (`@consola/runner-protocol/dist/index.js` is refused): `@consola/runner-protocol`
 (MIT), what a runner, its cell (the cloud app) and the session hosts it starts
@@ -91,7 +91,7 @@ say to each other, which does no I/O, so every ring may name it;
 `@consola/conversation` (MIT), the thread's wire forked out of t3's `contracts`
 and `shared` (its ids, items, commands and RPC methods, and entry points such
 as `@consola/conversation/socketFrameParts`, read from its `package.json`
-`exports`), which does no I/O either, so every ring may name it too; and
+`exports`), which does no I/O either, so every ring may name it too;
 `@consola/harness-core` (MIT), what every harness builds on, forked out of t3's
 `provider-core` and the harness parts of `contracts` and `shared`
 (`packages/harness-core/AGENTS.md`), whose contract side (the package,
@@ -99,11 +99,16 @@ as `@consola/conversation/socketFrameParts`, read from its `package.json`
 selection) every ring may name, and whose Node side
 (`@consola/harness-core/server/…`: the driver and adapter contracts, the
 provider host, `HostProcess`) the rings that run t3's runtime may (`runtime`,
-`adapters`, `testing`, `bin.ts`), never `core`. A test
-file takes the list of the module it sits beside (`adapters/x.test.ts`
-`adapters`'s, `bin.test.ts` `bin`'s), or of the one it tests (`bundle.test.ts`
-`bin`'s, `TESTED_MODULE`). Each is its layer's `consola` list in `LAYERS`, with
-a case in the table for every ring. No file names the runner
+`adapters`, `testing`, `bin.ts`), never `core`; and `@consola/harness-testing`
+(MIT), what harness tests run against, forked out of t3's `provider-testing`
+(`packages/harness-testing/AGENTS.md`: replays, fake CLIs, a provider host for
+tests), a test kit, which only `testing` and the tests may name, each entry
+point by its own name (`@consola/harness-testing/replayWorkspace`; it has no
+root), and which the host lists in `devDependencies` alone. A test file takes
+the list of the module it sits beside (`adapters/x.test.ts` `adapters`'s,
+`bin.test.ts` `bin`'s), or of the one it tests (`bundle.test.ts` `bin`'s,
+`TESTED_MODULE`), and the test kit. Each is its layer's `consola` list in
+`LAYERS`, with a case in the table for every ring. No file names the runner
 (`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
 is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
 scripts ("The bundle and the session template"); `scripts/build-template.ts`
@@ -795,10 +800,10 @@ stubbed, and any request fails the test.
 
 The replay tests compose the same production orchestration through
 `layerForTests`, with one change: the host's guarded Claude driver whose
-adapter is t3's Claude replay adapter. Test kits (`@t3tools/provider-testing`, any `…/testing`
-entry, any `testkit` module) are imported only from `*.test.ts` files; `boundary.test.ts`
-refuses them anywhere else. Codex's app-server replay left the copy with its package and is
-`@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
+adapter is t3's Claude replay adapter. Test kits (`@consola/harness-testing`, any `…/testing`
+entry, any `testkit` module) are imported only from `*.test.ts` files and `src/testing/`;
+`boundary.test.ts` refuses them anywhere else. Codex's app-server replay left the copy with its
+package and is `@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
 (`@consola/acp-protocol`, `@consola/codex-protocol`), a Consola package no ring names, so no
 file here imports it, tests included.
 

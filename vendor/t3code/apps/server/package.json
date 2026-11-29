@@ -63,8 +63,8 @@
     "yauzl": "3.4.0"
   },
   "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
     "@effect/vitest": "4.1.6",
-    "@t3tools/provider-testing": "workspace:*",
     "@types/node": "24.12.4",
     "@types/proper-lockfile": "4.1.4",
     "@types/yauzl": "3.4.0",

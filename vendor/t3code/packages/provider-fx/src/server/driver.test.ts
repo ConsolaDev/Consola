@@ -6,7 +6,7 @@ import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";

@@ -147,6 +147,40 @@ A fork is a workspace package under `packages/`, so CI checks it in its own
 `vendor` job below; a change to it still runs the `vendor` job too, for the
 packages here that import it.
 
+### What harness tests run against: `@consola/harness-testing` (42.6, CON-174)
+
+`provider-testing` left this folder whole (`git mv`, its six files:
+`fakeCli.ts`, `replayGate.ts`, `replayTranscript.ts`, `replayWorkspace.ts` with
+its test, `TestProviderHost.ts`) for `packages/harness-testing`
+(`@consola/harness-testing`, `packages/harness-testing/AGENTS.md`), MIT with
+t3's `LICENSE`. Every importer here imports it as
+`@consola/harness-testing/<entry>` and lists it in `devDependencies`
+(`"@consola/harness-testing": "workspace:*"`, in place of
+`"@t3tools/provider-testing"`): the tests of `provider-acp-registry`,
+`provider-cursor`, `provider-fx`, `provider-grok`, `provider-kiro`,
+`provider-muse`, `provider-opencode` and `provider-pi`, and the lifted
+server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
+`CodexAdapterV2.testkit.ts`, `orchestration-v2/testkit/`,
+`textGeneration/CodexTextGeneration.test.ts`). That rename, in those import
+lines and that dependency, is the one edit this fork made to what stays here.
+
+- It imports `@consola/harness-core` and `@consola/conversation` alone among
+  workspace packages: `TestProviderHost` holds harness-core's
+  `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` by default), not
+  `contracts`' `ServerSettings`, which still satisfies it, so the tests here
+  that hand it `DEFAULT_SERVER_SETTINGS` are unchanged; and `replayWorkspace.ts`
+  reads a copy of `shared`'s `testing/gitRepositoryEnv.ts`, which `shared` keeps.
+- That copy, and one of `shared`'s `testing/symlinks.ts`, are entry points of
+  their own (`@consola/harness-testing/gitRepositoryEnv`, `/symlinks`): a test
+  forked out of this folder takes them from there, while what stays here reads
+  `shared`'s.
+- It is for tests only: no package lists it outside `devDependencies`
+  (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job).
+- The root `tsconfig.effect.json` and `vite.config.ts` here still name
+  `packages/provider-testing` among the test kits their overrides cover, which
+  matches nothing now; the package's own copy of `tsconfig.effect.json` names
+  its files (`src/**/*`) in that place.
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
@@ -161,7 +195,7 @@ Asked for:
 |---|---|
 | `@t3tools/contracts` | `packages/contracts` |
 | `@t3tools/shared` | `packages/shared` |
-| `@t3tools/provider-core` | `packages/provider-core` |
+| `@t3tools/provider-core` | `packages/provider-core` (forked out, above) |
 | `@t3tools/client-runtime` | `packages/client-runtime` |
 | `effect-acp` | `packages/effect-acp` (forked out, above) |
 | `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
@@ -174,7 +208,7 @@ Asked for:
 | `@t3tools/provider-kiro` | `packages/provider-kiro` |
 | `@t3tools/provider-fx` | `packages/provider-fx` |
 | `@t3tools/provider-muse` | `packages/provider-muse` |
-| `@t3tools/provider-testing` | `packages/provider-testing` |
+| `@t3tools/provider-testing` | `packages/provider-testing` (forked out, above) |
 
 Pulled in by those (`workspace:` dependencies, transitively):
 
@@ -197,8 +231,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
-set by a relative path. Since the protocol clients left (above), 29 of them are still here,
-holding 1,480 files now that the wire's have left `contracts` and `shared` too.
+set by a relative path. Since the forks left (above: the protocol clients, `provider-core`
+and `provider-testing`), 27 of them are still here, holding 1,330 files now that the wire's
+and the harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -210,7 +245,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 32 of them still here.
+are already here. 34 copied packages in all, 30 of them still here.
 
 ## Copied root files
 

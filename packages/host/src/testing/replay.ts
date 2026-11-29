@@ -12,7 +12,7 @@ import type {
 import { ClaudeOrchestratorReplayHarness } from '@t3tools/provider-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
-import { checkpointWorkspace } from '@t3tools/provider-testing/replayWorkspace';
+import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
 import {
   ORCHESTRATOR_REPLAY_FIXTURES,
   ProviderReplayFixtures,
