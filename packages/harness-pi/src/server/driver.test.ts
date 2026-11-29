@@ -134,7 +134,7 @@ it.layer(layerTest)('PiDriver workspace discovery', (it) => {
       yield* instance.snapshot.refresh;
       assert.isDefined(instance.snapshotForCwd);
       const [first, second] = yield* Effect.all(
-        [instance.snapshotForCwd!('/first'), instance.snapshotForCwd!('/second')],
+        [instance.snapshotForCwd('/first'), instance.snapshotForCwd('/second')],
         { concurrency: 'unbounded' },
       );
       assert.deepEqual(
@@ -164,12 +164,12 @@ it.layer(layerTest)('PiDriver workspace discovery', (it) => {
       assert.deepEqual(first.models, machine.models);
       const workspaceLaunch = launches.find((launch) => launch.options.cwd === '/first');
       assert.isDefined(workspaceLaunch);
-      assert.equal(workspaceLaunch!.command, 'custom-pi');
+      assert.equal(workspaceLaunch.command, 'custom-pi');
       assert.includeMembers(
-        [...workspaceLaunch!.args],
+        [...workspaceLaunch.args],
         ['--approve', '--skill', 'extra skill', '--no-session'],
       );
-      assert.equal(workspaceLaunch!.options.env?.PI_CODING_AGENT_DIR, '/isolated-pi');
+      assert.equal(workspaceLaunch.options.env?.PI_CODING_AGENT_DIR, '/isolated-pi');
       // Discovery processes are stopped as soon as they answer, so neither may start Pi's
       // network refresh at launch.
       assert.isFalse(launches.some((launch) => launch.options.cwd === '/machine'));
@@ -197,7 +197,7 @@ it.layer(layerTest)('PiDriver workspace discovery', (it) => {
         ),
       );
       assert.isDefined(instance.snapshotForCwd);
-      const workspace = yield* instance.snapshotForCwd!('/first');
+      const workspace = yield* instance.snapshotForCwd('/first');
       assert.isFalse(workspace.enabled);
       assert.deepEqual(workspace.skills, []);
     }),
@@ -252,7 +252,7 @@ it.layer(layerTest)('PiDriver workspace discovery', (it) => {
         );
         yield* instance.snapshot.refresh;
         assert.isDefined(instance.snapshotForCwd);
-        const error = yield* Effect.flip(instance.snapshotForCwd!('/failed'));
+        const error = yield* Effect.flip(instance.snapshotForCwd('/failed'));
         assert.equal(error._tag, 'ProviderDriverError');
         assert.equal(error.instanceId, instance.instanceId);
         assert.deepEqual(

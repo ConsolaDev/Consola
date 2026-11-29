@@ -41,8 +41,8 @@ it('distinguishes unsupported tools from input items without exposing the raw re
     for (const value of [response, JSON.stringify(response)]) {
       const failure = classifyCodexManagedError(value);
       assert.isDefined(failure);
-      assert.include(failure!.message, expected!);
-      assert.notInclude(failure!.message, 'dummy-sensitive');
+      assert.include(failure.message, expected!);
+      assert.notInclude(failure.message, 'dummy-sensitive');
     }
   }
 });

@@ -165,7 +165,7 @@ export const nestedScopePaths = Effect.fn('CheckpointService.nestedScopePaths')(
     const excluded = [...new Set(inside)].filter((relative) => !submodules.has(relative));
     if (excluded.length > 0) nested.set(outer.id, excluded);
   }
-  return nested as NestedScopePaths;
+  return nested;
 });
 
 export interface CheckpointServiceV2Shape {

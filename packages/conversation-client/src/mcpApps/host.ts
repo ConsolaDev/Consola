@@ -288,9 +288,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
           return;
         }
         answer(id, () =>
-          options
-            .callTool({ name, arguments: args as Record<string, unknown> })
-            .then(normalizeMcpAppToolResult),
+          options.callTool({ name, arguments: args }).then(normalizeMcpAppToolResult),
         );
         return;
       }
@@ -370,9 +368,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
           options
             .updateModelContext({
               ...(content === undefined ? {} : { content }),
-              ...(structured === undefined
-                ? {}
-                : { structuredContent: structured as Record<string, unknown> }),
+              ...(structured === undefined ? {} : { structuredContent: structured }),
             })
             .then(() => ({})),
         );

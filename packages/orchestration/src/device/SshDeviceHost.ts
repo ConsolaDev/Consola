@@ -505,7 +505,7 @@ export const make = Effect.fn('SshDeviceHost.make')(function* (
           Effect.orElseSucceed(() => false),
         );
         const daemonAlive = next.agentDevice
-          ? yield* http.get(`${next.agentDevice!.baseUrl}/health`).pipe(
+          ? yield* http.get(`${next.agentDevice.baseUrl}/health`).pipe(
               Effect.timeout('5 seconds'),
               Effect.map((r) => r.status === 200),
               Effect.orElseSucceed(() => false),

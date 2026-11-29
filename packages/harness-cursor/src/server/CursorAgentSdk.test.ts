@@ -56,6 +56,7 @@ const cursorSdkMock = vi.hoisted(() => {
         agentId: 'agent-cursor-agent-sdk-test',
         wait: runWait,
         cancel: runCancel,
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- widens the mock so a later test may set it to undefined
         steer: runSteer as typeof runSteer | undefined,
       };
     },

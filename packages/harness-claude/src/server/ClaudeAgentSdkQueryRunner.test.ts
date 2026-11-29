@@ -193,7 +193,7 @@ it.effect('forked Claude sessions keep their compaction chain', () =>
       const forkedUuids = new Set(entries.map((entry) => entry.uuid));
       const boundary = entries.find((entry) => entry.subtype === 'compact_boundary');
       assert.isDefined(boundary?.compactMetadata);
-      const { preservedSegment, preservedMessages } = boundary!.compactMetadata!;
+      const { preservedSegment, preservedMessages } = boundary.compactMetadata;
       const danglingRefs = [
         ...Object.values(preservedSegment),
         preservedMessages.anchorUuid,

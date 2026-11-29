@@ -39,7 +39,7 @@ function preview(value: unknown): string | undefined {
 }
 
 function optional<T>(key: string, value: T | undefined): Record<string, T> {
-  return value === undefined ? {} : ({ [key]: value } as Record<string, T>);
+  return value === undefined ? {} : { [key]: value };
 }
 
 function parsePhase(entry: unknown): OrchestrationV2WorkflowPhase | null {

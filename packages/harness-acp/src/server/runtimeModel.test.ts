@@ -134,7 +134,7 @@ describe('AcpRuntimeModel', () => {
           availableModes: [{ id: 'code', name: 12 }],
         },
       },
-    } as EffectAcpSchema.InitializeResponse);
+    });
 
     expect(response.modes).toBeUndefined();
     expect(response._meta).toMatchObject({ consolaSessionLoadReady: 'replay_idle' });
@@ -314,7 +314,7 @@ describe('AcpRuntimeModel', () => {
           kind: 'execute',
           status,
         },
-      } as EffectAcpSchema.SessionNotification);
+      });
       const event = parsed.events[0];
       if (event?._tag !== 'ToolCallUpdated') {
         throw new Error('expected a tool call update');

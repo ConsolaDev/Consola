@@ -127,7 +127,7 @@ const foldProviderInstanceEnabledFlags = (settings: ServerSettings): ServerSetti
   }
   return {
     ...settings,
-    providerInstances: providerInstances as ServerSettings['providerInstances'],
+    providerInstances: providerInstances,
   };
 };
 
@@ -217,6 +217,7 @@ function withEchoedSecretReferences(
 function withoutUnknownSecretProviderConfigs(
   settings: ServerSettings,
 ): ServerSettings['secretProviders'] {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the settings' keys are branded ids, which Object.fromEntries types as plain strings
   return Object.fromEntries(
     Object.entries(settings.secretProviders).map(([id, entry]) => {
       if (secretProviderConfigGuards.has(entry.kind)) return [id, entry];

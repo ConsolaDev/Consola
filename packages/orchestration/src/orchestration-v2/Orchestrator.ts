@@ -10984,7 +10984,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
           result: command.result,
           completedAt: now,
           updatedAt: now,
-        } as OrchestrationV2TurnItem,
+        },
       });
     }
   });

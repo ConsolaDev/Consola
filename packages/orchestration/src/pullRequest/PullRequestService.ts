@@ -1503,7 +1503,7 @@ export const make = Effect.gen(function* () {
       }));
     if (readable.length === 0) {
       const listResult: PullRequestListResult = {
-        viewers: viewers as PullRequestListResult['viewers'],
+        viewers: viewers,
         providers,
         entries: [],
         errors: unreadable,
@@ -1770,7 +1770,7 @@ export const make = Effect.gen(function* () {
     }
 
     return {
-      viewers: viewers as PullRequestListResult['viewers'],
+      viewers: viewers,
       providers,
       entries,
       errors: [...unreadable, ...batches.flatMap((batch) => batch.errors)],
@@ -3717,7 +3717,7 @@ export const make = Effect.gen(function* () {
         ...(path === null ? {} : { path }),
         ...(cursor === null ? {} : { cursor }),
         ...(commit === null ? {} : { commit }),
-      } as PullRequestDiffInput).pipe(
+      }).pipe(
         observeRead,
         Effect.tap(({ value, observedAt }) => {
           // Keep the loader's epoch and read time if a refresh occurs during the provider read.

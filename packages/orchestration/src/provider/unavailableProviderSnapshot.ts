@@ -21,7 +21,7 @@ export const buildUnavailableProviderSnapshot = Effect.fn(
   'unavailableProviderSnapshot.buildUnavailableProviderSnapshot',
 )(function* (input: UnavailableProviderSnapshotInput): Effect.fn.Return<ServerProvider> {
   const checkedAt = input.checkedAt ?? (yield* nowIso);
-  const displayName = input.displayName?.trim() || (input.driverKind as string);
+  const displayName = input.displayName?.trim() || input.driverKind;
 
   // No driver ran, so its setup capabilities are still unknown.
   const { setup: _setup, ...base } = buildServerProvider({

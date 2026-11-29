@@ -73,7 +73,7 @@ describe('derivePendingBackgroundWork', () => {
       ],
       turnItems: [
         {
-          id: 'item-1' as never,
+          id: 'item-1',
           type: 'command_execution',
           status: 'running',
           title: 'npm test',
@@ -101,7 +101,7 @@ describe('derivePendingBackgroundWork', () => {
       providerThreads: [{ id: 'pt-1' as never }],
       turnItems: [
         {
-          id: 'item-1' as never,
+          id: 'item-1',
           type: 'command_execution',
           status: 'running',
           title: 'npm test',
@@ -123,7 +123,7 @@ describe('derivePendingBackgroundWork', () => {
       ],
       turnItems: [
         {
-          id: 'item-old' as never,
+          id: 'item-old',
           type: 'command_execution',
           status: 'running',
           title: 'from rolled-back run',
@@ -132,7 +132,7 @@ describe('derivePendingBackgroundWork', () => {
           input: 'sleep 99',
         },
         {
-          id: 'item-new' as never,
+          id: 'item-new',
           type: 'command_execution',
           status: 'running',
           title: 'still pending',
@@ -157,7 +157,7 @@ describe('derivePendingBackgroundWork', () => {
       providerThreads: [{ id: 'pt-1' as never }],
       turnItems: [
         {
-          id: 'item-1' as never,
+          id: 'item-1',
           type: 'command_execution',
           status: 'running',
           title: 'npm test',
@@ -165,7 +165,7 @@ describe('derivePendingBackgroundWork', () => {
           input: 'npm test',
         },
         {
-          id: 'item-2' as never,
+          id: 'item-2',
           type: 'command_execution',
           status: 'completed',
           title: 'done',
@@ -190,7 +190,7 @@ describe('derivePendingBackgroundWork', () => {
       ],
       turnItems: [
         {
-          id: 'item-sub' as never,
+          id: 'item-sub',
           type: 'subagent',
           status: 'running',
           title: 'Agent review',
@@ -210,7 +210,7 @@ describe('derivePendingBackgroundWork', () => {
       providerThreads: [{ id: 'pt-1' as never }],
       turnItems: [
         {
-          id: 'item-1' as never,
+          id: 'item-1',
           type: 'dynamic_tool',
           status: 'running',
           title: 'monitor logs',
@@ -218,7 +218,7 @@ describe('derivePendingBackgroundWork', () => {
           input: { persistent: true, command: 'tail -f' },
         },
         {
-          id: 'item-2' as never,
+          id: 'item-2',
           type: 'dynamic_tool',
           status: 'running',
           title: 'finite monitor',
@@ -243,7 +243,7 @@ describe('derivePendingBackgroundWork', () => {
       ],
       turnItems: [
         {
-          id: 'item-1' as never,
+          id: 'item-1',
           type: 'command_execution',
           status: 'running',
           title: 'abandoned',
@@ -271,7 +271,7 @@ describe('derivePendingBackgroundWork', () => {
       ],
       turnItems: [
         {
-          id: 'item-active' as never,
+          id: 'item-active',
           type: 'command_execution',
           status: 'running',
           title: 'foreground work',
@@ -292,7 +292,7 @@ describe('derivePendingBackgroundWork', () => {
       runs: [{ id: 'run-1' as never, ordinal: 1, status: 'rolled_back' }],
       turnItems: [
         {
-          id: 'item-null-run' as never,
+          id: 'item-null-run',
           type: 'command_execution',
           status: 'running',
           title: 'orphan item',
@@ -335,7 +335,7 @@ describe('derivePendingBackgroundWork kinds', () => {
       ],
       turnItems: [
         {
-          id: 'item-sub' as never,
+          id: 'item-sub',
           type: 'subagent',
           status: 'running',
           title: 'Review src/math.ts',
@@ -343,21 +343,21 @@ describe('derivePendingBackgroundWork kinds', () => {
           childThreadId: 'thread:child' as never,
         },
         {
-          id: 'item-sub-followup' as never,
+          id: 'item-sub-followup',
           type: 'subagent',
           status: 'waiting',
           title: 'Review src/math.ts',
           childThreadId: 'thread:child' as never,
         },
         {
-          id: 'item-sub-other' as never,
+          id: 'item-sub-other',
           type: 'subagent',
           status: 'running',
           title: 'Review src/math.ts',
           childThreadId: 'thread:other' as never,
         },
         {
-          id: 'item-cmd' as never,
+          id: 'item-cmd',
           type: 'command_execution',
           status: 'running',
           title: null,

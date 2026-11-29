@@ -769,7 +769,7 @@ describe('CursorAdapterV2', () => {
       }
 
       assert.isDefined(runtime.compactThread);
-      yield* runtime.compactThread!({
+      yield* runtime.compactThread({
         threadId,
         providerThread,
         modelSelection,

@@ -81,7 +81,7 @@ export function assertSubagentV2ApprovalOutput(
   assert.isDefined(childShell, 'the child thread exists while its approval is pending');
   assert.isNull(childShell.pendingRuntimeRequest);
 
-  const child = result.projections.get(subagent.childThreadId!);
+  const child = result.projections.get(subagent.childThreadId);
   assert.isDefined(child);
   assert.lengthOf(child.runtimeRequests, 0);
   assert.isFalse(child.turnItems.some((item) => item.type === 'approval_request'));

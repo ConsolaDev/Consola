@@ -567,7 +567,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
         Deferred.await(termination).pipe(Effect.timeout('2 seconds')),
       );
       assert.instanceOf(error, AcpError.AcpTransportError);
-      assert.equal((error as AcpError.AcpTransportError).operation, 'read-input-stream');
+      assert.equal(error.operation, 'read-input-stream');
     }),
   );
 
@@ -1210,10 +1210,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
 
       const error = yield* Deferred.await(termination);
       assert.instanceOf(error, AcpError.AcpTransportError);
-      assert.equal(
-        (error as AcpError.AcpTransportError).detail,
-        'Failed to write an outgoing ACP message',
-      );
+      assert.equal(error.detail, 'Failed to write an outgoing ACP message');
       assert.strictEqual(pending, error);
     }),
   );
@@ -1441,7 +1438,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
       const message = yield* Deferred.await(firstMessage);
       const exitError = yield* Deferred.await(termination);
       assert.instanceOf(exitError, AcpError.AcpProcessExitedError);
-      assert.equal((exitError as AcpError.AcpProcessExitedError).code, 7);
+      assert.equal(exitError.code, 7);
       assert.equal((message as { readonly _tag?: string })._tag, 'ClientProtocolError');
       const defect = (message as { readonly error: { readonly reason: unknown } }).error.reason as {
         readonly _tag: string;
@@ -1451,7 +1448,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
       assert.equal(defect._tag, 'RpcClientDefect');
       assert.equal(defect.message, 'ACP protocol terminated.');
       assert.instanceOf(defect.cause, AcpError.AcpProcessExitedError);
-      assert.equal((defect.cause as AcpError.AcpProcessExitedError).code, 7);
+      assert.equal(defect.cause.code, 7);
     }),
   );
 

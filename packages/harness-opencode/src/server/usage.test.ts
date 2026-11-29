@@ -31,6 +31,7 @@ vi.mock('node:worker_threads', async (importOriginal) => {
   class ReaderWorker extends actual.Worker {
     constructor(...args: ConstructorParameters<typeof actual.Worker>) {
       super(
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- TypeScript needs the tuple type to spread the choice into the constructor's arguments
         ...((readerWorkers.enabled
           ? args
           : [

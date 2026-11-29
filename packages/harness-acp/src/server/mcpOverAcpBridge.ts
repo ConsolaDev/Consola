@@ -45,9 +45,7 @@ const bridgeError = (cause: unknown): AcpMcpOverAcpError =>
       });
 
 const asEnvelope = (value: unknown): JsonRpcEnvelope | null =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as JsonRpcEnvelope)
-    : null;
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? value : null;
 
 function protocolVersionOf(payload: unknown): string | null {
   const result = asEnvelope(payload)?.result;

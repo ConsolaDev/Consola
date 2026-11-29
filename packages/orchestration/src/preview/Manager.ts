@@ -176,10 +176,10 @@ export const make = Effect.gen(function* PreviewManagerMake() {
             }
             const sessions = new Map(state.sessions);
             sessions.set(compositeKey(threadId, tabId), next);
-            return [{ kind: 'ok', result } as ModifyResult, { sessions, revision }] as readonly [
-              ModifyResult,
-              ManagerState,
-            ];
+            return [
+              { kind: 'ok', result },
+              { sessions, revision },
+            ] as readonly [ModifyResult, ManagerState];
           }),
         ),
       );
@@ -285,7 +285,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         return {
           next: { ...session, snapshot },
           emit,
-          result: undefined as void,
+          result: undefined,
         };
       }),
     );

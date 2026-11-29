@@ -609,7 +609,7 @@ export async function runCursorSdkWorker(
   const stderrWrite = process.stderr.write.bind(process.stderr);
   process.stdout.on('error', () => {});
   process.stderr.on('error', () => {});
-  process.stdout.write = stderrWrite as typeof process.stdout.write;
+  process.stdout.write = stderrWrite;
   console.log = console.info = console.debug = console.warn = console.error;
 
   const rawStdoutSink = Sink.forEach((chunk: string | Uint8Array) =>

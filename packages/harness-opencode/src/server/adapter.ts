@@ -4155,7 +4155,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                   ...turnPromptOptions(turn),
                   parts,
                 },
-                admissionAbortController!,
+                admissionAbortController,
                 steerInput.message.text,
               ).pipe(
                 Effect.tapError((error) => {
@@ -4238,7 +4238,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                     controller.abort();
                   }
                   const admissionWasPending = turn.admissionPending;
-                  cancelOpenCodePromptAdmission(turn, state!.nextAdmissionGeneration++);
+                  cancelOpenCodePromptAdmission(turn, state.nextAdmissionGeneration++);
                   turn.admissionAbortController?.abort();
                   if (turn.priorWakeSettled !== null) {
                     yield* Deferred.succeed(turn.priorWakeSettled, undefined);

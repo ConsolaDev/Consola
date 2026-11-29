@@ -152,7 +152,7 @@ export const make = Effect.fn('@consola/codex-protocol/CodexAppServerClient.make
         CodexRpc.ClientNotificationParamsByMethod[M],
         CodexRpc.ClientNotificationParamsByMethod[M]
       >
-    | undefined => CodexRpc.CLIENT_NOTIFICATION_PARAMS[method] as never;
+    | undefined => CodexRpc.CLIENT_NOTIFICATION_PARAMS[method];
 
   // A notification the schema rejects has no reply to fail, so it is dropped.
   // A Codex build that drifted from the generated schema repeats the bad shape

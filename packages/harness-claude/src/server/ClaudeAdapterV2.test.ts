@@ -6069,7 +6069,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       assert.equal(harness.getOpenedOptions()?.permissionMode, 'plan');
       const canUseTool = harness.getOpenedOptions()?.canUseTool;
       assert.isDefined(canUseTool);
-      return { ...harness, canUseTool: canUseTool! };
+      return { ...harness, canUseTool: canUseTool };
     });
 
     const requestWrite = Effect.fn('requestPlanWrite')(function* (
@@ -8242,7 +8242,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         close: (sdkMessages) => Queue.shutdown(sdkMessages),
         freshQueueOnReopen: true,
       });
-      assert.notInclude(yield* startTurn(after, persisted!, 1), note);
+      assert.notInclude(yield* startTurn(after, persisted, 1), note);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -15166,7 +15166,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         [longRunning.taskId, 'monitor-task-65'],
       );
       assert.isDefined(harness.runtime.awaitBackgroundTasks);
-      const released = yield* harness.runtime.awaitBackgroundTasks!({
+      const released = yield* harness.runtime.awaitBackgroundTasks({
         providerThread: harness.providerThread,
         taskIds: [longRunning.taskId],
         awaited: false,
@@ -18618,7 +18618,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       // A failed dispatch never attaches the wake turn; clearIfCurrent is the only release.
       const failed = harness.continuationRequests[0]!;
       assert.isDefined(failed.clearIfCurrent);
-      yield* failed.clearIfCurrent!();
+      yield* failed.clearIfCurrent();
       yield* harness.until(
         () =>
           !(
@@ -19368,7 +19368,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         }
         const awaitBackgroundTasks = harness.runtime.awaitBackgroundTasks;
         assert.isDefined(awaitBackgroundTasks);
-        yield* awaitBackgroundTasks!({
+        yield* awaitBackgroundTasks({
           providerThread: harness.providerThread,
           taskIds,
           awaited: true,
@@ -22773,7 +22773,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         }
         const stop = harness.runtime.stopSubagent;
         assert.isDefined(stop);
-        const stopping = yield* stop!({
+        const stopping = yield* stop({
           providerThread: harness.providerThread,
           nativeTaskId: 'agent-stop',
         }).pipe(Effect.forkScoped);
@@ -22823,7 +22823,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           'running',
         );
         assert.lengthOf(harness.terminalEvents(), ownerSettled ? 1 : 0);
-        yield* stop!({ providerThread: harness.providerThread, nativeTaskId: 'agent-stop' });
+        yield* stop({ providerThread: harness.providerThread, nativeTaskId: 'agent-stop' });
         assert.deepEqual(stopped, ['agent-stop']);
         assert.equal(closes, 0);
       }).pipe(

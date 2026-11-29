@@ -194,7 +194,7 @@ describe('AntigravityAdapterV2 flavor', () => {
           q1_other: { type: 'string', title: 'Other' },
         },
       },
-    } as EffectAcpSchema.CreateElicitationRequest);
+    });
     assert.deepEqual(
       form?.questions.map((question) => question.question),
       [
@@ -329,7 +329,7 @@ describe('AntigravityAdapterV2 compaction', () => {
           messageText: 'Compact the conversation.',
         });
         if (compact) {
-          yield* compactThread!(turnInput);
+          yield* compactThread(turnInput);
           const events = yield* session.events.pipe(
             Stream.takeUntil((event) => event.type === 'turn.terminal'),
             Stream.runCollect,
@@ -343,7 +343,7 @@ describe('AntigravityAdapterV2 compaction', () => {
             ),
           );
         } else {
-          const error = yield* compactThread!(turnInput).pipe(Effect.flip);
+          const error = yield* compactThread(turnInput).pipe(Effect.flip);
           assert.instanceOf(error, ProviderAdapter.ProviderAdapterTurnStartError);
           assert.instanceOf(error.cause, ProviderAdapter.ProviderCompactionUnsupportedError);
         }
@@ -1259,8 +1259,8 @@ describe('AntigravityAdapterV2 html_render pages', () => {
       assert.strictEqual(yield* mcpSessions.takeHtmlRender(threadId, telemetry), undefined);
       assert.strictEqual(yield* mcpSessions.takeHtmlRender(threadId, proxied), undefined);
       assert.isDefined(capturedMcpServers);
-      const stdioServer = capturedMcpServers!.stdio[0];
-      const httpServer = capturedMcpServers!.http[0];
+      const stdioServer = capturedMcpServers.stdio[0];
+      const httpServer = capturedMcpServers.http[0];
       const stdioEnv =
         stdioServer !== undefined && !('type' in stdioServer) ? (stdioServer.env ?? []) : [];
       const httpHeaders =
@@ -2471,7 +2471,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
       yield* throughPromptSettled;
       const taskIds = ['mock-session-1/task-2'];
       assert.isDefined(session.awaitBackgroundTasks, 't3_background_wait must not be unsupported');
-      const result = yield* session.awaitBackgroundTasks!({
+      const result = yield* session.awaitBackgroundTasks({
         providerThread,
         taskIds,
         awaited: true,

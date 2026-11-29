@@ -1647,7 +1647,7 @@ const program = Effect.gen(function* () {
             sessionUpdate: 'tool_call_update',
             toolCallId: 'tracked-tool-call',
             title: 'git status',
-            kind: emitTrackedToolCallKindThenHang as AcpSchema.ToolKind,
+            kind: emitTrackedToolCallKindThenHang,
             status: 'pending',
             rawInput: { command: 'git status' },
           },

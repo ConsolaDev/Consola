@@ -480,7 +480,7 @@ export function spawnClaudeProcessGroup(
     }
   }
   // Node's typings make stdin and stdout nullable once stdio has a fourth entry; both are pipes.
-  return child as ClaudeSpawnedProcess & Pick<NodeChildProcess.ChildProcess, 'pid'>;
+  return child;
 }
 
 interface ClaudeProcessRow {
@@ -2703,7 +2703,7 @@ export function makeClaudeQueryOptions(input: {
     selectionSettings === undefined
       ? input.sdkSettings
       : typeof input.sdkSettings === 'object' && input.sdkSettings !== null
-        ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
+        ? { ...input.sdkSettings, ...selectionSettings }
         : selectionSettings;
   const autoCompactWindow =
     input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
@@ -2911,18 +2911,18 @@ export const readClaudeLaunchArgSettings = Effect.fn('ClaudeAdapterV2.readLaunch
     // The CLI also wants a closing brace, but then malformed JSON, secrets included, would
     // become the file path in the error message.
     if (trimmed.startsWith('{')) {
-      return (yield* decodeClaudeLaunchArgSettings(trimmed).pipe(
+      return yield* decodeClaudeLaunchArgSettings(trimmed).pipe(
         Effect.mapError((cause) => new ClaudeSettingsLaunchArgError({ cause })),
-      )) as ClaudeSdkSettings;
+      );
     }
     const filePath = input.path.resolve(
       input.cwd ?? '.',
       expandHomePath(trimmed, yield* HostProcess.HomeDirectory),
     );
-    return (yield* input.fileSystem.readFileString(filePath).pipe(
+    return yield* input.fileSystem.readFileString(filePath).pipe(
       Effect.flatMap(decodeClaudeLaunchArgSettings),
       Effect.mapError((cause) => new ClaudeSettingsLaunchArgError({ path: filePath, cause })),
-    )) as ClaudeSdkSettings;
+    );
   },
 );
 
@@ -4008,9 +4008,7 @@ function claudeSdkBypassSettings(settings: typeof ClaudeBypassSettings.Type) {
 const decodeClaudeLaunchArgBypassSettingsOption = Schema.decodeUnknownOption(ClaudeBypassSettings);
 function claudeSdkLaunchArgSettings(settings: ClaudeSdkSettings): ClaudeSdkSettings {
   const decoded = decodeClaudeLaunchArgBypassSettingsOption(settings);
-  return Option.isNone(decoded)
-    ? settings
-    : (claudeSdkBypassSettings(decoded.value) as ClaudeSdkSettings);
+  return Option.isNone(decoded) ? settings : claudeSdkBypassSettings(decoded.value);
 }
 
 const ClaudePromptCacheTtl = Schema.Literals(['5m', '1h']);
@@ -4077,9 +4075,7 @@ export const resolveClaudeModeAvailability = Effect.fn('ClaudeAdapterV2.resolveM
     const readBypassSettings = (filePath: string) =>
       fileSystem.readFileString(filePath).pipe(
         Effect.flatMap(decodeClaudeBypassSettings),
-        Effect.catchReason('PlatformError', 'NotFound', () =>
-          Effect.succeed({} as typeof ClaudeBypassSettings.Type),
-        ),
+        Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeed({})),
       );
     // resolveSettings does not initialize remote-cache eligibility in the SDK host.
     // Keep the payload intact so the SDK also honors managedSourcesBehavior.
@@ -8010,7 +8006,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                   nativeToolInput !== null &&
                   typeof nativeToolInput === 'object' &&
                   !Array.isArray(nativeToolInput)
-                    ? (nativeToolInput as Record<string, unknown>)
+                    ? nativeToolInput
                     : undefined,
               })
             : undefined;
@@ -13263,7 +13259,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             }
             const resetAt =
               resetTimes.length > 0 && resetTimes.every((time) => time !== null)
-                ? resetTimes.reduce((latest, time) => (time! > latest ? time! : latest), '')
+                ? resetTimes.reduce((latest, time) => (time > latest ? time : latest), '')
                 : null;
             const terminalFailure =
               resultFailure?.class === 'usage_limit'

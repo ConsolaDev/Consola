@@ -1146,7 +1146,7 @@ describe('AcpRegistrySupport', () => {
                 request,
                 request.url === registryUrl
                   ? new Response(makeRegistry(agent))
-                  : new Response(binaryBytes.buffer as ArrayBuffer),
+                  : new Response(binaryBytes.buffer),
               ),
             );
           }),
@@ -1681,7 +1681,7 @@ describe('AcpRegistrySupport', () => {
               request,
               request.url === registryUrl
                 ? new Response(makeRegistry(agent))
-                : new Response(binaryBytes.buffer as ArrayBuffer),
+                : new Response(binaryBytes.buffer),
             ),
           ),
         ),
@@ -2169,12 +2169,7 @@ describe('AcpRegistrySupport', () => {
             }
             return Deferred.succeed(downloadStarted, undefined).pipe(
               Effect.andThen(Deferred.await(releaseDownload)),
-              Effect.as(
-                HttpClientResponse.fromWeb(
-                  request,
-                  new Response(binaryBytes.buffer as ArrayBuffer),
-                ),
-              ),
+              Effect.as(HttpClientResponse.fromWeb(request, new Response(binaryBytes.buffer))),
             );
           }),
         ),
@@ -2237,10 +2232,7 @@ describe('AcpRegistrySupport', () => {
                 ),
               );
             }
-            const response = HttpClientResponse.fromWeb(
-              request,
-              new Response(binaryBytes.buffer as ArrayBuffer),
-            );
+            const response = HttpClientResponse.fromWeb(request, new Response(binaryBytes.buffer));
             if (request.url !== slowArchiveUrl) return Effect.succeed(response);
             return Deferred.succeed(downloadStarted, undefined).pipe(
               Effect.andThen(Deferred.await(releaseDownload)),
@@ -2292,7 +2284,7 @@ describe('AcpRegistrySupport', () => {
               request,
               request.url === registryUrl
                 ? new Response(makeRegistry(agent))
-                : new Response(binaryBytes.buffer as ArrayBuffer),
+                : new Response(binaryBytes.buffer),
             ),
           ),
         ),

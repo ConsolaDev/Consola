@@ -97,9 +97,7 @@ export const isSettledClaudeResetCreditFailure = (error: unknown) =>
 const isFutureTimestamp = (value: string, nowMs: number) => {
   if (!COMPLETE_TIMESTAMP.test(value)) return false;
   const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-  return (
-    Date.parse(value) > nowMs && Date.UTC(year!, month! - 1, day!) <= Date.UTC(year!, month!, 0)
-  );
+  return Date.parse(value) > nowMs && Date.UTC(year!, month! - 1, day) <= Date.UTC(year!, month, 0);
 };
 
 // Claude Code's own grouping: a grant that gives back weekly usage is a Fable reset, else its

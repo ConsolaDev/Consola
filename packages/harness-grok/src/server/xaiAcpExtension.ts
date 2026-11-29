@@ -136,7 +136,7 @@ function decodeByteText(value: unknown): string | undefined {
   if (value.length === 0) return undefined;
   if (!value.every((entry) => typeof entry === 'number')) return undefined;
   try {
-    return nonEmptyString(new TextDecoder().decode(Uint8Array.from(value as number[])));
+    return nonEmptyString(new TextDecoder().decode(Uint8Array.from(value)));
   } catch {
     return undefined;
   }

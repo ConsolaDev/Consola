@@ -80,7 +80,7 @@ const assertDiedOfAbort = (exit: Exit.Exit<unknown, EffectAcpErrors.AcpError>, l
     EffectAcpErrors.AcpProcessExitedError,
     `${label}: ${Cause.pretty(exit.cause)}`,
   );
-  const exited = error.value as EffectAcpErrors.AcpProcessExitedError;
+  const exited = error.value;
   assert.equal(exited.signal, 'SIGABRT', label);
   assert.match(exited.stderr ?? '', /Check failed: sysconf/, label);
 };

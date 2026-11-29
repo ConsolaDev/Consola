@@ -412,10 +412,7 @@ function normalizeSessionUpdate(
           ...(content === undefined
             ? {}
             : {
-                content:
-                  content === null
-                    ? null
-                    : (content as readonly AcpSchemaV2.ContentBlock[]).map(normalizeContentBlock),
+                content: content === null ? null : content.map(normalizeContentBlock),
               }),
         },
       } as AcpSchema.SessionNotification;
@@ -534,7 +531,7 @@ function normalizeV1SessionUpdate(
     update.name === null
   ) {
     const { name: _name, ...rest } = update;
-    return { ...notification, update: rest } as unknown as AcpSchema.SessionNotification;
+    return { ...notification, update: rest };
   }
   if (notification.update.sessionUpdate !== 'available_commands_update') {
     return notification as unknown as AcpSchema.SessionNotification;
@@ -629,7 +626,7 @@ function normalizeInitializeResponse(
       : {
           authMethods: response.authMethods
             .map((method) => {
-              const record = method as AcpSchemaV2.AuthMethod;
+              const record = method;
               const base = {
                 id: record.methodId,
                 name: record.name,
@@ -712,7 +709,7 @@ function toNegotiatingInitializeRequest(
     ...toV2InitializeRequest(request),
     clientCapabilities: request.clientCapabilities ?? {},
     ...(request.clientInfo === undefined ? {} : { clientInfo: request.clientInfo }),
-  } as unknown as AcpSchemaV1.InitializeRequest | AcpSchemaV2.InitializeRequest;
+  };
 }
 
 function isV2InitializeResponse(
@@ -831,10 +828,7 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
         const completePrompt =
           state.sessionUpdate === 'state_update' && state.state === 'idle'
             ? Effect.suspend(() => {
-                const idle = state as Extract<
-                  AcpSchema.SessionUpdate,
-                  { readonly sessionUpdate: 'state_update'; readonly state: 'idle' }
-                >;
+                const idle = state;
                 const completion = promptCompletions.get(normalized.sessionId);
                 if (completion === undefined) return Effect.void;
                 promptCompletions.delete(normalized.sessionId);
@@ -1113,9 +1107,7 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
               // with the v1 agentInfo/agentCapabilities response shape.
               const isV2 = isV2InitializeResponse(response);
               negotiatedProtocolGeneration = isV2 ? 2 : 1;
-              const normalized = isV2
-                ? normalizeInitializeResponse(response)
-                : (response as AcpSchema.InitializeResponse);
+              const normalized = isV2 ? normalizeInitializeResponse(response) : response;
               sessionDeleteSupported =
                 normalized.agentCapabilities?.sessionCapabilities?.delete != null;
               return normalized;
@@ -1172,7 +1164,7 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
             ),
       listSessions: (payload) =>
         callRpc(AGENT_METHODS.session_list, rpc[AGENT_METHODS.session_list](payload)).pipe(
-          Effect.map((response) => response as AcpSchema.ListSessionsResponse),
+          Effect.map((response) => response),
         ),
       forkSession: (payload) =>
         negotiatedProtocolGeneration === 1
@@ -1212,7 +1204,7 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
             ),
       closeSession: (payload) =>
         callRpc(AGENT_METHODS.session_close, rpc[AGENT_METHODS.session_close](payload)).pipe(
-          Effect.map((response) => response as AcpSchema.CloseSessionResponse),
+          Effect.map((response) => response),
         ),
       deleteSession: (payload) =>
         Effect.suspend(() =>
@@ -1254,9 +1246,7 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
         negotiatedProtocolGeneration === 1
           ? callRpc(
               AGENT_METHODS.session_set_config_option,
-              rpc[AGENT_METHODS.session_set_config_option](
-                payload as AcpSchemaV1.SetSessionConfigOptionRequest,
-              ),
+              rpc[AGENT_METHODS.session_set_config_option](payload),
             ).pipe(Effect.map((response) => response as AcpSchema.SetSessionConfigOptionResponse))
           : callRpc(
               AGENT_METHODS.session_set_config_option,

@@ -89,7 +89,7 @@ async function fetchJson(
 ): Promise<{ readonly status: number; readonly body: unknown }> {
   // @effect-diagnostics-next-line globalFetch:off - a page's request to the host, with no Effect in it.
   const response = await fetch(new URL(path, httpBaseUrl), init);
-  return { status: response.status, body: (await response.json()) as unknown };
+  return { status: response.status, body: await response.json() };
 }
 
 describe("the host's answers, read with hostWire's schemas", () => {

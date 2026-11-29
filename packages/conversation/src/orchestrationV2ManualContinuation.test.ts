@@ -33,22 +33,22 @@ const projection = (
 describe('unsentManualContinuationSource', () => {
   it('returns undefined when the source run no longer exists', () => {
     expect(
-      unsentManualContinuationSource(run('r2', 'ghost' as RunId), projection([run('r2')], [], [])),
+      unsentManualContinuationSource(run('r2', 'ghost'), projection([run('r2')], [], [])),
     ).toBeUndefined();
   });
 
   it('returns the source run when it never had an accepted attempt', () => {
     const source = run('src');
-    expect(
-      unsentManualContinuationSource(run('r2', 'src' as RunId), projection([source], [], [])),
-    ).toBe(source);
+    expect(unsentManualContinuationSource(run('r2', 'src'), projection([source], [], []))).toBe(
+      source,
+    );
   });
 
   it('returns undefined once the source attempt was accepted', () => {
     const a1 = attempt('a1', 'src', 1);
     expect(
       unsentManualContinuationSource(
-        run('r2', 'src' as RunId),
+        run('r2', 'src'),
         projection([run('src')], [a1], [turn('a1')]),
       ),
     ).toBeUndefined();
@@ -60,7 +60,7 @@ describe('unsentManualContinuationSource', () => {
     const a2 = attempt('a2', 'src', 2, 'steering_restart');
     expect(
       unsentManualContinuationSource(
-        run('r2', 'src' as RunId),
+        run('r2', 'src'),
         projection([source], [a1, a2], [turn('a1')]),
       ),
     ).toBe(source);
@@ -71,7 +71,7 @@ describe('unsentManualContinuationSource', () => {
     const a2 = attempt('a2', 'src', 2);
     expect(
       unsentManualContinuationSource(
-        run('r2', 'src' as RunId),
+        run('r2', 'src'),
         projection([run('src')], [a1, a2], [turn('a2')]),
       ),
     ).toBeUndefined();
@@ -79,32 +79,32 @@ describe('unsentManualContinuationSource', () => {
 
   it('walks a chain of manual continuations until a source that never delivered', () => {
     const root = run('root');
-    const mid = run('mid', 'root' as RunId);
-    expect(
-      unsentManualContinuationSource(run('r3', 'mid' as RunId), projection([root, mid], [], [])),
-    ).toBe(root);
+    const mid = run('mid', 'root');
+    expect(unsentManualContinuationSource(run('r3', 'mid'), projection([root, mid], [], []))).toBe(
+      root,
+    );
   });
 
   it('stops the chain at a source whose attempt was accepted', () => {
     const root = run('root');
-    const mid = run('mid', 'root' as RunId);
+    const mid = run('mid', 'root');
     const midAccepted = attempt('a-mid', 'mid', 1);
     const rootRestart = attempt('a-root', 'root', 1, 'steering_restart');
     // mid's accepted attempt already delivered the forwarded message, so
     // root's older steering restart is not still pending.
     expect(
       unsentManualContinuationSource(
-        run('r3', 'mid' as RunId),
+        run('r3', 'mid'),
         projection([root, mid], [midAccepted, rootRestart], [turn('a-mid')]),
       ),
     ).toBeUndefined();
   });
 
   it('stops on a cyclic continuation chain instead of looping', () => {
-    const a = run('a', 'b' as RunId);
-    const b = run('b', 'a' as RunId);
+    const a = run('a', 'b');
+    const b = run('b', 'a');
     expect(
-      unsentManualContinuationSource(run('c', 'a' as RunId), projection([a, b], [], [])),
+      unsentManualContinuationSource(run('c', 'a'), projection([a, b], [], [])),
     ).toBeUndefined();
   });
 
@@ -113,10 +113,7 @@ describe('unsentManualContinuationSource', () => {
     const a1 = attempt('a1', 'src', 1);
     const dropped = { ...turn('a1'), promptDropped: true as const };
     expect(
-      unsentManualContinuationSource(
-        run('r2', 'src' as RunId),
-        projection([source], [a1], [dropped]),
-      ),
+      unsentManualContinuationSource(run('r2', 'src'), projection([source], [a1], [dropped])),
     ).toBe(source);
   });
 });

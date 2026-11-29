@@ -35,6 +35,7 @@ vi.mock('node:worker_threads', async (importOriginal) => {
   class RecordedWorker extends actual.Worker {
     constructor(...args: ConstructorParameters<typeof actual.Worker>) {
       super(
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- TypeScript needs the tuple type to spread the choice into the constructor's arguments
         ...((silentWorkers.on
           ? ['setInterval(() => {}, 1 << 30);', { eval: true }]
           : failingWorkers.message !== undefined

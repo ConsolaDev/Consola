@@ -154,9 +154,7 @@ it.live.each(
           if (source === 'managed' && account === 'primary') {
             const commandMatch = /auth=\{command=(.*),args=(\[.*\]),timeout_ms=/u.exec(provider);
             assert.isNotNull(commandMatch);
-            const [command, helperArgs] = decodeCommand(
-              `[${commandMatch![1]},${commandMatch![2]}]`,
-            );
+            const [command, helperArgs] = decodeCommand(`[${commandMatch[1]},${commandMatch[2]}]`);
             const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
             const runHelper = Effect.gen(function* () {
               const child = yield* spawner.spawn(

@@ -272,7 +272,7 @@ describe('acpPermissionDisposition', () => {
         options: [],
         sessionId: 'permission-session',
         toolCall: { kind: 'edit', toolCallId: 'permission-tool-call', ...toolCall },
-      } as EffectAcpSchema.RequestPermissionRequest);
+      });
     const inside = [{ path: 'src/a.ts' }];
     assert.equal(edit({ locations: inside, rawInput: { path: 'src/a.ts' } }), 'allow');
     assert.equal(edit({ content: [{ type: 'diff', path: 'src/a.ts', newText: '' }] }), 'allow');

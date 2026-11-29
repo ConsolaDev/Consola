@@ -3966,7 +3966,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                     threadId,
                     runId: null,
                     nodeId: null,
-                    role: role as 'user' | 'assistant',
+                    role: role,
                     text,
                     attachments: [],
                     streaming: false,

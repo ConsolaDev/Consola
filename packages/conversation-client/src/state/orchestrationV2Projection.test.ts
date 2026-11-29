@@ -151,7 +151,7 @@ describe('applyOrchestrationV2ProjectionEvent', () => {
       threadId,
       occurredAt: later,
       payload: emptyProjection.thread,
-    } as OrchestrationV2DomainEvent);
+    });
     expect(next?.updatedAt).toEqual(emptyProjection.thread.updatedAt);
   });
 

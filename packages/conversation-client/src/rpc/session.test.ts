@@ -170,7 +170,7 @@ const makeFactory = Effect.fn('TestRpcSessionFactory.make')(function* (
     const socket = new TestWebSocket(url, sentChanges);
     sockets.push(socket);
     Queue.offerUnsafe(sockets.changes, undefined);
-    return socket as unknown as globalThis.WebSocket;
+    return socket;
   });
   const factory = yield* RpcSession.RpcSessionFactory.pipe(
     Effect.provide(RpcSession.layer(options)),

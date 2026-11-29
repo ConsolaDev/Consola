@@ -453,7 +453,7 @@ const stripProxyArgumentsToolSummary = (
   ) {
     next = {
       ...next,
-      arguments: omitToolSummary(next.arguments as Record<string, unknown>),
+      arguments: omitToolSummary(next.arguments),
     };
   }
   return next;
@@ -461,9 +461,9 @@ const stripProxyArgumentsToolSummary = (
 
 function stripAntigravityToolSummary(value: unknown): unknown {
   if (!Predicate.isObject(value) || Array.isArray(value)) return value;
-  let next = stripProxyArgumentsToolSummary(value as Record<string, unknown>);
+  let next = stripProxyArgumentsToolSummary(value);
   if (Predicate.isObject(next.Arguments) && !Array.isArray(next.Arguments)) {
-    const strippedArgs = stripProxyArgumentsToolSummary(next.Arguments as Record<string, unknown>);
+    const strippedArgs = stripProxyArgumentsToolSummary(next.Arguments);
     if (strippedArgs !== next.Arguments) {
       next = { ...next, Arguments: strippedArgs };
     }

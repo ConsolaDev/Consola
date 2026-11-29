@@ -62,7 +62,7 @@ export const deriveProviderInstanceConfigMap = (
     }
   }
 
-  return merged as ProviderInstanceConfigMap;
+  return merged;
 };
 
 // A label is display-only, so only kind and config can change what a vault returns.

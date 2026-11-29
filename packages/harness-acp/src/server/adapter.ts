@@ -10236,7 +10236,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
         ) {
           const blocks: EffectAcpSchema.ContentBlock[] = [];
           for (const attachment of attachments.filter(isProviderNativeImageAttachment)) {
-            const path = host.resolveAttachmentPath(attachment as ChatAttachment);
+            const path = host.resolveAttachmentPath(attachment);
             if (path === null) {
               return yield* new ProviderAdapter.ProviderAdapterProtocolError({
                 driver,
@@ -12006,9 +12006,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                             'ACP runtime does not expose its required process-group teardown; the session is poisoned',
                           ).pipe(Effect.flatMap(Effect.fail));
                         }
-                        const teardownExit = yield* runtime.terminateProcessGroup!.pipe(
-                          Effect.exit,
-                        );
+                        const teardownExit = yield* runtime.terminateProcessGroup.pipe(Effect.exit);
                         if (Exit.isFailure(teardownExit)) {
                           return yield* poisonTeardown(
                             'ACP runtime process-group teardown failed; the session is poisoned',

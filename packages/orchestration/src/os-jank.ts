@@ -151,7 +151,7 @@ export const fixPath = Effect.fn('fixPath')(function* (options?: {
       Effect.catchDefect((defect) =>
         Effect.sync(() => {
           logPathHydrationWarning('Failed to hydrate PATH from the user environment.', defect);
-          return {} as Partial<NodeJS.ProcessEnv>;
+          return {};
         }),
       ),
     );

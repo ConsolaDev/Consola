@@ -1165,7 +1165,7 @@ export const make = Effect.gen(function* () {
                 cwd: input.cwd,
                 action: input.action,
                 ...event,
-              } as GitActionProgressEvent)
+              })
             : Effect.void;
 
         return {
@@ -2673,7 +2673,7 @@ export const make = Effect.gen(function* () {
             cwd,
             action,
             ...event,
-          } as GitActionProgressEvent)
+          })
         : Effect.void;
 
     const customCommit = parseCustomCommitMessage(commitMessage ?? '');

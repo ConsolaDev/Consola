@@ -232,12 +232,12 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
               span.attributes.get('rpc.request_id') === index + 1,
           );
           assert.isDefined(request);
-          assert.equal(request!.attributes.get('rpc.method'), method);
-          assert.equal(request!.attributes.get('rpc.system'), 'jsonrpc');
-          assert.equal(request!.status._tag, 'Ended');
-          if (request!.status._tag === 'Ended') {
+          assert.equal(request.attributes.get('rpc.method'), method);
+          assert.equal(request.attributes.get('rpc.system'), 'jsonrpc');
+          assert.equal(request.status._tag, 'Ended');
+          if (request.status._tag === 'Ended') {
             assert.equal(
-              request!.status.exit._tag,
+              request.status.exit._tag,
               index === 1 || index === 2 ? 'Failure' : 'Success',
             );
           }
@@ -246,13 +246,13 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
               (span) =>
                 span.name === `CodexAppServerProtocol.request.${phase}` &&
                 span.parent?._tag === 'Some' &&
-                span.parent.value.spanId === request!.spanId,
+                span.parent.value.spanId === request.spanId,
             );
             assert.isDefined(child);
-            assert.equal(child!.traceId, request!.traceId);
-            assert.equal(child!.attributes.get('rpc.method'), method);
-            assert.equal(child!.attributes.get('rpc.request_id'), index + 1);
-            assert.equal(child!.status._tag, 'Ended');
+            assert.equal(child.traceId, request.traceId);
+            assert.equal(child.attributes.get('rpc.method'), method);
+            assert.equal(child.attributes.get('rpc.request_id'), index + 1);
+            assert.equal(child.status._tag, 'Ended');
           }
         }
         const failedSend = yield* transport

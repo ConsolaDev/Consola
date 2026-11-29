@@ -5298,7 +5298,7 @@ function streamedMessageEvent(input: {
       createdAt: now,
       updatedAt: now,
     },
-  } as ProviderAdapter.ProviderAdapterV2Event;
+  };
 }
 
 it.effect("drops a child's held text once the child is handed to another run", () =>

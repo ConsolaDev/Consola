@@ -251,13 +251,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))('AntigravityAuth'
       assert.isNull(other.authorizationUrl);
       assert.isNull(other.flowId);
       const stolen = yield* harness.auth.controller
-        .complete(otherOwner, { flowId: state.flowId!, callbackUrl })
+        .complete(otherOwner, { flowId: state.flowId, callbackUrl })
         .pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(stolen));
       assert.equal(harness.forwarded(), 0);
 
       const verifying = yield* harness.auth.controller.complete(owner, {
-        flowId: state.flowId!,
+        flowId: state.flowId,
         callbackUrl,
       });
       assert.equal(verifying.phase, 'verifying');

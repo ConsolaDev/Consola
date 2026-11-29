@@ -1222,7 +1222,7 @@ describe('MuseAdapterV2', () => {
         yield* fake.emit('approval/requested', child);
         const decision = yield* fake.takeCall('approval/decide');
         assert.strictEqual(decision.params.choiceId, 'once');
-        const snapshot = yield* harness.runtime.readThreadSnapshot!({
+        const snapshot = yield* harness.runtime.readThreadSnapshot({
           providerThread: harness.providerThread,
         });
         assert.deepStrictEqual(snapshot.runtimeRequests, []);
@@ -1304,7 +1304,7 @@ describe('MuseAdapterV2', () => {
       assert.strictEqual(asked.runtimeRequest.status, 'pending');
       const waiting = yield* harness.takeEvent('provider_session.updated');
       assert.strictEqual(waiting.providerSession.status, 'waiting');
-      const snapshot = yield* harness.runtime.readThreadSnapshot!({
+      const snapshot = yield* harness.runtime.readThreadSnapshot({
         providerThread: harness.providerThread,
       });
       assert.deepStrictEqual(snapshot.runtimeRequests, [asked.runtimeRequest]);
@@ -1456,16 +1456,18 @@ describe('MuseAdapterV2', () => {
       const harness = yield* makeHarness(fake);
       const turn = yield* startConversation(harness, fake);
       const input = yield* turnInput(harness.providerThread);
-      const invalid = yield* harness.runtime.steerTurn!({
-        threadId: THREAD_ID,
-        runId: input.runId,
-        providerThread: harness.providerThread,
-        providerTurnId: ProviderTurnId.make('unrelated-turn'),
-        message: input.message,
-      }).pipe(Effect.exit);
+      const invalid = yield* harness.runtime
+        .steerTurn({
+          threadId: THREAD_ID,
+          runId: input.runId,
+          providerThread: harness.providerThread,
+          providerTurnId: ProviderTurnId.make('unrelated-turn'),
+          message: input.message,
+        })
+        .pipe(Effect.exit);
       assert.strictEqual(invalid._tag, 'Failure');
       assert.isFalse(fake.calls.some((call) => call.method === 'turn/steer'));
-      yield* harness.runtime.steerTurn!({
+      yield* harness.runtime.steerTurn({
         threadId: THREAD_ID,
         runId: input.runId,
         providerThread: harness.providerThread,
@@ -1516,7 +1518,7 @@ describe('MuseAdapterV2', () => {
       assert.strictEqual(resumed.params.excludeItems, true);
       assert.isFalse(fake.calls.some((call) => call.method === 'session/start'));
       assert.strictEqual(harness.providerThread.nativeThreadRef?.nativeId, 'saved-session');
-      const snapshot = yield* harness.runtime.readThreadSnapshot!({
+      const snapshot = yield* harness.runtime.readThreadSnapshot({
         providerThread: harness.providerThread,
       });
       assert.strictEqual(snapshot.providerThread.nativeThreadRef?.nativeId, 'saved-session');

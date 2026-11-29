@@ -4865,7 +4865,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       });
       const harness = yield* makeCodexReplayHarness(transcript);
       assert.isDefined(harness.runtime.compactThread);
-      yield* harness.runtime.compactThread!(
+      yield* harness.runtime.compactThread(
         makeCodexTestTurnInput({
           threadId: harness.threadId,
           providerThread: harness.providerThread,
@@ -10122,7 +10122,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         assert.isDefined(cancelledWait);
         assert.isAbove(
           terminalIndex,
-          harness.events.indexOf(cancelledWait!),
+          harness.events.indexOf(cancelledWait),
           'orphaned wait terminalization must precede turn.terminal',
         );
 

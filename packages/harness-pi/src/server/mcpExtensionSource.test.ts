@@ -78,9 +78,9 @@ describe('Pi orchestration prompt section', () => {
     for (const event of events) {
       const result = await hook(event, { ui: { notify: assert.fail } });
       assert.isDefined(result);
-      assert.isTrue(result!.systemPrompt.startsWith(`${event.systemPrompt}\n\n`));
-      assert.include(result!.systemPrompt, 'orchestrator_capabilities');
-      assert.include(result!.systemPrompt, PULL_REQUEST_LINKING_INSTRUCTIONS);
+      assert.isTrue(result.systemPrompt.startsWith(`${event.systemPrompt}\n\n`));
+      assert.include(result.systemPrompt, 'orchestrator_capabilities');
+      assert.include(result.systemPrompt, PULL_REQUEST_LINKING_INSTRUCTIONS);
     }
   });
 
@@ -192,7 +192,7 @@ describe('Pi MCP tool exposure', () => {
     await bridge.handlers.get('session_start')!({ systemPrompt: '' }, discoveryContext);
     const start = bridge.handlers.get('before_agent_start');
     assert.isDefined(start);
-    const prompt = await start!({ systemPrompt: 'Pi system prompt' }, discoveryContext);
+    const prompt = await start({ systemPrompt: 'Pi system prompt' }, discoveryContext);
     assert.include(prompt?.systemPrompt ?? '', 'orchestrator_capabilities');
     assert.equal(bridge.servers.length, 0);
     assert.equal(bridge.tools.length, 8);
@@ -385,7 +385,7 @@ describe('Pi MCP tool exposure', () => {
       const tool = bridge.tools.find((tool) => tool.name === 'mcp__t3-code__preview_snapshot');
       assert.isDefined(tool);
       const controller = new AbortController();
-      const result = await tool!.execute('call-1', { depth: 2 }, controller.signal);
+      const result = await tool.execute('call-1', { depth: 2 }, controller.signal);
       assert.equal(result.content[0]?.text, 'browser snapshot');
       assert.strictEqual(bridge.transports.at(-1)?.signal, controller.signal);
       assert.equal(bridge.transports.at(-1)?.url, 'http://fixture.invalid/mcp');
@@ -553,16 +553,16 @@ describe('Pi tool discovery permissions', () => {
     for (const builtinPath of ['builtin:tool-search', '<builtin:tool-search>']) {
       searchPath = builtinPath;
       assert.isUndefined(
-        await toolCall!({ toolName: 'tool_search', input: { query: 'preview_snapshot' } }, ctx),
+        await toolCall({ toolName: 'tool_search', input: { query: 'preview_snapshot' } }, ctx),
       );
     }
     assert.equal(confirmations.length, 0);
-    const result = await toolCall!({ toolName: 'mcp__t3-code__preview_snapshot', input: {} }, ctx);
+    const result = await toolCall({ toolName: 'mcp__t3-code__preview_snapshot', input: {} }, ctx);
     assert.equal(result?.block, true);
     assert.deepEqual(confirmations, ['Allow mcp__t3-code__preview_snapshot?']);
 
     searchPath = '/extensions/custom-search.ts';
-    const replaced = await toolCall!({ toolName: 'tool_search', input: {} }, ctx);
+    const replaced = await toolCall({ toolName: 'tool_search', input: {} }, ctx);
     assert.equal(replaced?.block, true);
     assert.equal(confirmations.at(-1), 'Allow tool_search?');
   });
@@ -615,7 +615,7 @@ async function loadRequestHook() {
   const setServiceTier = commands.get(PI_CONSOLA_SERVICE_TIER_COMMAND);
   assert.isDefined(hook);
   assert.isDefined(setServiceTier);
-  return Object.assign(hook!, { setServiceTier: setServiceTier! });
+  return Object.assign(hook, { setServiceTier: setServiceTier });
 }
 
 describe('Pi service tier', () => {

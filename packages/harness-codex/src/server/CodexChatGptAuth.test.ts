@@ -1596,7 +1596,7 @@ it.effect('primary completes OAuth and destination imports and owns the refresh 
       assert.strictEqual(h.bytes.size, before);
       assert.isTrue(Option.isNone(yield* h.auth.read));
       let stopped = false;
-      const imported = yield* destination.auth.controller.importProfile!(
+      const imported = yield* destination.auth.controller.importProfile(
         result.profile,
         Effect.sync(() => {
           stopped = true;
@@ -1625,7 +1625,7 @@ it.effect('primary completes OAuth and destination imports and owns the refresh 
       const saved = Option.getOrThrow(yield* destination.auth.read);
       assert.strictEqual(saved.clientId, result.profile.registration.clientId);
       assert.strictEqual(saved.refreshToken, 'initial-refresh');
-      const reconnect = yield* destination.auth.controller.reconnectProfile!('chatgpt');
+      const reconnect = yield* destination.auth.controller.reconnectProfile('chatgpt');
       assert.strictEqual(reconnect?.idTokenHint, result.profile.credentials.idToken);
       assert.isFalse('refreshToken' in reconnect!);
       const store = yield* ProviderCredentialStore.make('codex-chatgpt', instanceId).pipe(
@@ -1665,7 +1665,7 @@ it.effect('transferred profiles reject mismatched identities without overwriting
       yield* h.phase('succeeded');
       const profile = yield* h.auth.exportProfile;
       const destination = yield* h.destination;
-      yield* destination.auth.controller.importProfile!(profile, Effect.void);
+      yield* destination.auth.controller.importProfile(profile, Effect.void);
       const original = Option.getOrThrow(yield* destination.auth.read);
       for (const credentials of [
         { ...profile.credentials, subject: 'wrong-user' },
@@ -1674,10 +1674,9 @@ it.effect('transferred profiles reject mismatched identities without overwriting
         { ...profile.credentials, scopes: ['openid'] },
         { ...profile.credentials, expiresAt: 0 },
       ]) {
-        const result = yield* destination.auth.controller.importProfile!(
-          { ...profile, credentials },
-          Effect.void,
-        ).pipe(Effect.result);
+        const result = yield* destination.auth.controller
+          .importProfile({ ...profile, credentials }, Effect.void)
+          .pipe(Effect.result);
         assert.strictEqual(result._tag, 'Failure');
         assert.deepEqual(Option.getOrThrow(yield* destination.auth.read), original);
       }
@@ -1691,7 +1690,7 @@ it.effect('primary handoff reuses the selected registration and ID token hint', 
       const h = yield* makeHarness;
       yield* h.signIn;
       yield* h.phase('succeeded');
-      const profile = yield* h.auth.controller.reconnectProfile!('chatgpt');
+      const profile = yield* h.auth.controller.reconnectProfile('chatgpt');
       const waiting = yield* Deferred.make<{ authorizationUrl: string | null }>();
       const resultFiber = yield* h.handoff(profile).pipe(
         Stream.tap((state) =>

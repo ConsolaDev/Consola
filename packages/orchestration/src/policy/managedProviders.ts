@@ -405,7 +405,7 @@ export function makeManagedProviders(
     // A cleared selection falls back to the text generation model, which is resolved afterwards.
     const result: ServerSettings = {
       ...settings,
-      providerInstances: providerInstances as ServerSettings['providerInstances'],
+      providerInstances: providerInstances,
       // An allow-list names agent drivers; text generators would send code to any other API.
       ...(allowed === undefined ? {} : { textGenerators: {} }),
       sourceControlWriterModelSelection: allowedSelection(
@@ -593,7 +593,7 @@ export function makeManagedProviders(
       _tag: 'Allowed',
       settings: {
         ...next,
-        providerInstances: providerInstances as ServerSettings['providerInstances'],
+        providerInstances: providerInstances,
       },
     };
   };

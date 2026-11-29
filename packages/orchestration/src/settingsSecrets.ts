@@ -176,6 +176,7 @@ function mapSecretFieldGroups(
     }),
   );
 
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the settings' keys are branded ids, which Object.fromEntries types as plain strings
   const sourceControlHosts = Object.fromEntries(
     Object.entries(settings.sourceControlHosts).map(([kind, fields]) => [
       kind,
@@ -329,6 +330,7 @@ export function withoutRedirectedSecrets(
   const simlockHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
   return {
     ...next,
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the settings' keys are branded ids, which Object.fromEntries types as plain strings
     providerInstances: Object.fromEntries(
       Object.entries(next.providerInstances).map(([instanceId, instance]) => {
         const fields = providerSecretDestinations.get(instance.driver);
@@ -344,6 +346,7 @@ export function withoutRedirectedSecrets(
         ];
       }),
     ) as ServerSettings['providerInstances'],
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the settings' keys are branded ids, which Object.fromEntries types as plain strings
     usageLimitSources: Object.fromEntries(
       Object.entries(next.usageLimitSources).map(([id, source]) => [
         id,
@@ -355,6 +358,7 @@ export function withoutRedirectedSecrets(
         ),
       ]),
     ) as ServerSettings['usageLimitSources'],
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the settings' keys are branded ids, which Object.fromEntries types as plain strings
     textGenerators: Object.fromEntries(
       Object.entries(next.textGenerators).map(([id, generator]) => [
         id,

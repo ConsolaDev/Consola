@@ -636,7 +636,7 @@ it.layer(
           Effect.provideService(HostProcess.Environment, { PATH: npmBinDir }),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
-        const fiber = yield* Effect.forkChild(capabilities.lookupLatestVersion!);
+        const fiber = yield* Effect.forkChild(capabilities.lookupLatestVersion);
         yield* Deferred.await(viewStarted);
         yield* Fiber.interrupt(fiber);
         expect(cacheDirs).toHaveLength(1);

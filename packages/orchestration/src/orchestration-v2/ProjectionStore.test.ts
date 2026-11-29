@@ -5009,7 +5009,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       const blockedRunsPlan = deferredPlan.find((row) => row.detail === 'MATERIALIZE blocked_runs');
       assert.isDefined(blockedRunsPlan);
       const blockedLookup = deferredPlan.find(
-        (row) => row.parent === blockedRunsPlan!.id && row.detail.startsWith('SEARCH '),
+        (row) => row.parent === blockedRunsPlan.id && row.detail.startsWith('SEARCH '),
       );
       assert.include(blockedLookup?.detail ?? '', 'run_id=?');
       assert.lengthOf(deferred.projection.visibleTurnItems, 3);
@@ -5520,8 +5520,8 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         const tailSearch = liveStatements.find(([query]) => query.includes('visible_tail'));
         assert.isDefined(tailSearch);
         const plan = copy
-          .prepare(`EXPLAIN QUERY PLAN ${tailSearch![0]}`)
-          .all(...(tailSearch![1] as readonly NodeSqlite.SQLInputValue[]))
+          .prepare(`EXPLAIN QUERY PLAN ${tailSearch[0]}`)
+          .all(...(tailSearch[1] as readonly NodeSqlite.SQLInputValue[]))
           .map((row) => String(row.detail));
         assert.isTrue(
           plan.some((detail) => detail.includes('turn_items_conversation_idx')),
@@ -5654,7 +5654,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       );
       const hiddenSuffixCursor = hiddenSuffixPage.historyCursor;
       assert.isNotNull(hiddenSuffixCursor);
-      const hiddenSuffixAnchor = TurnItemId.make(decodeThreadHistoryCursor(hiddenSuffixCursor!).si);
+      const hiddenSuffixAnchor = TurnItemId.make(decodeThreadHistoryCursor(hiddenSuffixCursor).si);
       const hiddenSuffixOlderSnapshot = yield* projectionStore.getThreadSnapshotWindow(threadId, {
         rowLimit: sqlPageLimit,
         anchorItemId: hiddenSuffixAnchor,
@@ -5662,7 +5662,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       const hiddenSuffixOlderPage = selectHistoryPageFromCursor({
         policy: { ...THREAD_HISTORY_PAGE_POLICY, maxUserTurns: undefined },
         items: hiddenSuffixOlderSnapshot.projection.visibleTurnItems,
-        cursor: hiddenSuffixCursor!,
+        cursor: hiddenSuffixCursor,
         snapshotSequence: hiddenSuffixOlderSnapshot.snapshotSequence,
       });
       assert.lengthOf(hiddenSuffixOlderPage.items, 75);

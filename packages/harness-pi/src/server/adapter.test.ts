@@ -511,7 +511,7 @@ const makeFakePiWithResponses = Effect.fnUntraced(function* (
         deferredStateRequest = undefined;
         yield* emit({
           type: 'response',
-          id: record!['id'],
+          id: record['id'],
           command: 'get_state',
           success: true,
           data,
@@ -1588,8 +1588,8 @@ describe('PiAdapterV2', () => {
       const dialog = requests[0]?.runtimeRequest;
       assert.isDefined(dialog, 'Pi buffered the dialog needed to finish model selection');
       assert.equal(requests[0]?.threadId, THREAD_ID);
-      assert.isNull(dialog!.providerTurnId);
-      yield* runtime.respondToRuntimeRequest({ requestId: dialog!.id, decision: 'accept' });
+      assert.isNull(dialog.providerTurnId);
+      yield* runtime.respondToRuntimeRequest({ requestId: dialog.id, decision: 'accept' });
       const response = yield* fake.takeRequest('extension_ui_response');
       assert.equal(response['id'], 'model-selection-dialog');
       assert.isTrue(response['confirmed']);
@@ -1606,7 +1606,7 @@ describe('PiAdapterV2', () => {
       assert.equal(prompt['streamingBehavior'], 'steer');
       const resolved = yield* takeEvent(
         (event) =>
-          event.type === 'runtime_request.updated' && event.runtimeRequest.id === dialog!.id,
+          event.type === 'runtime_request.updated' && event.runtimeRequest.id === dialog.id,
       );
       assert.isTrue(
         resolved.type === 'runtime_request.updated' &&
@@ -5281,7 +5281,7 @@ describe('PiAdapterV2', () => {
       yield* takeEvent(
         (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'compaction',
       );
-      yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });
+      yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId });
       assert.isFalse(fake.allRequests().some((request) => request['type'] === 'abort'));
       yield* fake.closeStdout;
       const terminal = yield* takeEvent((event) => event.type === 'turn.terminal');
@@ -6934,7 +6934,7 @@ describe('PiAdapterV2', () => {
 
       yield* runtime.interruptTurn({
         providerThread,
-        providerTurnId: providerTurnId!,
+        providerTurnId: providerTurnId,
         requestRuntimeRestart: true,
       });
       yield* fake.takeRequest('abort');
@@ -6988,7 +6988,7 @@ describe('PiAdapterV2', () => {
       const retrying = yield* takeEvent(
         (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'error',
       );
-      yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });
+      yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId });
       yield* fake.takeRequest('abort');
       yield* fake.emit({ type: 'agent_settled' });
 
@@ -7249,7 +7249,7 @@ describe('PiAdapterV2', () => {
           const stop = yield* Effect.forkChild(
             runtime.interruptTurn({
               providerThread,
-              providerTurnId: providerTurnId!,
+              providerTurnId: providerTurnId,
               requestRuntimeRestart: true,
             }),
           );
@@ -7272,7 +7272,7 @@ describe('PiAdapterV2', () => {
           yield* fake.emit({ type: 'response', id: abort['id'], command: 'abort', success: true });
           yield* Fiber.join(stop);
         } else {
-          yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });
+          yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId });
           assert.isFalse(fake.allRequests().some((request) => request['type'] === 'abort'));
         }
         yield* fake.closeStdout;
@@ -7319,7 +7319,7 @@ describe('PiAdapterV2', () => {
         threadId: THREAD_ID,
         runId: RunId.make('run:thread-pi-test:1'),
         providerThread,
-        providerTurnId: providerTurnId!,
+        providerTurnId: providerTurnId,
         message: {
           messageId: 'message:thread-pi-test:steer-during-compaction' as never,
           text: 'Steer during compaction',
@@ -7430,7 +7430,7 @@ describe('PiAdapterV2', () => {
         (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'compaction',
       );
 
-      yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });
+      yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId });
       assert.isFalse(fake.allRequests().some((request) => request['type'] === 'abort'));
       yield* fake.closeStdout;
       const terminal = yield* takeEvent((event) => event.type === 'turn.terminal');
@@ -7469,7 +7469,7 @@ describe('PiAdapterV2', () => {
         threadId: THREAD_ID,
         runId: RunId.make('run:thread-pi-test:1'),
         providerThread,
-        providerTurnId: providerTurnId!,
+        providerTurnId: providerTurnId,
         message: {
           messageId,
           text: 'Steer behind a command',
@@ -7484,7 +7484,7 @@ describe('PiAdapterV2', () => {
       if (status === 'completed') {
         yield* fake.emit({ type: 'message_start', message: { role: 'user' } });
       } else {
-        yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });
+        yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId });
         yield* fake.takeRequest('abort');
         fake.setStreaming(false);
         yield* fake.emit({ type: 'agent_settled', aborted: true });
@@ -7545,7 +7545,7 @@ describe('PiAdapterV2', () => {
         threadId: THREAD_ID,
         runId: RunId.make('run:thread-pi-test:1'),
         providerThread,
-        providerTurnId: providerTurnId!,
+        providerTurnId: providerTurnId,
         message: {
           messageId: 'message:thread-pi-test:late-steer' as never,
           text: compact ? '/compact' : 'Continue after settlement',

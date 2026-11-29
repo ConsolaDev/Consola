@@ -309,7 +309,7 @@ export function deserializeRunResult(result: SerializedRunResult): RunResult {
   return {
     ...result,
     error: deserializeWorkerError(result.error),
-  } as RunResult;
+  };
 }
 
 function jsonReplacer(_key: string, value: unknown): unknown {

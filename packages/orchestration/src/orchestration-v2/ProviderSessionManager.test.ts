@@ -802,7 +802,7 @@ function layerTest(input: {
 
 const fakeHttpServer = HttpServer.HttpServer.of({
   address: NetAddress.inetAddressFromIpStringUnsafe('127.0.0.1', 43_123),
-  serve: (() => Effect.void) as HttpServer.HttpServer['Service']['serve'],
+  serve: () => Effect.void,
 });
 
 const fakeEnvironment = ServerEnvironment.ServerEnvironment.of({
@@ -1394,12 +1394,12 @@ it.effect('ProviderSessionManagerV2 cleans up an open interrupted mid-handshake'
       const issued = (yield* Ref.get(mcpConfigs)).at(-1);
       const token = issued?.authorizationHeader.replace(/^Bearer\s+/, '');
       assert.isDefined(token);
-      assert.isDefined(yield* registry.resolve(token!));
+      assert.isDefined(yield* registry.resolve(token));
 
       yield* Fiber.interrupt(opening);
 
       assert.equal((yield* Ref.get(state)).closeCount, 1);
-      assert.isUndefined(yield* registry.resolve(token!));
+      assert.isUndefined(yield* registry.resolve(token));
       assert.isUndefined(yield* mcpSessions.read(threadId));
       assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));
 
@@ -1413,7 +1413,7 @@ it.effect('ProviderSessionManagerV2 cleans up an open interrupted mid-handshake'
       assert.equal(projection.providerSessions.at(-1)?.status, 'ready');
 
       yield* manager.close(providerSessionId);
-      assert.isUndefined(yield* registry.resolve(replacementToken!));
+      assert.isUndefined(yield* registry.resolve(replacementToken));
     });
 
     yield* effect.pipe(
@@ -1614,7 +1614,7 @@ it.effect(
 
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
-        yield* Queue.offer(queue!, {
+        yield* Queue.offer(queue, {
           type: 'turn.terminal',
           driver: CODEX_DRIVER,
           providerThreadId: providerThreadOf(threadA).id,
@@ -2020,7 +2020,7 @@ it.effect(
         const oldQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(oldQueue);
         const statuses = [{ key: 'watch', text: 'Watching 4 files' }];
-        yield* Queue.offer(oldQueue!, {
+        yield* Queue.offer(oldQueue, {
           type: 'provider_session.updated',
           driver: CODEX_DRIVER,
           providerSession: { ...runtime.providerSession, extensionStatuses: statuses },
@@ -2074,7 +2074,7 @@ it.effect(
         const replacementClient = yield* replacement.subscribeEvents!;
         const newQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(newQueue);
-        yield* Queue.offer(oldQueue!, {
+        yield* Queue.offer(oldQueue, {
           type: 'provider_session.updated',
           driver: CODEX_DRIVER,
           providerSession: {
@@ -2082,7 +2082,7 @@ it.effect(
             extensionStatuses: [{ key: 'stale', text: 'Old session' }],
           },
         });
-        yield* Queue.offer(newQueue!, {
+        yield* Queue.offer(newQueue, {
           type: 'provider_session.updated',
           driver: CODEX_DRIVER,
           providerSession: {
@@ -2214,7 +2214,7 @@ const idleReleaseAroundRun = (start: 'compactThread' | 'resumeTurn') =>
 
       const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(queue);
-      yield* Queue.offer(queue!, {
+      yield* Queue.offer(queue, {
         type: 'turn.terminal',
         driver: CODEX_DRIVER,
         providerThreadId: providerThread.id,
@@ -2278,7 +2278,7 @@ it.effect.each(['session metadata', 'session status changes', 'provider work'] a
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
         const waitingSession = { ...runtime.providerSession, status: 'waiting' as const };
-        yield* Queue.offer(queue!, {
+        yield* Queue.offer(queue, {
           type: 'provider_session.updated',
           driver: CODEX_DRIVER,
           providerSession: waitingSession,
@@ -2287,7 +2287,7 @@ it.effect.each(['session metadata', 'session status changes', 'provider work'] a
 
         for (const text of ['Watching 1 file', 'Watching 2 files']) {
           yield* TestClock.adjust('300 millis');
-          yield* Queue.offer(queue!, {
+          yield* Queue.offer(queue, {
             type: 'provider_session.updated',
             driver: CODEX_DRIVER,
             providerSession: {
@@ -2300,7 +2300,7 @@ it.effect.each(['session metadata', 'session status changes', 'provider work'] a
         yield* TestClock.adjust('300 millis');
         const statuses = [{ key: 'watch', text: 'Watching 3 files' }];
         yield* Queue.offer(
-          queue!,
+          queue,
           activity === 'provider work'
             ? {
                 type: 'provider_thread.updated',
@@ -2383,7 +2383,7 @@ it.effect('ProviderSessionManagerV2 interrupts event subscriptions on server shu
       const activeSubscription = yield* runtime.subscribeEvents!;
       const adapterQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(adapterQueue);
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'provider_session.updated',
         driver: CODEX_DRIVER,
         providerSession: runtime.providerSession,
@@ -2435,7 +2435,7 @@ it.effect('ProviderSessionManagerV2 drains subscribers when the provider stops',
         driver: CODEX_DRIVER,
         nativeTurnId: 'provider-stop-turn',
       });
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'turn.terminal',
         driver: CODEX_DRIVER,
         providerThreadId,
@@ -2445,7 +2445,7 @@ it.effect('ProviderSessionManagerV2 drains subscribers when the provider stops',
         failure: null,
         threadDisposition: 'reusable',
       });
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'provider_session.updated',
         driver: CODEX_DRIVER,
         providerSession: {
@@ -2454,7 +2454,7 @@ it.effect('ProviderSessionManagerV2 drains subscribers when the provider stops',
           updatedAt: now,
         },
       });
-      yield* Queue.end(adapterQueue!);
+      yield* Queue.end(adapterQueue);
 
       const events = Array.from(yield* Fiber.join(collected));
       assert.deepEqual(
@@ -2541,14 +2541,14 @@ it.effect('ProviderSessionManagerV2 fails a turn whose provider retry never resu
           startedAt: now,
           updatedAt: now,
         });
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'turn_item.updated',
         driver: CODEX_DRIVER,
         turnItem: retryItem('running'),
       });
       yield* Queue.take(published);
       const offerOutput = (outputThreadId: ThreadId) =>
-        Queue.offer(adapterQueue!, {
+        Queue.offer(adapterQueue, {
           type: 'turn_item.updated',
           driver: CODEX_DRIVER,
           turnItem: {
@@ -2585,12 +2585,12 @@ it.effect('ProviderSessionManagerV2 fails a turn whose provider retry never resu
       assert.equal((yield* Ref.get(state)).interruptCount, 0);
       yield* TestClock.adjust('1 minute');
       yield* Deferred.await(interrupted);
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'turn_item.updated',
         driver: CODEX_DRIVER,
         turnItem: retryItem('interrupted'),
       });
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'provider_turn.updated',
         driver: CODEX_DRIVER,
         threadId,
@@ -2608,7 +2608,7 @@ it.effect('ProviderSessionManagerV2 fails a turn whose provider retry never resu
           completedAt: now,
         },
       });
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'turn.terminal',
         driver: CODEX_DRIVER,
         providerThreadId: providerThread.id,
@@ -2618,12 +2618,12 @@ it.effect('ProviderSessionManagerV2 fails a turn whose provider retry never resu
         failure: null,
         threadDisposition: 'reusable',
       });
-      yield* Queue.offer(adapterQueue!, {
+      yield* Queue.offer(adapterQueue, {
         type: 'provider_session.updated',
         driver: CODEX_DRIVER,
         providerSession: { ...runtime.providerSession, status: 'stopped', updatedAt: now },
       });
-      yield* Queue.end(adapterQueue!);
+      yield* Queue.end(adapterQueue);
 
       const events = Array.from(yield* Fiber.join(collected));
       const terminal = events.find((event) => event.type === 'turn.terminal');
@@ -2735,18 +2735,18 @@ it.effect(
         assert.equal(captured?.endpoint, 'http://127.0.0.1:43123/mcp');
         const token = captured?.authorizationHeader.replace(/^Bearer\s+/, '');
         assert.isDefined(token);
-        const resolved = yield* registry.resolve(token!);
+        const resolved = yield* registry.resolve(token);
         assert.equal(resolved?.thread.threadId, threadId);
         assert.deepEqual(
           resolved?.capabilities,
           new Set(['preview', 'orchestration', 'worktree', 'pull-requests', 'issues']),
         );
 
-        assert.isFalse(yield* captured!.hasPendingWake!);
+        assert.isFalse(yield* captured.hasPendingWake!);
 
         yield* manager.close(providerSessionId);
         assert.isUndefined(yield* mcpSessions.read(threadId));
-        assert.isUndefined(yield* registry.resolve(token!));
+        assert.isUndefined(yield* registry.resolve(token));
       });
 
       yield* effect.pipe(
@@ -2806,7 +2806,7 @@ it.effect.each([
           '',
         );
         assert.isDefined(token);
-        assert.equal((yield* registry.resolve(token!))?.thread.subagent, subagent);
+        assert.equal((yield* registry.resolve(token))?.thread.subagent, subagent);
         yield* manager.close(providerSessionId);
       });
 
@@ -2848,7 +2848,7 @@ it.effect(
         assert.isDefined(captured);
         assert.equal(captured?.browserToolsAvailable, false);
         const token = captured?.authorizationHeader.replace(/^Bearer\s+/, '');
-        const resolved = yield* registry.resolve(token!);
+        const resolved = yield* registry.resolve(token);
         assert.deepEqual(
           resolved?.capabilities,
           new Set(['orchestration', 'worktree', 'pull-requests', 'issues']),
@@ -2927,12 +2927,12 @@ it.effect('ProviderSessionManagerV2 revokes MCP credentials when release persist
       const captured = (yield* Ref.get(mcpConfigs))[0];
       const token = captured?.authorizationHeader.replace(/^Bearer\s+/, '');
       assert.isDefined(token);
-      assert.isDefined(yield* registry.resolve(token!));
+      assert.isDefined(yield* registry.resolve(token));
 
       const closeError = yield* manager.close(providerSessionId).pipe(Effect.flip);
       assert.equal(closeError._tag, 'ProviderSessionCloseError');
       assert.isUndefined(yield* mcpSessions.read(threadId));
-      assert.isUndefined(yield* registry.resolve(token!));
+      assert.isUndefined(yield* registry.resolve(token));
     });
 
     yield* effect.pipe(
@@ -2999,7 +2999,7 @@ it.effect(
 
         const config = yield* mcpSessions.read(threadId);
         assert.isDefined(config);
-        const token = config!.authorizationHeader.replace(/^Bearer\s+/, '');
+        const token = config.authorizationHeader.replace(/^Bearer\s+/, '');
         assert.equal((yield* registry.resolve(token))?.thread.threadId, threadId);
       }).pipe(
         Effect.provide(
@@ -3072,9 +3072,9 @@ it.effect(
 
         assert.equal(
           (yield* mcpSessions.read(threadId))?.providerSessionId,
-          config!.providerSessionId,
+          config.providerSessionId,
         );
-        const token = config!.authorizationHeader.replace(/^Bearer\s+/, '');
+        const token = config.authorizationHeader.replace(/^Bearer\s+/, '');
         assert.equal((yield* registry.resolve(token))?.thread.threadId, threadId);
         const attachedEvents = eventStore
           .read({ threadId, eventType: 'provider-session.attached' })
@@ -3148,7 +3148,7 @@ it.effect(
         yield* manager.detach({ providerSessionId, threadId });
         const config = yield* mcpSessions.read(threadId);
         assert.isDefined(config);
-        const token = config!.authorizationHeader.replace(/^Bearer\s+/, '');
+        const token = config.authorizationHeader.replace(/^Bearer\s+/, '');
 
         yield* Ref.set(armed, true);
         const stopped = yield* resume.pipe(Effect.forkChild({ startImmediately: true }));
@@ -3220,7 +3220,7 @@ it.effect('ProviderSessionManagerV2 duplicate detach preserves replacement MCP c
         (yield* mcpSessions.read(threadId))?.providerSessionId,
         replacement?.providerSessionId,
       );
-      assert.equal((yield* registry.resolve(replacementToken!))?.thread.threadId, threadId);
+      assert.equal((yield* registry.resolve(replacementToken))?.thread.threadId, threadId);
     });
 
     yield* effect.pipe(
@@ -3274,7 +3274,7 @@ it.effect(
 
         yield* manager.detach({ providerSessionId, threadId, detail: 'Workspace changed.' });
         assert.equal(
-          (yield* registry.resolve(originalToken!))?.thread.threadId,
+          (yield* registry.resolve(originalToken))?.thread.threadId,
           threadId,
           'detach must not revoke the credential the live provider process still holds',
         );
@@ -3290,10 +3290,10 @@ it.effect(
           original?.providerSessionId,
           're-attach must reuse the existing credential, not rotate it',
         );
-        assert.equal((yield* registry.resolve(originalToken!))?.thread.threadId, threadId);
+        assert.equal((yield* registry.resolve(originalToken))?.thread.threadId, threadId);
 
         yield* manager.close(providerSessionId);
-        assert.isUndefined(yield* registry.resolve(originalToken!));
+        assert.isUndefined(yield* registry.resolve(originalToken));
       });
 
       yield* effect.pipe(
@@ -3354,7 +3354,7 @@ it.effect(
           'the credential the adapter was configured with must remain current',
         );
         assert.equal(
-          (yield* registry.resolve(originalToken!))?.thread.threadId,
+          (yield* registry.resolve(originalToken))?.thread.threadId,
           threadId,
           'the predecessor release must not revoke a credential reserved by an in-flight open',
         );
@@ -4135,7 +4135,7 @@ it.effect(
 
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
-        yield* Queue.offer(queue!, {
+        yield* Queue.offer(queue, {
           type: 'turn.terminal',
           driver: CODEX_DRIVER,
           providerThreadId: providerThread.id,
@@ -4592,7 +4592,7 @@ it.effect('ProviderSessionManagerV2 settles a request the event pump persists du
       });
       const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(adapterEvents);
-      yield* Queue.offerAll(adapterEvents!, pendingRequest.providerEvents);
+      yield* Queue.offerAll(adapterEvents, pendingRequest.providerEvents);
       yield* Deferred.await(pause.paused);
       const closed = yield* manager
         .close(providerSessionId)
@@ -4899,7 +4899,7 @@ it.effect(
         );
         const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(adapterEvents);
-        yield* Queue.offerAll(adapterEvents!, [
+        yield* Queue.offerAll(adapterEvents, [
           ...commandEvents,
           {
             type: 'turn_item.updated',
@@ -5123,7 +5123,7 @@ it.effect.each([
             Stream.runHead,
             Effect.forkScoped,
           );
-          yield* Queue.offer(turnEvents!, {
+          yield* Queue.offer(turnEvents, {
             type: 'turn.terminal',
             driver: CODEX_DRIVER,
             providerThreadId: secondProviderThread.id,
@@ -5161,7 +5161,7 @@ it.effect.each([
         const secondSubscription = yield* subscribe;
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
-        yield* Queue.offer(queue!, {
+        yield* Queue.offer(queue, {
           type: 'provider_session.updated',
           driver: CODEX_DRIVER,
           providerSession: firstRuntime.providerSession,
@@ -5463,7 +5463,7 @@ it.effect(
           event: ProviderAdapter.ProviderAdapterV2Event,
         ) {
           const subscription = yield* failed.runtime.subscribeEvents!;
-          yield* Queue.offer(queue!, event);
+          yield* Queue.offer(queue, event);
           // Observing the exact event ensures the manager has handled it before resuming.
           assert.deepEqual(yield* subscription.events.pipe(Stream.runHead), Option.some(event));
         });

@@ -300,7 +300,7 @@ function findInvokeRecord(
     )
     .get(INVOKE_SUBAGENT_STEP_TYPE);
   const total = (key: string) =>
-    totals !== undefined && key in totals ? Number(totals[key as keyof typeof totals] ?? 0) : 0;
+    totals !== undefined && key in totals ? Number(totals[key] ?? 0) : 0;
   const sameText = (launch: BatchLaunch) =>
     launch.title === input.launch.title && launch.prompt === input.launch.prompt;
   if (

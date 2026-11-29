@@ -107,7 +107,7 @@ const asFields = (value: unknown): Fields =>
   typeof value === 'object' && value !== null ? (value as Fields) : {};
 
 const stringField = (fields: Fields, key: string) =>
-  typeof fields[key] === 'string' ? (fields[key] as string) : undefined;
+  typeof fields[key] === 'string' ? fields[key] : undefined;
 
 /** A string from the tool input only when it is one of the schema's literals. */
 const oneOf = (value: string | undefined, allowed: readonly string[]) =>

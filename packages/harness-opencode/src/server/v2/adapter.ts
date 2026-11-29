@@ -3771,7 +3771,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
               }
               const tool = turn.tools.get(part.id)!;
               if (typeof part.state.input === 'object' && part.state.input !== null) {
-                tool.input = part.state.input as Record<string, unknown>;
+                tool.input = part.state.input;
               }
               if (part.state.status === 'completed') {
                 yield* emitTool(state, turn, part.id, 'completed', {
