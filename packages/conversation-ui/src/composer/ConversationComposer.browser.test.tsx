@@ -226,10 +226,15 @@ const transferOf = (...files: File[]) => {
 describe('attachments', () => {
   it('attaches picked files, previews an image from a blob: URL, and sends them to upload', async () => {
     const runner = recordingRunner();
-    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
     const picker = pickerIn(container);
     if (picker === null) throw new Error('No file picker');
-    await userEvent.upload(picker, [pngFile('catalog-portal.png'), textFile('notes.txt', 'Sprocket')]);
+    await userEvent.upload(picker, [
+      pngFile('catalog-portal.png'),
+      textFile('notes.txt', 'Sprocket'),
+    ]);
 
     await expect.poll(() => attachedNames(container)).toEqual(['catalog-portal.png', 'notes.txt']);
     const previews = [...container.querySelectorAll<HTMLImageElement>('.cui-composer img')];
@@ -260,7 +265,9 @@ describe('attachments', () => {
 
   it('refuses a file too large as it is attached, says so, and sends nothing', async () => {
     const runner = recordingRunner();
-    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
     const picker = pickerIn(container);
     if (picker === null) throw new Error('No file picker');
     await userEvent.upload(picker, [pngFile('scan.png', 11 * 1024 * 1024)]);
@@ -275,7 +282,9 @@ describe('attachments', () => {
 
   it('takes a pasted image and a dropped file, and sends a message of attachments alone', async () => {
     const runner = recordingRunner();
-    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
     const box = boxIn(container);
     box.dispatchEvent(
       new ClipboardEvent('paste', {
@@ -308,10 +317,12 @@ describe('attachments', () => {
   it('sends the same uploads again with an unchanged message; a removed one makes a new message', async () => {
     let refuse = true;
     const runner = recordingRunner(async () => {
-      if (refuse) throw refusal('Sprocket\'s host did not confirm the message within 60 seconds.');
+      if (refuse) throw refusal("Sprocket's host did not confirm the message within 60 seconds.");
       return { sequence: 3 };
     });
-    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
     const picker = pickerIn(container);
     if (picker === null) throw new Error('No file picker');
     await userEvent.upload(picker, [pngFile('a.png'), pngFile('b.png')]);

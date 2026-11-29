@@ -227,7 +227,10 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
           ? decision.progress
           : yield* failed('The host could not start the upload.');
       case 'write': {
-        const receiving = upload as Receiving;
+        const receiving = upload;
+        if (receiving?.phase !== 'receiving') {
+          return yield* failed('The host could not write the upload.');
+        }
         const { data } = chunk;
         yield* fsTry('write the upload', () =>
           receiving.file.write(data, 0, data.length, decision.offset),
