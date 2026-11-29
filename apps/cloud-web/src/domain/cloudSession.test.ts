@@ -501,6 +501,10 @@ describe('an agent run', () => {
       'agent_run_invalid',
       'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',
     ],
+    [
+      'connections_unresolved',
+      'An agent of this run names an MCP server that doesn’t resolve, so it never started.',
+    ],
   ] satisfies Array<[CellFailureCode, string]>)(
     'words the API’s code %s for a run it could not hand to a runner',
     (errorCode, words) => {

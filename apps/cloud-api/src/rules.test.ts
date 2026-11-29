@@ -55,6 +55,8 @@ const ACCOUNT_TABLES: Record<string, string> = {
 const NAME_COLUMNS: Record<string, string> = {
   'team.name': "the team's name, which the workspace gives it",
   'factory.name': "the factory's name, which the workspace gives it",
+  'connection.name': "the slug a factory's files use for the server",
+  'connection.display_name': 'what an admin calls the connection on the page',
   'slack_app.team_name': "the Slack workspace's name, which its admins give it",
 };
 

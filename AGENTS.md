@@ -284,8 +284,10 @@ cookie, since its state is signed for the workspace, the factory and the
 person, and Slack's events (`POST /api/slack/events/{factoryId}`) are signed
 with the app's signing secret and sit outside the origin check. The secrets
 the app keeps for a connection (a Slack app's client and signing secrets and
-bot token) are sealed with AES-256-GCM under `CONNECTION_SECRETS_KEY`, by
-`company/adapters/sealing` alone; without the key Slack is off.
+bot token, and an MCP connection's API key) are sealed with AES-256-GCM under
+`CONNECTION_SECRETS_KEY`, by `company/adapters/sealing` alone; without the
+key Slack and MCP connections are off, and rotating it makes every MCP
+connection read `needs_reconnect` until its key is entered again.
 `SLACK_PUBLIC_URL` (a tunnel in development) is where Slack reaches the API,
 else `PUBLIC_URL`.
 

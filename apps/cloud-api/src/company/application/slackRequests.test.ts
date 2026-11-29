@@ -4,6 +4,7 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import type { ServerProblem } from '../domain/mcpConnections.js';
 import type { Factory, FactoryFile } from '../domain/factory.js';
 import type { InstalledSlackApp, SlackEventCallback } from '../domain/slackEvents.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
@@ -38,6 +39,8 @@ let lines: string[];
 let starts: Array<[string, SessionStartRequest]>;
 let tokens: LinkTokens;
 let sessionIds: number;
+/** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
+let serverProblems: Map<string, ServerProblem[]>;
 let clockNow: number;
 let unreachable: boolean;
 
@@ -59,6 +62,7 @@ beforeEach(async () => {
   sessionIds = 0;
   clockNow = NOW;
   unreachable = false;
+  serverProblems = new Map();
 });
 afterEach(async () => {
   await close();
@@ -82,6 +86,7 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
     clock: { nowSeconds: () => clockNow },
     factories: stores.factories,
     runs: stores.runs,
+    serversForRun: async () => ({ problems: serverProblems }),
     teams: stores.teams,
     membership,
     apps: slackStores.apps,
@@ -607,6 +612,28 @@ describe('starting a request from Slack', () => {
       kind: 'started',
       session: { id: 'session-3', origin: { message: { threadTs: '1795000000.000100' } } },
     });
+  });
+
+  it("answers in the thread with the first problem when an agent's server does not resolve, and starts nothing", async () => {
+    await saveFiles(TEAM_FILES);
+    serverProblems.set('review', [
+      {
+        server: 'linear',
+        code: 'not_in_cloud_runs_yet',
+        message: 'Cloud runs cannot reach `linear` yet.',
+      },
+      {
+        server: 'sentry',
+        code: 'not_in_cloud_runs_yet',
+        message: 'Cloud runs cannot reach `sentry` yet.',
+      },
+    ]);
+    expect(await handle(mention())).toEqual({ kind: 'connections' });
+    expect(postedInThreads().map(([, , text]) => text)).toEqual([
+      'Cloud runs cannot reach `linear` yet.',
+    ]);
+    expect(starts).toEqual([]);
+    expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
   });
 
   it('starts nothing when Slack gives no permalink for the message', async () => {
