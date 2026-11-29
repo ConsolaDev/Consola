@@ -11,34 +11,34 @@ import {
   DeviceOperationError,
   type DevicePlatform,
   type EasDeviceHostConfig,
-} from "@t3tools/contracts";
-import { type SettingsSecretValue } from "@consola/harness-core";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as FiberSet from "effect/FiberSet";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Random from "effect/Random";
-import * as Redacted from "effect/Redacted";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+} from '@t3tools/contracts';
+import { type SettingsSecretValue } from '@consola/harness-core';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FiberSet from 'effect/FiberSet';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Random from 'effect/Random';
+import * as Redacted from 'effect/Redacted';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http';
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
-import * as ServerConfig from "../config.ts";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
-import { releaseAgentDeviceSession } from "./AgentDeviceTarget.ts";
-import * as DeviceHost from "./DeviceHost.ts";
-import { findEasProjectId } from "./easProjectId.ts";
-import { type ExpoApi, makeExpoApi, resolveExpoCredential } from "./ExpoApi.ts";
+import * as ServerConfig from '../config.ts';
+import * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import { requireSettingsSecret } from '../secrets/settingsSecretValue.ts';
+import { releaseAgentDeviceSession } from './AgentDeviceTarget.ts';
+import * as DeviceHost from './DeviceHost.ts';
+import { findEasProjectId } from './easProjectId.ts';
+import { type ExpoApi, makeExpoApi, resolveExpoCredential } from './ExpoApi.ts';
 
 const POLL_INTERVAL = Duration.seconds(5);
 // How stale a running session's status may get before listing rechecks it.
@@ -59,17 +59,17 @@ const decodeServeEmuApi = Schema.decodeUnknownEffect(
  */
 const PLATFORMS = {
   ios: {
-    name: "iPhone (Expo Simulator)",
-    hubPrefix: "/vendor/serve-sim",
-    previewPrefix: "",
-    protocol: "serve-sim",
+    name: 'iPhone (Expo Simulator)',
+    hubPrefix: '/vendor/serve-sim',
+    previewPrefix: '',
+    protocol: 'serve-sim',
     remoteDeviceId: (api: unknown) => decodeServeSimApi(api).pipe(Effect.map((api) => api.device)),
   },
   android: {
-    name: "Android (Expo Simulator)",
-    hubPrefix: "/vendor/serve-emu",
-    previewPrefix: "/vendor/serve-emu",
-    protocol: "serve-emu",
+    name: 'Android (Expo Simulator)',
+    hubPrefix: '/vendor/serve-emu',
+    previewPrefix: '/vendor/serve-emu',
+    protocol: 'serve-emu',
     remoteDeviceId: (api: unknown) => decodeServeEmuApi(api).pipe(Effect.map((api) => api.serial)),
   },
 } as const;
@@ -77,18 +77,18 @@ const PLATFORMS = {
 /** Expo picks the simulator model; one entry starts a session. */
 const CATALOG: ReadonlyArray<DeviceHost.HostDevice> = [
   {
-    id: "eas-ios",
-    platform: "ios",
+    id: 'eas-ios',
+    platform: 'ios',
     name: PLATFORMS.ios.name,
-    version: "Cloud",
+    version: 'Cloud',
     booted: false,
     physical: false,
   },
   {
-    id: "eas-android",
-    platform: "android",
+    id: 'eas-android',
+    platform: 'android',
     name: PLATFORMS.android.name,
-    version: "Cloud",
+    version: 'Cloud',
     booted: false,
     physical: false,
   },
@@ -132,7 +132,7 @@ const RECORD_MAX_AGE_MS = 24 * 60 * 60_000;
 // outcome stops counting against the limit once it has had this long.
 const UNCERTAIN_CREATE_MS = 5 * 60_000;
 // One failed request to Expo during a minutes-long start does not end the start.
-const TRANSIENT_RETRY = { times: 3, schedule: Schedule.spaced("2 seconds") } as const;
+const TRANSIENT_RETRY = { times: 3, schedule: Schedule.spaced('2 seconds') } as const;
 
 /** A malformed escape names no device, so the proxy answers 404 instead of failing. */
 const decodePathSegment = (segment: string): string | null => {
@@ -148,11 +148,11 @@ const decodePathSegment = (segment: string): string | null => {
  * it, so a named secret that cannot be read fails rather than falling back to another login.
  */
 export const resolveSavedExpoCredential = (
-  secrets: SecretResolver.SecretResolver["Service"],
+  secrets: SecretResolver.SecretResolver['Service'],
   saved: SettingsSecretValue,
 ) => requireSettingsSecret(secrets, saved).pipe(Effect.flatMap(resolveExpoCredential));
 
-export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDeviceHostConfig) {
+export const make = Effect.fn('EasDeviceHost.make')(function* (config: EasDeviceHostConfig) {
   const http = yield* HttpClient.HttpClient;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -162,7 +162,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     FileSystem.FileSystem | Path.Path | Effect.Services<ReturnType<typeof findEasProjectId>>
   >();
   const hostId = config.id;
-  const ledgerPath = path.join(server.stateDir, "device", "eas", `${hostId}.json`);
+  const ledgerPath = path.join(server.stateDir, 'device', 'eas', `${hostId}.json`);
   // Keyed by Expo's session id, which is also the device id: every Expo
   // simulator reports the same remote device id, so that id cannot tell sessions apart.
   const sessions = new Map<string, RunningSession>();
@@ -233,8 +233,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
   /** A missing ledger is empty; an unreadable one is an error, never an empty list. */
   const readLedger = fs.readFileString(ledgerPath).pipe(
     Effect.catchIf(
-      (error) => error.reason._tag === "NotFound",
-      () => Effect.succeed("[]"),
+      (error) => error.reason._tag === 'NotFound',
+      () => Effect.succeed('[]'),
     ),
     Effect.flatMap(decodeLedger),
     Effect.mapError((cause) =>
@@ -244,7 +244,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
       ),
     ),
   );
-  const writeLedger = Effect.fn("EasDeviceHost.writeLedger")(function* (
+  const writeLedger = Effect.fn('EasDeviceHost.writeLedger')(function* (
     update: (entries: ReadonlyArray<LedgerEntry>) => ReadonlyArray<LedgerEntry>,
   ) {
     if (closed) return yield* unavailable(`${config.label} was replaced or removed.`);
@@ -267,13 +267,13 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
       entries.map((entry) => (entry.name === name ? { ...entry, refused: true } : entry)),
     ).pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("Could not update the Expo Simulators session record", { name, cause }),
+        Effect.logWarning('Could not update the Expo Simulators session record', { name, cause }),
       ),
     );
   const forgetEntry = (name: string) =>
     writeLedger((entries) => entries.filter((entry) => entry.name !== name)).pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("Could not update the Expo Simulators session record", { name, cause }),
+        Effect.logWarning('Could not update the Expo Simulators session record', { name, cause }),
       ),
     );
 
@@ -282,7 +282,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     expo.stop(sessionId).pipe(
       Effect.andThen(forgetEntry(name)),
       Effect.tapError((cause) =>
-        Effect.logWarning("Could not stop Expo Simulators session", { sessionId, cause }),
+        Effect.logWarning('Could not stop Expo Simulators session', { sessionId, cause }),
       ),
     );
 
@@ -344,7 +344,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
           .session(sessionId)
           .pipe(
             Effect.flatMap((current) =>
-              current.status === "STOPPED" || current.status === "ERRORED"
+              current.status === 'STOPPED' || current.status === 'ERRORED'
                 ? forgetEntry(name)
                 : Effect.fail(current.status),
             ),
@@ -375,7 +375,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
    * unresolved if that failed) or long enough unlisted frees its slot; its
    * record stays until it expires.
    */
-  const reapLeftovers = Effect.fn("EasDeviceHost.reapLeftovers")(
+  const reapLeftovers = Effect.fn('EasDeviceHost.reapLeftovers')(
     function* (expo: ExpoApi) {
       if (closed) return;
       reapedAt = yield* Clock.currentTimeMillis;
@@ -403,7 +403,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     },
     reapLock.withPermit,
     Effect.catch((cause) =>
-      Effect.logWarning("Could not stop recorded Expo Simulators sessions", { cause }),
+      Effect.logWarning('Could not stop recorded Expo Simulators sessions', { cause }),
     ),
   );
 
@@ -427,24 +427,24 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
         Effect.retry(TRANSIENT_RETRY),
       );
 
-  const awaitRunning = Effect.fn("EasDeviceHost.awaitRunning")(
+  const awaitRunning = Effect.fn('EasDeviceHost.awaitRunning')(
     function* (expo: ExpoApi, sessionId: string) {
       for (;;) {
         const session = yield* expo.session(sessionId).pipe(
           Effect.retry(TRANSIENT_RETRY),
           Effect.mapError((error) => unavailable(error.message, error)),
         );
-        if (session.status === "STOPPED" || session.status === "ERRORED") {
+        if (session.status === 'STOPPED' || session.status === 'ERRORED') {
           return yield* new DeviceBootError({
             hostId,
             deviceId: sessionId,
-            reason: "launch_failed",
+            reason: 'launch_failed',
             cause: new Error(
               `Expo Simulators session ended (${session.status}) before it was ready`,
             ),
           });
         }
-        if (session.status === "IN_PROGRESS" && session.endpoints) return session.endpoints;
+        if (session.status === 'IN_PROGRESS' && session.endpoints) return session.endpoints;
         yield* Effect.sleep(POLL_INTERVAL);
       }
     },
@@ -457,8 +457,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
               new DeviceBootError({
                 hostId,
                 deviceId: sessionId,
-                reason: "timeout",
-                cause: new Error("Expo Simulators session did not start in time"),
+                reason: 'timeout',
+                cause: new Error('Expo Simulators session did not start in time'),
               }),
             ),
         }),
@@ -470,11 +470,11 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
       Effect.suspend(() => {
         const pending = unresolved.size + uncertain.size;
         if (sessions.size + starting.size + pending >= config.maxConcurrentSessions) {
-          const limit = `${config.label} is limited to ${config.maxConcurrentSessions} running ${config.maxConcurrentSessions === 1 ? "session" : "sessions"}.`;
+          const limit = `${config.label} is limited to ${config.maxConcurrentSessions} running ${config.maxConcurrentSessions === 1 ? 'session' : 'sessions'}.`;
           return Effect.fail(
             unavailable(
               pending > 0
-                ? `${limit} ${pending === 1 ? "A session" : `${pending} sessions`} that failed to start or stop ${pending === 1 ? "is" : "are"} still being cleaned up; try again shortly.`
+                ? `${limit} ${pending === 1 ? 'A session' : `${pending} sessions`} that failed to start or stop ${pending === 1 ? 'is' : 'are'} still being cleaned up; try again shortly.`
                 : `${limit} Close one in the Device panel first.`,
             ),
           );
@@ -484,12 +484,12 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
       }),
     );
 
-  const startSession = Effect.fn("EasDeviceHost.startSession")(function* (
+  const startSession = Effect.fn('EasDeviceHost.startSession')(function* (
     device: DeviceHost.HostDevice,
     context: DeviceHost.DeviceOpenContext | undefined,
     startedIn: number,
   ) {
-    const name = `T3 Code · ${config.label} · ${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, "0")}`;
+    const name = `T3 Code · ${config.label} · ${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0')}`;
     // The credential comes first: without one, the answer is how to sign in,
     // not that the limit is reached.
     const expo = yield* api;
@@ -506,7 +506,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
             );
           if (!appId) {
             return yield* unavailable(
-              "No Expo project to run the session under. Choose one for this host in Settings, or open the device from a thread whose project names extra.eas.projectId in app.json or its app config.",
+              'No Expo project to run the session under. Choose one for this host in Settings, or open the device from a thread whose project names extra.eas.projectId in app.json or its app config.',
             );
           }
           const entry = { name, appId, recordedAt: yield* Clock.currentTimeMillis };
@@ -574,7 +574,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
   });
 
   /** Waits for a created session and starts tracking it. */
-  const trackSession = Effect.fn("EasDeviceHost.trackSession")(function* (
+  const trackSession = Effect.fn('EasDeviceHost.trackSession')(function* (
     expo: ExpoApi,
     sessionId: string,
     name: string,
@@ -586,8 +586,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
       return yield* new DeviceBootError({
         hostId,
         deviceId: sessionId,
-        reason: "launch_failed",
-        cause: new Error("Expo Simulators returned no preview endpoint"),
+        reason: 'launch_failed',
+        cause: new Error('Expo Simulators returned no preview endpoint'),
       });
     }
     const origin = new URL(endpoints.preview.url).origin;
@@ -597,7 +597,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
           new DeviceBootError({
             hostId,
             deviceId: sessionId,
-            reason: "launch_failed",
+            reason: 'launch_failed',
             cause,
           }),
       ),
@@ -670,7 +670,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
                   .session(session.sessionId)
                   .pipe(
                     Effect.flatMap((current) =>
-                      current.status === "STOPPED" || current.status === "ERRORED"
+                      current.status === 'STOPPED' || current.status === 'ERRORED'
                         ? forget(session).pipe(Effect.andThen(forgetEntry(session.name)))
                         : Effect.fail(current.status),
                     ),
@@ -681,7 +681,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
               .session(session.sessionId)
               .pipe(
                 Effect.flatMap((current) =>
-                  current.status === "STOPPED" || current.status === "ERRORED"
+                  current.status === 'STOPPED' || current.status === 'ERRORED'
                     ? forget(session).pipe(Effect.andThen(forgetEntry(session.name)))
                     : Effect.sync(() => void checkedAt.set(session.sessionId, now)),
                 ),
@@ -708,14 +708,16 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
         Effect.sync(() => ({
           devices: [
             ...CATALOG,
-            ...[...sessions.values()].map((session): DeviceHost.HostDevice => ({
-              id: session.sessionId,
-              platform: session.platform,
-              name: PLATFORMS[session.platform].name,
-              version: "Cloud",
-              booted: true,
-              physical: false,
-            })),
+            ...[...sessions.values()].map(
+              (session): DeviceHost.HostDevice => ({
+                id: session.sessionId,
+                platform: session.platform,
+                name: PLATFORMS[session.platform].name,
+                version: 'Cloud',
+                booted: true,
+                physical: false,
+              }),
+            ),
           ],
           detail: undefined,
         })),
@@ -747,8 +749,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
             Effect.mapError(
               (cause) =>
                 new DeviceOperationError({
-                  operation: "shutdown",
-                  reason: "request_failed",
+                  operation: 'shutdown',
+                  reason: 'request_failed',
                   cause,
                 }),
             ),
@@ -759,9 +761,9 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
         onNone: () =>
           Effect.fail(
             new DeviceOperationError({
-              operation: "screenshot",
-              reason: "request_failed",
-              cause: new Error("The Expo Simulator is not running"),
+              operation: 'screenshot',
+              reason: 'request_failed',
+              cause: new Error('The Expo Simulator is not running'),
             }),
           ),
         onSome: (session) =>
@@ -780,8 +782,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
               Effect.mapError(
                 (cause) =>
                   new DeviceOperationError({
-                    operation: "screenshot",
-                    reason: "request_failed",
+                    operation: 'screenshot',
+                    reason: 'request_failed',
                     cause,
                   }),
               ),
@@ -789,7 +791,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
       }),
     agentEndpoint: (deviceId) =>
       Option.match(sessionFor(deviceId), {
-        onNone: () => Effect.fail(unavailable("This Expo Simulator is no longer running.")),
+        onNone: () => Effect.fail(unavailable('This Expo Simulator is no longer running.')),
         onSome: (session) =>
           Effect.succeed({ ...session.agent, agentDeviceId: session.remoteDeviceId }),
       }),
@@ -801,14 +803,14 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
    * own id, so the session id is swapped for that in the path and in the
    * `device` parameter. A session answers only on its own platform's server.
    */
-  const upstream: NonNullable<DeviceHost.DeviceHostReady["upstream"]> = (hubPath, search) =>
+  const upstream: NonNullable<DeviceHost.DeviceHostReady['upstream']> = (hubPath, search) =>
     Effect.sync(() => {
-      const platform = (["ios", "android"] as const).find((candidate) =>
+      const platform = (['ios', 'android'] as const).find((candidate) =>
         hubPath.startsWith(`${PLATFORMS[candidate].hubPrefix}/`),
       );
       if (!platform) return null;
       const helper = /^\/vendor\/serve-sim\/helper\/([^/]+)\//.exec(hubPath);
-      const deviceId = helper ? decodePathSegment(helper[1]!) : search.get("device");
+      const deviceId = helper ? decodePathSegment(helper[1]!) : search.get('device');
       if (helper && deviceId === null) return null;
       const session =
         deviceId !== null
@@ -822,8 +824,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
         ? `/helper/${encodeURIComponent(session.remoteDeviceId)}${hubPath.slice(helper[0].length - 1)}`
         : `${previewPrefix}${hubPath.slice(hubPrefix.length)}`;
       const params = new URLSearchParams(search);
-      if (params.has("device")) params.set("device", session.remoteDeviceId);
-      const query = params.size > 0 ? `?${params.toString()}` : "";
+      if (params.has('device')) params.set('device', session.remoteDeviceId);
+      const query = params.size > 0 ? `?${params.toString()}` : '';
       const token = Redacted.value(session.preview.token);
       return {
         url: `${session.preview.origin}${path}${query}`,
@@ -833,8 +835,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     });
 
   const nodePath = yield* HostProcess.ExecutablePath;
-  const ensureReady: DeviceHost.DeviceHost["Service"]["ensureReady"] = Effect.fn(
-    "EasDeviceHost.ensureReady",
+  const ensureReady: DeviceHost.DeviceHost['Service']['ensureReady'] = Effect.fn(
+    'EasDeviceHost.ensureReady',
   )(function* () {
     if (ready) return ready;
     yield* adoptRecorded;
@@ -843,7 +845,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     yield* FiberSet.run(background)(api.pipe(Effect.flatMap(reapLeftovers), Effect.ignore));
     ready = {
       nodePath,
-      hub: { origin: "https://api.expo.dev" },
+      hub: { origin: 'https://api.expo.dev' },
       devices,
       upstream,
       // Each session runs its own daemon, so one that has ended holds no agent sessions.
@@ -855,8 +857,8 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
       // Device settings run simctl on the simulator's own machine, which Expo does not expose.
       run: () =>
         Effect.succeed({
-          stdout: "",
-          stderr: "Devices from Expo Simulators cannot run host commands.",
+          stdout: '',
+          stderr: 'Devices from Expo Simulators cannot run host commands.',
           code: 127,
         }),
       helpers: { serveSimAxSettings: null, serveSimCli: null },
@@ -911,13 +913,13 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     );
 
   const summary: Effect.Effect<DeviceHostSummary> = Effect.all([
-    platformAvailability("ios"),
-    platformAvailability("android"),
+    platformAvailability('ios'),
+    platformAvailability('android'),
   ]).pipe(
     Effect.map((platforms) => ({
       id: hostId,
       label: config.label,
-      kind: "eas" as const,
+      kind: 'eas' as const,
       platforms,
       // Nothing to install: the hub and agent-device daemon run in each session.
       hubInstalled: true,
@@ -931,7 +933,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     summary,
     platformAvailability,
     ensureReady,
-    ensureAgentReady: Effect.fn("DeviceHost.ensureAgentReady")(function (onPhase) {
+    ensureAgentReady: Effect.fn('DeviceHost.ensureAgentReady')(function (onPhase) {
       return ensureReady(onPhase).pipe(Effect.map((value) => ({ ...value, agentDevice: null })));
     }),
     current: Effect.sync(() => ready),

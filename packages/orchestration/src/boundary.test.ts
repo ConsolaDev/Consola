@@ -43,7 +43,12 @@ const BUILDS_ON = [
  * Libraries its files use: git's file finder (`@ff-labs/fff-node`), HTML entities for the
  * markdown it reads (`character-entities`, `-legacy`) and Windows' process table (`ffi-rs`).
  */
-const LIBRARIES = ['@ff-labs/fff-node', 'character-entities', 'character-entities-legacy', 'ffi-rs'];
+const LIBRARIES = [
+  '@ff-labs/fff-node',
+  'character-entities',
+  'character-entities-legacy',
+  'ffi-rs',
+];
 /**
  * The parts of t3's copy (`vendor/t3code`) it still imports, which 42.54 (CON-222) cuts: the wire
  * and helpers not yet split by side (`contracts`, `shared`), the forges behind its pull request
@@ -122,7 +127,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -157,7 +163,9 @@ const listed = (patterns: ReadonlyArray<string>, name: string): boolean =>
 
 /** A harness other than harness-core: what the orchestration never names in its source. */
 const isHarness = (name: string): boolean =>
-  name.startsWith('@consola/harness-') && name !== '@consola/harness-core' && name !== '@consola/harness-testing';
+  name.startsWith('@consola/harness-') &&
+  name !== '@consola/harness-core' &&
+  name !== '@consola/harness-testing';
 
 /** Whether `specifier` is one the orchestration's chains must never reach. */
 const isRefusedEverywhere = (specifier: string): boolean => {
@@ -368,7 +376,11 @@ describe('the orchestration names no harness', () => {
     ['orchestration-v2/testkit/x.ts', '@consola/harness-codex/server', false],
     ['orchestration-v2/testkit/x.ts', '@consola/harness-testing/replayGate', true],
     ['orchestration-v2/testkit/x.ts', '@cursor/sdk', false],
-    ['orchestration-v2/x.test.ts', '@t3tools/client-runtime/state/orchestration-v2-projection', true],
+    [
+      'orchestration-v2/x.test.ts',
+      '@t3tools/client-runtime/state/orchestration-v2-projection',
+      true,
+    ],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],
@@ -411,12 +423,10 @@ describe('the package', () => {
   it('depends on no harness but harness-core and on no agent SDK; replay kits only for tests', () => {
     const runtime = Object.keys(manifest.dependencies);
     expect(runtime.filter((name) => isHarness(name) || SDKS.includes(name))).toEqual([]);
-    expect(runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES, ...LEFT_BEHIND], name))).toEqual(
-      [],
-    );
     expect(
-      Object.keys(manifest.devDependencies).filter((name) => SDKS.includes(name)),
+      runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES, ...LEFT_BEHIND], name)),
     ).toEqual([]);
+    expect(Object.keys(manifest.devDependencies).filter((name) => SDKS.includes(name))).toEqual([]);
   });
 
   it('declares every Effect key under its own name', () => {

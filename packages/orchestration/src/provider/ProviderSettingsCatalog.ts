@@ -1,6 +1,6 @@
-import { secretSettingsFields } from "@consola/harness-core";
-import type { ProviderClientDefinition } from "@consola/harness-core/client";
-import * as Context from "effect/Context";
+import { secretSettingsFields } from '@consola/harness-core';
+import type { ProviderClientDefinition } from '@consola/harness-core/client';
+import * as Context from 'effect/Context';
 
 /**
  * A harness's settings form, as its client entry defines it (`claudeClient`, `codexClient`, …):
@@ -10,7 +10,7 @@ import * as Context from "effect/Context";
  */
 export type ProviderSettingsForm = Pick<
   ProviderClientDefinition,
-  "driverKind" | "label" | "settingsSchema" | "hasDefaultInstance"
+  'driverKind' | 'label' | 'settingsSchema' | 'hasDefaultInstance'
 > & {
   /**
    * A secret field and the field naming the address it is sent to (OpenCode's `serverPassword`,
@@ -28,12 +28,15 @@ export type ProviderSettingsForm = Pick<
  * in a form for every driver it registers (the host's tests check it does).
  */
 export class ProviderSettingsCatalog extends Context.Reference<ReadonlyArray<ProviderSettingsForm>>(
-  "@consola/orchestration/provider/ProviderSettingsCatalog",
+  '@consola/orchestration/provider/ProviderSettingsCatalog',
   { defaultValue: () => [] },
 ) {}
 
 /** Each driver's secret field and the field naming where it is sent, by driver kind. */
-export type ProviderSecretDestinations = ReadonlyMap<string, readonly [secret: string, url: string]>;
+export type ProviderSecretDestinations = ReadonlyMap<
+  string,
+  readonly [secret: string, url: string]
+>;
 
 export const providerSecretDestinationsOf = (
   catalog: ReadonlyArray<ProviderSettingsForm>,

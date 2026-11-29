@@ -1,12 +1,12 @@
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 
-import * as ServerConfig from "./config.ts";
-import * as ServerSettings from "./serverSettings.ts";
+import * as ServerConfig from './config.ts';
+import * as ServerSettings from './serverSettings.ts';
 
 /** Null for filesystem roots or settings not absolute on this host, including synced foreign-platform paths. */
 export function resolveWorktreesDirectory(
@@ -15,7 +15,7 @@ export function resolveWorktreesDirectory(
   path: Path.Path,
   home: string,
 ): string | null {
-  if (setting === "") return defaultDir;
+  if (setting === '') return defaultDir;
   const expanded = expandHomePath(setting, home);
   if (!path.isAbsolute(expanded)) return null;
   const resolved = path.resolve(expanded);
@@ -62,14 +62,14 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
       }),
     );
 
-  return Effect.fn("worktreesDirectory.isManagedWorktreePath")(function* (worktreePath: string) {
+  return Effect.fn('worktreesDirectory.isManagedWorktreePath')(function* (worktreePath: string) {
     // git resolves a relative path against the project, not the server cwd.
     if (!path.isAbsolute(worktreePath)) return false;
     // Require normalized paths; Git and realPath disagree on .. after symlink traversal.
     if (path.resolve(worktreePath) !== worktreePath) return false;
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.orElseSucceed(() => ({
-        worktreesDirectory: "",
+        worktreesDirectory: '',
         previousWorktreesDirectories: [],
       })),
     );
@@ -90,7 +90,7 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
       return (
         !path.isAbsolute(relative) &&
         segments.length === 2 &&
-        segments.every((segment) => segment !== "" && segment !== "..")
+        segments.every((segment) => segment !== '' && segment !== '..')
       );
     });
   });

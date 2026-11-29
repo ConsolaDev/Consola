@@ -1,45 +1,45 @@
-import type { OrchestrationV2ThreadStreamItem } from "@consola/conversation";
-import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Queue from "effect/Queue";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
+import type { OrchestrationV2ThreadStreamItem } from '@consola/conversation';
+import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Queue from 'effect/Queue';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
 
 import {
   LiveStreamBufferError,
   makeLiveStreamBudget,
   type RetainedLiveItem,
-} from "./LiveStreamBudget.ts";
+} from './LiveStreamBudget.ts';
 
 const COALESCE_WINDOW = Duration.millis(50);
 const MAX_PENDING_UPDATES = 512;
 
-type ThreadLiveEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>;
-export type ThreadLiveInput = ThreadLiveEvent | { readonly kind: "synchronized" };
+type ThreadLiveEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: 'event' }>;
+export type ThreadLiveInput = ThreadLiveEvent | { readonly kind: 'synchronized' };
 
 function coalescibleUpdateKey(input: ThreadLiveEvent): string | null {
   const { event } = input;
-  const prefix = `${event.threadId}\u0000${event.runId ?? ""}\u0000${event.type}`;
-  if (event.type === "message.updated") {
-    return event.payload.role === "assistant" && event.payload.streaming
+  const prefix = `${event.threadId}\u0000${event.runId ?? ''}\u0000${event.type}`;
+  if (event.type === 'message.updated') {
+    return event.payload.role === 'assistant' && event.payload.streaming
       ? `${prefix}\u0000${event.payload.id}`
       : null;
   }
-  if (event.type !== "turn-item.updated" || event.payload.status !== "running") return null;
+  if (event.type !== 'turn-item.updated' || event.payload.status !== 'running') return null;
   switch (event.payload.type) {
-    case "assistant_message":
-    case "reasoning":
+    case 'assistant_message':
+    case 'reasoning':
       if (!event.payload.streaming) return null;
       break;
-    case "command_execution":
-    case "file_change":
-    case "file_search":
-    case "web_search":
-    case "dynamic_tool":
+    case 'command_execution':
+    case 'file_change':
+    case 'file_search':
+    case 'web_search':
+    case 'dynamic_tool':
       break;
     default:
       return null;
@@ -54,7 +54,7 @@ export function coalesceLiveUpdatedEvents(
 ): ReadonlyArray<ThreadLiveEvent> {
   const latestUpdates = new Map<string, number>();
   const superseded = new Set<number>();
-  const pendingKeys = new Map<ThreadLiveEvent["event"]["type"], string>();
+  const pendingKeys = new Map<ThreadLiveEvent['event']['type'], string>();
 
   for (const [index, event] of events.entries()) {
     const key = coalescibleUpdateKey(event);
@@ -77,7 +77,7 @@ export function coalesceLiveUpdatedEvents(
 }
 
 export const makeThreadLiveEventCoalescer = Effect.fn(
-  "ThreadLiveEventCoalescer.makeThreadLiveEventCoalescer",
+  'ThreadLiveEventCoalescer.makeThreadLiveEventCoalescer',
 )(function* <E = never>(options?: {
   readonly maxItems?: number;
   readonly maxSerializedBytes?: number;
@@ -92,7 +92,7 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
   const mutex = yield* Semaphore.make(1);
   const pendingUpdates = new Set<RetainedLiveItem<ThreadLiveEvent>>();
   const latestUpdates = new Map<string, RetainedLiveItem<ThreadLiveEvent>>();
-  const pendingKeys = new Map<ThreadLiveEvent["event"]["type"], string>();
+  const pendingKeys = new Map<ThreadLiveEvent['event']['type'], string>();
   let windowGeneration = 0;
   let windowFiber: Fiber.Fiber<void, never> | null = null;
   let closed = false;
@@ -144,8 +144,8 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
           Effect.gen(function* () {
             yield* budget.check;
             const startsWindow = pendingUpdates.size === 0;
-            const key = input.kind === "event" ? coalescibleUpdateKey(input) : null;
-            if (input.kind === "event" && key !== null) {
+            const key = input.kind === 'event' ? coalescibleUpdateKey(input) : null;
+            if (input.kind === 'event' && key !== null) {
               const pendingKey = pendingKeys.get(input.event.type);
               if (pendingKey !== undefined && pendingKey !== key) latestUpdates.clear();
               pendingKeys.set(input.event.type, key);
@@ -172,7 +172,7 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
               return;
             }
 
-            if (input.kind === "event") {
+            if (input.kind === 'event') {
               yield* budget.retain(input).pipe(
                 Effect.tap((item) => Effect.sync(() => pendingUpdates.add(item))),
                 Effect.uninterruptible,
@@ -181,8 +181,8 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
             yield* cancelWindow();
             windowGeneration += 1;
             yield* flushPending();
-            if (input.kind === "synchronized") {
-              yield* budget.retain({ kind: "synchronized" as const }).pipe(
+            if (input.kind === 'synchronized') {
+              yield* budget.retain({ kind: 'synchronized' as const }).pipe(
                 Effect.flatMap((marker) => Queue.offer(output, marker)),
                 Effect.uninterruptible,
               );

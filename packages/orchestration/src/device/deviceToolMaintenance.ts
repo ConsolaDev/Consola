@@ -1,9 +1,9 @@
 // @effect-diagnostics globalJsonInEffect:off - JSON string literals safely embed paths and arguments in generated JavaScript.
-import * as Schema from "effect/Schema";
-import * as Effect from "effect/Effect";
-import * as Path from "effect/Path";
-import * as ProcessRunner from "@consola/harness-core/server/processRunner";
-import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
+import * as Schema from 'effect/Schema';
+import * as Effect from 'effect/Effect';
+import * as Path from 'effect/Path';
+import * as ProcessRunner from '@consola/harness-core/server/processRunner';
+import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from './DeviceToolchain.ts';
 
 export const deviceToolMaintenanceScript = String.raw`
 const maintenanceFs = require('node:fs');
@@ -96,34 +96,34 @@ function pruneTools(root, specs, flat) {
 `;
 
 class DeviceToolMaintenanceError extends Schema.TaggedError<DeviceToolMaintenanceError>()(
-  "DeviceToolMaintenanceError",
+  'DeviceToolMaintenanceError',
   {
-    operation: Schema.Literal("prune"),
-    tool: Schema.Literals(["hub", "agent"]),
+    operation: Schema.Literal('prune'),
+    tool: Schema.Literals(['hub', 'agent']),
     exitCode: Schema.NullOr(Schema.Int),
     cause: Schema.Defect(),
   },
 ) {
   override get message() {
-    return `Device tool ${this.operation} failed for ${this.tool} (exit code ${this.exitCode ?? "unknown"}).`;
+    return `Device tool ${this.operation} failed for ${this.tool} (exit code ${this.exitCode ?? 'unknown'}).`;
   }
 }
 
-const runMaintenance = Effect.fn("DeviceToolchain.maintenance")(function* (
+const runMaintenance = Effect.fn('DeviceToolchain.maintenance')(function* (
   nodePath: string,
   script: string,
-  operation: "prune",
-  tool: "hub" | "agent",
+  operation: 'prune',
+  tool: 'hub' | 'agent',
 ) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const result = yield* runner.run({
     command: nodePath,
     args: [
-      "-e",
+      '-e',
       deviceToolMaintenanceScript +
-        "\n" +
+        '\n' +
         script +
-        ".catch(error => { console.error(error.message); process.exitCode = 1; });",
+        '.catch(error => { console.error(error.message); process.exitCode = 1; });',
     ],
   });
   if (result.code !== 0)
@@ -135,16 +135,16 @@ const runMaintenance = Effect.fn("DeviceToolchain.maintenance")(function* (
     });
 });
 
-export const pruneLocalDeviceTools = Effect.fn("DeviceToolchain.prune")(function* (
+export const pruneLocalDeviceTools = Effect.fn('DeviceToolchain.prune')(function* (
   baseDir: string,
   nodePath: string,
-  tool: "hub" | "agent",
+  tool: 'hub' | 'agent',
 ) {
   const path = yield* Path.Path;
   yield* runMaintenance(
     nodePath,
-    `pruneTools(${JSON.stringify(path.join(baseDir, "tools"))}, ${JSON.stringify(tool === "hub" ? [["expo-device-hub", DEVICE_HUB_VERSION]] : [["agent-device", AGENT_DEVICE_VERSION]])}, false)`,
-    "prune",
+    `pruneTools(${JSON.stringify(path.join(baseDir, 'tools'))}, ${JSON.stringify(tool === 'hub' ? [['expo-device-hub', DEVICE_HUB_VERSION]] : [['agent-device', AGENT_DEVICE_VERSION]])}, false)`,
+    'prune',
     tool,
   );
 });

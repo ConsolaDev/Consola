@@ -2,17 +2,14 @@ import {
   isSecretReference,
   secretReferencesInSettings,
   type ServerSettings,
-} from "@t3tools/contracts";
-import {
-  secretSettingsFields,
-  type SecretReference,
-} from "@consola/harness-core";
-import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import * as Effect from "effect/Effect";
+} from '@t3tools/contracts';
+import { secretSettingsFields, type SecretReference } from '@consola/harness-core';
+import type * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import * as Effect from 'effect/Effect';
 
-import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
+import { resolveSettingsSecrets } from '../secrets/settingsSecretValue.ts';
 
-import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from './sourceControlDefinitions.ts';
 
 export const SOURCE_CONTROL_HOST_SECRET_FIELDS: ReadonlyMap<
   string,
@@ -32,7 +29,7 @@ export interface SourceControlHostSecretSlot {
 
 /** The secret store entry for one slot; names stay stable across releases. */
 export function sourceControlHostSecretName(slot: SourceControlHostSecretSlot): string {
-  const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
+  const encode = (value: string) => Buffer.from(value, 'utf8').toString('base64url');
   return slot.serverHost === null
     ? `source-control-${encode(slot.kind)}-${encode(slot.field)}`
     : `source-control-${encode(slot.kind)}-${encode(slot.field)}-${encode(slot.serverHost.trim().toLowerCase())}`;
@@ -41,11 +38,11 @@ export function sourceControlHostSecretName(slot: SourceControlHostSecretSlot): 
 export function readSecretFieldValues(
   value: unknown,
 ): ReadonlyArray<readonly [serverHost: string | null, value: string]> {
-  if (typeof value === "string") return [[null, value]];
+  if (typeof value === 'string') return [[null, value]];
   if (isSecretReference(value)) return [];
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return [];
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
   return Object.entries(value).flatMap(([serverHost, entry]) =>
-    typeof entry === "string" ? [[serverHost.trim().toLowerCase(), entry] as const] : [],
+    typeof entry === 'string' ? [[serverHost.trim().toLowerCase(), entry] as const] : [],
   );
 }
 
@@ -53,17 +50,17 @@ export function writeSecretFieldValues(
   original: unknown,
   values: ReadonlyArray<readonly [serverHost: string | null, value: string]>,
 ): unknown {
-  if (typeof original === "string") return values[0]?.[1] ?? "";
+  if (typeof original === 'string') return values[0]?.[1] ?? '';
   if (isSecretReference(original)) return original;
   const sources =
-    original !== null && typeof original === "object" && !Array.isArray(original)
+    original !== null && typeof original === 'object' && !Array.isArray(original)
       ? Object.entries(original).flatMap(([serverHost, entry]) =>
           isSecretReference(entry) ? [[serverHost.trim().toLowerCase(), entry] as const] : [],
         )
       : [];
   return Object.fromEntries([
     ...sources,
-    ...values.map(([serverHost, value]) => [serverHost ?? "", value] as const),
+    ...values.map(([serverHost, value]) => [serverHost ?? '', value] as const),
   ]);
 }
 
@@ -85,9 +82,9 @@ export function collectSourceControlHostSecretReferences(
 }
 
 /** Replaces each secret provider reference in one host kind's credential fields with the secret it names. */
-export const resolveSourceControlHostSecrets = Effect.fn("SourceControlHost.resolveSecrets")(
+export const resolveSourceControlHostSecrets = Effect.fn('SourceControlHost.resolveSecrets')(
   function* (
-    resolver: SecretResolver.SecretResolver["Service"],
+    resolver: SecretResolver.SecretResolver['Service'],
     hosts: SourceControlHostsSettings,
     kind: string,
   ) {
@@ -100,14 +97,14 @@ export const resolveSourceControlHostSecrets = Effect.fn("SourceControlHost.reso
 );
 
 const collectUsageLimitSecretReferences = (
-  sources: ServerSettings["usageLimitSources"],
+  sources: ServerSettings['usageLimitSources'],
 ): ReadonlyArray<SecretReference> =>
   Object.values(sources).flatMap(({ managementKey }) =>
     isSecretReference(managementKey) ? [managementKey] : [],
   );
 
 const collectDeviceHostSecretReferences = (
-  settings: Pick<ServerSettings, "easDeviceHosts" | "simlockDeviceHosts">,
+  settings: Pick<ServerSettings, 'easDeviceHosts' | 'simlockDeviceHosts'>,
 ): ReadonlyArray<SecretReference> =>
   [
     ...settings.easDeviceHosts.map(({ accessToken }) => accessToken),
@@ -115,17 +112,17 @@ const collectDeviceHostSecretReferences = (
   ].filter(isSecretReference);
 
 /** Settings that cannot be read clear every cached secret, so a refresh never keeps a stale one. */
-export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")(function* <E>(
-  resolver: SecretResolver.SecretResolver["Service"],
+export const invalidateSettingsSecrets = Effect.fn('SettingsSecrets.invalidate')(function* <E>(
+  resolver: SecretResolver.SecretResolver['Service'],
   settings: Effect.Effect<
     Pick<
       ServerSettings,
-      | "sourceControlHosts"
-      | "usageLimitSources"
-      | "textGenerators"
-      | "easDeviceHosts"
-      | "simlockDeviceHosts"
-      | "cloudSpeechCredentials"
+      | 'sourceControlHosts'
+      | 'usageLimitSources'
+      | 'textGenerators'
+      | 'easDeviceHosts'
+      | 'simlockDeviceHosts'
+      | 'cloudSpeechCredentials'
     >,
     E
   >,

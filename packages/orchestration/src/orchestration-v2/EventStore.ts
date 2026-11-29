@@ -1,23 +1,20 @@
-import {
-  type ApplicationProjectEvent,
-  type ApplicationStoredEvent,
-} from "@t3tools/contracts";
+import { type ApplicationProjectEvent, type ApplicationStoredEvent } from '@t3tools/contracts';
 import {
   CommandId,
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
   ThreadId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import type * as SqlClient from "effect/sql/SqlClient";
-import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import type * as SqlClient from 'effect/sql/SqlClient';
+import * as OrchestrationEventStore from '../persistence/OrchestrationEventStore.ts';
 
 export class EventStoreAppendEventsError extends Schema.TaggedError<EventStoreAppendEventsError>()(
-  "EventStoreAppendEventsError",
+  'EventStoreAppendEventsError',
   {
     eventCount: Schema.Number,
     cause: Schema.optional(Schema.Defect()),
@@ -29,7 +26,7 @@ export class EventStoreAppendEventsError extends Schema.TaggedError<EventStoreAp
 }
 
 export class EventStoreReadEventsError extends Schema.TaggedError<EventStoreReadEventsError>()(
-  "EventStoreReadEventsError",
+  'EventStoreReadEventsError',
   {
     afterSequence: Schema.optional(Schema.Number),
     threadId: Schema.optional(ThreadId),
@@ -38,7 +35,7 @@ export class EventStoreReadEventsError extends Schema.TaggedError<EventStoreRead
 ) {
   override get message(): string {
     return this.threadId === undefined
-      ? "Failed to read agent orchestration events."
+      ? 'Failed to read agent orchestration events.'
       : `Failed to read agent orchestration events for thread ${this.threadId}.`;
   }
 }
@@ -61,7 +58,7 @@ export interface EventStoreV2Shape {
     readonly afterSequence?: number;
     readonly throughSequence?: number;
     readonly threadId?: ThreadId;
-    readonly eventType?: OrchestrationV2DomainEvent["type"];
+    readonly eventType?: OrchestrationV2DomainEvent['type'];
     readonly limit?: number;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventStoreV2Error>;
   readonly readByCommandId: (input: {
@@ -75,7 +72,7 @@ export interface EventStoreV2Shape {
 }
 
 export class EventStoreV2 extends Context.Service<EventStoreV2, EventStoreV2Shape>()(
-  "@consola/orchestration/orchestration-v2/EventStore/EventStoreV2",
+  '@consola/orchestration/orchestration-v2/EventStore/EventStoreV2',
 ) {}
 
 const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.OrchestrationEventStore> =
@@ -84,7 +81,7 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
     Effect.gen(function* () {
       const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
 
-      const read: EventStoreV2Shape["read"] = (input) =>
+      const read: EventStoreV2Shape['read'] = (input) =>
         applicationEvents
           .readAgentEvents({
             ...(input?.afterSequence === undefined ? {} : { afterSequence: input.afterSequence }),
@@ -109,7 +106,7 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
           );
 
       return EventStoreV2.of({
-        append: Effect.fn("EventStoreV2.append")(function (input) {
+        append: Effect.fn('EventStoreV2.append')(function (input) {
           return applicationEvents.appendAgentEvents(input).pipe(
             Effect.mapError(
               (cause) =>
@@ -120,7 +117,7 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
             ),
           );
         }),
-        appendProjectEvent: Effect.fn("EventStoreV2.appendProjectEvent")(function (event) {
+        appendProjectEvent: Effect.fn('EventStoreV2.appendProjectEvent')(function (event) {
           return applicationEvents
             .appendProjectEvent(event)
             .pipe(
@@ -132,7 +129,7 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
           applicationEvents
             .readAgentEvents({ commandId })
             .pipe(Stream.mapError((cause) => new EventStoreReadEventsError({ cause }))),
-        latestSequence: Effect.fn("EventStoreV2.latestSequence")(function (input) {
+        latestSequence: Effect.fn('EventStoreV2.latestSequence')(function (input) {
           return applicationEvents.latestAgentSequence(input?.threadId).pipe(
             Effect.mapError(
               (cause) =>

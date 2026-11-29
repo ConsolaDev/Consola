@@ -1,5 +1,5 @@
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
 
 import type {
   VcsError,
@@ -7,9 +7,9 @@ import type {
   VcsListRemotesResult,
   VcsListWorkspaceFilesResult,
   VcsRepositoryIdentity,
-} from "@t3tools/contracts";
-import { CheckpointRef } from "@consola/conversation";
-import * as VcsProcess from "./VcsProcess.ts";
+} from '@t3tools/contracts';
+import { CheckpointRef } from '@consola/conversation';
+import * as VcsProcess from './VcsProcess.ts';
 
 export interface VcsCaptureCheckpointInput {
   readonly cwd: string;
@@ -66,7 +66,7 @@ export interface VcsDiffCheckpointsInput {
   readonly toCheckpointRef: CheckpointRef;
   readonly fallbackFromToHead?: boolean;
   readonly ignoreWhitespace: boolean;
-  readonly format?: "patch" | "numstat";
+  readonly format?: 'patch' | 'numstat';
   /** Maximum bytes collected from the diff command. */
   readonly maxOutputBytes?: number;
   /** An empty list yields an empty diff. */
@@ -105,14 +105,14 @@ export interface VcsCheckpointOps {
     input: VcsCaptureHeadCheckpointInput,
   ) => Effect.Effect<void, VcsError>;
   readonly hasCheckpointRef: (
-    input: Omit<VcsRestoreCheckpointInput, "fallbackToHead">,
+    input: Omit<VcsRestoreCheckpointInput, 'fallbackToHead'>,
   ) => Effect.Effect<boolean, VcsError>;
   /**
    * Names `fromCheckpointRef`'s commit `toCheckpointRef` too, keeping an existing one. False, copying
    * nothing, when the source is absent or the folder holds populated submodules (their own refs).
    */
   readonly copyCheckpointRef: (
-    input: Omit<VcsListAuthoredPathsInput, "range">,
+    input: Omit<VcsListAuthoredPathsInput, 'range'>,
   ) => Effect.Effect<boolean, VcsError>;
   readonly restoreCheckpoint: (
     input: VcsRestoreCheckpointInput,
@@ -130,7 +130,7 @@ export class VcsDriver extends Context.Service<
   VcsDriver,
   {
     readonly execute: (
-      input: Omit<VcsProcess.VcsProcessInput, "command">,
+      input: Omit<VcsProcess.VcsProcessInput, 'command'>,
     ) => Effect.Effect<VcsProcess.VcsProcessOutput, VcsError>;
     readonly checkpoints: VcsCheckpointOps;
     readonly detectRepository: (
@@ -147,4 +147,4 @@ export class VcsDriver extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, VcsError>;
     readonly initRepository: (input: VcsInitInput) => Effect.Effect<void, VcsError>;
   }
->()("@consola/orchestration/vcs/VcsDriver") {}
+>()('@consola/orchestration/vcs/VcsDriver') {}

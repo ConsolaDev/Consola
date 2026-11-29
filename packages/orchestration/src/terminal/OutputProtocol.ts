@@ -1,17 +1,13 @@
-import {
-  type TerminalAttachStreamEvent,
-  type TerminalEvent,
-  WS_METHODS,
-} from "@t3tools/contracts";
-import { ORCHESTRATION_V2_WS_METHODS } from "@consola/conversation";
-import type * as Arr from "effect/Array";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Latch from "effect/Latch";
-import * as Stream from "effect/Stream";
-import type { RpcServer } from "effect/rpc";
+import { type TerminalAttachStreamEvent, type TerminalEvent, WS_METHODS } from '@t3tools/contracts';
+import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
+import type * as Arr from 'effect/Array';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Latch from 'effect/Latch';
+import * as Stream from 'effect/Stream';
+import type { RpcServer } from 'effect/rpc';
 
 const MAX_PENDING_CHUNKS = 8;
 const MAX_PENDING_BYTES = 64 * 1024;
@@ -33,22 +29,22 @@ const COUNT_WINDOWED_STREAMS: ReadonlySet<string> = new Set([
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
 ]);
 
-const byteLengthOf = (value: unknown) => (typeof value === "string" ? Buffer.byteLength(value) : 0);
+const byteLengthOf = (value: unknown) => (typeof value === 'string' ? Buffer.byteLength(value) : 0);
 
 // Charges every variable-size field a terminal event can carry, so the byte
 // budgets below cannot be bypassed by a large payload in an uncharged field.
 const queuedSize = (event: TerminalEvent | TerminalAttachStreamEvent) =>
   EVENT_OVERHEAD +
-  ("threadId" in event ? byteLengthOf(event.threadId) + byteLengthOf(event.terminalId) : 0) +
-  (event.type === "output"
+  ('threadId' in event ? byteLengthOf(event.threadId) + byteLengthOf(event.terminalId) : 0) +
+  (event.type === 'output'
     ? byteLengthOf(event.data)
-    : event.type === "error"
+    : event.type === 'error'
       ? byteLengthOf(event.message)
-      : event.type === "activity"
+      : event.type === 'activity'
         ? byteLengthOf(event.label)
-        : event.type === "cleared"
+        : event.type === 'cleared'
           ? byteLengthOf(event.pendingControlSequence)
-          : "snapshot" in event
+          : 'snapshot' in event
             ? byteLengthOf(event.snapshot.threadId) +
               byteLengthOf(event.snapshot.terminalId) +
               byteLengthOf(event.snapshot.history) +
@@ -71,12 +67,12 @@ interface Window {
 }
 
 export function withOutputWindow(
-  protocol: RpcServer.Protocol["Service"],
-): RpcServer.Protocol["Service"] {
+  protocol: RpcServer.Protocol['Service'],
+): RpcServer.Protocol['Service'] {
   // RpcServer drops a disconnected client before its streams exit, so their Exit never
   // reaches send; departed clients are pruned when a window opens instead.
   const clients = new Map<number, Map<string, Window>>();
-  let receive: Parameters<RpcServer.Protocol["Service"]["run"]>[0];
+  let receive: Parameters<RpcServer.Protocol['Service']['run']>[0];
   const windowFor = (clientId: number, requestId: string) => clients.get(clientId)?.get(requestId);
   const openWindow = Effect.fnUntraced(function* (
     clientId: number,
@@ -95,14 +91,14 @@ export function withOutputWindow(
       receive = write;
       return protocol.run((clientId, message) =>
         Effect.suspend(() => {
-          if (message._tag === "Request") {
+          if (message._tag === 'Request') {
             const bytes = BYTE_WINDOWED_STREAMS.has(message.tag);
             if (bytes || COUNT_WINDOWED_STREAMS.has(message.tag)) {
               return openWindow(clientId, String(message.id), bytes).pipe(
                 Effect.andThen(write(clientId, message)),
               );
             }
-          } else if (message._tag === "Ack") {
+          } else if (message._tag === 'Ack') {
             const window = windowFor(clientId, String(message.requestId));
             if (window) {
               const wasFull = isFull(window.sizes);
@@ -117,9 +113,9 @@ export function withOutputWindow(
     send: (clientId, response, transferables) =>
       Effect.suspend(() => {
         const send = protocol.send(clientId, response, transferables);
-        if (response._tag === "Exit") {
+        if (response._tag === 'Exit') {
           clients.get(clientId)?.delete(String(response.requestId));
-        } else if (response._tag === "Chunk") {
+        } else if (response._tag === 'Chunk') {
           const window = windowFor(clientId, String(response.requestId));
           if (window) {
             window.sizes.push(window.bytes ? chunkSize(response.values) : 0);
@@ -127,7 +123,7 @@ export function withOutputWindow(
               return send.pipe(
                 Effect.andThen(() =>
                   receive(clientId, {
-                    _tag: "Ack",
+                    _tag: 'Ack',
                     requestId: response.requestId,
                   }),
                 ),
@@ -196,7 +192,7 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
                 pending.push(event);
                 sizes.push(size);
                 queued += size;
-                if (event.type !== "output") lifecycle += 1;
+                if (event.type !== 'output') lifecycle += 1;
                 // A single snapshot must fit even when history fills the budget.
                 if (queued - sizes[head]! > maxQueued) {
                   release();
@@ -220,7 +216,7 @@ export function terminalOutputStream<A extends TerminalEvent | TerminalAttachStr
         const event = pending[head]!;
         pending[head] = undefined;
         head += 1;
-        if (event.type !== "output") lifecycle -= 1;
+        if (event.type !== 'output') lifecycle -= 1;
         return event;
       };
       const takeBatch = (): Arr.NonEmptyReadonlyArray<A> => {

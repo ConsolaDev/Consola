@@ -1,6 +1,6 @@
-import type { ScheduledTaskWebhookFilter } from "@t3tools/contracts";
+import type { ScheduledTaskWebhookFilter } from '@t3tools/contracts';
 
-import { webhookExpressionResolver, type WebhookRequest } from "./webhookTemplate.ts";
+import { webhookExpressionResolver, type WebhookRequest } from './webhookTemplate.ts';
 
 export interface FailedWebhookFilter {
   readonly index: number;
@@ -8,22 +8,22 @@ export interface FailedWebhookFilter {
 }
 
 function scalarText(value: unknown): string | undefined {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return undefined;
 }
 
 function matchesScalar(filter: ScheduledTaskWebhookFilter, text: string): boolean {
   switch (filter.op) {
-    case "equals":
+    case 'equals':
       return text === filter.value;
-    case "notEquals":
+    case 'notEquals':
       return text !== filter.value;
-    case "in":
+    case 'in':
       return filter.value.includes(text);
-    case "startsWith":
+    case 'startsWith':
       return text.startsWith(filter.value);
-    case "exists":
+    case 'exists':
       return true;
   }
 }
@@ -36,13 +36,13 @@ function matchesScalar(filter: ScheduledTaskWebhookFilter, text: string): boolea
  */
 function matchesWebhookFilter(filter: ScheduledTaskWebhookFilter, value: unknown): boolean {
   if (Array.isArray(value) && /\[\]/.test(filter.path)) {
-    if (filter.op === "exists")
+    if (filter.op === 'exists')
       return value.some((element) => element !== null && element !== undefined);
     const texts = value.map(scalarText).filter((text): text is string => text !== undefined);
-    if (filter.op === "notEquals") return texts.every((text) => text !== filter.value);
+    if (filter.op === 'notEquals') return texts.every((text) => text !== filter.value);
     return texts.some((text) => matchesScalar(filter, text));
   }
-  if (filter.op === "exists") return value !== undefined && value !== null;
+  if (filter.op === 'exists') return value !== undefined && value !== null;
   const text = scalarText(value);
   if (text === undefined) return false;
   return matchesScalar(filter, text);

@@ -1,14 +1,14 @@
-import * as Context from "effect/Context";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+import * as Context from 'effect/Context';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlSchema from 'effect/sql/SqlSchema';
 
-import { AuthClientMetadata } from "@t3tools/contracts";
+import { AuthClientMetadata } from '@t3tools/contracts';
 
-import { type AuthPairingLinkRepositoryError, PersistenceSqlError } from "./Errors.ts";
+import { type AuthPairingLinkRepositoryError, PersistenceSqlError } from './Errors.ts';
 
 export const AuthConnectDeviceRecord = Schema.Struct({
   proofKeyThumbprint: Schema.String,
@@ -51,7 +51,7 @@ export class AuthConnectDeviceRepository extends Context.Service<
       keepProofKeyThumbprint: string | null,
     ) => Effect.Effect<number, AuthPairingLinkRepositoryError>;
   }
->()("@consola/orchestration/persistence/AuthConnectDevices/AuthConnectDeviceRepository") {}
+>()('@consola/orchestration/persistence/AuthConnectDevices/AuthConnectDeviceRepository') {}
 
 const sqlError = (operation: string) => (cause: unknown) =>
   new PersistenceSqlError({ operation, cause });
@@ -118,34 +118,34 @@ export const make = Effect.gen(function* () {
       `,
   });
 
-  const trust: AuthConnectDeviceRepository["Service"]["trust"] = (input) =>
-    trustRow(input).pipe(Effect.mapError(sqlError("AuthConnectDeviceRepository.trust")));
+  const trust: AuthConnectDeviceRepository['Service']['trust'] = (input) =>
+    trustRow(input).pipe(Effect.mapError(sqlError('AuthConnectDeviceRepository.trust')));
 
-  const isTrusted: AuthConnectDeviceRepository["Service"]["isTrusted"] = (proofKeyThumbprint) =>
+  const isTrusted: AuthConnectDeviceRepository['Service']['isTrusted'] = (proofKeyThumbprint) =>
     isTrustedRow({ proofKeyThumbprint }).pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) => rows.length > 0),
-      Effect.mapError(sqlError("AuthConnectDeviceRepository.isTrusted")),
+      Effect.mapError(sqlError('AuthConnectDeviceRepository.isTrusted')),
     );
 
-  const list: AuthConnectDeviceRepository["Service"]["list"] = () =>
+  const list: AuthConnectDeviceRepository['Service']['list'] = () =>
     listRows(undefined).pipe(
       NodeSqliteClient.readOnly,
-      Effect.mapError(sqlError("AuthConnectDeviceRepository.list")),
+      Effect.mapError(sqlError('AuthConnectDeviceRepository.list')),
     );
 
-  const remove: AuthConnectDeviceRepository["Service"]["remove"] = (proofKeyThumbprint) =>
+  const remove: AuthConnectDeviceRepository['Service']['remove'] = (proofKeyThumbprint) =>
     removeRows({ proofKeyThumbprint }).pipe(
       Effect.map((rows) => rows.length > 0),
-      Effect.mapError(sqlError("AuthConnectDeviceRepository.remove")),
+      Effect.mapError(sqlError('AuthConnectDeviceRepository.remove')),
     );
 
-  const removeAllExcept: AuthConnectDeviceRepository["Service"]["removeAllExcept"] = (
+  const removeAllExcept: AuthConnectDeviceRepository['Service']['removeAllExcept'] = (
     keepProofKeyThumbprint,
   ) =>
     removeAllExceptRows({ keepProofKeyThumbprint }).pipe(
       Effect.map((rows) => rows.length),
-      Effect.mapError(sqlError("AuthConnectDeviceRepository.removeAllExcept")),
+      Effect.mapError(sqlError('AuthConnectDeviceRepository.removeAllExcept')),
     );
 
   return {
@@ -154,7 +154,7 @@ export const make = Effect.gen(function* () {
     list,
     remove,
     removeAllExcept,
-  } satisfies AuthConnectDeviceRepository["Service"];
+  } satisfies AuthConnectDeviceRepository['Service'];
 });
 
 export const layer = Layer.effect(AuthConnectDeviceRepository, make);

@@ -1,12 +1,12 @@
-import type { OrchestrationV2TurnItem } from "@consola/conversation";
+import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   readToolOutputImage,
   toolOutputImageBlocks,
-} from "@consola/harness-core/shared/toolOutput";
+} from '@consola/harness-core/shared/toolOutput';
 
-const IMAGE_MIME_KEYS = ["mimeType", "mime_type", "media_type", "type"] as const;
-const IMAGE_BODY_KEYS = new Set(["data", "blob", "base64"]);
+const IMAGE_MIME_KEYS = ['mimeType', 'mime_type', 'media_type', 'type'] as const;
+const IMAGE_BODY_KEYS = new Set(['data', 'blob', 'base64']);
 const MAX_DEPTH = 32;
 const MIN_BODY_LENGTH = 64;
 const BASE64_BODY = /^[A-Za-z0-9+/_-]+={0,2}$/;
@@ -16,22 +16,22 @@ type UnknownRecord = Record<string, unknown>;
 function hasImageMime(record: UnknownRecord): boolean {
   return IMAGE_MIME_KEYS.some((key) => {
     const mime = record[key];
-    return typeof mime === "string" && mime.toLowerCase().startsWith("image/");
+    return typeof mime === 'string' && mime.toLowerCase().startsWith('image/');
   });
 }
 
 function isImageBody(record: UnknownRecord, key: string | undefined): boolean {
-  if (record.type === "image" || key === "image") return true;
+  if (record.type === 'image' || key === 'image') return true;
   if (!hasImageMime(record)) return false;
   return (
     record.type === undefined ||
-    record.type === "base64" ||
-    (typeof record.type === "string" && record.type.toLowerCase().startsWith("image/"))
+    record.type === 'base64' ||
+    (typeof record.type === 'string' && record.type.toLowerCase().startsWith('image/'))
   );
 }
 
 function isBase64Body(value: unknown): value is string {
-  return typeof value === "string" && value.length >= MIN_BODY_LENGTH && BASE64_BODY.test(value);
+  return typeof value === 'string' && value.length >= MIN_BODY_LENGTH && BASE64_BODY.test(value);
 }
 
 function base64DecodedLength(encoded: string): number {
@@ -60,7 +60,7 @@ function strip(
   context: StripContext,
   depth: number,
 ): unknown {
-  if (depth > MAX_DEPTH || typeof value !== "object" || value === null) {
+  if (depth > MAX_DEPTH || typeof value !== 'object' || value === null) {
     return value;
   }
   if (Array.isArray(value)) {
@@ -76,7 +76,7 @@ function strip(
     return next ?? value;
   }
   const record = value as UnknownRecord;
-  if (record.type === "image" && isServed(context, record)) return record;
+  if (record.type === 'image' && isServed(context, record)) return record;
   const imageBody = isImageBody(record, key);
   let next: UnknownRecord | undefined;
   let removedBody: string | undefined;
@@ -106,7 +106,7 @@ function strip(
 export function stripUnservedToolOutputImageBytes(
   item: OrchestrationV2TurnItem,
 ): OrchestrationV2TurnItem {
-  if (item.type !== "dynamic_tool" || typeof item.output !== "object" || item.output === null) {
+  if (item.type !== 'dynamic_tool' || typeof item.output !== 'object' || item.output === null) {
     return item;
   }
   const output = strip(item.output, undefined, { output: item.output, served: undefined }, 0);

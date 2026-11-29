@@ -1,10 +1,10 @@
-import { TURN_INTERRUPT_MID_TOOL_PROMPT, type OrchestratorFixtureInput } from "../shared.ts";
+import { TURN_INTERRUPT_MID_TOOL_PROMPT, type OrchestratorFixtureInput } from '../shared.ts';
 
 export function turnInterruptMidToolInput(): OrchestratorFixtureInput {
   return {
     steps: [
-      { type: "message", text: TURN_INTERRUPT_MID_TOOL_PROMPT },
-      { type: "interrupt", targetRunIndex: 1, waitForTurnItemType: "command_execution" },
+      { type: 'message', text: TURN_INTERRUPT_MID_TOOL_PROMPT },
+      { type: 'interrupt', targetRunIndex: 1, waitForTurnItemType: 'command_execution' },
     ],
   };
 }
@@ -13,12 +13,12 @@ export function turnInterruptMidToolInput(): OrchestratorFixtureInput {
 export function turnInterruptMidToolKiroInput(): OrchestratorFixtureInput {
   return {
     steps: [
-      { type: "message", text: TURN_INTERRUPT_MID_TOOL_PROMPT },
+      { type: 'message', text: TURN_INTERRUPT_MID_TOOL_PROMPT },
       {
-        type: "interrupt",
+        type: 'interrupt',
         targetRunIndex: 1,
-        waitForTurnItemType: "command_execution",
-        waitForTurnItemStatus: "running",
+        waitForTurnItemType: 'command_execution',
+        waitForTurnItemStatus: 'running',
       },
     ],
   };

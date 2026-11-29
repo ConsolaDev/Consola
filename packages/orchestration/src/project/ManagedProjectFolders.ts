@@ -2,37 +2,32 @@ import {
   GitCommandError,
   type GitManagerServiceError,
   VcsProcessSpawnError,
-} from "@t3tools/contracts";
-import {
-  CommandId,
-  ProjectId,
-  type ProjectScript,
-  type ThreadId,
-} from "@consola/conversation";
-import { newProjectFolderName } from "@t3tools/shared/path";
-import { foldLatinDiacritics } from "@consola/harness-core/shared/path";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
+} from '@t3tools/contracts';
+import { CommandId, ProjectId, type ProjectScript, type ThreadId } from '@consola/conversation';
+import { newProjectFolderName } from '@t3tools/shared/path';
+import { foldLatinDiacritics } from '@consola/harness-core/shared/path';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as PlatformError from 'effect/PlatformError';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 
-import * as ServerConfig from "../config.ts";
-import * as GitWorkflow from "../git/GitWorkflowService.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as ProjectService from "./ProjectService.ts";
+import * as ServerConfig from '../config.ts';
+import * as GitWorkflow from '../git/GitWorkflowService.ts';
+import * as GitVcsDriver from '../vcs/GitVcsDriver.ts';
+import * as ProjectService from './ProjectService.ts';
 
 export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailableError>()(
-  "ScratchUnavailableError",
+  'ScratchUnavailableError',
   {
     baseDir: Schema.String,
     repositoryRoot: Schema.optional(Schema.String),
@@ -40,52 +35,52 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
 ) {
   override get message(): string {
     if (this.repositoryRoot === undefined) {
-      return "Threads without a project are not available on this environment.";
+      return 'Threads without a project are not available on this environment.';
     }
     return `Threads without a project are off because the Consola home ${this.baseDir} is inside the Git repository ${this.repositoryRoot}. If that repository was created by mistake, move ${this.repositoryRoot}/.git out of the way; otherwise point T3CODE_HOME (or --base-dir) at a folder outside it. Then restart Consola.`;
   }
 }
 
 export class ScratchFolderError extends Schema.TaggedError<ScratchFolderError>()(
-  "ScratchFolderError",
+  'ScratchFolderError',
   {
     folder: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return "Failed to create the folder for threads without a project.";
+    return 'Failed to create the folder for threads without a project.';
   }
 }
 
 export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>()(
-  "ScratchProjectError",
+  'ScratchProjectError',
   {
     workspaceRoot: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return "Failed to create the project for threads without a project.";
+    return 'Failed to create the project for threads without a project.';
   }
 }
 
 /** Where No project threads keep their folders, whether or not this Consola home allows them. */
 export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
-  path.resolve(baseDir, "scratch");
+  path.resolve(baseDir, 'scratch');
 
 export type ScratchError = ScratchUnavailableError | ScratchFolderError | ScratchProjectError;
 
 // The spawner checks cwd before spawning, so NotFound from spawn itself means a missing executable.
 const isMissingExecutable = (cause: unknown) =>
   PlatformError.isPlatformError(cause) &&
-  cause.reason._tag === "NotFound" &&
-  cause.reason.method === "spawn";
+  cause.reason._tag === 'NotFound' &&
+  cause.reason.method === 'spawn';
 
 const isGitCommandError = Schema.is(GitCommandError);
 
 export class NamedProjectFolderError extends Schema.TaggedError<NamedProjectFolderError>()(
-  "NamedProjectFolderError",
+  'NamedProjectFolderError',
   {
     folder: Schema.String,
     cause: Schema.Defect(),
@@ -94,19 +89,19 @@ export class NamedProjectFolderError extends Schema.TaggedError<NamedProjectFold
   override get message(): string {
     return isGitCommandError(this.cause) && isMissingExecutable(this.cause.cause)
       ? "Git isn't installed on this machine. Install Git to create a project."
-      : "Failed to create the project folder.";
+      : 'Failed to create the project folder.';
   }
 }
 
 export class NamedProjectCreateError extends Schema.TaggedError<NamedProjectCreateError>()(
-  "NamedProjectCreateError",
+  'NamedProjectCreateError',
   {
     workspaceRoot: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return "Failed to create the project.";
+    return 'Failed to create the project.';
   }
 }
 
@@ -137,7 +132,7 @@ export class ManagedProjectFolders extends Context.Service<
       NamedProjectError
     >;
   }
->()("@consola/orchestration/project/ManagedProjectFolders") {}
+>()('@consola/orchestration/project/ManagedProjectFolders') {}
 
 const folderWords = (text: string) =>
   foldLatinDiacritics(text)
@@ -145,36 +140,36 @@ const folderWords = (text: string) =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
     .slice(0, 5)
-    .join("-")
+    .join('-')
     .slice(0, 48)
-    .replace(/-+$/, "");
+    .replace(/-+$/, '');
 
 const ICON_BACKGROUNDS = [
-  "#dc2626",
-  "#ea580c",
-  "#d97706",
-  "#16a34a",
-  "#059669",
-  "#0d9488",
-  "#0891b2",
-  "#0284c7",
-  "#2563eb",
-  "#4f46e5",
-  "#7c3aed",
-  "#9333ea",
-  "#c026d3",
-  "#db2777",
-  "#e11d48",
+  '#dc2626',
+  '#ea580c',
+  '#d97706',
+  '#16a34a',
+  '#059669',
+  '#0d9488',
+  '#0891b2',
+  '#0284c7',
+  '#2563eb',
+  '#4f46e5',
+  '#7c3aed',
+  '#9333ea',
+  '#c026d3',
+  '#db2777',
+  '#e11d48',
 ] as const;
 
 const MAX_NAMED_FOLDER_ATTEMPTS = 100;
 
 function escapeXml(value: string): string {
   return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 }
 
 // ProjectFaviconResolver finds assets/icon.svg on every clone.
@@ -183,11 +178,11 @@ function namedProjectIconSvg(name: string): string {
   const initials =
     words
       .slice(0, 2)
-      .map((word) => Array.from(word)[0] ?? "")
-      .join("")
+      .map((word) => Array.from(word)[0] ?? '')
+      .join('')
       .toUpperCase() ||
     Array.from(name.trim())[0] ||
-    "?";
+    '?';
   let hash = 0;
   for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
   const background = ICON_BACKGROUNDS[hash % ICON_BACKGROUNDS.length];
@@ -196,39 +191,39 @@ function namedProjectIconSvg(name: string): string {
     `  <rect width="64" height="64" rx="14" fill="${background}"/>`,
     `  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="${initials.length > 1 ? 26 : 32}" font-weight="600" fill="#ffffff">${escapeXml(initials)}</text>`,
     `</svg>`,
-    "",
-  ].join("\n");
+    '',
+  ].join('\n');
 }
 
 function namedProjectReadme(name: string): string {
   return [
     `<img src="assets/icon.svg" width="64" height="64" alt="">`,
-    "",
+    '',
     `# ${name}`,
-    "",
-    "Created in Consola.",
-    "",
-  ].join("\n");
+    '',
+    'Created in Consola.',
+    '',
+  ].join('\n');
 }
 
 function describeCommitFailure(stderr: string): string {
   if (/identity unknown|tell me who you are|no (name|email) was given/i.test(stderr)) {
-    return "Git has no name or email on this machine. Set user.name and user.email, then commit.";
+    return 'Git has no name or email on this machine. Set user.name and user.email, then commit.';
   }
   const lines = stderr
-    .split("\n")
+    .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
-  return lines.at(-1) ?? "Git could not make the first commit.";
+  return lines.at(-1) ?? 'Git could not make the first commit.';
 }
 
 const isVcsProcessSpawnError = Schema.is(VcsProcessSpawnError);
 
 const isGitMissing = (error: GitManagerServiceError) =>
-  error._tag === "GitManagerError" &&
+  error._tag === 'GitManagerError' &&
   isVcsProcessSpawnError(error.cause) &&
   PlatformError.isPlatformError(error.cause.cause) &&
-  error.cause.cause.reason._tag === "NotFound";
+  error.cause.cause.reason._tag === 'NotFound';
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -250,7 +245,7 @@ const make = Effect.gen(function* () {
       const claimed = yield* fileSystem.makeDirectory(folder.value).pipe(
         Effect.as(true),
         Effect.catchIf(
-          (error) => error.reason._tag === "AlreadyExists",
+          (error) => error.reason._tag === 'AlreadyExists',
           () => Effect.succeed(false),
         ),
         Effect.mapError((cause) => onError(folder.value, cause)),
@@ -312,7 +307,7 @@ const make = Effect.gen(function* () {
       .makeDirectory(folder, { recursive: true })
       .pipe(Effect.mapError((cause) => new ScratchFolderError({ folder, cause })));
 
-  const ensureScratchProject: ManagedProjectFolders["Service"]["ensureScratchProject"] = Effect.gen(
+  const ensureScratchProject: ManagedProjectFolders['Service']['ensureScratchProject'] = Effect.gen(
     function* () {
       const probedRoot = yield* scratchProbe.pipe(Effect.flatMap(Effect.fromResult));
       yield* makeScratchFolder(probedRoot);
@@ -324,7 +319,7 @@ const make = Effect.gen(function* () {
         .bootstrap({
           commandId: CommandId.make(`scratch-project:${id}`),
           projectId: ProjectId.make(id),
-          title: "No project",
+          title: 'No project',
           workspaceRoot,
         })
         .pipe(
@@ -344,7 +339,7 @@ const make = Effect.gen(function* () {
           .update({
             commandId: CommandId.make(`scratch-project-icon:${id}`),
             projectId: bootstrapped.project.id,
-            projectIcon: { kind: "lucide", name: "message-square-dashed", color: "gray" },
+            projectIcon: { kind: 'lucide', name: 'message-square-dashed', color: 'gray' },
           })
           .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
       }
@@ -360,7 +355,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
-  const isScratchProject: ManagedProjectFolders["Service"]["isScratchProject"] = (projectId) =>
+  const isScratchProject: ManagedProjectFolders['Service']['isScratchProject'] = (projectId) =>
     scratchRoot.pipe(
       Effect.flatMap(
         Option.match({
@@ -370,17 +365,17 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const folderForThread: ManagedProjectFolders["Service"]["folderForThread"] = Effect.fn(
-    "ManagedProjectFolders.folderForThread",
+  const folderForThread: ManagedProjectFolders['Service']['folderForThread'] = Effect.fn(
+    'ManagedProjectFolders.folderForThread',
   )(function* (input) {
     const root = yield* scratchRoot;
     if (Option.isNone(root)) return Option.none();
     if (!(yield* isScratchRoot(input.projectId, root.value))) return Option.none();
     const date = DateTime.formatIso(yield* DateTime.now).slice(0, 10);
     const words = folderWords(input.text);
-    const id = input.threadId.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const id = input.threadId.toLowerCase().replace(/[^a-z0-9]/g, '');
     const folderFor = (idPart: string) =>
-      path.join(root.value, [date, words, idPart].filter(Boolean).join("-"));
+      path.join(root.value, [date, words, idPart].filter(Boolean).join('-'));
     yield* makeScratchFolder(root.value);
     const fullFolder = folderFor(id);
     return yield* claimFreeFolder(
@@ -397,9 +392,9 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const namedProjectsRoot = path.resolve(config.baseDir, "projects");
+  const namedProjectsRoot = path.resolve(config.baseDir, 'projects');
 
-  const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
+  const claimNamedFolder = Effect.fn('ManagedProjectFolders.claimNamedFolder')(function* (
     name: string,
   ) {
     yield* fileSystem
@@ -431,39 +426,39 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const scaffoldRepository = Effect.fn("ManagedProjectFolders.scaffoldRepository")(function* (
+  const scaffoldRepository = Effect.fn('ManagedProjectFolders.scaffoldRepository')(function* (
     cwd: string,
     name: string,
   ) {
     const branch =
       (yield* git
-        .readConfigValue(cwd, "init.defaultBranch")
-        .pipe(Effect.orElseSucceed(() => null))) ?? "main";
+        .readConfigValue(cwd, 'init.defaultBranch')
+        .pipe(Effect.orElseSucceed(() => null))) ?? 'main';
     yield* git.execute({
-      operation: "ManagedProjectFolders.init",
+      operation: 'ManagedProjectFolders.init',
       cwd,
-      args: ["init", `--initial-branch=${branch}`],
+      args: ['init', `--initial-branch=${branch}`],
       timeoutMs: 10_000,
     });
-    yield* fileSystem.writeFileString(path.join(cwd, "README.md"), namedProjectReadme(name));
-    yield* fileSystem.makeDirectory(path.join(cwd, "assets"));
+    yield* fileSystem.writeFileString(path.join(cwd, 'README.md'), namedProjectReadme(name));
+    yield* fileSystem.makeDirectory(path.join(cwd, 'assets'));
     yield* fileSystem.writeFileString(
-      path.join(cwd, "assets", "icon.svg"),
+      path.join(cwd, 'assets', 'icon.svg'),
       namedProjectIconSvg(name),
     );
     // Force explicit filenames so global ignore rules cannot drop them, and keep
     // core.safecrlf=true from refusing the LF files under CRLF conversion.
     yield* git.execute({
-      operation: "ManagedProjectFolders.add",
+      operation: 'ManagedProjectFolders.add',
       cwd,
-      args: ["-c", "core.safecrlf=false", "add", "--force", "--", "README.md", "assets/icon.svg"],
+      args: ['-c', 'core.safecrlf=false', 'add', '--force', '--', 'README.md', 'assets/icon.svg'],
       timeoutMs: 10_000,
     });
     return yield* git
       .execute({
-        operation: "ManagedProjectFolders.commit",
+        operation: 'ManagedProjectFolders.commit',
         cwd,
-        args: ["commit", "--message", "Initial commit"],
+        args: ['commit', '--message', 'Initial commit'],
         allowNonZeroExit: true,
         timeoutMs: 30_000,
       })
@@ -475,8 +470,8 @@ const make = Effect.gen(function* () {
       );
   });
 
-  const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
-    "ManagedProjectFolders.createNamedProject",
+  const createNamedProject: ManagedProjectFolders['Service']['createNamedProject'] = Effect.fn(
+    'ManagedProjectFolders.createNamedProject',
   )(function* (input) {
     const workspaceRoot = yield* claimNamedFolder(input.name);
     const removeFolder = fileSystem.remove(workspaceRoot, { recursive: true }).pipe(Effect.ignore);
@@ -500,7 +495,7 @@ const make = Effect.gen(function* () {
       .pipe(
         // Re-check ownership before deleting rejected creations; interruption after commit or conflicts can leave an owner.
         Effect.tapError((error) =>
-          error._tag === "ProjectConflictError"
+          error._tag === 'ProjectConflictError'
             ? Effect.void
             : projects.getByWorkspaceRoot(workspaceRoot).pipe(
                 Effect.flatMap((owner) => (Option.isNone(owner) ? removeFolder : Effect.void)),

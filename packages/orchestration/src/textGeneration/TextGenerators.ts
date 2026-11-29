@@ -5,27 +5,27 @@ import {
   TextGeneratorError,
   type TextGeneratorModel,
   textGeneratorForSelection,
-} from "@t3tools/contracts";
-import { TextGenerationError } from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as Layer from "effect/Layer";
-import * as Ref from "effect/Ref";
-import { FetchHttpClient, HttpClient } from "effect/http";
+} from '@t3tools/contracts';
+import { TextGenerationError } from '@consola/harness-core';
+import { type ProviderInstanceId } from '@consola/conversation';
+import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
+import * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Equal from 'effect/Equal';
+import * as Layer from 'effect/Layer';
+import * as Ref from 'effect/Ref';
+import { FetchHttpClient, HttpClient } from 'effect/http';
 
-import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
-import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { SECRET_REDACTED } from "../settingsSecrets.ts";
+import * as SecretResolverLayer from '../secrets/SecretResolver.ts';
+import { requireSettingsSecret } from '../secrets/settingsSecretValue.ts';
+import * as ServerSettings from '../serverSettings.ts';
+import { SECRET_REDACTED } from '../settingsSecrets.ts';
 import {
   TEXT_GENERATOR_DRIVERS,
   type TextGeneratorConnection,
   TextGeneratorRequestError,
-} from "./textGeneratorDrivers.ts";
+} from './textGeneratorDrivers.ts';
 
 /** Text generators configured in settings: model APIs that generate text but cannot run agents. */
 export class TextGenerators extends Context.Service<
@@ -39,7 +39,7 @@ export class TextGenerators extends Context.Service<
       input: ListTextGeneratorModelsInput,
     ) => Effect.Effect<ListTextGeneratorModelsResult, TextGeneratorError>;
   }
->()("@consola/orchestration/textGeneration/TextGenerators") {}
+>()('@consola/orchestration/textGeneration/TextGenerators') {}
 
 interface CachedModels {
   readonly config: TextGeneratorConfig;
@@ -52,7 +52,7 @@ const generatorLabel = (config: TextGeneratorConfig) => {
   try {
     return new URL(config.baseUrl).host;
   } catch {
-    return "The model API";
+    return 'The model API';
   }
 };
 
@@ -66,7 +66,7 @@ export const make = Effect.gen(function* () {
   const allowListed =
     settingsService.managedPolicy?.limits?.providers?.allowedDrivers !== undefined;
 
-  const readConfig = Effect.fn("TextGenerators.readConfig")(function* (id: ProviderInstanceId) {
+  const readConfig = Effect.fn('TextGenerators.readConfig')(function* (id: ProviderInstanceId) {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError(
         () =>
@@ -76,7 +76,7 @@ export const make = Effect.gen(function* () {
     return textGeneratorForSelection(settings, id);
   });
 
-  const connect = Effect.fn("TextGenerators.connect")(function* (config: TextGeneratorConfig) {
+  const connect = Effect.fn('TextGenerators.connect')(function* (config: TextGeneratorConfig) {
     const label = generatorLabel(config);
     const apiKey = yield* requireSettingsSecret(secrets, config.apiKey).pipe(
       Effect.mapError((cause) => new TextGeneratorRequestError({ detail: cause.message, cause })),
@@ -106,7 +106,7 @@ export const make = Effect.gen(function* () {
       );
     };
 
-  const runner = Effect.fn("TextGenerators.runner")(function* (id: ProviderInstanceId) {
+  const runner = Effect.fn('TextGenerators.runner')(function* (id: ProviderInstanceId) {
     const config = yield* readConfig(id).pipe(Effect.orElseSucceed(() => undefined));
     if (config === undefined) return undefined;
     const label = generatorLabel(config);
@@ -122,7 +122,7 @@ export const make = Effect.gen(function* () {
     return TextGenerationOperations.withoutInvestigation(label, runnerFor(config));
   });
 
-  const listModels = Effect.fn("TextGenerators.listModels")(
+  const listModels = Effect.fn('TextGenerators.listModels')(
     function* (input: ListTextGeneratorModelsInput) {
       if (allowListed) {
         return yield* new TextGeneratorRequestError({
@@ -137,12 +137,12 @@ export const make = Effect.gen(function* () {
             ? // The saved key goes only to the endpoint it was saved for.
               {
                 ...input.config,
-                apiKey: saved?.baseUrl === input.config.baseUrl ? saved.apiKey : "",
+                apiKey: saved?.baseUrl === input.config.baseUrl ? saved.apiKey : '',
               }
             : input.config;
       if (config === undefined) {
         return yield* new TextGeneratorRequestError({
-          detail: "That text generator no longer exists.",
+          detail: 'That text generator no longer exists.',
         });
       }
       // Checking unsaved settings, or testing, must reach the API rather than trust the cache.
@@ -174,7 +174,7 @@ export const make = Effect.gen(function* () {
           });
         }
         yield* driver
-          .generate(connection, model, "Reply with OK.")
+          .generate(connection, model, 'Reply with OK.')
           .pipe(Effect.provideService(HttpClient.HttpClient, http));
         return { models, testedModel: model };
       }

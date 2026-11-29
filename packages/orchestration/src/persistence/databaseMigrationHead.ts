@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - read synchronously by the preflight subprocess and at startup.
-import * as NodeFS from "node:fs";
-import * as NodeSqlite from "node:sqlite";
+import * as NodeFS from 'node:fs';
+import * as NodeSqlite from 'node:sqlite';
 
-import { migrationManifest } from "./Migrations.ts";
+import { migrationManifest } from './Migrations.ts';
 
 export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
 
@@ -25,7 +25,7 @@ export function recordedMigrations(
       .get();
     if (hasTable === undefined) return [];
     return db
-      .prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id")
+      .prepare('SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id')
       .all()
       .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
   } catch {

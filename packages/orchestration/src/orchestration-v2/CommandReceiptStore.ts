@@ -1,14 +1,14 @@
-import { CommandId, NonNegativeInt, ProjectId, ThreadId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
+import { CommandId, NonNegativeInt, ProjectId, ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as OrchestrationCommandReceipts from '../persistence/OrchestrationCommandReceipts.ts';
 
 export class CommandReceiptStoreWriteError extends Schema.TaggedError<CommandReceiptStoreWriteError>()(
-  "CommandReceiptStoreWriteError",
+  'CommandReceiptStoreWriteError',
   {
     commandId: CommandId,
     cause: Schema.optional(Schema.Defect()),
@@ -20,7 +20,7 @@ export class CommandReceiptStoreWriteError extends Schema.TaggedError<CommandRec
 }
 
 export class CommandReceiptStoreReadError extends Schema.TaggedError<CommandReceiptStoreReadError>()(
-  "CommandReceiptStoreReadError",
+  'CommandReceiptStoreReadError',
   {
     commandId: CommandId,
     cause: Schema.optional(Schema.Defect()),
@@ -37,7 +37,7 @@ export const CommandReceiptStoreV2Error = Schema.Union([
 ]);
 export type CommandReceiptStoreV2Error = typeof CommandReceiptStoreV2Error.Type;
 
-export const CommandReceiptV2Status = Schema.Literals(["accepted", "rejected"]);
+export const CommandReceiptV2Status = Schema.Literals(['accepted', 'rejected']);
 export type CommandReceiptV2Status = typeof CommandReceiptV2Status.Type;
 
 export const CommandReceiptV2 = Schema.Struct({
@@ -84,7 +84,7 @@ export interface CommandReceiptStoreV2Shape {
 export class CommandReceiptStoreV2 extends Context.Service<
   CommandReceiptStoreV2,
   CommandReceiptStoreV2Shape
->()("@consola/orchestration/orchestration-v2/CommandReceiptStore/CommandReceiptStoreV2") {}
+>()('@consola/orchestration/orchestration-v2/CommandReceiptStore/CommandReceiptStoreV2') {}
 
 const decodeReceipt = Schema.decodeUnknownEffect(
   CommandReceiptV2.mapFields((fields) => ({
@@ -116,9 +116,9 @@ function toApplicationReceipt(
 ): OrchestrationCommandReceipts.OrchestrationCommandReceipt {
   return {
     commandId: receipt.commandId,
-    ...("projectId" in receipt
-      ? { aggregateKind: "project" as const, aggregateId: receipt.projectId }
-      : { aggregateKind: "thread" as const, aggregateId: receipt.threadId }),
+    ...('projectId' in receipt
+      ? { aggregateKind: 'project' as const, aggregateId: receipt.projectId }
+      : { aggregateKind: 'thread' as const, aggregateId: receipt.threadId }),
     commandType: receipt.commandType,
     acceptedAt: DateTime.formatIso(receipt.acceptedAt),
     resultSequence: receipt.resultSequence,
@@ -163,7 +163,7 @@ const layerBase: Layer.Layer<
             Option.match({
               onNone: () => Effect.succeedNone,
               onSome: (receipt) =>
-                receipt.aggregateKind !== "thread"
+                receipt.aggregateKind !== 'thread'
                   ? Effect.succeedNone
                   : fromApplicationReceipt(receipt).pipe(Effect.asSome),
             }),
@@ -179,7 +179,7 @@ const layerBase: Layer.Layer<
       getProjectByCommandId: (commandId) =>
         receipts.getByCommandId({ commandId }).pipe(
           Effect.flatMap((receipt) =>
-            Option.isNone(receipt) || receipt.value.aggregateKind !== "project"
+            Option.isNone(receipt) || receipt.value.aggregateKind !== 'project'
               ? Effect.succeedNone
               : decodeProjectReceipt({
                   commandId: receipt.value.commandId,

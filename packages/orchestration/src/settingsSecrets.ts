@@ -6,38 +6,38 @@ import {
   TextGeneratorConfig,
   UsageLimitSourceConfig,
   isSecretReference,
-} from "@t3tools/contracts";
+} from '@t3tools/contracts';
 import {
   type ProviderInstanceConfig,
   type SettingsSecretValue,
   type UsageLimitSourceId,
   secretSettingsFields,
-} from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import * as Predicate from "effect/Predicate";
+} from '@consola/harness-core';
+import { type ProviderInstanceId } from '@consola/conversation';
+import * as Predicate from 'effect/Predicate';
 import type {
   ProviderSecretDestinations,
   ProviderSecretFields,
-} from "./provider/ProviderSettingsCatalog.ts";
+} from './provider/ProviderSettingsCatalog.ts';
 import {
   readSecretFieldValues,
   SOURCE_CONTROL_HOST_SECRET_FIELDS,
   sourceControlHostSecretName,
   writeSecretFieldValues,
-} from "./sourceControl/sourceControlHostSecrets.ts";
+} from './sourceControl/sourceControlHostSecrets.ts';
 
-export const SECRET_REDACTED = "\u2022\u2022\u2022\u2022\u2022\u2022";
+export const SECRET_REDACTED = '\u2022\u2022\u2022\u2022\u2022\u2022';
 
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
-const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
+const encode = (value: string) => Buffer.from(value, 'utf8').toString('base64url');
 
 export interface SettingsSecret {
   readonly secretName: string;
-  readonly kind: "field" | "environment";
+  readonly kind: 'field' | 'environment';
   readonly value: string;
   readonly redacted: boolean;
   readonly sensitive: boolean;
@@ -45,14 +45,14 @@ export interface SettingsSecret {
   readonly environmentVariable?: string;
 }
 
-type SecretValue = Pick<SettingsSecret, "value" | "redacted">;
+type SecretValue = Pick<SettingsSecret, 'value' | 'redacted'>;
 type SecretSlotName = (field: string, serverHost: string | null) => string;
 type SecretFieldsMapper = (
   fields: Readonly<Record<string, unknown>>,
   secretFields: ReadonlyArray<string>,
   name: SecretSlotName,
 ) => Record<string, unknown>;
-type ProviderEnvironment = NonNullable<ProviderInstanceConfig["environment"]>;
+type ProviderEnvironment = NonNullable<ProviderInstanceConfig['environment']>;
 
 /**
  * `providerFields` is each driver's secret settings fields, from the settings forms the host hands
@@ -72,7 +72,7 @@ export function mapSettingsSecrets(
         readSecretFieldValues(next[field]).map(([serverHost, value]) => {
           const result = map({
             secretName: name(field, serverHost),
-            kind: "field",
+            kind: 'field',
             value,
             redacted: value === SECRET_REDACTED,
             sensitive: true,
@@ -88,11 +88,11 @@ export function mapSettingsSecrets(
     environment.map((variable) => {
       const { valueRedacted: _omit, ...rest } = variable;
       // A secret reference is not itself secret; storage sees the value cleared.
-      const reference = typeof variable.value === "string" ? undefined : variable.value;
+      const reference = typeof variable.value === 'string' ? undefined : variable.value;
       const result = map({
         secretName: `provider-env-${encode(instanceId)}-${encode(variable.name)}`,
-        kind: "environment",
-        value: typeof variable.value === "string" ? variable.value : "",
+        kind: 'environment',
+        value: typeof variable.value === 'string' ? variable.value : '',
         redacted: reference === undefined && variable.valueRedacted === true,
         sensitive: variable.sensitive,
         providerInstanceId: instanceId,
@@ -118,7 +118,7 @@ export function mapSettingsSecretValues(
   providerFields: ProviderSecretFields,
 ): ServerSettings {
   const mapValue = (value: unknown, secretName: string) =>
-    typeof value === "string" || isSecretReference(value) ? map(value, secretName) : value;
+    typeof value === 'string' || isSecretReference(value) ? map(value, secretName) : value;
   return mapSecretFieldGroups(settings, providerFields, (fields, secretFields, name) => {
     const next = { ...fields };
     for (const field of secretFields) {
@@ -126,7 +126,7 @@ export function mapSettingsSecretValues(
       const value = next[field];
       next[field] =
         value !== null &&
-        typeof value === "object" &&
+        typeof value === 'object' &&
         !Array.isArray(value) &&
         !isSecretReference(value)
           ? Object.fromEntries(
@@ -157,14 +157,14 @@ function mapSecretFieldGroups(
         instanceId,
         {
           ...instance,
-          ...(config !== null && typeof config === "object" && !Array.isArray(config)
+          ...(config !== null && typeof config === 'object' && !Array.isArray(config)
             ? {
                 config: mapFields(
                   config as Record<string, unknown>,
                   providerFields.get(instance.driver) ?? [],
                   (field, serverHost) =>
                     `provider-config-${encode(instanceId)}-${encode(instance.driver)}-${encode(field)}` +
-                    (serverHost === null ? "" : `-${encode(serverHost)}`),
+                    (serverHost === null ? '' : `-${encode(serverHost)}`),
                 ),
               }
             : {}),
@@ -183,7 +183,7 @@ function mapSecretFieldGroups(
         sourceControlHostSecretName({ kind, field, serverHost }),
       ),
     ]),
-  ) as ServerSettings["sourceControlHosts"];
+  ) as ServerSettings['sourceControlHosts'];
 
   const usageLimitSources = Object.fromEntries(
     Object.entries(settings.usageLimitSources).map(([id, source]) => [
@@ -193,12 +193,12 @@ function mapSecretFieldGroups(
         usageLimitSecretFields,
         (field, serverHost) =>
           `usage-limit-source-${encode(id)}` +
-          (field === "managementKey" && serverHost === null
-            ? ""
-            : `-${encode(field)}${serverHost === null ? "" : `-${encode(serverHost)}`}`),
+          (field === 'managementKey' && serverHost === null
+            ? ''
+            : `-${encode(field)}${serverHost === null ? '' : `-${encode(serverHost)}`}`),
       ),
     ]),
-  ) as ServerSettings["usageLimitSources"];
+  ) as ServerSettings['usageLimitSources'];
 
   const textGenerators = Object.fromEntries(
     Object.entries(settings.textGenerators).map(([id, generator]) => [
@@ -208,10 +208,10 @@ function mapSecretFieldGroups(
         textGeneratorSecretFields,
         (field, serverHost) =>
           `text-generator-${encode(id)}-${encode(field)}` +
-          (serverHost === null ? "" : `-${encode(serverHost)}`),
+          (serverHost === null ? '' : `-${encode(serverHost)}`),
       ),
     ]),
-  ) as ServerSettings["textGenerators"];
+  ) as ServerSettings['textGenerators'];
 
   const easDeviceHosts = settings.easDeviceHosts.map(
     (host) =>
@@ -220,7 +220,7 @@ function mapSecretFieldGroups(
         easDeviceHostSecretFields,
         (field, serverHost) =>
           `device-host-${encode(host.id)}-${encode(field)}` +
-          (serverHost === null ? "" : `-${encode(serverHost)}`),
+          (serverHost === null ? '' : `-${encode(serverHost)}`),
       ) as EasDeviceHostConfig,
   );
 
@@ -232,7 +232,7 @@ function mapSecretFieldGroups(
         simlockDeviceHostSecretFields,
         (field, serverHost) =>
           `simlock-device-host-${encode(host.id)}-${encode(field)}` +
-          (serverHost === null ? "" : `-${encode(serverHost)}`),
+          (serverHost === null ? '' : `-${encode(serverHost)}`),
       ) as SimlockDeviceHostConfig,
   );
 
@@ -242,7 +242,7 @@ function mapSecretFieldGroups(
       settings.cloudSpeechCredentials,
       voiceSecretFields,
       (provider) => `voice-cloud-${provider}`,
-    ) as ServerSettings["cloudSpeechCredentials"],
+    ) as ServerSettings['cloudSpeechCredentials'],
     providerInstances,
     sourceControlHosts,
     usageLimitSources,
@@ -266,7 +266,11 @@ export function withoutRemovedSecretProviderReferences(
   );
   if (removed.size === 0) return next;
   const isRemoved = (value: unknown) => isSecretReference(value) && removed.has(value.provider);
-  const fields = mapSettingsSecretValues(next, (value) => (isRemoved(value) ? "" : value), providerFields);
+  const fields = mapSettingsSecretValues(
+    next,
+    (value) => (isRemoved(value) ? '' : value),
+    providerFields,
+  );
   return {
     ...fields,
     providerInstances: Object.fromEntries(
@@ -285,9 +289,9 @@ export function withoutRemovedSecretProviderReferences(
 
 /** A URL in the form two spellings of one address share: `URL` normalization, no trailing slash on the path. */
 const destination = (url: unknown) => {
-  if (typeof url !== "string" || !URL.canParse(url)) return url;
+  if (typeof url !== 'string' || !URL.canParse(url)) return url;
   const parsed = new URL(url);
-  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+  parsed.pathname = parsed.pathname.replace(/\/+$/, '');
   return parsed.href;
 };
 
@@ -319,7 +323,7 @@ export function withoutRedirectedSecrets(
     const saved = previous as Readonly<Record<string, unknown>>;
     return destination(saved[url]) !== destination(fields[url]) &&
       kept(fields[secret], saved[secret])
-      ? { ...entry, [secret]: "" }
+      ? { ...entry, [secret]: '' }
       : entry;
   };
   const simlockHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
@@ -339,26 +343,26 @@ export function withoutRedirectedSecrets(
             : instance,
         ];
       }),
-    ) as ServerSettings["providerInstances"],
+    ) as ServerSettings['providerInstances'],
     usageLimitSources: Object.fromEntries(
       Object.entries(next.usageLimitSources).map(([id, source]) => [
         id,
         rebound(
           source,
           current.usageLimitSources[id as UsageLimitSourceId],
-          "managementKey",
-          "url",
+          'managementKey',
+          'url',
         ),
       ]),
-    ) as ServerSettings["usageLimitSources"],
+    ) as ServerSettings['usageLimitSources'],
     textGenerators: Object.fromEntries(
       Object.entries(next.textGenerators).map(([id, generator]) => [
         id,
-        rebound(generator, current.textGenerators[id as ProviderInstanceId], "apiKey", "baseUrl"),
+        rebound(generator, current.textGenerators[id as ProviderInstanceId], 'apiKey', 'baseUrl'),
       ]),
-    ) as ServerSettings["textGenerators"],
+    ) as ServerSettings['textGenerators'],
     simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
-      rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),
+      rebound(host, simlockHosts.get(host.id), 'agentToken', 'gatewayUrl'),
     ),
   };
 }

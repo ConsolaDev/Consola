@@ -1,6 +1,6 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 interface LegacyV2EventRow {
   readonly event_id: string;
@@ -110,7 +110,7 @@ export default Effect.gen(function* () {
           ${event.command_id},
           NULL,
           ${event.command_id},
-          ${event.raw_event_id === null ? "server" : "provider"},
+          ${event.raw_event_id === null ? 'server' : 'provider'},
           ${event.payload_json},
           ${metadata},
           2

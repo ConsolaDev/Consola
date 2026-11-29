@@ -5,32 +5,32 @@
  *
  * @module ManagedPolicy
  */
-import * as ProviderSettingsCatalog from "../provider/ProviderSettingsCatalog.ts";
-import * as NodeModule from "node:module";
+import * as ProviderSettingsCatalog from '../provider/ProviderSettingsCatalog.ts';
+import * as NodeModule from 'node:module';
 
-import { ManagedPolicyDocument, type ManagedPolicySummary } from "@t3tools/contracts";
-import * as Config from "effect/Config";
-import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { ManagedPolicyDocument, type ManagedPolicySummary } from '@t3tools/contracts';
+import * as Config from 'effect/Config';
+import * as Context from 'effect/Context';
+import * as Digest from 'effect/crypto/Digest';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import {
   ManagedPolicyFileError,
   managedPolicyPath,
   layerWindowsRegistry,
   readManagedPolicy,
   readManagedPolicyFile,
-} from "@t3tools/shared/managedPolicyFile";
+} from '@t3tools/shared/managedPolicyFile';
 
-import { telemetryChannel } from "../config.ts";
-import * as ManagedLimits from "./managedLimits.ts";
-import * as ManagedProviders from "./managedProviders.ts";
-import * as ManagedSettings from "./managedSettings.ts";
+import { telemetryChannel } from '../config.ts';
+import * as ManagedLimits from './managedLimits.ts';
+import * as ManagedProviders from './managedProviders.ts';
+import * as ManagedSettings from './managedSettings.ts';
 
 export class ManagedPolicy extends Context.Service<
   ManagedPolicy,
@@ -43,15 +43,15 @@ export class ManagedPolicy extends Context.Service<
     /** What clients are told; absent when no policy applies. */
     readonly summary: ManagedPolicySummary | undefined;
   }
->()("@consola/orchestration/policy/ManagedPolicy") {}
+>()('@consola/orchestration/policy/ManagedPolicy') {}
 
-type LimitsSummary = NonNullable<ManagedPolicySummary["limits"]>;
+type LimitsSummary = NonNullable<ManagedPolicySummary['limits']>;
 
 const encodeDocumentJson = Schema.encodeEffect(Schema.fromJsonString(ManagedPolicyDocument));
 
 /** What `t3 policy show` compares to tell whether a running server loaded the installed policy. */
-export const loadedPolicy = Effect.fn("ManagedPolicy.loadedPolicy")(function* (
-  policy: Pick<ManagedPolicy["Service"], "path" | "document">,
+export const loadedPolicy = Effect.fn('ManagedPolicy.loadedPolicy')(function* (
+  policy: Pick<ManagedPolicy['Service'], 'path' | 'document'>,
 ) {
   if (policy.document === undefined) return null;
   const json = yield* encodeDocumentJson(policy.document).pipe(Effect.orDie);
@@ -71,14 +71,14 @@ export const loadedPolicy = Effect.fn("ManagedPolicy.loadedPolicy")(function* (
  * Only an explicit `false` restricts.
  */
 export function deniedBy(
-  policy: Pick<ManagedPolicy["Service"], "document">,
-  capability: "webhookTasks" | "telemetry" | "previewTunnel" | "worktreeLayoutCommands",
+  policy: Pick<ManagedPolicy['Service'], 'document'>,
+  capability: 'webhookTasks' | 'telemetry' | 'previewTunnel' | 'worktreeLayoutCommands',
 ): string | undefined {
   return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
 }
 
 /** Build the service from a decoded document; fails when the document cannot be enforced. */
-export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
+export const fromDocument = Effect.fn('ManagedPolicy.fromDocument')(function* (
   path: string,
   document: ManagedPolicyDocument | undefined,
 ) {
@@ -98,7 +98,7 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
     maxRuntimeMode,
     ProviderSettingsCatalog.providerSecretFieldsOf(catalog),
   );
-  if (settings._tag === "Invalid") {
+  if (settings._tag === 'Invalid') {
     return yield* new ManagedPolicyFileError({ path, reason: settings.reason });
   }
   // A ceiling alone also shapes providers: their launch configuration becomes the administrator's.
@@ -112,11 +112,11 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
           yield* HostProcess.Platform,
           catalog,
         );
-  if (providers?._tag === "Invalid") {
+  if (providers?._tag === 'Invalid') {
     return yield* new ManagedPolicyFileError({ path, reason: providers.reason });
   }
   for (const reason of providers?.skipped ?? []) {
-    yield* Effect.logWarning("Skipped part of the managed policy", { path, reason });
+    yield* Effect.logWarning('Skipped part of the managed policy', { path, reason });
   }
   const lockedInstanceFields = providers?.providers.lockedInstanceFields ?? {};
   return ManagedPolicy.of({
@@ -183,7 +183,7 @@ function summarizeLimits(
 }
 
 /** Read and validate the policy at `path`; a missing file means no policy. */
-export const load = Effect.fn("ManagedPolicy.load")(function* (path: string) {
+export const load = Effect.fn('ManagedPolicy.load')(function* (path: string) {
   return yield* fromDocument(path, yield* readManagedPolicyFile(path));
 });
 
@@ -191,8 +191,8 @@ const make = Effect.gen(function* () {
   // Source builds may read a policy from elsewhere so it can be tried without root. Release
   // builds never do: any override a user can set is a way around the policy.
   const devPath =
-    telemetryChannel === "dev"
-      ? yield* Config.option(Config.String("CONSOLA_DEV_MANAGED_POLICY_PATH")).pipe(
+    telemetryChannel === 'dev'
+      ? yield* Config.option(Config.String('CONSOLA_DEV_MANAGED_POLICY_PATH')).pipe(
           Effect.orElseSucceed(() => Option.none<string>()),
         )
       : Option.none<string>();
@@ -212,7 +212,7 @@ const make = Effect.gen(function* () {
   });
   const path = policy.path;
   if (policy.summary !== undefined) {
-    yield* Effect.logInfo("Managed policy applies.", {
+    yield* Effect.logInfo('Managed policy applies.', {
       path,
       organization: policy.summary.organization,
       lockedSettings: policy.summary.lockedSettings,
@@ -226,10 +226,10 @@ const requireForFfi = NodeModule.createRequire(import.meta.url);
 
 export const layer = Layer.effect(ManagedPolicy, make).pipe(
   Layer.provide(
-    layerWindowsRegistry(async () => requireForFfi("ffi-rs") as typeof import("ffi-rs")),
+    layerWindowsRegistry(async () => requireForFfi('ffi-rs') as typeof import('ffi-rs')),
   ),
 );
 
 /** A policy for tests; `undefined` means unmanaged. */
 export const layerTest = (document?: ManagedPolicyDocument) =>
-  Layer.effect(ManagedPolicy, fromDocument("/test/policy.json", document));
+  Layer.effect(ManagedPolicy, fromDocument('/test/policy.json', document));

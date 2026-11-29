@@ -4,35 +4,35 @@ import {
   DeviceToolVersions,
   deviceToolInstallMessage,
   type SshDeviceHostConfig,
-} from "@t3tools/contracts";
-import { runSshCommand, baseSshArgs, resolveSshCommand } from "@t3tools/ssh/command";
-import { SshCommandError } from "@t3tools/ssh/errors";
-import * as NetService from "@consola/harness-core/server/Net";
-import { waitForHttpReady } from "@t3tools/shared/httpReadiness";
-import * as Digest from "effect/crypto/Digest";
-import * as Exit from "effect/Exit";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as Hex from "effect/encoding/Hex";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as ServerConfig from "../config.ts";
-import { releaseAgentDeviceSession } from "./AgentDeviceTarget.ts";
-import * as DeviceHost from "./DeviceHost.ts";
-import { makeDeviceHubOperations } from "./DeviceHubOperations.ts";
-import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from "./sshDeviceScript.ts";
+} from '@t3tools/contracts';
+import { runSshCommand, baseSshArgs, resolveSshCommand } from '@t3tools/ssh/command';
+import { SshCommandError } from '@t3tools/ssh/errors';
+import * as NetService from '@consola/harness-core/server/Net';
+import { waitForHttpReady } from '@t3tools/shared/httpReadiness';
+import * as Digest from 'effect/crypto/Digest';
+import * as Exit from 'effect/Exit';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as Hex from 'effect/encoding/Hex';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as ServerConfig from '../config.ts';
+import { releaseAgentDeviceSession } from './AgentDeviceTarget.ts';
+import * as DeviceHost from './DeviceHost.ts';
+import { makeDeviceHubOperations } from './DeviceHubOperations.ts';
+import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from './sshDeviceScript.ts';
 
 const UNHEALTHY_PROBE_LIMIT = 3;
 
 /** The host bootstrap failed on a host identified as Windows. */
 export class SshWindowsHostError extends Schema.TaggedError<SshWindowsHostError>()(
-  "SshWindowsHostError",
+  'SshWindowsHostError',
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
@@ -42,26 +42,26 @@ export class SshWindowsHostError extends Schema.TaggedError<SshWindowsHostError>
 export const isSshWindowsHostError = Schema.is(SshWindowsHostError);
 
 /** ssh itself refused the connection before the host bootstrap ran. */
-export class SshConnectError extends Schema.TaggedError<SshConnectError>()("SshConnectError", {
-  reason: Schema.Literals(["host_key_unknown", "host_key_changed", "auth", "resolve", "connect"]),
+export class SshConnectError extends Schema.TaggedError<SshConnectError>()('SshConnectError', {
+  reason: Schema.Literals(['host_key_unknown', 'host_key_changed', 'auth', 'resolve', 'connect']),
   target: Schema.String,
   /** The ssh diagnostic line that identified the reason. */
   detail: Schema.String,
   cause: Schema.Defect(),
 }) {
   override get message(): string {
-    const here = "the machine running this T3 Code server";
-    const detail = this.detail.replace(/\.$/u, "");
+    const here = 'the machine running this T3 Code server';
+    const detail = this.detail.replace(/\.$/u, '');
     switch (this.reason) {
-      case "host_key_unknown":
+      case 'host_key_unknown':
         return `SSH encountered an untrusted host key while connecting to ${this.target} from ${here}. Connect once with ssh from there to identify the host and verify its key before accepting it.`;
-      case "host_key_changed":
+      case 'host_key_changed':
         return `SSH encountered a changed host key while connecting to ${this.target} from ${here}. Connect once with ssh from there to identify the affected host. If the change is expected, remove that host's old key with \`ssh-keygen -R\`, then verify and accept its new key.`;
-      case "auth":
+      case 'auth':
         return `SSH login failed while connecting to ${this.target}: ${detail}. SSH from ${here} must log in without a prompt.`;
-      case "resolve":
+      case 'resolve':
         return `Could not resolve the host name ${this.target} from ${here}: ${detail}.`;
-      case "connect":
+      case 'connect':
         return `Could not reach ${this.target} from ${here}: ${detail}. Check that the host is on, its SSH server is running, and the address and port are right.`;
     }
   }
@@ -94,16 +94,16 @@ const targetFor = (config: SshDeviceHostConfig) => ({
   port: config.port ?? null,
 });
 const identityArgs = (config: SshDeviceHostConfig) =>
-  config.identityFile ? ["-i", config.identityFile] : [];
+  config.identityFile ? ['-i', config.identityFile] : [];
 const commandArgs = (script: string) => [
-  "sh",
-  "-c",
+  'sh',
+  '-c',
   quoteRemoteArg(remoteDeviceEnvironment + script),
 ];
 const bootstrap = (
   config: SshDeviceHostConfig,
   owner: string,
-  mode: "probe" | "start" | "agent-start" | "stop-agent" | "stop",
+  mode: 'probe' | 'start' | 'agent-start' | 'stop-agent' | 'stop',
 ) =>
   runSshCommand(targetFor(config), {
     preHostArgs: identityArgs(config),
@@ -111,7 +111,7 @@ const bootstrap = (
       'command -v node >/dev/null 2>&1 || { echo "Node is missing from the non-interactive SSH PATH" >&2; exit 1; }; exec node',
     ),
     stdin: remoteDeviceScript(owner, mode),
-    timeoutMs: mode === "start" || mode === "agent-start" ? 1_300_000 : 45_000,
+    timeoutMs: mode === 'start' || mode === 'agent-start' ? 1_300_000 : 45_000,
   }).pipe(
     Effect.mapError(
       (cause) => new DeviceHost.DeviceHostError({ hostId: config.id, step: mode, cause }),
@@ -121,15 +121,15 @@ const bootstrap = (
 const isSshCommandError = Schema.is(SshCommandError);
 
 // ssh exits 255 for its own failures; the remote bootstrap never does.
-const SSH_CONNECT_FAILURES: ReadonlyArray<readonly [SshConnectError["reason"], RegExp]> = [
-  ["host_key_changed", /REMOTE HOST IDENTIFICATION HAS CHANGED/u],
-  ["host_key_unknown", /^Host key verification failed\.$/u],
+const SSH_CONNECT_FAILURES: ReadonlyArray<readonly [SshConnectError['reason'], RegExp]> = [
+  ['host_key_changed', /REMOTE HOST IDENTIFICATION HAS CHANGED/u],
+  ['host_key_unknown', /^Host key verification failed\.$/u],
   [
-    "auth",
+    'auth',
     /^\S+: (?:Permission denied \(|No supported authentication methods)|: Too many authentication failures$/u,
   ],
-  ["resolve", /^ssh: Could not resolve hostname /u],
-  ["connect", /^ssh: connect to host /u],
+  ['resolve', /^ssh: Could not resolve hostname /u],
+  ['connect', /^ssh: connect to host /u],
 ];
 const explainSshConnectFailure = (
   config: SshDeviceHostConfig,
@@ -156,7 +156,7 @@ const explainSshConnectFailure = (
 };
 
 // cmd expands only %OS% and PowerShell only $env:OS; POSIX shells expand neither to Windows_NT.
-const explainWindowsHost = Effect.fn("SshDeviceHost.explainWindowsHost")(function* (
+const explainWindowsHost = Effect.fn('SshDeviceHost.explainWindowsHost')(function* (
   config: SshDeviceHostConfig,
   error: DeviceHost.DeviceHostError,
 ) {
@@ -171,7 +171,7 @@ const explainWindowsHost = Effect.fn("SshDeviceHost.explainWindowsHost")(functio
     return yield* error;
   let windows = yield* runSshCommand(targetFor(config), {
     preHostArgs: identityArgs(config),
-    remoteCommandArgs: ["echo %OS% $env:OS"],
+    remoteCommandArgs: ['echo %OS% $env:OS'],
     timeoutMs: 15_000,
   }).pipe(
     Effect.map(({ stdout }) => /(?:^|\s)Windows_NT(?:\s|$)/u.test(stdout)),
@@ -181,10 +181,10 @@ const explainWindowsHost = Effect.fn("SshDeviceHost.explainWindowsHost")(functio
     // Git Bash does not expand Windows shell variables, but its Node still reports win32.
     windows = yield* runSshCommand(targetFor(config), {
       preHostArgs: identityArgs(config),
-      remoteCommandArgs: ["node", "-p", "process.platform"],
+      remoteCommandArgs: ['node', '-p', 'process.platform'],
       timeoutMs: 15_000,
     }).pipe(
-      Effect.map(({ stdout }) => stdout.trim() === "win32"),
+      Effect.map(({ stdout }) => stdout.trim() === 'win32'),
       Effect.orElseSucceed(() => false),
     );
   }
@@ -196,7 +196,7 @@ const explainWindowsHost = Effect.fn("SshDeviceHost.explainWindowsHost")(functio
   });
 });
 
-const ownerFor = Effect.fn("SshDeviceHost.ownerFor")(function* (hostId: string) {
+const ownerFor = Effect.fn('SshDeviceHost.ownerFor')(function* (hostId: string) {
   const fs = yield* FileSystem.FileSystem;
   const server = yield* ServerConfig.ServerConfig;
   const environmentId = yield* fs
@@ -212,11 +212,11 @@ const ownerFor = Effect.fn("SshDeviceHost.ownerFor")(function* (hostId: string) 
   return owner.slice(0, 24);
 });
 
-export const probe = Effect.fn("SshDeviceHost.probe")(function* (
+export const probe = Effect.fn('SshDeviceHost.probe')(function* (
   config: SshDeviceHostConfig,
   owner?: string,
 ) {
-  const result = yield* bootstrap(config, owner ?? (yield* ownerFor(config.id)), "probe").pipe(
+  const result = yield* bootstrap(config, owner ?? (yield* ownerFor(config.id)), 'probe').pipe(
     Effect.catchTags({
       DeviceHostError: (error) =>
         explainWindowsHost(config, explainSshConnectFailure(config, error)),
@@ -225,13 +225,13 @@ export const probe = Effect.fn("SshDeviceHost.probe")(function* (
   const value = yield* decodeProbe(result.stdout.trim()).pipe(
     Effect.mapError(
       (cause) =>
-        new DeviceHost.DeviceHostError({ hostId: config.id, step: "reading probe result", cause }),
+        new DeviceHost.DeviceHostError({ hostId: config.id, step: 'reading probe result', cause }),
     ),
   );
   return {
     id: config.id,
     label: config.label,
-    kind: "ssh",
+    kind: 'ssh',
     tools: value.tools,
     hubInstalled:
       value.tools?.hub.installedVersions.includes(value.tools.hub.requiredVersion) ?? false,
@@ -241,13 +241,13 @@ export const probe = Effect.fn("SshDeviceHost.probe")(function* (
   } satisfies DeviceHostSummary;
 });
 
-export const make = Effect.fn("SshDeviceHost.make")(function* (
+export const make = Effect.fn('SshDeviceHost.make')(function* (
   config: SshDeviceHostConfig,
   onReady: (
     ready: DeviceHost.DeviceHostAgentReady,
   ) => Effect.Effect<void, DeviceHost.DeviceHostError> = () => Effect.void,
   onStatus: (
-    status: "starting" | "ready" | "failed",
+    status: 'starting' | 'ready' | 'failed',
     detail?: string,
   ) => Effect.Effect<void> = () => Effect.void,
 ) {
@@ -285,26 +285,26 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
   let wantsAgent = false;
   let ready:
     | (DeviceHost.DeviceHostReady & {
-        agentDevice?: DeviceHost.DeviceHostAgentReady["agentDevice"];
+        agentDevice?: DeviceHost.DeviceHostAgentReady['agentDevice'];
       })
     | null = null;
   let connectionScope: Scope.Closeable | null = null;
   let summary: DeviceHostSummary = {
     id: config.id,
     label: config.label,
-    kind: "ssh",
+    kind: 'ssh',
     hubInstalled: false,
     agentDeviceInstalled: false,
     platforms: [],
   };
 
-  const run: DeviceHost.DeviceHostReady["run"] = (command, args, options) =>
+  const run: DeviceHost.DeviceHostReady['run'] = (command, args, options) =>
     provide(
       runSshCommand(targetFor(config), {
         preHostArgs: identityArgs(config),
         // Match the hub cwd so relative executables and PATH entries resolve identically.
         remoteCommandArgs: commandArgs(
-          `cd "$HOME/.t3/device/hosts/${owner}" && exec ${[command, ...args].map(quoteRemoteArg).join(" ")}`,
+          `cd "$HOME/.t3/device/hosts/${owner}" && exec ${[command, ...args].map(quoteRemoteArg).join(' ')}`,
         ),
         keepErrorOutputTail: true,
         ...(options?.stdin === undefined ? {} : { stdin: options.stdin }),
@@ -314,14 +314,14 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       Effect.map((result) => ({ ...result, code: 0 })),
       Effect.catch((error) =>
         Effect.succeed({
-          stdout: "stdout" in error ? (error.stdout ?? "") : "",
+          stdout: 'stdout' in error ? (error.stdout ?? '') : '',
           stderr: error.message,
-          code: "exitCode" in error ? (error.exitCode ?? 127) : 127,
+          code: 'exitCode' in error ? (error.exitCode ?? 127) : 127,
         }),
       ),
     );
 
-  const platformAvailability: DeviceHost.DeviceHost["Service"]["platformAvailability"] = (
+  const platformAvailability: DeviceHost.DeviceHost['Service']['platformAvailability'] = (
     platform,
   ) =>
     provide(probe(config, owner)).pipe(
@@ -332,23 +332,23 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       Effect.orElseSucceed(() => ({
         platform,
         available: false,
-        reason: "Cannot reach device host. Test its SSH connection in Settings.",
+        reason: 'Cannot reach device host. Test its SSH connection in Settings.',
       })),
     );
 
-  const connectOnce = Effect.fn("SshDeviceHost.connectOnce")(function* (): Effect.fn.Return<
-    DeviceHost.DeviceHostReady & { agentDevice?: DeviceHost.DeviceHostAgentReady["agentDevice"] },
+  const connectOnce = Effect.fn('SshDeviceHost.connectOnce')(function* (): Effect.fn.Return<
+    DeviceHost.DeviceHostReady & { agentDevice?: DeviceHost.DeviceHostAgentReady['agentDevice'] },
     DeviceHost.DeviceHostError
   > {
     activated = true;
-    const result = yield* provide(bootstrap(config, owner, wantsAgent ? "agent-start" : "start"));
-    yield* onStatus("starting");
+    const result = yield* provide(bootstrap(config, owner, wantsAgent ? 'agent-start' : 'start'));
+    yield* onStatus('starting');
     const remote = yield* decodeStarted(result.stdout.trim()).pipe(
       Effect.mapError(
         (cause) =>
           new DeviceHost.DeviceHostError({
             hostId: config.id,
-            step: "reading host endpoints",
+            step: 'reading host endpoints',
             cause,
           }),
       ),
@@ -360,22 +360,22 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       hubInstalled: true,
       agentDeviceInstalled: wantsAgent || summary.agentDeviceInstalled,
     };
-    const hubPort = yield* net.reserveLoopbackPort("127.0.0.1").pipe(
+    const hubPort = yield* net.reserveLoopbackPort('127.0.0.1').pipe(
       Effect.mapError(
         (cause) =>
           new DeviceHost.DeviceHostError({
             hostId: config.id,
-            step: "reserving hub port",
+            step: 'reserving hub port',
             cause,
           }),
       ),
     );
-    const daemonPort = yield* net.reserveLoopbackPort("127.0.0.1").pipe(
+    const daemonPort = yield* net.reserveLoopbackPort('127.0.0.1').pipe(
       Effect.mapError(
         (cause) =>
           new DeviceHost.DeviceHostError({
             hostId: config.id,
-            step: "reserving daemon port",
+            step: 'reserving daemon port',
             cause,
           }),
       ),
@@ -387,46 +387,46 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         ChildProcess.make(
           ssh,
           [
-            ...baseSshArgs(targetFor(config), { batchMode: "yes" }),
+            ...baseSshArgs(targetFor(config), { batchMode: 'yes' }),
             ...identityArgs(config),
-            "-o",
-            "ExitOnForwardFailure=yes",
+            '-o',
+            'ExitOnForwardFailure=yes',
             // Multiplexed clients exit after handing forwards to the master; own this connection.
-            "-o",
-            "ControlMaster=no",
-            "-o",
-            "ControlPath=none",
-            "-o",
-            "ControlPersist=no",
-            "-o",
-            "ServerAliveInterval=10",
-            "-o",
-            "ServerAliveCountMax=3",
-            "-T",
-            "-L",
+            '-o',
+            'ControlMaster=no',
+            '-o',
+            'ControlPath=none',
+            '-o',
+            'ControlPersist=no',
+            '-o',
+            'ServerAliveInterval=10',
+            '-o',
+            'ServerAliveCountMax=3',
+            '-T',
+            '-L',
             `127.0.0.1:${hubPort}:127.0.0.1:${remote.hubPort}`,
             ...(remote.daemonPort === undefined
               ? []
-              : ["-L", `127.0.0.1:${daemonPort}:127.0.0.1:${remote.daemonPort}`]),
+              : ['-L', `127.0.0.1:${daemonPort}:127.0.0.1:${remote.daemonPort}`]),
             config.target,
             // The server holds the only write end of this stdin, so when it exits for any
             // reason the remote `cat` sees EOF and ssh exits once its forwarded connections
             // close, instead of being orphaned.
-            "sh",
-            "-c",
-            quoteRemoteArg("exec cat >/dev/null"),
+            'sh',
+            '-c',
+            quoteRemoteArg('exec cat >/dev/null'),
           ],
-          { stdin: "pipe", stdout: "ignore", stderr: "pipe" },
+          { stdin: 'pipe', stdout: 'ignore', stderr: 'pipe' },
         ),
       )
       .pipe(
         Effect.provideService(Scope.Scope, scope),
         Effect.mapError(
           (cause) =>
-            new DeviceHost.DeviceHostError({ hostId: config.id, step: "forwarding ports", cause }),
+            new DeviceHost.DeviceHostError({ hostId: config.id, step: 'forwarding ports', cause }),
         ),
       );
-    let stderr = "";
+    let stderr = '';
     yield* child.stderr.pipe(
       Stream.decodeText(),
       Stream.runForEach((chunk) =>
@@ -472,8 +472,8 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       run,
     };
     for (const [baseUrl, route] of [
-      [next.hub.origin, "/readyz"],
-      ...(next.agentDevice ? [[next.agentDevice.baseUrl, "/health"]] : []),
+      [next.hub.origin, '/readyz'],
+      ...(next.agentDevice ? [[next.agentDevice.baseUrl, '/health']] : []),
     ]) {
       yield* waitForHttpReady({
         baseUrl: baseUrl!,
@@ -482,8 +482,8 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         makeError: () =>
           new DeviceHost.DeviceHostError({
             hostId: config.id,
-            step: "waiting for SSH forward",
-            cause: new Error(stderr || "Forwarded endpoint did not answer."),
+            step: 'waiting for SSH forward',
+            cause: new Error(stderr || 'Forwarded endpoint did not answer.'),
           }),
       }).pipe(Effect.provideService(HttpClient.HttpClient, http));
     }
@@ -491,22 +491,22 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
     ready = next.agentDevice
       ? { ...next, releaseAgentSession: releaseAgentDeviceSession(http, next.agentDevice) }
       : next;
-    yield* onStatus("ready");
+    yield* onStatus('ready');
     // Reconnect also repairs helpers that died while SSH itself stayed connected.
     // A loaded host can miss a probe or two while still working, and reconnecting
     // then drops the forward in use, so only consecutive misses count.
     const unhealthy = Effect.gen(function* () {
       let misses = 0;
       while (true) {
-        yield* Effect.sleep("10 seconds");
+        yield* Effect.sleep('10 seconds');
         const alive = yield* http.get(`${next.hub.origin}/readyz`).pipe(
-          Effect.timeout("5 seconds"),
+          Effect.timeout('5 seconds'),
           Effect.map((r) => r.status === 200),
           Effect.orElseSucceed(() => false),
         );
         const daemonAlive = next.agentDevice
           ? yield* http.get(`${next.agentDevice!.baseUrl}/health`).pipe(
-              Effect.timeout("5 seconds"),
+              Effect.timeout('5 seconds'),
               Effect.map((r) => r.status === 200),
               Effect.orElseSucceed(() => false),
             )
@@ -519,7 +519,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       yield* Effect.raceFirst(child.exitCode.pipe(Effect.ignore), unhealthy);
       if (stopped || connectionScope !== scope) return;
       ready = null;
-      yield* onStatus("starting", "Reconnecting to device host…");
+      yield* onStatus('starting', 'Reconnecting to device host…');
       yield* Scope.close(scope, Exit.void);
       let delay = 1000;
       while (true) {
@@ -530,8 +530,8 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
             Effect.suspend(() => (stopped || ready ? Effect.void : connect().pipe(Effect.asVoid))),
           )
           .pipe(Effect.result);
-        if (result._tag === "Success") return;
-        yield* onStatus("failed", result.failure.message);
+        if (result._tag === 'Success') return;
+        yield* onStatus('failed', result.failure.message);
         if (connectionScope && connectionScope !== scope)
           yield* Scope.close(connectionScope, Exit.void);
         connectionScope = scope;
@@ -548,34 +548,34 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
     return failedScope ? Scope.close(failedScope, Exit.void) : Effect.void;
   });
 
-  const connect = Effect.fn("SshDeviceHost.connect")(function* () {
+  const connect = Effect.fn('SshDeviceHost.connect')(function* () {
     for (let attempt = 0; ; attempt++) {
       const result = yield* connectOnce().pipe(
         Effect.onInterrupt(() => closeConnection),
         Effect.result,
       );
-      if (result._tag === "Success") return result.success;
+      if (result._tag === 'Success') return result.success;
       yield* closeConnection;
       // SSH binds after the reservation is released, so a competing bind needs fresh ports.
       if (
         attempt >= 2 ||
-        !["forwarding ports", "waiting for SSH forward"].includes(result.failure.step)
+        !['forwarding ports', 'waiting for SSH forward'].includes(result.failure.step)
       )
         return yield* result.failure;
     }
   });
 
-  const ensureReady: DeviceHost.DeviceHost["Service"]["ensureReady"] = (onPhase) =>
+  const ensureReady: DeviceHost.DeviceHost['Service']['ensureReady'] = (onPhase) =>
     lock.withPermit(
       Effect.gen(function* () {
         stopped = false;
         if (ready) return ready;
         summary = yield* provide(probe(config, owner));
         yield* onPhase(
-          summary.hubInstalled ? "starting" : "installing",
+          summary.hubInstalled ? 'starting' : 'installing',
           summary.hubInstalled
             ? undefined
-            : deviceToolInstallMessage("device hub", summary.tools?.hub),
+            : deviceToolInstallMessage('device hub', summary.tools?.hub),
         );
         return yield* connect().pipe(
           Effect.tapError(() =>
@@ -590,7 +590,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       ready = null;
       if (connectionScope) yield* Scope.close(connectionScope, Exit.void);
       connectionScope = null;
-      if (activated) yield* provide(bootstrap(config, owner, "stop")).pipe(Effect.ignore);
+      if (activated) yield* provide(bootstrap(config, owner, 'stop')).pipe(Effect.ignore);
       activated = false;
       wantsAgent = false;
     }),
@@ -605,7 +605,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         const previousScope = connectionScope;
         connectionScope = null;
         if (previousScope) yield* Scope.close(previousScope, Exit.void);
-        if (!enabled) yield* provide(bootstrap(config, owner, "stop-agent"));
+        if (!enabled) yield* provide(bootstrap(config, owner, 'stop-agent'));
         return yield* connect().pipe(
           Effect.onError(() =>
             Effect.gen(function* () {
@@ -613,7 +613,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
               connectionScope = null;
               if (failedScope) yield* Scope.close(failedScope, Exit.void);
               if (enabled)
-                yield* provide(bootstrap(config, owner, "stop-agent")).pipe(Effect.ignore);
+                yield* provide(bootstrap(config, owner, 'stop-agent')).pipe(Effect.ignore);
             }),
           ),
         );
@@ -637,10 +637,10 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       ensureReady(onPhase).pipe(
         Effect.flatMap(() =>
           onPhase(
-            summary.agentDeviceInstalled ? "starting" : "installing",
+            summary.agentDeviceInstalled ? 'starting' : 'installing',
             summary.agentDeviceInstalled
               ? undefined
-              : deviceToolInstallMessage("agent tools", summary.tools?.agent),
+              : deviceToolInstallMessage('agent tools', summary.tools?.agent),
           ),
         ),
         Effect.flatMap(() => changeAgent(true)),
@@ -650,8 +650,8 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
             : Effect.fail(
                 new DeviceHost.DeviceHostError({
                   hostId: config.id,
-                  step: "starting agent tools",
-                  cause: new Error("Daemon endpoint missing"),
+                  step: 'starting agent tools',
+                  cause: new Error('Daemon endpoint missing'),
                 }),
               ),
         ),
@@ -659,5 +659,5 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
     stopAgent: changeAgent(false).pipe(Effect.asVoid, Effect.ignore),
     stop,
     platformAvailability,
-  } satisfies DeviceHost.DeviceHost["Service"];
+  } satisfies DeviceHost.DeviceHost['Service'];
 });

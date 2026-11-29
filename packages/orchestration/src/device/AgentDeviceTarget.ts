@@ -1,14 +1,14 @@
-import { DeviceOperationError } from "@t3tools/contracts";
-import * as Digest from "effect/crypto/Digest";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
-import * as Schema from "effect/Schema";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { DeviceOperationError } from '@t3tools/contracts';
+import * as Digest from 'effect/crypto/Digest';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
+import * as Schema from 'effect/Schema';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http';
 
-import type { AgentDaemonEndpoint } from "./DeviceHost.ts";
+import type { AgentDaemonEndpoint } from './DeviceHost.ts';
 
 const encodeEndpoint = Schema.encodeEffect(
   Schema.fromJsonString(
@@ -20,7 +20,7 @@ const encodeEndpoint = Schema.encodeEffect(
   ),
 );
 
-const key = Effect.fn("AgentDeviceTarget.key")(function* (value: string) {
+const key = Effect.fn('AgentDeviceTarget.key')(function* (value: string) {
   const crypto = yield* Digest.Digest;
   const digest = yield* crypto
     .digest(Digest.sha256, new TextEncoder().encode(value))
@@ -39,13 +39,13 @@ export const agentDeviceConfigPath = (
   deviceId?: string,
 ) =>
   key(deviceId === undefined ? hostId : JSON.stringify([hostId, deviceId])).pipe(
-    Effect.map((hash) => path.join(stateDir, "device", "hosts", `${hash}.json`)),
+    Effect.map((hash) => path.join(stateDir, 'device', 'hosts', `${hash}.json`)),
   );
 
 export const agentDeviceSession = (threadId: string, hostId: string, deviceId: string) =>
   key(JSON.stringify([threadId, hostId, deviceId])).pipe(Effect.map((hash) => `t3-${hash}`));
 
-export const writeAgentDeviceConfig = Effect.fn("AgentDeviceTarget.writeConfig")(function* (
+export const writeAgentDeviceConfig = Effect.fn('AgentDeviceTarget.writeConfig')(function* (
   file: string,
   endpoint: AgentDaemonEndpoint & { readonly stateDir?: string | undefined },
 ) {
@@ -57,8 +57,8 @@ export const writeAgentDeviceConfig = Effect.fn("AgentDeviceTarget.writeConfig")
     daemonAuthToken: endpoint.token,
     ...(endpoint.stateDir === undefined ? {} : { stateDir: endpoint.stateDir }),
   });
-  if ((yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""))) === content) return;
-  const temporary = yield* fs.makeTempFile({ directory: path.dirname(file), prefix: ".endpoint-" });
+  if ((yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))) === content) return;
+  const temporary = yield* fs.makeTempFile({ directory: path.dirname(file), prefix: '.endpoint-' });
   yield* Effect.gen(function* () {
     yield* fs.chmod(temporary, 0o600);
     yield* fs.writeFileString(temporary, content);
@@ -70,7 +70,7 @@ const AgentCloseResult = Schema.Union([
   Schema.Struct({ result: Schema.Struct({ ok: Schema.Literal(true) }) }),
   Schema.Struct({
     error: Schema.Struct({
-      data: Schema.Struct({ code: Schema.Literal("SESSION_NOT_FOUND") }),
+      data: Schema.Struct({ code: Schema.Literal('SESSION_NOT_FOUND') }),
     }),
   }),
 ]);
@@ -81,10 +81,10 @@ export const releaseAgentDeviceSession =
     HttpClientRequest.post(`${endpoint.baseUrl}/rpc`).pipe(
       HttpClientRequest.bearerToken(endpoint.token),
       HttpClientRequest.bodyJson({
-        jsonrpc: "2.0",
+        jsonrpc: '2.0',
         id: session,
-        method: "agent_device.command",
-        params: { command: "close", session, positionals: [], flags: {} },
+        method: 'agent_device.command',
+        params: { command: 'close', session, positionals: [], flags: {} },
       }),
       Effect.flatMap((request) => http.pipe(HttpClient.withScope).execute(request)),
       // agent-device reports an already-released session as HTTP 404.
@@ -95,6 +95,6 @@ export const releaseAgentDeviceSession =
       Effect.asVoid,
       Effect.mapError(
         (cause) =>
-          new DeviceOperationError({ operation: "close", reason: "request_failed", cause }),
+          new DeviceOperationError({ operation: 'close', reason: 'request_failed', cause }),
       ),
     );

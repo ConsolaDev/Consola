@@ -1,30 +1,30 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import type { ModelSelection, ProjectId, ProviderInstanceId } from "@consola/conversation";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import type { ModelSelection, ProjectId, ProviderInstanceId } from '@consola/conversation';
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
   resolveProjectProviderInstanceEnabled,
-} from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import { exhaustedUsageWindow } from "@consola/harness-core/shared/usageLimits";
-import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
-import * as ServerSettings from "../serverSettings.ts";
+} from '@t3tools/contracts';
+import * as DateTime from 'effect/DateTime';
+import { exhaustedUsageWindow } from '@consola/harness-core/shared/usageLimits';
+import { fallbackTextGenerationModelSelection } from '@t3tools/shared/serverSettings';
+import * as ServerSettings from '../serverSettings.ts';
 import type {
   ProviderTextGeneration,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
-} from "@consola/harness-core/server/textGeneration";
-import { TextGenerationError } from "@consola/harness-core";
+} from '@consola/harness-core/server/textGeneration';
+import { TextGenerationError } from '@consola/harness-core';
 
-import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import type { ProviderInstance } from "@consola/harness-core/server/driver";
-import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
-import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
-import * as TextGenerators from "./TextGenerators.ts";
-import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
+import * as ProviderInstallationGate from '@consola/harness-core/server/ProviderInstallationGate';
+import * as ProviderInstanceRegistry from '../provider/ProviderInstanceRegistry.ts';
+import type { ProviderInstance } from '@consola/harness-core/server/driver';
+import * as SourceControlProviderRegistry from '../sourceControl/SourceControlProviderRegistry.ts';
+import * as ThreadTitleLinks from './ThreadTitleLinks.ts';
+import * as TextGenerators from './TextGenerators.ts';
+import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
 
 export type {
   BranchNameGenerationInput,
@@ -39,7 +39,7 @@ export type {
   ThreadTitleGenerationResult,
   TranscriptionPostProcessingInput,
   TranscriptionPostProcessingResult,
-} from "@consola/harness-core/server/textGeneration";
+} from '@consola/harness-core/server/textGeneration';
 
 /**
  * A thread title asked of the router. `instanceOnly` keeps it on its selection's instance: where
@@ -51,29 +51,29 @@ export interface ThreadTitleRequest extends ThreadTitleGenerationInput {
 }
 
 /** The harnesses' text generation, each request routed to the instance its selection names. */
-export interface TextGenerationShape extends Omit<ProviderTextGeneration, "generateThreadTitle"> {
+export interface TextGenerationShape extends Omit<ProviderTextGeneration, 'generateThreadTitle'> {
   readonly generateThreadTitle: (
     input: ThreadTitleRequest,
   ) => Effect.Effect<ThreadTitleGenerationResult, TextGenerationError>;
 }
 
 export class TextGeneration extends Context.Service<TextGeneration, TextGenerationShape>()(
-  "@consola/orchestration/textGeneration/TextGeneration",
+  '@consola/orchestration/textGeneration/TextGeneration',
 ) {}
 
 type TextGenerationOp =
-  | "generateCommitMessage"
-  | "generatePrContent"
-  | "generateBranchName"
-  | "generateThreadTitle"
-  | "generateReviewGuide"
-  | "generateTranscriptionPostProcessing";
+  | 'generateCommitMessage'
+  | 'generatePrContent'
+  | 'generateBranchName'
+  | 'generateThreadTitle'
+  | 'generateReviewGuide'
+  | 'generateTranscriptionPostProcessing';
 
 const resolveInstance = (
-  registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
+  registry: ProviderInstanceRegistry.ProviderInstanceRegistry['Service'],
   operation: TextGenerationOp,
   instanceId: ProviderInstanceId,
-): Effect.Effect<ProviderInstance["textGeneration"], TextGenerationError> =>
+): Effect.Effect<ProviderInstance['textGeneration'], TextGenerationError> =>
   registry.getInstance(instanceId).pipe(
     Effect.flatMap((instance) =>
       instance
@@ -88,7 +88,7 @@ const resolveInstance = (
   );
 
 // Review guides investigate the checkout read-only; the other drivers reject that request.
-const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
+const INVESTIGATING_DRIVERS = new Set(['codex', 'claudeAgent']);
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -97,7 +97,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
-  const generate = Effect.fn("TextGeneration.generate")(function* <A>(
+  const generate = Effect.fn('TextGeneration.generate')(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
     projectId: ProjectId | null | undefined,
@@ -111,10 +111,10 @@ export const make = Effect.gen(function* () {
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
     const textGeneratorId = selection.instanceId;
     const textGeneratorCannotRun =
-      textGenerator !== undefined && operation === "generateReviewGuide";
+      textGenerator !== undefined && operation === 'generateReviewGuide';
     if (textGenerator !== undefined && !textGeneratorCannotRun) {
       return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
+        TextGenerationOperations.fromRunner('TextGenerator', textGenerator),
         selection,
       );
     }
@@ -134,15 +134,15 @@ export const make = Effect.gen(function* () {
         (!isProviderTextGenerationCapable(selected) ||
           selected.models.find((model) => model.slug === selection.model)
             ?.supportsTextGeneration === false ||
-          (selected.status === "error" &&
-            (!selected.installed || selected.auth.status === "unauthenticated"))));
+          (selected.status === 'error' &&
+            (!selected.installed || selected.auth.status === 'unauthenticated'))));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
             new TextGenerationError({
               operation,
-              detail: "Could not read fallback model settings.",
+              detail: 'Could not read fallback model settings.',
               cause,
             }),
         ),
@@ -160,13 +160,13 @@ export const make = Effect.gen(function* () {
               provider?.enabled === true &&
               resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
               provider.installed &&
-              provider.auth.status !== "unauthenticated" &&
-              provider.status !== "error" &&
+              provider.auth.status !== 'unauthenticated' &&
+              provider.status !== 'error' &&
               isProviderAvailable(provider) &&
               isProviderTextGenerationCapable(provider) &&
               provider.models.find((candidate) => candidate.slug === model)
                 ?.supportsTextGeneration !== false &&
-              (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver)) &&
+              (operation !== 'generateReviewGuide' || INVESTIGATING_DRIVERS.has(driver)) &&
               !exhaustedUsageWindow(provider, now, model)
             );
           },
@@ -180,14 +180,14 @@ export const make = Effect.gen(function* () {
       return yield* new TextGenerationError({
         operation,
         detail:
-          "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
+          'Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.',
       });
     }
     if (selectedDisabled && selection.instanceId === selected.instanceId) {
       return yield* new TextGenerationError({
         operation,
         detail:
-          "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
+          'No text generation provider is available. Enable a provider that can generate text in Settings → Providers.',
       });
     }
     return yield* installationGate.execute(
@@ -198,55 +198,55 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
-    generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
+    generateCommitMessage: Effect.fn('TextGeneration.generateCommitMessage')(function (input) {
       return generate(
-        "generateCommitMessage",
+        'generateCommitMessage',
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generateCommitMessage({ ...input, modelSelection }),
       );
     }),
-    generatePrContent: Effect.fn("TextGeneration.generatePrContent")(function (input) {
+    generatePrContent: Effect.fn('TextGeneration.generatePrContent')(function (input) {
       return generate(
-        "generatePrContent",
+        'generatePrContent',
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
       );
     }),
-    generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function (input) {
+    generateBranchName: Effect.fn('TextGeneration.generateBranchName')(function (input) {
       return generate(
-        "generateBranchName",
+        'generateBranchName',
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generateBranchName({ ...input, modelSelection }),
       );
     }),
-    generateReviewGuide: Effect.fn("TextGeneration.generateReviewGuide")(function (input) {
+    generateReviewGuide: Effect.fn('TextGeneration.generateReviewGuide')(function (input) {
       return generate(
-        "generateReviewGuide",
+        'generateReviewGuide',
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
       );
     }),
     generateTranscriptionPostProcessing: Effect.fn(
-      "TextGeneration.generateTranscriptionPostProcessing",
+      'TextGeneration.generateTranscriptionPostProcessing',
     )(function (input) {
       return generate(
-        "generateTranscriptionPostProcessing",
+        'generateTranscriptionPostProcessing',
         input.modelSelection,
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
       );
     }),
-    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function ({
+    generateThreadTitle: Effect.fn('TextGeneration.generateThreadTitle')(function ({
       instanceOnly,
       ...input
     }) {
       return generate(
-        "generateThreadTitle",
+        'generateThreadTitle',
         input.modelSelection,
         input.projectId,
         (textGeneration, modelSelection) =>

@@ -1,17 +1,17 @@
-import * as Schema from "effect/Schema";
-import * as Arr from "effect/Array";
-import type * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Queue from "effect/Queue";
-import * as PubSub from "effect/PubSub";
-import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
+import * as Schema from 'effect/Schema';
+import * as Arr from 'effect/Array';
+import type * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Queue from 'effect/Queue';
+import * as PubSub from 'effect/PubSub';
+import * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
 
 export class LiveStreamBufferError extends Schema.TaggedError<LiveStreamBufferError>()(
-  "LiveStreamBufferError",
+  'LiveStreamBufferError',
   { message: Schema.String },
 ) {}
 
@@ -36,7 +36,7 @@ function serializedSize(value: object): number {
   return bytes;
 }
 
-export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* (limits?: {
+export const makeLiveStreamBudget = Effect.fn('makeLiveStreamBudget')(function* (limits?: {
   readonly maxItems?: number;
   readonly maxSerializedBytes?: number;
 }) {
@@ -64,15 +64,15 @@ export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* 
 
   const check = Effect.suspend(() => (failure ? Effect.fail(failure) : Effect.void));
 
-  const overflow = Effect.fn("LiveStreamBudget.overflow")(function* (
+  const overflow = Effect.fn('LiveStreamBudget.overflow')(function* (
     nextItems: number,
     nextSerializedBytes: number,
   ) {
     failure ??= new LiveStreamBufferError({
-      message: "The live event buffer is full. Resume from the last received sequence.",
+      message: 'The live event buffer is full. Resume from the last received sequence.',
     });
     yield* Deferred.fail(failed, failure);
-    yield* Effect.logWarning("orchestration live event buffer is full", {
+    yield* Effect.logWarning('orchestration live event buffer is full', {
       retainedItems: retained.size,
       retainedSerializedBytes,
       nextItems,
@@ -204,7 +204,7 @@ type LiveStreamLimits = {
   readonly maxSerializedBytes?: number;
 };
 
-const retainLiveStream = Effect.fn("LiveStreamBudget.retainLiveStream")(function* <
+const retainLiveStream = Effect.fn('LiveStreamBudget.retainLiveStream')(function* <
   A extends object,
   E,
   R,
@@ -214,7 +214,7 @@ const retainLiveStream = Effect.fn("LiveStreamBudget.retainLiveStream")(function
     E | LiveStreamBufferError | Cause.Done
   >();
   let closed = false;
-  const close = Effect.fn("LiveStreamBudget.close")(function* (error?: LiveStreamBufferError) {
+  const close = Effect.fn('LiveStreamBudget.close')(function* (error?: LiveStreamBufferError) {
     if (closed) return;
     closed = true;
     budget.release(yield* Queue.clear(queue).pipe(Effect.orElseSucceed(() => [])));

@@ -1,160 +1,160 @@
 // @effect-diagnostics globalJsonInEffect:off - JSON string literals embed paths safely into generated JavaScript.
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveNodeExecutable } from "@consola/harness-core/server/nodeRuntime";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { resolveNodeExecutable } from '@consola/harness-core/server/nodeRuntime';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
-const SHIM_DIR = "device/bin";
-const TARGETS_DIR = "device/targets";
+const SHIM_DIR = 'device/bin';
+const TARGETS_DIR = 'device/targets';
 const STALE_RUNTIME =
-  "This agent-device command is out of date because T3 Code moved or updated its runtime. Call device_open again for a fresh one.";
+  'This agent-device command is out of date because T3 Code moved or updated its runtime. Call device_open again for a fresh one.';
 
 const quoteShell = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 
 /** agent-device 0.21.41's flags that take a value, so the launcher can find the command past them. */
 const VALUE_FLAGS: ReadonlyArray<string> = [
-  "--activity",
-  "--all",
-  "--android-device-allowlist",
-  "--app",
-  "--appium-version",
-  "--artifact",
-  "--artifacts-dir",
-  "--aws-app-arn",
-  "--aws-device-arn",
-  "--aws-interaction-mode",
-  "--aws-project-arn",
-  "--aws-region",
-  "-b",
-  "--baseline",
-  "--bearer-token",
-  "--bundle-url",
-  "--button",
-  "--config",
-  "--count",
-  "--crop-on",
-  "--custom-network",
-  "-d",
-  "--daemon-auth-token",
-  "--daemon-base-url",
-  "--daemon-server-mode",
-  "--daemon-transport",
-  "--delay-ms",
-  "--depth",
-  "--device",
-  "--device-baseline",
-  "--device-mode",
-  "--device-orientation",
-  "--dsym",
-  "--duration-ms",
-  "-e",
-  "--env",
-  "--fps",
-  "--from",
-  "--geo-location",
-  "--github-actions-artifact",
-  "--header",
-  "--hold-ms",
-  "--host",
-  "--image-tag",
-  "--in-app",
-  "--include",
-  "--interval-ms",
-  "--ios-simulator-device-set",
-  "--ios-xctest-derived-data-path",
-  "--ios-xctest-env-dir",
-  "--ios-xctestrun-file",
-  "--jitter-px",
-  "--keyframes",
-  "--kind",
-  "--language",
-  "--launch-args",
-  "--launch-console",
-  "--launch-url",
-  "--lease-backend",
-  "--lease-id",
-  "--level",
-  "--listen-host",
-  "--locale",
-  "--max-passes",
-  "--max-steps",
-  "--metro-host",
-  "--metro-kind",
-  "--metro-port",
-  "--network-profile",
-  "--on-error",
-  "--os",
-  "--os-version",
-  "--out",
-  "--pattern",
-  "--pause-ms",
-  "--pick",
-  "--pixel-density",
-  "--pixels",
-  "--plan-digest",
-  "--platform",
-  "--pointer-count",
-  "--port",
-  "--probe-timeout-ms",
-  "--project-root",
-  "--provider",
-  "--provider-app",
-  "--provider-appium-version",
-  "--provider-build",
-  "--provider-custom-network",
-  "--provider-device-orientation",
-  "--provider-device-type",
-  "--provider-geo-location",
-  "--provider-language",
-  "--provider-locale",
-  "--provider-network-hosts",
-  "--provider-network-profile",
-  "--provider-os-version",
-  "--provider-project",
-  "--provider-session",
-  "--provider-session-name",
-  "--provider-timezone",
-  "--proxy-base-url",
-  "--public-base-url",
-  "--public-origin",
-  "--quality",
-  "--record-as",
-  "--remote-config",
-  "--reporter",
-  "--report-junit",
-  "--retention-ms",
-  "--retries",
-  "--run-id",
-  "--runtime-file",
-  "-s",
-  "--scale",
-  "--scope",
-  "--search-path",
-  "--serial",
-  "--session",
-  "--session-isolation",
-  "--session-lock",
-  "--settle-quiet",
-  "--shard-all",
-  "--shard-split",
-  "--startup-timeout-ms",
-  "--state-dir",
-  "--status-host",
-  "--steps",
-  "--steps-file",
-  "--surface",
-  "--system",
-  "--target",
-  "--target-app",
-  "--template",
-  "--tenant",
-  "--threshold",
-  "--timeout",
-  "--timezone",
-  "--udid",
-  "--until",
-  "--wait",
+  '--activity',
+  '--all',
+  '--android-device-allowlist',
+  '--app',
+  '--appium-version',
+  '--artifact',
+  '--artifacts-dir',
+  '--aws-app-arn',
+  '--aws-device-arn',
+  '--aws-interaction-mode',
+  '--aws-project-arn',
+  '--aws-region',
+  '-b',
+  '--baseline',
+  '--bearer-token',
+  '--bundle-url',
+  '--button',
+  '--config',
+  '--count',
+  '--crop-on',
+  '--custom-network',
+  '-d',
+  '--daemon-auth-token',
+  '--daemon-base-url',
+  '--daemon-server-mode',
+  '--daemon-transport',
+  '--delay-ms',
+  '--depth',
+  '--device',
+  '--device-baseline',
+  '--device-mode',
+  '--device-orientation',
+  '--dsym',
+  '--duration-ms',
+  '-e',
+  '--env',
+  '--fps',
+  '--from',
+  '--geo-location',
+  '--github-actions-artifact',
+  '--header',
+  '--hold-ms',
+  '--host',
+  '--image-tag',
+  '--in-app',
+  '--include',
+  '--interval-ms',
+  '--ios-simulator-device-set',
+  '--ios-xctest-derived-data-path',
+  '--ios-xctest-env-dir',
+  '--ios-xctestrun-file',
+  '--jitter-px',
+  '--keyframes',
+  '--kind',
+  '--language',
+  '--launch-args',
+  '--launch-console',
+  '--launch-url',
+  '--lease-backend',
+  '--lease-id',
+  '--level',
+  '--listen-host',
+  '--locale',
+  '--max-passes',
+  '--max-steps',
+  '--metro-host',
+  '--metro-kind',
+  '--metro-port',
+  '--network-profile',
+  '--on-error',
+  '--os',
+  '--os-version',
+  '--out',
+  '--pattern',
+  '--pause-ms',
+  '--pick',
+  '--pixel-density',
+  '--pixels',
+  '--plan-digest',
+  '--platform',
+  '--pointer-count',
+  '--port',
+  '--probe-timeout-ms',
+  '--project-root',
+  '--provider',
+  '--provider-app',
+  '--provider-appium-version',
+  '--provider-build',
+  '--provider-custom-network',
+  '--provider-device-orientation',
+  '--provider-device-type',
+  '--provider-geo-location',
+  '--provider-language',
+  '--provider-locale',
+  '--provider-network-hosts',
+  '--provider-network-profile',
+  '--provider-os-version',
+  '--provider-project',
+  '--provider-session',
+  '--provider-session-name',
+  '--provider-timezone',
+  '--proxy-base-url',
+  '--public-base-url',
+  '--public-origin',
+  '--quality',
+  '--record-as',
+  '--remote-config',
+  '--reporter',
+  '--report-junit',
+  '--retention-ms',
+  '--retries',
+  '--run-id',
+  '--runtime-file',
+  '-s',
+  '--scale',
+  '--scope',
+  '--search-path',
+  '--serial',
+  '--session',
+  '--session-isolation',
+  '--session-lock',
+  '--settle-quiet',
+  '--shard-all',
+  '--shard-split',
+  '--startup-timeout-ms',
+  '--state-dir',
+  '--status-host',
+  '--steps',
+  '--steps-file',
+  '--surface',
+  '--system',
+  '--target',
+  '--target-app',
+  '--template',
+  '--tenant',
+  '--threshold',
+  '--timeout',
+  '--timezone',
+  '--udid',
+  '--until',
+  '--wait',
 ];
 
 // Help gets no bound flags (agent-device reads --config even for help); only args before `--` are flags.
@@ -230,7 +230,7 @@ child.on("exit", code => { process.exitCode = code ?? 1; });
 `;
 
 /** Writes a launcher into `dir` and returns the executable agents run. */
-const writeLauncher = Effect.fn("AgentDeviceShim.writeLauncher")(function* (input: {
+const writeLauncher = Effect.fn('AgentDeviceShim.writeLauncher')(function* (input: {
   readonly dir: string;
   readonly entryPath: string;
   readonly boundArgs: ReadonlyArray<string>;
@@ -238,25 +238,25 @@ const writeLauncher = Effect.fn("AgentDeviceShim.writeLauncher")(function* (inpu
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const node = yield* resolveNodeExecutable("Device automation");
+  const node = yield* resolveNodeExecutable('Device automation');
   yield* fs.makeDirectory(input.dir, { recursive: true });
-  const launcherPath = path.join(input.dir, "agent-device-launcher.mjs");
+  const launcherPath = path.join(input.dir, 'agent-device-launcher.mjs');
   yield* fs.writeFileString(launcherPath, launcherSource(node, input.entryPath, input.boundArgs));
-  if (platform === "win32") {
+  if (platform === 'win32') {
     const script = `@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\nif not exist "${node}" (echo ${STALE_RUNTIME} 1>&2 & exit /b 1)\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"${node}" "${launcherPath}" %*\r\n`;
-    const scriptPath = path.join(input.dir, "agent-device.cmd");
+    const scriptPath = path.join(input.dir, 'agent-device.cmd');
     yield* fs.writeFileString(scriptPath, script);
     return scriptPath;
   }
   const script = `#!/bin/sh\n[ -x ${quoteShell(node)} ] || { echo ${quoteShell(STALE_RUNTIME)} >&2; exit 1; }\nexport ELECTRON_RUN_AS_NODE=1\nexec ${quoteShell(node)} ${quoteShell(launcherPath)} "$@"\n`;
-  const scriptPath = path.join(input.dir, "agent-device");
+  const scriptPath = path.join(input.dir, 'agent-device');
   yield* fs.writeFileString(scriptPath, script);
   yield* fs.chmod(scriptPath, 0o755);
   return scriptPath;
 });
 
 /** The unbound launcher: every call needs the device's target flags. */
-export const ensureAgentDeviceShim = Effect.fn("AgentDeviceShim.ensure")(function* (input: {
+export const ensureAgentDeviceShim = Effect.fn('AgentDeviceShim.ensure')(function* (input: {
   readonly entryPath: string;
   readonly stateDir: string;
 }) {
@@ -270,7 +270,7 @@ export const ensureAgentDeviceShim = Effect.fn("AgentDeviceShim.ensure")(functio
  * A launcher for one agent-device session with its target flags built in, so
  * agents pass none, and a shell that does not word-split a variable cannot mangle them.
  */
-export const bindAgentDeviceLauncher = Effect.fn("AgentDeviceShim.bind")(function* (input: {
+export const bindAgentDeviceLauncher = Effect.fn('AgentDeviceShim.bind')(function* (input: {
   readonly entryPath: string;
   readonly stateDir: string;
   readonly session: string;
@@ -285,7 +285,7 @@ export const bindAgentDeviceLauncher = Effect.fn("AgentDeviceShim.bind")(functio
 });
 
 /** Removes the bound launchers of agent-device sessions not in `live`. */
-export const pruneAgentDeviceLaunchers = Effect.fn("AgentDeviceShim.prune")(function* (input: {
+export const pruneAgentDeviceLaunchers = Effect.fn('AgentDeviceShim.prune')(function* (input: {
   readonly stateDir: string;
   readonly live: ReadonlySet<string>;
 }) {
@@ -300,7 +300,7 @@ export const pruneAgentDeviceLaunchers = Effect.fn("AgentDeviceShim.prune")(func
   ).pipe(Effect.ignore);
 });
 
-export type AgentDeviceCloseOutcome = "closed" | "no-session" | "failed" | "timed-out";
+export type AgentDeviceCloseOutcome = 'closed' | 'no-session' | 'failed' | 'timed-out';
 
 /** What a launcher's `close` did; only a failure or timeout can leave the device claimed. */
 export const agentDeviceCloseOutcome = (result: {
@@ -309,9 +309,9 @@ export const agentDeviceCloseOutcome = (result: {
   readonly timedOut: boolean;
 }): AgentDeviceCloseOutcome =>
   result.timedOut
-    ? "timed-out"
+    ? 'timed-out'
     : result.code === 0
-      ? "closed"
-      : result.stderr.includes("SESSION_NOT_FOUND")
-        ? "no-session"
-        : "failed";
+      ? 'closed'
+      : result.stderr.includes('SESSION_NOT_FOUND')
+        ? 'no-session'
+        : 'failed';

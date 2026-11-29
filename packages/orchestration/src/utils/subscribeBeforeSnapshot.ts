@@ -1,14 +1,14 @@
-import * as Effect from "effect/Effect";
-import * as PubSub from "effect/PubSub";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
+import * as Effect from 'effect/Effect';
+import * as PubSub from 'effect/PubSub';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
 
 export interface SnapshotSubscription<A> {
   readonly latest: A;
   readonly changes: Stream.Stream<A>;
 }
 
-export const subscribeBeforeSnapshot = Effect.fn("subscribeBeforeSnapshot")(function* <A, E, R>(
+export const subscribeBeforeSnapshot = Effect.fn('subscribeBeforeSnapshot')(function* <A, E, R>(
   changes: PubSub.PubSub<A>,
   snapshot: Effect.Effect<A, E, R>,
   mutex: Semaphore.Semaphore,
@@ -25,7 +25,7 @@ export const subscribeBeforeSnapshot = Effect.fn("subscribeBeforeSnapshot")(func
   );
 });
 
-export const subscribeBeforeSnapshotWithoutMutex = Effect.fn("subscribeBeforeSnapshotWithoutMutex")(
+export const subscribeBeforeSnapshotWithoutMutex = Effect.fn('subscribeBeforeSnapshotWithoutMutex')(
   function* <A, E, R>(changes: PubSub.PubSub<A>, snapshot: Effect.Effect<A, E, R>) {
     const subscription = yield* PubSub.subscribe(changes);
     const latest = yield* snapshot;

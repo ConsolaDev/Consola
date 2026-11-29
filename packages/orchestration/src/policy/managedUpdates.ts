@@ -2,8 +2,8 @@ import {
   managedNightlyDeniedMessage,
   managedUpdatesMessage,
   type ManagedPolicyDocument,
-} from "@t3tools/contracts";
-import type { CliReleaseChannel } from "@consola/harness-core/shared/cliRelease";
+} from '@t3tools/contracts';
+import type { CliReleaseChannel } from '@consola/harness-core/shared/cliRelease';
 
 /**
  * The update mirror the policy sends updates to, or `undefined` for the public releases. It wins
@@ -27,8 +27,8 @@ export function managedUpdateRefusal(
 ): string | undefined {
   const updates = document?.limits?.updates;
   if (document === undefined || updates === undefined) return undefined;
-  if (updates.mode === "off") return managedUpdatesMessage(document.organization);
-  if (updates.allowNightly === false && targetChannel !== undefined && targetChannel !== "stable") {
+  if (updates.mode === 'off') return managedUpdatesMessage(document.organization);
+  if (updates.allowNightly === false && targetChannel !== undefined && targetChannel !== 'stable') {
     return managedNightlyDeniedMessage(document.organization);
   }
   return undefined;

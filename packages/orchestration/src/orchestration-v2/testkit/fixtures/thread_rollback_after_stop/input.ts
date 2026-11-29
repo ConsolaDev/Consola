@@ -4,22 +4,22 @@ import {
   THREAD_ROLLBACK_SECOND_PROMPT,
   TURN_INTERRUPT_MID_TOOL_PROMPT,
   type OrchestratorFixtureInput,
-} from "../shared.ts";
+} from '../shared.ts';
 
 /** Stop restarts the runtime; capture native rollback points before process exit. */
 export function threadRollbackAfterStopInput(): OrchestratorFixtureInput {
   return {
     steps: [
-      { type: "message", text: THREAD_ROLLBACK_FIRST_PROMPT },
-      { type: "message", text: TURN_INTERRUPT_MID_TOOL_PROMPT },
-      { type: "interrupt", targetRunIndex: 2, waitForTurnItemType: "command_execution" },
-      { type: "message", text: THREAD_ROLLBACK_SECOND_PROMPT },
+      { type: 'message', text: THREAD_ROLLBACK_FIRST_PROMPT },
+      { type: 'message', text: TURN_INTERRUPT_MID_TOOL_PROMPT },
+      { type: 'interrupt', targetRunIndex: 2, waitForTurnItemType: 'command_execution' },
+      { type: 'message', text: THREAD_ROLLBACK_SECOND_PROMPT },
       {
-        type: "rollback",
-        checkpointScopeSuffix: "root",
-        checkpointSuffix: "1",
+        type: 'rollback',
+        checkpointScopeSuffix: 'root',
+        checkpointSuffix: '1',
       },
-      { type: "message", text: THREAD_ROLLBACK_AFTER_PROMPT },
+      { type: 'message', text: THREAD_ROLLBACK_AFTER_PROMPT },
     ],
   };
 }

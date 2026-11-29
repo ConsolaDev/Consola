@@ -2,36 +2,36 @@ import {
   providerInstanceConfigEnabledFlag,
   resolveProviderInstanceEnabled,
   ServerSettings,
-} from "@t3tools/contracts";
+} from '@t3tools/contracts';
 import {
   defaultInstanceIdForDriver,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
-} from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import * as NodeUtil from "node:util";
+} from '@consola/harness-core';
+import { type ProviderInstanceId } from '@consola/conversation';
+import * as NodeUtil from 'node:util';
 
-import type { AnyProviderDriver } from "@consola/harness-core/server/driver";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
+import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Stream from 'effect/Stream';
 
-import * as ManagedProviders from "../policy/managedProviders.ts";
-import * as Settings from "../serverSettings.ts";
-import * as SecretResolver from "../secrets/SecretResolver.ts";
-import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
-import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
-import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
-import * as ProviderSettingsCatalog from "./ProviderSettingsCatalog.ts";
+import * as ManagedProviders from '../policy/managedProviders.ts';
+import * as Settings from '../serverSettings.ts';
+import * as SecretResolver from '../secrets/SecretResolver.ts';
+import * as ProviderInstanceRegistry from './ProviderInstanceRegistry.ts';
+import * as ProviderInstanceRegistryMutator from './ProviderInstanceRegistryMutator.ts';
+import * as ProviderOrchestrationAdapterInfrastructure from './ProviderOrchestrationAdapterInfrastructure.ts';
+import * as ProviderSettingsCatalog from './ProviderSettingsCatalog.ts';
 
 /**
  * What the hydration reads of a driver the host hands it: its kind and whether it has a default
  * instance. The orchestration names no driver of its own (t3's `builtInDrivers.ts` is gone): the
  * host registers the harnesses and hands their drivers in.
  */
-export type HydratedDriver = Pick<AnyProviderDriver<never>, "driverKind" | "metadata">;
+export type HydratedDriver = Pick<AnyProviderDriver<never>, 'driverKind' | 'metadata'>;
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
@@ -125,7 +125,7 @@ export const layerSettingsWatcher = (
               }),
             ),
             Effect.catchCause((cause) =>
-              Effect.logError("ProviderInstanceRegistry reconcile failed", cause),
+              Effect.logError('ProviderInstanceRegistry reconcile failed', cause),
             ),
           ),
         ),

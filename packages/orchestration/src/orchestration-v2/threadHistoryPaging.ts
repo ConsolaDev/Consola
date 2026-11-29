@@ -4,8 +4,8 @@ import type {
   OrchestrationV2TurnItem,
   ThreadId,
   TurnItemId,
-} from "@consola/conversation";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import * as Schema from 'effect/Schema';
 
 /**
  * Every window stops at the byte budget. A window that holds a user turn also
@@ -24,8 +24,8 @@ export const THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT = 150;
 
 export const OLDER_THREAD_USER_TURN_LIMIT = 20;
 
-export function isConversationHistoryItem(item: Pick<OrchestrationV2TurnItem, "type">): boolean {
-  return !["command_execution", "reasoning", "file_change", "dynamic_tool"].includes(item.type);
+export function isConversationHistoryItem(item: Pick<OrchestrationV2TurnItem, 'type'>): boolean {
+  return !['command_execution', 'reasoning', 'file_change', 'dynamic_tool'].includes(item.type);
 }
 export const THREAD_HISTORY_MAX_RAW_TURNS = 150;
 
@@ -54,22 +54,22 @@ export type ThreadHistoryCursorPayload = {
 
 type HistoryRow = Pick<
   OrchestrationV2ProjectedTurnItem,
-  "position" | "visibility" | "sourceThreadId" | "sourceItemId"
+  'position' | 'visibility' | 'sourceThreadId' | 'sourceItemId'
 > & {
-  readonly item: Pick<OrchestrationV2TurnItem, "type"> & {
+  readonly item: Pick<OrchestrationV2TurnItem, 'type'> & {
     readonly id?: string;
     readonly messageId?: string;
     readonly inputIntent?: string;
     readonly createdBy?: string;
     readonly runId?: string | null;
-    readonly status?: OrchestrationV2TurnItem["status"];
+    readonly status?: OrchestrationV2TurnItem['status'];
     readonly parentItemId?: string | null;
     readonly ordinal?: number;
     readonly runStatus?: string | undefined;
     readonly attemptId?: string | null | undefined;
     readonly attemptStatus?: string | null | undefined;
     readonly persistentOutput?: boolean;
-    readonly deferredWork?: OrchestrationV2TurnItem["deferredWork"];
+    readonly deferredWork?: OrchestrationV2TurnItem['deferredWork'];
   };
 };
 /** What a caller that passes only the newest part of a history knows about the rows it left out. */
@@ -98,16 +98,16 @@ export type BoundedProjectionResult = {
 };
 
 export class InvalidThreadHistoryCursorError extends Schema.TaggedError<InvalidThreadHistoryCursorError>()(
-  "InvalidThreadHistoryCursorError",
+  'InvalidThreadHistoryCursorError',
   {},
 ) {
   override get message(): string {
-    return "Invalid thread history cursor.";
+    return 'Invalid thread history cursor.';
   }
 }
 
 function bytesOfJson(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
+  return Buffer.byteLength(JSON.stringify(value), 'utf8');
 }
 
 export function projectedRowEncodedBytes(row: HistoryRow): number {
@@ -120,7 +120,7 @@ export function projectedRowBoundedSnapshotEncodedBytes(
   threadId: ThreadId | string,
 ): number {
   const rowBytes = projectedRowEncodedBytes(row);
-  if (row.visibility === "local" || String(row.sourceThreadId) === String(threadId)) {
+  if (row.visibility === 'local' || String(row.sourceThreadId) === String(threadId)) {
     return rowBytes + bytesOfJson(row.item);
   }
   return rowBytes;
@@ -131,7 +131,7 @@ function renumberPositions<Row extends HistoryRow>(items: ReadonlyArray<Row>): R
 }
 
 function encodeCursorPayload(payload: ThreadHistoryCursorPayload): string {
-  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 }
 
 export function encodeThreadHistoryCursor(input: {
@@ -157,66 +157,66 @@ export function decodeThreadHistoryCursor(cursor: string): ThreadHistoryCursorPa
   }
   let parsed: unknown;
   try {
-    const json = Buffer.from(cursor, "base64url").toString("utf8");
+    const json = Buffer.from(cursor, 'base64url').toString('utf8');
     parsed = JSON.parse(json) as unknown;
   } catch {
     throw new InvalidThreadHistoryCursorError();
   }
   if (
-    typeof parsed !== "object" ||
+    typeof parsed !== 'object' ||
     parsed === null ||
-    !("v" in parsed) ||
+    !('v' in parsed) ||
     parsed.v !== 1 ||
-    !("seq" in parsed) ||
-    typeof parsed.seq !== "number" ||
+    !('seq' in parsed) ||
+    typeof parsed.seq !== 'number' ||
     !Number.isInteger(parsed.seq) ||
     parsed.seq < 0 ||
-    !("st" in parsed) ||
-    typeof parsed.st !== "string" ||
+    !('st' in parsed) ||
+    typeof parsed.st !== 'string' ||
     parsed.st.length === 0 ||
-    !("si" in parsed) ||
-    typeof parsed.si !== "string" ||
+    !('si' in parsed) ||
+    typeof parsed.si !== 'string' ||
     parsed.si.length === 0 ||
-    !("p" in parsed) ||
-    typeof parsed.p !== "number" ||
+    !('p' in parsed) ||
+    typeof parsed.p !== 'number' ||
     !Number.isInteger(parsed.p) ||
     parsed.p < 0 ||
-    ("inclusive" in parsed && typeof parsed.inclusive !== "boolean")
+    ('inclusive' in parsed && typeof parsed.inclusive !== 'boolean')
   ) {
     throw new InvalidThreadHistoryCursorError();
   }
   return parsed as ThreadHistoryCursorPayload;
 }
 
-function isThreadHistoryTurnStart(item: HistoryRow["item"]): boolean {
+function isThreadHistoryTurnStart(item: HistoryRow['item']): boolean {
   return (
-    item.type === "user_message" &&
-    (item.inputIntent === "turn_start" || item.inputIntent === "queued_turn")
+    item.type === 'user_message' &&
+    (item.inputIntent === 'turn_start' || item.inputIntent === 'queued_turn')
   );
 }
 
 export const DEFERRED_WORK_ITEM_TYPES = [
-  "command_execution",
-  "reasoning",
-  "file_change",
-  "file_search",
-  "web_search",
-  "dynamic_tool",
+  'command_execution',
+  'reasoning',
+  'file_change',
+  'file_search',
+  'web_search',
+  'dynamic_tool',
 ] as const;
 
-function isDeferrableWorkItem(item: HistoryRow["item"]): boolean {
+function isDeferrableWorkItem(item: HistoryRow['item']): boolean {
   return (
-    item.status === "completed" &&
+    item.status === 'completed' &&
     item.persistentOutput !== true &&
     DEFERRED_WORK_ITEM_TYPES.some((type) => type === item.type)
   );
 }
 
 /** A row that folds when its run is not blocked and its group is large enough. */
-export function isFoldableWorkItem(item: HistoryRow["item"]): boolean {
+export function isFoldableWorkItem(item: HistoryRow['item']): boolean {
   return (
     item.runId != null &&
-    (item.runStatus === "completed" || item.attemptStatus === "superseded") &&
+    (item.runStatus === 'completed' || item.attemptStatus === 'superseded') &&
     isDeferrableWorkItem(item)
   );
 }
@@ -225,9 +225,9 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(items: ReadonlyArra
   const blocked = new Set(
     items.flatMap(({ item }) =>
       item.runId != null &&
-      (item.type === "run_interrupt_request" ||
-        item.type === "run_interrupt_result" ||
-        (item.type === "error" && item.status === "failed" && item.parentItemId == null))
+      (item.type === 'run_interrupt_request' ||
+        item.type === 'run_interrupt_result' ||
+        (item.type === 'error' && item.status === 'failed' && item.parentItemId == null))
         ? [item.runId]
         : [],
     ),
@@ -237,9 +237,9 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(items: ReadonlyArra
   for (const row of items) {
     const item = row.item;
     if (item.runId == null) continue;
-    if (item.type === "user_message") segments.set(item.runId, (segments.get(item.runId) ?? 0) + 1);
+    if (item.type === 'user_message') segments.set(item.runId, (segments.get(item.runId) ?? 0) + 1);
     if (blocked.has(item.runId) || !isFoldableWorkItem(item)) continue;
-    const key = `${row.sourceThreadId}:${item.runId}:${segments.get(item.runId) ?? 0}:${item.attemptId ?? ""}`;
+    const key = `${row.sourceThreadId}:${item.runId}:${segments.get(item.runId) ?? 0}:${item.attemptId ?? ''}`;
     const group = groups.get(key) ?? [];
     group.push(row);
     groups.set(key, group);
@@ -304,21 +304,21 @@ export function selectDeferredWorkPage<Row extends HistoryRow>(input: {
 
 /** Notifications can start wake turns when they are the run's first input; match ProjectionStore run_starts. */
 function threadHistoryTurnStarts(
-  items: ReadonlyArray<HistoryRow["item"]>,
+  items: ReadonlyArray<HistoryRow['item']>,
   earlierRuns?: ReadonlySet<string>,
 ): ReadonlyArray<boolean> {
   const startedRuns = new Set<string>(earlierRuns);
   return items.map((item) => {
-    if (item.type !== "user_message" && item.type !== "notification") return false;
+    if (item.type !== 'user_message' && item.type !== 'notification') return false;
     const firstInput = item.runId != null && !startedRuns.has(item.runId);
     if (item.runId != null) startedRuns.add(item.runId);
-    return item.type === "notification" ? firstInput : isThreadHistoryTurnStart(item);
+    return item.type === 'notification' ? firstInput : isThreadHistoryTurnStart(item);
   });
 }
 
-export function isThreadHistoryUserTurn(item: HistoryRow["item"]): boolean {
+export function isThreadHistoryUserTurn(item: HistoryRow['item']): boolean {
   return (
-    isThreadHistoryTurnStart(item) && item.type === "user_message" && item.createdBy === "user"
+    isThreadHistoryTurnStart(item) && item.type === 'user_message' && item.createdBy === 'user'
   );
 }
 
@@ -508,21 +508,21 @@ export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
  */
 export function missingInterruptRequests<Row extends HistoryRow>(
   items: ReadonlyArray<Row>,
-  page: ReadonlyArray<Pick<HistoryRow, "item" | "sourceThreadId" | "sourceItemId" | "position">>,
+  page: ReadonlyArray<Pick<HistoryRow, 'item' | 'sourceThreadId' | 'sourceItemId' | 'position'>>,
 ): Row[] {
   const runs = new Set<string>();
   for (const row of page) {
-    if (row.item.type === "run_interrupt_result" && row.item.runId != null)
+    if (row.item.type === 'run_interrupt_result' && row.item.runId != null)
       runs.add(row.item.runId);
   }
   for (const row of page) {
-    if (row.item.type === "run_interrupt_request" && row.item.runId != null)
+    if (row.item.type === 'run_interrupt_request' && row.item.runId != null)
       runs.delete(row.item.runId);
   }
   if (runs.size === 0) return [];
   return items.filter(
     (row) =>
-      row.item.type === "run_interrupt_request" &&
+      row.item.type === 'run_interrupt_request' &&
       row.item.runId != null &&
       runs.has(row.item.runId),
   );
@@ -532,15 +532,15 @@ function isLocalProjectedRow(
   projection: OrchestrationV2ThreadProjection,
   row: OrchestrationV2ProjectedTurnItem,
 ): boolean {
-  return row.visibility === "local" || String(row.sourceThreadId) === String(projection.thread.id);
+  return row.visibility === 'local' || String(row.sourceThreadId) === String(projection.thread.id);
 }
 
 function pendingRequestIdsOf(
-  projection: Pick<OrchestrationV2ThreadProjection, "runtimeRequests">,
+  projection: Pick<OrchestrationV2ThreadProjection, 'runtimeRequests'>,
 ): ReadonlySet<string> {
   return new Set(
     projection.runtimeRequests
-      .filter((request) => request.status === "pending")
+      .filter((request) => request.status === 'pending')
       .map((request) => String(request.id)),
   );
 }
@@ -552,8 +552,8 @@ function isRetainedDependency(
   pendingRequestIds: ReadonlySet<string>,
 ): boolean {
   return (
-    item.type === "run_interrupt_request" ||
-    ((item.type === "user_input_request" || item.type === "approval_request") &&
+    item.type === 'run_interrupt_request' ||
+    ((item.type === 'user_input_request' || item.type === 'approval_request') &&
       pendingRequestIds.has(String(item.requestId)))
   );
 }
@@ -594,10 +594,10 @@ function localTurnItemsForVisibleWindow(
 function messagesForBoundedProjection(
   projection: OrchestrationV2ThreadProjection,
   turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
-): OrchestrationV2ThreadProjection["messages"] {
+): OrchestrationV2ThreadProjection['messages'] {
   const retainedMessageIds = new Set<string>();
   for (const item of turnItems) {
-    if ("messageId" in item) {
+    if ('messageId' in item) {
       retainedMessageIds.add(String(item.messageId));
     }
   }
@@ -610,11 +610,11 @@ function messagesForBoundedProjection(
   for (const run of projection.runs) {
     if (
       run.id === latestRun?.id ||
-      run.status === "preparing" ||
-      run.status === "starting" ||
-      run.status === "running" ||
-      run.status === "waiting" ||
-      run.status === "queued"
+      run.status === 'preparing' ||
+      run.status === 'starting' ||
+      run.status === 'running' ||
+      run.status === 'waiting' ||
+      run.status === 'queued'
     ) {
       retainedRunIds.add(String(run.id));
       retainedMessageIds.add(String(run.userMessageId));
@@ -671,8 +671,8 @@ export function buildBoundedThreadProjection(input: {
   for (const plan of input.projection.plans) {
     const ordinal = plan.runId === null ? undefined : runOrdinals.get(plan.runId);
     if (
-      plan.kind === "todo_list" &&
-      plan.status !== "superseded" &&
+      plan.kind === 'todo_list' &&
+      plan.status !== 'superseded' &&
       ordinal !== undefined &&
       ordinal >= latestTodoListOrdinal
     ) {
@@ -683,10 +683,10 @@ export function buildBoundedThreadProjection(input: {
   const controlProjection = {
     ...input.projection,
     plans: input.projection.plans.filter(
-      (plan) => plan.status === "active" || plan.id === latestTodoList?.id,
+      (plan) => plan.status === 'active' || plan.id === latestTodoList?.id,
     ),
     contextHandoffs: input.projection.contextHandoffs.filter(
-      (handoff) => handoff.status === "pending" || handoff.status === "ready",
+      (handoff) => handoff.status === 'pending' || handoff.status === 'ready',
     ),
   };
   const latestLocalTurnOrdinal = computeLatestLocalTurnOrdinal(input.projection.turnItems);
@@ -737,37 +737,37 @@ export function buildBoundedThreadProjection(input: {
 
   const visiblePlanIds = new Set(
     turnItems.flatMap((item) =>
-      item.type === "proposed_plan" || item.type === "todo_list" ? [String(item.planId)] : [],
+      item.type === 'proposed_plan' || item.type === 'todo_list' ? [String(item.planId)] : [],
     ),
   );
   const visibleHandoffIds = new Set(
-    turnItems.flatMap((item) => (item.type === "handoff" ? [String(item.contextHandoffId)] : [])),
+    turnItems.flatMap((item) => (item.type === 'handoff' ? [String(item.contextHandoffId)] : [])),
   );
   const plans = input.projection.plans
     .filter(
       (plan) =>
-        plan.status === "active" ||
+        plan.status === 'active' ||
         plan.id === latestTodoList?.id ||
         visiblePlanIds.has(String(plan.id)),
     )
     .map((plan) =>
-      plan.status === "active" || plan.id === latestTodoList?.id
+      plan.status === 'active' || plan.id === latestTodoList?.id
         ? plan
-        : plan.kind === "proposed_plan"
-          ? { ...plan, markdown: "", detailInTurnItem: true as const }
+        : plan.kind === 'proposed_plan'
+          ? { ...plan, markdown: '', detailInTurnItem: true as const }
           : { ...plan, explanation: undefined, detailInTurnItem: true as const },
     );
   const contextHandoffs = input.projection.contextHandoffs
     .filter(
       (handoff) =>
-        handoff.status === "pending" ||
-        handoff.status === "ready" ||
+        handoff.status === 'pending' ||
+        handoff.status === 'ready' ||
         visibleHandoffIds.has(String(handoff.id)),
     )
     .map((handoff) =>
-      handoff.status === "pending" || handoff.status === "ready"
+      handoff.status === 'pending' || handoff.status === 'ready'
         ? handoff
-        : { ...handoff, summaryText: "", detailInTurnItem: true as const },
+        : { ...handoff, summaryText: '', detailInTurnItem: true as const },
     );
 
   const projection = {

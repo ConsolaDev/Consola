@@ -1,8 +1,8 @@
-import { trimAsciiWhitespace } from "@consola/conversation";
+import { trimAsciiWhitespace } from '@consola/conversation';
 
 export function parseRemoteNamesInGitOrder(stdout: string): ReadonlyArray<string> {
   const remoteNames: Array<string> = [];
-  for (const line of stdout.split("\n")) {
+  for (const line of stdout.split('\n')) {
     const remoteName = trimAsciiWhitespace(line);
     if (remoteName.length > 0) {
       remoteNames.push(remoteName);
@@ -52,11 +52,11 @@ export function extractBranchNameFromRemoteRef(
 ): string {
   const normalized = trimAsciiWhitespace(ref);
   if (normalized.length === 0) {
-    return "";
+    return '';
   }
 
-  if (normalized.startsWith("refs/remotes/")) {
-    return extractBranchNameFromRemoteRef(normalized.slice("refs/remotes/".length), options);
+  if (normalized.startsWith('refs/remotes/')) {
+    return extractBranchNameFromRemoteRef(normalized.slice('refs/remotes/'.length), options);
   }
 
   const remoteNames = options?.remoteName ? [options.remoteName] : (options?.remoteNames ?? []);
@@ -65,7 +65,7 @@ export function extractBranchNameFromRemoteRef(
     return parsedRemoteRef.branchName;
   }
 
-  const firstSlash = normalized.indexOf("/");
+  const firstSlash = normalized.indexOf('/');
   if (firstSlash === -1) {
     return normalized;
   }

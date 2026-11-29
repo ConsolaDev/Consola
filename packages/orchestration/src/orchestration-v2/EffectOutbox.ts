@@ -16,33 +16,33 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
-import * as Result from "effect/Result";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Queue from 'effect/Queue';
+import * as Result from 'effect/Result';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
-import { forkParked } from "../serverActivation.ts";
+import { forkParked } from '../serverActivation.ts';
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("provider-runtime.continue"),
+    type: Schema.Literal('provider-runtime.continue'),
     sourceRunId: RunId,
     processLossCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     /** Set when the provider process exited under a live server; absent means a server restart. */
-    cause: Schema.optional(Schema.Literal("provider_exit")),
+    cause: Schema.optional(Schema.Literal('provider_exit')),
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-session.detach"),
+    type: Schema.Literal('provider-session.detach'),
     providerSessionId: ProviderSessionId,
     detail: Schema.optional(Schema.String),
     revokeMcpCredential: Schema.optional(Schema.Boolean),
@@ -50,28 +50,28 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     handoffRunId: Schema.optional(RunId),
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-session.apply-model-selection"),
+    type: Schema.Literal('provider-session.apply-model-selection'),
     providerSessionId: ProviderSessionId,
     providerThreadId: ProviderThreadId,
     modelSelection: ModelSelection,
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-session.apply-thread-title"),
+    type: Schema.Literal('provider-session.apply-thread-title'),
     title: Schema.String,
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-turn.start"),
+    type: Schema.Literal('provider-turn.start'),
     runId: RunId,
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-turn.interrupt"),
+    type: Schema.Literal('provider-turn.interrupt'),
     providerSessionId: ProviderSessionId,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
     subagent: Schema.optional(Schema.Struct({ id: NodeId, nativeTaskId: Schema.String })),
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-turn.steer"),
+    type: Schema.Literal('provider-turn.steer'),
     providerSessionId: ProviderSessionId,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
@@ -80,7 +80,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-turn.restart"),
+    type: Schema.Literal('provider-turn.restart'),
     providerSessionId: ProviderSessionId,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
@@ -89,15 +89,15 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     sessionTransition: Schema.optional(
       Schema.Union([
         Schema.Struct({
-          type: Schema.Literal("replace"),
+          type: Schema.Literal('replace'),
           replacementProviderSessionId: ProviderSessionId,
         }),
-        Schema.Struct({ type: Schema.Literal("detach") }),
+        Schema.Struct({ type: Schema.Literal('detach') }),
       ]),
     ),
   }),
   Schema.Struct({
-    type: Schema.Literal("runtime-request.respond"),
+    type: Schema.Literal('runtime-request.respond'),
     providerSessionId: ProviderSessionId,
     requestId: RuntimeRequestId,
     decision: Schema.optional(ProviderApprovalDecision),
@@ -105,78 +105,78 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     answers: Schema.optional(ProviderUserInputAnswers),
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-thread.rollback"),
+    type: Schema.Literal('provider-thread.rollback'),
     restoreFiles: Schema.optional(Schema.Boolean),
     providerThreadId: ProviderThreadId,
     checkpointId: CheckpointId,
     scopeId: CheckpointScopeId,
   }),
   Schema.Struct({
-    type: Schema.Literal("checkpoint.capture"),
+    type: Schema.Literal('checkpoint.capture'),
     runId: RunId,
     scopeId: CheckpointScopeId,
   }),
   Schema.Struct({
-    type: Schema.Literal("scheduled-tasks.cleanup"),
+    type: Schema.Literal('scheduled-tasks.cleanup'),
   }),
   Schema.Struct({
-    type: Schema.Literal("terminal.cleanup"),
+    type: Schema.Literal('terminal.cleanup'),
   }),
   Schema.Struct({
-    type: Schema.Literal("preview.cleanup"),
+    type: Schema.Literal('preview.cleanup'),
   }),
   Schema.Struct({
-    type: Schema.Literal("attachment.cleanup"),
+    type: Schema.Literal('attachment.cleanup'),
     attachmentIds: Schema.Array(Schema.String),
     skipReferenced: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
-    type: Schema.Literal("thread-content.purge"),
+    type: Schema.Literal('thread-content.purge'),
   }),
   Schema.Struct({
-    type: Schema.Literal("thread-title.generate"),
+    type: Schema.Literal('thread-title.generate'),
     kind: Schema.Union([
-      Schema.Struct({ type: Schema.Literal("initial"), messageId: MessageId }),
-      Schema.Struct({ type: Schema.Literal("regenerate") }),
+      Schema.Struct({ type: Schema.Literal('initial'), messageId: MessageId }),
+      Schema.Struct({ type: Schema.Literal('regenerate') }),
     ]),
   }),
   Schema.Struct({
-    type: Schema.Literal("delegated-tasks.stop"),
+    type: Schema.Literal('delegated-tasks.stop'),
     reason: Schema.optional(Schema.String),
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
 
 export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
-  "provider-runtime.continue",
-  "provider-session.detach",
-  "provider-thread.rollback",
-  "checkpoint.capture",
-  "scheduled-tasks.cleanup",
-  "terminal.cleanup",
-  "preview.cleanup",
-  "attachment.cleanup",
-  "thread-content.purge",
-  "thread-title.generate",
-  "delegated-tasks.stop",
-] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+  'provider-runtime.continue',
+  'provider-session.detach',
+  'provider-thread.rollback',
+  'checkpoint.capture',
+  'scheduled-tasks.cleanup',
+  'terminal.cleanup',
+  'preview.cleanup',
+  'attachment.cleanup',
+  'thread-content.purge',
+  'thread-title.generate',
+  'delegated-tasks.stop',
+] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2['type']>;
 
 export const PROCESS_BOUND_EFFECT_TYPES = [
-  "provider-session.apply-model-selection",
-  "provider-session.apply-thread-title",
-  "provider-turn.start",
-  "provider-turn.interrupt",
-  "provider-turn.steer",
-  "provider-turn.restart",
-  "runtime-request.respond",
-] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+  'provider-session.apply-model-selection',
+  'provider-session.apply-thread-title',
+  'provider-turn.start',
+  'provider-turn.interrupt',
+  'provider-turn.steer',
+  'provider-turn.restart',
+  'runtime-request.respond',
+] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2['type']>;
 
 export const OrchestrationEffectStatusV2 = Schema.Literals([
-  "pending",
-  "running",
-  "succeeded",
-  "failed",
-  "cancelled",
+  'pending',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
 ]);
 export type OrchestrationEffectStatusV2 = typeof OrchestrationEffectStatusV2.Type;
 
@@ -208,7 +208,7 @@ export interface PendingOrchestrationEffectV2 {
 }
 
 export class EffectOutboxError extends Schema.TaggedError<EffectOutboxError>()(
-  "EffectOutboxError",
+  'EffectOutboxError',
   {
     operation: Schema.String,
     effectId: Schema.optional(Schema.String),
@@ -216,7 +216,7 @@ export class EffectOutboxError extends Schema.TaggedError<EffectOutboxError>()(
   },
 ) {
   override get message(): string {
-    return `Orchestration effect outbox ${this.operation} failed${this.effectId === undefined ? "" : ` for ${this.effectId}`}.`;
+    return `Orchestration effect outbox ${this.operation} failed${this.effectId === undefined ? '' : ` for ${this.effectId}`}.`;
   }
 }
 
@@ -242,7 +242,7 @@ export interface EffectOutboxV2Shape {
   ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
   readonly cancelUnsettled: (input: {
     readonly threadId: ThreadId;
-    readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+    readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2['type']>;
     readonly reason: string;
   }) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
   readonly signalCancellations: (effectIds: ReadonlyArray<string>) => Effect.Effect<void>;
@@ -281,7 +281,7 @@ export interface EffectOutboxV2Shape {
 }
 
 export class EffectOutboxV2 extends Context.Service<EffectOutboxV2, EffectOutboxV2Shape>()(
-  "@consola/orchestration/orchestration-v2/EffectOutbox/EffectOutboxV2",
+  '@consola/orchestration/orchestration-v2/EffectOutbox/EffectOutboxV2',
 ) {}
 
 type EffectRow = {
@@ -307,20 +307,22 @@ const decodeRequest = Schema.decodeUnknownEffect(
 
 const rowToEffect = (row: EffectRow) =>
   decodeRequest(row.payload_json).pipe(
-    Effect.map((request): OrchestrationEffectV2 => ({
-      id: row.effect_id,
-      commandId: CommandId.make(row.command_id),
-      threadId: ThreadId.make(row.thread_id),
-      request,
-      status: row.status as OrchestrationEffectStatusV2,
-      attemptCount: row.attempt_count,
-      availableAt: row.available_at,
-      leaseOwner: row.lease_owner,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      completedAt: row.completed_at,
-      lastError: row.last_error,
-    })),
+    Effect.map(
+      (request): OrchestrationEffectV2 => ({
+        id: row.effect_id,
+        commandId: CommandId.make(row.command_id),
+        threadId: ThreadId.make(row.thread_id),
+        request,
+        status: row.status as OrchestrationEffectStatusV2,
+        attemptCount: row.attempt_count,
+        availableAt: row.available_at,
+        leaseOwner: row.lease_owner,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        completedAt: row.completed_at,
+        lastError: row.last_error,
+      }),
+    ),
   );
 
 export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = Layer.effect(
@@ -416,7 +418,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       );
 
     const service: EffectOutboxV2Shape = {
-      enqueue: Effect.fn("EffectOutbox.enqueue")(
+      enqueue: Effect.fn('EffectOutbox.enqueue')(
         function* (effects) {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
@@ -453,7 +455,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           );
           // EventSink owns the corresponding post-commit notification.
         },
-        Effect.mapError((cause) => new EffectOutboxError({ operation: "enqueue", cause })),
+        Effect.mapError((cause) => new EffectOutboxError({ operation: 'enqueue', cause })),
       ),
       get: (effectId) =>
         sql<EffectRow>`
@@ -467,7 +469,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             const row = rows[0];
             return row === undefined ? Effect.succeedNone : rowToEffect(row).pipe(Effect.asSome);
           }),
-          Effect.mapError((cause) => new EffectOutboxError({ operation: "get", effectId, cause })),
+          Effect.mapError((cause) => new EffectOutboxError({ operation: 'get', effectId, cause })),
         ),
       awaitAvailable: Queue.take(available),
       notifyAvailable,
@@ -479,11 +481,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           ORDER BY created_at ASC, effect_id ASC
         `.pipe(
           NodeSqliteClient.readOnly,
-          Effect.flatMap((rows) => decodeRows("list", rows)),
+          Effect.flatMap((rows) => decodeRows('list', rows)),
           Effect.mapError((cause) =>
             isEffectOutboxError(cause)
               ? cause
-              : new EffectOutboxError({ operation: "list", cause }),
+              : new EffectOutboxError({ operation: 'list', cause }),
           ),
         ),
       firstSteer: (threadId, messageId) =>
@@ -497,15 +499,15 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           LIMIT 1
         `.pipe(
           NodeSqliteClient.readOnly,
-          Effect.flatMap((rows) => decodeRows("first-steer", rows)),
+          Effect.flatMap((rows) => decodeRows('first-steer', rows)),
           Effect.map((effects) => Option.fromNullishOr(effects[0])),
           Effect.mapError((cause) =>
             isEffectOutboxError(cause)
               ? cause
-              : new EffectOutboxError({ operation: "first-steer", cause }),
+              : new EffectOutboxError({ operation: 'first-steer', cause }),
           ),
         ),
-      cancelUnsettled: Effect.fn("EffectOutbox.cancelUnsettled")(
+      cancelUnsettled: Effect.fn('EffectOutbox.cancelUnsettled')(
         function* ({ threadId, effectTypes, reason }) {
           if (effectTypes.length === 0) return [];
           const now = DateTime.formatIso(yield* DateTime.now);
@@ -524,9 +526,9 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           `;
           return rows.map(({ effect_id }) => effect_id);
         },
-        Effect.mapError((cause) => new EffectOutboxError({ operation: "cancel-unsettled", cause })),
+        Effect.mapError((cause) => new EffectOutboxError({ operation: 'cancel-unsettled', cause })),
       ),
-      signalCancellations: Effect.fn("EffectOutbox.signalCancellations")(function* (effectIds) {
+      signalCancellations: Effect.fn('EffectOutbox.signalCancellations')(function* (effectIds) {
         yield* Effect.forEach(
           effectIds,
           (effectId) => {
@@ -543,12 +545,12 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         Effect.sync(() => {
           cancellationSignals.delete(effectId);
         }),
-      awaitSettled: Effect.fn("EffectOutbox.awaitSettled")(function* (effectId) {
+      awaitSettled: Effect.fn('EffectOutbox.awaitSettled')(function* (effectId) {
         // Registered before the read, so a settle right after it still resolves.
         const signal = settledSignals.get(effectId) ?? Deferred.makeUnsafe<void>();
         settledSignals.set(effectId, signal);
         const effect = yield* service.get(effectId);
-        if (Option.exists(effect, ({ status }) => status === "pending" || status === "running")) {
+        if (Option.exists(effect, ({ status }) => status === 'pending' || status === 'running')) {
           return yield* Deferred.await(signal);
         }
         yield* signalSettled([effectId]);
@@ -583,7 +585,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         return { requeued: requeuedRows.length, cancelled: cancelledRows.length };
       }).pipe(
         Effect.mapError(
-          (cause) => new EffectOutboxError({ operation: "reconcile-process-loss", cause }),
+          (cause) => new EffectOutboxError({ operation: 'reconcile-process-loss', cause }),
         ),
       ),
       // The worker polls for the next effect even when there is no work to claim.
@@ -624,7 +626,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               return Option.some(decoded.success);
             }
             // Left running, an unreadable row would block every later effect on its thread.
-            yield* Effect.logWarning("Failing an orchestration effect this build cannot decode", {
+            yield* Effect.logWarning('Failing an orchestration effect this build cannot decode', {
               effectId: row.effect_id,
               effectType: row.effect_type,
               cause: decoded.failure,
@@ -637,13 +639,15 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           }
         },
         Effect.mapError((cause) =>
-          isEffectOutboxError(cause) ? cause : new EffectOutboxError({ operation: "claim", cause }),
+          isEffectOutboxError(cause) ? cause : new EffectOutboxError({ operation: 'claim', cause }),
         ),
       ),
       nextClaimableAt: Effect.fnUntraced(
         function* ({
           maxRunningTitleGenerations,
-        }: { readonly maxRunningTitleGenerations?: number } = {}) {
+        }: {
+          readonly maxRunningTitleGenerations?: number;
+        } = {}) {
           const rows = yield* sql<{ readonly available_at: string | null }>`
             SELECT MIN(candidate.available_at) AS available_at
             FROM orchestration_v2_effect_outbox AS candidate
@@ -654,7 +658,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           const parsed = DateTime.make(availableAt);
           if (Option.isNone(parsed)) {
             return yield* new EffectOutboxError({
-              operation: "next-claimable",
+              operation: 'next-claimable',
               cause: `Invalid available_at timestamp: ${availableAt}`,
             });
           }
@@ -663,10 +667,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         Effect.mapError((cause) =>
           isEffectOutboxError(cause)
             ? cause
-            : new EffectOutboxError({ operation: "next-claimable", cause }),
+            : new EffectOutboxError({ operation: 'next-claimable', cause }),
         ),
       ),
-      succeed: Effect.fn("EffectOutbox.succeed")(
+      succeed: Effect.fn('EffectOutbox.succeed')(
         function* ({ effectId, workerId }) {
           const now = DateTime.formatIso(yield* DateTime.now);
           const rows = yield* sql<{ readonly effect_id: string }>`
@@ -692,11 +696,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         (effect, { effectId }) =>
           effect.pipe(
             Effect.mapError(
-              (cause) => new EffectOutboxError({ operation: "succeed", effectId, cause }),
+              (cause) => new EffectOutboxError({ operation: 'succeed', effectId, cause }),
             ),
           ),
       ),
-      retry: Effect.fn("EffectOutbox.retry")(
+      retry: Effect.fn('EffectOutbox.retry')(
         function* ({ effectId, workerId, error, delayMs }) {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
@@ -725,11 +729,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         (effect, { effectId }) =>
           effect.pipe(
             Effect.mapError(
-              (cause) => new EffectOutboxError({ operation: "retry", effectId, cause }),
+              (cause) => new EffectOutboxError({ operation: 'retry', effectId, cause }),
             ),
           ),
       ),
-      fail: Effect.fn("EffectOutbox.fail")(
+      fail: Effect.fn('EffectOutbox.fail')(
         function* ({ effectId, workerId, error }) {
           const now = DateTime.formatIso(yield* DateTime.now);
           const rows = yield* sql<{ readonly effect_id: string }>`
@@ -755,7 +759,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         (effect, { effectId }) =>
           effect.pipe(
             Effect.mapError(
-              (cause) => new EffectOutboxError({ operation: "fail", effectId, cause }),
+              (cause) => new EffectOutboxError({ operation: 'fail', effectId, cause }),
             ),
           ),
       ),
@@ -794,7 +798,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           yield* Effect.yieldNow;
         }
       }).pipe(
-        Effect.mapError((cause) => new EffectOutboxError({ operation: "prune-settled", cause })),
+        Effect.mapError((cause) => new EffectOutboxError({ operation: 'prune-settled', cause })),
       ),
     };
 
@@ -807,7 +811,7 @@ export const layerPruneWorker = Layer.effectDiscard(
     const outbox = yield* EffectOutboxV2;
     yield* forkParked(
       outbox.pruneSettled.pipe(
-        Effect.catch((cause) => Effect.logWarning("Failed to prune settled effects", { cause })),
+        Effect.catch((cause) => Effect.logWarning('Failed to prune settled effects', { cause })),
         Effect.repeat(Schedule.spaced(Duration.hours(1))),
       ),
     );

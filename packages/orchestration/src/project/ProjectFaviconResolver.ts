@@ -1,22 +1,22 @@
-import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
-import { characterEntities } from "character-entities";
-import { characterEntitiesLegacy } from "character-entities-legacy";
-import * as Cache from "effect/Cache";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
+import { safeDecodeURIComponent } from '@t3tools/shared/markdownLinks';
+import { characterEntities } from 'character-entities';
+import { characterEntitiesLegacy } from 'character-entities-legacy';
+import * as Cache from 'effect/Cache';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as PlatformError from 'effect/PlatformError';
+import * as Schema from 'effect/Schema';
 
-import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import * as T3ProjectFileLoader from "./T3ProjectFileLoader.ts";
+import * as WorkspacePaths from '../workspace/WorkspacePaths.ts';
+import * as T3ProjectFileLoader from './T3ProjectFileLoader.ts';
 
 const FAVICON_CACHE_CAPACITY = 512;
 const ICON_SOURCE_SCAN_BYTES = 128 * 1024;
@@ -24,14 +24,14 @@ const FAVICON_POSITIVE_CACHE_TTL = Duration.minutes(10);
 const FAVICON_NEGATIVE_CACHE_TTL = Duration.minutes(1);
 
 function faviconCacheKey(cwd: string, faviconPath?: string): string {
-  return `${faviconPath ?? ""}\0${cwd}`;
+  return `${faviconPath ?? ''}\0${cwd}`;
 }
 
 function parseFaviconCacheKey(key: string): {
   readonly cwd: string;
   readonly faviconPath?: string;
 } {
-  const separatorIndex = key.indexOf("\0");
+  const separatorIndex = key.indexOf('\0');
   if (separatorIndex === -1) {
     return { cwd: key };
   }
@@ -41,42 +41,42 @@ function parseFaviconCacheKey(key: string): {
 }
 
 const FAVICON_CANDIDATES = [
-  "favicon.svg",
-  "favicon.ico",
-  "favicon.png",
-  "public/favicon.svg",
-  "public/favicon.ico",
-  "public/favicon.png",
-  "app/favicon.ico",
-  "app/favicon.png",
-  "app/icon.svg",
-  "app/icon.png",
-  "app/icon.ico",
-  "src/favicon.ico",
-  "src/favicon.svg",
-  "src/app/favicon.ico",
-  "src/app/icon.svg",
-  "src/app/icon.png",
-  "assets/icon.svg",
-  "assets/icon.png",
-  "assets/logo.svg",
-  "assets/logo.png",
-  ".idea/icon.svg",
-  "Resources/AppIcon.icns",
-  "AppIcon.icns",
+  'favicon.svg',
+  'favicon.ico',
+  'favicon.png',
+  'public/favicon.svg',
+  'public/favicon.ico',
+  'public/favicon.png',
+  'app/favicon.ico',
+  'app/favicon.png',
+  'app/icon.svg',
+  'app/icon.png',
+  'app/icon.ico',
+  'src/favicon.ico',
+  'src/favicon.svg',
+  'src/app/favicon.ico',
+  'src/app/icon.svg',
+  'src/app/icon.png',
+  'assets/icon.svg',
+  'assets/icon.png',
+  'assets/logo.svg',
+  'assets/logo.png',
+  '.idea/icon.svg',
+  'Resources/AppIcon.icns',
+  'AppIcon.icns',
 ] as const;
 
 // Flutter's default favicon ranks below icons a project declares in its source.
-const FALLBACK_FAVICON_CANDIDATES = ["web/favicon.png"] as const;
+const FALLBACK_FAVICON_CANDIDATES = ['web/favicon.png'] as const;
 
 const ICON_SOURCE_FILES = [
-  "index.html",
-  "public/index.html",
-  "app/routes/__root.tsx",
-  "src/routes/__root.tsx",
-  "app/root.tsx",
-  "src/root.tsx",
-  "src/index.html",
+  'index.html',
+  'public/index.html',
+  'app/routes/__root.tsx',
+  'src/routes/__root.tsx',
+  'app/root.tsx',
+  'src/root.tsx',
+  'src/index.html',
 ] as const;
 
 // A quote opens a value only right after `=`; the lookahead+backreference keeps it atomic so
@@ -89,7 +89,7 @@ const ICON_REL_VALUE = String.raw`(?:"(?:[^"]*[\t\n\f\r ])?icon(?=[\t\n\f\r "])|
 // HTML attribute syntax: a name, then an optional double-quoted, single-quoted, or unquoted value.
 const HTML_ATTRIBUTE_RE =
   /([^\t\n\f\r "'<>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/g;
-const ICON_REL_RE = new RegExp(String.raw`\brel\s*:\s*${ICON_REL_VALUE}`, "i");
+const ICON_REL_RE = new RegExp(String.raw`\brel\s*:\s*${ICON_REL_VALUE}`, 'i');
 const ICON_HREF_RE = /\bhref\s*:\s*(?:"([^"?#]+)|'([^'?#]+))/i;
 // https://html.spec.whatwg.org/multipage/parsing.html#numeric-character-reference-end-state
 const HTML_C1_REPLACEMENTS: Readonly<Partial<Record<number, number>>> = {
@@ -123,13 +123,13 @@ const HTML_C1_REPLACEMENTS: Readonly<Partial<Record<number, number>>> = {
 };
 
 export class ProjectFaviconResolutionError extends Schema.TaggedError<ProjectFaviconResolutionError>()(
-  "ProjectFaviconResolutionError",
+  'ProjectFaviconResolutionError',
   {
     operation: Schema.Literals([
-      "normalize-workspace",
-      "resolve-path",
-      "stat-candidate",
-      "read-source",
+      'normalize-workspace',
+      'resolve-path',
+      'stat-candidate',
+      'read-source',
     ]),
     workspaceRoot: Schema.String,
     relativePath: Schema.optional(Schema.String),
@@ -145,7 +145,7 @@ export class ProjectFaviconResolutionError extends Schema.TaggedError<ProjectFav
 const isWorkspaceRootNotExistsError = Schema.is(WorkspacePaths.WorkspaceRootNotExistsError);
 
 export const isMissingWorkspaceRoot = (error: ProjectFaviconResolutionError): boolean =>
-  error.operation === "normalize-workspace" && isWorkspaceRootNotExistsError(error.cause);
+  error.operation === 'normalize-workspace' && isWorkspaceRootNotExistsError(error.cause);
 
 export class ProjectFaviconResolver extends Context.Service<
   ProjectFaviconResolver,
@@ -157,7 +157,7 @@ export class ProjectFaviconResolver extends Context.Service<
     /** Forgets cached lookups for a workspace whose files changed, such as a finished clone. */
     readonly invalidate: (cwd: string) => Effect.Effect<void>;
   }
->()("@consola/orchestration/project/ProjectFaviconResolver") {}
+>()('@consola/orchestration/project/ProjectFaviconResolver') {}
 
 function decodeHtmlAttribute(value: string, html: boolean): string {
   return value.replace(
@@ -166,14 +166,14 @@ function decodeHtmlAttribute(value: string, html: boolean): string {
       if (name !== undefined) {
         // HTML attributes, unlike JSX, decode legacy names without `;` unless `=` or an alphanumeric follows.
         const decoded =
-          terminator === ";"
+          terminator === ';'
             ? Object.hasOwn(characterEntities, name)
-            : terminator === "" && html && characterEntitiesLegacy.includes(name);
+            : terminator === '' && html && characterEntitiesLegacy.includes(name);
         return decoded ? characterEntities[name]! : reference;
       }
       const codePoint = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
       if (codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
-        return "\uFFFD";
+        return '\uFFFD';
       }
       return String.fromCodePoint(HTML_C1_REPLACEMENTS[codePoint] ?? codePoint);
     },
@@ -182,32 +182,32 @@ function decodeHtmlAttribute(value: string, html: boolean): string {
 
 function* extractIconHrefs(source: string, html: boolean): Generator<string> {
   for (const [tag] of source.matchAll(HTML_LINK_RE)) {
-    if (tag.startsWith("<!--")) continue;
+    if (tag.startsWith('<!--')) continue;
     const attributes = new Map<string, { value: string; quoted: boolean }>();
     for (const [, name, doubleQuoted, singleQuoted, unquoted] of tag
-      .slice("<link".length)
+      .slice('<link'.length)
       .matchAll(HTML_ATTRIBUTE_RE)) {
       const key = name!.toLowerCase();
       if (attributes.has(key)) continue;
       const quotedValue = doubleQuoted ?? singleQuoted;
       attributes.set(key, {
-        value: quotedValue ?? unquoted ?? "",
+        value: quotedValue ?? unquoted ?? '',
         quoted: quotedValue !== undefined,
       });
     }
-    const rawRel = attributes.get("rel")?.value;
+    const rawRel = attributes.get('rel')?.value;
     if (rawRel === undefined) continue;
     const rel = (html ? decodeHtmlAttribute(rawRel, true) : rawRel)
       .toLowerCase()
       .split(/[\t\n\f\r ]+/);
-    if (!rel.includes("icon")) continue;
-    const href = attributes.get("href");
+    if (!rel.includes('icon')) continue;
+    const href = attributes.get('href');
     // An unquoted `{...}` is a JSX expression, not a path.
-    if (!href || (!href.quoted && href.value.startsWith("{"))) continue;
+    if (!href || (!href.quoted && href.value.startsWith('{'))) continue;
     const path = decodeHtmlAttribute(href.value, html).split(/[?#]/, 1)[0];
     if (path) yield path;
   }
-  for (const run of source.split("}")) {
+  for (const run of source.split('}')) {
     if (!ICON_REL_RE.test(run)) continue;
     const hrefMatch = run.match(ICON_HREF_RE);
     const href = hrefMatch?.[1] ?? hrefMatch?.[2];
@@ -222,7 +222,7 @@ export const optionOnNotFound = <A, R>(
     Effect.asSome,
     Effect.catchTags({
       PlatformError: (error) =>
-        error.reason._tag === "NotFound" ? Effect.succeed(Option.none<A>()) : Effect.fail(error),
+        error.reason._tag === 'NotFound' ? Effect.succeed(Option.none<A>()) : Effect.fail(error),
     }),
   );
 
@@ -232,7 +232,7 @@ const optionOnMissing = <A, R>(
 ): Effect.Effect<Option.Option<A>, PlatformError.PlatformError, R> =>
   optionOnNotFound(effect).pipe(
     Effect.catchIf(
-      (error) => error.reason._tag === "BadResource",
+      (error) => error.reason._tag === 'BadResource',
       () => Effect.succeedNone,
     ),
   );
@@ -247,26 +247,26 @@ export const make = Effect.gen(function* () {
     // `data:`, `https:` and `//host` icons name no project file, and a long data URL fails `stat`.
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href.trim())) return [];
     // Browsers strip surrounding whitespace from URL attributes; file paths keep theirs.
-    const clean = safeDecodeURIComponent(href.trim().replace(/^\//, ""));
+    const clean = safeDecodeURIComponent(href.trim().replace(/^\//, ''));
     // A decoded NUL fails `stat` instead of missing.
-    if (clean.includes("\0")) return [];
-    const candidates = [path.join("public", clean), clean];
+    if (clean.includes('\0')) return [];
+    const candidates = [path.join('public', clean), clean];
     // A relative href in HTML resolves against that file's directory (e.g. Vite `root: "src"`).
-    const htmlDir = sourceFile.endsWith(".html") ? path.dirname(sourceFile) : ".";
-    if (htmlDir !== "." && !href.trim().startsWith("/")) {
+    const htmlDir = sourceFile.endsWith('.html') ? path.dirname(sourceFile) : '.';
+    if (htmlDir !== '.' && !href.trim().startsWith('/')) {
       candidates.push(path.join(htmlDir, clean));
     }
     return candidates;
   };
 
-  const findExistingFile = Effect.fn("ProjectFaviconResolver.findExistingFile")(function* (
+  const findExistingFile = Effect.fn('ProjectFaviconResolver.findExistingFile')(function* (
     projectCwd: string,
     relativeCandidates: ReadonlyArray<string>,
-    candidateScope: "workspace" | "filesystem",
+    candidateScope: 'workspace' | 'filesystem',
   ): Effect.fn.Return<string | null, ProjectFaviconResolutionError> {
     for (const relativePath of relativeCandidates) {
       const candidate = yield* (
-        candidateScope === "filesystem" && path.isAbsolute(relativePath)
+        candidateScope === 'filesystem' && path.isAbsolute(relativePath)
           ? Effect.succeed({ absolutePath: relativePath, relativePath })
           : workspacePaths.resolveRelativePathWithinRoot({
               workspaceRoot: projectCwd,
@@ -288,7 +288,7 @@ export const make = Effect.gen(function* () {
         Effect.mapError(
           (cause) =>
             new ProjectFaviconResolutionError({
-              operation: "stat-candidate",
+              operation: 'stat-candidate',
               workspaceRoot: projectCwd,
               relativePath,
               absolutePath: candidate.value.absolutePath,
@@ -296,14 +296,14 @@ export const make = Effect.gen(function* () {
             }),
         ),
       );
-      if (Option.isSome(stats) && stats.value.type === "File") {
+      if (Option.isSome(stats) && stats.value.type === 'File') {
         return candidate.value.absolutePath;
       }
     }
     return null;
   });
 
-  const findIconFromSource = Effect.fn("ProjectFaviconResolver.findIconFromSource")(function* (
+  const findIconFromSource = Effect.fn('ProjectFaviconResolver.findIconFromSource')(function* (
     projectCwd: string,
     sourceFile: string,
   ): Effect.fn.Return<string | null, ProjectFaviconResolutionError> {
@@ -316,7 +316,7 @@ export const make = Effect.gen(function* () {
         Effect.mapError(
           (cause) =>
             new ProjectFaviconResolutionError({
-              operation: "resolve-path",
+              operation: 'resolve-path',
               workspaceRoot: projectCwd,
               relativePath: sourceFile,
               cause,
@@ -327,7 +327,7 @@ export const make = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new ProjectFaviconResolutionError({
-            operation: "stat-candidate",
+            operation: 'stat-candidate',
             workspaceRoot: projectCwd,
             relativePath: sourceFile,
             absolutePath: sourcePath.absolutePath,
@@ -335,11 +335,11 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    if (Option.isNone(stats) || stats.value.type !== "File") {
+    if (Option.isNone(stats) || stats.value.type !== 'File') {
       return null;
     }
     const source = yield* optionOnMissing(
-      fileSystem.open(sourcePath.absolutePath, { flag: "r" }).pipe(
+      fileSystem.open(sourcePath.absolutePath, { flag: 'r' }).pipe(
         Effect.flatMap((file) => file.readAlloc(ICON_SOURCE_SCAN_BYTES)),
         Effect.scoped,
       ),
@@ -347,7 +347,7 @@ export const make = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new ProjectFaviconResolutionError({
-            operation: "read-source",
+            operation: 'read-source',
             workspaceRoot: projectCwd,
             relativePath: sourceFile,
             absolutePath: sourcePath.absolutePath,
@@ -359,15 +359,15 @@ export const make = Effect.gen(function* () {
       return null;
     }
     const hrefs = Array.from(
-      extractIconHrefs(new TextDecoder().decode(source.value.value), sourceFile.endsWith(".html")),
+      extractIconHrefs(new TextDecoder().decode(source.value.value), sourceFile.endsWith('.html')),
     );
     const candidates = hrefs.flatMap((href) => resolveIconHref(href, sourceFile));
-    return yield* findExistingFile(projectCwd, candidates, "workspace");
+    return yield* findExistingFile(projectCwd, candidates, 'workspace');
   });
 
   // Probe concurrently but join in list order so lower-ranked probes cannot delay a hit.
   // A failure surfaces only if no earlier probe found a file; scope exit interrupts remaining probes.
-  const firstInOrder = Effect.fn("ProjectFaviconResolver.firstInOrder")(function* <A>(
+  const firstInOrder = Effect.fn('ProjectFaviconResolver.firstInOrder')(function* <A>(
     items: ReadonlyArray<A>,
     probe: (item: A) => Effect.Effect<string | null, ProjectFaviconResolutionError>,
   ) {
@@ -381,7 +381,7 @@ export const make = Effect.gen(function* () {
     return null;
   }, Effect.scoped);
 
-  const resolvePathUncached = Effect.fn("ProjectFaviconResolver.resolvePathUncached")(function* (
+  const resolvePathUncached = Effect.fn('ProjectFaviconResolver.resolvePathUncached')(function* (
     cwd: string,
     faviconPath?: string,
   ): Effect.fn.Return<string | null, ProjectFaviconResolutionError> {
@@ -389,14 +389,14 @@ export const make = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new ProjectFaviconResolutionError({
-            operation: "normalize-workspace",
+            operation: 'normalize-workspace',
             workspaceRoot: cwd,
             cause,
           }),
       ),
     );
     if (faviconPath !== undefined) {
-      const existing = yield* findExistingFile(projectCwd, [faviconPath], "filesystem");
+      const existing = yield* findExistingFile(projectCwd, [faviconPath], 'filesystem');
       if (existing) {
         return existing;
       }
@@ -407,7 +407,7 @@ export const make = Effect.gen(function* () {
       const existing = yield* findExistingFile(
         projectCwd,
         [projectFile.value.iconPath],
-        "workspace",
+        'workspace',
       );
       if (existing) {
         return existing;
@@ -415,7 +415,7 @@ export const make = Effect.gen(function* () {
     }
 
     const wellKnown = yield* firstInOrder(FAVICON_CANDIDATES, (candidate) =>
-      findExistingFile(projectCwd, [candidate], "workspace"),
+      findExistingFile(projectCwd, [candidate], 'workspace'),
     );
     if (wellKnown) {
       return wellKnown;
@@ -428,7 +428,7 @@ export const make = Effect.gen(function* () {
       return sourceDeclared;
     }
 
-    return yield* findExistingFile(projectCwd, FALLBACK_FAVICON_CANDIDATES, "workspace");
+    return yield* findExistingFile(projectCwd, FALLBACK_FAVICON_CANDIDATES, 'workspace');
   });
 
   const faviconCache = yield* Cache.makeWith<string, string | null, ProjectFaviconResolutionError>(
@@ -449,8 +449,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const resolvePath: ProjectFaviconResolver["Service"]["resolvePath"] = Effect.fn(
-    "ProjectFaviconResolver.resolvePath",
+  const resolvePath: ProjectFaviconResolver['Service']['resolvePath'] = Effect.fn(
+    'ProjectFaviconResolver.resolvePath',
   )(function* (cwd, faviconPath) {
     const key = faviconCacheKey(cwd, faviconPath);
     const cached = yield* Cache.get(faviconCache, key);
@@ -462,14 +462,14 @@ export const make = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new ProjectFaviconResolutionError({
-            operation: "stat-candidate",
+            operation: 'stat-candidate',
             workspaceRoot: cwd,
             absolutePath: cached,
             cause,
           }),
       ),
     );
-    if (Option.isSome(stats) && stats.value.type === "File") {
+    if (Option.isSome(stats) && stats.value.type === 'File') {
       return cached;
     }
 
@@ -477,7 +477,7 @@ export const make = Effect.gen(function* () {
     return yield* Cache.get(faviconCache, key);
   });
 
-  const invalidate: ProjectFaviconResolver["Service"]["invalidate"] = (cwd) =>
+  const invalidate: ProjectFaviconResolver['Service']['invalidate'] = (cwd) =>
     Cache.keys(faviconCache).pipe(
       Effect.flatMap((keys) =>
         Effect.forEach(

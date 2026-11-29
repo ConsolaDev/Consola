@@ -7,18 +7,18 @@ import {
   ClaudeReplayHarness,
   type ClaudeAgentSdkReplayTranscript,
   type ClaudeReplayHarnessError,
-} from "@consola/harness-claude/testing";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
+} from '@consola/harness-claude/testing';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
 
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
-import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
-import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
-import type { OrchestratorV2ProviderReplayHarness } from "./ProviderReplayHarness.ts";
+import { resolveAttachmentPath } from '../../attachmentStore.ts';
+import { snapshotMcpApp } from '../../mcpApps/McpAppSnapshot.ts';
+import * as ProviderAdapterRegistry from '../ProviderAdapterRegistry.ts';
+import type { OrchestratorV2ProviderReplayHarness } from './ProviderReplayHarness.ts';
 
 /** A replay's host: harness-testing's, with this server's attachment layout and MCP app save. */
 const layerReplayProviderHost = Layer.effect(
@@ -46,8 +46,6 @@ export const ClaudeOrchestratorReplayHarness: OrchestratorV2ProviderReplayHarnes
   decodeTranscript: ClaudeReplayHarness.decodeTranscript,
   makeProviderAdapterRegistryLayer: (transcript, options) =>
     ProviderAdapterRegistry.layerFromAdaptersEffect(
-      ClaudeReplayHarness.makeAdapter(transcript, options).pipe(
-        Effect.map((adapter) => [adapter]),
-      ),
+      ClaudeReplayHarness.makeAdapter(transcript, options).pipe(Effect.map((adapter) => [adapter])),
     ).pipe(Layer.provide(layerReplayProviderHost)),
 };

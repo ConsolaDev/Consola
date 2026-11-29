@@ -3,20 +3,20 @@ import {
   OrchestrationV2ThreadProjection,
   ProviderSessionId,
   ThreadId,
-} from "@consola/conversation";
-import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from './ProviderAdapterRegistry.ts';
 import {
   decideProviderSessionTransition,
   type ProviderSessionTransition,
-} from "./ProviderSessionTransitionPolicy.ts";
+} from './ProviderSessionTransitionPolicy.ts';
 
 export interface ProviderSwitchPlanV2 {
   readonly instanceChanged: boolean;
@@ -25,7 +25,7 @@ export interface ProviderSwitchPlanV2 {
 }
 
 export class ProviderSwitchPlanError extends Schema.TaggedError<ProviderSwitchPlanError>()(
-  "ProviderSwitchPlanError",
+  'ProviderSwitchPlanError',
   {
     threadId: ThreadId,
     targetProviderInstanceId: Schema.String,
@@ -37,7 +37,7 @@ export interface ProviderSwitchServiceV2Shape {
   readonly plan: (input: {
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
-      "thread" | "providerSessions" | "providerThreads"
+      'thread' | 'providerSessions' | 'providerThreads'
     >;
     readonly targetModelSelection: ModelSelection;
   }) => Effect.Effect<ProviderSwitchPlanV2, ProviderSwitchPlanError>;
@@ -46,11 +46,11 @@ export interface ProviderSwitchServiceV2Shape {
 export class ProviderSwitchServiceV2 extends Context.Service<
   ProviderSwitchServiceV2,
   ProviderSwitchServiceV2Shape
->()("@consola/orchestration/orchestration-v2/ProviderSwitchService/ProviderSwitchServiceV2") {}
+>()('@consola/orchestration/orchestration-v2/ProviderSwitchService/ProviderSwitchServiceV2') {}
 
 const isLiveProviderSession = (
-  session: OrchestrationV2ThreadProjection["providerSessions"][number],
-) => session.status !== "stopped" && session.status !== "error";
+  session: OrchestrationV2ThreadProjection['providerSessions'][number],
+) => session.status !== 'stopped' && session.status !== 'error';
 
 export const layer: Layer.Layer<
   ProviderSwitchServiceV2,
@@ -61,7 +61,7 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
     return ProviderSwitchServiceV2.of({
-      plan: Effect.fn("ProviderSwitchService.plan")(
+      plan: Effect.fn('ProviderSwitchService.plan')(
         function* ({ projection, targetModelSelection }) {
           const current = projection.thread.modelSelection;
           const instanceChanged = current.instanceId !== targetModelSelection.instanceId;
@@ -106,7 +106,7 @@ export const layer: Layer.Layer<
             (currentSession !== undefined || currentProviderThread !== undefined)
               ? negotiatedCapabilities === undefined
                 ? // No session record left to switch in place; the next session starts with it.
-                  ({ type: "apply_on_next_turn" } as const)
+                  ({ type: 'apply_on_next_turn' } as const)
                 : yield* targetAdapter.value.planSelectionTransition({
                     current,
                     target: targetModelSelection,
@@ -116,12 +116,12 @@ export const layer: Layer.Layer<
           // A selection change keeps the thread where it is. A shared session's cwd is the
           // workspace of whichever thread opened it, not a move of this thread.
           const workspace =
-            projection.thread.worktreePath ?? currentSession?.cwd ?? "<unresolved-workspace>";
+            projection.thread.worktreePath ?? currentSession?.cwd ?? '<unresolved-workspace>';
           const transition =
             Option.isNone(targetInstance) || Option.isNone(targetAdapter)
               ? ({
-                  type: "reject",
-                  reason: "The target provider instance is unavailable.",
+                  type: 'reject',
+                  reason: 'The target provider instance is unavailable.',
                 } as const)
               : decideProviderSessionTransition({
                   current:
@@ -153,7 +153,7 @@ export const layer: Layer.Layer<
                   },
                   ...(selectionTransition === undefined ? {} : { selectionTransition }),
                 });
-          if (transition.type === "reject") {
+          if (transition.type === 'reject') {
             return yield* new ProviderSwitchPlanError({
               threadId: projection.thread.id,
               targetProviderInstanceId: targetModelSelection.instanceId,
@@ -163,11 +163,11 @@ export const layer: Layer.Layer<
           const releaseProviderSessionIds = projection.providerSessions
             .filter((session) => {
               if (!isLiveProviderSession(session)) return false;
-              if (transition.type === "restart_and_resume") {
+              if (transition.type === 'restart_and_resume') {
                 // Release only the replaced session; peers can serve pooled or delegated bindings.
                 return session.id === currentSession?.id;
               }
-              if (transition.type === "create_with_handoff") {
+              if (transition.type === 'create_with_handoff') {
                 return session.providerInstanceId !== targetModelSelection.instanceId;
               }
               return false;

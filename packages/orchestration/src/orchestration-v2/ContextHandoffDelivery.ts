@@ -1,16 +1,16 @@
 import type {
   OrchestrationV2ContextHandoff,
   OrchestrationV2ProviderThread,
-} from "@consola/conversation";
-import type * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import { ContextHandoffBudgetError } from "@consola/harness-core/server/failure";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import { ContextHandoffBudgetError } from '@consola/harness-core/server/failure';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import {
   historyCost,
   renderHistory,
   selectHistory,
-} from "@consola/harness-core/server/handoffBudget";
+} from '@consola/harness-core/server/handoffBudget';
 
 // A first word with a second slash is a path, not a command.
 const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
@@ -19,14 +19,14 @@ const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
 export const isSlashCommandMessage = (message: {
   readonly role: string;
   readonly text: string;
-}): boolean => message.role === "user" && SLASH_COMMAND.test(message.text);
+}): boolean => message.role === 'user' && SLASH_COMMAND.test(message.text);
 
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>
-  context === "" ? userText : `${context}\n\nUser message:\n${userText}`;
+  context === '' ? userText : `${context}\n\nUser message:\n${userText}`;
 
 /** Persist around injection; ambiguous delivery requires a fresh native thread. Call unsent if refused before prompt consumption. */
-export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextHandoffs")(
+export const deliverContextHandoffs = Effect.fn('orchestrationV2.deliverContextHandoffs')(
   function* <InjectError = never, PersistError = never, BudgetError = never>(input: {
     readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
     readonly providerThread: OrchestrationV2ProviderThread;
@@ -43,23 +43,23 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       (handoff) =>
         nativeThreadId === undefined ||
         handoff.delivery?.nativeThreadId !== nativeThreadId ||
-        handoff.delivery.status === "pending",
+        handoff.delivery.status === 'pending',
     );
     if (pending.length === 0 || (input.deferInline && input.inject === undefined))
-      return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
-    const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
+      return { context: '', delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+    const budget = typeof input.budget === 'number' ? input.budget : yield* input.budget;
     let coverage = pending
       .map(
         (handoff) =>
-          `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
+          `Context handoff (${handoff.strategy === 'fork_delta_summary' ? 'merge_back / fork_delta_summary' : handoff.strategy}):\n${
             handoff.history?.coverage ??
             `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with t3_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
           }`,
       )
-      .join("\n");
+      .join('\n');
     if (historyCost([], coverage) > Math.min(4_000, budget / 2)) {
       const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
-      coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
+      coverage = `Context handoff (${strategies.join(', ')}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
     }
     const seen = new Set(input.alreadyDeliveredItemIds);
     const messages = pending
@@ -72,7 +72,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     const oldContext = pending
       .filter((handoff) => handoff.history === undefined)
       .map((handoff) => handoff.summaryText)
-      .join("\n\n");
+      .join('\n\n');
     const fullCoverage =
       oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
         ? `${coverage}\n${oldContext}`
@@ -86,11 +86,11 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     });
     if (historyCost(selected.messages, selected.context) > budget) {
       if (input.deferInline)
-        return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+        return { context: '', delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
       return yield* new ContextHandoffBudgetError();
     }
     const omittedItemIds = new Set(selected.omittedItemIds);
-    const persist = (status: "pending" | "injected" | "inline") =>
+    const persist = (status: 'pending' | 'injected' | 'inline') =>
       Effect.forEach(
         pending,
         (handoff) =>
@@ -125,31 +125,31 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         pending.some(
           (handoff) =>
             handoff.delivery?.nativeThreadId === nativeThreadId &&
-            handoff.delivery.status === "pending",
+            handoff.delivery.status === 'pending',
         )
       ) {
         return yield* new ContextHandoffDeliveryUncertainError();
       }
-      yield* persist("pending");
+      yield* persist('pending');
       const injected = yield* input.inject({
         messages: selected.messages,
         context: selected.context,
       });
       if (injected) {
-        yield* persist("injected");
-        return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+        yield* persist('injected');
+        return { context: '', delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
       }
     } else {
-      yield* persist("pending");
+      yield* persist('pending');
     }
     if (input.deferInline) {
       // Compaction cannot carry inline transcripts; retain for the next turn if native injection is unsupported.
       yield* Effect.forEach(pending, input.persist, { discard: true });
-      return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+      return { context: '', delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
     }
     return {
       context: renderHistory(selected.messages, selected.context),
-      delivered: persist("inline"),
+      delivered: persist('inline'),
       unsent: Effect.forEach(pending, input.persist, { discard: true }),
       inlineHandoffs: pending,
     };
@@ -157,10 +157,10 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
 );
 
 export class ContextHandoffDeliveryUncertainError extends Schema.TaggedError<ContextHandoffDeliveryUncertainError>()(
-  "ContextHandoffDeliveryUncertainError",
+  'ContextHandoffDeliveryUncertainError',
   {},
 ) {
   override get message() {
-    return "Historical context delivery is uncertain; replace the native thread before retrying.";
+    return 'Historical context delivery is uncertain; replace the native thread before retrying.';
   }
 }

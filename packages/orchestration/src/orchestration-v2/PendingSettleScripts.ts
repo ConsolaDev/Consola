@@ -1,7 +1,7 @@
-import type { ThreadId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import type { ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
 /**
  * Threads whose settle script is queued or running. Settlement closes a thread's terminals before
@@ -15,7 +15,7 @@ export class PendingSettleScripts extends Context.Service<
       threadId: ThreadId,
     ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }
->()("@consola/orchestration/orchestration-v2/PendingSettleScripts") {}
+>()('@consola/orchestration/orchestration-v2/PendingSettleScripts') {}
 
 export const layer = Layer.sync(PendingSettleScripts, () => {
   const counts = new Map<ThreadId, number>();

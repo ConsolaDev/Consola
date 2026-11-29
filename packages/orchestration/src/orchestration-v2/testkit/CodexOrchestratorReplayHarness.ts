@@ -3,7 +3,7 @@
 // with this server's MCP app save (`McpAppSnapshot`), as `ClaudeOrchestratorReplayHarness.ts`
 // does for Claude. The harness names no orchestration, so its replay harness is assembled here,
 // where the replay scenarios run.
-import type * as CodexReplay from "@consola/codex-protocol/replay";
+import type * as CodexReplay from '@consola/codex-protocol/replay';
 import {
   CODEX_DRIVER_KIND,
   type CodexOrchestratorReplayHarnessError,
@@ -11,16 +11,16 @@ import {
   makeReplayDriver,
   makeReplayProviderHost,
   replayAdapter,
-} from "@consola/harness-codex/testing";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import type { ProviderReplayGate } from "@consola/harness-testing/replayGate";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
+} from '@consola/harness-codex/testing';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
 
-import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
-import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
-import type { OrchestratorV2ProviderReplayHarness } from "./ProviderReplayHarness.ts";
+import { snapshotMcpApp } from '../../mcpApps/McpAppSnapshot.ts';
+import * as ProviderAdapterRegistry from '../ProviderAdapterRegistry.ts';
+import type { OrchestratorV2ProviderReplayHarness } from './ProviderReplayHarness.ts';
 
 /** A replay's host: Codex's replay host, saving an MCP app's document as this server does. */
 const layerReplayProviderHost = Layer.effect(

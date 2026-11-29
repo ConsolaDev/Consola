@@ -1,10 +1,7 @@
-import type { ServerProvider } from "@consola/harness-core";
-import type {
-  ModelSelection,
-  OrchestrationV2ThreadShell,
-} from "@consola/conversation";
+import type { ServerProvider } from '@consola/harness-core';
+import type { ModelSelection, OrchestrationV2ThreadShell } from '@consola/conversation';
 
-import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
+import { BUNDLED_MODEL_MANIFEST } from '../provider/ModelManifest.ts';
 
 export interface ProviderDimensions {
   readonly provider: string;
@@ -17,11 +14,11 @@ export interface ProviderDimensions {
  */
 export function providerDimensions(
   providers: ReadonlyArray<ServerProvider>,
-  selection: Pick<ModelSelection, "instanceId" | "model">,
+  selection: Pick<ModelSelection, 'instanceId' | 'model'>,
 ): ProviderDimensions {
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
-  if (provider === undefined) return { provider: "unknown" };
-  if (selection.model === "") return { provider: provider.driver };
+  if (provider === undefined) return { provider: 'unknown' };
+  if (selection.model === '') return { provider: provider.driver };
   return {
     provider: provider.driver,
     model: modelLabel(providers, provider.driver, selection.model),
@@ -43,21 +40,21 @@ const MANIFEST_LABELS: ReadonlyMap<string, string> = new Map(
 // Drivers whose model lists come from the vendor. OpenCode, Pi, fx, and ACP agents list
 // the user's own configuration, such as local Ollama tags or GGUF paths.
 const VENDOR_CATALOG_DRIVERS: ReadonlySet<string> = new Set([
-  "codex",
-  "claudeAgent",
-  "cursor",
-  "grok",
-  "antigravity",
-  "kiro",
-  "muse",
+  'codex',
+  'claudeAgent',
+  'cursor',
+  'grok',
+  'antigravity',
+  'kiro',
+  'muse',
 ]);
 
 // A custom endpoint, gateway, or Bedrock serves whatever names its owner chose.
 const listsVendorModels = ({ driver, auth }: ServerProvider) =>
   VENDOR_CATALOG_DRIVERS.has(driver) &&
   auth.endpoint === undefined &&
-  auth.type !== "customEndpoint" &&
-  auth.type !== "bedrock";
+  auth.type !== 'customEndpoint' &&
+  auth.type !== 'bedrock';
 
 /**
  * The model name analytics reports. A routed id, alias, or dated snapshot that the
@@ -74,12 +71,12 @@ export function modelLabel(
 }
 
 function catalogSlug(providers: ReadonlyArray<ServerProvider>, model: string) {
-  const leaf = model.slice(model.lastIndexOf("/") + 1);
+  const leaf = model.slice(model.lastIndexOf('/') + 1);
   const candidates = [
     model,
     leaf,
-    leaf.replace(DATED_SNAPSHOT, ""),
-    leaf.replace(EFFORT_SUFFIX, ""),
+    leaf.replace(DATED_SNAPSHOT, ''),
+    leaf.replace(EFFORT_SUFFIX, ''),
   ];
   for (const candidate of candidates) {
     const label = MANIFEST_LABELS.get(candidate);
@@ -101,16 +98,16 @@ function catalogSlug(providers: ReadonlyArray<ServerProvider>, model: string) {
 /** The thread fields agent analytics reads. Ids are used for lookups, never reported. */
 export type AgentThread = Pick<
   OrchestrationV2ThreadShell,
-  "modelSelection" | "runtimeMode" | "interactionMode" | "createdBy" | "creationSource" | "lineage"
+  'modelSelection' | 'runtimeMode' | 'interactionMode' | 'createdBy' | 'creationSource' | 'lineage'
 >;
 
 type Fields = Readonly<Record<string, unknown>>;
 
 const asFields = (value: unknown): Fields =>
-  typeof value === "object" && value !== null ? (value as Fields) : {};
+  typeof value === 'object' && value !== null ? (value as Fields) : {};
 
 const stringField = (fields: Fields, key: string) =>
-  typeof fields[key] === "string" ? (fields[key] as string) : undefined;
+  typeof fields[key] === 'string' ? (fields[key] as string) : undefined;
 
 /** A string from the tool input only when it is one of the schema's literals. */
 const oneOf = (value: string | undefined, allowed: ReadonlyArray<string>) =>
@@ -121,7 +118,7 @@ const oneOf = (value: string | undefined, allowed: ReadonlyArray<string>) =>
  * unknown rather than as a cross-provider handoff.
  */
 export const crossProvider = (caller: string, target: string) =>
-  caller === "unknown" || target === "unknown" ? undefined : caller !== target;
+  caller === 'unknown' || target === 'unknown' ? undefined : caller !== target;
 
 const defined = (entries: Readonly<Record<string, unknown>>) =>
   Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined));
@@ -138,12 +135,12 @@ export const MAX_REPORTED_DEPTH = 5;
  * creator's provenance, so the run's message marks them instead.
  */
 function callerOrigin(input: {
-  readonly thread: Pick<AgentThread, "createdBy">;
+  readonly thread: Pick<AgentThread, 'createdBy'>;
   readonly scheduledRun: boolean;
 }) {
-  if (input.scheduledRun) return "scheduler";
-  if (input.thread.createdBy === "agent") return "agent";
-  return input.thread.createdBy === "system" ? "system" : "user";
+  if (input.scheduledRun) return 'scheduler';
+  if (input.thread.createdBy === 'agent') return 'agent';
+  return input.thread.createdBy === 'system' ? 'system' : 'user';
 }
 
 /**
@@ -155,47 +152,47 @@ export function handoffSettings(tool: string, args: unknown, result: unknown): F
   const input = asFields(args);
   const output = asFields(result);
   switch (tool) {
-    case "delegate_task":
+    case 'delegate_task':
       return defined({
         targetChosen: input.target !== undefined,
         // Rejected calls are recorded too, so input strings must match a literal.
-        mode: oneOf(stringField(input, "mode"), ["async", "wait"]) ?? "async",
+        mode: oneOf(stringField(input, 'mode'), ['async', 'wait']) ?? 'async',
         ...(output.waitTimedOut === true ? { waitTimedOut: true } : {}),
       });
-    case "create_threads": {
+    case 'create_threads': {
       const threads = Array.isArray(input.threads) ? input.threads : [];
       return {
         batchSize: threads.length,
         targetChosen: threads.some((thread) => asFields(thread).target !== undefined),
       };
     }
-    case "t3_thread_launch":
+    case 't3_thread_launch':
       return defined({
         targetChosen: input.modelSelection !== undefined,
         workspace:
           input.scratch === true
-            ? "scratch"
-            : (oneOf(stringField(asFields(input.workspaceStrategy), "type"), [
-                "root",
-                "worktree",
-                "existing_worktree",
-              ]) ?? "root"),
+            ? 'scratch'
+            : (oneOf(stringField(asFields(input.workspaceStrategy), 'type'), [
+                'root',
+                'worktree',
+                'existing_worktree',
+              ]) ?? 'root'),
       });
-    case "t3_thread_send":
+    case 't3_thread_send':
       return defined({
-        delivery: oneOf(stringField(output, "delivery"), [
-          "started",
-          "queued",
-          "steered",
-          "restarted",
+        delivery: oneOf(stringField(output, 'delivery'), [
+          'started',
+          'queued',
+          'steered',
+          'restarted',
         ]),
       });
-    case "t3_thread_send_attachments":
-      return { delivery: "auto" };
-    case "schedule_task": {
+    case 't3_thread_send_attachments':
+      return { delivery: 'auto' };
+    case 'schedule_task': {
       // Omitting the input lets the server decide, so read the saved task.
       const bound = output.boundThreadId;
-      return bound === null || typeof bound === "string"
+      return bound === null || typeof bound === 'string'
         ? { bindToCurrentThread: bound !== null }
         : {};
     }
@@ -212,20 +209,20 @@ export function toolOutcome(
     | { readonly isError?: boolean | undefined; readonly structuredContent?: unknown }
     | undefined,
 ) {
-  if (result === undefined) return { outcome: "error", errorCode: "exception" };
+  if (result === undefined) return { outcome: 'error', errorCode: 'exception' };
   const content = asFields(result.structuredContent);
   // T3 tool failures are declared errors whose structured content carries a
   // closed `code`; the MCP layer does not always set isError for them.
-  const code = stringField(content, "code") ?? stringField(asFields(content.error), "_tag");
+  const code = stringField(content, 'code') ?? stringField(asFields(content.error), '_tag');
   if (result.isError === true || (content._tag !== undefined && code !== undefined)) {
     // Codes and tags are identifiers; anything else may be a message or a value, which stays in
     // local traces rather than analytics.
     return {
-      outcome: "error",
-      errorCode: code !== undefined && ERROR_CODE_SHAPE.test(code) ? code : "unknown",
+      outcome: 'error',
+      errorCode: code !== undefined && ERROR_CODE_SHAPE.test(code) ? code : 'unknown',
     };
   }
-  return { outcome: "ok" };
+  return { outcome: 'ok' };
 }
 
 /**
@@ -237,7 +234,7 @@ export function agentToolProperties(input: {
   readonly tool: string;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly caller: AgentThread | undefined;
-  readonly callerProviderInstanceId?: ModelSelection["instanceId"];
+  readonly callerProviderInstanceId?: ModelSelection['instanceId'];
   readonly callerDepth?: number;
   readonly callerScheduledRun?: boolean;
   readonly targets: ReadonlyArray<AgentThread>;
@@ -252,10 +249,10 @@ export function agentToolProperties(input: {
         ? {
             provider: providerDimensions(input.providers, {
               instanceId: input.callerProviderInstanceId,
-              model: "",
+              model: '',
             }).provider,
           }
-        : { provider: "unknown" };
+        : { provider: 'unknown' };
   const base = defined({
     tool: input.tool,
     callerProvider: caller.provider,

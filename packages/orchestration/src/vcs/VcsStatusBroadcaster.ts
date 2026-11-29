@@ -1,22 +1,22 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest of the ref snapshot already in memory.
-import * as NodeCrypto from "node:crypto";
+import * as NodeCrypto from 'node:crypto';
 
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
-import * as Schedule from "effect/Schedule";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as SynchronizedRef from "effect/SynchronizedRef";
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as PubSub from 'effect/PubSub';
+import * as Ref from 'effect/Ref';
+import * as Schedule from 'effect/Schedule';
+import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as SynchronizedRef from 'effect/SynchronizedRef';
 import type {
   GitManagerServiceError,
   VcsStatusInput,
@@ -27,18 +27,18 @@ import type {
   VcsStatusResult,
   VcsStatusStreamEvent,
   VcsStatusSubscriptionInput,
-} from "@t3tools/contracts";
-import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from "@consola/harness-core";
-import { mergeGitStatusParts } from "@t3tools/shared/git";
-import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+} from '@t3tools/contracts';
+import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from '@consola/harness-core';
+import { mergeGitStatusParts } from '@t3tools/shared/git';
+import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
+import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
 
-import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
-import * as GitWorkflowService from "../git/GitWorkflowService.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import type * as GitVcsDriver from "./GitVcsDriver.ts";
-import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
+import * as BackgroundPolicy from '../background/BackgroundPolicy.ts';
+import * as GitWorkflowService from '../git/GitWorkflowService.ts';
+import * as ProjectStore from '../orchestration-v2/ProjectStore.ts';
+import * as ServerSettings from '../serverSettings.ts';
+import type * as GitVcsDriver from './GitVcsDriver.ts';
+import { VcsAutomaticFetchInterval } from './VcsAutomaticFetchInterval.ts';
 
 const VCS_STATUS_REFRESH_FAILURE_BASE_DELAY = Duration.seconds(30);
 const VCS_STATUS_REFRESH_FAILURE_MAX_DELAY = Duration.minutes(15);
@@ -59,10 +59,10 @@ function boundedDiagnosticValue(value: string): string {
 function diagnosticValueTag(value: unknown): string {
   try {
     if (
-      typeof value === "object" &&
+      typeof value === 'object' &&
       value !== null &&
-      "_tag" in value &&
-      typeof value._tag === "string"
+      '_tag' in value &&
+      typeof value._tag === 'string'
     ) {
       return boundedDiagnosticValue(value._tag);
     }
@@ -71,17 +71,17 @@ function diagnosticValueTag(value: unknown): string {
     }
     return typeof value;
   } catch {
-    return "Uninspectable";
+    return 'Uninspectable';
   }
 }
 
 function diagnosticFailureOperation(value: unknown): string | undefined {
   try {
     if (
-      typeof value === "object" &&
+      typeof value === 'object' &&
       value !== null &&
-      "operation" in value &&
-      typeof value.operation === "string"
+      'operation' in value &&
+      typeof value.operation === 'string'
     ) {
       return boundedDiagnosticValue(value.operation);
     }
@@ -172,7 +172,7 @@ interface ActiveRemotePoller {
 
 export class VcsAutoPullPolicy extends Context.Reference<{
   readonly isEnabled: (cwd: string) => Effect.Effect<boolean, never>;
-}>("@consola/orchestration/vcs/VcsAutoPullPolicy", {
+}>('@consola/orchestration/vcs/VcsAutoPullPolicy', {
   defaultValue: () => ({ isEnabled: () => Effect.succeed(false) }),
 }) {}
 
@@ -182,10 +182,10 @@ export const layerAutoPullPolicy = Layer.effect(
     const projects = yield* ProjectStore.ProjectStoreV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     return {
-      isEnabled: Effect.fn("VcsAutoPullPolicy.isEnabled")(
+      isEnabled: Effect.fn('VcsAutoPullPolicy.isEnabled')(
         function* (cwd: string) {
           const project = yield* projects.findActiveByWorkspaceRoot(cwd);
-          if (project._tag === "None") return false;
+          if (project._tag === 'None') return false;
           const settings = yield* serverSettings.getSettings;
           return resolveProjectSettings(settings, project.value.projectId).settings.defaultAutoPull;
         },
@@ -244,7 +244,7 @@ export class VcsStatusBroadcaster extends Context.Service<
       input: VcsStatusSubscriptionInput,
     ) => Stream.Stream<VcsStatusStreamEvent, GitManagerServiceError>;
   }
->()("@consola/orchestration/vcs/VcsStatusBroadcaster") {}
+>()('@consola/orchestration/vcs/VcsStatusBroadcaster') {}
 
 function fingerprintStatusPart(status: unknown): string {
   return JSON.stringify(status);
@@ -293,7 +293,7 @@ export const make = Effect.gen(function* () {
   let branchRevision = 0;
   // A slow detailed read must not replace a newer HEAD-only observation.
   let branchObservation = 0;
-  const publishBranch = Effect.fn("VcsStatusBroadcaster.publishBranch")(function* (
+  const publishBranch = Effect.fn('VcsStatusBroadcaster.publishBranch')(function* (
     cwd: string,
     { refName, isRepo }: { readonly refName: string | null; readonly isRepo: boolean },
     observation: number,
@@ -373,7 +373,7 @@ export const make = Effect.gen(function* () {
     return evictExcessStatuses(next, cwd);
   };
 
-  const getCachedStatus = Effect.fn("VcsStatusBroadcaster.getCachedStatus")(function* (
+  const getCachedStatus = Effect.fn('VcsStatusBroadcaster.getCachedStatus')(function* (
     cwd: string,
   ) {
     return yield* Ref.modify(cacheRef, (cache) => {
@@ -399,7 +399,7 @@ export const make = Effect.gen(function* () {
         }),
     );
 
-  const readLocalStatus = Effect.fn("VcsStatusBroadcaster.readLocalStatus")(function* (
+  const readLocalStatus = Effect.fn('VcsStatusBroadcaster.readLocalStatus')(function* (
     cwd: string,
   ) {
     const includeBranchChanges = wantsBranchChanges(cwd);
@@ -414,7 +414,7 @@ export const make = Effect.gen(function* () {
     return { local, includesBranchChanges: includeBranchChanges };
   });
 
-  const updateCachedLocalStatus = Effect.fn("VcsStatusBroadcaster.updateCachedLocalStatus")(
+  const updateCachedLocalStatus = Effect.fn('VcsStatusBroadcaster.updateCachedLocalStatus')(
     function* (
       cwd: string,
       read: { readonly local: VcsStatusLocalResult; readonly includesBranchChanges: boolean },
@@ -439,20 +439,20 @@ export const make = Effect.gen(function* () {
       if (options?.publish && remoteCleared) {
         yield* PubSub.publish(changesPubSub, {
           cwd,
-          event: { _tag: "remoteUpdated", remote: null },
+          event: { _tag: 'remoteUpdated', remote: null },
         });
       }
       if (options?.publish && localChanged) {
         yield* PubSub.publish(changesPubSub, {
           cwd,
-          event: { _tag: "localUpdated", local },
+          event: { _tag: 'localUpdated', local },
         });
       }
       return local;
     },
   );
 
-  const updateCachedRemoteStatus = Effect.fn("VcsStatusBroadcaster.updateCachedRemoteStatus")(
+  const updateCachedRemoteStatus = Effect.fn('VcsStatusBroadcaster.updateCachedRemoteStatus')(
     function* (cwd: string, remote: CachedRemoteStatus | null, options?: { publish?: boolean }) {
       upstreamReads.delete(cwd);
       const [changed, value] = yield* Ref.modify(cacheRef, (cache) => {
@@ -466,14 +466,14 @@ export const make = Effect.gen(function* () {
       if (options?.publish && changed) {
         yield* PubSub.publish(changesPubSub, {
           cwd,
-          event: { _tag: "remoteUpdated", remote: value },
+          event: { _tag: 'remoteUpdated', remote: value },
         });
       }
       return value;
     },
   );
 
-  const loadLocalStatus = Effect.fn("VcsStatusBroadcaster.loadLocalStatus")(function* (
+  const loadLocalStatus = Effect.fn('VcsStatusBroadcaster.loadLocalStatus')(function* (
     cwd: string,
     options?: { publish?: boolean },
   ) {
@@ -498,7 +498,7 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const getOrLoadLocalStatusUnlocked = Effect.fn("VcsStatusBroadcaster.getOrLoadLocalStatus")(
+  const getOrLoadLocalStatusUnlocked = Effect.fn('VcsStatusBroadcaster.getOrLoadLocalStatus')(
     function* (cwd: string) {
       const watch = yield* readyHeadWatch(cwd);
       const generation = headGenerations.get(cwd);
@@ -527,7 +527,7 @@ export const make = Effect.gen(function* () {
   const getOrLoadLocalStatus = (cwd: string) =>
     localRefreshLocks.withLock(cwd, getOrLoadLocalStatusUnlocked(cwd));
 
-  const getStatusParts = Effect.fn("VcsStatusBroadcaster.getStatusParts")(function* (cwd: string) {
+  const getStatusParts = Effect.fn('VcsStatusBroadcaster.getStatusParts')(function* (cwd: string) {
     const cached = yield* getCachedStatus(cwd);
     if (cached?.local) {
       return { local: cached.local.value, remote: cached.remote?.value ?? null };
@@ -537,8 +537,8 @@ export const make = Effect.gen(function* () {
 
   const withFileSystem = Effect.provideService(FileSystem.FileSystem, fs);
 
-  const getStatus: VcsStatusBroadcaster["Service"]["getStatus"] = Effect.fn(
-    "VcsStatusBroadcaster.getStatus",
+  const getStatus: VcsStatusBroadcaster['Service']['getStatus'] = Effect.fn(
+    'VcsStatusBroadcaster.getStatus',
   )(function* (input) {
     const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
     yield* acquireBranchChangesDemand(cwd);
@@ -560,7 +560,7 @@ export const make = Effect.gen(function* () {
     );
   }, Effect.scoped);
 
-  const refreshLocalStatusCore = Effect.fn("VcsStatusBroadcaster.refreshLocalStatusCore")(
+  const refreshLocalStatusCore = Effect.fn('VcsStatusBroadcaster.refreshLocalStatusCore')(
     function* (cwd: string) {
       const requestedAt = (localRefreshRequests.get(cwd) ?? 0) + 1;
       localRefreshRequests.set(cwd, requestedAt);
@@ -586,8 +586,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const refreshLocalStatus: VcsStatusBroadcaster["Service"]["refreshLocalStatus"] = Effect.fn(
-    "VcsStatusBroadcaster.refreshLocalStatus",
+  const refreshLocalStatus: VcsStatusBroadcaster['Service']['refreshLocalStatus'] = Effect.fn(
+    'VcsStatusBroadcaster.refreshLocalStatus',
   )(function* (rawCwd) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
     upstreamReads.delete(cwd);
@@ -618,9 +618,9 @@ export const make = Effect.gen(function* () {
     return local;
   });
 
-  const readRemoteStatus = Effect.fn("VcsStatusBroadcaster.readRemoteStatus")(function* (
+  const readRemoteStatus = Effect.fn('VcsStatusBroadcaster.readRemoteStatus')(function* (
     cwd: string,
-    options?: Parameters<GitWorkflowService.GitWorkflowService["Service"]["remoteStatus"]>[1],
+    options?: Parameters<GitWorkflowService.GitWorkflowService['Service']['remoteStatus']>[1],
     readPollInputs = false,
   ) {
     const branch = yield* workflow.currentBranch(cwd);
@@ -669,7 +669,7 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  const maybeAutoPull = Effect.fn("VcsStatusBroadcaster.maybeAutoPull")(function* (
+  const maybeAutoPull = Effect.fn('VcsStatusBroadcaster.maybeAutoPull')(function* (
     cwd: string,
     remoteRead: CachedRemoteStatus | null,
     policyCwds: ReadonlyArray<string>,
@@ -678,7 +678,7 @@ export const make = Effect.gen(function* () {
     let pullAttempted = false;
     return yield* Effect.gen(function* () {
       const autoPullEnabled = (yield* Effect.forEach(policyCwds, autoPullPolicy.isEnabled, {
-        concurrency: "unbounded",
+        concurrency: 'unbounded',
       })).some(Boolean);
       if (
         remote === null ||
@@ -710,7 +710,7 @@ export const make = Effect.gen(function* () {
     }).pipe(
       Effect.catch((error) =>
         Effect.gen(function* () {
-          yield* Effect.logWarning("Automatic project pull failed", {
+          yield* Effect.logWarning('Automatic project pull failed', {
             cwdLength: cwd.length,
             errorTag: error._tag,
           });
@@ -725,7 +725,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const refreshRemoteStatus = Effect.fn("VcsStatusBroadcaster.refreshRemoteStatus")(function* (
+  const refreshRemoteStatus = Effect.fn('VcsStatusBroadcaster.refreshRemoteStatus')(function* (
     cwd: string,
     options?: {
       readonly refreshUpstream?: boolean;
@@ -764,7 +764,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const refreshRemoteAndLocalTotals = Effect.fn("VcsStatusBroadcaster.refreshRemoteAndLocalTotals")(
+  const refreshRemoteAndLocalTotals = Effect.fn('VcsStatusBroadcaster.refreshRemoteAndLocalTotals')(
     function* (cwd: string, policyCwd: string, refsBeforeLocalRead: string | null) {
       return yield* withRemoteWriteLock(
         cwd,
@@ -794,8 +794,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const refreshStatus: VcsStatusBroadcaster["Service"]["refreshStatus"] = Effect.fn(
-    "VcsStatusBroadcaster.refreshStatus",
+  const refreshStatus: VcsStatusBroadcaster['Service']['refreshStatus'] = Effect.fn(
+    'VcsStatusBroadcaster.refreshStatus',
   )(function* (rawCwd, options) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
     yield* acquireBranchChangesDemand(cwd);
@@ -805,12 +805,12 @@ export const make = Effect.gen(function* () {
         ? status
         : {
             ...status,
-            refsDigest: NodeCrypto.createHash("sha256").update(refs).digest("hex").slice(0, 32),
+            refsDigest: NodeCrypto.createHash('sha256').update(refs).digest('hex').slice(0, 32),
           };
     if (options?.localOnly) {
       const [refs] = yield* Effect.all(
         [workflow.readRefSnapshot(cwd), refreshLocalStatusCore(cwd)],
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       );
       // Never cache a remote here: readers take `value: null` as "read and found no PR".
       const parts = yield* getStatusParts(cwd);
@@ -825,8 +825,8 @@ export const make = Effect.gen(function* () {
     );
   }, Effect.scoped);
 
-  const refreshAfterCheckout: VcsStatusBroadcaster["Service"]["refreshAfterCheckout"] = Effect.fn(
-    "VcsStatusBroadcaster.refreshAfterCheckout",
+  const refreshAfterCheckout: VcsStatusBroadcaster['Service']['refreshAfterCheckout'] = Effect.fn(
+    'VcsStatusBroadcaster.refreshAfterCheckout',
   )(function* (rawCwd) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
     const localDone = yield* Deferred.make<void>();
@@ -840,8 +840,8 @@ export const make = Effect.gen(function* () {
     yield* Deferred.await(localDone);
   });
 
-  const refreshPullRequestStatus: VcsStatusBroadcaster["Service"]["refreshPullRequestStatus"] =
-    Effect.fn("VcsStatusBroadcaster.refreshPullRequestStatus")(function* (rawCwd) {
+  const refreshPullRequestStatus: VcsStatusBroadcaster['Service']['refreshPullRequestStatus'] =
+    Effect.fn('VcsStatusBroadcaster.refreshPullRequestStatus')(function* (rawCwd) {
       const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
       return yield* withRemoteWriteLock(
         cwd,
@@ -887,10 +887,10 @@ export const make = Effect.gen(function* () {
           [...demandCwds.keys()],
           (demandCwd) =>
             backgroundPolicy.shouldRunScopeWork({
-              type: "vcs-status",
+              type: 'vcs-status',
               cwd: demandCwd,
             }),
-          { concurrency: "unbounded" },
+          { concurrency: 'unbounded' },
         )).some(Boolean);
       if (!shouldRun) {
         return activeInterval;
@@ -917,7 +917,7 @@ export const make = Effect.gen(function* () {
         (count) => count + 1,
       );
       const nextDelay = remoteRefreshFailureDelay(consecutiveFailures, activeInterval);
-      yield* Effect.logWarning("VCS remote status refresh failed", {
+      yield* Effect.logWarning('VCS remote status refresh failed', {
         cwdLength: cwd.length,
         ...remoteRefreshFailureDiagnostics(exit.cause),
         consecutiveFailures,
@@ -945,7 +945,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const retainRemotePoller = Effect.fn("VcsStatusBroadcaster.retainRemotePoller")(function* (
+  const retainRemotePoller = Effect.fn('VcsStatusBroadcaster.retainRemotePoller')(function* (
     cwd: string,
     demandCwd: string,
     refreshImmediately: boolean,
@@ -988,7 +988,7 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const releaseRemotePoller = Effect.fn("VcsStatusBroadcaster.releaseRemotePoller")(function* (
+  const releaseRemotePoller = Effect.fn('VcsStatusBroadcaster.releaseRemotePoller')(function* (
     cwd: string,
     demandCwd: string,
   ) {
@@ -1036,7 +1036,7 @@ export const make = Effect.gen(function* () {
   type SharedRefresh = Deferred.Deferred<VcsRefreshStatusResult, GitManagerServiceError>;
   const queuedRefreshesRef = yield* Ref.make(new Map<string, SharedRefresh | null>());
 
-  const runQueuedRefreshes = Effect.fn("VcsStatusBroadcaster.runQueuedRefreshes")(function* (
+  const runQueuedRefreshes = Effect.fn('VcsStatusBroadcaster.runQueuedRefreshes')(function* (
     rawCwd: string,
     first: SharedRefresh,
   ) {
@@ -1056,8 +1056,8 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const shareQueuedRefreshStatus: VcsStatusBroadcaster["Service"]["refreshStatus"] = Effect.fn(
-    "VcsStatusBroadcaster.shareQueuedRefreshStatus",
+  const shareQueuedRefreshStatus: VcsStatusBroadcaster['Service']['refreshStatus'] = Effect.fn(
+    'VcsStatusBroadcaster.shareQueuedRefreshStatus',
   )(function* (rawCwd, options) {
     if (options?.localOnly) return yield* refreshStatus(rawCwd, options);
     const requested = yield* Deferred.make<VcsRefreshStatusResult, GitManagerServiceError>();
@@ -1081,7 +1081,7 @@ export const make = Effect.gen(function* () {
     return yield* Deferred.await(shared);
   });
 
-  const readHeadBranch = Effect.fn("VcsStatusBroadcaster.readHeadBranch")(function* (cwd: string) {
+  const readHeadBranch = Effect.fn('VcsStatusBroadcaster.readHeadBranch')(function* (cwd: string) {
     const observation = ++branchObservation;
     const refName = yield* workflow.currentBranch(cwd);
     // A null branch is a detached HEAD or a checkout that is gone, such as a removed worktree.
@@ -1090,7 +1090,7 @@ export const make = Effect.gen(function* () {
   });
 
   // Keep cache invalidation serialized with detailed reads and refreshes.
-  const refreshBranchStatusCore = Effect.fn("VcsStatusBroadcaster.refreshBranchStatusCore")(
+  const refreshBranchStatusCore = Effect.fn('VcsStatusBroadcaster.refreshBranchStatusCore')(
     (cwd: string) =>
       localRefreshLocks.withLock(
         cwd,
@@ -1123,7 +1123,7 @@ export const make = Effect.gen(function* () {
 
   // A checkout outside Consola, such as `git switch` in the terminal, calls no refresh RPC.
   // Rereading remote too, without a fetch, sends the new branch with its own PR and counts.
-  const publishCheckedOutRef = Effect.fn("VcsStatusBroadcaster.publishCheckedOutRef")(function* (
+  const publishCheckedOutRef = Effect.fn('VcsStatusBroadcaster.publishCheckedOutRef')(function* (
     cwd: string,
   ) {
     if (!detailedSubscribers.has(cwd)) return yield* refreshBranchStatusCore(cwd);
@@ -1131,7 +1131,7 @@ export const make = Effect.gen(function* () {
     yield* publishBranch(cwd, { refName, isRepo }, observation);
   });
 
-  const reconcileCheckedOutRef = Effect.fn("VcsStatusBroadcaster.reconcileCheckedOutRef")(
+  const reconcileCheckedOutRef = Effect.fn('VcsStatusBroadcaster.reconcileCheckedOutRef')(
     function* (cwd: string) {
       if (!detailedSubscribers.has(cwd)) return;
       if ((yield* getCachedStatus(cwd))?.remote) {
@@ -1146,7 +1146,7 @@ export const make = Effect.gen(function* () {
     refresh.pipe(
       Effect.retry(CHECKOUT_REFRESH_RETRY),
       Effect.catchCause((cause) =>
-        Effect.logWarning("VCS checked-out ref refresh failed", {
+        Effect.logWarning('VCS checked-out ref refresh failed', {
           cwdLength: cwd.length,
           ...remoteRefreshFailureDiagnostics(cause),
         }),
@@ -1166,7 +1166,7 @@ export const make = Effect.gen(function* () {
       .pipe(
         // On Windows a watch outlives its deleted directory and reports it ~150k times a second.
         Stream.takeUntilEffect((event) =>
-          event._tag === "Remove"
+          event._tag === 'Remove'
             ? fs.exists(headDirectory).pipe(Effect.map((exists) => !exists))
             : Effect.succeed(false),
         ),
@@ -1175,7 +1175,7 @@ export const make = Effect.gen(function* () {
         Stream.filter((event) => {
           const name = path.basename(event.path);
           return (
-            name === "HEAD" || name === "index" || (name === "HEAD.lock" && event._tag === "Remove")
+            name === 'HEAD' || name === 'index' || (name === 'HEAD.lock' && event._tag === 'Remove')
           );
         }),
         // On arrival: the cache keeps the old branch until reads below land, and they can retry.
@@ -1186,15 +1186,15 @@ export const make = Effect.gen(function* () {
           }),
         ),
         // A rebase moves HEAD many times; refresh once for whatever arrived during a refresh.
-        Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        Stream.buffer({ capacity: 1, strategy: 'sliding' }),
         Stream.mapEffect(() => retryCheckedOutRef(cwd, publishCheckedOutRef(cwd))),
         // Detailed status waits behind its own reads; the branch keeps up on the stage above.
-        Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        Stream.buffer({ capacity: 1, strategy: 'sliding' }),
         Stream.runForEach(() => retryCheckedOutRef(cwd, reconcileCheckedOutRef(cwd))),
       );
   });
 
-  const retainHeadWatcher = Effect.fn("VcsStatusBroadcaster.retainHeadWatcher")(function* (
+  const retainHeadWatcher = Effect.fn('VcsStatusBroadcaster.retainHeadWatcher')(function* (
     cwd: string,
   ) {
     const ready = yield* SynchronizedRef.modifyEffect(headWatchersRef, (activeWatchers) => {
@@ -1211,7 +1211,7 @@ export const make = Effect.gen(function* () {
         const ready = yield* Deferred.make<void>();
         const fiber = yield* watchHead(cwd, ready).pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning("VCS HEAD watch failed", {
+            Effect.logWarning('VCS HEAD watch failed', {
               cwdLength: cwd.length,
               ...remoteRefreshFailureDiagnostics(cause),
             }),
@@ -1231,7 +1231,7 @@ export const make = Effect.gen(function* () {
     yield* Deferred.await(ready);
   });
 
-  const releaseHeadWatcher = Effect.fn("VcsStatusBroadcaster.releaseHeadWatcher")(function* (
+  const releaseHeadWatcher = Effect.fn('VcsStatusBroadcaster.releaseHeadWatcher')(function* (
     cwd: string,
   ) {
     const watcherToInterrupt = yield* SynchronizedRef.modify(headWatchersRef, (activeWatchers) => {
@@ -1253,7 +1253,7 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const streamStatus: VcsStatusBroadcaster["Service"]["streamStatus"] = (input) =>
+  const streamStatus: VcsStatusBroadcaster['Service']['streamStatus'] = (input) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
@@ -1290,7 +1290,7 @@ export const make = Effect.gen(function* () {
 
         return Stream.concat(
           Stream.make({
-            _tag: "snapshot" as const,
+            _tag: 'snapshot' as const,
             local: initialLocal,
             remote: initialRemote,
           }),
@@ -1302,8 +1302,8 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const refreshBranchStatus: VcsStatusBroadcaster["Service"]["refreshBranchStatus"] = Effect.fn(
-    "VcsStatusBroadcaster.refreshBranchStatus",
+  const refreshBranchStatus: VcsStatusBroadcaster['Service']['refreshBranchStatus'] = Effect.fn(
+    'VcsStatusBroadcaster.refreshBranchStatus',
   )(function* (input) {
     const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
     if (!detailedSubscribers.has(cwd)) {
@@ -1314,7 +1314,7 @@ export const make = Effect.gen(function* () {
     yield* publishBranch(cwd, { refName, isRepo }, observation);
     yield* refreshBranchStatusCore(cwd).pipe(
       Effect.catchCause((cause) =>
-        Effect.logWarning("VCS branch refresh failed", {
+        Effect.logWarning('VCS branch refresh failed', {
           cwdLength: cwd.length,
           ...remoteRefreshFailureDiagnostics(cause),
         }),
@@ -1324,7 +1324,7 @@ export const make = Effect.gen(function* () {
     return { refName, isRepo };
   });
 
-  const streamBranchStatus: VcsStatusBroadcaster["Service"]["streamBranchStatus"] = (input) =>
+  const streamBranchStatus: VcsStatusBroadcaster['Service']['streamBranchStatus'] = (input) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const cwd = yield* withFileSystem(normalizeCwd(input.cwd));

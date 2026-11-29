@@ -1,24 +1,21 @@
-import {
-  type ServerProvider,
-  ServerProvider as ServerProviderSchema,
-} from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import { causeErrorTag } from "@consola/harness-core/shared/observability";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import { type ServerProvider, ServerProvider as ServerProviderSchema } from '@consola/harness-core';
+import { type ProviderInstanceId } from '@consola/conversation';
+import { causeErrorTag } from '@consola/harness-core/shared/observability';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
 
 const decodeProviderStatusCache = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ServerProviderSchema),
 );
 
 const mergeProviderModels = (
-  fallbackModels: ReadonlyArray<ServerProvider["models"][number]>,
-  cachedModels: ReadonlyArray<ServerProvider["models"][number]>,
-): ReadonlyArray<ServerProvider["models"][number]> => {
+  fallbackModels: ReadonlyArray<ServerProvider['models'][number]>,
+  cachedModels: ReadonlyArray<ServerProvider['models'][number]>,
+): ReadonlyArray<ServerProvider['models'][number]> => {
   const fallbackSlugs = new Set(fallbackModels.map((model) => model.slug));
   // Settings already supply current custom models; cached rows could resurrect removed ones.
   return [
@@ -28,14 +25,14 @@ const mergeProviderModels = (
 };
 
 const BUILT_IN_DRIVER_ORDER: ReadonlyArray<string> = [
-  "codex",
-  "claudeAgent",
-  "cursor",
-  "grok",
-  "opencode",
-  "antigravity",
-  "fx",
-  "kiro",
+  'codex',
+  'claudeAgent',
+  'cursor',
+  'grok',
+  'opencode',
+  'antigravity',
+  'fx',
+  'kiro',
 ];
 
 const driverRank = (driver: string): number => {
@@ -50,7 +47,7 @@ export const orderProviderSnapshots = (
     (left, right) =>
       driverRank(left.driver) - driverRank(right.driver) ||
       left.driver.localeCompare(right.driver) ||
-      (left.displayName ?? "").localeCompare(right.displayName ?? "") ||
+      (left.displayName ?? '').localeCompare(right.displayName ?? '') ||
       left.instanceId.localeCompare(right.instanceId),
   );
 
@@ -95,7 +92,7 @@ export const hydrateCachedProvider = (input: {
 };
 
 /** Require matching instanceId and driver before hydration; filenames alone cannot authorize routing. */
-export const resolveProviderStatusCachePath = Effect.fn("resolveProviderStatusCachePath")(
+export const resolveProviderStatusCachePath = Effect.fn('resolveProviderStatusCachePath')(
   function* (input: {
     readonly cacheDir: string;
     readonly instanceId: ProviderInstanceId;
@@ -105,7 +102,7 @@ export const resolveProviderStatusCachePath = Effect.fn("resolveProviderStatusCa
   },
 );
 
-export const readProviderStatusCache = Effect.fn("providerStatusCache.readProviderStatusCache")(
+export const readProviderStatusCache = Effect.fn('providerStatusCache.readProviderStatusCache')(
   function* (filePath: string) {
     const fs = yield* FileSystem.FileSystem;
     const exists = yield* fs.exists(filePath).pipe(Effect.orElseSucceed(() => false));
@@ -113,7 +110,7 @@ export const readProviderStatusCache = Effect.fn("providerStatusCache.readProvid
       return undefined;
     }
 
-    const raw = yield* fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => ""));
+    const raw = yield* fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => ''));
     const trimmed = raw.trim();
     if (trimmed.length === 0) {
       return undefined;
@@ -122,7 +119,7 @@ export const readProviderStatusCache = Effect.fn("providerStatusCache.readProvid
     return yield* decodeProviderStatusCache(trimmed).pipe(
       Effect.matchCauseEffect({
         onFailure: (cause) =>
-          Effect.logWarning("failed to parse provider status cache, ignoring", {
+          Effect.logWarning('failed to parse provider status cache, ignoring', {
             path: filePath,
             errorTag: causeErrorTag(cause),
           }).pipe(Effect.as(undefined)),

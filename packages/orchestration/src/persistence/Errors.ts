@@ -1,16 +1,16 @@
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
+import * as SchemaIssue from 'effect/SchemaIssue';
 
 function summarizeSchemaIssue(issue: SchemaIssue.Issue): string {
   switch (issue._tag) {
-    case "Filter":
-    case "Encoding":
-    case "Pointer":
+    case 'Filter':
+    case 'Encoding':
+    case 'Pointer':
       return `${issue._tag}(${summarizeSchemaIssue(issue.issue)})`;
-    case "Composite":
-    case "AnyOf":
-      return `${issue._tag}(${issue.issues.map(summarizeSchemaIssue).join(",")})`;
+    case 'Composite':
+    case 'AnyOf':
+      return `${issue._tag}(${issue.issues.map(summarizeSchemaIssue).join(',')})`;
     default:
       return issue._tag;
   }
@@ -25,7 +25,7 @@ export const PersistenceErrorCorrelation = Schema.Union([
 export type PersistenceErrorCorrelation = typeof PersistenceErrorCorrelation.Type;
 
 export class PersistenceSqlError extends Schema.TaggedError<PersistenceSqlError>()(
-  "PersistenceSqlError",
+  'PersistenceSqlError',
   {
     operation: Schema.String,
     detail: Schema.optional(Schema.String),
@@ -41,7 +41,7 @@ export class PersistenceSqlError extends Schema.TaggedError<PersistenceSqlError>
 }
 
 export class PersistenceDecodeError extends Schema.TaggedError<PersistenceDecodeError>()(
-  "PersistenceDecodeError",
+  'PersistenceDecodeError',
   {
     operation: Schema.String,
     issue: Schema.String,
@@ -71,14 +71,14 @@ function sqliteCondition(cause: unknown): string | undefined {
   let value = cause;
   for (let depth = 0; depth < 4 && Predicate.isObject(value); depth += 1) {
     if (
-      "errcode" in value &&
-      typeof value.errcode === "number" &&
-      "errstr" in value &&
-      typeof value.errstr === "string"
+      'errcode' in value &&
+      typeof value.errcode === 'number' &&
+      'errstr' in value &&
+      typeof value.errstr === 'string'
     ) {
       return `SQLITE(${value.errcode}) ${value.errstr}`;
     }
-    value = "cause" in value ? value.cause : undefined;
+    value = 'cause' in value ? value.cause : undefined;
   }
   return undefined;
 }

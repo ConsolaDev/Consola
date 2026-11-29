@@ -1,8 +1,8 @@
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as SqlClient from 'effect/sql/SqlClient';
 
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 
 // What the orchestration gives every adapter: its id allocator. What an adapter needs from its own
 // harness (Claude's query runner, Codex's app-server client factory, Cursor's SDK in t3) is the
@@ -18,7 +18,7 @@ export const layerIdAllocator = Layer.unwrap(
       WHERE thread_id LIKE 'thread:provider:%'
     `.pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("orchestration-v2.legacy-subagent-thread-ids-unavailable", {
+        Effect.logWarning('orchestration-v2.legacy-subagent-thread-ids-unavailable', {
           cause,
         }).pipe(Effect.as([])),
       ),

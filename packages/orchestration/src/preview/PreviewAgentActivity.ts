@@ -1,9 +1,9 @@
-import type { ThreadId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
-import type * as Scope from "effect/Scope";
+import type { ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as PubSub from 'effect/PubSub';
+import type * as Scope from 'effect/Scope';
 
 export interface PreviewAgentTurnChange {
   readonly threadId: ThreadId;
@@ -27,14 +27,14 @@ export class PreviewAgentActivity extends Context.Service<
       Scope.Scope
     >;
   }
->()("@consola/orchestration/preview/PreviewAgentActivity") {}
+>()('@consola/orchestration/preview/PreviewAgentActivity') {}
 
 const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<PreviewAgentTurnChange>();
   // A token per turn, so overlapping turns on one thread end only when the last does.
   const turns = new Map<ThreadId, Set<symbol>>();
 
-  const begin = Effect.fn("PreviewAgentActivity.begin")(function* (threadId: ThreadId) {
+  const begin = Effect.fn('PreviewAgentActivity.begin')(function* (threadId: ThreadId) {
     const existing = turns.get(threadId);
     const tokens = existing ?? new Set<symbol>();
     if (existing === undefined) turns.set(threadId, tokens);
@@ -50,7 +50,7 @@ const make = Effect.gen(function* () {
 
   return PreviewAgentActivity.of({
     begin,
-    active: Effect.fn("PreviewAgentActivity.active")(function (threadId) {
+    active: Effect.fn('PreviewAgentActivity.active')(function (threadId) {
       return Effect.sync(() => turns.has(threadId));
     }),
     changes: PubSub.subscribe(changes),

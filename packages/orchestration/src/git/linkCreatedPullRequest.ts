@@ -1,17 +1,13 @@
-import { type GitRunStackedActionResult } from "@t3tools/contracts";
-import {
-  type CommandId,
-  type RepositoryIdentity,
-  type ThreadId,
-} from "@consola/conversation";
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
+import { type GitRunStackedActionResult } from '@t3tools/contracts';
+import { type CommandId, type RepositoryIdentity, type ThreadId } from '@consola/conversation';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import * as Orchestrator from '../orchestration-v2/Orchestrator.ts';
+import * as ProjectService from '../project/ProjectService.ts';
+import * as RepositoryIdentityResolver from '../project/RepositoryIdentityResolver.ts';
+import { sourceControlDefinitions } from '../sourceControl/sourceControlDefinitions.ts';
 
 export interface CreatedPullRequestKey {
   readonly host: string;
@@ -21,12 +17,12 @@ export interface CreatedPullRequestKey {
 }
 
 export function createdPullRequestKey(
-  result: Pick<GitRunStackedActionResult, "pr">,
+  result: Pick<GitRunStackedActionResult, 'pr'>,
   /** Of the repository the action ran in, which a tracked repository does not share with its project. */
   identity: RepositoryIdentity | null | undefined,
 ): CreatedPullRequestKey | null {
   const { status, number, url } = result.pr;
-  if ((status !== "created" && status !== "opened_existing") || number === undefined || !url) {
+  if ((status !== 'created' && status !== 'opened_existing') || number === undefined || !url) {
     return null;
   }
   const parsed = sourceControlDefinitions.parseChangeRequestUrl(url)?.link;
@@ -52,7 +48,7 @@ export const linkCreatedPullRequest: <E>(input: {
   readonly threadId: ThreadId;
   /** Where the action ran. */
   readonly cwd: string;
-  readonly result: Pick<GitRunStackedActionResult, "pr">;
+  readonly result: Pick<GitRunStackedActionResult, 'pr'>;
   readonly commandId: Effect.Effect<CommandId, E>;
 }) => Effect.Effect<
   void,
@@ -60,11 +56,11 @@ export const linkCreatedPullRequest: <E>(input: {
   | Orchestrator.OrchestratorV2
   | ProjectService.ProjectService
   | RepositoryIdentityResolver.RepositoryIdentityResolver
-> = Effect.fn("linkCreatedPullRequest")(
+> = Effect.fn('linkCreatedPullRequest')(
   function* <E>(input: {
     readonly threadId: ThreadId;
     readonly cwd: string;
-    readonly result: Pick<GitRunStackedActionResult, "pr">;
+    readonly result: Pick<GitRunStackedActionResult, 'pr'>;
     readonly commandId: Effect.Effect<CommandId, E>;
   }) {
     const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -83,11 +79,11 @@ export const linkCreatedPullRequest: <E>(input: {
     const commandId = yield* input.commandId;
     yield* engine
       .dispatch({
-        type: "thread.pull-request.link",
+        type: 'thread.pull-request.link',
         commandId,
         threadId: input.threadId,
         ...key,
-        source: "created",
+        source: 'created',
       })
       .pipe(Effect.asVoid);
   },
@@ -96,7 +92,7 @@ export const linkCreatedPullRequest: <E>(input: {
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause as Cause.Cause<never>)
-          : Effect.logWarning("failed to link created pull request to thread", {
+          : Effect.logWarning('failed to link created pull request to thread', {
               threadId: input.threadId,
             }),
       ),

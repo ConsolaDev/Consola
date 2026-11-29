@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
+import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
 
 export function rpcInitialItems<A>(items: ReadonlyArray<A>): Stream.Stream<A> {
   let pending: ReadonlyArray<A> | undefined = items;

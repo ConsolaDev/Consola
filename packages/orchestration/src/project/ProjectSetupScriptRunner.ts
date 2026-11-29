@@ -1,34 +1,34 @@
-import { linkOriginIsFenced, ProjectId, type ProjectScript, ThreadId } from "@consola/conversation";
-import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
+import { linkOriginIsFenced, ProjectId, type ProjectScript, ThreadId } from '@consola/conversation';
+import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
 import {
   projectScriptRuntimeEnv,
   projectScriptTerminalInput,
   resolveProjectScripts,
   settleProjectScript,
   setupProjectScript,
-} from "@t3tools/shared/projectScripts";
+} from '@t3tools/shared/projectScripts';
 
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as TerminalManager from "../terminal/Manager.ts";
-import * as ProjectService from "./ProjectService.ts";
+import * as ProjectionStore from '../orchestration-v2/ProjectionStore.ts';
+import * as ServerSettings from '../serverSettings.ts';
+import * as TerminalManager from '../terminal/Manager.ts';
+import * as ProjectService from './ProjectService.ts';
 
 export interface ProjectSetupScriptRunnerResultNoScript {
-  readonly status: "no-script";
+  readonly status: 'no-script';
 }
 
 export interface ProjectSetupScriptRunnerResultStarted {
-  readonly status: "started";
+  readonly status: 'started';
   readonly scriptId: string;
   readonly scriptName: string;
   readonly scriptCommand: string;
@@ -54,7 +54,7 @@ export interface ProjectSetupScriptOutputLine {
  * tools (see `mcp/linkOrigin.ts`).
  */
 export interface ProjectSetupScriptRunnerResultSkippedForLink {
-  readonly status: "skipped-for-link";
+  readonly status: 'skipped-for-link';
 }
 
 export type ProjectSetupScriptRunnerResult =
@@ -67,7 +67,7 @@ export interface ProjectSetupScriptRunnerInput {
   readonly projectId?: string;
   readonly projectCwd?: string;
   readonly worktreePath: string;
-  readonly trigger?: "setup" | "settle";
+  readonly trigger?: 'setup' | 'settle';
   readonly project?: {
     readonly id: ProjectId;
     readonly workspaceRoot: string;
@@ -79,13 +79,13 @@ export interface ProjectSetupScriptRunnerInput {
 }
 
 export class ProjectSetupScriptOperationError extends Schema.TaggedError<ProjectSetupScriptOperationError>()(
-  "ProjectSetupScriptOperationError",
+  'ProjectSetupScriptOperationError',
   {
     threadId: Schema.String,
     projectId: Schema.optional(Schema.String),
     projectCwd: Schema.optional(Schema.String),
     worktreePath: Schema.String,
-    operation: Schema.Literals(["readThread", "resolveProject", "readSettings", "openTerminal"]),
+    operation: Schema.Literals(['readThread', 'resolveProject', 'readSettings', 'openTerminal']),
     cause: Schema.Defect(),
   },
 ) {
@@ -95,7 +95,7 @@ export class ProjectSetupScriptOperationError extends Schema.TaggedError<Project
 }
 
 export class ProjectSetupScriptProjectNotFoundError extends Schema.TaggedError<ProjectSetupScriptProjectNotFoundError>()(
-  "ProjectSetupScriptProjectNotFoundError",
+  'ProjectSetupScriptProjectNotFoundError',
   {
     threadId: Schema.String,
     projectId: Schema.optional(Schema.String),
@@ -109,11 +109,11 @@ export class ProjectSetupScriptProjectNotFoundError extends Schema.TaggedError<P
 }
 
 export class ProjectSetupScriptUnsupportedShellError extends Schema.TaggedError<ProjectSetupScriptUnsupportedShellError>()(
-  "ProjectSetupScriptUnsupportedShellError",
+  'ProjectSetupScriptUnsupportedShellError',
   { shell: Schema.String },
 ) {
   override get message(): string {
-    return "Project script completion is not supported in cmd.exe. Install PowerShell and retry.";
+    return 'Project script completion is not supported in cmd.exe. Install PowerShell and retry.';
   }
 }
 
@@ -131,11 +131,11 @@ export class ProjectSetupScriptRunner extends Context.Service<
       input: ProjectSetupScriptRunnerInput,
     ) => Effect.Effect<ProjectSetupScriptRunnerResult, ProjectSetupScriptRunnerError>;
   }
->()("@consola/orchestration/project/ProjectSetupScriptRunner") {}
+>()('@consola/orchestration/project/ProjectSetupScriptRunner') {}
 
 /** @public */
 // Random per-run tokens prevent script output from spoofing completion.
-const COMPLETION_SENTINEL_PREFIX = "__CONSOLA_SETUP_DONE__";
+const COMPLETION_SENTINEL_PREFIX = '__CONSOLA_SETUP_DONE__';
 const OUTPUT_LINE_MAX_LENGTH = 400;
 const PARTIAL_LINE_MAX_LENGTH = 4_096;
 
@@ -150,15 +150,15 @@ function completionSentinelPattern(token: string): RegExp {
 // ECMA-48: CSI, OSC, then any other escape as intermediates (0x20-0x2F) and one final byte.
 function stripTerminalControl(text: string): string {
   return text
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g, "")
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g, '')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
 }
 
 // Line editors (zsh, fish, nu, bash 5.1+) enable bracketed paste when they start reading a command.
-const BRACKETED_PASTE_ON = "\x1b[?2004h";
-const BRACKETED_PASTE_OFF = "\x1b[?2004l";
+const BRACKETED_PASTE_ON = '\x1b[?2004h';
+const BRACKETED_PASTE_OFF = '\x1b[?2004l';
 // Longer than one subprocess poll plus its ps timeout, so a startup prompt is seen as busy first.
-const SHELL_QUIET_FALLBACK = "3 seconds";
+const SHELL_QUIET_FALLBACK = '3 seconds';
 
 function lineEditorReading(text: string, previous: boolean): boolean {
   const on = text.lastIndexOf(BRACKETED_PASTE_ON);
@@ -166,15 +166,15 @@ function lineEditorReading(text: string, previous: boolean): boolean {
   return on === off ? previous : on > off;
 }
 
-type CompletionShell = "posix" | "fish" | "nushell" | "powershell";
+type CompletionShell = 'posix' | 'fish' | 'nushell' | 'powershell';
 
 function resolveCompletionShell(shell: string): CompletionShell | null {
-  const name = (shell.split(/[/\\]/).at(-1) ?? shell).toLowerCase().replace(/\.exe$/, "");
-  if (name === "cmd") return null;
-  if (name === "fish") return "fish";
-  if (name === "nu") return "nushell";
-  if (name === "pwsh" || name === "powershell") return "powershell";
-  return "posix";
+  const name = (shell.split(/[/\\]/).at(-1) ?? shell).toLowerCase().replace(/\.exe$/, '');
+  if (name === 'cmd') return null;
+  if (name === 'fish') return 'fish';
+  if (name === 'nu') return 'nushell';
+  if (name === 'pwsh' || name === 'powershell') return 'powershell';
+  return 'posix';
 }
 
 const utf8 = new TextEncoder();
@@ -183,13 +183,13 @@ const POSIX_MAX_LINE_BYTES = 1_023;
 const POSIX_APPEND = '__consola_command="$__consola_command"';
 
 function encodePosixScript(text: string): string {
-  let encoded = "";
+  let encoded = '';
   for (const character of text) {
     const code = character.charCodeAt(0);
     if (character === "'") {
       encoded += "'\\''";
-    } else if (character === "\\" || code <= 0x1f || code === 0x7f) {
-      encoded += `\\0${code.toString(8).padStart(3, "0")}`;
+    } else if (character === '\\' || code <= 0x1f || code === 0x7f) {
+      encoded += `\\0${code.toString(8).padStart(3, '0')}`;
     } else {
       encoded += character;
     }
@@ -199,7 +199,7 @@ function encodePosixScript(text: string): string {
 
 // Line editors run each submitted line on its own, so every line must be a complete command.
 function wrapPosixCommand(command: string, sentinel: string): string {
-  const normalized = command.replace(/\r\n/g, "\n");
+  const normalized = command.replace(/\r\n/g, '\n');
   // The `_` suffix keeps trailing newlines; the subshell contains exits and syntax errors.
   const evaluate = (payload: string) =>
     `( __consola_command=$(printf '%b_' ${payload}); eval "\${__consola_command%_}" ); printf '\\n${sentinel}%s\\n' "$?"`;
@@ -208,8 +208,8 @@ function wrapPosixCommand(command: string, sentinel: string): string {
 
   const maxChunkBytes = POSIX_MAX_LINE_BYTES - utf8.encode(` ${POSIX_APPEND}''\r`).byteLength;
   const lines: string[] = [];
-  let prefix = "__consola_command=";
-  let chunk = "";
+  let prefix = '__consola_command=';
+  let chunk = '';
   let chunkBytes = 0;
   for (const character of normalized) {
     const encoded = encodePosixScript(character);
@@ -217,7 +217,7 @@ function wrapPosixCommand(command: string, sentinel: string): string {
     if (chunkBytes + bytes > maxChunkBytes) {
       lines.push(`${prefix}'${chunk}'`);
       prefix = POSIX_APPEND;
-      chunk = "";
+      chunk = '';
       chunkBytes = 0;
     }
     chunk += encoded;
@@ -225,7 +225,7 @@ function wrapPosixCommand(command: string, sentinel: string): string {
   }
   lines.push(`${prefix}'${chunk}'`, `${evaluate('"$__consola_command"')}; unset __consola_command`);
   // The leading space gives every line the history suppression a short command gets.
-  return lines.join("\r ");
+  return lines.join('\r ');
 }
 
 function wrapCommandForCompletion(
@@ -233,27 +233,27 @@ function wrapCommandForCompletion(
   shell: CompletionShell,
   sentinel: string,
 ): string {
-  const body = command.replace(/\r?\n/g, "\r");
+  const body = command.replace(/\r?\n/g, '\r');
   switch (shell) {
-    case "powershell":
+    case 'powershell':
       return `$global:LASTEXITCODE = $null; & {\r${body}\r}; if ($null -ne $LASTEXITCODE) { $__t3c = $LASTEXITCODE } elseif ($?) { $__t3c = 0 } else { $__t3c = 1 }; Write-Host "${sentinel}$__t3c"`;
-    case "fish":
+    case 'fish':
       return `begin\r${body}\rend; printf '\\n${sentinel}%s\\n' $status`;
-    case "nushell": {
+    case 'nushell': {
       const escaped = command.replace(/["\\\x00-\x1f]/g, (char) =>
-        char === '"' || char === "\\" ? `\\${char}` : `\\u{${char.charCodeAt(0).toString(16)}}`,
+        char === '"' || char === '\\' ? `\\${char}` : `\\u{${char.charCodeAt(0).toString(16)}}`,
       );
       // Nu resolves imports before running cd; source a file rooted in the worktree.
       return [
-        "$env.LAST_EXIT_CODE = 0",
-        "let __t3f = try { mktemp --tmpdir-path $env.T3CODE_WORKTREE_PATH --suffix .nu .t3-setup-XXXXXXXX } catch {|e| print -e $e.msg; null }",
+        '$env.LAST_EXIT_CODE = 0',
+        'let __t3f = try { mktemp --tmpdir-path $env.T3CODE_WORKTREE_PATH --suffix .nu .t3-setup-XXXXXXXX } catch {|e| print -e $e.msg; null }',
         `if $__t3f == null { $env.LAST_EXIT_CODE = 1 } else { try { [$"rm --permanent ($__t3f | to nuon)" "${escaped}"] | str join (char newline) | save --force --raw $__t3f; ^$nu.current-exe --login --commands $"cd $env.T3CODE_WORKTREE_PATH; source ($__t3f | to nuon)" } catch {|e| if $e != null and $e.exit_code? == null { print -e $e.msg }; if $env.LAST_EXIT_CODE == 0 { $env.LAST_EXIT_CODE = 1 } } }`,
-        "let __t3c = $env.LAST_EXIT_CODE",
-        "try { if $__t3f != null and ($__t3f | path exists) { rm --permanent $__t3f } } catch {|e| print -e $e.msg }",
+        'let __t3c = $env.LAST_EXIT_CODE',
+        'try { if $__t3f != null and ($__t3f | path exists) { rm --permanent $__t3f } } catch {|e| print -e $e.msg }',
         `print $"\\n${sentinel}($__t3c)"`,
-      ].join("; ");
+      ].join('; ');
     }
-    case "posix":
+    case 'posix':
       return wrapPosixCommand(command, sentinel);
   }
 }
@@ -267,7 +267,7 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const serviceScope = yield* Effect.scope;
 
-  const observeTerminalCompletion = Effect.fn("ProjectSetupScriptRunner.observeTerminalCompletion")(
+  const observeTerminalCompletion = Effect.fn('ProjectSetupScriptRunner.observeTerminalCompletion')(
     function* (input: {
       readonly threadId: string;
       readonly terminalId: string;
@@ -281,7 +281,7 @@ export const make = Effect.gen(function* () {
       const done = yield* Deferred.make<ProjectSetupScriptCompletion>();
       // Wait for the prompt redraw; closing earlier mistakes it for activity and preserves an idle shell.
       const promptReturned = yield* Deferred.make<void>();
-      let lineBuffer = "";
+      let lineBuffer = '';
       let settled = false;
 
       const settle = (exitCode: number | null) =>
@@ -326,11 +326,11 @@ export const make = Effect.gen(function* () {
         if (event.threadId !== input.threadId || event.terminalId !== input.terminalId) {
           return Effect.void;
         }
-        if (event.type === "output") {
+        if (event.type === 'output') {
           lineBuffer += event.data;
           // Bare CR redraws progress in place; split redraws instead of growing one line.
           const lines = lineBuffer.split(/\r\n|\r|\n/);
-          lineBuffer = lines.pop() ?? "";
+          lineBuffer = lines.pop() ?? '';
           // Bound newline-free output; the sentinel has its own line, so retaining the tail is safe.
           if (lineBuffer.length > PARTIAL_LINE_MAX_LENGTH) {
             const start = lineBuffer.length - PARTIAL_LINE_MAX_LENGTH;
@@ -348,7 +348,7 @@ export const make = Effect.gen(function* () {
             ),
           );
         }
-        if (event.type === "exited" || event.type === "closed") {
+        if (event.type === 'exited' || event.type === 'closed') {
           return settle(null).pipe(Effect.andThen(Deferred.succeed(promptReturned, undefined)));
         }
         return Effect.void;
@@ -356,13 +356,13 @@ export const make = Effect.gen(function* () {
 
       const completion = Deferred.await(done).pipe(
         // A shell with an empty prompt never prints one; do not wait forever.
-        Effect.tap(() => Deferred.await(promptReturned).pipe(Effect.timeoutOption("1 second"))),
+        Effect.tap(() => Deferred.await(promptReturned).pipe(Effect.timeoutOption('1 second'))),
         Effect.ensuring(Effect.sync(() => unsubscribe())),
       );
       // A startup prompt waits for input on a line that has no newline yet.
       const flushPartialLine = Effect.suspend(() => {
         const partial = lineBuffer;
-        lineBuffer = "";
+        lineBuffer = '';
         return handleLine(partial);
       });
       const abandon = settle(null).pipe(
@@ -374,15 +374,15 @@ export const make = Effect.gen(function* () {
 
   // Input typed during shell startup can be read by an rc-file prompt (fnm, nvm) instead of the
   // shell, which loses the command. Subscribe before the terminal opens so no activity is missed.
-  const watchShellReadiness = Effect.fn("ProjectSetupScriptRunner.watchShellReadiness")(
+  const watchShellReadiness = Effect.fn('ProjectSetupScriptRunner.watchShellReadiness')(
     function* (input: {
       readonly threadId: string;
       readonly terminalId: string;
       readonly onStartupPrompt: Effect.Effect<void>;
     }) {
-      const outcome = yield* Deferred.make<"ready" | "exited">();
+      const outcome = yield* Deferred.make<'ready' | 'exited'>();
       let reading = false;
-      let carry = "";
+      let carry = '';
       let busy = false;
       let activity = 0;
       const unsubscribe = yield* terminalManager.subscribe((event) => {
@@ -391,21 +391,21 @@ export const make = Effect.gen(function* () {
         }
         activity += 1;
         // A new shell process starts idle; the manager resets its subprocess state without an event.
-        if (event.type === "started" || event.type === "restarted") {
+        if (event.type === 'started' || event.type === 'restarted') {
           busy = false;
           reading = false;
-          carry = "";
+          carry = '';
         }
-        if (event.type === "activity") busy = event.hasRunningSubprocess;
-        if (event.type === "output") {
+        if (event.type === 'activity') busy = event.hasRunningSubprocess;
+        if (event.type === 'output') {
           const text = carry + event.data;
           carry = text.slice(-(BRACKETED_PASTE_ON.length - 1));
           reading = lineEditorReading(text, reading);
         }
-        if (event.type === "exited" || event.type === "closed") {
-          return Deferred.succeed(outcome, "exited").pipe(Effect.asVoid);
+        if (event.type === 'exited' || event.type === 'closed') {
+          return Deferred.succeed(outcome, 'exited').pipe(Effect.asVoid);
         }
-        return reading ? Deferred.succeed(outcome, "ready").pipe(Effect.asVoid) : Effect.void;
+        return reading ? Deferred.succeed(outcome, 'ready').pipe(Effect.asVoid) : Effect.void;
       });
       // A startup prompt runs as a child process, so a busy shell keeps waiting for the user.
       const quiet = Effect.gen(function* () {
@@ -413,7 +413,7 @@ export const make = Effect.gen(function* () {
           const seen = activity;
           yield* Effect.sleep(SHELL_QUIET_FALLBACK);
           if (activity !== seen) continue;
-          if (!busy) return "quiet" as const;
+          if (!busy) return 'quiet' as const;
           yield* input.onStartupPrompt;
         }
       });
@@ -423,8 +423,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const runForThread: ProjectSetupScriptRunner["Service"]["runForThread"] = Effect.fn(
-    "ProjectSetupScriptRunner.runForThread",
+  const runForThread: ProjectSetupScriptRunner['Service']['runForThread'] = Effect.fn(
+    'ProjectSetupScriptRunner.runForThread',
   )(function* (input) {
     const errorContext = {
       threadId: input.threadId,
@@ -438,13 +438,13 @@ export const make = Effect.gen(function* () {
         (cause) =>
           new ProjectSetupScriptOperationError({
             ...errorContext,
-            operation: "readThread",
+            operation: 'readThread',
             cause,
           }),
       ),
     );
     if (thread?.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin))
-      return { status: "skipped-for-link" } as const;
+      return { status: 'skipped-for-link' } as const;
     const suppliedProject = input.project;
     const projectById =
       suppliedProject ??
@@ -455,7 +455,7 @@ export const make = Effect.gen(function* () {
               (cause) =>
                 new ProjectSetupScriptOperationError({
                   ...errorContext,
-                  operation: "resolveProject",
+                  operation: 'resolveProject',
                   cause,
                 }),
             ),
@@ -471,7 +471,7 @@ export const make = Effect.gen(function* () {
               (cause) =>
                 new ProjectSetupScriptOperationError({
                   ...errorContext,
-                  operation: "resolveProject",
+                  operation: 'resolveProject',
                   cause,
                 }),
             ),
@@ -487,34 +487,34 @@ export const make = Effect.gen(function* () {
         (cause) =>
           new ProjectSetupScriptOperationError({
             ...errorContext,
-            operation: "readSettings",
+            operation: 'readSettings',
             cause,
           }),
       ),
     );
-    const trigger = input.trigger ?? "setup";
+    const trigger = input.trigger ?? 'setup';
     const scripts = resolveProjectScripts(settings, project);
     const script =
-      trigger === "settle" ? settleProjectScript(scripts) : setupProjectScript(scripts);
+      trigger === 'settle' ? settleProjectScript(scripts) : setupProjectScript(scripts);
     if (!script) {
       return {
-        status: "no-script",
+        status: 'no-script',
       } as const;
     }
 
     // Earlier settle shells may still run foreground programs; do not type resumed settles into them.
     const terminalId =
-      trigger === "settle"
+      trigger === 'settle'
         ? `settle-${script.id}-${(yield* random.uuidV4()).slice(0, 8)}`
         : `setup-${script.id}`;
     // A surviving setup shell may still hold a deleted worktree directory.
-    if (trigger === "setup") {
+    if (trigger === 'setup') {
       yield* terminalManager.close({ threadId: input.threadId, terminalId }).pipe(
         Effect.mapError(
           (cause) =>
             new ProjectSetupScriptOperationError({
               ...errorContext,
-              operation: "openTerminal",
+              operation: 'openTerminal',
               cause,
             }),
         ),
@@ -527,12 +527,12 @@ export const make = Effect.gen(function* () {
         worktreePath: input.worktreePath,
       }),
       // Before client attachment, truecolor probes wait for terminal replies nobody can send.
-      COLORTERM: "",
+      COLORTERM: '',
       // Project scripts keep the default shell; the preference is for interactive terminals only.
-      CONSOLA_TERMINAL_SHELL: "",
+      CONSOLA_TERMINAL_SHELL: '',
     };
     const observe = input.observeCompletion;
-    const completionToken = observe ? (yield* random.uuidV4()).replaceAll("-", "") : null;
+    const completionToken = observe ? (yield* random.uuidV4()).replaceAll('-', '') : null;
     const echoedWrapperLines: string[] = [];
     // Subscribe before opening so neither startup activity nor the sentinel can race the listeners.
     const observed =
@@ -559,7 +559,7 @@ export const make = Effect.gen(function* () {
           stopOnSettle: script.stopOnSettle ?? false,
           cwd,
           worktreePath: input.worktreePath,
-          env: { ...env, NO_COLOR: "1", FORCE_COLOR: "0" },
+          env: { ...env, NO_COLOR: '1', FORCE_COLOR: '0' },
         })
         .pipe(
           Effect.andThen(() =>
@@ -571,7 +571,7 @@ export const make = Effect.gen(function* () {
             (cause) =>
               new ProjectSetupScriptOperationError({
                 ...errorContext,
-                operation: "openTerminal",
+                operation: 'openTerminal',
                 cause,
               }),
           ),
@@ -593,7 +593,7 @@ export const make = Effect.gen(function* () {
           completionSentinel(completionToken),
         );
       }
-      echoedWrapperLines.push(...commandLine.split("\r").filter((line) => line.length > 0));
+      echoedWrapperLines.push(...commandLine.split('\r').filter((line) => line.length > 0));
       return { completionShell, commandLine };
     }).pipe(
       Effect.onError(() =>
@@ -607,26 +607,26 @@ export const make = Effect.gen(function* () {
     // Return once the terminal exists so callers can show it while a startup prompt waits.
     // PowerShell and cmd have no line-editor signal.
     const commandWriter = yield* (
-      completionShell === "powershell" || completionShell === null
-        ? Effect.succeed("ready" as const)
+      completionShell === 'powershell' || completionShell === null
+        ? Effect.succeed('ready' as const)
         : readiness.wait
     ).pipe(
       Effect.flatMap((shell) =>
-        shell === "exited" || commandLine === null
+        shell === 'exited' || commandLine === null
           ? Effect.void
           : terminalManager.write({
               threadId: input.threadId,
               terminalId,
               // macOS zsh garbles long typed-ahead multiline input; a live line editor takes it as one paste.
               data: projectScriptTerminalInput(
-                shell === "ready" && completionShell === "posix" && commandLine.includes("\r")
-                  ? `\x1b[200~${commandLine.replaceAll("\r", "\n")}\x1b[201~`
+                shell === 'ready' && completionShell === 'posix' && commandLine.includes('\r')
+                  ? `\x1b[200~${commandLine.replaceAll('\r', '\n')}\x1b[201~`
                   : commandLine,
               ),
             }),
       ),
       Effect.catchCause((cause) =>
-        Effect.logWarning("project script command was not written", {
+        Effect.logWarning('project script command was not written', {
           ...errorContext,
           terminalId,
           cause,
@@ -648,10 +648,10 @@ export const make = Effect.gen(function* () {
         if (exitCode !== 0) return Effect.void;
         // Nothing closes a settle shell later, so a prompt hook still running (a git prompt)
         // must not fail an idle check and leave it holding the settled worktree.
-        if (trigger === "settle") {
+        if (trigger === 'settle') {
           return terminalManager.close({ threadId: input.threadId, terminalId }).pipe(
             Effect.catch((error) =>
-              Effect.logWarning("failed to close settle script terminal", {
+              Effect.logWarning('failed to close settle script terminal', {
                 ...errorContext,
                 terminalId,
                 error: error.message,
@@ -664,7 +664,7 @@ export const make = Effect.gen(function* () {
     );
 
     return {
-      status: "started",
+      status: 'started',
       scriptId: script.id,
       scriptName: script.name,
       scriptCommand: script.command,

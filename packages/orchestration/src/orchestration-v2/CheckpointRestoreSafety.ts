@@ -1,4 +1,4 @@
-import { type TaskFolder } from "@t3tools/contracts";
+import { type TaskFolder } from '@t3tools/contracts';
 import {
   isLiveSubagentShell,
   isProviderNativeSubagentThread,
@@ -6,30 +6,30 @@ import {
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadShell,
-} from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import type * as Path from "effect/Path";
-import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
-import type * as ProjectStore from "./ProjectStore.ts";
+} from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import type * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import type * as Path from 'effect/Path';
+import type { ProjectionStoreV2 } from './ProjectionStore.ts';
+import type * as ProjectStore from './ProjectStore.ts';
 
-const UNFINISHED_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+const UNFINISHED_RUN_STATUSES = new Set(['queued', 'preparing', 'starting', 'running', 'waiting']);
 
 export const SHARED_WORKSPACE_RESTORE_MESSAGE =
-  "File restore requires an isolated worktree. This workspace may contain changes from another thread or a side chat. Rewind the conversation without restoring files instead, or delete side chats you no longer need.";
+  'File restore requires an isolated worktree. This workspace may contain changes from another thread or a side chat. Rewind the conversation without restoring files instead, or delete side chats you no longer need.';
 
 // Check isolation at admission and rollback; checkpoints restore whole checkouts, which may become shared.
-export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpointRestoreIsolated")(
+export const isCheckpointRestoreIsolated = Effect.fn('orchestrationV2.isCheckpointRestoreIsolated')(
   function* (
-    thread: Pick<OrchestrationV2AppThread, "id" | "worktreePath">,
-    scope: Pick<OrchestrationV2CheckpointScope, "cwd">,
+    thread: Pick<OrchestrationV2AppThread, 'id' | 'worktreePath'>,
+    scope: Pick<OrchestrationV2CheckpointScope, 'cwd'>,
     /** The task folder the thread works in: a file restore reaches its repository worktrees too. */
-    taskFolder: Pick<TaskFolder, "repositories"> | null,
+    taskFolder: Pick<TaskFolder, 'repositories'> | null,
     dependencies: {
       readonly fileSystem: FileSystem.FileSystem;
-      readonly projections: ProjectionStoreV2["Service"];
-      readonly projects: ProjectStore.ProjectStoreV2["Service"];
+      readonly projections: ProjectionStoreV2['Service'];
+      readonly projects: ProjectStore.ProjectStoreV2['Service'];
       readonly path: Path.Path;
     },
   ) {
@@ -37,8 +37,8 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
     const contains = (parent: string, child: string) => {
       const relative = path.relative(parent, child);
       return (
-        relative === "" ||
-        (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))
+        relative === '' ||
+        (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`))
       );
     };
     const worktreePath = thread.worktreePath;
@@ -48,7 +48,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
       const resolve = (target: string) =>
         fileSystem.realPath(target).pipe(
           Effect.catchIf(
-            (error) => error.reason._tag === "NotFound",
+            (error) => error.reason._tag === 'NotFound',
             (_error) => Effect.succeed(path.resolve(target)),
           ),
         );
@@ -66,13 +66,13 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
         const threads = [...shell.threads, ...shell.archivedThreads];
         const threadsById = new Map(threads.map((candidate) => [candidate.id, candidate]));
         const subagentAncestors = (candidate: OrchestrationV2ThreadShell) => {
-          const ancestors: OrchestrationV2AppThread["id"][] = [];
+          const ancestors: OrchestrationV2AppThread['id'][] = [];
           const seen = new Set<string>();
           let current: OrchestrationV2ThreadShell | undefined = candidate;
           while (current !== undefined && !seen.has(current.id)) {
             seen.add(current.id);
-            if (current.lineage.relationshipToParent !== "subagent") return undefined;
-            const parentId: OrchestrationV2AppThread["id"] | null = current.lineage.parentThreadId;
+            if (current.lineage.relationshipToParent !== 'subagent') return undefined;
+            const parentId: OrchestrationV2AppThread['id'] | null = current.lineage.parentThreadId;
             if (parentId === null) return undefined;
             ancestors.push(parentId);
             if (parentId === thread.id) return ancestors;
@@ -81,7 +81,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
           return undefined;
         };
         const ancestorProviders = new Map<
-          OrchestrationV2AppThread["id"],
+          OrchestrationV2AppThread['id'],
           ReadonlyArray<OrchestrationV2ProviderThread>
         >();
         const checkedPaths = new Set<string>();
@@ -95,9 +95,9 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
           ) {
             const { turnItems } = yield* projections.getThreadRecords(
               otherThread.id,
-              ["turnItems"],
+              ['turnItems'],
               {
-                turnItemTypes: ["command_execution", "file_change", "dynamic_tool"],
+                turnItemTypes: ['command_execution', 'file_change', 'dynamic_tool'],
               },
             );
             if (turnItems.length === 0) continue;
@@ -108,19 +108,19 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
           // Native children can be runless; their completion lives on the parent's task record.
           if (
             otherThread.worktreePath === worktreePath &&
-            (otherThread.status === "completed" ||
-              (nativeSubagent && otherThread.status === "idle" && other.runs.length === 0)) &&
+            (otherThread.status === 'completed' ||
+              (nativeSubagent && otherThread.status === 'idle' && other.runs.length === 0)) &&
             otherThread.activeRunId === null &&
             !isLiveSubagentShell(otherThread) &&
             ancestors !== undefined &&
             !other.runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status)) &&
             otherThread.lineage.parentThreadId !== null &&
-            otherThread.forkedFrom?.type === "node"
+            otherThread.forkedFrom?.type === 'node'
           ) {
             const taskNodeId = otherThread.forkedFrom.nodeId;
             const { subagents } = yield* projections.getThreadRecords(
               otherThread.lineage.parentThreadId,
-              ["subagents"],
+              ['subagents'],
               { subagentIds: [taskNodeId] },
             );
             const task = subagents.find(
@@ -128,24 +128,24 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
                 candidate.id === taskNodeId && candidate.childThreadId === otherThread.id,
             );
             if (
-              task?.status === "completed" &&
-              task.origin === (nativeSubagent ? "provider_native" : "app_owned")
+              task?.status === 'completed' &&
+              task.origin === (nativeSubagent ? 'provider_native' : 'app_owned')
             ) {
               if (!nativeSubagent) continue;
               // Runless shells omit background work; inspect the raw records before restoring files.
               const { providerThreads, turnItems } = yield* projections.getThreadRecords(
                 otherThread.id,
-                ["providerThreads", "turnItems"],
+                ['providerThreads', 'turnItems'],
                 {
-                  turnItemTypes: ["command_execution", "file_change", "dynamic_tool", "subagent"],
-                  turnItemStatuses: ["pending", "running", "waiting"],
+                  turnItemTypes: ['command_execution', 'file_change', 'dynamic_tool', 'subagent'],
+                  turnItemStatuses: ['pending', 'running', 'waiting'],
                 },
               );
               if (
                 turnItems.length === 0 &&
                 !providerThreads.some(
                   (providerThread) =>
-                    providerThread.status === "active" ||
+                    providerThread.status === 'active' ||
                     (providerThread.pendingBackgroundTasks?.length ?? 0) > 0,
                 )
               ) {
@@ -155,7 +155,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
                   let providers = ancestorProviders.get(ancestorId);
                   if (providers === undefined) {
                     const records = yield* projections.getThreadRecords(ancestorId, [
-                      "providerThreads",
+                      'providerThreads',
                     ]);
                     providers = records.providerThreads;
                     ancestorProviders.set(ancestorId, providers);
@@ -184,7 +184,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
             ...providerContext.providerSessions
               .filter(
                 (session) =>
-                  session.status !== "stopped" &&
+                  session.status !== 'stopped' &&
                   !session.capabilities.sessions.supportsMultipleProviderThreadsPerSession,
               )
               .map((session) => session.cwd),
@@ -199,7 +199,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
             checkedPaths.add(candidate);
             const otherCwd = yield* fileSystem.realPath(candidate).pipe(
               Effect.catchIf(
-                (error) => error.reason._tag === "NotFound",
+                (error) => error.reason._tag === 'NotFound',
                 (_error) => Effect.succeed(null),
               ),
             );

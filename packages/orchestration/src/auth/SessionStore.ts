@@ -6,44 +6,40 @@ import {
   type AuthClientSession,
   AuthWebSocketTicketUse,
   type ServerAuthSessionMethod,
-} from "@t3tools/contracts";
-import {
-  AuthSessionId,
-  type AuthEnvironmentScope,
-  RuntimeMode,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as Option from "effect/Option";
+} from '@t3tools/contracts';
+import { AuthSessionId, type AuthEnvironmentScope, RuntimeMode } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as PubSub from 'effect/PubSub';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as Option from 'effect/Option';
 
-import * as ServerConfig from "../config.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as AuthSessions from "../persistence/AuthSessions.ts";
+import * as ServerConfig from '../config.ts';
+import * as ServerEnvironment from '../environment/ServerEnvironment.ts';
+import * as AuthSessions from '../persistence/AuthSessions.ts';
 import type {
   ServerAuthInternalError,
   ServerAuthInvalidCredentialError,
-} from "./EnvironmentAuth.ts";
-import * as PayloadSigner from "./PayloadSigner.ts";
-import * as ServerSecretStore from "./ServerSecretStore.ts";
+} from './EnvironmentAuth.ts';
+import * as PayloadSigner from './PayloadSigner.ts';
+import * as ServerSecretStore from './ServerSecretStore.ts';
 import {
   REUSABLE_DEV_SESSION_EXPIRES_AT,
   REUSABLE_DEV_SESSION_PREFIX,
   resolveReusableDevAuth,
-} from "./ReusableDevAuth.ts";
+} from './ReusableDevAuth.ts';
 import {
   base64UrlDecodeUtf8,
   base64UrlEncode,
   resolveLegacySessionCookieName,
   resolveSessionCookieName,
-} from "./utils.ts";
+} from './utils.ts';
 
 export interface IssuedSession {
   readonly sessionId: AuthSessionId;
@@ -75,45 +71,45 @@ export interface VerifiedWebSocketTicket extends VerifiedSession {
 
 export type SessionCredentialChange =
   | {
-      readonly type: "clientUpserted";
+      readonly type: 'clientUpserted';
       readonly clientSession: AuthClientSession;
     }
   | {
-      readonly type: "clientRemoved";
+      readonly type: 'clientRemoved';
       readonly sessionId: AuthSessionId;
     };
 
 export class MalformedSessionTokenError extends Schema.TaggedError<MalformedSessionTokenError>()(
-  "MalformedSessionTokenError",
+  'MalformedSessionTokenError',
   {},
 ) {
   override get message(): string {
-    return "Malformed session token.";
+    return 'Malformed session token.';
   }
 }
 
 export class InvalidSessionTokenSignatureError extends Schema.TaggedError<InvalidSessionTokenSignatureError>()(
-  "InvalidSessionTokenSignatureError",
+  'InvalidSessionTokenSignatureError',
   {},
 ) {
   override get message(): string {
-    return "Invalid session token signature.";
+    return 'Invalid session token signature.';
   }
 }
 
 export class InvalidSessionTokenPayloadError extends Schema.TaggedError<InvalidSessionTokenPayloadError>()(
-  "InvalidSessionTokenPayloadError",
+  'InvalidSessionTokenPayloadError',
   {
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return "Invalid session token payload.";
+    return 'Invalid session token payload.';
   }
 }
 
 export class SessionTokenExpiredError extends Schema.TaggedError<SessionTokenExpiredError>()(
-  "SessionTokenExpiredError",
+  'SessionTokenExpiredError',
   {
     sessionId: AuthSessionId,
     expiresAt: Schema.DateTimeUtc,
@@ -121,87 +117,87 @@ export class SessionTokenExpiredError extends Schema.TaggedError<SessionTokenExp
   },
 ) {
   override get message(): string {
-    return "Session token expired.";
+    return 'Session token expired.';
   }
 }
 
 export class UnknownSessionTokenError extends Schema.TaggedError<UnknownSessionTokenError>()(
-  "UnknownSessionTokenError",
+  'UnknownSessionTokenError',
   {
     sessionId: AuthSessionId,
   },
 ) {
   override get message(): string {
-    return "Unknown session token.";
+    return 'Unknown session token.';
   }
 }
 
 export class SessionTokenNotRenewableError extends Schema.TaggedError<SessionTokenNotRenewableError>()(
-  "SessionTokenNotRenewableError",
+  'SessionTokenNotRenewableError',
   {
     sessionId: AuthSessionId,
   },
 ) {
   override get message(): string {
-    return "Session token cannot be renewed with this key.";
+    return 'Session token cannot be renewed with this key.';
   }
 }
 
 export class SessionTokenRevokedError extends Schema.TaggedError<SessionTokenRevokedError>()(
-  "SessionTokenRevokedError",
+  'SessionTokenRevokedError',
   {
     sessionId: AuthSessionId,
     revokedAt: Schema.DateTimeUtc,
   },
 ) {
   override get message(): string {
-    return "Session token revoked.";
+    return 'Session token revoked.';
   }
 }
 
 export class InvalidSessionExpirationClaimError extends Schema.TaggedError<InvalidSessionExpirationClaimError>()(
-  "InvalidSessionExpirationClaimError",
+  'InvalidSessionExpirationClaimError',
   {
     sessionId: AuthSessionId,
     expirationClaim: Schema.Number,
   },
 ) {
   override get message(): string {
-    return "Invalid `exp` claim";
+    return 'Invalid `exp` claim';
   }
 }
 
 export class MalformedWebSocketTokenError extends Schema.TaggedError<MalformedWebSocketTokenError>()(
-  "MalformedWebSocketTokenError",
+  'MalformedWebSocketTokenError',
   {},
 ) {
   override get message(): string {
-    return "Malformed websocket token.";
+    return 'Malformed websocket token.';
   }
 }
 
 export class InvalidWebSocketTokenSignatureError extends Schema.TaggedError<InvalidWebSocketTokenSignatureError>()(
-  "InvalidWebSocketTokenSignatureError",
+  'InvalidWebSocketTokenSignatureError',
   {},
 ) {
   override get message(): string {
-    return "Invalid websocket token signature.";
+    return 'Invalid websocket token signature.';
   }
 }
 
 export class InvalidWebSocketTokenPayloadError extends Schema.TaggedError<InvalidWebSocketTokenPayloadError>()(
-  "InvalidWebSocketTokenPayloadError",
+  'InvalidWebSocketTokenPayloadError',
   {
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return "Invalid websocket token payload.";
+    return 'Invalid websocket token payload.';
   }
 }
 
 export class WebSocketTokenExpiredError extends Schema.TaggedError<WebSocketTokenExpiredError>()(
-  "WebSocketTokenExpiredError",
+  'WebSocketTokenExpiredError',
   {
     sessionId: AuthSessionId,
     expiresAt: Schema.DateTimeUtc,
@@ -209,23 +205,23 @@ export class WebSocketTokenExpiredError extends Schema.TaggedError<WebSocketToke
   },
 ) {
   override get message(): string {
-    return "Websocket token expired.";
+    return 'Websocket token expired.';
   }
 }
 
 export class UnknownWebSocketSessionError extends Schema.TaggedError<UnknownWebSocketSessionError>()(
-  "UnknownWebSocketSessionError",
+  'UnknownWebSocketSessionError',
   {
     sessionId: AuthSessionId,
   },
 ) {
   override get message(): string {
-    return "Unknown websocket session.";
+    return 'Unknown websocket session.';
   }
 }
 
 export class WebSocketSessionExpiredError extends Schema.TaggedError<WebSocketSessionExpiredError>()(
-  "WebSocketSessionExpiredError",
+  'WebSocketSessionExpiredError',
   {
     sessionId: AuthSessionId,
     expiresAt: Schema.DateTimeUtc,
@@ -233,19 +229,19 @@ export class WebSocketSessionExpiredError extends Schema.TaggedError<WebSocketSe
   },
 ) {
   override get message(): string {
-    return "Websocket session expired.";
+    return 'Websocket session expired.';
   }
 }
 
 export class WebSocketSessionRevokedError extends Schema.TaggedError<WebSocketSessionRevokedError>()(
-  "WebSocketSessionRevokedError",
+  'WebSocketSessionRevokedError',
   {
     sessionId: AuthSessionId,
     revokedAt: Schema.DateTimeUtc,
   },
 ) {
   override get message(): string {
-    return "Websocket session revoked.";
+    return 'Websocket session revoked.';
   }
 }
 
@@ -274,105 +270,105 @@ const sessionCredentialInternalErrorContext = {
 };
 
 export class SessionClaimsEncodingError extends Schema.TaggedError<SessionClaimsEncodingError>()(
-  "SessionClaimsEncodingError",
+  'SessionClaimsEncodingError',
   {
     sessionId: AuthSessionId,
-    operation: Schema.Literals(["encode_session_claims", "encode_websocket_claims"]),
+    operation: Schema.Literals(['encode_session_claims', 'encode_websocket_claims']),
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to encode claims";
+    return 'Failed to encode claims';
   }
 }
 
 export class SessionCredentialIssueError extends Schema.TaggedError<SessionCredentialIssueError>()(
-  "SessionCredentialIssueError",
+  'SessionCredentialIssueError',
   {
     sessionId: Schema.optional(AuthSessionId),
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to issue session credential.";
+    return 'Failed to issue session credential.';
   }
 }
 
 export class SessionCredentialVerificationError extends Schema.TaggedError<SessionCredentialVerificationError>()(
-  "SessionCredentialVerificationError",
+  'SessionCredentialVerificationError',
   {
     sessionId: AuthSessionId,
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to verify session credential.";
+    return 'Failed to verify session credential.';
   }
 }
 
 export class WebSocketTokenIssueError extends Schema.TaggedError<WebSocketTokenIssueError>()(
-  "WebSocketTokenIssueError",
+  'WebSocketTokenIssueError',
   {
     sessionId: AuthSessionId,
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to issue websocket token.";
+    return 'Failed to issue websocket token.';
   }
 }
 
 export class WebSocketTokenVerificationError extends Schema.TaggedError<WebSocketTokenVerificationError>()(
-  "WebSocketTokenVerificationError",
+  'WebSocketTokenVerificationError',
   {
     sessionId: AuthSessionId,
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to verify websocket token.";
+    return 'Failed to verify websocket token.';
   }
 }
 
 export class ActiveSessionsListError extends Schema.TaggedError<ActiveSessionsListError>()(
-  "ActiveSessionsListError",
+  'ActiveSessionsListError',
   {
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to list active sessions.";
+    return 'Failed to list active sessions.';
   }
 }
 
 export class SessionRevocationError extends Schema.TaggedError<SessionRevocationError>()(
-  "SessionRevocationError",
+  'SessionRevocationError',
   {
     sessionId: AuthSessionId,
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to revoke session.";
+    return 'Failed to revoke session.';
   }
 }
 
 export class OtherSessionsRevocationError extends Schema.TaggedError<OtherSessionsRevocationError>()(
-  "OtherSessionsRevocationError",
+  'OtherSessionsRevocationError',
   {
     currentSessionId: AuthSessionId,
     ...sessionCredentialInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to revoke other sessions.";
+    return 'Failed to revoke other sessions.';
   }
 }
 
 export class ProofKeySessionsError extends Schema.TaggedError<ProofKeySessionsError>()(
-  "ProofKeySessionsError",
+  'ProofKeySessionsError',
   {
-    operation: Schema.Literals(["lookup", "revoke"]),
+    operation: Schema.Literals(['lookup', 'revoke']),
     ...sessionCredentialInternalErrorContext,
   },
 ) {
@@ -488,19 +484,19 @@ export class SessionStore extends Context.Service<
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
->()("@consola/orchestration/auth/SessionStore") {}
+>()('@consola/orchestration/auth/SessionStore') {}
 
-const SIGNING_SECRET_NAME = "server-signing-key";
+const SIGNING_SECRET_NAME = 'server-signing-key';
 const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 
 const SessionClaims = Schema.Struct({
   v: Schema.Literals([1, 2]),
-  kind: Schema.Literal("session"),
+  kind: Schema.Literal('session'),
   sid: AuthSessionId,
   sub: Schema.String,
   scopes: AuthEnvironmentScopes,
-  method: Schema.Literals(["browser-session-cookie", "bearer-access-token", "dpop-access-token"]),
+  method: Schema.Literals(['browser-session-cookie', 'bearer-access-token', 'dpop-access-token']),
   jkt: Schema.optionalKey(Schema.String),
   rtc: Schema.optionalKey(RuntimeMode),
   /** Signed, so a client cannot shed its peer link's limits. */
@@ -514,7 +510,7 @@ type SessionClaims = typeof SessionClaims.Type;
 
 const WebSocketClaims = Schema.Struct({
   v: Schema.Literal(1),
-  kind: Schema.Literal("websocket"),
+  kind: Schema.Literal('websocket'),
   sid: AuthSessionId,
   aud: Schema.optionalKey(AuthWebSocketTicketUse),
   jkt: Schema.optionalKey(Schema.String),
@@ -528,7 +524,7 @@ const decodeWebSocketClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(W
 
 function createDefaultClientMetadata(): AuthClientMetadata {
   return {
-    deviceType: "unknown",
+    deviceType: 'unknown',
   };
 }
 
@@ -536,7 +532,7 @@ function toClientMetadata(record: {
   readonly label: string | null;
   readonly ipAddress: string | null;
   readonly userAgent: string | null;
-  readonly deviceType: AuthClientMetadata["deviceType"];
+  readonly deviceType: AuthClientMetadata['deviceType'];
   readonly os: string | null;
   readonly browser: string | null;
 }): AuthClientMetadata {
@@ -550,7 +546,7 @@ function toClientMetadata(record: {
   };
 }
 
-function toAuthClientSession(input: Omit<AuthClientSession, "current">): AuthClientSession {
+function toAuthClientSession(input: Omit<AuthClientSession, 'current'>): AuthClientSession {
   return {
     ...input,
     current: false,
@@ -586,14 +582,14 @@ const make = Effect.gen(function* () {
     yield* authSessions
       .createIfAbsent({
         sessionId: devAuth.sessionId,
-        subject: "reusable-dev-token",
+        subject: 'reusable-dev-token',
         scopes: AuthAdministrativeClientScopes,
-        method: "browser-session-cookie",
+        method: 'browser-session-cookie',
         client: {
-          label: "Reusable dev token",
+          label: 'Reusable dev token',
           ipAddress: null,
           userAgent: null,
-          deviceType: "unknown",
+          deviceType: 'unknown',
           os: null,
           browser: null,
         },
@@ -609,17 +605,17 @@ const make = Effect.gen(function* () {
 
   const emitUpsert = (clientSession: AuthClientSession) =>
     PubSub.publish(changesPubSub, {
-      type: "clientUpserted",
+      type: 'clientUpserted',
       clientSession,
     }).pipe(Effect.asVoid);
 
   const emitRemoved = (sessionId: AuthSessionId) =>
     PubSub.publish(changesPubSub, {
-      type: "clientRemoved",
+      type: 'clientRemoved',
       sessionId,
     }).pipe(Effect.asVoid);
 
-  const loadActiveSession = Effect.fn("SessionStore.loadActiveSession")(function* (
+  const loadActiveSession = Effect.fn('SessionStore.loadActiveSession')(function* (
     sessionId: AuthSessionId,
   ) {
     const row = yield* authSessions.getById({ sessionId });
@@ -648,7 +644,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
+  const markConnected: SessionStore['Service']['markConnected'] = (sessionId) =>
     Ref.modify(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
@@ -672,17 +668,17 @@ const make = Effect.gen(function* () {
         Option.isSome(session) ? emitUpsert(session.value) : Effect.void,
       ),
       Effect.catchCause((cause) =>
-        Effect.logError("Failed to publish connected-session auth update.").pipe(
+        Effect.logError('Failed to publish connected-session auth update.').pipe(
           Effect.annotateLogs({
             sessionId,
             cause,
           }),
         ),
       ),
-      Effect.withSpan("SessionStore.markConnected"),
+      Effect.withSpan('SessionStore.markConnected'),
     );
 
-  const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId) =>
+  const markDisconnected: SessionStore['Service']['markDisconnected'] = (sessionId) =>
     Ref.update(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const remaining = (next.get(sessionId) ?? 0) - 1;
@@ -698,14 +694,14 @@ const make = Effect.gen(function* () {
         Option.isSome(session) ? emitUpsert(session.value) : emitRemoved(sessionId),
       ),
       Effect.catchCause((cause) =>
-        Effect.logError("Failed to publish disconnected-session auth update.").pipe(
+        Effect.logError('Failed to publish disconnected-session auth update.').pipe(
           Effect.annotateLogs({
             sessionId,
             cause,
           }),
         ),
       ),
-      Effect.withSpan("SessionStore.markDisconnected"),
+      Effect.withSpan('SessionStore.markDisconnected'),
     );
 
   const encodeClaims = Schema.encodeEffect(Schema.fromJsonString(SessionClaims));
@@ -718,7 +714,7 @@ const make = Effect.gen(function* () {
             sessionId: claims.sid,
             cause: new SessionClaimsEncodingError({
               sessionId: claims.sid,
-              operation: "encode_session_claims",
+              operation: 'encode_session_claims',
               cause,
             }),
           }),
@@ -726,7 +722,7 @@ const make = Effect.gen(function* () {
     );
     return `${encodedPayload}.${yield* signer.sign(encodedPayload)}`;
   });
-  const issue: SessionStore["Service"]["issue"] = Effect.fn("SessionStore.issue")(
+  const issue: SessionStore['Service']['issue'] = Effect.fn('SessionStore.issue')(
     function* (input) {
       const sessionId = AuthSessionId.make(
         yield* random
@@ -742,11 +738,11 @@ const make = Effect.gen(function* () {
         : expiresAt;
       const claims: SessionClaims = {
         v: 1,
-        kind: "session",
+        kind: 'session',
         sid: sessionId,
-        sub: input?.subject ?? "browser",
+        sub: input?.subject ?? 'browser',
         scopes: input?.scopes ?? AuthStandardClientScopes,
-        method: input?.method ?? "browser-session-cookie",
+        method: input?.method ?? 'browser-session-cookie',
         ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
         ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
         ...(input?.peerLink === true ? { plk: 1 as const } : {}),
@@ -795,7 +791,7 @@ const make = Effect.gen(function* () {
           return next;
         });
         yield* Effect.forEach(replacedSessionIds, emitRemoved, {
-          concurrency: "unbounded",
+          concurrency: 'unbounded',
           discard: true,
         });
       }
@@ -825,7 +821,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
+  const verify: SessionStore['Service']['verify'] = Effect.fn('SessionStore.verify')(
     function* (token) {
       if (devAuth?.matches(token)) {
         const row = yield* authSessions
@@ -863,7 +859,7 @@ const make = Effect.gen(function* () {
           scopes: row.value.scopes,
         } satisfies VerifiedSession;
       }
-      const [encodedPayload, signature] = token.split(".");
+      const [encodedPayload, signature] = token.split('.');
       if (!encodedPayload || !signature) {
         return yield* new MalformedSessionTokenError({});
       }
@@ -937,7 +933,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const extend: SessionStore["Service"]["extend"] = Effect.fn("SessionStore.extend")(
+  const extend: SessionStore['Service']['extend'] = Effect.fn('SessionStore.extend')(
     function* (sessionId, expiresAt, step) {
       const now = yield* DateTime.now;
       // The step is checked in the update, so of two uses that read the same expiry one writes.
@@ -967,9 +963,9 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  const renew: SessionStore["Service"]["renew"] = Effect.fn("SessionStore.renew")(
+  const renew: SessionStore['Service']['renew'] = Effect.fn('SessionStore.renew')(
     function* (token, input) {
-      const [encodedPayload, signature] = token.split(".");
+      const [encodedPayload, signature] = token.split('.');
       if (!encodedPayload || !signature) {
         return yield* new MalformedSessionTokenError({});
       }
@@ -1048,8 +1044,8 @@ const make = Effect.gen(function* () {
   );
 
   const encodeWsClaims = Schema.encodeEffect(Schema.fromJsonString(WebSocketClaims));
-  const issueWebSocketToken: SessionStore["Service"]["issueWebSocketToken"] = Effect.fn(
-    "SessionStore.issueWebSocketToken",
+  const issueWebSocketToken: SessionStore['Service']['issueWebSocketToken'] = Effect.fn(
+    'SessionStore.issueWebSocketToken',
   )(function* (sessionId, input) {
     const issuedAt = yield* DateTime.now;
     const expiresAt = DateTime.add(issuedAt, {
@@ -1057,7 +1053,7 @@ const make = Effect.gen(function* () {
     });
     const claims: WebSocketClaims = {
       v: 1,
-      kind: "websocket",
+      kind: 'websocket',
       sid: sessionId,
       ...(input?.audience ? { aud: input.audience } : {}),
       ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
@@ -1072,7 +1068,7 @@ const make = Effect.gen(function* () {
             sessionId,
             cause: new SessionClaimsEncodingError({
               sessionId,
-              operation: "encode_websocket_claims",
+              operation: 'encode_websocket_claims',
               cause,
             }),
           }),
@@ -1085,10 +1081,10 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const verifyWebSocketToken: SessionStore["Service"]["verifyWebSocketToken"] = Effect.fn(
-    "SessionStore.verifyWebSocketToken",
+  const verifyWebSocketToken: SessionStore['Service']['verifyWebSocketToken'] = Effect.fn(
+    'SessionStore.verifyWebSocketToken',
   )(function* (token) {
-    const [encodedPayload, signature] = token.split(".");
+    const [encodedPayload, signature] = token.split('.');
     if (!encodedPayload || !signature) {
       return yield* new MalformedWebSocketTokenError({});
     }
@@ -1157,7 +1153,7 @@ const make = Effect.gen(function* () {
     } satisfies VerifiedWebSocketTicket;
   });
 
-  const listActive: SessionStore["Service"]["listActive"] = Effect.fn("SessionStore.listActive")(
+  const listActive: SessionStore['Service']['listActive'] = Effect.fn('SessionStore.listActive')(
     function* () {
       const now = yield* DateTime.now;
       const connectedSessions = yield* Ref.get(connectedSessionsRef);
@@ -1183,7 +1179,7 @@ const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ActiveSessionsListError({ cause })),
   );
 
-  const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")(
+  const revoke: SessionStore['Service']['revoke'] = Effect.fn('SessionStore.revoke')(
     function* (sessionId) {
       const revokedAt = yield* DateTime.now;
       const revoked = yield* authSessions
@@ -1204,18 +1200,18 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
+  const proofKeyThumbprintOf: SessionStore['Service']['proofKeyThumbprintOf'] = (sessionId) =>
     authSessions
       .getProofKeyThumbprint({ sessionId })
-      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: 'lookup', cause })));
 
-  const revokeByProofKey: SessionStore["Service"]["revokeByProofKey"] = Effect.fn(
-    "SessionStore.revokeByProofKey",
+  const revokeByProofKey: SessionStore['Service']['revokeByProofKey'] = Effect.fn(
+    'SessionStore.revokeByProofKey',
   )(function* (proofKeyThumbprint) {
     const revokedAt = yield* DateTime.now;
     const revokedSessionIds = yield* authSessions
       .revokeByProofKey({ proofKeyThumbprint, revokedAt })
-      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })));
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: 'revoke', cause })));
     yield* Ref.update(connectedSessionsRef, (current) => {
       const next = new Map(current);
       for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
@@ -1225,8 +1221,8 @@ const make = Effect.gen(function* () {
     return revokedSessionIds.length;
   });
 
-  const revokeAllExcept: SessionStore["Service"]["revokeAllExcept"] = Effect.fn(
-    "SessionStore.revokeAllExcept",
+  const revokeAllExcept: SessionStore['Service']['revokeAllExcept'] = Effect.fn(
+    'SessionStore.revokeAllExcept',
   )(function* (sessionId) {
     const revokedAt = yield* DateTime.now;
     const revokedSessionIds = yield* authSessions
@@ -1251,7 +1247,7 @@ const make = Effect.gen(function* () {
         revokedSessionIds,
         (revokedSessionId) => emitRemoved(revokedSessionId),
         {
-          concurrency: "unbounded",
+          concurrency: 'unbounded',
           discard: true,
         },
       );
@@ -1296,7 +1292,7 @@ const make = Effect.gen(function* () {
         const nextRemoval = Effect.gen(function* () {
           while (true) {
             const change = yield* PubSub.take(subscription);
-            if (change.type === "clientRemoved" && chain.includes(change.sessionId)) return;
+            if (change.type === 'clientRemoved' && chain.includes(change.sessionId)) return;
           }
         });
         let current = original.value;

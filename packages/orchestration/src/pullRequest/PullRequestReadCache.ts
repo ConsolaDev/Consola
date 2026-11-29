@@ -1,36 +1,36 @@
-import * as Cache from "effect/Cache";
-import * as Clock from "effect/Clock";
-import * as Equal from "effect/Equal";
-import * as Hash from "effect/Hash";
-import { PullRequestOperationError, PullRequestUnavailableError } from "@t3tools/contracts";
-import * as Digest from "effect/crypto/Digest";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Hex from "effect/encoding/Hex";
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import * as Persistable from "effect/persistence/Persistable";
-import * as PersistedCache from "effect/persistence/PersistedCache";
-import * as Persistence from "effect/persistence/Persistence";
-import * as ServerConfig from "../config.ts";
-import { detachStackFrame } from "../git/detachStackFrame.ts";
-import { forkParked } from "../serverActivation.ts";
+import * as Cache from 'effect/Cache';
+import * as Clock from 'effect/Clock';
+import * as Equal from 'effect/Equal';
+import * as Hash from 'effect/Hash';
+import { PullRequestOperationError, PullRequestUnavailableError } from '@t3tools/contracts';
+import * as Digest from 'effect/crypto/Digest';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Hex from 'effect/encoding/Hex';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import * as KeyValueStore from 'effect/persistence/KeyValueStore';
+import * as Persistable from 'effect/persistence/Persistable';
+import * as PersistedCache from 'effect/persistence/PersistedCache';
+import * as Persistence from 'effect/persistence/Persistence';
+import * as ServerConfig from '../config.ts';
+import { detachStackFrame } from '../git/detachStackFrame.ts';
+import { forkParked } from '../serverActivation.ts';
 
 const CONCURRENT_READS = 512;
 /** Invalidation excludes only reads whose scopes share its stripe, not every PR read. */
 const SCOPE_STRIPES = 64;
 // Entry filenames are the URI-encoded `<storeId>:<key>`; the scope revisions file has
 // no store id. Effect before 4.1 wrote `<storeId><key>`, still pruned here.
-const STORE_ID = "pr-v2";
+const STORE_ID = 'pr-v2';
 const ENTRY_FILE_NAME = new RegExp(`^${STORE_ID}(?:%3A)?[0-9a-f]{64}$`);
 /**
  * A file untouched for a day is long expired; the day only leaves slack for
@@ -46,7 +46,7 @@ const revisionCodec = Schema.fromJsonString(
 );
 class Read extends Persistable.Class<{
   payload: { key: string; revision: string; lookup: Effect.Effect<string, ReadError> };
-}>()("PullRequestRead", {
+}>()('PullRequestRead', {
   primaryKey: ({ key }) => key,
   success: Schema.Struct({
     payload: Schema.String,
@@ -56,10 +56,10 @@ class Read extends Persistable.Class<{
   error: Schema.Union([PullRequestOperationError, PullRequestUnavailableError]),
 }) {
   matchesRevision(revision: string | undefined): boolean {
-    const stored = revision?.split(":") ?? [];
+    const stored = revision?.split(':') ?? [];
     return this.revision
-      .split(":")
-      .every((value, index) => value === "" || value === stored[index]);
+      .split(':')
+      .every((value, index) => value === '' || value === stored[index]);
   }
 
   [Equal.symbol](that: unknown): boolean {
@@ -80,7 +80,7 @@ export class PullRequestReadCache extends Context.Service<
     ) => Effect.Effect<string, ReadError>;
     readonly invalidate: (scope: string) => Effect.Effect<void>;
   }
->()("@consola/orchestration/pullRequest/PullRequestReadCache") {}
+>()('@consola/orchestration/pullRequest/PullRequestReadCache') {}
 
 export const make = Effect.gen(function* () {
   const backing = yield* KeyValueStore.KeyValueStore;
@@ -98,14 +98,14 @@ export const make = Effect.gen(function* () {
     digester.digest(Digest.sha256, new TextEncoder().encode(key)).pipe(Effect.map(Hex.encode));
   const revisions = yield* Cache.makeWith(
     () =>
-      backing.get("revisions").pipe(
-        Effect.flatMap((raw) => Schema.decodeEffect(revisionCodec)(raw ?? "{}")),
+      backing.get('revisions').pipe(
+        Effect.flatMap((raw) => Schema.decodeEffect(revisionCodec)(raw ?? '{}')),
         Effect.catchTags({
-          SchemaError: Effect.fn("PullRequestReadCache.recoverRevisions")(function* () {
+          SchemaError: Effect.fn('PullRequestReadCache.recoverRevisions')(function* () {
             // Without scope revisions, persisted PR entries cannot be trusted.
             yield* backing.clear;
-            yield* Effect.logWarning("PR cache reset after invalid scope revisions");
-            return yield* Schema.decodeEffect(revisionCodec)("{}");
+            yield* Effect.logWarning('PR cache reset after invalid scope revisions');
+            return yield* Schema.decodeEffect(revisionCodec)('{}');
           }),
         }),
       ),
@@ -135,7 +135,7 @@ export const make = Effect.gen(function* () {
     },
   ).pipe(Effect.provide(Persistence.layerKvs));
   const refreshes = yield* Cache.makeWith(
-    Effect.fn("PullRequestReadCache.refresh")(function* (request: Read) {
+    Effect.fn('PullRequestReadCache.refresh')(function* (request: Read) {
       const stored = yield* cache.get(request);
       if (request.matchesRevision(stored.revision)) return stored;
       yield* cache.invalidate(request);
@@ -146,7 +146,7 @@ export const make = Effect.gen(function* () {
   // A cache entry keeps the fiber that filled it, whose lazy stack frames would keep the caller's
   // data (e.g. a whole sync sweep) alive until eviction.
   return PullRequestReadCache.of({
-    get: Effect.fn("PullRequestReadCache.get")(function* (key, lookup, scopes = []) {
+    get: Effect.fn('PullRequestReadCache.get')(function* (key, lookup, scopes = []) {
       if (!enabled) return yield* lookup;
       const read = yield* Effect.cached(lookup);
       return yield* Effect.gen(function* () {
@@ -155,9 +155,9 @@ export const make = Effect.gen(function* () {
         const revision = scopes
           .map((scope) => {
             const value = current[scope];
-            return value !== undefined && value.expiresAt > now ? value.revision : "";
+            return value !== undefined && value.expiresAt > now ? value.revision : '';
           })
-          .join(":");
+          .join(':');
         const request = new Read({ key: yield* digest(key), revision, lookup: read });
         const stored = yield* cache.get(request);
         return (
@@ -178,7 +178,7 @@ export const make = Effect.gen(function* () {
         lock.withPermits(1),
       );
     }, detachStackFrame),
-    invalidate: Effect.fn("PullRequestReadCache.invalidate")(
+    invalidate: Effect.fn('PullRequestReadCache.invalidate')(
       function* (scope) {
         const now = clock.currentTimeMillisUnsafe();
         const current = yield* Cache.get(revisions, undefined);
@@ -187,12 +187,12 @@ export const make = Effect.gen(function* () {
         );
         next[scope] = { revision: yield* random.uuidV4(), expiresAt: now + 60_000 };
         const encoded = yield* Schema.encodeEffect(revisionCodec)(next);
-        yield* backing.set("revisions", encoded);
+        yield* backing.set('revisions', encoded);
         yield* Cache.set(revisions, undefined, next);
       },
       Effect.catch(() => {
         enabled = false;
-        return Effect.logWarning("PR cache disabled after clearing failed");
+        return Effect.logWarning('PR cache disabled after clearing failed');
       }),
       Effect.uninterruptible,
       revisionWrites.withPermits(1),
@@ -206,7 +206,7 @@ export const make = Effect.gen(function* () {
  * The persisted cache drops an expired entry only when it is read again, so
  * files for PRs nobody reopens would otherwise stay forever.
  */
-export const pruneExpiredEntryFiles = Effect.fn("PullRequestReadCache.pruneExpiredEntryFiles")(
+export const pruneExpiredEntryFiles = Effect.fn('PullRequestReadCache.pruneExpiredEntryFiles')(
   function* (directory: string) {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -222,11 +222,11 @@ export const pruneExpiredEntryFiles = Effect.fn("PullRequestReadCache.pruneExpir
             ? fileSystem.remove(entryPath)
             : Effect.void,
         ),
-        Effect.catchReason("PlatformError", "NotFound", () => Effect.void),
+        Effect.catchReason('PlatformError', 'NotFound', () => Effect.void),
       );
     });
     if (failures.length > 0) {
-      yield* Effect.logWarning("Failed to prune some PR cache files", {
+      yield* Effect.logWarning('Failed to prune some PR cache files', {
         failed: failures.length,
         cause: failures[0],
       });
@@ -238,7 +238,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
-    const directory = path.join(config.providerStatusCacheDir, "pull-requests");
+    const directory = path.join(config.providerStatusCacheDir, 'pull-requests');
     return Layer.effect(PullRequestReadCache, make).pipe(
       Layer.provide(
         // Memoize cleanup acquisition with the store; Layer.tap runs per consumer.
@@ -246,7 +246,7 @@ export const layer = Layer.unwrap(
           forkParked(
             pruneExpiredEntryFiles(directory).pipe(
               Effect.catch((cause) =>
-                Effect.logWarning("Failed to prune PR cache files", { cause }),
+                Effect.logWarning('Failed to prune PR cache files', { cause }),
               ),
               Effect.repeat(Schedule.spaced(Duration.hours(1))),
             ),
@@ -255,7 +255,7 @@ export const layer = Layer.unwrap(
           Layer.provideMerge(KeyValueStore.layerFileSystem(directory)),
           Layer.catch(() =>
             Layer.effectDiscard(
-              Effect.logWarning("PR cache directory unavailable; using memory cache"),
+              Effect.logWarning('PR cache directory unavailable; using memory cache'),
             ).pipe(Layer.provideMerge(KeyValueStore.layerMemory)),
           ),
         ),

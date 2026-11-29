@@ -1,14 +1,14 @@
-import { ThreadId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as SqlClient from "effect/sql/SqlClient";
+import { ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as SqlClient from 'effect/sql/SqlClient';
 
-import * as EventStore from "../EventStore.ts";
-import * as ProjectionStore from "../ProjectionStore.ts";
+import * as EventStore from '../EventStore.ts';
+import * as ProjectionStore from '../ProjectionStore.ts';
 
 export interface ProjectionReplayVerification {
   readonly valid: boolean;
@@ -21,7 +21,7 @@ export interface ProjectionReplayVerification {
 }
 
 export class ProjectionReplayError extends Schema.TaggedError<ProjectionReplayError>()(
-  "ProjectionReplayError",
+  'ProjectionReplayError',
   { cause: Schema.Defect() },
 ) {}
 
@@ -35,7 +35,7 @@ export class ProjectionReplay extends Context.Service<
     readonly verify: Effect.Effect<ProjectionReplayVerification, ProjectionReplayError>;
     readonly rebuild: Effect.Effect<ProjectionReplayVerification, ProjectionReplayError>;
   }
->()("@consola/orchestration/orchestration-v2/testkit/ProjectionReplay") {}
+>()('@consola/orchestration/orchestration-v2/testkit/ProjectionReplay') {}
 
 type ProjectionMetadataRow = {
   readonly schema_version: number;
@@ -130,7 +130,7 @@ export const layer: Layer.Layer<
               .pipe(Stream.runCollect);
             for (const stored of page) {
               yield* projectionStore.apply(stored.event);
-              if (stored.event.type === "turn-item.updated") {
+              if (stored.event.type === 'turn-item.updated') {
                 yield* sql`
                 INSERT INTO orchestration_v2_turn_item_positions (
                   thread_id,

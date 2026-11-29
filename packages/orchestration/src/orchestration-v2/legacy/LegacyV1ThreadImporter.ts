@@ -1,8 +1,8 @@
 import {
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
-} from "../../sourceControl/threadPullRequests.ts";
-import { DEFAULT_MODEL } from "@consola/harness-core";
+} from '../../sourceControl/threadPullRequests.ts';
+import { DEFAULT_MODEL } from '@consola/harness-core';
 import {
   ChatAttachment,
   OrchestrationMessageContext,
@@ -20,22 +20,22 @@ import {
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
   TurnItemId,
-} from "@consola/conversation";
-import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+} from '@consola/conversation';
+import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
-import * as EventSink from "../EventSink.ts";
-import { randomUuidV4 } from "@consola/harness-core/server/randomUuid";
+import * as EventSink from '../EventSink.ts';
+import { randomUuidV4 } from '@consola/harness-core/server/randomUuid';
 
-const IMPORT_EVENT_PREFIX = "migration:v1";
+const IMPORT_EVENT_PREFIX = 'migration:v1';
 const TRANSCRIPT_EVENT_BATCH_SIZE = 100;
 
 interface LegacyThreadRow {
@@ -72,7 +72,7 @@ interface LegacyRepairRow extends LegacyThreadRow {
 interface LegacyMessageRow {
   readonly message_id: string;
   readonly thread_id: string;
-  readonly role: "user" | "assistant";
+  readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly attachments_json: string | null;
   readonly context_json?: string | null;
@@ -93,7 +93,7 @@ export interface LegacyV1ImportSummary {
 }
 
 export class LegacyV1ThreadImportError extends Schema.TaggedError<LegacyV1ThreadImportError>()(
-  "LegacyV1ThreadImportError",
+  'LegacyV1ThreadImportError',
   {
     operation: Schema.String,
     threadId: Schema.optional(ThreadId),
@@ -119,7 +119,7 @@ export interface LegacyV1ThreadImporterShape {
 export class LegacyV1ThreadImporter extends Context.Service<
   LegacyV1ThreadImporter,
   LegacyV1ThreadImporterShape
->()("@consola/orchestration/orchestration-v2/legacy/LegacyV1ThreadImporter") {}
+>()('@consola/orchestration/orchestration-v2/legacy/LegacyV1ThreadImporter') {}
 
 const decodeModelSelection = Schema.decodeUnknownOption(ModelSelection);
 const decodeAttachments = Schema.decodeUnknownOption(Schema.Array(ChatAttachment));
@@ -144,7 +144,7 @@ function modelSelectionFor(row: LegacyThreadRow) {
       ? Option.none()
       : decodeModelSelection(parseJson(row.model_selection_json));
   return Option.getOrElse(decoded, () => ({
-    instanceId: ProviderInstanceId.make("codex"),
+    instanceId: ProviderInstanceId.make('codex'),
     model: DEFAULT_MODEL,
   }));
 }
@@ -169,21 +169,21 @@ function branchPullRequestFor(row: LegacyThreadRow) {
   return Option.getOrNull(decodeLinkedPullRequest(parseJson(row.branch_pull_request_json)));
 }
 
-function runtimeModeFor(value: string): OrchestrationV2AppThread["runtimeMode"] {
-  return value === "approval-required" ||
-    value === "auto-accept-edits" ||
-    value === "auto" ||
-    value === "full-access"
+function runtimeModeFor(value: string): OrchestrationV2AppThread['runtimeMode'] {
+  return value === 'approval-required' ||
+    value === 'auto-accept-edits' ||
+    value === 'auto' ||
+    value === 'full-access'
     ? value
-    : "full-access";
+    : 'full-access';
 }
 
-function interactionModeFor(value: string): OrchestrationV2AppThread["interactionMode"] {
-  return value === "plan" ? "plan" : "default";
+function interactionModeFor(value: string): OrchestrationV2AppThread['interactionMode'] {
+  return value === 'plan' ? 'plan' : 'default';
 }
 
-function settledOverrideFor(value: string | null): OrchestrationV2AppThread["settledOverride"] {
-  return value === "settled" || value === "active" ? value : null;
+function settledOverrideFor(value: string | null): OrchestrationV2AppThread['settledOverride'] {
+  return value === 'settled' || value === 'active' ? value : null;
 }
 
 // V1 rows can hold unparseable timestamps; fall back to another time rather than fail the import.
@@ -215,11 +215,11 @@ function importedThread(row: LegacyThreadRow, importedAt: DateTime.Utc): Orchest
       ? [...pullRequests, legacyLink]
       : pullRequests;
   return {
-    createdBy: "system",
-    creationSource: "server",
+    createdBy: 'system',
+    creationSource: 'server',
     id: threadId,
     projectId: ProjectId.make(row.project_id),
-    title: row.title.trim() === "" ? "Untitled thread" : row.title,
+    title: row.title.trim() === '' ? 'Untitled thread' : row.title,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: runtimeModeFor(row.runtime_mode),
@@ -231,7 +231,7 @@ function importedThread(row: LegacyThreadRow, importedAt: DateTime.Utc): Orchest
     branchPullRequest: branchPullRequestFor(row),
     activeOrderKey: row.active_order_key?.trim() || null,
     activeProviderThreadId: null,
-    historyOrigin: "v1_import",
+    historyOrigin: 'v1_import',
     lineage: {
       parentThreadId: null,
       relationshipToParent: null,
@@ -265,8 +265,8 @@ function messageEvents(
   const attachments = attachmentsFor(row);
   const context = contextFor(row);
   const message: OrchestrationV2ConversationMessage = {
-    createdBy: row.role === "user" ? "user" : "agent",
-    creationSource: "server",
+    createdBy: row.role === 'user' ? 'user' : 'agent',
+    creationSource: 'server',
     id: messageId,
     threadId,
     runId: null,
@@ -289,28 +289,28 @@ function messageEvents(
     nativeItemRef: null,
     parentItemId: null,
     ordinal: row.ordinal,
-    status: row.is_streaming === 1 ? ("interrupted" as const) : ("completed" as const),
+    status: row.is_streaming === 1 ? ('interrupted' as const) : ('completed' as const),
     title: null,
     startedAt: createdAt,
     completedAt: updatedAt,
     updatedAt,
   };
   const turnItem: OrchestrationV2TurnItem =
-    row.role === "user"
+    row.role === 'user'
       ? {
           ...baseTurnItem,
-          createdBy: "user",
-          creationSource: "server",
-          type: "user_message",
+          createdBy: 'user',
+          creationSource: 'server',
+          type: 'user_message',
           messageId,
-          inputIntent: "turn_start",
+          inputIntent: 'turn_start',
           text: row.text,
           ...(context !== undefined ? { context } : {}),
           attachments,
         }
       : {
           ...baseTurnItem,
-          type: "assistant_message",
+          type: 'assistant_message',
           messageId,
           text: row.text,
           ...(context !== undefined ? { context } : {}),
@@ -319,14 +319,14 @@ function messageEvents(
   return [
     {
       id: EventId.make(`${IMPORT_EVENT_PREFIX}:message:${row.message_id}`),
-      type: "message.updated",
+      type: 'message.updated',
       threadId,
       occurredAt: updatedAt,
       payload: message,
     },
     {
       id: EventId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${row.message_id}`),
-      type: "turn-item.updated",
+      type: 'turn-item.updated',
       threadId,
       occurredAt: updatedAt,
       payload: turnItem,
@@ -369,7 +369,7 @@ const make = Effect.gen(function* () {
       ORDER BY created_at ASC, message_id ASC
     `.pipe(NodeSqliteClient.readOnly);
 
-  const listShellMessages = Effect.fn("LegacyV1ThreadImporter.listShellMessages")(function* (
+  const listShellMessages = Effect.fn('LegacyV1ThreadImporter.listShellMessages')(function* (
     threadId: ThreadId,
   ) {
     const latest = yield* sql<LegacyMessageRow>`
@@ -535,7 +535,7 @@ const make = Effect.gen(function* () {
             id: EventId.make(
               `${IMPORT_EVENT_PREFIX}:thread:${row.thread_id}:metadata-repair:${repairId}`,
             ),
-            type: "thread.metadata-updated",
+            type: 'thread.metadata-updated',
             threadId: repaired.id,
             providerInstanceId: repaired.providerInstanceId,
             occurredAt: now,
@@ -590,7 +590,7 @@ const make = Effect.gen(function* () {
       const events: Array<OrchestrationV2DomainEvent> = [
         {
           id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${row.thread_id}:created`),
-          type: "thread.created",
+          type: 'thread.created',
           threadId: thread.id,
           providerInstanceId: thread.providerInstanceId,
           occurredAt: thread.createdAt,
@@ -599,7 +599,7 @@ const make = Effect.gen(function* () {
         ...previews.flatMap((message) => messageEvents(message, now)),
         {
           id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${row.thread_id}:shell`),
-          type: "thread.metadata-updated",
+          type: 'thread.metadata-updated',
           threadId: thread.id,
           providerInstanceId: thread.providerInstanceId,
           occurredAt: thread.updatedAt,
@@ -655,7 +655,7 @@ const make = Effect.gen(function* () {
   });
 
   const reconcileShells = reconcileShellsBase.pipe(
-    Effect.mapError((cause) => new LegacyV1ThreadImportError({ operation: "import", cause })),
+    Effect.mapError((cause) => new LegacyV1ThreadImportError({ operation: 'import', cause })),
   );
 
   const pendingThreadCount = sql<{ readonly count: number }>`
@@ -680,7 +680,7 @@ const make = Effect.gen(function* () {
     NodeSqliteClient.readOnly,
     Effect.map((rows) => rows[0]?.count ?? 0),
     Effect.mapError(
-      (cause) => new LegacyV1ThreadImportError({ operation: "inspect pending", cause }),
+      (cause) => new LegacyV1ThreadImportError({ operation: 'inspect pending', cause }),
     ),
   );
 
@@ -765,7 +765,7 @@ const make = Effect.gen(function* () {
           Effect.mapError(
             (cause) =>
               new LegacyV1ThreadImportError({
-                operation: "hydrate transcript for",
+                operation: 'hydrate transcript for',
                 threadId,
                 cause,
               }),
@@ -786,7 +786,7 @@ const make = Effect.gen(function* () {
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterrupts(cause),
           (cause) =>
-            Effect.logWarning("Failed to hydrate migrated v1 thread transcript", {
+            Effect.logWarning('Failed to hydrate migrated v1 thread transcript', {
               threadId: row.thread_id,
               cause,
             }).pipe(
@@ -815,7 +815,7 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) =>
       Cause.hasInterrupts(cause)
         ? Effect.failCause(Cause.fromReasons<never>(cause.reasons.filter(Cause.isInterruptReason)))
-        : Effect.logWarning("Legacy v1 transcript background import stopped", { cause }).pipe(
+        : Effect.logWarning('Legacy v1 transcript background import stopped', { cause }).pipe(
             Effect.as({ importedThreadCount: 0, importedMessageCount: 0 }),
           ),
     ),
