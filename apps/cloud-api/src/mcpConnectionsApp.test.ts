@@ -213,8 +213,8 @@ describe('MCP connections', () => {
       owner,
     );
     expect(page.status).toBe(200);
-    expect(page.body.connections.map((c: any) => [c.name, c.access])).toEqual([
-      ['tracker', 'write'],
+    expect(page.body.connections.map((c: any) => [c.name, c.access, c.shadowed])).toEqual([
+      ['tracker', 'write', false],
     ]);
     expect(page.body.agents).toEqual([]);
 

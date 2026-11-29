@@ -111,8 +111,14 @@ export type AgentServerView = {
   tools: string[];
 };
 
-/** A connection a factory may use, with the access its grant gives. */
-export type FactoryConnectionView = McpConnectionView & { access: ConnectionAccess };
+/**
+ * A connection a factory may use, with the access its grant gives. `shadowed`: a workspace
+ * connection whose name the factory's own connection also uses, so agents use the own one.
+ */
+export type FactoryConnectionView = McpConnectionView & {
+  access: ConnectionAccess;
+  shadowed: boolean;
+};
 
 /** An agent of a factory's latest files, with the servers it names and what keeps them from it. */
 export type AgentServersView = {
@@ -636,12 +642,20 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         latestTeam(workspaceId, factory),
       ]);
       const available = availableToFactory(factory.id, all, grants, lists);
-      const access = new Map(available.map((a) => [a.connectionId, a.access]));
+      const access = new Map(available.map((a) => [a.connectionId, a]));
+      const ownNames = new Set(available.filter((a) => a.ownedByFactory).map((a) => a.name));
       const connections = all.flatMap((c) => {
         const held = access.get(c.connectionId);
         return held === undefined
           ? []
-          : [{ ...viewOf(c, grants, lists.get(c.connectionId), seen), access: held }];
+          : [
+              {
+                ...viewOf(c, grants, lists.get(c.connectionId), seen),
+                access: held.access,
+                // The factory's own connection of a name wins in resolution (`resolveAgentServers`).
+                shadowed: !held.ownedByFactory && ownNames.has(held.name),
+              },
+            ];
       });
       return {
         kind: 'found',

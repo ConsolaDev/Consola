@@ -151,9 +151,17 @@ export const McpConnections = z
   });
 
 const McpFactoryConnection = z
-  .strictObject({ ...McpConnection.shape, access: z.enum(MCP_ACCESS) })
+  .strictObject({
+    ...McpConnection.shape,
+    access: z.enum(MCP_ACCESS),
+    shadowed: z.boolean().openapi({
+      description:
+        'True for a workspace connection whose name the factory’s own connection also uses: agents use the own one, so this one is listed but not used.',
+    }),
+  })
   .openapi('McpFactoryConnection', {
-    description: 'A connection a factory may use, with the access its grant gives.',
+    description:
+      'A connection a factory may use, with the access its grant gives and whether the factory’s own connection of the same name shadows it.',
   });
 
 const McpServerProblem = z

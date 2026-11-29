@@ -6682,7 +6682,7 @@ export interface components {
             connections: components["schemas"]["McpFactoryConnection"][];
             agents: components["schemas"]["McpAgentServers"][];
         };
-        /** @description A connection a factory may use, with the access its grant gives. */
+        /** @description A connection a factory may use, with the access its grant gives and whether the factory’s own connection of the same name shadows it. */
         McpFactoryConnection: {
             connectionId: string;
             /** @description The name agents’ files use for the server. */
@@ -6711,6 +6711,8 @@ export interface components {
             grants: components["schemas"]["McpGrant"][];
             /** @enum {string} */
             access: "read" | "write";
+            /** @description True for a workspace connection whose name the factory’s own connection also uses: agents use the own one, so this one is listed but not used. */
+            shadowed: boolean;
         };
         /** @description An agent of the factory’s latest files, the servers it names and what stops them. */
         McpAgentServers: {

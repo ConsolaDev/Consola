@@ -730,7 +730,7 @@ describe('forFactory', () => {
     const answer = await mcp.forFactory(gus(), support.id);
     if (answer.kind !== 'found') throw new Error(`not found: ${answer.kind}`);
     expect(answer.view.canManage).toBe(false);
-    expect(answer.view.connections).toEqual([{ ...shared, access: 'read' }]);
+    expect(answer.view.connections).toEqual([{ ...shared, access: 'read', shadowed: false }]);
     const codes = (agent: string) =>
       answer.view.agents.find((a) => a.agent === agent)?.problems.map((p) => [p.server, p.code]);
     expect(answer.view.agents.map((a) => [a.agent, a.servers])).toEqual([
@@ -754,6 +754,30 @@ describe('forFactory', () => {
       [null, 'not_in_cloud_runs_yet'],
     ]);
     expect(codes('quiet')).toEqual([]);
+  });
+
+  it('marks a workspace connection the factory’s own of the same name shadows, and resolves the own one', async () => {
+    const { support } = await sprocket();
+    const mcp = connectionsWith({ probe: fakeProbe().probe });
+    const own = await added(mcp, {
+      ...linear,
+      owner: { kind: 'factory', factoryId: support.id },
+    });
+    const shared = await added(mcp, {
+      ...linear,
+      grants: [{ factoryId: support.id, access: 'write' }],
+    });
+    await withFiles(support, [agentFile('orchestrator', 'mcpServers:\n  - linear')]);
+
+    const answer = await mcp.forFactory(gus(), support.id);
+    if (answer.kind !== 'found') throw new Error(`not found: ${answer.kind}`);
+    const flags = answer.view.connections.map((c) => [c.connectionId, c.shadowed]);
+    expect(flags).toHaveLength(2);
+    expect(flags).toContainEqual([own.connectionId, false]);
+    expect(flags).toContainEqual([shared.connectionId, true]);
+    expect(answer.view.agents[0]?.servers).toEqual([
+      { name: 'linear', connectionId: own.connectionId, tools: ['list_issues'] },
+    ]);
   });
 
   it('gives no agents for a factory with no team, and not-found for one the caller cannot see', async () => {
