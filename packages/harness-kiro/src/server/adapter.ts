@@ -112,7 +112,7 @@ const kiroCompactSession = {
           ? Effect.void
           : Effect.fail(
               new EffectAcpErrors.AcpRequestError({
-                code: -32603,
+                code: -32_603,
                 errorMessage: 'Kiro could not compact the conversation.',
                 method: KIRO_COMPACT_METHOD,
                 data: result,
@@ -143,7 +143,7 @@ const kiroSteering = {
           onNone: () =>
             Effect.fail(
               new EffectAcpErrors.AcpRequestError({
-                code: -32603,
+                code: -32_603,
                 errorMessage: 'Kiro did not queue the steering message.',
                 method: KIRO_STEER_METHOD,
                 data: result,

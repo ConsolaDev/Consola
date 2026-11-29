@@ -100,7 +100,7 @@ it.layer(NodeServices.layer)('readAntigravityChildWork', (it) => {
   it.effect('matches a permission-prompt call by its launch text, only when unique', () =>
     Effect.gen(function* () {
       const other = { role: 'Test Runner', prompt: 'Run the tests' };
-      const long = { role: 'Long Reader', prompt: `Read this:\n🚀${'x'.repeat(7_999)}` };
+      const long = { role: 'Long Reader', prompt: `Read this:\n🚀${'x'.repeat(7999)}` };
       // A role's leading byte order mark is part of its text.
       const marked = { role: '\uFEFFMarked', prompt: 'Check the mark' };
       const { profile } = yield* makeProfile({
@@ -148,7 +148,7 @@ it.layer(NodeServices.layer)('readAntigravityChildWork', (it) => {
       expect(longMatch.map((child) => child.prompt)).toEqual([long.prompt]);
       const savedLaunch = {
         title: long.role,
-        prompt: `[Earlier output truncated]\n\n\uDE80${'x'.repeat(7_999)}`,
+        prompt: `[Earlier output truncated]\n\n\uDE80${'x'.repeat(7999)}`,
       };
       expect((yield* read(profile, opaque, savedLaunch)).map((child) => child.prompt)).toEqual([
         long.prompt,
@@ -237,7 +237,7 @@ it.layer(NodeServices.layer)('readAntigravityChildWork', (it) => {
       expect(child?.truncated).toBe(true);
       expect(child?.steps?.length).toBeLessThan(40);
       expect(child?.steps?.at(-1)?.text).toBe('marker 4242 found');
-      expect(child?.steps?.[0]?.text?.length).toBeLessThanOrEqual(4_001);
+      expect(child?.steps?.[0]?.text?.length).toBeLessThanOrEqual(4001);
 
       const lastLine = JSON.stringify(transcriptLines[3]) + '\n';
       const step = { step_index: 2, type: 'VIEW_FILE', content: '' };
@@ -654,7 +654,7 @@ it.layer(NodeServices.layer)('readAntigravityChildWork', (it) => {
         step_index: 0,
         type: 'VIEW_FILE',
         status: 'DONE',
-        content: 'x'.repeat(1_000),
+        content: 'x'.repeat(1000),
       });
       const transcript = `${Array.from({ length: 300 }, () => filler).join('\n')}\n`;
       const { profile } = yield* makeProfile({
@@ -739,7 +739,7 @@ it.layer(NodeServices.layer)('readAntigravityChildWork', (it) => {
           step_index: 0,
           type: 'GENERIC',
           status: 'DONE',
-          content: 'x'.repeat(8_000),
+          content: 'x'.repeat(8000),
         });
         yield* write(
           ['logs', 'transcript.jsonl'],

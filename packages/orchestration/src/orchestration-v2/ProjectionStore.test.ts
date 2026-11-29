@@ -3764,7 +3764,7 @@ it.effect('SQL snapshot windows leave handoff bodies in SQLite without changing 
         messages: [
           {
             role: 'user' as const,
-            text: 'Earlier request '.repeat(1_000),
+            text: 'Earlier request '.repeat(1000),
             threadId,
             runId: null,
             itemId: earlierItemId,
@@ -4149,14 +4149,14 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         usedTokens: 12_000,
         maxTokens: 200_000,
         inputTokens: 11_000,
-        outputTokens: 1_000,
+        outputTokens: 1000,
         updatedAt: '2026-08-29T12:00:00.000Z',
       } as const;
       const replacementUsage = {
         usedTokens: 18_000,
         maxTokens: 200_000,
         inputTokens: 16_000,
-        outputTokens: 2_000,
+        outputTokens: 2000,
         updatedAt: '2026-08-29T12:00:01.000Z',
       } as const;
 
@@ -4293,10 +4293,10 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         },
       });
 
-      for (let ordinal = 1; ordinal <= 1_000; ordinal += 1) {
+      for (let ordinal = 1; ordinal <= 1000; ordinal += 1) {
         const id = `turn-item:bounded-sql-history:${ordinal}`;
         const runId = `run:bounded-sql-history:${ordinal}`;
-        const message = ordinal === 1 || ordinal === 1_000;
+        const message = ordinal === 1 || ordinal === 1000;
         yield* sql`
           INSERT INTO orchestration_v2_projection_runs (
             run_id, thread_id, ordinal, provider, provider_thread_id, status,
@@ -4363,7 +4363,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         `;
       }
 
-      for (const ordinal of [1, 1_000]) {
+      for (const ordinal of [1, 1000]) {
         yield* projectionStore.apply({
           id: EventId.make(`event:bounded-sql-history:message:${ordinal}`),
           type: 'message.updated',
@@ -4465,7 +4465,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
           runId: RunId.make('run:bounded-sql-history:1000'),
           nodeId: NodeId.make('node:bounded-sql-history:1000'),
           parentCheckpointId: null,
-          ordinalWithinScope: 1_000,
+          ordinalWithinScope: 1000,
           appRunOrdinal: null,
           ref: CheckpointRef.make('refs/t3/bounded-sql-history/repository/1000'),
           status: 'ready',
@@ -4485,7 +4485,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         assert.lengthOf(snapshot.projection.runs, 76);
         assert.lengthOf(snapshot.projection.visibleTurnItems, 76);
         assert.strictEqual(snapshot.projection.turnItems[0]?.ordinal, 925);
-        assert.strictEqual(snapshot.projection.turnItems.at(-1)?.ordinal, 1_000);
+        assert.strictEqual(snapshot.projection.turnItems.at(-1)?.ordinal, 1000);
         assert.deepEqual(
           snapshot.projection.messages.map((message) => message.id),
           [MessageId.make('message:bounded-sql-history:1000')],
@@ -4969,13 +4969,13 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       }
 
       assert.isAtLeast(pageCount, 3);
-      assert.lengthOf(loadedIds, 1_000);
-      assert.strictEqual(new Set(loadedIds).size, 1_000);
+      assert.lengthOf(loadedIds, 1000);
+      assert.strictEqual(new Set(loadedIds).size, 1000);
       assert.deepEqual(
         loadedIds.toSorted(
           (left, right) => Number(left.split(':').at(-1)) - Number(right.split(':').at(-1)),
         ),
-        Array.from({ length: 1_000 }, (_, index) => `turn-item:bounded-sql-history:${index + 1}`),
+        Array.from({ length: 1000 }, (_, index) => `turn-item:bounded-sql-history:${index + 1}`),
       );
 
       yield* setNewestTurnType('command_execution');
@@ -5603,7 +5603,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
           })}
         )
       `;
-      for (let ordinal = 1_001; ordinal <= 1_100; ordinal += 1) {
+      for (let ordinal = 1001; ordinal <= 1100; ordinal += 1) {
         const id = `turn-item:bounded-sql-history:hidden:${ordinal}`;
         yield* sql`
           INSERT INTO orchestration_v2_projection_turn_items (
@@ -5645,7 +5645,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         snapshotSequence: hiddenSuffixSnapshot.snapshotSequence,
       });
       assert.lengthOf(hiddenSuffixPage.projection.visibleTurnItems, 75);
-      assert.strictEqual(hiddenSuffixPage.latestLocalTurnOrdinal, 1_100);
+      assert.strictEqual(hiddenSuffixPage.latestLocalTurnOrdinal, 1100);
       assert.isTrue(hiddenSuffixPage.hasMoreHistory);
       assert.isFalse(
         hiddenSuffixPage.projection.visibleTurnItems.some((row) =>
@@ -5694,7 +5694,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
           })}
         )
       `;
-      for (let ordinal = 1_101; ordinal <= 1_200; ordinal += 1) {
+      for (let ordinal = 1101; ordinal <= 1200; ordinal += 1) {
         const id = `turn-item:bounded-sql-history:cancelled:${ordinal}`;
         yield* sql`
           INSERT INTO orchestration_v2_projection_turn_items (
@@ -5811,7 +5811,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
           projection: cancelledSuffixSnapshot.projection,
           snapshotSequence: cancelledSuffixSnapshot.snapshotSequence,
         });
-        assert.strictEqual(cancelledSuffixPage.latestLocalTurnOrdinal, 1_202);
+        assert.strictEqual(cancelledSuffixPage.latestLocalTurnOrdinal, 1202);
         assert.lengthOf(cancelledSuffixPage.projection.visibleTurnItems, 75);
         assert.isFalse(
           cancelledSuffixPage.projection.visibleTurnItems.some((row) =>
@@ -5977,10 +5977,10 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       `;
       yield* insertInterruptItem({
         id: interruptRequestId,
-        ordinal: 1_201,
+        ordinal: 1201,
         type: 'run_interrupt_request',
       });
-      for (let ordinal = 1_202; ordinal <= 1_281; ordinal += 1) {
+      for (let ordinal = 1202; ordinal <= 1281; ordinal += 1) {
         const id = `turn-item:bounded-sql-history:interrupt-filler:${ordinal}`;
         yield* sql`
           INSERT INTO orchestration_v2_projection_turn_items (
@@ -6014,7 +6014,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       }
       yield* insertInterruptItem({
         id: interruptResultId,
-        ordinal: 1_282,
+        ordinal: 1282,
         type: 'run_interrupt_result',
       });
 
@@ -6582,7 +6582,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       const now = yield* DateTime.now;
       const nowIso = DateTime.formatIso(now);
       // Seeded, so every run builds the same threads.
-      let seed = 0x5eed;
+      let seed = 0x5e_ed;
       const random = () => {
         seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
         return seed / 2 ** 32;
@@ -7628,8 +7628,8 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
 
       const lookupPlans: Array<readonly string[]> = [];
       for (const [from, to] of [
-        [1, 1_000],
-        [1_001, 10_000],
+        [1, 1000],
+        [1001, 10_000],
       ] as const) {
         yield* addHistory(from, to);
         const { ids, plan } = yield* readItems(threadId, selectedRunId);

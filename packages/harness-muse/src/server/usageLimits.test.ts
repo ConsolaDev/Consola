@@ -8,10 +8,10 @@ import {
 } from './usageLimits.ts';
 
 const usage = {
-  observedAtMs: 1791447762610,
+  observedAtMs: 1_791_447_762_610,
   tier: 'tier-1',
-  window: { usedPercent: 0, windowDurationMins: 300, resetsAtMs: 1791465557000 },
-  weekly: { usedPercent: 5, resetsAtMs: 1791763200000 },
+  window: { usedPercent: 0, windowDurationMins: 300, resetsAtMs: 1_791_465_557_000 },
+  weekly: { usedPercent: 5, resetsAtMs: 1_791_763_200_000 },
 } satisfies MuseSubscriptionUsage;
 const nowMs = usage.observedAtMs;
 const realRefusal =
@@ -79,7 +79,7 @@ describe('Muse account usage', () => {
           label: 'Weekly',
           usedPercent: 5,
           resetsAt: '2026-10-12T00:00:00.000Z',
-          windowDurationMins: 10080,
+          windowDurationMins: 10_080,
         },
       ],
     });

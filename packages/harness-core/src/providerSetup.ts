@@ -72,7 +72,7 @@ export const ProviderAuthResponse = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal('terminal'),
-    data: Schema.String.check(Schema.isMaxLength(4_096)),
+    data: Schema.String.check(Schema.isMaxLength(4096)),
     // `data` holds one byte per UTF-16 code unit, as in `TerminalWriteInput`.
     binary: Schema.optionalKey(Schema.Boolean),
     size: Schema.optionalKey(
@@ -237,7 +237,7 @@ export const ChatGptHandoffInput = Schema.Struct({
   instanceId: ProviderInstanceId,
   environmentId: EnvironmentId,
   attemptId: Schema.String.check(Schema.isMaxLength(128)),
-  returnUrl: Schema.String.check(Schema.isMaxLength(4_096)),
+  returnUrl: Schema.String.check(Schema.isMaxLength(4096)),
   profile: Schema.NullOr(ChatGptReconnectProfile),
 });
 export type ChatGptHandoffInput = typeof ChatGptHandoffInput.Type;

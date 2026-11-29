@@ -28,12 +28,12 @@ describe('thread title context', () => {
   it("keeps a user's scope change despite long assistant output", () => {
     const result = formatThreadTitleContext([
       { role: 'user', text: 'Review QR sharing' },
-      { role: 'assistant', text: 'Old findings. '.repeat(2_000) },
+      { role: 'assistant', text: 'Old findings. '.repeat(2000) },
       { role: 'user', text: 'Focus on pairing expiry instead. Keep remote access working.' },
-      { role: 'assistant', text: 'Implementation details. '.repeat(2_000) },
+      { role: 'assistant', text: 'Implementation details. '.repeat(2000) },
       { role: 'user', text: 'Merge it when green.' },
     ]);
-    expect(result.message.length).toBeLessThanOrEqual(8_000);
+    expect(result.message.length).toBeLessThanOrEqual(8000);
     expect(result.message).toContain('USER:\nReview QR sharing');
     expect(result.message).toContain(
       'USER:\nFocus on pairing expiry instead. Keep remote access working.',
@@ -45,7 +45,7 @@ describe('thread title context', () => {
   it('retains both ends and role labels in long user messages', () => {
     const result = formatThreadTitleContext([
       { role: 'system', text: 'System instructions' },
-      { role: 'user', text: `Fix Android pairing. ${'logs '.repeat(3_000)}Keep iOS behavior.` },
+      { role: 'user', text: `Fix Android pairing. ${'logs '.repeat(3000)}Keep iOS behavior.` },
       { role: 'assistant', text: 'Found the cause.' },
     ]);
     expect(result.message).toContain('USER:\nFix Android pairing.');

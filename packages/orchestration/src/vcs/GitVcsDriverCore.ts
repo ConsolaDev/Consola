@@ -91,7 +91,7 @@ const RANGE_DIFF_PATCH_MAX_OUTPUT_BYTES = 59_000;
 const REVIEW_DIFF_PATCH_MAX_OUTPUT_BYTES = 120_000;
 const REVIEW_METADATA_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 // Temporary-index git add scales poorly (50k files took ~30 s); report incomplete totals above this cap.
-const REVIEW_UNTRACKED_MAX_FILES = 5_000;
+const REVIEW_UNTRACKED_MAX_FILES = 5000;
 const REVIEW_TRACKED_PREVIEW_CAPACITY = 16;
 const REVIEW_TRACKED_PREVIEW_TTL_MS = 30_000;
 // git diff reads every untracked byte (~5 ms/MB), so larger untracked input stays out of the review index.
@@ -134,8 +134,8 @@ const STATUS_UPSTREAM_FETCH_TIMEOUT = Duration.minutes(5);
 
 const STATUS_UPSTREAM_REFRESH_FAILURE_BASE_COOLDOWN = Duration.seconds(30);
 const STATUS_UPSTREAM_REFRESH_FAILURE_MAX_COOLDOWN = Duration.minutes(15);
-const STATUS_UPSTREAM_REFRESH_CACHE_CAPACITY = 2_048;
-const REPOSITORY_PATHS_CACHE_CAPACITY = 2_048;
+const STATUS_UPSTREAM_REFRESH_CACHE_CAPACITY = 2048;
+const REPOSITORY_PATHS_CACHE_CAPACITY = 2048;
 const REPOSITORY_PATHS_CACHE_TTL = Duration.minutes(10);
 const REPOSITORY_PATHS_REFRESH_COALESCE_TTL = Duration.seconds(5);
 const NON_REPOSITORY_PATHS_CACHE_TTL = Duration.seconds(1);
@@ -1751,7 +1751,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       ['show-ref', '--verify', '--quiet', `refs/heads/${refName}`],
       {
         allowNonZeroExit: true,
-        timeoutMs: 5_000,
+        timeoutMs: 5000,
       },
     ).pipe(Effect.map((result) => result.exitCode === 0));
 
@@ -2067,7 +2067,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       cwd,
       ['rev-parse', '--git-common-dir'],
       {
-        timeoutMs: 5_000,
+        timeoutMs: 5000,
         allowNonZeroExit: true,
       },
     );
@@ -2103,7 +2103,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       cwd,
       ['rev-parse', '--show-toplevel'],
       {
-        timeoutMs: 5_000,
+        timeoutMs: 5000,
         allowNonZeroExit: true,
       },
     );
@@ -2116,7 +2116,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
 
   const readCurrentBranch = (operation: string, cwd: string) =>
     executeGit(operation, cwd, ['symbolic-ref', '--quiet', 'HEAD'], {
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
       allowNonZeroExit: true,
     }).pipe(
       Effect.map((result) => (result.exitCode === 0 ? branchNameFromHeadRef(result.stdout) : null)),
@@ -2129,7 +2129,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       'GitVcsDriver.resolveRepositoryPaths.layout',
       cwd,
       ['rev-parse', '--git-common-dir', '--show-toplevel'],
-      { timeoutMs: 5_000, allowNonZeroExit: true },
+      { timeoutMs: 5000, allowNonZeroExit: true },
     );
     // --show-toplevel fails outside a work tree (a bare repository), and a newline in either
     // path splits the output further; both fall back to separate reads.
@@ -2227,7 +2227,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
         return yield* resolvePrimaryDefaultBranchName(fetchCwd, ['--git-dir', gitCommonDir]);
       }),
     {
-      capacity: 2_048,
+      capacity: 2048,
       timeToLive: Exit.match({
         onSuccess: () => STATUS_DEFAULT_BRANCH_CACHE_TTL,
         onFailure: () => Duration.zero,
@@ -2248,7 +2248,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
         ).pipe(Effect.map((result) => result.exitCode === 0 && result.stdout.trim().length > 0));
       }),
     {
-      capacity: 2_048,
+      capacity: 2048,
       // A remote added outside Consola must show on the next status read, so only a hit is kept.
       timeToLive: Exit.match({
         onSuccess: (exists) => (exists ? STATUS_ORIGIN_EXISTS_CACHE_TTL : Duration.zero),
@@ -2382,7 +2382,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       if (localRefs === null) return null;
       const gitCommonDir = yield* resolveGitCommonDir(cwd);
       const worktrees = yield* Cache.get(worktreeBranchPathsCache, gitCommonDir).pipe(
-        Effect.timeoutOption(5_000),
+        Effect.timeoutOption(5000),
         Effect.map(Option.getOrNull),
       );
       return worktrees === null ? null : `${localRefs}\0${worktrees.stamp}`;
@@ -2943,7 +2943,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       return { base, inputsStamp, ...trace };
     }),
     {
-      capacity: 2_048,
+      capacity: 2048,
       timeToLive: Exit.match({
         onSuccess: () => BASE_BRANCH_CACHE_TTL,
         onFailure: () => Duration.zero,
@@ -5184,7 +5184,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     const roots = options?.untrackedRoots ?? [];
     // Bound pathspec matching work and stay below Windows' command-line limit.
     const pathspecs =
-      roots.length <= 128 && roots.reduce((length, root) => length + root.length + 16, 0) < 8_000
+      roots.length <= 128 && roots.reduce((length, root) => length + root.length + 16, 0) < 8000
         ? roots.map((root) => `:(top,literal)${root}`)
         : [];
     // Changed untracked roots skip the backoff and scan again.
@@ -5348,7 +5348,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       'GitVcsDriver.readReviewCommitMessage',
       cwd,
       ['show', '-s', '--no-notes', '--no-show-signature', '--format=%s', sha],
-      { maxOutputBytes: 8_192, appendTruncationMarker: true },
+      { maxOutputBytes: 8192, appendTruncationMarker: true },
     );
     const endOfSubject = result.stdout.indexOf('\n');
     return {
@@ -6106,12 +6106,12 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
             'refs/remotes/origin/HEAD',
           ],
           {
-            timeoutMs: 5_000,
+            timeoutMs: 5000,
             allowNonZeroExit: true,
           },
         ),
         executeGit('GitVcsDriver.listRefs.remoteNames', fetchCwd, [...gitDirArgs, 'remote'], {
-          timeoutMs: 5_000,
+          timeoutMs: 5000,
           allowNonZeroExit: true,
         }),
       ],
@@ -6522,7 +6522,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     // by another machine, so it cannot say when that second ends.
     const checkoutTime = checkoutSecond.value;
     const delay = (checkoutTime + 1) * 1000 + 50 - (yield* Clock.currentTimeMillis);
-    if (delay >= 2_000) return;
+    if (delay >= 2000) return;
     if (delay <= 0) return yield* refresh();
     // Waiting here would hold up the thread's agent, and refreshing in place later would hold the
     // index lock while its setup script and agent run Git. So refresh a copy in the background and
@@ -7541,7 +7541,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
             input.cwd,
             ['show-ref', '--verify', '--quiet', `refs/heads/${input.refName}`],
             {
-              timeoutMs: 5_000,
+              timeoutMs: 5000,
               allowNonZeroExit: true,
             },
           ).pipe(Effect.map((result) => result.exitCode === 0)),
@@ -7550,7 +7550,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
             input.cwd,
             ['show-ref', '--verify', '--quiet', `refs/remotes/${input.refName}`],
             {
-              timeoutMs: 5_000,
+              timeoutMs: 5000,
               allowNonZeroExit: true,
             },
           ).pipe(Effect.map((result) => result.exitCode === 0)),
@@ -7566,7 +7566,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
               // `:short` prefixes a name a tag shares with `heads/`, so names are unambiguous here.
               ['for-each-ref', '--format=%(refname:lstrip=2)\t%(upstream)', 'refs/heads'],
               {
-                timeoutMs: 5_000,
+                timeoutMs: 5000,
                 allowNonZeroExit: true,
               },
             ).pipe(
@@ -7581,7 +7581,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       const localTrackedBranchCandidate =
         remoteExists && !localInputExists && !localTrackingBranch
           ? yield* executeGit('GitVcsDriver.switchRef.remoteNames', input.cwd, ['remote'], {
-              timeoutMs: 5_000,
+              timeoutMs: 5000,
               allowNonZeroExit: true,
             }).pipe(
               Effect.map((result) => {
@@ -7600,7 +7600,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
               input.cwd,
               ['show-ref', '--verify', '--quiet', `refs/heads/${localTrackedBranchCandidate}`],
               {
-                timeoutMs: 5_000,
+                timeoutMs: 5000,
                 allowNonZeroExit: true,
               },
             ).pipe(Effect.map((result) => result.exitCode === 0))

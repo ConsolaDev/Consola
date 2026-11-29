@@ -54,7 +54,7 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
   }
   if (request.id === undefined) continue;
   const fail = (message) =>
-    write({ jsonrpc: '2.0', id: request.id, error: { code: -32602, message } });
+    write({ jsonrpc: '2.0', id: request.id, error: { code: -32_602, message } });
   let result;
   switch (request.method) {
     case 'initialize':
@@ -117,7 +117,7 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
       write({
         jsonrpc: '2.0',
         id: request.id,
-        error: { code: -32601, message: 'Method not found' },
+        error: { code: -32_601, message: 'Method not found' },
       });
       continue;
   }

@@ -135,7 +135,7 @@ export const checkMuseProviderStatus = Effect.fn('checkMuseProviderStatus')(func
   const catalog = yield* discoverMuseModels(settings, museEnvironment, cwd, createHost).pipe(
     Effect.scoped,
     // Startup shares the override, so the catalog keeps its 4 seconds on top of it.
-    Effect.timeoutOption(resolveMuseStartupTimeoutMs(museEnvironment) + 4_000),
+    Effect.timeoutOption(resolveMuseStartupTimeoutMs(museEnvironment) + 4000),
     Effect.result,
   );
   if (Result.isFailure(catalog) || Option.isNone(catalog.success)) {

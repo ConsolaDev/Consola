@@ -1505,7 +1505,7 @@ function structuredFileChanges(toolCall: AcpToolCallState) {
 }
 
 // Bound diff search to protect the event loop; empty-sided diffs need no search.
-const ACP_V1_DIFF_MAX_EDITS = 1_000;
+const ACP_V1_DIFF_MAX_EDITS = 1000;
 
 /**
  * A `snippet` patch has no known location. Keep its recorded text, so no view numbers it
@@ -2209,10 +2209,10 @@ function acpSubagentTranscriptEntryFingerprint(entry: AcpSubagentTranscriptEntry
   }
 }
 
-const ACP_SUBAGENT_TRANSCRIPT_POLL_MS = [1_000, 2_000, 5_000] as const;
+const ACP_SUBAGENT_TRANSCRIPT_POLL_MS = [1000, 2000, 5000] as const;
 // A subagent can report idle to its parent before its transcript records the closing reply.
 const ACP_SUBAGENT_TRAILING_DRAIN_POLL_MS = [
-  500, 1_000, 1_500, 2_000, 2_000, 3_000, 4_000, 5_000, 5_000, 6_000,
+  500, 1000, 1500, 2000, 2000, 3000, 4000, 5000, 5000, 6000,
 ] as const;
 
 function buildAcpStandardToolTurnItem(input: {
@@ -4738,7 +4738,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                 ? 0
                 : Math.min(idleStep + 1, ACP_SUBAGENT_TRANSCRIPT_POLL_MS.length - 1);
               if (!acpSubagentStatusBlocksTurnSettlement(subagent.task.status)) break;
-              const pollMs = ACP_SUBAGENT_TRANSCRIPT_POLL_MS[idleStep] ?? 5_000;
+              const pollMs = ACP_SUBAGENT_TRANSCRIPT_POLL_MS[idleStep] ?? 5000;
               const stopped = yield* Deferred.await(stop).pipe(
                 Effect.as(true),
                 Effect.timeoutOrElse({
@@ -6708,7 +6708,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
         const idleErrorFailure = (error: EffectAcpSchema.PromptResponse['error']) =>
           flavor.promptFailure?.(
             new EffectAcpErrors.AcpRequestError({
-              code: error?.code ?? -32603,
+              code: error?.code ?? -32_603,
               errorMessage: error?.message ?? 'Provider turn failed.',
               ...(error?.data === undefined ? {} : { data: error.data }),
             }),
@@ -8335,7 +8335,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
           const mapMcpBridgeError = Effect.mapError(
             (error: Error) =>
               new EffectAcpErrors.AcpRequestError({
-                code: -32603,
+                code: -32_603,
                 errorMessage: error.message,
                 cause: error,
               }),
@@ -9287,7 +9287,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
           // it. Other failures, such as sign-in or a lost connection, keep their
           // own error.
           const rejectedModel = (error: EffectAcpErrors.AcpError) =>
-            error._tag === 'AcpRequestError' && error.code === -32602
+            error._tag === 'AcpRequestError' && error.code === -32_602
               ? new AcpModelSelectionError({ model: modelSelection.model, cause: error })
               : error;
           let appliedModel: string | undefined;
@@ -9432,7 +9432,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
             yield* runtime.setConfigOption(selection.id, selection.value).pipe(
               Effect.catchTags({
                 AcpRequestError: (error) =>
-                  error.code === -32602
+                  error.code === -32_602
                     ? Effect.logWarning('ACP session rejected a configuration option value', {
                         optionId: selection.id,
                         value: selection.value,
@@ -10652,7 +10652,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                     (pendingStopCloseTurn === context &&
                       Result.isSuccess(error) &&
                       error.success._tag === 'AcpRequestError' &&
-                      error.success.code === -32800);
+                      error.success.code === -32_800);
                   const failure = Cause.squash(cause);
                   // A resumed prompt stands in for an outcome failure, which always restarts.
                   if (

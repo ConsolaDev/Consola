@@ -119,7 +119,7 @@ describe('parseGrepOutput', () => {
   });
 
   it('keeps file and line once the matched text exceeds its budget', () => {
-    const long = 'x'.repeat(5_000);
+    const long = 'x'.repeat(5000);
     expect(parseGrepOutput(`a.ts:1:${long}\na.ts:2:${long}\na.ts:3:short`, '.')).toEqual([
       { fileName: 'a.ts', line: 1, preview: long },
       { fileName: 'a.ts', line: 2 },
@@ -128,7 +128,7 @@ describe('parseGrepOutput', () => {
   });
 
   it('counts notes against the budget', () => {
-    const results = parseGrepOutput(`a.ts:1:x\n(${'n'.repeat(9_000)})`, '.');
+    const results = parseGrepOutput(`a.ts:1:x\n(${'n'.repeat(9000)})`, '.');
     expect(results?.[0]).toEqual({ fileName: 'a.ts', line: 1, preview: 'x' });
     expect(results?.[1]?.preview?.length).toBe(500);
   });

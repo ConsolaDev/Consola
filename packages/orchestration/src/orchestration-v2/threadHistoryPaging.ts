@@ -33,7 +33,7 @@ export const THREAD_HISTORY_SNAPSHOT_ROW_LIMIT = THREAD_HISTORY_PAGE_POLICY.maxI
 /** The snapshot query's row limit once the history has a user turn. */
 export const THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT = THREAD_HISTORY_PAGE_POLICY.maxTurnItems + 2;
 
-const THREAD_HISTORY_CURSOR_MAX_LENGTH = 4_096;
+const THREAD_HISTORY_CURSOR_MAX_LENGTH = 4096;
 
 export type ThreadHistoryPagePolicy = {
   readonly maxUserTurns?: number | undefined;
@@ -710,7 +710,7 @@ export function buildBoundedThreadProjection(input: {
   // Control state cannot be paged, so the window keeps half the budget; dependency cards take their reserve from that half.
   const windowBudget = Math.max(
     Math.max(policy.maxEncodedBytes / 2 - dependencyReserve, 0),
-    policy.maxEncodedBytes - dependencyReserve - controlBytes - 1_024,
+    policy.maxEncodedBytes - dependencyReserve - controlBytes - 1024,
   );
   const windowPolicy: ThreadHistoryPagePolicy = { ...policy, maxEncodedBytes: windowBudget };
 

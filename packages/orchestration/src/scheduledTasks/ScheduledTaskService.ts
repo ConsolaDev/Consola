@@ -324,7 +324,7 @@ function iso(value: DateTime.DateTime): string {
   return DateTime.formatIso(DateTime.toUtc(value));
 }
 
-const RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1_000;
+const RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1000;
 const HELD_OCCURRENCE_ERROR =
   'A previous occurrence is held in the thread queue. Resume or remove it to run this task again.';
 const UNSUCCESSFUL_RUN_ERRORS = {

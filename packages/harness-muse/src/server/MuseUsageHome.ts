@@ -33,7 +33,7 @@ const make = Effect.gen(function* () {
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const host = yield* Effect.acquireRelease(
-            createMuseSdkHostEffect({ ...input, readOnly: true, startupTimeoutMs: 5_000 }),
+            createMuseSdkHostEffect({ ...input, readOnly: true, startupTimeoutMs: 5000 }),
             (host) =>
               Effect.tryPromise({
                 try: () => host.close(),

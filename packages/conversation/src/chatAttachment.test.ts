@@ -56,7 +56,7 @@ it.effect('rejects accessibility trees above the serialized payload limit', () =
           bounds: { x: 0, y: 0, width: 800, height: 600 },
           children: Array.from({ length: 10 }, () => ({
             role: 'text',
-            value: 'x'.repeat(8_000),
+            value: 'x'.repeat(8000),
             bounds: null,
             children: [],
           })),

@@ -45,7 +45,7 @@ export function sanitizeComposerContextLabel(label: string, kind: ComposerContex
   let end = COMPOSER_CONTEXT_LABEL_MAX_CHARS;
   const before = normalized.charCodeAt(end - 1);
   const after = normalized.charCodeAt(end);
-  if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end--;
+  if (before >= 0xd8_00 && before <= 0xdb_ff && after >= 0xdc_00 && after <= 0xdf_ff) end--;
   const cleaned = normalized.slice(0, end);
   return cleaned.length > 0 ? cleaned : kind;
 }

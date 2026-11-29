@@ -38,7 +38,7 @@ const COPILOT_LOST_SESSION_MARKERS = [
 ];
 
 export function isCopilotLostSessionError(error: unknown): boolean {
-  if (!isAcpRequestError(error) || error.method !== 'session/prompt' || error.code !== -32603) {
+  if (!isAcpRequestError(error) || error.method !== 'session/prompt' || error.code !== -32_603) {
     return false;
   }
   // Older Copilot reports the cause in data.details; its native ACP layer (1.0.105) in the message.

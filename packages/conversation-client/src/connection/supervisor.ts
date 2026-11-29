@@ -45,7 +45,7 @@ import type * as RpcSession from '../rpc/session.ts';
 import { safeErrorLogAttributes } from '../errors/safeLog.ts';
 import * as ConnectionWakeups from './wakeups.ts';
 
-const RETRY_BASE_DELAY_MS = 1_000;
+const RETRY_BASE_DELAY_MS = 1000;
 const RETRY_MAX_DELAY_MS = 300_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
 // A cold server with a large database can take longer than 15 seconds to

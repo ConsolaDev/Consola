@@ -10,7 +10,7 @@ import { createMuseSdkHost, createMuseSdkHostEffect, MuseSdkError } from './sdk.
 import type { MuseSdkHost } from './sdk.ts';
 
 export const resolveMuseStartupTimeoutMs = (environment?: NodeJS.ProcessEnv) =>
-  resolveProviderProbeTimeoutMs('muse', 8_000, environment);
+  resolveProviderProbeTimeoutMs('muse', 8000, environment);
 
 type MuseReasoningEffort = NonNullable<SendUserTurnOptions<never>['reasoningEffort']>;
 

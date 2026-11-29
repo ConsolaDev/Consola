@@ -800,9 +800,9 @@ describe('acpRegistrySnapshotReadiness', () => {
 
 describe('acpRegistryEnrichmentCache', () => {
   it('reuses a local probe until expiry even when inspection has no version', () => {
-    const entry = { provider: providerWithModels([], null), expiresAt: 1_000 };
+    const entry = { provider: providerWithModels([], null), expiresAt: 1000 };
     expect(isAcpRegistryCacheValid(entry, null, true, 999)).toBe(true);
-    expect(isAcpRegistryCacheValid(entry, null, true, 1_000)).toBe(false);
+    expect(isAcpRegistryCacheValid(entry, null, true, 1000)).toBe(false);
     expect(isAcpRegistryCacheValid(entry, '2.0.0', false, 999)).toBe(false);
     expect(isAcpRegistryCacheValid(entry, '1.0.0', false, 999)).toBe(true);
   });
@@ -819,17 +819,17 @@ describe('acpRegistryEnrichmentCache', () => {
 
   it('does not renew the cache deadline when live configuration is replayed unchanged', () => {
     const provider = providerWithModels(settledConfiguration.models, 'auto');
-    const cache = { generation: 1, entry: { provider, expiresAt: 1_000 } };
+    const cache = { generation: 1, entry: { provider, expiresAt: 1000 } };
 
     const replayed = updateAcpRegistryEnrichmentCache({
       cache,
       configuration: settledConfiguration,
       customModels: [],
-      now: 2_000,
+      now: 2000,
     });
 
     expect(replayed).toBe(cache);
-    expect(replayed.entry?.expiresAt).toBe(1_000);
+    expect(replayed.entry?.expiresAt).toBe(1000);
   });
 
   it('updates the cache and promotes the expiry when live configuration discovers a catalog', () => {
@@ -837,17 +837,17 @@ describe('acpRegistryEnrichmentCache', () => {
       [{ id: 'smodel', name: 'Default', description: null }],
       'smodel',
     );
-    const cache = { generation: 1, entry: { provider, expiresAt: 1_000 } };
+    const cache = { generation: 1, entry: { provider, expiresAt: 1000 } };
 
     const updated = updateAcpRegistryEnrichmentCache({
       cache,
       configuration: settledConfiguration,
       customModels: [],
-      now: 5_000,
+      now: 5000,
     });
 
     expect(updated.entry?.provider.models.map((m) => m.slug)).toEqual(['auto', 'qmodel', 'kmodel']);
-    expect((updated.entry?.expiresAt ?? 0) - 5_000).toBe(15 * 60 * 1_000);
+    expect((updated.entry?.expiresAt ?? 0) - 5000).toBe(15 * 60 * 1000);
     expect(updated.generation).toBe(2);
   });
 
@@ -858,7 +858,7 @@ describe('acpRegistryEnrichmentCache', () => {
       cache,
       configuration: settledConfiguration,
       customModels: [],
-      now: 5_000,
+      now: 5000,
     });
 
     expect(updated.generation).toBe(5);
@@ -878,20 +878,20 @@ describe('acpRegistryEnrichmentCache', () => {
         cache: emptyCache,
         configuration: optionsOnly,
         customModels: [],
-        now: 5_000,
+        now: 5000,
       }),
     ).toBe(emptyCache);
 
     const provider = providerWithModels(settledConfiguration.models, 'auto');
-    const populatedCache = { generation: 2, entry: { provider, expiresAt: 1_000 } };
+    const populatedCache = { generation: 2, entry: { provider, expiresAt: 1000 } };
     const updated = updateAcpRegistryEnrichmentCache({
       cache: populatedCache,
       configuration: optionsOnly,
       customModels: [],
-      now: 5_000,
+      now: 5000,
     });
     expect(updated.generation).toBe(2);
-    expect(updated.entry?.expiresAt).toBe(1_000);
+    expect(updated.entry?.expiresAt).toBe(1000);
     expect(updated.entry?.provider.models.find((m) => m.slug === 'qmodel')?.isDefault).toBe(true);
   });
 });

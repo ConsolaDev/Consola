@@ -35,7 +35,7 @@ import type {
 
 const WORKER_CLOSE_TIMEOUT = Duration.seconds(3);
 const WORKER_EXIT_TIMEOUT = Duration.seconds(2);
-const MAX_STDERR_CHARS = 8_192;
+const MAX_STDERR_CHARS = 8192;
 
 export interface CursorSdkWorkerLaunch {
   readonly command: string;

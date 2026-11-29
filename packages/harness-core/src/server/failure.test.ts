@@ -196,10 +196,10 @@ it('tells the user to sign in only when an ACP agent answers auth_required', () 
   });
 
   assert.equal(
-    makeProviderFailure({ cause: Cause.fail(sessionOpenFailure(-32000)) }).message,
+    makeProviderFailure({ cause: Cause.fail(sessionOpenFailure(-32_000)) }).message,
     'The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.',
   );
-  assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
+  assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32_603)));
 });
 
 it('keeps unrecognized reasons and provider text out of category messages', () => {
@@ -246,7 +246,7 @@ it("names a managed Codex policy that refuses the thread's access mode", () => {
       cause: {
         _tag: 'CodexAppServerRequestError',
         method: 'turn/start',
-        code: -32600,
+        code: -32_600,
         message:
           'invalid thread settings override: invalid value for `sandbox_mode`: `DangerFullAccess` is not in the allowed set [ReadOnly, WorkspaceWrite] (set by /etc/codex/requirements.toml)',
       },

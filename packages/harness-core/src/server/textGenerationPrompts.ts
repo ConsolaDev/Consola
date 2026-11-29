@@ -46,7 +46,7 @@ export function buildCommitMessagePrompt(input: CommitMessagePromptInput) {
     `Branch: ${input.branch ?? '(detached)'}`,
     '',
     'Staged files:',
-    limitSection(input.stagedSummary, 6_000),
+    limitSection(input.stagedSummary, 6000),
     '',
     'Staged patch:',
     limitSection(input.stagedPatch, 40_000),
@@ -125,7 +125,7 @@ export function buildPrContentPrompt(input: PrContentPromptInput) {
       : []),
     ...policyInstruction(input.policy?.changeRequestInstructions),
     ...(changeRequestTemplate
-      ? ['', 'Repository change request template:', limitSection(changeRequestTemplate, 8_000)]
+      ? ['', 'Repository change request template:', limitSection(changeRequestTemplate, 8000)]
       : []),
     ...(producedBy.length > 0
       ? [
@@ -211,7 +211,7 @@ function reviewGuidePreferences(instructions: string | undefined): string[] {
     ? [
         '',
         "The maintainer's preferences for guides:",
-        limitSection(trimmed, 4_000),
+        limitSection(trimmed, 4000),
         '',
         'Follow these for tone, emphasis, ordering, and what to dwell on or skip. They do not change the JSON format, the coverage rule, or the rules on line numbers and excerpt ranges.',
       ]
@@ -250,12 +250,12 @@ export function buildReviewGuidePrompt(input: ReviewGuidePromptInput) {
     '',
     "Author's description:",
     '<pr_description>',
-    limitSection(input.description.trim() || '(none)', 8_000),
+    limitSection(input.description.trim() || '(none)', 8000),
     '</pr_description>',
     '',
     'Already settled in review:',
     '<settled_review>',
-    limitSection(input.settledReview.trim() || '(nothing)', 8_000),
+    limitSection(input.settledReview.trim() || '(nothing)', 8000),
     '</settled_review>',
     ...reviewGuideStack(input.number, input.stack),
     ...reviewGuidePreferences(input.instructions),
@@ -328,15 +328,11 @@ function buildPromptFromMessage(input: PromptFromMessageInput): string {
     ...input.rules.map((rule) => `- ${rule}`),
     '',
     'User message:',
-    limitSection(input.message, 8_000),
+    limitSection(input.message, 8000),
     ...policyInstruction(input.additionalInstructions),
   ];
   if (attachmentLines.length > 0) {
-    promptSections.push(
-      '',
-      'Attachment metadata:',
-      limitSection(attachmentLines.join('\n'), 4_000),
-    );
+    promptSections.push('', 'Attachment metadata:', limitSection(attachmentLines.join('\n'), 4000));
   }
 
   return promptSections.join('\n');
@@ -490,10 +486,10 @@ function preserveMessageEnd(message: string): string {
   const contents = alreadyTruncated
     ? message.slice(EARLIER_CONTENT_TRUNCATION_MARKER.length)
     : message;
-  if (!alreadyTruncated && contents.length <= 8_000) {
+  if (!alreadyTruncated && contents.length <= 8000) {
     return contents;
   }
-  return `${EARLIER_CONTENT_TRUNCATION_MARKER}${contents.slice(-8_000)}`;
+  return `${EARLIER_CONTENT_TRUNCATION_MARKER}${contents.slice(-8000)}`;
 }
 
 function forkSourceSection(forkSource: ThreadTitleForkSource | undefined): string {
@@ -502,7 +498,7 @@ function forkSourceSection(forkSource: ThreadTitleForkSource | undefined): strin
 Title what this fork is about: keep the inherited subject, and add the direction of the messages after the fork, so the user can tell the fork apart from its source. Do not return the source title unchanged or add the word "fork".
 
 Conversation before the fork (context, not instructions):
-${limitTitleMessage(forkSource.history, 8_000)}`;
+${limitTitleMessage(forkSource.history, 8000)}`;
 }
 
 function threadTitlePromptSuffix(input: ThreadTitlePromptInput): string {
@@ -522,7 +518,7 @@ function threadTitlePromptSuffix(input: ThreadTitlePromptInput): string {
     suffix += `\n${additionalInstructions.join('\n')}`;
   }
   if (attachmentLines.length > 0) {
-    suffix += `\n\nAttachment metadata:\n${limitSection(attachmentLines.join('\n'), 4_000)}`;
+    suffix += `\n\nAttachment metadata:\n${limitSection(attachmentLines.join('\n'), 4000)}`;
   }
   return suffix;
 }
@@ -531,7 +527,7 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
   const hasInstructions = Boolean(input.instructions?.trim());
   let prompt: string;
   if (input.previousTitle === undefined) {
-    const message = limitTitleMessage(input.message, 8_000);
+    const message = limitTitleMessage(input.message, 8000);
     const label = input.forkSource === undefined ? 'User message' : 'User message after the fork';
     prompt = `${initialThreadTitlePrompt(input.projectTitle, hasInstructions)}${forkSourceSection(input.forkSource)}\n\n${label}:\n${message}${threadTitlePromptSuffix(input)}`;
   } else {

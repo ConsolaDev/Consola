@@ -150,7 +150,7 @@ const grokSteering: NonNullable<AcpAdapterV2Flavor['steering']> = {
             ? Effect.undefined
             : Effect.fail(
                 new EffectAcpErrors.AcpRequestError({
-                  code: -32603,
+                  code: -32_603,
                   errorMessage: 'Grok did not queue the interjection.',
                   method: XAI_INTERJECT_METHOD,
                   data: result,

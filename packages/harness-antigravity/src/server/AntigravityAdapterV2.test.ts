@@ -566,7 +566,7 @@ describe('AntigravityAdapterV2 client file system', () => {
           { sessionId: 'mock-session-1', path: binaryPath },
           context('fs/read_text_file'),
         ).pipe(Effect.flip);
-        assert.propertyVal(binaryRead, 'code', -32602, `${name} is refused as binary`);
+        assert.propertyVal(binaryRead, 'code', -32_602, `${name} is refused as binary`);
       }
 
       const outsideRead = yield* readTextFile(
@@ -1702,7 +1702,7 @@ const openSessionWithRunningCommand = Effect.fn('openSessionWithRunningCommand')
   const steered = yield* Deferred.make<void>();
   const releaseSteer = yield* Deferred.make<void>();
   let terminate: AntigravityAdapterV2RuntimeInput['onTermination'];
-  const usage = { sessionUpdate: 'usage_update', used: 9000, size: 1048576 } as const;
+  const usage = { sessionUpdate: 'usage_update', used: 9000, size: 1_048_576 } as const;
   const offers: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
   const scheduledFinalizes = yield* Queue.unbounded<Duration.Input>();
   const instanceId = ProviderInstanceId.make('antigravity-wake-test');
@@ -2007,7 +2007,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
   it.effect('keeps the run open while a command the agent waits for still runs', () =>
     Effect.gen(function* () {
       const { command, usage, offers, send, startTurn, until, throughPromptSettled } =
-        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
       yield* startTurn(1, false);
       yield* throughPromptSettled;
       // Progress keeps a command past the post-settle hold bound, which counts silence only.
@@ -2047,7 +2047,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
   it.effect('settles a silent background command after the post-settle hold timeout', () =>
     Effect.gen(function* () {
       const { command, offers, startTurn, until, throughPromptSettled } =
-        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
       yield* startTurn(1, false);
       const prompt = yield* throughPromptSettled;
 
@@ -2118,7 +2118,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
   it.effect('keeps an unanswered question open past the command hold bound', () =>
     Effect.gen(function* () {
       const { command, usage, send, startTurn, until, throughPromptSettled, requestPermission } =
-        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
       yield* startTurn(1, false);
       yield* throughPromptSettled;
       const question = yield* requestPermission(
@@ -2182,13 +2182,13 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
           toolCallId: 'call_gates',
           kind: 'execute',
           title: 'bin/gates back',
-          rawInput: { CommandLine: 'bin/gates back', WaitMsBeforeAsync: 10000 },
+          rawInput: { CommandLine: 'bin/gates back', WaitMsBeforeAsync: 10_000 },
         } as const;
         const cmd2 = {
           toolCallId: 'call_tests',
           kind: 'execute',
           title: 'bin/session test',
-          rawInput: { CommandLine: 'bin/session test', WaitMsBeforeAsync: 10000 },
+          rawInput: { CommandLine: 'bin/session test', WaitMsBeforeAsync: 10_000 },
         } as const;
         const { usage, offers, scheduledFinalizes, send, startTurn, until, throughPromptSettled } =
           yield* openSessionWithRunningCommand({}, undefined, undefined, {
@@ -2405,7 +2405,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
           toolCallId: 'call_mix',
           kind: 'execute',
           title: 'python3 voice.py mix',
-          rawInput: { CommandLine: 'python3 voice.py mix', WaitMsBeforeAsync: 10000 },
+          rawInput: { CommandLine: 'python3 voice.py mix', WaitMsBeforeAsync: 10_000 },
         } as const;
         yield* writeFile(
           generated('messages'),
@@ -2462,7 +2462,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
   it.effect('accepts t3_background_wait for a command it already tracks', () =>
     Effect.gen(function* () {
       const { session, providerThread, startTurn, throughPromptSettled } =
-        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
       assert.isTrue(
         session.providerSession.capabilities.tools.supportsBackgroundWait,
         'Antigravity must advertise supportsBackgroundWait so t3_background_wait is exposed',
@@ -2484,7 +2484,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
   it.effect('ends the run when t3_background_wait releases a running command', () =>
     Effect.gen(function* () {
       const { session, providerThread, command, offers, send, startTurn, ...run } =
-        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
       yield* startTurn(1, false);
       const beforeRelease = yield* run.throughPromptSettled;
       const originalCommandItem = beforeRelease.findLast(
@@ -2545,7 +2545,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
         release: yield* Deferred.make<void>(),
       };
       const { session, providerThread, command, offers, send, startTurn, ...run } =
-        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 }, undefined, undefined, {
+        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 }, undefined, undefined, {
           finalizeGate,
         });
       yield* startTurn(1, false);
@@ -2572,7 +2572,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
   it.effect("fails a released command's row when its agent exits", () =>
     Effect.gen(function* () {
       const { session, providerThread, command, startTurn, ...run } =
-        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
       yield* startTurn(1, false);
       yield* run.throughPromptSettled;
       yield* session.awaitBackgroundTasks!({
@@ -3341,7 +3341,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
     'ends a run held open by a running command on $ending',
     ({ ending, cancels, status }) =>
       Effect.gen(function* () {
-        const opened = yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        const opened = yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
         yield* opened.startTurn(1, false);
         const started = yield* opened.throughPromptSettled;
         const turn = started.find((event) => event.type === 'provider_turn.updated');
@@ -3365,7 +3365,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
     'fails a post-settle reply immediately and cancels pending requests when the agent exits',
     () =>
       Effect.gen(function* () {
-        const opened = yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        const opened = yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
         yield* opened.startTurn(1, false);
         yield* opened.throughPromptSettled;
         yield* opened.send({
@@ -3382,7 +3382,7 @@ describe('AntigravityAdapterV2 work after the prompt ends', () => {
         const terminal = (yield* opened.throughTerminal).at(-1);
         assert.equal(terminal?.type === 'turn.terminal' && terminal.status, 'failed');
 
-        const withQuestion = yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        const withQuestion = yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10_000 });
         yield* withQuestion.startTurn(1, false);
         yield* withQuestion.throughPromptSettled;
         const question = yield* withQuestion

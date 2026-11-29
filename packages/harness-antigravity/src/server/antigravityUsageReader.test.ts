@@ -215,7 +215,7 @@ describe('readAntigravityUsage', () => {
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const dir = yield* tempDir;
-        const stamp = protoNumber(1, 1780000000);
+        const stamp = protoNumber(1, 1_780_000_000);
         const usage = [
           ...protoNumber(2, 100),
           ...protoNumber(3, 40),
@@ -256,7 +256,7 @@ describe('readAntigravityUsage', () => {
         assert.strictEqual(read.length, 2);
         const main = read.find((record) => record.model === 'gemini-3-pro');
         assert.isDefined(main);
-        assert.strictEqual(main?.timestampMs, 1780000000000);
+        assert.strictEqual(main?.timestampMs, 1_780_000_000_000);
         assert.strictEqual(main?.sessionId, 'session-1');
         assert.deepStrictEqual(main?.totals, {
           uncachedInputTokens: 100,
@@ -269,7 +269,7 @@ describe('readAntigravityUsage', () => {
           read.find((record) => record.model === 'claude-opus-4-6')?.totals.uncachedInputTokens,
           12,
         );
-        assert.deepStrictEqual(records(yield* readAntigravityUsage(dir, 1780000000001)), []);
+        assert.deepStrictEqual(records(yield* readAntigravityUsage(dir, 1_780_000_000_001)), []);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -565,10 +565,10 @@ describe('readAntigravityUsage', () => {
             if (fallback === 'trajectory') {
               yield* db.exec('CREATE TABLE trajectory_metadata_blob (data BLOB)');
               yield* db.run('INSERT INTO trajectory_metadata_blob VALUES (?)', [
-                new Uint8Array(protoBytes(2, protoNumber(1, 1780000200))),
+                new Uint8Array(protoBytes(2, protoNumber(1, 1_780_000_200))),
               ]);
             }
-            for (const [index, seconds] of [1780000000, 1780000200].entries()) {
+            for (const [index, seconds] of [1_780_000_000, 1_780_000_200].entries()) {
               const usage = [...protoNumber(2, 10), ...protoText(11, `${fallback}-${index}`)];
               yield* db.run('INSERT INTO steps VALUES (?, ?)', [
                 index,
@@ -586,15 +586,15 @@ describe('readAntigravityUsage', () => {
             }
           }),
         );
-        yield* fileSystem.utimes(file, 1780000000, 1780000000);
+        yield* fileSystem.utimes(file, 1_780_000_000, 1_780_000_000);
       }
-      const result = yield* readAntigravityUsage(dir, 1780000100000);
+      const result = yield* readAntigravityUsage(dir, 1_780_000_100_000);
       assert.deepStrictEqual(result.errors, []);
       const read = records(result);
       assert.strictEqual(read.length, 2);
       assert.deepStrictEqual(
         read.map((record) => record.timestampMs),
-        [1780000200000, 1780000200000],
+        [1_780_000_200_000, 1_780_000_200_000],
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -608,7 +608,7 @@ describe('readAntigravityUsage', () => {
           ...protoText(11, responseId),
         ]),
         ...protoText(19, 'Gemini 3 Pro'),
-        ...protoBytes(9, protoBytes(4, protoNumber(1, 1780000000))),
+        ...protoBytes(9, protoBytes(4, protoNumber(1, 1_780_000_000))),
       ]),
     );
 
@@ -663,7 +663,7 @@ describe('readAntigravityUsage', () => {
               0,
               new Uint8Array([
                 ...protoBytes(9, usage),
-                ...protoBytes(8, protoNumber(1, 1780000000)),
+                ...protoBytes(8, protoNumber(1, 1_780_000_000)),
               ]),
             ]);
           }),

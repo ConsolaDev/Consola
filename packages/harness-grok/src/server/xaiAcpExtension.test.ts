@@ -185,7 +185,7 @@ describe('XAiAcpExtension', () => {
         data: {
           rawInput: {
             task_ids: ['019f44a6-4820-7402-925d-bc862ee711dd'],
-            timeout_ms: 30000,
+            timeout_ms: 30_000,
           },
           rawOutput: {
             type: 'Text',
@@ -224,7 +224,7 @@ describe('XAiAcpExtension', () => {
               '019f44a6-4820-7402-925d-bc862ee711dd',
               '019f44b0-1b73-7f32-bb1b-1ff696f536e3',
             ],
-            timeout_ms: 30000,
+            timeout_ms: 30_000,
           },
           rawOutput: {
             type: 'TaskOutput',
@@ -289,7 +289,7 @@ describe('XAiAcpExtension', () => {
         rawInput: {
           variant: 'TaskOutput',
           task_ids: ['019f44b0-1b73-7f32-bb1b-1ff696f536e3'],
-          timeout_ms: 20000,
+          timeout_ms: 20_000,
         },
         rawOutput: {
           type: 'TaskOutput',
@@ -432,7 +432,7 @@ describe('XAiAcpExtension', () => {
         variant: 'Monitor',
         command,
         description: 'Watch three ticks eight seconds apart',
-        timeout_ms: 36000000,
+        timeout_ms: 36_000_000,
         persistent: false,
       },
     });
@@ -508,7 +508,7 @@ describe('XAiAcpExtension', () => {
         rawOutput: {
           type: 'Monitor',
           taskId: '019f44a5-87d1-7640-8e35-6a4667ffc873',
-          timeoutMs: 36000000,
+          timeoutMs: 36_000_000,
           persistent: false,
         },
       },
@@ -1360,7 +1360,7 @@ describe('XAiAcpExtension', () => {
       const error = yield* Fiber.join(promptFiber).pipe(Effect.flip);
       expect(error).toMatchObject({
         _tag: 'AcpRequestError',
-        code: -32003,
+        code: -32_003,
         errorMessage: 'Grok usage limit reached. Try again later.',
       });
     }),
@@ -1376,7 +1376,7 @@ describe('XAiAcpExtension', () => {
           child_session_id: 'child-session',
           tool_calls: 2,
           turns: 1,
-          duration_ms: 23734,
+          duration_ms: 23_734,
           ...update,
         } as never,
       });

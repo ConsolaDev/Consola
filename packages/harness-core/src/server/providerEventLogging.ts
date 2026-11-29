@@ -5,7 +5,7 @@
  * `provider/EventNdjsonLogger.ts`) decide the same way.
  */
 export const MAX_RECORD_CHARACTERS = 64 * 1024;
-export const MAX_RECORD_FIELDS = 1_024;
+export const MAX_RECORD_FIELDS = 1024;
 export const MAX_RECORD_DEPTH = 16;
 
 const transientCanonicalEventTypes = new Set([
@@ -172,7 +172,7 @@ export function summarizeProviderEvent(event: unknown): unknown {
   let remainingCharacters = 8 * 1024;
   const summarize = (value: unknown, depth: number): unknown => {
     if (typeof value === 'string') {
-      if (value.length > Math.min(1_024, remainingCharacters)) {
+      if (value.length > Math.min(1024, remainingCharacters)) {
         return { omittedCharacters: value.length };
       }
       remainingCharacters -= value.length;

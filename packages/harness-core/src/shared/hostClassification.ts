@@ -49,7 +49,7 @@ const ipv6PrefixMatches = (
   if (address.slice(0, fullHextets).some((part, index) => part !== prefix[index])) return false;
   const remainingBits = prefixLength % 16;
   if (remainingBits === 0) return true;
-  const mask = (0xffff << (16 - remainingBits)) & 0xffff;
+  const mask = (0xff_ff << (16 - remainingBits)) & 0xff_ff;
   return (address[fullHextets]! & mask) === (prefix[fullHextets]! & mask);
 };
 
@@ -84,7 +84,7 @@ export const isTailnetHost = (host: string): boolean => {
   const normalized = normalizeHostname(host);
   if (normalized.endsWith('.ts.net')) return true;
   const ipv6 = parseIpv6Address(normalized);
-  return ipv6 !== null && ipv6PrefixMatches(ipv6, [0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 0], 48);
+  return ipv6 !== null && ipv6PrefixMatches(ipv6, [0xfd_7a, 0x11_5c, 0xa1_e0, 0, 0, 0, 0, 0], 48);
 };
 
 export const isSharedAddressSpaceHost = (host: string): boolean => {
@@ -113,7 +113,7 @@ export const isPrivateNetworkHost = (host: string): boolean => {
   const firstIpv6Hextet = Number.parseInt(firstIpv6Token, 16);
   return (
     Number.isInteger(firstIpv6Hextet) &&
-    ((firstIpv6Hextet & 0xfe00) === 0xfc00 || (firstIpv6Hextet & 0xffc0) === 0xfe80)
+    ((firstIpv6Hextet & 0xfe_00) === 0xfc_00 || (firstIpv6Hextet & 0xff_c0) === 0xfe_80)
   );
 };
 
@@ -153,26 +153,26 @@ export const isPublicFaviconHost = (host: string): boolean => {
   if (!normalized.includes(':')) return true;
   const ipv6 = parseIpv6Address(normalized);
   if (!ipv6) return false;
-  if (ipv6PrefixMatches(ipv6, [0x0064, 0xff9b, 0, 0, 0, 0, 0, 0], 96)) {
+  if (ipv6PrefixMatches(ipv6, [0x00_64, 0xff_9b, 0, 0, 0, 0, 0, 0], 96)) {
     const embeddedIpv4 = [ipv6[6]! >>> 8, ipv6[6]! & 0xff, ipv6[7]! >>> 8, ipv6[7]! & 0xff];
     return !isSpecialPurposeIpv4Address(embeddedIpv4);
   }
   const first = ipv6[0]!;
-  if ((first & 0xe000) !== 0x2000) return false;
-  if (ipv6PrefixMatches(ipv6, [0x2001, 0, 0, 0, 0, 0, 0, 0], 23)) {
+  if ((first & 0xe0_00) !== 0x20_00) return false;
+  if (ipv6PrefixMatches(ipv6, [0x20_01, 0, 0, 0, 0, 0, 0, 0], 23)) {
     const publicProtocolAssignment =
       (ipv6[1] === 1 &&
         ipv6.slice(2, 7).every((part) => part === 0) &&
         [1, 2, 3].includes(ipv6[7]!)) ||
-      ipv6PrefixMatches(ipv6, [0x2001, 3, 0, 0, 0, 0, 0, 0], 32) ||
-      ipv6PrefixMatches(ipv6, [0x2001, 4, 0x0112, 0, 0, 0, 0, 0], 48) ||
-      ipv6PrefixMatches(ipv6, [0x2001, 0x20, 0, 0, 0, 0, 0, 0], 28) ||
-      ipv6PrefixMatches(ipv6, [0x2001, 0x30, 0, 0, 0, 0, 0, 0], 28);
+      ipv6PrefixMatches(ipv6, [0x20_01, 3, 0, 0, 0, 0, 0, 0], 32) ||
+      ipv6PrefixMatches(ipv6, [0x20_01, 4, 0x01_12, 0, 0, 0, 0, 0], 48) ||
+      ipv6PrefixMatches(ipv6, [0x20_01, 0x20, 0, 0, 0, 0, 0, 0], 28) ||
+      ipv6PrefixMatches(ipv6, [0x20_01, 0x30, 0, 0, 0, 0, 0, 0], 28);
     return publicProtocolAssignment;
   }
-  if (ipv6PrefixMatches(ipv6, [0x2001, 0x0db8, 0, 0, 0, 0, 0, 0], 32)) return false;
-  if (ipv6PrefixMatches(ipv6, [0x2002, 0, 0, 0, 0, 0, 0, 0], 16)) return false;
-  if (first === 0x3fff && (ipv6[1]! & 0xf000) === 0) return false;
+  if (ipv6PrefixMatches(ipv6, [0x20_01, 0x0d_b8, 0, 0, 0, 0, 0, 0], 32)) return false;
+  if (ipv6PrefixMatches(ipv6, [0x20_02, 0, 0, 0, 0, 0, 0, 0], 16)) return false;
+  if (first === 0x3f_ff && (ipv6[1]! & 0xf0_00) === 0) return false;
   return true;
 };
 

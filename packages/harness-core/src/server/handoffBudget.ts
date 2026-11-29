@@ -16,7 +16,7 @@ export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
 const HANDOFF_BYTE_CAP = 64_000;
 export const handoffTokenCapConfig = Config.Int('CONSOLA_CONTEXT_HANDOFF_TOKEN_CAP').pipe(
   Config.withDefault(DEFAULT_HANDOFF_TOKEN_CAP),
-  Config.map((value) => Math.max(1_024, Math.min(HANDOFF_BYTE_CAP, value))),
+  Config.map((value) => Math.max(1024, Math.min(HANDOFF_BYTE_CAP, value))),
 );
 
 // Only accepted roots with matching native identity count; row reuse must not revive old usage.
@@ -91,7 +91,7 @@ export function attachmentTokenAllowance(attachments: readonly ChatAttachment[])
   // https://developers.openai.com/api/docs/guides/image-cost-calculator
   // https://platform.claude.com/docs/en/build-with-claude/vision
   return attachments.reduce(
-    (sum, attachment) => sum + (attachment.type === 'image' ? 8_192 : 4_096),
+    (sum, attachment) => sum + (attachment.type === 'image' ? 8192 : 4096),
     0,
   );
 }

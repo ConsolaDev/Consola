@@ -94,7 +94,7 @@ const make = Effect.gen(function* () {
           path,
           cause instanceof Error && 'code' in cause && cause.code === 2
             ? Infinity
-            : clock.currentTimeMillisUnsafe() + 1_000,
+            : clock.currentTimeMillisUnsafe() + 1000,
         );
         return Effect.logWarning('Document text extraction failed.', { extension });
       }),

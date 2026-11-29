@@ -1079,7 +1079,7 @@ describe('ClaudeAdapterV2 context usage', () => {
   it('counts missing, negative, or non-finite usage fields as zero', () => {
     const partialUsage = ClaudeAdapterV2.claudeProviderTurnTokenUsage(
       {
-        input_tokens: 1_200,
+        input_tokens: 1200,
         cache_creation_input_tokens: Number.NaN,
         cache_read_input_tokens: -5,
         output_tokens: undefined,
@@ -1088,9 +1088,9 @@ describe('ClaudeAdapterV2 context usage', () => {
       '2026-08-29T00:03:00.000Z',
     );
     assert.deepEqual(decodeProviderTurnTokenUsage(partialUsage), {
-      usedTokens: 1_200,
+      usedTokens: 1200,
       maxTokens: 200_000,
-      inputTokens: 1_200,
+      inputTokens: 1200,
       cachedInputTokens: 0,
       outputTokens: 0,
       reasoningOutputTokens: 0,
@@ -2473,7 +2473,7 @@ describe('ClaudeAdapterV2 resume compaction', () => {
         callback!(
           {
             dialogKind: 'resume_return',
-            payload: { sessionAgeMinutes: 90, estimatedTokens: 120000 },
+            payload: { sessionAgeMinutes: 90, estimatedTokens: 120_000 },
           },
           { signal, requestId: 'dialog-resume-1' },
         ),
@@ -2483,7 +2483,7 @@ describe('ClaudeAdapterV2 resume compaction', () => {
       if (Option.isNone(event) || event.value.type !== 'runtime_request.updated') return;
       const question = formatClaudeResumeCompactionQuestion({
         ageMinutes: 90,
-        estimatedTokens: 120000,
+        estimatedTokens: 120_000,
       });
       yield* runtime.respondToRuntimeRequest({
         requestId: event.value.runtimeRequest.id,
@@ -2496,7 +2496,7 @@ describe('ClaudeAdapterV2 resume compaction', () => {
           callback!(
             {
               dialogKind: 'resume_return',
-              payload: { sessionAgeMinutes: 90, estimatedTokens: 120000 },
+              payload: { sessionAgeMinutes: 90, estimatedTokens: 120_000 },
             },
             { signal: AbortSignal.abort(), requestId: 'dialog-resume-2' },
           ),
@@ -9739,7 +9739,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         harness.getOpenedOptions()!.onUserDialog!(
           {
             dialogKind: 'resume_return',
-            payload: { sessionAgeMinutes: 90, estimatedTokens: 120000 },
+            payload: { sessionAgeMinutes: 90, estimatedTokens: 120_000 },
           },
           { signal: new AbortController().signal, requestId: 'dialog-resume' },
         ),
@@ -9756,7 +9756,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       yield* harness.runtime.respondToRuntimeRequest({
         requestId: request.runtimeRequest.id,
         answers: {
-          [formatClaudeResumeCompactionQuestion({ ageMinutes: 90, estimatedTokens: 120000 })]:
+          [formatClaudeResumeCompactionQuestion({ ageMinutes: 90, estimatedTokens: 120_000 })]:
             'Keep full history',
         },
       });
@@ -9906,9 +9906,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
             usageScope: 'main_agent',
             usageStatus: queryExits ? 'partial' : 'complete',
             hasSubagents: false,
-            inputTokens: queryExits ? 3100 : 603 + 2847 + 11455,
+            inputTokens: queryExits ? 3100 : 603 + 2847 + 11_455,
             outputTokens: queryExits ? 40 : 46,
-            cachedInputTokens: queryExits ? 2000 : 11455,
+            cachedInputTokens: queryExits ? 2000 : 11_455,
             cacheCreationTokens: queryExits ? 500 : 2847,
             ...(queryExits ? {} : { models: ['claude-sonnet-4-6'] }),
           },
@@ -9931,7 +9931,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const now = yield* DateTime.now;
-      const resetsAt = Math.floor(DateTime.toEpochMillis(now) / 1000) + 7_200;
+      const resetsAt = Math.floor(DateTime.toEpochMillis(now) / 1000) + 7200;
       const limit = (rateLimitType: 'five_hour' | 'seven_day' = 'five_hour') =>
         claudeSdkFrame({
           type: 'rate_limit_event',
@@ -10020,7 +10020,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           rate_limit_info: {
             status: 'rejected',
             rateLimitType: 'future_window',
-            resetsAt: 1791807600,
+            resetsAt: 1_791_807_600,
           },
           uuid: '00000000-0000-4000-8000-000000000683',
           session_id: WAKE_NATIVE_SESSION,
@@ -10032,7 +10032,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
             rate_limit_info: {
               status: 'rejected',
               rateLimitType: 'five_hour',
-              resetsAt: 1791804000,
+              resetsAt: 1_791_804_000,
             },
           },
         }),
@@ -10847,7 +10847,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const now = yield* DateTime.now;
-      const resetsAt = 1791991200;
+      const resetsAt = 1_791_991_200;
       const compactError =
         "Error during compaction: You've hit your session limit · resets 5:20pm (Europe/Berlin).";
       yield* harness.runtime.startTurn(
@@ -11090,7 +11090,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
                     rate_limit_info: {
                       status: 'rejected',
                       rateLimitType: 'five_hour',
-                      resetsAt: 1790298600,
+                      resetsAt: 1_790_298_600,
                     },
                   },
                 }
@@ -11235,7 +11235,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         assert.equal(
           terminal.failure.resetAt,
           DateTime.formatIso(
-            DateTime.makeUnsafe(DateTime.toEpochMillis(now) + input.seconds * 1_000),
+            DateTime.makeUnsafe(DateTime.toEpochMillis(now) + input.seconds * 1000),
           ),
         );
       } else {
@@ -11259,7 +11259,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     {
       cooldown:
         " (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.) (reset after 19h30m2s)",
-      seconds: 70202,
+      seconds: 70_202,
     },
     {
       cooldown:
@@ -11318,7 +11318,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         terminal.failure.resetAt,
         input.seconds > 0
           ? DateTime.formatIso(
-              DateTime.makeUnsafe(DateTime.toEpochMillis(now) + input.seconds * 1_000),
+              DateTime.makeUnsafe(DateTime.toEpochMillis(now) + input.seconds * 1000),
             )
           : null,
       );
@@ -11599,22 +11599,22 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       );
       const usage = {
         input_tokens: 4,
-        cache_read_input_tokens: 1087272,
+        cache_read_input_tokens: 1_087_272,
         cache_creation_input_tokens: 1222,
         output_tokens: 711,
         iterations: [
           {
             type: 'message',
             input_tokens: 2,
-            cache_read_input_tokens: 543529,
+            cache_read_input_tokens: 543_529,
             cache_creation_input_tokens: 214,
             output_tokens: 268,
           },
-          { type: 'advisor_message', input_tokens: 545497, output_tokens: 3144 },
+          { type: 'advisor_message', input_tokens: 545_497, output_tokens: 3144 },
           {
             type: 'message',
             input_tokens: 2,
-            cache_read_input_tokens: 543743,
+            cache_read_input_tokens: 543_743,
             cache_creation_input_tokens: 1008,
             output_tokens: 443,
           },
@@ -11634,14 +11634,14 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           ...zeroUsage,
           iterations: [
             ...usage.iterations,
-            { type: 'advisor_message', input_tokens: 547000, output_tokens: 25 },
+            { type: 'advisor_message', input_tokens: 547_000, output_tokens: 25 },
           ],
         }),
         makeResultFrame({ uuid: '00000000-0000-4000-8000-000000000691', result: 'Done.' }),
       ])
         yield* Queue.offer(harness.sdkMessages, frame);
       assert.equal((yield* Queue.take(harness.terminalReceipts)).status, 'completed');
-      assert.deepEqual(reportedContextTokens(harness.events), [545196, 545196]);
+      assert.deepEqual(reportedContextTokens(harness.events), [545_196, 545_196]);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -11820,7 +11820,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           modelSelection,
         }),
       );
-      const usage = { ...zeroUsage, input_tokens: 9_667, output_tokens: 2 };
+      const usage = { ...zeroUsage, input_tokens: 9667, output_tokens: 2 };
       const frames = [
         usageStreamFrame({ type: 'message_start', message: { id: 'msg_gateway', usage } }),
         makeResultFrame({
@@ -11828,7 +11828,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           result: 'OK',
           modelUsage: {
             'gateway-model': {
-              inputTokens: 9_667,
+              inputTokens: 9667,
               outputTokens: 2,
               cacheReadInputTokens: 0,
               cacheCreationInputTokens: 0,
@@ -11976,7 +11976,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         input_tokens: 10,
         output_tokens: 1,
         cache_creation_input_tokens: 200,
-        cache_read_input_tokens: 1_000,
+        cache_read_input_tokens: 1000,
       };
       const frames = [
         usageStreamFrame({
@@ -11996,14 +11996,14 @@ describe('ClaudeAdapterV2 background wake turns', () => {
             input_tokens: 25,
             output_tokens: 50,
             cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 1_000,
+            cache_read_input_tokens: 1000,
           },
         }),
         usageSnapshotFrame('msg_native', '00000000-0000-4000-8000-000000000681', startUsage),
         claudeSdkFrame({
           type: 'system',
           subtype: 'compact_boundary',
-          compact_metadata: { trigger: 'auto', pre_tokens: 1_075, post_tokens: 400 },
+          compact_metadata: { trigger: 'auto', pre_tokens: 1075, post_tokens: 400 },
           uuid: '00000000-0000-4000-8000-000000000682',
           session_id: WAKE_NATIVE_SESSION,
         }),
@@ -12018,7 +12018,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       for (const frame of frames) yield* Queue.offer(harness.sdkMessages, frame);
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, 'completed');
-      assert.deepEqual(reportedContextTokens(harness.events), [1_211, 1_230, 1_075, 400]);
+      assert.deepEqual(reportedContextTokens(harness.events), [1211, 1230, 1075, 400]);
       assert.deepEqual(
         harness.events.flatMap((event) =>
           event.type === 'provider_turn.updated' && event.providerTurn.tokenUsage
@@ -12208,13 +12208,13 @@ describe('ClaudeAdapterV2 background wake turns', () => {
             }),
           }),
         );
-        const usage = { ...zeroUsage, input_tokens: 1_000, output_tokens: 75 };
+        const usage = { ...zeroUsage, input_tokens: 1000, output_tokens: 75 };
         const frames = [
           usageSnapshotFrame('msg_fallback', '00000000-0000-4000-8000-000000000790', usage),
           claudeSdkFrame({
             type: 'system',
             subtype: 'compact_boundary',
-            compact_metadata: { trigger: 'auto', pre_tokens: 1_075, post_tokens: 400 },
+            compact_metadata: { trigger: 'auto', pre_tokens: 1075, post_tokens: 400 },
             uuid: '00000000-0000-4000-8000-000000000791',
             session_id: WAKE_NATIVE_SESSION,
           }),
@@ -12230,7 +12230,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         for (const frame of frames) yield* Queue.offer(harness.sdkMessages, frame);
         const terminal = yield* Queue.take(harness.terminalReceipts);
         assert.equal(terminal.status, 'completed');
-        assert.deepEqual(reportedContextTokens(harness.events), [1_075, 400, 460]);
+        assert.deepEqual(reportedContextTokens(harness.events), [1075, 400, 460]);
         assert.deepEqual(
           harness.events.flatMap((event) =>
             event.type === 'provider_turn.updated' && event.providerTurn.tokenUsage
@@ -12389,7 +12389,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
             `00000000-0000-4000-8000-00000000080${ordinal}`,
             {
               ...zeroUsage,
-              input_tokens: 1_000,
+              input_tokens: 1000,
               output_tokens: 10,
             },
           ),
@@ -12929,7 +12929,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       assert.isNull(running.completedAt);
       assert.isNotNull(running.startedAt);
 
-      yield* TestClock.adjust(1_000);
+      yield* TestClock.adjust(1000);
       yield* harness.offerAndWait(
         claudeSdkFrame({
           type: 'system',
@@ -12946,7 +12946,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       assert.equal(reported[1]?.status, 'completed');
       assert.isUndefined(reported[1]?.afterTokenCount);
       assert.isEmpty(harness.terminalEvents());
-      yield* TestClock.adjust(1_000);
+      yield* TestClock.adjust(1000);
       yield* harness.offerAndWait(
         claudeSdkFrame({
           type: 'system',
@@ -14226,7 +14226,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           subtype: 'api_retry',
           attempt: 2,
           max_retries: 10,
-          retry_delay_ms: 1_500,
+          retry_delay_ms: 1500,
           error_status: 529,
           error: 'overloaded',
           uuid: '00000000-0000-4000-8000-000000000201',
@@ -14248,7 +14248,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       assert.deepEqual(runningRetry?.retry, {
         attempt: 2,
         maxAttempts: 10,
-        retryDelayMs: 1_500,
+        retryDelayMs: 1500,
       });
 
       // The stream starting again settles the retry before any assistant message completes.
@@ -19487,7 +19487,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       Effect.gen(function* () {
         const harness = yield* makeWakeHarness;
         const now = yield* DateTime.now;
-        const resetsAt = 1790298600;
+        const resetsAt = 1_790_298_600;
 
         yield* harness.runtime.startTurn(
           makeClaudeTestTurnInput({
@@ -19529,7 +19529,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
                 status: 'rejected',
                 rateLimitType: 'five_hour',
                 // A conflicting embedded time must not replace the event for this window.
-                resetsAt: standaloneEvent ? resetsAt + 3_600 : resetsAt,
+                resetsAt: standaloneEvent ? resetsAt + 3600 : resetsAt,
               },
             },
           }),
@@ -19660,7 +19660,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           terminal.failure.resetAt,
           DateTime.formatIso(
             DateTime.makeUnsafe(
-              DateTime.toEpochMillis(arrivedAt) + (2 * 3_600 + 54 * 60 + 21) * 1_000,
+              DateTime.toEpochMillis(arrivedAt) + (2 * 3600 + 54 * 60 + 21) * 1000,
             ),
           ),
         );
@@ -26769,7 +26769,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         'A2 from the transcript',
       );
       const previousStartedAt = workflowMemberEvents(harness.events, 1).at(-1)?.subagent.startedAt;
-      yield* TestClock.adjust(1_000);
+      yield* TestClock.adjust(1000);
       NodeFS.writeFileSync(
         NodePath.join(harness.transcriptDir, 'agent-a1.jsonl'),
         [

@@ -585,7 +585,7 @@ const settleOpenCode2Catalog = <E>(
     );
   });
 
-const OPENCODE_2_CATALOG_SETTLE_TIMEOUT_MS = 5_000;
+const OPENCODE_2_CATALOG_SETTLE_TIMEOUT_MS = 5000;
 
 export const makeOpenCode2ModelLoader = <E>(
   list: Effect.Effect<readonly OpenCode2Model[], E>,

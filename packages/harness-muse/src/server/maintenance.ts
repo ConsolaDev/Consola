@@ -61,7 +61,7 @@ export const museMaintenance: ProviderMaintenanceCapabilitiesResolver = {
     const fs = yield* FileSystem.FileSystem;
     const isLauncher = yield* Effect.gen(function* () {
       const stat = yield* fs.stat(context.realCommandPath);
-      if (Number(stat.size) > 128 * 1_024) return false;
+      if (Number(stat.size) > 128 * 1024) return false;
       const source = yield* fs.readFileString(context.realCommandPath);
       return source.includes('muse-code/launcher-') && source.includes('MUSE_SYNC_UPDATE');
     }).pipe(Effect.orElseSucceed(() => false));
@@ -118,7 +118,7 @@ export const latestMuseVersion = Effect.fn('latestMuseVersion')(function* (
             )
           : Effect.succeed(null),
       ),
-      Effect.timeout(4_000),
+      Effect.timeout(4000),
       Effect.orElseSucceed(() => null),
     ),
     options,

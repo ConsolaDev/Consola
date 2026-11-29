@@ -3,7 +3,7 @@
 import * as NodeChildProcess from 'node:child_process';
 import * as NodeFSP from 'node:fs/promises';
 
-const BTRFS_SUPER_MAGIC = 0x9123683e;
+const BTRFS_SUPER_MAGIC = 0x91_23_68_3e;
 
 async function onBtrfs(target: string): Promise<boolean> {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Shared with the standalone launcher.

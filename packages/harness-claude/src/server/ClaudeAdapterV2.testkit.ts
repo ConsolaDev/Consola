@@ -1519,7 +1519,7 @@ async function recordMessagesUntilIteratorDone(input: {
   }
 }
 
-const CLAUDE_RECORDING_WAKE_QUIET_MS = 5_000;
+const CLAUDE_RECORDING_WAKE_QUIET_MS = 5000;
 
 function isSystemInitFrame(message: SDKMessage | undefined): boolean {
   return message?.type === 'system' && message.subtype === 'init';

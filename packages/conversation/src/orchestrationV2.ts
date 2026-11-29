@@ -1749,13 +1749,11 @@ export const OrchestrationV2ProviderFailureClass = Schema.Literals([
 ]);
 export type OrchestrationV2ProviderFailureClass = typeof OrchestrationV2ProviderFailureClass.Type;
 
-const OrchestrationV2ProviderFailureMessage = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(4_096),
-);
+const OrchestrationV2ProviderFailureMessage = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
 const OrchestrationV2ProviderFailureCode = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 
 export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(4_096),
+  Schema.isMaxLength(4096),
   Schema.isPattern(
     /^https:\/\/accounts\.google\.com\/(?:v3\/)?signin\/continue\?[^\s\p{Cc}\\#]+$/u,
   ),
@@ -4749,7 +4747,7 @@ export const OrchestrationV2SearchThreadInput = Schema.Struct({
         name: Schema.String.check(Schema.isMaxLength(200)),
         displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
       }),
-    ).check(Schema.isMaxLength(1_000)),
+    ).check(Schema.isMaxLength(1000)),
   ),
   query: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   index: Schema.optionalKey(NonNegativeInt),

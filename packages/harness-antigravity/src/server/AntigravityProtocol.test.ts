@@ -73,7 +73,7 @@ describe('native Antigravity subagent tools', () => {
       toolCallId: 'trajectory:4',
       data: { rawOutput: `${'x'.repeat(16_000)}The result.` },
     });
-    expect(result?.length).toBeLessThan(8_100);
+    expect(result?.length).toBeLessThan(8100);
     expect(result?.endsWith('The result.')).toBe(true);
     expect(
       antigravitySubagentOutput({ toolCallId: 'trajectory:4', data: { rawOutput: {} } }),
@@ -320,7 +320,7 @@ describe('Antigravity permissions and questions', () => {
   });
 
   it('bounds question text without changing choice IDs', () => {
-    const title = 'Q'.repeat(7_994) + '🧪';
+    const title = 'Q'.repeat(7994) + '🧪';
     const label = 'O'.repeat(506) + '🧪';
     const request = {
       ...questionRequest,
@@ -539,7 +539,7 @@ describe('Antigravity tool results', () => {
     { name: 'split emoji', boundary: '🚀', kept: '', field: 'combinedOutput' },
     { name: 'split emoji (snake case)', boundary: '🚀', kept: '', field: 'combined_output' },
   ])('bounds both canonical and retained raw output at $name', ({ boundary, kept, field }) => {
-    const tail = `${'x'.repeat(7_989)}last line\n`;
+    const tail = `${'x'.repeat(7989)}last line\n`;
     const output = `${'output line\n'.repeat(20_000)}${boundary}${tail}`;
     const expected = `[Earlier output truncated]\n\n${kept}${tail}`;
     const { combinedOutput: _combinedOutput, ...rawOutput } = commandCompleted.update.rawOutput;
@@ -610,7 +610,7 @@ describe('Antigravity tool results', () => {
 
   it('keeps the start of a long command line, where the program and target are', () => {
     const head = "cat > notes.md <<'EOF'";
-    const commandLine = `${head}\n${'note line\n'.repeat(1_000)}EOF`;
+    const commandLine = `${head}\n${'note line\n'.repeat(1000)}EOF`;
     const toolCall = normalizeAntigravityToolCall(
       parseToolUpdate({
         ...commandStarted,
@@ -625,10 +625,10 @@ describe('Antigravity tool results', () => {
   });
 
   it('keeps 1.5 command input and output valid Unicode when cut', () => {
-    const tail = `${'x'.repeat(7_982)}build completed\r\n`;
+    const tail = `${'x'.repeat(7982)}build completed\r\n`;
     const output = `Command output:\nprefix\r\n🚀${tail}`;
     const expected = `[Earlier output truncated]\n\n${tail}`;
-    const head = 'x'.repeat(7_999);
+    const head = 'x'.repeat(7999);
     const expectedCommand = `${head}\n\n[Command truncated]`;
     const toolCall = normalizeAntigravityToolCall(
       parseToolUpdate({
@@ -724,7 +724,7 @@ describe('Antigravity tool results', () => {
           ...Array.from({ length: 5 }, (_, index) => ({
             type: 'diff' as const,
             path: `/workspace/a${index}.ts`,
-            newText: 'a'.repeat(9_000),
+            newText: 'a'.repeat(9000),
           })),
           { type: 'diff', path: '/elsewhere/b.ts', newText: 'b' },
         ],
@@ -733,22 +733,22 @@ describe('Antigravity tool results', () => {
     {
       part: 'a diff whose path is longer than the size limit',
       update: {
-        content: [{ type: 'diff', path: `/elsewhere/${'d'.repeat(9_000)}/b.ts`, newText: 'b' }],
+        content: [{ type: 'diff', path: `/elsewhere/${'d'.repeat(9000)}/b.ts`, newText: 'b' }],
       },
     },
     {
       part: 'a raw input path after text that uses up the size limit',
       update: {
         rawInput: {
-          first: 'a'.repeat(8_000),
-          parts: Array.from({ length: 8 }, () => 'a'.repeat(8_000)),
+          first: 'a'.repeat(8000),
+          parts: Array.from({ length: 8 }, () => 'a'.repeat(8000)),
           file_path: '/elsewhere/b.ts',
         },
       },
     },
     {
       part: 'a raw input path longer than the size limit',
-      update: { rawInput: { path: `/elsewhere/${'d'.repeat(9_000)}/b.ts` } },
+      update: { rawInput: { path: `/elsewhere/${'d'.repeat(9000)}/b.ts` } },
     },
   ];
   it.each(changesBeyondSizeLimits)(
@@ -801,18 +801,18 @@ describe('Antigravity tool results', () => {
       },
     });
     const serialized = JSON.stringify(payload);
-    expect(serialized.length).toBeLessThan(9_000);
+    expect(serialized.length).toBeLessThan(9000);
     expect(serialized).not.toContain('image-blob');
     expect(serialized).not.toContain('inline-image');
     expect(serialized).not.toContain('inline-data-url');
 
     // Leave three UTF-16 units for the retained output.
     const padding = Object.fromEntries(
-      Array.from({ length: 7 }, (_, index) => [index, 'x'.repeat(8_000)]),
+      Array.from({ length: 7 }, (_, index) => [index, 'x'.repeat(8000)]),
     );
     expect(
       sanitizeAntigravityToolPayload({
-        rawOutput: { ...padding, tail: 'x'.repeat(7_997) },
+        rawOutput: { ...padding, tail: 'x'.repeat(7997) },
         item: { aggregatedOutput: '🚀ok' },
       }),
     ).toMatchObject({ item: { aggregatedOutput: '[Earlier output truncated]\n\nok' } });

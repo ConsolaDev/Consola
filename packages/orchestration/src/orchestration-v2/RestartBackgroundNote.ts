@@ -31,7 +31,7 @@ function compactLabel(value: unknown, maxLength = MAX_LABEL_LENGTH): string | un
   if (text.length <= maxLength) return text;
   // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
   const last = text.charCodeAt(maxLength - 2);
-  const end = last >= 0xd800 && last <= 0xdbff ? maxLength - 2 : maxLength - 1;
+  const end = last >= 0xd8_00 && last <= 0xdb_ff ? maxLength - 2 : maxLength - 1;
   return `${text.slice(0, end)}…`;
 }
 

@@ -232,8 +232,8 @@ describe('makeMcpAppHost', () => {
     });
     await flush();
     expect(messages).toEqual(['one', 'two']);
-    expect(sent.find((m) => m.id === 3)?.error).toMatchObject({ code: -32602 });
-    expect(sent.find((m) => m.id === 4)?.error).toMatchObject({ code: -32602 });
+    expect(sent.find((m) => m.id === 3)?.error).toMatchObject({ code: -32_602 });
+    expect(sent.find((m) => m.id === 4)?.error).toMatchObject({ code: -32_602 });
   });
 
   it('catches the app up on context that changed while it was initializing', () => {
@@ -285,7 +285,7 @@ describe('makeMcpAppHost', () => {
     expect(sent).toContainEqual({
       jsonrpc: '2.0',
       id: 8,
-      error: { code: -32000, message: 'Declined by the user.' },
+      error: { code: -32_000, message: 'Declined by the user.' },
     });
   });
 
@@ -306,7 +306,7 @@ describe('makeMcpAppHost', () => {
       params: { name: 'poll', arguments: { since: 1n } },
     });
     expect(sent.map((message) => (message.error as { code: number }).code)).toEqual([
-      -32602, -32601, -32602, -32602,
+      -32_602, -32_601, -32_602, -32_602,
     ]);
   });
 
@@ -325,7 +325,7 @@ describe('makeMcpAppHost', () => {
       host.receive({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'slow' } });
     }
     expect(sent).toEqual([
-      { jsonrpc: '2.0', id: 16, error: { code: -32000, message: 'Too many requests in flight.' } },
+      { jsonrpc: '2.0', id: 16, error: { code: -32_000, message: 'Too many requests in flight.' } },
     ]);
     host.dispose();
     release();
@@ -432,7 +432,7 @@ describe('makeMcpAppHost', () => {
     expect(capped.isWellFormed()).toBe(true);
     expect(sent.find((m) => m.id === 2)?.result).toEqual({});
     expect(sent.find((m) => m.id === 3)?.result).toEqual({ isError: true });
-    expect(sent.find((m) => m.id === 4)?.error).toMatchObject({ code: -32602 });
+    expect(sent.find((m) => m.id === 4)?.error).toMatchObject({ code: -32_602 });
 
     const unnamedUris = [
       'https://example.invalid/report.csv?version=2',
@@ -484,7 +484,7 @@ describe('makeMcpAppHost', () => {
     });
     await flush();
     expect(sent.find((m) => m.id === 9)?.error).toEqual({
-      code: -32601,
+      code: -32_601,
       message: 'Method not found: ui/download-file',
     });
   });

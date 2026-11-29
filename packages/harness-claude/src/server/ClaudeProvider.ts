@@ -474,7 +474,7 @@ function claudeGatewayDiscoveryGraceMs(environment: Readonly<Record<string, unkn
   if (!enabled || enabled === '0' || enabled === 'false') return 0;
   if (!String(environment.ANTHROPIC_BASE_URL ?? '').trim()) return 0;
   const configured = Number(environment.CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS);
-  return Number.isFinite(configured) && configured > 0 ? configured : 3_000;
+  return Number.isFinite(configured) && configured > 0 ? configured : 3000;
 }
 
 class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilitiesProbeSdkError>()(
@@ -825,7 +825,7 @@ export const checkClaudeProviderStatus = Effect.fn('checkClaudeProviderStatus')(
         auth: { status: 'unknown' },
         message: probeFailure
           ? Cause.isTimeoutError(probeFailure)
-            ? `Timed out after ${resolveProviderProbeTimeoutMs('claude', CAPABILITIES_PROBE_TIMEOUT_MS, resolvedEnvironment) / 1_000}s while checking Claude account status.`
+            ? `Timed out after ${resolveProviderProbeTimeoutMs('claude', CAPABILITIES_PROBE_TIMEOUT_MS, resolvedEnvironment) / 1000}s while checking Claude account status.`
             : 'Claude Agent CLI failed while checking account status.'
           : 'Could not verify Claude authentication status from initialization result.',
       },

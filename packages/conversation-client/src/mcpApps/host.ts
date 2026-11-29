@@ -227,7 +227,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
 
   const answer = (id: JsonRpcId, run: () => Promise<unknown>) => {
     if (pending >= MAX_PENDING_REQUESTS) {
-      fail(id, -32000, 'Too many requests in flight.');
+      fail(id, -32_000, 'Too many requests in flight.');
       return;
     }
     pending += 1;
@@ -238,7 +238,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       },
       (error: unknown) => {
         pending -= 1;
-        fail(id, -32000, errorMessage(error));
+        fail(id, -32_000, errorMessage(error));
       },
     );
   };
@@ -284,7 +284,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         const name = params.name;
         const args = params.arguments ?? {};
         if (typeof name !== 'string' || name.trim() === '' || !Predicate.isObject(args)) {
-          fail(id, -32602, 'tools/call needs a tool name and object arguments.');
+          fail(id, -32_602, 'tools/call needs a tool name and object arguments.');
           return;
         }
         answer(id, () =>
@@ -297,7 +297,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       case 'resources/read': {
         const uri = params.uri;
         if (typeof uri !== 'string' || uri.trim() === '') {
-          fail(id, -32602, 'resources/read needs a uri.');
+          fail(id, -32_602, 'resources/read needs a uri.');
           return;
         }
         answer(id, () => options.readResource({ uri }));
@@ -306,7 +306,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       case 'ui/open-link': {
         const url = params.url;
         if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
-          fail(id, -32602, 'Only http(s) links can be opened.');
+          fail(id, -32_602, 'Only http(s) links can be opened.');
           return;
         }
         answer(id, () => options.openLink(url).then(() => ({})));
@@ -321,12 +321,12 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
             : undefined,
         );
         if (params.role !== 'user' || texts.length === 0 || texts.includes(undefined)) {
-          fail(id, -32602, 'Only text messages from the user role are supported.');
+          fail(id, -32_602, 'Only text messages from the user role are supported.');
           return;
         }
         const text = texts.join('\n').trim();
         if (text === '') {
-          fail(id, -32602, 'ui/message needs non-empty text.');
+          fail(id, -32_602, 'ui/message needs non-empty text.');
           return;
         }
         answer(id, () => options.sendMessage(text).then(() => ({})));
@@ -361,7 +361,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         ) {
           fail(
             id,
-            -32602,
+            -32_602,
             'Model context needs content blocks or an object of structured content.',
           );
           return;
@@ -381,12 +381,12 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       case 'ui/download-file': {
         const downloadFile = options.downloadFile;
         if (downloadFile === undefined) {
-          fail(id, -32601, `Method not found: ${method}`);
+          fail(id, -32_601, `Method not found: ${method}`);
           return;
         }
         const files = readDownloads(params.contents);
         if (files === undefined) {
-          fail(id, -32602, 'ui/download-file needs embedded resources or resource links.');
+          fail(id, -32_602, 'ui/download-file needs embedded resources or resource links.');
           return;
         }
         answer(id, () =>
@@ -399,7 +399,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         return;
       }
       default:
-        fail(id, -32601, `Method not found: ${method}`);
+        fail(id, -32_601, `Method not found: ${method}`);
     }
   };
 
@@ -443,11 +443,11 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       const requestId = isId(data.id) && typeof data.method === 'string' ? data.id : undefined;
       const json = stringifyJson(data);
       if (json === undefined) {
-        if (requestId !== undefined) fail(requestId, -32602, 'Params must be JSON.');
+        if (requestId !== undefined) fail(requestId, -32_602, 'Params must be JSON.');
         return;
       }
       if (encoder.encode(json).byteLength > MAX_MESSAGE_BYTES) {
-        if (requestId !== undefined) fail(requestId, -32600, 'Message too large.');
+        if (requestId !== undefined) fail(requestId, -32_600, 'Message too large.');
         return;
       }
       const method = data.method;

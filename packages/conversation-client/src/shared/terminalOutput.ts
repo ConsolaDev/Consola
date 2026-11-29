@@ -33,27 +33,29 @@
 // `get-east-asian-width` 1.6.0's fullwidth and wide ranges (MIT, Sindre Sorhus; notice above), inclusive
 // `[start, end]` pairs: `eastAsianWidth` is 2 for a code point in either and 1 otherwise, as that
 // package answers with `ambiguousAsWide` off.
-const FULLWIDTH_RANGES = [12288, 12288, 65281, 65376, 65504, 65510];
+const FULLWIDTH_RANGES = [12_288, 12_288, 65_281, 65_376, 65_504, 65_510];
 const WIDE_RANGES = [
   4352, 4447, 8986, 8987, 9001, 9002, 9193, 9196, 9200, 9200, 9203, 9203, 9725, 9726, 9748, 9749,
   9776, 9783, 9800, 9811, 9855, 9855, 9866, 9871, 9875, 9875, 9889, 9889, 9898, 9899, 9917, 9918,
   9924, 9925, 9934, 9934, 9940, 9940, 9962, 9962, 9970, 9971, 9973, 9973, 9978, 9978, 9981, 9981,
-  9989, 9989, 9994, 9995, 10024, 10024, 10060, 10060, 10062, 10062, 10067, 10069, 10071, 10071,
-  10133, 10135, 10160, 10160, 10175, 10175, 11035, 11036, 11088, 11088, 11093, 11093, 11904, 11929,
-  11931, 12019, 12032, 12245, 12272, 12287, 12289, 12350, 12353, 12438, 12441, 12543, 12549, 12591,
-  12593, 12686, 12688, 12773, 12783, 12830, 12832, 12871, 12880, 42124, 42128, 42182, 43360, 43388,
-  44032, 55203, 63744, 64255, 65040, 65049, 65072, 65106, 65108, 65126, 65128, 65131, 94176, 94180,
-  94192, 94198, 94208, 101589, 101631, 101662, 101760, 101874, 110576, 110579, 110581, 110587,
-  110589, 110590, 110592, 110882, 110898, 110898, 110928, 110930, 110933, 110933, 110948, 110951,
-  110960, 111355, 119552, 119638, 119648, 119670, 126980, 126980, 127183, 127183, 127374, 127374,
-  127377, 127386, 127488, 127490, 127504, 127547, 127552, 127560, 127568, 127569, 127584, 127589,
-  127744, 127776, 127789, 127797, 127799, 127868, 127870, 127891, 127904, 127946, 127951, 127955,
-  127968, 127984, 127988, 127988, 127992, 128062, 128064, 128064, 128066, 128252, 128255, 128317,
-  128331, 128334, 128336, 128359, 128378, 128378, 128405, 128406, 128420, 128420, 128507, 128591,
-  128640, 128709, 128716, 128716, 128720, 128722, 128725, 128728, 128732, 128735, 128747, 128748,
-  128756, 128764, 128992, 129003, 129008, 129008, 129292, 129338, 129340, 129349, 129351, 129535,
-  129648, 129660, 129664, 129674, 129678, 129734, 129736, 129736, 129741, 129756, 129759, 129770,
-  129775, 129784, 131072, 196605, 196608, 262141,
+  9989, 9989, 9994, 9995, 10_024, 10_024, 10_060, 10_060, 10_062, 10_062, 10_067, 10_069, 10_071,
+  10_071, 10_133, 10_135, 10_160, 10_160, 10_175, 10_175, 11_035, 11_036, 11_088, 11_088, 11_093,
+  11_093, 11_904, 11_929, 11_931, 12_019, 12_032, 12_245, 12_272, 12_287, 12_289, 12_350, 12_353,
+  12_438, 12_441, 12_543, 12_549, 12_591, 12_593, 12_686, 12_688, 12_773, 12_783, 12_830, 12_832,
+  12_871, 12_880, 42_124, 42_128, 42_182, 43_360, 43_388, 44_032, 55_203, 63_744, 64_255, 65_040,
+  65_049, 65_072, 65_106, 65_108, 65_126, 65_128, 65_131, 94_176, 94_180, 94_192, 94_198, 94_208,
+  101_589, 101_631, 101_662, 101_760, 101_874, 110_576, 110_579, 110_581, 110_587, 110_589, 110_590,
+  110_592, 110_882, 110_898, 110_898, 110_928, 110_930, 110_933, 110_933, 110_948, 110_951, 110_960,
+  111_355, 119_552, 119_638, 119_648, 119_670, 126_980, 126_980, 127_183, 127_183, 127_374, 127_374,
+  127_377, 127_386, 127_488, 127_490, 127_504, 127_547, 127_552, 127_560, 127_568, 127_569, 127_584,
+  127_589, 127_744, 127_776, 127_789, 127_797, 127_799, 127_868, 127_870, 127_891, 127_904, 127_946,
+  127_951, 127_955, 127_968, 127_984, 127_988, 127_988, 127_992, 128_062, 128_064, 128_064, 128_066,
+  128_252, 128_255, 128_317, 128_331, 128_334, 128_336, 128_359, 128_378, 128_378, 128_405, 128_406,
+  128_420, 128_420, 128_507, 128_591, 128_640, 128_709, 128_716, 128_716, 128_720, 128_722, 128_725,
+  128_728, 128_732, 128_735, 128_747, 128_748, 128_756, 128_764, 128_992, 129_003, 129_008, 129_008,
+  129_292, 129_338, 129_340, 129_349, 129_351, 129_535, 129_648, 129_660, 129_664, 129_674, 129_678,
+  129_734, 129_736, 129_736, 129_741, 129_756, 129_759, 129_770, 129_775, 129_784, 131_072, 196_605,
+  196_608, 262_141,
 ];
 
 function inRanges(ranges: readonly number[], codePoint: number): boolean {
@@ -160,7 +162,7 @@ function lineWidth(line: Line): number {
 }
 
 // Strip oldest styles to bound work on color-per-character output.
-const MAX_LINE_RUNS = 2_048;
+const MAX_LINE_RUNS = 2048;
 
 function sliceLine(line: Line, start: number, end: number): Run[] {
   const out: Run[] = [];
@@ -229,7 +231,7 @@ function trimLineStart(runs: Run[], count: number): number {
     while (cut < run.text.length) {
       const code = run.text.charCodeAt(cut);
       const character = String.fromCodePoint(run.text.codePointAt(cut)!);
-      if (!(code >= 0xdc00 && code <= 0xdfff) && characterWidth(character) !== 0) break;
+      if (!(code >= 0xdc_00 && code <= 0xdf_ff) && characterWidth(character) !== 0) break;
       cut += character.length;
     }
     removedWidth += textWidth(run.text.slice(0, cut));
@@ -401,10 +403,10 @@ function escapeLength(input: string, index: number): number {
       if (code >= 0x40 && code <= 0x7e) return cursor - index + 1;
       // Like xterm.js, a non-ASCII code point aborts the CSI and is consumed, both halves of a surrogate pair.
       if (code >= 0x80) {
-        if (code >= 0xd800 && code <= 0xdbff) {
+        if (code >= 0xd8_00 && code <= 0xdb_ff) {
           if (cursor + 1 >= input.length) return -1;
           const low = input.charCodeAt(cursor + 1);
-          if (low >= 0xdc00 && low <= 0xdfff) return cursor - index + 2;
+          if (low >= 0xdc_00 && low <= 0xdf_ff) return cursor - index + 2;
         }
         return cursor - index + 1;
       }
@@ -438,10 +440,10 @@ function escapeLength(input: string, index: number): number {
   // After intermediates, a control or ESC is not a final byte; end before it so it is still processed.
   const final = input.charCodeAt(cursor);
   if (cursor > index + 1 && (final < 0x30 || final > 0x7e)) return cursor - index;
-  if (final >= 0xd800 && final <= 0xdbff) {
+  if (final >= 0xd8_00 && final <= 0xdb_ff) {
     if (cursor + 1 >= input.length) return -1;
     const low = input.charCodeAt(cursor + 1);
-    if (low >= 0xdc00 && low <= 0xdfff) return cursor - index + 2;
+    if (low >= 0xdc_00 && low <= 0xdf_ff) return cursor - index + 2;
   }
   return cursor - index + 1;
 }
@@ -723,7 +725,7 @@ class Terminal {
       }
     }
     const last = input.charCodeAt(input.length - 1);
-    if (last >= 0xd800 && last <= 0xdbff) {
+    if (last >= 0xd8_00 && last <= 0xdb_ff) {
       flush(input.length - 1);
       return input.slice(-1);
     }
@@ -778,7 +780,7 @@ export function terminalOutputTail(
     }
     const code = text.charCodeAt(start);
     const character = String.fromCodePoint(text.codePointAt(start)!);
-    if (!(code >= 0xdc00 && code <= 0xdfff) && characterWidth(character) !== 0) break;
+    if (!(code >= 0xdc_00 && code <= 0xdf_ff) && characterWidth(character) !== 0) break;
     start += character.length;
   }
   return { text: start < text.length ? prefix + text.slice(start) : '', truncated: true };
@@ -1068,7 +1070,7 @@ function spanStyle(pen: string, palette: readonly string[]): TerminalSpanStyle |
 export function terminalOutputSpans(
   text: string,
   palette: readonly string[],
-  maxSpans = 2_000,
+  maxSpans = 2000,
 ): readonly TerminalSpan[] {
   const spans: TerminalSpan[] = [];
   const styles = new Map<string, TerminalSpanStyle | null>();

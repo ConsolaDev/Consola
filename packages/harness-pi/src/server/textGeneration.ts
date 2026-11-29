@@ -47,7 +47,7 @@ export const makePiTextGeneration = Effect.fn('makePiTextGeneration')(function* 
       const thinking = getModelSelectionStringOptionValue(modelSelection, 'thinking');
       if (thinking !== undefined && isPiThinkingLevel(thinking)) {
         const output = yield* runPiVersionCommand(piSettings, environment, cwd).pipe(
-          Effect.timeoutOption(4_000),
+          Effect.timeoutOption(4000),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
         const version =

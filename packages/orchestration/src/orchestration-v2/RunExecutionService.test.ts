@@ -3317,7 +3317,7 @@ it.effect("records a provider's input rejection at turn start in the terminal er
             providerThreadId: turnInput.providerThread.id,
             runId: turnInput.runId,
             cause: new CodexAppServerRequestError({
-              code: -32600,
+              code: -32_600,
               errorMessage: rejection,
               method: 'thread/goal/set',
             }),

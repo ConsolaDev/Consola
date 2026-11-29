@@ -25,8 +25,8 @@ const failedTurn = (turnId: number) =>
       details: { statusCode: 500 },
       retryable: true,
     },
-    durationMs: 138873,
-    time: 1794813146537,
+    durationMs: 138_873,
+    time: 1_794_813_146_537,
   }) + '\n';
 const completedTurn = (turnId: number) =>
   JSON.stringify({ type: 'turn.ended', agentId: 'main', turnId, reason: 'completed' }) + '\n';

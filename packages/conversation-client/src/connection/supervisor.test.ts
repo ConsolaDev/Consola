@@ -603,7 +603,7 @@ describe('EnvironmentSupervisor', () => {
         yield* TestClock.adjust(1);
       }
       expect(delays).toEqual([
-        2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000,
+        2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000,
       ]);
     }).pipe(Effect.provide(TestClock.layer())),
   );

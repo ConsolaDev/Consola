@@ -1547,7 +1547,7 @@ export function commandDisplayText(command: string): string {
 
 export function withVisibleControlCharacters(text: string): string {
   return text.replace(CONTROL_CHARACTERS, (character) =>
-    character === '\u007f' ? '␡' : String.fromCharCode(0x2400 + character.charCodeAt(0)),
+    character === '\u007f' ? '␡' : String.fromCharCode(0x24_00 + character.charCodeAt(0)),
   );
 }
 

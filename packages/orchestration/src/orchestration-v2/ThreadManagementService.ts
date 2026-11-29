@@ -634,7 +634,7 @@ function latestSteerableRun(
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
-const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
+const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1000;
 const FORCE_STOP_REASON = 'Force stopped by user';
 const FORCE_STOP_RELEASE_WAIT = '10 seconds';
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);

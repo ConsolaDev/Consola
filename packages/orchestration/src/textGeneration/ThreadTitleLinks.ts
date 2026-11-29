@@ -31,7 +31,7 @@ export const resolveThreadTitleLinks = Effect.fn('resolveThreadTitleLinks')(func
         Effect.flatMap((subject) =>
           encodeSubject({
             title: subject.title.slice(0, 300).replace(/\p{Surrogate}$/u, ''),
-            body: subject.body?.slice(0, 1_200).replace(/\p{Surrogate}$/u, '') ?? '',
+            body: subject.body?.slice(0, 1200).replace(/\p{Surrogate}$/u, '') ?? '',
           }),
         ),
         Effect.map((summary) => `${url}\n${summary}`),

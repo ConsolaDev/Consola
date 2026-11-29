@@ -485,7 +485,7 @@ describe("an ended session's record", () => {
   });
 
   it("refuses an event that nests deeper than a decoder's stack, and does not throw", () => {
-    const record = changed((json) => eventsOf(json).push(deepMessage(3_000)));
+    const record = changed((json) => eventsOf(json).push(deepMessage(3000)));
     expect(() => readConversationRecord(record)).not.toThrow();
     expect(reasonFor(record)).toBe('`events[4]` could not be decoded (it may nest too deeply)');
     // The same message, shallow, reads: what refused it was its depth.

@@ -477,7 +477,7 @@ export const make = Effect.fn('SshDeviceHost.make')(function* (
       yield* waitForHttpReady({
         baseUrl: baseUrl!,
         path: route!,
-        timeoutMs: 15000,
+        timeoutMs: 15_000,
         makeError: () =>
           new DeviceHost.DeviceHostError({
             hostId: config.id,
@@ -534,7 +534,7 @@ export const make = Effect.fn('SshDeviceHost.make')(function* (
         if (connectionScope && connectionScope !== scope)
           yield* Scope.close(connectionScope, Exit.void);
         connectionScope = scope;
-        delay = Math.min(delay * 2, 30000);
+        delay = Math.min(delay * 2, 30_000);
       }
     }).pipe(Effect.forkIn(parentScope));
     return next;

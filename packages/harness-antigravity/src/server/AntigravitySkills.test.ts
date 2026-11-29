@@ -393,7 +393,7 @@ it.layer(NodeServices.layer)('discoverAntigravitySkills', (it) => {
       const expected = [];
       for (let index = 0; index < 9; index += 1) {
         const name = `large-${index}`;
-        const description = `Large skill ${index}. ${'y'.repeat(2_000)}`;
+        const description = `Large skill ${index}. ${'y'.repeat(2000)}`;
         const skillPath = yield* writeSkill(
           path.join(root, name),
           `---\nname: ${name}\ndescription: ${description}\n---\n${'x'.repeat(950_000)}`,

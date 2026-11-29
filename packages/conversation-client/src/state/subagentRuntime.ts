@@ -191,7 +191,7 @@ export function promptTitle(prompt: string): string {
   let end = 77;
   const previous = prompt.charCodeAt(end - 1);
   const next = prompt.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+  if (previous >= 0xd8_00 && previous <= 0xdb_ff && next >= 0xdc_00 && next <= 0xdf_ff) {
     end -= 1;
   }
   return `${prompt.slice(0, end)}...`;

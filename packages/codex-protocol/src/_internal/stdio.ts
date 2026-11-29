@@ -52,7 +52,7 @@ export const makeInMemoryStdio = Effect.fn('makeInMemoryStdio')(function* () {
   };
 });
 
-const STDERR_TAIL_MAX_CHARS = 8_192;
+const STDERR_TAIL_MAX_CHARS = 8192;
 const STDERR_EXCERPT_MAX_CHARS = 512;
 // `Error: …`, `TypeError: …`, `Error [ERR_MODULE_NOT_FOUND]: …`, `error: …`, `ERROR: …`, `fatal: …`
 const ERROR_LINE_PATTERN = /^(?:[a-z]*error|fatal)(?: ?\[[^\]]+\])?:\s*\S/i;

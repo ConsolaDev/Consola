@@ -151,11 +151,11 @@ describe('compactDynamicToolOutput', () => {
     expect(compactDynamicToolOutput(normalBatch)).toEqual(normalBatch);
     expect(
       new TextEncoder().encode(JSON.stringify(compactDynamicToolOutput(normalBatch))).byteLength,
-    ).toBeLessThanOrEqual(8_192);
+    ).toBeLessThanOrEqual(8192);
   });
 
   it('bounds parsing and envelope scanning while preserving an outer failure marker', () => {
-    const oversizedJson = JSON.stringify({ threadId: 'hidden', body: '😄'.repeat(5_000) });
+    const oversizedJson = JSON.stringify({ threadId: 'hidden', body: '😄'.repeat(5000) });
     for (const content of [
       'x'.repeat(1_000_000),
       oversizedJson,

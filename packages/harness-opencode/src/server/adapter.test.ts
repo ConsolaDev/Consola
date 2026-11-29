@@ -944,7 +944,7 @@ describe('OpenCodeAdapterV2', () => {
                 all: [
                   {
                     id: 'anthropic',
-                    models: { 'claude-sonnet': { limit: { context: 200_000, output: 8_000 } } },
+                    models: { 'claude-sonnet': { limit: { context: 200_000, output: 8000 } } },
                   },
                 ],
               },

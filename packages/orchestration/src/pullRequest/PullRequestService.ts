@@ -137,7 +137,7 @@ const MERGED_DETAIL_CACHE_TTL = Duration.minutes(10);
 const detailTimeToLive = (state: PullRequestState | undefined) =>
   state === 'merged' ? MERGED_DETAIL_CACHE_TTL : DETAIL_CACHE_TTL;
 const CHECKS_CACHE_TTL = Duration.seconds(15);
-const REPORTED_STATE_DEDUPE_MS = 5 * 60 * 1_000;
+const REPORTED_STATE_DEDUPE_MS = 5 * 60 * 1000;
 const DIFF_CACHE_TTL = Duration.seconds(60);
 const COMMIT_DIFF_CACHE_TTL = Duration.minutes(10);
 const LIST_STATS_CACHE_TTL = Duration.seconds(60);
@@ -3149,7 +3149,7 @@ export const make = Effect.gen(function* () {
   const refEpochs = new Map<string, number>();
   const projectEpochs = new Map<ProjectId, number>();
   let projectEpochFloor = 0;
-  const REF_EPOCH_CAPACITY = 2_048;
+  const REF_EPOCH_CAPACITY = 2048;
   const refScope = (ref: PullRequestRef) =>
     JSON.stringify([
       ref.projectId,

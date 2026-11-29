@@ -138,7 +138,7 @@ const makeHarness = (
                 if (failVerification)
                   return yield* new AcpRequestError({
                     method: 'session/new',
-                    code: -32000,
+                    code: -32_000,
                     errorMessage: 'Authentication required',
                   });
                 return {
@@ -386,7 +386,7 @@ it.effect('surfaces the agent error message when authenticate fails with AcpRequ
   Effect.gen(function* () {
     const error = new AcpRequestError({
       method: 'authenticate',
-      code: -32000,
+      code: -32_000,
       errorMessage: 'Connect to the VPN, then sign in again.',
     });
     const h = yield* makeHarness(
@@ -449,12 +449,12 @@ it('formatFailureDetail handles all cause types and formatting edge cases cleanl
   // 3. AcpRequestError with empty or whitespace-only errorMessage
   const emptyError = new AcpRequestError({
     method: 'authenticate',
-    code: -32000,
+    code: -32_000,
     errorMessage: '',
   });
   const whitespaceError = new AcpRequestError({
     method: 'authenticate',
-    code: -32000,
+    code: -32_000,
     errorMessage: '   \t\n  ',
   });
   assert.strictEqual(formatFailureDetail(baseWithPeriod, emptyError), baseWithPeriod);
@@ -463,7 +463,7 @@ it('formatFailureDetail handles all cause types and formatting edge cases cleanl
   // 4. AcpRequestError with valid message: ensure no double periods, clean separation
   const validError = new AcpRequestError({
     method: 'authenticate',
-    code: -32000,
+    code: -32_000,
     errorMessage: 'Connect to the VPN, then sign in again.',
   });
   assert.strictEqual(
@@ -478,7 +478,7 @@ it('formatFailureDetail handles all cause types and formatting edge cases cleanl
   // 5. AcpRequestError with trimmed message and message without ending period
   const unpunctError = new AcpRequestError({
     method: 'authenticate',
-    code: -32000,
+    code: -32_000,
     errorMessage: '  Invalid credentials  ',
   });
   assert.strictEqual(
@@ -500,7 +500,7 @@ it('formatFailureDetail handles all cause types and formatting edge cases cleanl
   const longText = 'A'.repeat(600);
   const longError = new AcpRequestError({
     method: 'authenticate',
-    code: -32000,
+    code: -32_000,
     errorMessage: longText,
   });
   const expectedLong = `The ACP agent could not complete sign-in. ${'A'.repeat(500)}…`;

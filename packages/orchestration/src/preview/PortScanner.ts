@@ -82,10 +82,10 @@ export { AGENT_THREAD_ENV, type AgentCommandStopWatcher };
 const PORT_DISCOVERY_ENV = 'CONSOLA_PORT_DISCOVERY';
 
 const POLL_INTERVAL = Duration.seconds(3);
-const LSOF_TIMEOUT_MS = 5_000;
+const LSOF_TIMEOUT_MS = 5000;
 const PROC_FD_WALK_LIMIT = 50_000;
 const SOCKET_OWNER_ATTEMPTS = 3;
-const WINDOWS_LISTENER_TIMEOUT_MS = 5_000;
+const WINDOWS_LISTENER_TIMEOUT_MS = 5000;
 const WEB_PROBE_TIMEOUT = Duration.seconds(1);
 const WEB_PROBE_CACHE_TTL_MS = Duration.toMillis(Duration.seconds(15));
 /** Bounds how long a cached Windows image name can outlive its process if Windows reuses the PID. */
@@ -93,9 +93,9 @@ const WINDOWS_PROCESS_NAME_TTL_MS = Duration.toMillis(Duration.seconds(60));
 const WINDOWS_PROCESS_NAME_CONCURRENCY = 4;
 const WEB_PROBE_CONCURRENCY = 16;
 const NAVIGATION_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const PS_TIMEOUT_MS = 5_000;
+const PS_TIMEOUT_MS = 5000;
 const PS_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
-const STOP_GRACE_MS = 3_000;
+const STOP_GRACE_MS = 3000;
 const STOP_POLL_INTERVAL = Duration.millis(250);
 
 type Listener = (servers: readonly DiscoveredLocalServer[]) => Effect.Effect<void>;
@@ -276,7 +276,7 @@ const parsePortFromLsofName = (name: string): number | null => {
   const portPart = trimmed.slice(lastColon + 1);
   if (!LSOF_LOCAL_HOST_TOKENS.has(hostPart)) return null;
   const port = Number.parseInt(portPart, 10);
-  if (!Number.isFinite(port) || port <= 0 || port >= 65536) return null;
+  if (!Number.isFinite(port) || port <= 0 || port >= 65_536) return null;
   return port;
 };
 
@@ -338,7 +338,7 @@ const parseProcNetTcp = (
     if (!procLocalAddress(address.toUpperCase())) continue;
     const port = Number.parseInt(portHex, 16);
     const inode = fields[9];
-    if (!Number.isInteger(port) || port <= 0 || port >= 65536 || !inode) continue;
+    if (!Number.isInteger(port) || port <= 0 || port >= 65_536 || !inode) continue;
     listeners.push({ port, inode });
   }
   return listeners;

@@ -66,11 +66,11 @@ const GIT_GREP_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const CONTENT_LINE_MAX_LENGTH = 512;
 const SYMLINK_SCAN_CONCURRENCY = 16;
 // A scan no watcher can invalidate is reused this long, so typing does not rescan every folder.
-const UNWATCHED_SYMLINK_SCAN_TTL_MS = 2_000;
+const UNWATCHED_SYMLINK_SCAN_TTL_MS = 2000;
 // A rescan that outlasts this leaves the read on the previous scan.
 const SYMLINK_RESCAN_WAIT = '5 millis';
 // Each page is a synchronous native call; small pages let searches run between them.
-const SYMLINK_DIRECTORY_PAGE_SIZE = 1_000;
+const SYMLINK_DIRECTORY_PAGE_SIZE = 1000;
 
 export class WorkspaceSearchIndexCreateFailed extends Schema.TaggedError<WorkspaceSearchIndexCreateFailed>()(
   'WorkspaceSearchIndexCreateFailed',
@@ -273,7 +273,7 @@ function codePointBefore(line: string, index: number): string | undefined {
   if (index <= 0) return undefined;
   const previousCodeUnit = line.charCodeAt(index - 1);
   const previousIndex =
-    previousCodeUnit >= 0xdc00 && previousCodeUnit <= 0xdfff ? index - 2 : index - 1;
+    previousCodeUnit >= 0xdc_00 && previousCodeUnit <= 0xdf_ff ? index - 2 : index - 1;
   return codePointAt(line, previousIndex);
 }
 

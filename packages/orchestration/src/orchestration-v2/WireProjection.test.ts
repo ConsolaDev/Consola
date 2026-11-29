@@ -158,7 +158,7 @@ describe('orchestration V2 wire projection', () => {
     const shell = threadShellFromProjection(projection);
 
     expect(shell.latestVisibleMessage).toBeNull();
-    expect(JSON.stringify(shell).length).toBeLessThan(2_000);
+    expect(JSON.stringify(shell).length).toBeLessThan(2000);
   });
 
   it('omits even small dynamic tool results while retaining input', () => {
@@ -168,8 +168,8 @@ describe('orchestration V2 wire projection', () => {
   });
 
   it('uses encoded JSON bytes for strings near the dynamic-value limit', () => {
-    const small = '"'.repeat(8_191);
-    const large = '"'.repeat(8_192);
+    const small = '"'.repeat(8191);
+    const large = '"'.repeat(8192);
     const smallItem = { ...base, input: small };
     expect(projectTurnItemForWire(smallItem)).toEqual(smallItem);
     const projected = projectTurnItemForWire({ ...base, input: large });

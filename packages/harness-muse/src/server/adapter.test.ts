@@ -365,10 +365,10 @@ const startConversation = Effect.fnUntraced(function* (
 });
 
 const SUBSCRIPTION_USAGE = {
-  window: { usedPercent: 0, windowDurationMins: 300, resetsAtMs: 1791465557000 },
-  weekly: { usedPercent: 5, resetsAtMs: 1791763200000 },
+  window: { usedPercent: 0, windowDurationMins: 300, resetsAtMs: 1_791_465_557_000 },
+  weekly: { usedPercent: 5, resetsAtMs: 1_791_763_200_000 },
   tier: 'tier-1',
-  observedAtMs: 1791447762610,
+  observedAtMs: 1_791_447_762_610,
 } satisfies MuseSubscriptionUsage;
 const QUOTA_MESSAGE =
   'API error 429: Subscription quota exhausted. Your usage window resets soon. (rate_limit_error)';
@@ -492,7 +492,7 @@ describe('MuseAdapterV2', () => {
         });
         fake.queueResponse(
           'session/resume',
-          new MspError({ code: -32000, message: 'Saved session is absent', data: { kind } }),
+          new MspError({ code: -32_000, message: 'Saved session is absent', data: { kind } }),
         );
         const failed = yield* runtime
           .ensureThread({
@@ -1288,14 +1288,14 @@ describe('MuseAdapterV2', () => {
       });
       outdated.reject(
         new MspError({
-          code: -32053,
+          code: -32_053,
           message: 'Stale requirement',
           data: { kind: 'approvalRequirementStale' },
         }),
       );
       current.reject(
         new MspError({
-          code: -32052,
+          code: -32_052,
           message: 'Choice rejected',
           data: { kind: 'approvalChoiceInvalid' },
         }),
@@ -1340,7 +1340,7 @@ describe('MuseAdapterV2', () => {
       assert.strictEqual(resolved.runtimeRequest.status, 'resolved');
       acknowledgement.reject(
         new MspError({
-          code: -32051,
+          code: -32_051,
           message: 'Already resolved',
           data: { kind: 'approvalAlreadyResolved' },
         }),
@@ -1962,12 +1962,12 @@ describe('MuseAdapterV2', () => {
         });
         return yield* takeRetryRow();
       });
-      const timeout = { maxAttempts: 2, retryDelayMs: 1_000, reason: 'no first model event' };
+      const timeout = { maxAttempts: 2, retryDelayMs: 1000, reason: 'no first model event' };
       const turnRetry = yield* retry('turn/retryScheduled', 'record-1', 1, timeout);
       assert.strictEqual(turnRetry?.status, 'running');
       assert.strictEqual(turnRetry?.failure.message, 'no first model event. Retrying in 1s.');
-      assert.deepStrictEqual(turnRetry?.retry, { attempt: 1, maxAttempts: 1, retryDelayMs: 1_000 });
-      const http = { maxAttempts: 10, errorKind: 'server', httpStatus: 504, retryDelayMs: 1_000 };
+      assert.deepStrictEqual(turnRetry?.retry, { attempt: 1, maxAttempts: 1, retryDelayMs: 1000 });
+      const http = { maxAttempts: 10, errorKind: 'server', httpStatus: 504, retryDelayMs: 1000 };
       const modelRetry = yield* retry('turn/modelRetryScheduled', 'record-2', 1, http);
       assert.strictEqual(
         modelRetry?.failure.message,

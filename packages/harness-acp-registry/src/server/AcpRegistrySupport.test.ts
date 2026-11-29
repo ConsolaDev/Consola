@@ -753,7 +753,7 @@ describe('AcpRegistrySupport', () => {
       expect(error.reason).toBe('install_failed');
       expect(error.detail).toContain('exited with code 1');
       expect(error.detail).toMatch(/npm error see the complete log for details$/u);
-      expect(error.detail.split('exited with code 1: ')[1]?.length).toBeLessThanOrEqual(1_000);
+      expect(error.detail.split('exited with code 1: ')[1]?.length).toBeLessThanOrEqual(1000);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -1165,7 +1165,7 @@ describe('AcpRegistrySupport', () => {
       const entries = `${source}/entries`;
       yield* fileSystem.makeDirectory(entries);
       yield* Effect.forEach(
-        Array.from({ length: 5_000 }, (_, index) => index),
+        Array.from({ length: 5000 }, (_, index) => index),
         (index) => fileSystem.writeFileString(`${entries}/${index}-${'e'.repeat(240)}`, ''),
         { concurrency: 16 },
       );

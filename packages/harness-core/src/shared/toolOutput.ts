@@ -15,10 +15,10 @@ import { resolveConsolaMcpToolId } from './consolaMcpToolPresentation.ts';
 
 export const SEND_TO_USER_TOOL_NAME = 'send_to_user';
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
-export const SEND_TO_USER_MAX_LENGTH = 4_000;
+export const SEND_TO_USER_MAX_LENGTH = 4000;
 
 const MAX_PARSED_BYTES = 16_384;
-const MAX_METADATA_BYTES = 8_192;
+const MAX_METADATA_BYTES = 8192;
 const MAX_ID_LENGTH = 256;
 const MAX_THREADS = 100;
 const MAX_PULL_REQUEST_ITEMS = 100;

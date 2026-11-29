@@ -69,7 +69,7 @@ const GO_DURATION_UNIT_MS: Record<string, number> = {
   µs: 1e-3,
   μs: 1e-3,
   ms: 1,
-  s: 1_000,
+  s: 1000,
   m: 60_000,
   h: 3_600_000,
 };

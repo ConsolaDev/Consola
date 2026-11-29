@@ -102,13 +102,13 @@ export {
   TerminalWriteError,
 };
 
-const DEFAULT_HISTORY_LINE_LIMIT = 5_000;
+const DEFAULT_HISTORY_LINE_LIMIT = 5000;
 const DEFAULT_HISTORY_BYTE_LIMIT = 8 * 1024 * 1024;
 // eCryptfs permits 143-byte names.
 const MAX_HISTORY_FILENAME_BYTES = 143;
 const MAX_HISTORY_CHUNK_LENGTH = 16 * 1024;
 const DEFAULT_PERSIST_DEBOUNCE_MS = 250;
-const DEFAULT_SUBPROCESS_POLL_INTERVAL_MS = 1_000;
+const DEFAULT_SUBPROCESS_POLL_INTERVAL_MS = 1000;
 const MAX_SUBPROCESS_POLL_INTERVAL_MS = 60_000;
 const SHELL_PREPARATION_TIMEOUT = '15 seconds';
 // A short per-candidate limit bounds the fallback search across the finite candidate list.
@@ -123,7 +123,7 @@ const CLOSE_IDLE_QUERY_TIMEOUT = { posix: '1 second', win32: '1500 millis' } as 
 const QUIET_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 30;
 // Bounds how late a steady command's silent exit or new child is seen.
 const STEADY_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 5;
-const DEFAULT_PROCESS_KILL_GRACE_MS = 1_000;
+const DEFAULT_PROCESS_KILL_GRACE_MS = 1000;
 const DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS = 128;
 const DEFAULT_OPEN_COLS = 120;
 const DEFAULT_OPEN_ROWS = 30;
@@ -1056,10 +1056,10 @@ export class BoundedTerminalHistory {
     if (
       previous &&
       lastCode !== undefined &&
-      lastCode >= 0xd800 &&
-      lastCode <= 0xdbff &&
-      firstCode >= 0xdc00 &&
-      firstCode <= 0xdfff
+      lastCode >= 0xd8_00 &&
+      lastCode <= 0xdb_ff &&
+      firstCode >= 0xdc_00 &&
+      firstCode <= 0xdf_ff
     ) {
       // Joining a split surrogate changes its UTF-8 size from 3 to 4 bytes.
       // The previous flush may have encoded the lone surrogate as a replacement character.
@@ -1076,7 +1076,7 @@ export class BoundedTerminalHistory {
       let end = Math.min(offset + MAX_HISTORY_CHUNK_LENGTH, text.length);
       const before = text.charCodeAt(end - 1);
       const after = text.charCodeAt(end);
-      if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) {
+      if (before >= 0xd8_00 && before <= 0xdb_ff && after >= 0xdc_00 && after <= 0xdf_ff) {
         end -= 1;
       }
       const data = text.slice(offset, end);
@@ -1164,8 +1164,8 @@ export class BoundedTerminalHistory {
       let lineBreaks = 0;
       while (bytes < bytesToDrop) {
         const codePoint = first.data.codePointAt(offset)!;
-        bytes += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
-        offset += codePoint <= 0xffff ? 1 : 2;
+        bytes += codePoint <= 0x7f ? 1 : codePoint <= 0x7_ff ? 2 : codePoint <= 0xff_ff ? 3 : 4;
+        offset += codePoint <= 0xff_ff ? 1 : 2;
         if (codePoint === 10) lineBreaks += 1;
       }
       this.trimChunk(offset, bytes, lineBreaks);
@@ -1178,7 +1178,7 @@ export class BoundedTerminalHistory {
     }
     if (
       this.start === this.chunks.length ||
-      (this.start > 2_048 && this.start * 2 >= this.chunks.length)
+      (this.start > 2048 && this.start * 2 >= this.chunks.length)
     ) {
       this.chunks = this.chunks.slice(this.start);
       this.start = 0;
@@ -1362,11 +1362,11 @@ interface C1Effect {
 // act as C1 controls, the rest are dropped. Bytes left over after a return to ground print U+FFFD.
 function c1Effect(codePoint: number): C1Effect | undefined {
   // A lone surrogate is encoded as U+FFFD, whose bytes are all dropped.
-  if (codePoint >= 0xd800 && codePoint <= 0xdfff) return undefined;
+  if (codePoint >= 0xd8_00 && codePoint <= 0xdf_ff) return undefined;
   let next: string | undefined;
   let query = false;
   let safe = '';
-  for (let shift = codePoint > 0xffff ? 12 : codePoint > 0x7ff ? 6 : 0; shift >= 0; shift -= 6) {
+  for (let shift = codePoint > 0xff_ff ? 12 : codePoint > 0x7_ff ? 6 : 0; shift >= 0; shift -= 6) {
     const byte = 0x80 | ((codePoint >> shift) & 0x3f);
     if (next === '') {
       safe += '\ufffd';
@@ -1409,7 +1409,7 @@ function findStringEnd(
     }
     if (codePoint >= 0x80 && !isOsc) {
       const fullCodePoint = input.codePointAt(index) ?? codePoint;
-      const end = index + (fullCodePoint > 0xffff ? 2 : 1);
+      const end = index + (fullCodePoint > 0xff_ff ? 2 : 1);
       const effect = c1Effect(fullCodePoint);
       if (effect) return { end, c1: { effect, index } };
       index = end - 1;
@@ -1458,7 +1458,7 @@ const OVERSIZED_SEQUENCE = '\u0018';
 const STRING_TERMINATOR = '\u001b\\';
 
 // Bound the unfinished sequence in snapshots so it cannot push history out of the client's budget.
-const MAX_SNAPSHOT_SEQUENCE_LENGTH = 4_096;
+const MAX_SNAPSHOT_SEQUENCE_LENGTH = 4096;
 
 // History leaves out the sequence the terminal is still inside. A client that starts from a
 // snapshot needs it, or it prints the rest of the sequence as text.
@@ -1567,7 +1567,7 @@ export function sanitizeTerminalHistoryChunk(
           }
           if (cursorCodePoint >= 0x80) {
             const fullCodePoint = input.codePointAt(cursor) ?? cursorCodePoint;
-            const end = cursor + (fullCodePoint > 0xffff ? 2 : 1);
+            const end = cursor + (fullCodePoint > 0xff_ff ? 2 : 1);
             const c1 = c1Effect(fullCodePoint);
             if (c1) {
               // The CSI ends here undispatched, so it is kept only when the terminal is back in

@@ -71,7 +71,7 @@ export interface McpSessionRegistryOptions {
  * Keep expired records until explicit revocation: a trusted provider turn can
  * refresh the token its subprocess still holds; MCP requests cannot.
  */
-const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1_000;
+const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');

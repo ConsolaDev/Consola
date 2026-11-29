@@ -111,7 +111,7 @@ describe('readOpenCodeUsage', () => {
       yield* db.unsafe(
         'CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER)',
       );
-      const sinceMs = 1780000000000;
+      const sinceMs = 1_780_000_000_000;
       const message = {
         role: 'assistant',
         modelID: 'claude-sonnet-4-5',
@@ -182,7 +182,7 @@ describe('readOpenCodeUsage', () => {
       );
       assert.strictEqual(
         records.reduce((total, record) => total + record.totals.uncachedInputTokens, 0),
-        13000,
+        13_000,
       );
       assert.strictEqual(
         (yield* readOpenCodeUsage(dir, sinceMs)).files
@@ -205,7 +205,7 @@ describe('readOpenCodeUsage', () => {
         'CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER)',
       );
       yield* db.unsafe('CREATE INDEX message_time ON message(time_created)');
-      const sinceMs = 1780000000000;
+      const sinceMs = 1_780_000_000_000;
       const data = JSON.stringify({ modelID: 'm', tokens: { input: 1 } });
       yield* db.unsafe(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
@@ -214,8 +214,8 @@ describe('readOpenCodeUsage', () => {
       );
       for (const [rowid, id] of [
         [-10, 'a'],
-        [10000, 'b'],
-        [20000, 'c'],
+        [10_000, 'b'],
+        [20_000, 'c'],
       ] as const) {
         yield* db.unsafe(
           "INSERT INTO message(rowid, id, session_id, data, time_created) VALUES (?, ?, 's', ?, ?)",
@@ -307,7 +307,7 @@ describe('readOpenCodeUsage', () => {
         sessionID: 'session-1',
         role: 'assistant',
         modelID: 'claude-sonnet-4-5',
-        time: { created: 1780000000000 },
+        time: { created: 1_780_000_000_000 },
         cost: 0.25,
         tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 30, write: 10 } },
       };
@@ -353,9 +353,9 @@ describe('readOpenCodeUsage', () => {
       yield* insert(
         'msg-2',
         message.sessionID,
-        JSON.stringify({ ...message, id: 'msg-2', time: { created: 1780000001000 } }),
+        JSON.stringify({ ...message, id: 'msg-2', time: { created: 1_780_000_001_000 } }),
       );
-      const next = yield* readOpenCodeUsage(dir, 1780000001000);
+      const next = yield* readOpenCodeUsage(dir, 1_780_000_001_000);
       assert.isFalse(next.error);
       assert.deepStrictEqual(
         next.files.flatMap((file) => file.records).map((record) => record.dedupeKey),
@@ -379,10 +379,10 @@ describe('readOpenCodeUsage', () => {
           openCodeForkContinuationSessionId,
           'assistant',
           8,
-          1792620090000,
-          1792620090500,
+          1_792_620_090_000,
+          1_792_620_090_500,
           JSON.stringify({
-            time: { created: 1792620090000, completed: 1792620090500 },
+            time: { created: 1_792_620_090_000, completed: 1_792_620_090_500 },
             agent: 'build',
             model: { id: 'claude-sonnet-4-5', providerID: 'anthropic' },
             content: [{ type: 'text', text: 'continued' }],
@@ -429,7 +429,7 @@ describe('readOpenCodeUsage', () => {
       )!;
       yield* insert('msg_siblingcopy_2', sibling.id, copied.seq, copied.time_created, copied.data);
       // Sibling forks send identical replies at the same seq and millisecond.
-      const created = 1792620090000;
+      const created = 1_792_620_090_000;
       const reply = JSON.stringify({ ...JSON.parse(copied.data), time: { created } });
       yield* insert('msg_forkreply000000000000003', fork.id, 3, created, reply);
       yield* insert('msg_siblingreply0000000000003', sibling.id, 3, created, reply);
@@ -464,7 +464,7 @@ describe('readOpenCodeUsage', () => {
       yield* db.unsafe(
         'CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)',
       );
-      const created = 1780000000000;
+      const created = 1_780_000_000_000;
       const model = { id: 'big-pickle', providerID: 'opencode' };
       const insert = (seq: number, id: string, type: string, data: object) =>
         db.unsafe('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)', [
@@ -490,7 +490,7 @@ describe('readOpenCodeUsage', () => {
         summary: 'Summary',
         recent: '',
         cost: 0.5,
-        tokens: { input: 40_000, output: 1_500, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: { input: 40_000, output: 1500, reasoning: 0, cache: { read: 0, write: 0 } },
       });
       yield* insert(4, 'compaction-2', 'compaction', {
         status: 'running',
@@ -513,7 +513,7 @@ describe('readOpenCodeUsage', () => {
         uncachedInputTokens: 40_000,
         cachedInputTokens: 0,
         cacheCreationTokens: 0,
-        outputTokens: 1_500,
+        outputTokens: 1500,
         reasoningTokens: 0,
       });
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -527,7 +527,7 @@ describe('readOpenCodeUsage', () => {
         const path = yield* Path.Path;
         const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-formats-' });
         const db = yield* openDatabase(path.join(dir, 'opencode.db'));
-        const sinceMs = 1780000000000;
+        const sinceMs = 1_780_000_000_000;
         const message = { model: { id: 'm' }, tokens: { input: 10 }, time: { created: sinceMs } };
         const cases = [
           ['assistant', JSON.stringify({ ...message, role: 'assistant', cost: 0.25 }), true],
@@ -579,7 +579,7 @@ describe('readOpenCodeUsage', () => {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
-      const sinceMs = 1780000000000;
+      const sinceMs = 1_780_000_000_000;
       const legacy = path.join(dir, 'storage', 'message', 'session-1');
       yield* fileSystem.makeDirectory(legacy, { recursive: true });
       const write = Effect.fn(function* (id: string, mtimeMs: number) {
@@ -626,7 +626,7 @@ describe('readOpenCodeUsage', () => {
       const base = {
         sessionID: 'session-1',
         role: 'assistant',
-        time: { created: 1780000000000 },
+        time: { created: 1_780_000_000_000 },
         cost: 0,
         tokens: { input: 100, output: 20 },
       };
@@ -670,7 +670,7 @@ describe('readOpenCodeUsage', () => {
       const path = yield* Path.Path;
       const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
       const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
-      const sinceMs = 1780000000000;
+      const sinceMs = 1_780_000_000_000;
       const store = path.join(dir, 'storage', 'message');
       const session = path.join(store, 'session-1');
       yield* fileSystem.makeDirectory(session, { recursive: true });

@@ -74,7 +74,7 @@ describe('@consola/acp-protocol errors', () => {
     const error = AcpError.AcpRequestError.fromExtensionHandlerError(cause, 'x/test');
 
     expect(error).toMatchObject({
-      code: -32603,
+      code: -32_603,
       method: 'x/test',
       operation: 'handle-extension-request',
       cause,

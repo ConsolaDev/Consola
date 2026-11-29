@@ -48,7 +48,7 @@ export const layer = Layer.effect(
               retType: DataType.I32,
               paramsType: [DataType.String, DataType.String, DataType.I32],
               // CLONE_NOFOLLOW: clone a symlink itself rather than its target.
-              paramsValue: [source, destination, 0x0001],
+              paramsValue: [source, destination, 0x00_01],
               errno: true,
               // A large folder takes hundreds of milliseconds; keep it off the event loop.
               runInNewThread: true,

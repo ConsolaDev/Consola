@@ -449,10 +449,7 @@ export function formatProviderSubagentStatus(
       ? Number.NaN
       : isoEpochMillis(status.completedAt);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return label;
-  const elapsed = formatDuration(
-    Math.max(1_000, Math.floor((end - start) / 1_000) * 1_000),
-    resolve,
-  );
+  const elapsed = formatDuration(Math.max(1000, Math.floor((end - start) / 1000) * 1000), resolve);
   return live
     ? resolve(msg('{label} {elapsed}', { label, elapsed }))
     : resolve(msg('{label} in {elapsed}', { label, elapsed }));
@@ -917,9 +914,9 @@ const PROVIDER_GOAL_TITLES: Record<OrchestrationV2ProviderGoal['status'], string
 };
 
 function formatGoalTokens(tokens: number): string {
-  if (tokens < 1_000) return `${tokens}`;
-  const thousands = Math.round(tokens / 1_000);
-  if (thousands < 1_000) return `${thousands}k`;
+  if (tokens < 1000) return `${tokens}`;
+  const thousands = Math.round(tokens / 1000);
+  if (thousands < 1000) return `${thousands}k`;
   return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}m`;
 }
 
@@ -942,7 +939,7 @@ export function presentProviderGoal(
     );
   }
   if (goal.timeUsedSeconds !== undefined && goal.timeUsedSeconds >= 60) {
-    usage.push(formatDuration(goal.timeUsedSeconds * 1_000, resolve));
+    usage.push(formatDuration(goal.timeUsedSeconds * 1000, resolve));
   }
   if (goal.checks !== undefined && goal.checks > 0) {
     usage.push(

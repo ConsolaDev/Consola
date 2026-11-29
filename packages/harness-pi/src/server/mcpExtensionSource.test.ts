@@ -581,12 +581,12 @@ describe('Pi tool discovery permissions', () => {
         },
       },
     };
-    const filler = 'a'.repeat(4_100);
+    const filler = 'a'.repeat(4100);
     await hook({ toolName: 'bash', input: { command: filler + '\necho one' } }, ctx);
     await hook({ toolName: 'bash', input: { command: filler + '\necho two' } }, ctx);
     await hook({ toolName: 'bash', input: { command: 'ls' } }, ctx);
     const [first, second, short] = details;
-    assert.equal(first!.slice(0, 4_000), second!.slice(0, 4_000));
+    assert.equal(first!.slice(0, 4000), second!.slice(0, 4000));
     assert.notEqual(first, second);
     assert.match(first!, /\n\.\.\. \d+ more characters not shown \(sha256 [0-9a-f]{64}\)$/);
     assert.equal(short, JSON.stringify({ command: 'ls' }, null, 2));

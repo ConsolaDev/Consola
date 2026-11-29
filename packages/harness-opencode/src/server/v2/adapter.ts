@@ -1936,14 +1936,14 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
           id: Shell.ID.make(id),
           location: { directory: snapshot.directory },
           cursor,
-          limit: 65536,
+          limit: 65_536,
         });
-        output = (output + data.output).slice(-262144);
+        output = (output + data.output).slice(-262_144);
         const previous = cursor;
         cursor = data.cursor;
         if (data.cursor >= data.size || data.cursor <= previous) break;
-        if (settled && data.size - data.cursor > 262144) {
-          cursor = data.size - 262144;
+        if (settled && data.size - data.cursor > 262_144) {
+          cursor = data.size - 262_144;
           output = '';
         }
       }

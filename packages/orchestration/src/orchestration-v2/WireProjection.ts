@@ -99,7 +99,7 @@ function summarizeDynamicValue(value: unknown): unknown {
     if (firstLine.length > 160) break;
   }
   const last = firstLine.charCodeAt(158);
-  const end = last >= 0xd800 && last <= 0xdbff ? 158 : 159;
+  const end = last >= 0xd8_00 && last <= 0xdb_ff ? 158 : 159;
   return {
     summary: firstLine.length <= 160 ? firstLine : `${firstLine.slice(0, end).trimEnd()}…`,
     truncated: true,

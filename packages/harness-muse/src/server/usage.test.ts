@@ -229,7 +229,7 @@ describe('Muse history discovery', () => {
             MISE_OFFLINE: '1',
           },
           readOnly: true,
-          startupTimeoutMs: 5_000,
+          startupTimeoutMs: 5000,
         });
         expect(close).toHaveBeenCalledOnce();
       }).pipe(

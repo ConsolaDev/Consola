@@ -396,11 +396,11 @@ const CLAUDE_WAKE_TURN_START_DEADLINE = '2 minutes';
 const WORKFLOW_MEMBER_TRANSCRIPT_FLUSH_MS = 500;
 // A steer waits at most this long, from its request, for its foreground
 // subagents to move to the background before it is sent.
-const BACKGROUND_MOVE_TIMEOUT_MS = 5_000;
+const BACKGROUND_MOVE_TIMEOUT_MS = 5000;
 // How long a Stop waits for the CLI to exit before the user is offered Force stop.
 const CLAUDE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
 // Matches the stderr tail the SDK keeps for a CLI it spawns itself.
-const CLAUDE_STDERR_TAIL_LENGTH = 2_048;
+const CLAUDE_STDERR_TAIL_LENGTH = 2048;
 // The process group is killed on exit, so its stderr closes promptly.
 const CLAUDE_STDERR_DRAIN_TIMEOUT = Duration.seconds(1);
 // How often a working CLI's process tree is recorded when no agent scope will stop what it leaves.
@@ -2953,7 +2953,7 @@ export const CLAUDE_READ_ONLY_CONSOLA_MCP_ALLOWED_TOOLS: readonly string[] = [
 const CLAUDE_T3_CODE_MCP_SERVER = 't3-code';
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
-export const CLAUDE_CONSOLA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
+export const CLAUDE_CONSOLA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1000;
 
 // allowedTools pre-approves calls; tools controls availability. Pre-approve Consola tools for headless modes,
 // limited to annotated read-only tools in read-only sandboxes.
@@ -4693,7 +4693,7 @@ function claudeWakeBufferDetail(messages: readonly SDKMessage[]): string | null 
   );
 }
 
-const WEB_FETCH_SNIPPET_MAX_CHARS = 8_000;
+const WEB_FETCH_SNIPPET_MAX_CHARS = 8000;
 
 function webSearchPatternsFromClaudeTool(input: {
   readonly toolInput: ClaudeNativeToolInput;
@@ -4728,7 +4728,7 @@ function webSearchResultsFromClaudeOutput(
 // A code-unit slice can split a surrogate pair; drop the lone high half it leaves.
 function withoutTrailingHighSurrogate(text: string): string {
   const last = text.charCodeAt(text.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? text.slice(0, -1) : text;
+  return last >= 0xd8_00 && last <= 0xdb_ff ? text.slice(0, -1) : text;
 }
 
 function summarizeClaudeToolRequest(toolName: string, input: ClaudeNativeToolInput): string {
@@ -5370,8 +5370,8 @@ function gatewayCooldownResetAt(
 ): string | undefined {
   if (cooldown === null) return undefined;
   const seconds =
-    Number(cooldown[1] ?? 0) * 3_600 + Number(cooldown[2] ?? 0) * 60 + Number(cooldown[3] ?? 0);
-  const resetMs = DateTime.toEpochMillis(completedAt) + seconds * 1_000;
+    Number(cooldown[1] ?? 0) * 3600 + Number(cooldown[2] ?? 0) * 60 + Number(cooldown[3] ?? 0);
+  const resetMs = DateTime.toEpochMillis(completedAt) + seconds * 1000;
   return seconds > 0 && resetMs < 8.64e15
     ? DateTime.formatIso(DateTime.makeUnsafe(resetMs))
     : undefined;

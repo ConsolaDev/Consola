@@ -57,7 +57,7 @@ const ErrorResponse = Schema.Struct({ id: Schema.String, error: Schema.Unknown }
 const DieResponse = Schema.Struct({
   id: Schema.String,
   error: Schema.Struct({
-    code: Schema.Literal(-32603),
+    code: Schema.Literal(-32_603),
     message: Schema.Literal('Internal error'),
   }),
 });
@@ -254,7 +254,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
       yield* acp.handleSessionUpdate((notification) =>
         Deferred.succeed(delivered, notification).pipe(Effect.asVoid),
       );
-      const error = { code: -32000, message: 'Please sign in to Claude', data: { retry: false } };
+      const error = { code: -32_000, message: 'Please sign in to Claude', data: { retry: false } };
       const idle = {
         sessionUpdate: 'state_update',
         state: 'idle',
@@ -410,7 +410,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
         const setMode = yield* acp.agent
           .setSessionMode({ sessionId: session.sessionId, modeId: 'code' })
           .pipe(Effect.flip);
-        assert.equal(setMode._tag === 'AcpRequestError' ? setMode.code : undefined, -32601);
+        assert.equal(setMode._tag === 'AcpRequestError' ? setMode.code : undefined, -32_601);
 
         const prompt = yield* acp.agent.prompt({
           sessionId: session.sessionId,
@@ -1135,7 +1135,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
           assert.equal(outcome.error._tag, 'AcpRequestError');
           assert.equal(
             outcome.error._tag === 'AcpRequestError' ? outcome.error.code : undefined,
-            -32601,
+            -32_601,
           );
           yield* Scope.close(scope, Exit.void);
           return;
@@ -1475,7 +1475,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
       const acp = yield* AcpClient.make(stdio);
-      const error = { code: -32000, message: 'Missing Authentication header' };
+      const error = { code: -32_000, message: 'Missing Authentication header' };
       const prompt = yield* acp.agent
         .prompt({ sessionId: 'idle-error', prompt: [{ type: 'text', text: 'Hello' }] })
         .pipe(Effect.forkScoped);
@@ -1767,7 +1767,7 @@ it.effect.each([1, 2] as const)(
         }),
       );
       const response = yield* decodeWireError(yield* Queue.take(output));
-      assert.equal(response.error.code, -32602);
+      assert.equal(response.error.code, -32_602);
       assert.equal(yield* Ref.get(calls), 0);
     }).pipe(Effect.scoped),
 );
@@ -1814,7 +1814,7 @@ it.effect('rejects malformed SDK elicitation without calling the question handle
       }),
     );
     const response = yield* decodeWireError(yield* Queue.take(output));
-    assert.equal(response.error.code, -32602);
+    assert.equal(response.error.code, -32_602);
     assert.equal(calls, 0);
   }),
 );
@@ -1834,6 +1834,6 @@ it.effect('returns method-not-found when SDK elicitation has no question handler
       }),
     );
     const response = yield* decodeWireError(yield* Queue.take(output));
-    assert.equal(response.error.code, -32601);
+    assert.equal(response.error.code, -32_601);
   }),
 );

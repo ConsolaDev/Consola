@@ -17,7 +17,7 @@ it.effect('preserves schema decode diagnostics without deriving the message from
     );
 
     assert.instanceOf(error, CodexError.CodexAppServerRequestError);
-    assert.equal(error.code, -32602);
+    assert.equal(error.code, -32_602);
     assert.equal(error.method, 'thread/start');
     assert.equal(error.operation, 'decode-payload');
     assert.equal(
@@ -27,7 +27,7 @@ it.effect('preserves schema decode diagnostics without deriving the message from
     assert.isTrue(Schema.isSchemaError(error.cause));
 
     const protocolError = error.toProtocolError();
-    assert.equal(protocolError.code, -32602);
+    assert.equal(protocolError.code, -32_602);
     assert.equal(protocolError.message, error.message);
     assert.property(protocolError, 'data');
     assert.notProperty(protocolError, 'method');
@@ -91,7 +91,7 @@ it.effect('retains the request-handler error as the internal error cause', () =>
       'thread/start',
     ).pipe(Effect.flip);
 
-    assert.equal(error.code, -32603);
+    assert.equal(error.code, -32_603);
     assert.equal(error.method, 'thread/start');
     assert.equal(error.operation, 'handle-request');
     assert.equal(

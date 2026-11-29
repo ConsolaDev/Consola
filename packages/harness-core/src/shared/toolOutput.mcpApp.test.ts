@@ -67,7 +67,7 @@ describe('mcpAppFromToolItem', () => {
         csp: { connectDomains: domains, resourceDomains: domains },
       },
     });
-    expect(new TextEncoder().encode(JSON.stringify(output)).byteLength).toBeLessThanOrEqual(8_192);
+    expect(new TextEncoder().encode(JSON.stringify(output)).byteLength).toBeLessThanOrEqual(8192);
     expect(output?.t3McpApp?.server).toBe('weather');
   });
 });

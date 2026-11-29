@@ -78,7 +78,7 @@ function failureMessage(cause: Cause.Cause<unknown>): string {
   if (detail.length <= MAX_FAILURE_MESSAGE_LENGTH) return detail;
   const keep = MAX_FAILURE_MESSAGE_LENGTH - 1;
   const last = detail.charCodeAt(keep - 1);
-  const end = keep - (last >= 0xd800 && last <= 0xdbff ? 1 : 0);
+  const end = keep - (last >= 0xd8_00 && last <= 0xdb_ff ? 1 : 0);
   return `${detail.slice(0, end)}…`;
 }
 

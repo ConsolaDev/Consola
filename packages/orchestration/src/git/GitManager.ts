@@ -246,12 +246,12 @@ const MAX_PROGRESS_TEXT_LENGTH = 500;
 const SHORT_SHA_LENGTH = 7;
 const TOAST_DESCRIPTION_MAX = 72;
 const STATUS_RESULT_CACHE_TTL = Duration.seconds(1);
-const STATUS_RESULT_CACHE_CAPACITY = 2_048;
+const STATUS_RESULT_CACHE_CAPACITY = 2048;
 const PR_LOOKUP_CACHE_TTL = Duration.seconds(60);
 const PR_LOOKUP_NO_OPEN_PR_CACHE_TTL = Duration.minutes(5);
 const PR_LOOKUP_FAILURE_BASE_TTL = Duration.seconds(20);
 const PR_LOOKUP_FAILURE_MAX_TTL = Duration.minutes(15);
-const PR_LOOKUP_CACHE_CAPACITY = 2_048;
+const PR_LOOKUP_CACHE_CAPACITY = 2048;
 const PR_LOOKUP_GIT_STATE_TTL = Duration.minutes(5);
 // Turn end looks up the PR ~0.5 s after local status; older reads are read again.
 const LOCAL_STATUS_GIT_READS_HANDOFF_TTL = Duration.seconds(5);
@@ -261,7 +261,7 @@ const SETTLED_PR_LOOKUP_RECHECK_INTERVAL = Duration.minutes(15);
 const BRANCH_PR_LOOKUP_CONCURRENCY = 4;
 const PR_THREAD_CONTEXT_BYTES = 16_000;
 const NO_THREAD_CONTEXT = { history: undefined, producedBy: undefined };
-const PR_THREAD_COMMAND_OUTPUT_CHARS = 2_000;
+const PR_THREAD_COMMAND_OUTPUT_CHARS = 2000;
 const isSourceControlProviderError = Schema.is(SourceControlProviderError);
 
 /**
@@ -1826,7 +1826,7 @@ export const make = Effect.gen(function* () {
           operation,
           cwd,
           args: ['remote'],
-          timeoutMs: 5_000,
+          timeoutMs: 5000,
         })
         .pipe(
           Effect.map((result) => parseRemoteNames(result.stdout)),
@@ -2121,7 +2121,7 @@ export const make = Effect.gen(function* () {
             '--format=%(refname)',
             ...remoteNames.map((name) => `refs/remotes/${name}/${branch}`),
           ],
-          timeoutMs: 5_000,
+          timeoutMs: 5000,
         })).stdout
           .split('\n')
           .map(trimAsciiWhitespace)
@@ -2156,7 +2156,7 @@ export const make = Effect.gen(function* () {
         localRef,
         ...remoteNames.map((name) => `refs/remotes/${name}/${branch}`),
       ],
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
     });
     const oidByRef = new Map(
       refs.stdout
@@ -2184,7 +2184,7 @@ export const make = Effect.gen(function* () {
               cwd,
               args: ['merge-base', '--is-ancestor', remote.oid, localOid],
               allowNonZeroExit: true,
-              timeoutMs: 5_000,
+              timeoutMs: 5000,
             })
             .pipe(
               Effect.flatMap((result) => {
@@ -2279,7 +2279,7 @@ export const make = Effect.gen(function* () {
           operation: 'GitManager.isUnpublishedBranch',
           cwd,
           args: ['for-each-ref', '--count=1', '--format=%(refname)', pattern],
-          timeoutMs: 5_000,
+          timeoutMs: 5000,
         })
         .pipe(Effect.map((result) => result.stdout.trim().length > 0));
 
@@ -2632,7 +2632,7 @@ export const make = Effect.gen(function* () {
         .generateCommitMessage({
           cwd: input.cwd,
           branch: input.branch,
-          stagedSummary: limitContext(context.stagedSummary, 8_000),
+          stagedSummary: limitContext(context.stagedSummary, 8000),
           stagedPatch: limitContext(context.stagedPatch, 50_000),
           ...(input.includeBranch ? { includeBranch: true } : {}),
           ...(policy ? { policy } : {}),
@@ -3821,7 +3821,7 @@ export const make = Effect.gen(function* () {
               operation: 'GitManager.preparePullRequestThread.localBranches',
               cwd: input.cwd,
               args: ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads'],
-              timeoutMs: 5_000,
+              timeoutMs: 5000,
             })).stdout
               .split('\n')
               .filter((name) => name.length > 0),
@@ -4000,7 +4000,7 @@ export const make = Effect.gen(function* () {
               cwd,
               args,
               allowNonZeroExit: true,
-              timeoutMs: 5_000,
+              timeoutMs: 5000,
             })
             .pipe(
               Effect.map((result) =>

@@ -67,7 +67,7 @@ it.effect('finds the revert boundary across pages of newest-first turns', () =>
           },
           {
             type: 'emit_inbound',
-            frame: { id: 3, error: { code: -32603, message: 'boundary reached' } },
+            frame: { id: 3, error: { code: -32_603, message: 'boundary reached' } },
           },
         ],
       }),
@@ -118,7 +118,7 @@ it.effect('reverts from the turn just newer than the kept turn across pages', ()
           },
           {
             type: 'emit_inbound',
-            frame: { id: 3, error: { code: -32603, message: 'boundary reached' } },
+            frame: { id: 3, error: { code: -32_603, message: 'boundary reached' } },
           },
         ],
       }),
@@ -168,7 +168,7 @@ it.effect('rewinds from the oldest known turn across pages and keeps older turns
               params: { threadId: 'thread', beforeTurnId: 'first-t3' },
             },
           },
-          { type: 'emit_inbound', frame: { id: 3, error: { code: -32603, message: 'reverted' } } },
+          { type: 'emit_inbound', frame: { id: 3, error: { code: -32_603, message: 'reverted' } } },
           ...page(4, null, 100, ['newer-kept'], 'older-kept'),
           ...page(5, 'older-kept', 100, ['older-kept'], null),
           {
@@ -179,7 +179,10 @@ it.effect('rewinds from the oldest known turn across pages and keeps older turns
               params: { threadId: 'thread', includeTurns: false },
             },
           },
-          { type: 'emit_inbound', frame: { id: 6, error: { code: -32603, message: 'read only' } } },
+          {
+            type: 'emit_inbound',
+            frame: { id: 6, error: { code: -32_603, message: 'read only' } },
+          },
         ],
       }),
     ),

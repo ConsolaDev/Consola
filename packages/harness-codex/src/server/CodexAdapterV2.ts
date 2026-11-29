@@ -462,7 +462,7 @@ const isCodexAppServerRequestError = Schema.is(CodexErrors.CodexAppServerRequest
 function isCodexActiveWriterError(error: unknown): boolean {
   return (
     isCodexAppServerRequestError(error) &&
-    error.code === -32600 &&
+    error.code === -32_600 &&
     error.errorMessage.includes('already has an active writer')
   );
 }
@@ -470,7 +470,7 @@ function isCodexActiveWriterError(error: unknown): boolean {
 function isCodexThreadNotFoundError(error: unknown): boolean {
   return (
     isCodexAppServerRequestError(error) &&
-    error.code === -32600 &&
+    error.code === -32_600 &&
     error.errorMessage.startsWith('thread not found:')
   );
 }
@@ -557,7 +557,7 @@ function codexSkillMentionText(text: string): string {
 }
 
 const BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH = 200;
-const BACKGROUND_COMMAND_DETAIL_OUTPUT_TAIL_MAX_LENGTH = 1_000;
+const BACKGROUND_COMMAND_DETAIL_OUTPUT_TAIL_MAX_LENGTH = 1000;
 
 function codexBackgroundCommandDetail(item: {
   readonly command: string;
@@ -567,7 +567,7 @@ function codexBackgroundCommandDetail(item: {
   // Codex rejects a turn/start with a lone surrogate and never answers it, so cut on code points.
   let commandEnd = BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH;
   const finalCommandUnit = item.command.charCodeAt(commandEnd - 1);
-  if (finalCommandUnit >= 0xd800 && finalCommandUnit <= 0xdbff) commandEnd -= 1;
+  if (finalCommandUnit >= 0xd8_00 && finalCommandUnit <= 0xdb_ff) commandEnd -= 1;
   const command =
     item.command.length > BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH
       ? `${item.command.slice(0, commandEnd)}...`
@@ -577,7 +577,7 @@ function codexBackgroundCommandDetail(item: {
   const output = (item.aggregatedOutput ?? '').trimEnd();
   let outputStart = output.length - BACKGROUND_COMMAND_DETAIL_OUTPUT_TAIL_MAX_LENGTH;
   const firstOutputUnit = output.charCodeAt(outputStart);
-  if (firstOutputUnit >= 0xdc00 && firstOutputUnit <= 0xdfff) outputStart += 1;
+  if (firstOutputUnit >= 0xdc_00 && firstOutputUnit <= 0xdf_ff) outputStart += 1;
   const outputTail = outputStart > 0 ? `...${output.slice(outputStart)}` : output;
   const header = `Background command completed${exit}: ${command}`;
   return outputTail.length === 0 ? header : `${header}\n\nOutput tail:\n${outputTail}`;
@@ -2261,7 +2261,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                 Effect.catchTags({
                   // Interruption can leave Codex initialized before the local flag is set.
                   CodexAppServerRequestError: (error) =>
-                    error.code === -32600 && error.errorMessage === 'Already initialized'
+                    error.code === -32_600 && error.errorMessage === 'Already initialized'
                       ? Effect.succeed(null)
                       : Effect.fail(error),
                 }),
@@ -2917,7 +2917,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
         // Native events can arrive before their turn registers, so lookups retry briefly.
         const awaitRegisteredTurn = Effect.fnUntraced(function* (
           lookup: Effect.Effect<ActiveCodexTurnContext | undefined>,
-          attemptsRemaining = 1_000,
+          attemptsRemaining = 1000,
         ): Effect.fn.Return<ActiveCodexTurnContext | undefined> {
           const context = yield* lookup;
           if (context !== undefined || attemptsRemaining <= 0) {
@@ -7763,7 +7763,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               context.capacityRetryAttempt = attempt;
               const pending = yield* Deferred.make<ActiveCodexTurnContext | undefined>();
               context.capacityRetryPending = pending;
-              const retryDelayMs = Math.min(2_000 * 2 ** (attempt - 1), 30_000);
+              const retryDelayMs = Math.min(2000 * 2 ** (attempt - 1), 30_000);
               const now = yield* DateTime.now;
               const previous = (yield* Ref.get(providerRetries)).get(context.providerTurnId);
               const state: ActiveCodexProviderRetry = {
@@ -8768,7 +8768,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                   // Retry only unknown-method errors, which precede history mutation. Transport or payload errors leave delivery ambiguous.
                   Effect.catchTags({
                     CodexAppServerRequestError: (error) =>
-                      error.code === -32601 ? Effect.succeed(false) : Effect.fail(error),
+                      error.code === -32_601 ? Effect.succeed(false) : Effect.fail(error),
                   }),
                 );
             },

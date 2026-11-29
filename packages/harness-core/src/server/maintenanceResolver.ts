@@ -35,13 +35,13 @@ export type {
   ProviderMaintenanceCommandAction,
 } from './maintenance.ts';
 
-const LATEST_VERSION_TIMEOUT_MS = 4_000;
+const LATEST_VERSION_TIMEOUT_MS = 4000;
 const PROBE_TIMEOUT_MS = 10_000;
 // npm leaves a killed packument download in its cache's tmp dir, so registry probes are
 // bounded by npm's own fetch-timeout instead of being killed.
 const NPM_REGISTRY_PROBE_TIMEOUT = null;
-const PROBE_MAX_BYTES = 256 * 1_024;
-const WRAPPER_SCRIPT_MAX_BYTES = 16 * 1_024;
+const PROBE_MAX_BYTES = 256 * 1024;
+const WRAPPER_SCRIPT_MAX_BYTES = 16 * 1024;
 const PROVIDER_UPDATE_ACTION_TOAST_MESSAGE = 'Install the update now or review provider settings.';
 
 const MAINTENANCE_CAPABILITIES_CACHE_TTL = Duration.hours(1);

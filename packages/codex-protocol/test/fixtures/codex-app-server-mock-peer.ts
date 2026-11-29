@@ -112,7 +112,7 @@ const handleMethod = (message: Record<string, unknown>) => {
     }
     default: {
       if (message.id !== undefined) {
-        respondError(message.id as number | string, -32601, `Unhandled request: ${method}`);
+        respondError(message.id as number | string, -32_601, `Unhandled request: ${method}`);
       }
     }
   }

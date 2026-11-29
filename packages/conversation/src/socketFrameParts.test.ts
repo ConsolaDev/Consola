@@ -81,7 +81,7 @@ describe('socketFrameFits', () => {
 
 describe('joinSocketFrameParts', () => {
   it("joins a long frame's parts, reading each held-back part as a pong", async () => {
-    const frame = JSON.stringify({ sprocket: 'catalog-portal€😀'.repeat(8_000) });
+    const frame = JSON.stringify({ sprocket: 'catalog-portal€😀'.repeat(8000) });
     const parts = splitSocketFrame(frame);
     expect(parts.length).toBeGreaterThan(2);
     const { read, failed } = await pullAll([parts, ['{}']]);

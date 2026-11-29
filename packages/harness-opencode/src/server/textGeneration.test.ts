@@ -71,7 +71,7 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime['Service'] = {
   startOpenCodeServerProcess: ({ binaryPath, serverPassword, environment }) =>
     Effect.gen(function* () {
       const index = runtimeMock.state.startCalls.length + 1;
-      const url = `http://127.0.0.1:${4_300 + index}`;
+      const url = `http://127.0.0.1:${4300 + index}`;
       runtimeMock.state.startCalls.push(binaryPath);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {

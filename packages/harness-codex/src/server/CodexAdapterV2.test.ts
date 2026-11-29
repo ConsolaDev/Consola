@@ -110,14 +110,14 @@ describe('CodexAdapterV2 context usage', () => {
           inputTokens: 160_000,
           cachedInputTokens: 20_000,
           outputTokens: 20_000,
-          reasoningOutputTokens: 5_000,
+          reasoningOutputTokens: 5000,
         },
         last: {
           totalTokens: 50_000,
           inputTokens: 45_000,
           cachedInputTokens: 10_000,
-          outputTokens: 5_000,
-          reasoningOutputTokens: 1_000,
+          outputTokens: 5000,
+          reasoningOutputTokens: 1000,
         },
         modelContextWindow: 200_000,
       },
@@ -129,8 +129,8 @@ describe('CodexAdapterV2 context usage', () => {
       maxTokens: 200_000,
       inputTokens: 45_000,
       cachedInputTokens: 10_000,
-      outputTokens: 5_000,
-      reasoningOutputTokens: 1_000,
+      outputTokens: 5000,
+      reasoningOutputTokens: 1000,
       updatedAt: '2026-08-29T00:00:00.000Z',
     });
   });
@@ -1070,7 +1070,7 @@ describe('CodexAdapterV2 session initialize', () => {
         {
           type: 'emit_inbound',
           label: 'initialize',
-          frame: { id: 1, error: { code: -32603, message: 'Codex is not ready.' } },
+          frame: { id: 1, error: { code: -32_603, message: 'Codex is not ready.' } },
         },
         ...preamble.slice(0, 2).map((entry) => withReplayRequestId(entry, 2)),
         ...preamble.slice(2, 3),
@@ -1253,7 +1253,7 @@ describe('CodexAdapterV2 session initialize', () => {
             {
               type: 'emit_inbound',
               label: 'initialize-rejected',
-              frame: { id: 2, error: { code: -32600, message: 'Already initialized' } },
+              frame: { id: 2, error: { code: -32_600, message: 'Already initialized' } },
             },
             ...preamble.slice(2, 3),
             ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
@@ -2164,7 +2164,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
 
   it.effect.each([
     { codex: 'accepts', reply: { result: {} } },
-    { codex: 'rejects', reply: { error: { code: -32601, message: 'Method not found' } } },
+    { codex: 'rejects', reply: { error: { code: -32_601, message: 'Method not found' } } },
   ] as const)(
     'a steer that changes the service tier still steers when Codex $codex the settings update',
     ({ codex, reply }) =>
@@ -2641,7 +2641,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                   : {
                       id: 3,
                       error: {
-                        code: response === 'unsupported' ? -32601 : -32602,
+                        code: response === 'unsupported' ? -32_601 : -32_602,
                         message: 'Injection rejected',
                       },
                     },
@@ -2674,7 +2674,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           assert.equal(injection._tag, 'Failure');
           if (injection._tag === 'Failure') {
             assert.equal(injection.failure._tag, 'ProviderAdapterProtocolError');
-            assert.propertyVal(injection.failure.cause, 'code', -32602);
+            assert.propertyVal(injection.failure.cause, 'code', -32_602);
             assert.notProperty(injection.failure, 'payload');
           }
           assert.notInclude(requests, 'turn/start');
@@ -2772,13 +2772,13 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             'mcp_servers.envprobe.env.CONSOLA_THREAD_ID': `thread-${scenario}`,
             'mcp_servers.t3-code': {
               url: 'http://127.0.0.1:43123/mcp',
-              tool_timeout_sec: 3_900,
+              tool_timeout_sec: 3900,
               http_headers: { Authorization: 'Bearer secret-codex-token' },
               disabled_tools: ['t3_thread_wait', 'delegate_task'],
             },
             'mcp_servers.t3-code-direct': {
               url: 'http://127.0.0.1:43123/mcp',
-              tool_timeout_sec: 3_900,
+              tool_timeout_sec: 3900,
               http_headers: { Authorization: 'Bearer secret-codex-token' },
               enabled_tools: ['t3_thread_wait', 'delegate_task'],
               omit_tools_from: ['code_mode', 'deferred'],
@@ -2876,7 +2876,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                     if (!loaded) loadConfig(params);
                     return yield* emit({
                       id: frame.id,
-                      result: { thread: { id: nativeThreadId, updatedAt: 1782622441 } },
+                      result: { thread: { id: nativeThreadId, updatedAt: 1_782_622_441 } },
                     });
                   case 'turn/start': {
                     // Codex rejects an env override for a server the config no longer defines.
@@ -2888,7 +2888,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                       return yield* emit({
                         id: frame.id,
                         error: {
-                          code: -32603,
+                          code: -32_603,
                           message: 'failed to load workspace requirements: invalid data',
                         },
                       });
@@ -3467,8 +3467,8 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 sourceTurnId: nativeTurnId,
                 responseId: 'resp-suggest',
                 text: '  add tests for subtract\n',
-                inputTokens: 11448,
-                cachedInputTokens: 11264,
+                inputTokens: 11_448,
+                cachedInputTokens: 11_264,
                 outputTokens: 16,
               },
             },
@@ -3934,7 +3934,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           frame:
             response === 'result'
               ? { id, result: {} }
-              : { id, error: { code: -32601, message: 'Method not found' } },
+              : { id, error: { code: -32_601, message: 'Method not found' } },
         },
       ];
       const turn = (id: number, nativeTurnId: string): CodexReplay.CodexAppServerReplayEntry[] => {
@@ -4412,7 +4412,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               threadId: nativeThreadId,
               turnId: input.turnId,
               itemId: input.itemId,
-              startedAtMs: 1782622441000,
+              startedAtMs: 1_782_622_441_000,
               ...(input.kind === 'commandExecution' ? { command: `cat ${input.itemId}` } : {}),
             },
           },
@@ -4923,9 +4923,13 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: 'Continue.' }),
             ...(
               [
-                { method: 'item/started', id: 'completed-item', startedAtMs: 1782622441000 },
-                { method: 'item/completed', id: 'completed-item', completedAtMs: 1782622442000 },
-                { method: 'item/started', id: 'unfinished-item', startedAtMs: 1782622443000 },
+                { method: 'item/started', id: 'completed-item', startedAtMs: 1_782_622_441_000 },
+                {
+                  method: 'item/completed',
+                  id: 'completed-item',
+                  completedAtMs: 1_782_622_442_000,
+                },
+                { method: 'item/started', id: 'unfinished-item', startedAtMs: 1_782_622_443_000 },
               ] as const
             ).map(({ method, id, ...timestamps }) => ({
               type: 'emit_inbound' as const,
@@ -4988,7 +4992,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             ? Deferred.succeed(itemStarted, event.turnItem.providerTurnId)
             : Effect.void,
         );
-        yield* TestClock.setTime(1782622445000);
+        yield* TestClock.setTime(1_782_622_445_000);
         yield* harness.runtime.startTurn(
           makeCodexTestTurnInput({
             threadId: harness.threadId,
@@ -5023,7 +5027,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           ['running', status],
         );
         assert.equal(unfinished[0]?.id, unfinished[1]?.id);
-        assert.deepEqual(unfinished[1]?.startedAt, DateTime.makeUnsafe(1782622443000));
+        assert.deepEqual(unfinished[1]?.startedAt, DateTime.makeUnsafe(1_782_622_443_000));
         if (unfinished[1]?.type === 'web_search') {
           assert.deepEqual(unfinished[1].patterns, ['Consola']);
           assert.deepEqual(
@@ -5038,16 +5042,16 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         }
         assert.deepEqual(
           unfinished[1]?.completedAt,
-          DateTime.makeUnsafe(outcome === 'Stop' ? 1782622445000 : 1782622450000),
+          DateTime.makeUnsafe(outcome === 'Stop' ? 1_782_622_445_000 : 1_782_622_450_000),
         );
         assert.deepEqual(
           completed.map((item) => item.status),
           ['running', 'completed'],
         );
-        assert.deepEqual(completed[1]?.startedAt, DateTime.makeUnsafe(1782622441000));
+        assert.deepEqual(completed[1]?.startedAt, DateTime.makeUnsafe(1_782_622_441_000));
         assert.deepEqual(
           completed[1]?.completedAt,
-          DateTime.makeUnsafe(itemType === 'webSearch' ? 1782622445000 : 1782622442000),
+          DateTime.makeUnsafe(itemType === 'webSearch' ? 1_782_622_445_000 : 1_782_622_442_000),
         );
         assert.equal(
           harness.terminalEvents()[0]?.status,
@@ -5101,7 +5105,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 executionMode: 'sync',
                 handlerType: 'command',
                 displayOrder: 1,
-                startedAt: 1782622440,
+                startedAt: 1_782_622_440,
                 status: hook === 'completed' ? 'completed' : 'stopped',
                 entries: [
                   { kind: 'warning', text: 'Unrelated hook diagnostic' },
@@ -5212,7 +5216,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           {
             type: 'emit_inbound',
             label: 'thread/resume',
-            frame: { id: 3, result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } } },
+            frame: { id: 3, result: { thread: { id: nativeThreadId, updatedAt: 1_782_622_450 } } },
           },
           {
             type: 'expect_outbound',
@@ -5230,7 +5234,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           {
             type: 'emit_inbound',
             label: 'thread/resume without an app thread',
-            frame: { id: 4, result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } } },
+            frame: { id: 4, result: { thread: { id: nativeThreadId, updatedAt: 1_782_622_450 } } },
           },
           {
             type: 'expect_outbound',
@@ -5248,7 +5252,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           {
             type: 'emit_inbound',
             label: 'thread/resume with an explicit app thread',
-            frame: { id: 5, result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } } },
+            frame: { id: 5, result: { thread: { id: nativeThreadId, updatedAt: 1_782_622_450 } } },
           },
         ],
       });
@@ -5290,7 +5294,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
 
       assert.equal(resumed.nativeThreadRef?.nativeId, nativeThreadId);
       assert.equal(resumed.status, 'idle');
-      assert.equal(DateTime.toEpochMillis(resumed.updatedAt), 1782622450000);
+      assert.equal(DateTime.toEpochMillis(resumed.updatedAt), 1_782_622_450_000);
       assert.deepEqual(resumeThreadEnvs, [harness.threadId, undefined, explicitThreadId]);
       // Each resume is reported for its thread while Codex loads it; one with no app thread is not.
       assert.deepEqual(Array.from(yield* Queue.takeN(startupPhases, 4)), [
@@ -5355,7 +5359,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         {
           type: 'emit_inbound',
           label: 'resume error',
-          frame: { id: 3, error: { code: -32600, message: resumeError } },
+          frame: { id: 3, error: { code: -32_600, message: resumeError } },
         },
       ];
       if (failAt !== 3) {
@@ -5370,7 +5374,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             label: 'unarchive result',
             frame:
               failAt === 4
-                ? { id: 4, error: { code: -32600, message: finalError } }
+                ? { id: 4, error: { code: -32_600, message: finalError } }
                 : { id: 4, result: { thread: { turns: [{ type: 'unknown-history-item' }] } } },
           },
         );
@@ -5387,13 +5391,13 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             label: 'retry result',
             frame:
               failAt === 5
-                ? { id: 5, error: { code: -32600, message: finalError } }
+                ? { id: 5, error: { code: -32_600, message: finalError } }
                 : {
                     id: 5,
                     result: {
                       thread: {
                         id: nativeThreadId,
-                        updatedAt: 1782622450,
+                        updatedAt: 1_782_622_450,
                         turns: [{ type: 'unknown-history-item' }],
                       },
                     },
@@ -5430,7 +5434,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         harness.providerThread.nativeConversationHeadRef,
       );
       assert.equal(resumed.status, 'idle');
-      assert.equal(DateTime.toEpochMillis(resumed.updatedAt), 1782622450000);
+      assert.equal(DateTime.toEpochMillis(resumed.updatedAt), 1_782_622_450_000);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -5468,7 +5472,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         frame: {
           id: 4,
           error: {
-            code: -32600,
+            code: -32_600,
             message: `thread ${nativeThreadId} is closing; retry thread/resume after the thread is closed`,
           },
         },
@@ -5515,7 +5519,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 result: {
                   thread: {
                     id: nativeThreadId,
-                    updatedAt: 1782622450,
+                    updatedAt: 1_782_622_450,
                     turns: [{ type: 'unknown-history-item' }],
                   },
                 },
@@ -5702,7 +5706,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                     type: 'emit_inbound',
                     frame: {
                       id: startId,
-                      error: { code: -32603, message: 'Start failed' },
+                      error: { code: -32_603, message: 'Start failed' },
                     },
                   }
                 : withReplayRequestId(entry, startId),
@@ -5710,7 +5714,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           } else if (outcome !== 'start-fails') {
             entries.push(
               outcome === 'stop-starting' && entry.type === 'emit_inbound'
-                ? { ...entry, afterMs: 1_000 }
+                ? { ...entry, afterMs: 1000 }
                 : entry,
             );
             if (outcome === 'stop-starting') {
@@ -5841,7 +5845,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         assert.deepEqual(milestone.turnItem.retry, {
           attempt,
           maxAttempts: 5,
-          retryDelayMs: Math.min(2_000 * 2 ** (attempt - 1), 30_000),
+          retryDelayMs: Math.min(2000 * 2 ** (attempt - 1), 30_000),
         });
         assert.isEmpty(harness.terminalEvents());
         if (outcome === 'stop') {
@@ -5866,7 +5870,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             title: 'Renamed',
           });
         }
-        yield* TestClock.adjust(Math.min(2_000 * 2 ** (attempt - 1), 30_000));
+        yield* TestClock.adjust(Math.min(2000 * 2 ** (attempt - 1), 30_000));
         if (outcome === 'stop-starting') {
           yield* Deferred.await(retryStarted);
           const stopping = yield* harness.runtime
@@ -5981,7 +5985,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               frame: {
                 id: 3,
                 error: {
-                  code: -32600,
+                  code: -32_600,
                   message: `thread ${nativeThreadId} already has an active writer`,
                 },
               },
@@ -6077,7 +6081,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               params: {
                 threadId: nativeThreadId,
                 turnId: nativeTurnId,
-                startedAtMs: 1782622445000,
+                startedAtMs: 1_782_622_445_000,
                 item: {
                   type: 'commandExecution',
                   id: 'command-after-provider-retry',
@@ -6102,7 +6106,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               params: {
                 threadId: nativeThreadId,
                 turnId: nativeTurnId,
-                completedAtMs: 1782622445010,
+                completedAtMs: 1_782_622_445_010,
                 item: {
                   type: 'commandExecution',
                   id: 'command-after-provider-retry',
@@ -6247,7 +6251,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 params: {
                   threadId: nativeThreadId,
                   turnId: nativeTurnId,
-                  startedAtMs: 1782622445000,
+                  startedAtMs: 1_782_622_445_000,
                   item: commandItem('inProgress'),
                 },
               },
@@ -6260,7 +6264,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 params: {
                   threadId: nativeThreadId,
                   turnId: nativeTurnId,
-                  completedAtMs: 1782622445010,
+                  completedAtMs: 1_782_622_445_010,
                   item: commandItem('completed'),
                 },
               },
@@ -6352,12 +6356,15 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         scenario,
         entries: [
           ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: 'Delete it.' }),
-          frame('item/started', { startedAtMs: 1782622445000, item: commandItem('inProgress') }),
+          frame('item/started', {
+            startedAtMs: 1_782_622_445_000,
+            item: commandItem('inProgress'),
+          }),
           frame('item/autoApprovalReview/completed', {
             reviewId: 'review-1',
             targetItemId: 'command-denied',
-            startedAtMs: 1782622445001,
-            completedAtMs: 1782622445002,
+            startedAtMs: 1_782_622_445_001,
+            completedAtMs: 1_782_622_445_002,
             decisionSource: 'agent',
             action,
             review: {
@@ -6367,7 +6374,10 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               rationale: 'Deletes a directory of unknown contents.',
             },
           }),
-          frame('item/completed', { completedAtMs: 1782622445003, item: commandItem('declined') }),
+          frame('item/completed', {
+            completedAtMs: 1_782_622_445_003,
+            item: commandItem('declined'),
+          }),
           {
             type: 'emit_inbound',
             label: 'turn/completed',
@@ -6727,7 +6737,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 },
                 threadId: nativeThreadId,
                 turnId: nativeTurnId,
-                completedAtMs: 1782622441000 + index,
+                completedAtMs: 1_782_622_441_000 + index,
               },
             },
           };
@@ -6750,7 +6760,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                   },
                   threadId: nativeThreadId,
                   turnId: nativeTurnId,
-                  startedAtMs: 1782622440500 + index,
+                  startedAtMs: 1_782_622_440_500 + index,
                 },
               },
             },
@@ -7543,7 +7553,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                   },
                   threadId: BG_NATIVE_THREAD,
                   turnId: BG_NATIVE_TURN,
-                  completedAtMs: 1782622465500,
+                  completedAtMs: 1_782_622_465_500,
                 },
               },
             },
@@ -7915,7 +7925,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             item: interruptCommandItem('inProgress'),
             threadId: INTERRUPT_NATIVE_THREAD,
             turnId: INTERRUPT_NATIVE_TURN,
-            startedAtMs: 1782622440500,
+            startedAtMs: 1_782_622_440_500,
           },
         },
       },
@@ -7951,7 +7961,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: INTERRUPT_NATIVE_THREAD,
             turnId: INTERRUPT_NATIVE_TURN,
-            startedAtMs: 1782622440600,
+            startedAtMs: 1_782_622_440_600,
           },
         },
       },
@@ -8021,7 +8031,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             item: interruptCommandItem('completed'),
             threadId: INTERRUPT_NATIVE_THREAD,
             turnId: INTERRUPT_NATIVE_TURN,
-            completedAtMs: 1782622465500,
+            completedAtMs: 1_782_622_465_500,
           },
         },
       },
@@ -8182,7 +8192,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: INTERRUPT_NATIVE_THREAD,
             turnId: INTERRUPT_NATIVE_TURN,
-            completedAtMs: 1782622441000,
+            completedAtMs: 1_782_622_441_000,
           },
         },
       },
@@ -8213,7 +8223,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: INTERRUPT_CHILD_NATIVE_THREAD,
             turnId: INTERRUPT_CHILD_NATIVE_TURN,
-            startedAtMs: 1782622441500,
+            startedAtMs: 1_782_622_441_500,
           },
         },
       },
@@ -8562,8 +8572,8 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               tokenBudget: null,
               tokensUsed: 0,
               timeUsedSeconds: 0,
-              createdAt: 1782622440,
-              updatedAt: 1782622450,
+              createdAt: 1_782_622_440,
+              updatedAt: 1_782_622_450,
             },
           },
         },
@@ -8882,7 +8892,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           params: {
             rateLimits: {
               limitId: 'codex',
-              primary: { usedPercent: 100, resetsAt: 2000100000, windowDurationMins: 300 },
+              primary: { usedPercent: 100, resetsAt: 2_000_100_000, windowDurationMins: 300 },
             },
           },
         },
@@ -8908,7 +8918,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           params: {
             rateLimits: {
               limitId: 'codex',
-              primary: { usedPercent: 100, resetsAt: 2000200000, windowDurationMins: 300 },
+              primary: { usedPercent: 100, resetsAt: 2_000_200_000, windowDurationMins: 300 },
             },
           },
         },
@@ -8933,7 +8943,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                         limitId: 'codex',
                         primary: {
                           usedPercent: scenario.usedBefore,
-                          resetsAt: 2000100000,
+                          resetsAt: 2_000_100_000,
                           windowDurationMins: 300,
                         },
                       },
@@ -9085,7 +9095,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 {
                   type: 'emit_inbound' as const,
                   label: 'account/rateLimits/read',
-                  frame: { id: 4, error: { code: -32600, message: 'Not signed in.' } },
+                  frame: { id: 4, error: { code: -32_600, message: 'Not signed in.' } },
                 },
               ]
             : []),
@@ -9104,7 +9114,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                         limitId: 'codex',
                         primary: {
                           usedPercent: 100,
-                          resetsAt: 2000200000,
+                          resetsAt: 2_000_200_000,
                           windowDurationMins: 300,
                         },
                       },
@@ -9499,7 +9509,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: FAILED_NATIVE_THREAD,
             turnId: FAILED_NATIVE_TURN,
-            startedAtMs: 1782622440500,
+            startedAtMs: 1_782_622_440_500,
           },
         },
       },
@@ -9605,7 +9615,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             item: mcpAppToolItem('inProgress'),
             threadId: MCP_APP_NATIVE_THREAD,
             turnId: MCP_APP_NATIVE_TURN,
-            startedAtMs: 1782622440500,
+            startedAtMs: 1_782_622_440_500,
           },
         },
       },
@@ -9618,7 +9628,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             item: mcpAppToolItem('completed'),
             threadId: MCP_APP_NATIVE_THREAD,
             turnId: MCP_APP_NATIVE_TURN,
-            completedAtMs: 1782622441500,
+            completedAtMs: 1_782_622_441_500,
           },
         },
       },
@@ -9707,7 +9717,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               frame: {
                 id: 3,
                 error: {
-                  code: -32600,
+                  code: -32_600,
                   message: `thread not found: ${nativeThreadId}`,
                 },
               },
@@ -9731,7 +9741,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               frame: {
                 id: 4,
                 result: {
-                  thread: { id: nativeThreadId, updatedAt: 1782622450 },
+                  thread: { id: nativeThreadId, updatedAt: 1_782_622_450 },
                 },
               },
             },
@@ -9880,7 +9890,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                 },
                 threadId: MCP_APP_NATIVE_THREAD,
                 turnId: MCP_APP_NATIVE_TURN,
-                completedAtMs: 1782622441500,
+                completedAtMs: 1_782_622_441_500,
               },
             },
           }
@@ -9955,11 +9965,11 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               server: 't3-code',
               tool: 't3_thread_wait',
               status: 'inProgress',
-              arguments: { threadId: 'thread:completed-wait', timeoutMs: 30000 },
+              arguments: { threadId: 'thread:completed-wait', timeoutMs: 30_000 },
             },
             threadId: ORPHAN_WAIT_NATIVE_THREAD,
             turnId: ORPHAN_WAIT_NATIVE_TURN,
-            startedAtMs: 1782622440500,
+            startedAtMs: 1_782_622_440_500,
           },
         },
       },
@@ -9975,12 +9985,12 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               server: 't3-code',
               tool: 't3_thread_wait',
               status: 'completed',
-              arguments: { threadId: 'thread:completed-wait', timeoutMs: 30000 },
+              arguments: { threadId: 'thread:completed-wait', timeoutMs: 30_000 },
               result: { content: [{ type: 'text', text: 'idle' }] },
             },
             threadId: ORPHAN_WAIT_NATIVE_THREAD,
             turnId: ORPHAN_WAIT_NATIVE_TURN,
-            completedAtMs: 1782622441500,
+            completedAtMs: 1_782_622_441_500,
           },
         },
       },
@@ -9999,12 +10009,12 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               arguments: {
                 threadId:
                   'thread:delegated-task:command%3Amcp%3Aaafffab1-e811-458a-ae83-558e542c61ff%3Adelegate-task%3Areview-mobile-reconnect-opus-20260815',
-                timeoutMs: 30000,
+                timeoutMs: 30_000,
               },
             },
             threadId: ORPHAN_WAIT_NATIVE_THREAD,
             turnId: ORPHAN_WAIT_NATIVE_TURN,
-            startedAtMs: 1782622442500,
+            startedAtMs: 1_782_622_442_500,
           },
         },
       },
@@ -10024,7 +10034,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: ORPHAN_WAIT_NATIVE_THREAD,
             turnId: ORPHAN_WAIT_NATIVE_TURN,
-            startedAtMs: 1782622443500,
+            startedAtMs: 1_782_622_443_500,
           },
         },
       },
@@ -10060,7 +10070,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: ORPHAN_WAIT_NATIVE_THREAD,
             turnId: ORPHAN_WAIT_NATIVE_TURN,
-            completedAtMs: 1782622473500,
+            completedAtMs: 1_782_622_473_500,
           },
         },
       },
@@ -10225,7 +10235,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         threadId: RESUME_CHILD_THREAD,
         turn: {
           ...makeCodexReplayTurn({ id: turnId, status: 'inProgress' }),
-          startedAt: turnId === RESUME_CHILD_TURN_2 ? 1782622470 : 1782622440,
+          startedAt: turnId === RESUME_CHILD_TURN_2 ? 1_782_622_470 : 1_782_622_440,
         },
       },
     },
@@ -10270,7 +10280,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: RESUME_NATIVE_THREAD,
             turnId: RESUME_NATIVE_TURN,
-            completedAtMs: 1782622441000,
+            completedAtMs: 1_782_622_441_000,
           },
         },
       },
@@ -10279,20 +10289,20 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         id: 'child-first-answer',
         text: 'CODEX_FIRST_DONE',
         turnId: RESUME_CHILD_TURN_1,
-        completedAtMs: 1782622442000,
+        completedAtMs: 1_782_622_442_000,
       }),
       childAgentMessage({
         id: 'child-first-answer-empty',
         text: '',
         turnId: RESUME_CHILD_TURN_1,
-        completedAtMs: 1782622442001,
+        completedAtMs: 1_782_622_442_001,
         omitPhase: true,
       }),
       childAgentMessage({
         id: 'child-first-answer-duplicate',
         text: 'CODEX_FIRST_DONE',
         turnId: RESUME_CHILD_TURN_1,
-        completedAtMs: 1782622442002,
+        completedAtMs: 1_782_622_442_002,
       }),
       childTurnCompleted(RESUME_CHILD_TURN_1, 100),
       {
@@ -10310,7 +10320,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             threadId: RESUME_NATIVE_THREAD,
             turnId: RESUME_NATIVE_TURN,
-            completedAtMs: 1782622443000,
+            completedAtMs: 1_782_622_443_000,
           },
         },
       },
@@ -10330,7 +10340,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         id: 'child-resume-answer',
         text: 'CODEX_RESUME_DONE',
         turnId: RESUME_CHILD_TURN_2,
-        completedAtMs: 1782622480000,
+        completedAtMs: 1_782_622_480_000,
         afterMs: 30_000,
       }),
       childTurnCompleted(RESUME_CHILD_TURN_2),
@@ -10353,7 +10363,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               id: 'child-late-answer',
               text: 'NATIVE_CHILD_16900_DONE',
               turnId: RESUME_CHILD_TURN_1,
-              completedAtMs: 1782622480000,
+              completedAtMs: 1_782_622_480_000,
               afterMs: 60_000,
             }),
             childTurnCompleted(RESUME_CHILD_TURN_1),
@@ -10493,7 +10503,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             id: 'child-after-capacity',
             text: 'CAPACITY_CHILD_DONE',
             turnId: RESUME_CHILD_TURN_1,
-            completedAtMs: 1782622480000,
+            completedAtMs: 1_782_622_480_000,
             afterMs: 60_000,
           }),
           childTurnCompleted(RESUME_CHILD_TURN_1),
@@ -10595,7 +10605,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
             {
               type: 'emit_inbound',
-              frame: { id: 4, error: { code: -32603, message: 'Start failed' } },
+              frame: { id: 4, error: { code: -32_603, message: 'Start failed' } },
             },
             {
               type: 'expect_outbound',
@@ -10696,7 +10706,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                         },
                         threadId: RESUME_NATIVE_THREAD,
                         turnId: RESUME_NATIVE_TURN,
-                        completedAtMs: 1782622441000,
+                        completedAtMs: 1_782_622_441_000,
                       },
                     },
                   }
@@ -10707,7 +10717,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               id: 'child-late-answer',
               text: 'UNPROMPTED_CHILD_DONE',
               turnId: RESUME_CHILD_TURN_1,
-              completedAtMs: 1782622480000,
+              completedAtMs: 1_782_622_480_000,
               afterMs: 60_000,
             }),
             childTurnCompleted(RESUME_CHILD_TURN_1),
@@ -10770,7 +10780,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                   },
                   threadId: RESUME_CHILD_THREAD,
                   turnId: RESUME_CHILD_TURN_1,
-                  completedAtMs: 1782622441500,
+                  completedAtMs: 1_782_622_441_500,
                 },
               },
             },
@@ -10802,7 +10812,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                   },
                   threadId: grandchildThread,
                   turnId: grandchildTurn,
-                  completedAtMs: 1782622470000,
+                  completedAtMs: 1_782_622_470_000,
                 },
               },
             },
@@ -10821,7 +10831,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               id: 'child-late-answer',
               text: 'CHILD_AFTER_GRANDCHILD',
               turnId: RESUME_CHILD_TURN_1,
-              completedAtMs: 1782622500000,
+              completedAtMs: 1_782_622_500_000,
               afterMs: 30_000,
             }),
             childTurnCompleted(RESUME_CHILD_TURN_1),
@@ -10893,7 +10903,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               id: 'child-late-answer',
               text: 'CHILD_DURING_SECOND_TURN',
               turnId: RESUME_CHILD_TURN_1,
-              completedAtMs: 1782622480000,
+              completedAtMs: 1_782_622_480_000,
             }),
             childTurnCompleted(RESUME_CHILD_TURN_1),
             {
@@ -11077,7 +11087,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                     item,
                     threadId: RESUME_NATIVE_THREAD,
                     turnId: RESUME_NATIVE_TURN,
-                    completedAtMs: 1782622441000,
+                    completedAtMs: 1_782_622_441_000,
                   },
                 },
               })),
@@ -11166,7 +11176,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       yield* harness.until(() => harness.subagentUpdates().length > settledUpdateCount);
       const reopened = harness.subagentUpdates()[settledUpdateCount];
       assert.equal(reopened?.subagent.status, 'running');
-      assert.equal(DateTime.toEpochMillis(reopened!.subagent.startedAt!), 1782622470000);
+      assert.equal(DateTime.toEpochMillis(reopened!.subagent.startedAt!), 1_782_622_470_000);
       assert.isNull(reopened!.subagent.completedAt);
       assert.isTrue(yield* harness.hasPendingBackgroundWork);
 
@@ -11370,8 +11380,8 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       preview: '',
       ephemeral: false,
       modelProvider: 'openai',
-      createdAt: 1782622440,
-      updatedAt: 1782622440,
+      createdAt: 1_782_622_440,
+      updatedAt: 1_782_622_440,
       status: { type: 'idle' },
       path: `/tmp/${input.nativeThreadId}.jsonl`,
       cwd: '/workspace',
@@ -11559,7 +11569,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             },
           ),
           ...exchange(4, 'thread/resume', resumeParams, {
-            error: { code: -32600, message: `session ${nativeThreadId} is archived` },
+            error: { code: -32_600, message: `session ${nativeThreadId} is archived` },
           }),
           ...exchange(5, 'thread/unarchive', { threadId: nativeThreadId }, { result: thread }),
           ...exchange(6, 'thread/resume', resumeParams, { result: thread }),
@@ -11725,7 +11735,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                     yield* Queue.offer(
                       input,
                       encoder.encode(
-                        JSON.stringify({ id, error: { code: -32601, message: method } }) + '\n',
+                        JSON.stringify({ id, error: { code: -32_601, message: method } }) + '\n',
                       ),
                     );
                   }
@@ -12073,7 +12083,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           }).slice(0, 5),
           ...exchange(3, 'thread/fork', forkParams, {
             error: {
-              code: -32600,
+              code: -32_600,
               message: `session ${nativeThreadId} is archived. Run \`codex unarchive ${nativeThreadId}\` to unarchive it first.`,
             },
           }),
@@ -12170,7 +12180,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               type: 'emit_inbound',
               label: 'turn/interrupt',
               // A slow acknowledgement leaves the adapter's own wait running past the deadline.
-              ...(pastDeadline ? { afterMs: 6_000 } : {}),
+              ...(pastDeadline ? { afterMs: 6000 } : {}),
               frame: { id: 4, result: {} },
             },
             ...(ending === 'its thread is unloaded'
@@ -12205,7 +12215,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                         {
                           type: 'emit_inbound',
                           label: 'turn/interrupt/second',
-                          frame: { id: 5, error: { code: -32603, message: 'internal error' } },
+                          frame: { id: 5, error: { code: -32_603, message: 'internal error' } },
                         },
                       ] satisfies CodexReplay.CodexAppServerReplayEntry[])
                     : []),
@@ -12314,8 +12324,8 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       tokenBudget: null,
       tokensUsed,
       timeUsedSeconds: 3,
-      createdAt: 1782622440,
-      updatedAt: 1782622450,
+      createdAt: 1_782_622_440,
+      updatedAt: 1_782_622_450,
     });
     const notification = (
       label: string,
@@ -13169,7 +13179,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               },
               {
                 type: 'emit_inbound',
-                afterMs: 3_000,
+                afterMs: 3000,
                 frame: { id: 4, result: { goal: codexGoal('paused', 10) } },
               },
             ],
@@ -13316,7 +13326,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                   config: CodexAdapterV2.CODEX_THREAD_CONFIG,
                 },
                 resumeResponse === 'decoded'
-                  ? { thread: { id: nativeThreadId, updatedAt: 1782622450 } }
+                  ? { thread: { id: nativeThreadId, updatedAt: 1_782_622_450 } }
                   : { thread: { id: nativeThreadId } },
               ),
               notification('goal resumed', 'thread/goal/updated', {

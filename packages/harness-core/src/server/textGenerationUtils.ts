@@ -21,7 +21,7 @@ export function limitSection(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value;
   // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
   const last = value.charCodeAt(maxChars - 1);
-  const truncated = value.slice(0, last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars);
+  const truncated = value.slice(0, last >= 0xd8_00 && last <= 0xdb_ff ? maxChars - 1 : maxChars);
   return `${truncated}\n\n[truncated]`;
 }
 
@@ -79,7 +79,7 @@ export function sanitizeThreadTitle(raw: string): string {
   let end = MAX_THREAD_TITLE_CHARS - 3;
   const previous = normalized.charCodeAt(end - 1);
   const next = normalized.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+  if (previous >= 0xd8_00 && previous <= 0xdb_ff && next >= 0xdc_00 && next <= 0xdf_ff) {
     end -= 1;
   }
   return `${normalized.slice(0, end).trimEnd()}...`;

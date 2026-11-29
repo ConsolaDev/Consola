@@ -62,13 +62,13 @@ export const AcpRegistrySearchInput = Schema.Struct({
 });
 export type AcpRegistrySearchInput = typeof AcpRegistrySearchInput.Type;
 
-const AcpRegistryUrl = Schema.String.check(Schema.isMaxLength(2_048));
+const AcpRegistryUrl = Schema.String.check(Schema.isMaxLength(2048));
 
 export const AcpRegistrySearchAgent = Schema.Struct({
   id: AcpRegistryAgentId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
   version: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-  description: Schema.String.check(Schema.isMaxLength(1_024)),
+  description: Schema.String.check(Schema.isMaxLength(1024)),
   authors: Schema.Array(Schema.String.check(Schema.isMaxLength(256))).check(Schema.isMaxLength(16)),
   license: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
   website: Schema.NullOr(AcpRegistryUrl),
@@ -111,14 +111,14 @@ export type AcpRegistryManagedBinaryUninstallResult =
   typeof AcpRegistryManagedBinaryUninstallResult.Type;
 
 const AcpRegistryProbeText = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
-const AcpRegistryProbeDescription = Schema.NullOr(Schema.String.check(Schema.isMaxLength(1_024)));
+const AcpRegistryProbeDescription = Schema.NullOr(Schema.String.check(Schema.isMaxLength(1024)));
 
 export const AcpRegistryProbeAuthMethod = Schema.Struct({
   id: AcpRegistryProbeText,
   name: AcpRegistryProbeText,
   description: AcpRegistryProbeDescription,
   type: Schema.Literals(['agent', 'env_var', 'terminal']),
-  command: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_048))),
+  command: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2048))),
   envVarNames: Schema.optionalKey(Schema.Array(AcpRegistryProbeText).check(Schema.isMaxLength(16))),
   link: Schema.optionalKey(AcpRegistryUrl),
 });
@@ -127,7 +127,7 @@ export type AcpRegistryProbeAuthMethod = typeof AcpRegistryProbeAuthMethod.Type;
 export const AcpRegistryUrlAuthAction = Schema.Struct({
   elicitationId: AcpRegistryProbeText,
   url: AcpRegistryUrl,
-  message: Schema.String.check(Schema.isMaxLength(1_024)),
+  message: Schema.String.check(Schema.isMaxLength(1024)),
   createdAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   expiresAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
 });
@@ -144,14 +144,14 @@ export const AcpRegistryAcceptUrlAuthResult = Schema.Struct({
 });
 export type AcpRegistryAcceptUrlAuthResult = typeof AcpRegistryAcceptUrlAuthResult.Type;
 
-const AcpRegistrySessionId = TrimmedNonEmptyString.check(Schema.isMaxLength(1_024));
-const AcpRegistrySessionPath = TrimmedNonEmptyString.check(Schema.isMaxLength(4_096));
+const AcpRegistrySessionId = TrimmedNonEmptyString.check(Schema.isMaxLength(1024));
+const AcpRegistrySessionPath = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
 
 export const AcpRegistrySession = Schema.Struct({
   sessionId: AcpRegistrySessionId,
   cwd: AcpRegistrySessionPath,
   additionalDirectories: Schema.Array(AcpRegistrySessionPath).check(Schema.isMaxLength(32)),
-  title: Schema.NullOr(Schema.String.check(Schema.isMaxLength(1_024))),
+  title: Schema.NullOr(Schema.String.check(Schema.isMaxLength(1024))),
   updatedAt: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
   importedThreadId: Schema.NullOr(ThreadId),
   /** The imported thread still lacks the session's history, so importing again copies it. */
@@ -162,13 +162,13 @@ export type AcpRegistrySession = typeof AcpRegistrySession.Type;
 export const AcpRegistryListSessionsInput = Schema.Struct({
   instanceId: ProviderInstanceId,
   projectId: ProjectId,
-  cursor: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_048))),
+  cursor: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2048))),
 });
 export type AcpRegistryListSessionsInput = typeof AcpRegistryListSessionsInput.Type;
 
 export const AcpRegistryListSessionsResult = Schema.Struct({
   sessions: Schema.Array(AcpRegistrySession).check(Schema.isMaxLength(256)),
-  nextCursor: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2_048))),
+  nextCursor: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
   canLoad: Schema.Boolean,
   canResume: Schema.Boolean,
   canDelete: Schema.Boolean,
@@ -179,7 +179,7 @@ export const AcpRegistryImportSessionInput = Schema.Struct({
   instanceId: ProviderInstanceId,
   projectId: ProjectId,
   sessionId: AcpRegistrySessionId,
-  title: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(1_024)))),
+  title: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(1024)))),
   updatedAt: Schema.optionalKey(
     Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   ),
@@ -239,7 +239,7 @@ export const AcpRegistrySetProviderInput = Schema.Struct({
   headers: Schema.optionalKey(
     Schema.Record(
       TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-      Schema.String.check(Schema.isMaxLength(8_192)),
+      Schema.String.check(Schema.isMaxLength(8192)),
     ),
   ),
 });

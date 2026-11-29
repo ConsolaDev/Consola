@@ -11,7 +11,7 @@ export const ACP_EMPTY_OPTION_VALUE = '_t3/empty';
 const MAX_OPTION_DESCRIPTORS = 16;
 const MAX_OPTION_CHOICES = 64;
 const MAX_TEXT_LENGTH = 256;
-const MAX_DESCRIPTION_LENGTH = 1_024;
+const MAX_DESCRIPTION_LENGTH = 1024;
 
 const boundedText = (value: string | null | undefined, maximumLength: number): string =>
   (value ?? '').trim().slice(0, maximumLength);

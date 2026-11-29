@@ -22,15 +22,15 @@ export interface ParsedIndex {
 
 const ENTRY_FIXED_BYTES = 62;
 const SHA1_BYTES = 20;
-const MODE_TYPE_MASK = 0o170000;
-const MODE_REGULAR = 0o100000;
-const MODE_SYMLINK = 0o120000;
-const MODE_GITLINK = 0o160000;
-const FLAG_ASSUME_VALID = 0x8000;
-const FLAG_EXTENDED = 0x4000;
-const FLAG_STAGE = 0x3000;
-const FLAG_NAME_LENGTH = 0x0fff;
-const EXTENDED_SKIP_WORKTREE = 0x4000;
+const MODE_TYPE_MASK = 0o17_0000;
+const MODE_REGULAR = 0o10_0000;
+const MODE_SYMLINK = 0o12_0000;
+const MODE_GITLINK = 0o16_0000;
+const FLAG_ASSUME_VALID = 0x80_00;
+const FLAG_EXTENDED = 0x40_00;
+const FLAG_STAGE = 0x30_00;
+const FLAG_NAME_LENGTH = 0x0f_ff;
+const EXTENDED_SKIP_WORKTREE = 0x40_00;
 // Extensions that let Git trust an entry without checking the file, or that point at another index.
 const UNSAFE_EXTENSIONS = new Set(['link', 'FSMN', 'sdir', 'UNTR']);
 
@@ -151,7 +151,7 @@ export function restatIndex(
   return bytes;
 }
 
-const U32 = 0xffff_ffffn;
+const U32 = 0xff_ff_ff_ffn;
 const BILLION = 1_000_000_000n;
 
 /** Converts a bigint `lstat` result the way Git does: each field truncated to 32 bits. */
@@ -183,7 +183,7 @@ export function indexEntryStat(stat: {
           : 'file'
         : type === MODE_SYMLINK
           ? 'symlink'
-          : type === 0o040000
+          : type === 0o04_0000
             ? 'directory'
             : 'other',
   };

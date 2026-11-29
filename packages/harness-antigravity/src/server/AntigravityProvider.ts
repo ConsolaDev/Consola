@@ -329,7 +329,7 @@ export const makeAntigravityProvider = Effect.fn('makeAntigravityProvider')(func
             ? 'Antigravity ACP runtime is not installed or its executable could not be found.'
             : failure
               ? 'Antigravity could not complete its local health check.'
-              : `Antigravity did not respond to its local health check within ${timeoutMs / 1_000} seconds.`;
+              : `Antigravity did not respond to its local health check within ${timeoutMs / 1000} seconds.`;
     const supportsTextGeneration =
       initialized !== undefined ? yield* options.supportsTextGeneration : false;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);

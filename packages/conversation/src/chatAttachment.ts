@@ -73,9 +73,9 @@ export interface SnapShotAccessibilityNode {
 
 export const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> = Schema.Struct({
   role: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
-  name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
-  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8_000))),
-  description: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_000))),
+  name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1000))),
+  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8000))),
+  description: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2000))),
   bounds: Schema.NullOr(SnapShotAccessibilityBounds),
   state: Schema.optionalKey(SnapShotAccessibilityState),
   actions: Schema.optionalKey(
@@ -130,7 +130,7 @@ export const SnapShotSource = Schema.Struct({
   kind: Schema.Literal('snap-shot'),
   capturedAt: IsoDateTime,
   appName: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
-  windowTitle: TrimmedString.check(Schema.isMaxLength(1_000)),
+  windowTitle: TrimmedString.check(Schema.isMaxLength(1000)),
   accessibleText: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS)),
   ),

@@ -182,7 +182,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
         assert.deepEqual(yield* decodeJson(yield* Queue.take(output)), {
           id: 78,
           error: {
-            code: -32601,
+            code: -32_601,
             message: 'Method not found: x/test',
           },
         });
@@ -213,7 +213,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
         }
         yield* Queue.offer(
           input,
-          encodeJsonl({ id: 2, error: { code: -32602, message: 'Invalid params' } }),
+          encodeJsonl({ id: 2, error: { code: -32_602, message: 'Invalid params' } }),
         );
         yield* Fiber.await(requests[1]!);
         yield* Queue.offer(input, encodeJsonl({ id: 1, result: { secret: 'private-result' } }));
@@ -499,7 +499,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
       assert.deepEqual(yield* decodeJson(yield* Queue.take(output)), {
         id: 33,
         error: {
-          code: -32001,
+          code: -32_001,
           message: 'Too many Codex requests are already active.',
         },
       });
@@ -553,7 +553,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
 
         assert.deepEqual(yield* decodeJson(yield* Queue.take(output)), {
           id: 1,
-          error: { code: -32603, message: 'Internal error' },
+          error: { code: -32_603, message: 'Internal error' },
         });
         assert.lengthOf(logged, 2);
         assert.notInclude(logged.join(), secret);
@@ -771,7 +771,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
         encodeJsonl({
           id: 1,
           error: {
-            code: -32602,
+            code: -32_602,
             message: 'Invalid params',
             data: { field: 'cwd' },
           },
@@ -786,7 +786,7 @@ it.layer(NodeServices.layer)('@consola/codex-protocol protocol', (it) => {
       );
       assert.instanceOf(error, CodexError.CodexAppServerRequestError);
       assert.deepInclude(error, {
-        code: -32602,
+        code: -32_602,
         errorMessage: 'Invalid params',
         method: 'thread/start',
         requestId: '1',

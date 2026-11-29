@@ -2,7 +2,7 @@ import * as Schema from 'effect/Schema';
 import { ChatAttachment } from './chatAttachment.ts';
 import { GuestMessageId, GuestShareId, IsoDateTime, TrimmedNonEmptyString } from './baseSchemas.ts';
 
-export const GUEST_MESSAGE_MAX_LENGTH = 4_000;
+export const GUEST_MESSAGE_MAX_LENGTH = 4000;
 export const GUEST_NAME_MAX_LENGTH = 40;
 
 export const ThreadGuestMessageStatus = Schema.Literals(['pending', 'sent', 'dismissed']);

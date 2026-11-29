@@ -112,7 +112,7 @@ function compactText(text: string, maxLength = 240): string {
   }
   const end = maxLength - 3;
   const last = compacted.charCodeAt(end - 1);
-  return `${compacted.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)}...`;
+  return `${compacted.slice(0, last >= 0xd8_00 && last <= 0xdb_ff ? end - 1 : end)}...`;
 }
 
 export function visibleDeltaRunOrdinals(
@@ -268,7 +268,7 @@ function makeForkDeltaSummary(input: {
   ].join('\n');
 }
 
-const SIDE_CHAT_CONTEXT_MAX_CHARS = 8_000;
+const SIDE_CHAT_CONTEXT_MAX_CHARS = 8000;
 
 /** Oldest first; raw parent items are summarized only until the context cap is reached. */
 export function makeSideChatContext(input: {
@@ -352,10 +352,10 @@ function makeLegacyImportSummary(items: readonly OrchestrationV2TurnItem[]): str
     const codeUnitAtStart = section.body.charCodeAt(bodyStart);
     const codeUnitBeforeStart = section.body.charCodeAt(bodyStart - 1);
     if (
-      codeUnitAtStart >= 0xdc00 &&
-      codeUnitAtStart <= 0xdfff &&
-      codeUnitBeforeStart >= 0xd800 &&
-      codeUnitBeforeStart <= 0xdbff
+      codeUnitAtStart >= 0xdc_00 &&
+      codeUnitAtStart <= 0xdf_ff &&
+      codeUnitBeforeStart >= 0xd8_00 &&
+      codeUnitBeforeStart <= 0xdb_ff
     ) {
       bodyStart += 1;
     }

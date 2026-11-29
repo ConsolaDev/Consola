@@ -47,8 +47,8 @@ const MAX_AUTH_METHODS = 32;
 const MAX_MODELS = 256;
 const MAX_ID_LENGTH = 128;
 const MAX_NAME_LENGTH = 160;
-const MAX_DESCRIPTION_LENGTH = 1_024;
-const MAX_COMMAND_LINE_LENGTH = 2_048;
+const MAX_DESCRIPTION_LENGTH = 1024;
+const MAX_COMMAND_LINE_LENGTH = 2048;
 const PROBE_TIMEOUT_MS = 60_000;
 const COMMAND_ADVERTISEMENT_GRACE = '500 millis';
 // Agents that fetch their catalog after session setup (Qoder CLI, OpenCode)
@@ -100,7 +100,7 @@ function advertisedReasoningEffort(
 }
 
 export function normalizeAcpRegistryWebUrl(value: string): string | undefined {
-  if (value.length > 2_048 || !URL.canParse(value)) return undefined;
+  if (value.length > 2048 || !URL.canParse(value)) return undefined;
   const url = new URL(value);
   return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined;
 }
@@ -376,7 +376,7 @@ export function acpRegistryProbeFailure(
 ): AcpRegistryOperationError {
   const detail = error._tag === 'AcpTransportError' && error.detail ? error.detail : error.message;
   const authenticationFailed =
-    (error._tag === 'AcpRequestError' && error.code === -32000) ||
+    (error._tag === 'AcpRequestError' && error.code === -32_000) ||
     /\b(?:authenticat(?:e|ed|es|ing|ion)|credentials?|log(?:[\s-]+)?in)\b/iu.test(detail);
   return new AcpRegistryOperationError({
     reason: authenticationFailed ? 'authentication_failed' : 'probe_failed',
@@ -697,7 +697,7 @@ export const probeAcpRegistryConfiguration = Effect.fn('AcpRegistryProbe.probeCo
           Effect.fail(
             new AcpRegistryOperationError({
               reason: 'probe_failed',
-              message: `The ACP agent did not create a test session within ${probeTimeoutMs / 1_000} seconds. Agent startup may be slow; this check retries on the next provider refresh.`,
+              message: `The ACP agent did not create a test session within ${probeTimeoutMs / 1000} seconds. Agent startup may be slow; this check retries on the next provider refresh.`,
             }),
           ),
       }),
@@ -819,7 +819,7 @@ function managementFailure(
   error: EffectAcpErrors.AcpError | AcpRegistryOperationError,
 ): AcpRegistryOperationError {
   if (error._tag === 'AcpRegistryOperationError') return error;
-  if (error._tag === 'AcpRequestError' && error.code === -32601) {
+  if (error._tag === 'AcpRequestError' && error.code === -32_601) {
     if (operation === 'list') {
       return new AcpRegistryOperationError({
         reason: 'session_list_unsupported',
@@ -871,8 +871,8 @@ export const listAcpRegistrySessions = Effect.fn('AcpRegistryProbe.listSessions'
     const initialized = yield* runtime.initialize();
     const listed = yield* runtime.listSessions(input.cursor);
     const sessions = listed.sessions.slice(0, 256).flatMap((session) => {
-      const sessionId = boundedOpaqueValue(session.sessionId, 1_024);
-      const cwd = boundedOpaqueValue(session.cwd, 4_096);
+      const sessionId = boundedOpaqueValue(session.sessionId, 1024);
+      const cwd = boundedOpaqueValue(session.cwd, 4096);
       if (sessionId === undefined || cwd === undefined) return [];
       return [
         {
@@ -880,14 +880,14 @@ export const listAcpRegistrySessions = Effect.fn('AcpRegistryProbe.listSessions'
           cwd,
           additionalDirectories: (session.additionalDirectories ?? [])
             .flatMap((directory) => {
-              const normalized = boundedOpaqueValue(directory, 4_096);
+              const normalized = boundedOpaqueValue(directory, 4096);
               return normalized === undefined ? [] : [normalized];
             })
             .slice(0, 32),
           title:
             session.title === undefined || session.title === null
               ? null
-              : boundedText(session.title, 1_024) || null,
+              : boundedText(session.title, 1024) || null,
           updatedAt:
             session.updatedAt === undefined || session.updatedAt === null
               ? null
@@ -901,7 +901,7 @@ export const listAcpRegistrySessions = Effect.fn('AcpRegistryProbe.listSessions'
       nextCursor:
         listed.nextCursor === undefined || listed.nextCursor === null
           ? null
-          : boundedText(listed.nextCursor, 2_048) || null,
+          : boundedText(listed.nextCursor, 2048) || null,
       canLoad: initialized.agentCapabilities?.loadSession === true,
       canResume: initialized.agentCapabilities?.sessionCapabilities?.resume != null,
       canDelete: initialized.agentCapabilities?.sessionCapabilities?.delete != null,

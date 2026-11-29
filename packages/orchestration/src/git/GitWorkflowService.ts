@@ -363,7 +363,7 @@ export const make = Effect.gen(function* () {
         cwd,
         args: ['symbolic-ref', '--quiet', 'HEAD'],
         allowNonZeroExit: true,
-        timeoutMs: 5_000,
+        timeoutMs: 5000,
       });
       if (result.exitCode === 0) {
         return trimAsciiWhitespace(result.stdout).replace(/^refs\/heads\//, '') || null;

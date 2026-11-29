@@ -63,7 +63,7 @@ export const GitRefName = Schema.String.pipe(
 
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
-export const PortSchema = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
+export const PortSchema = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }));
 
 export const DpopFailureReason = Schema.Literals([
   'time_window',

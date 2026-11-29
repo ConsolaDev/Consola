@@ -300,7 +300,7 @@ export class CodexAppServerRequestError extends Schema.TaggedError<CodexAppServe
 
   static methodNotFound(method: string) {
     return new CodexAppServerRequestError({
-      code: -32601,
+      code: -32_601,
       errorMessage: `Method not found: ${method}`,
     });
   }
@@ -312,7 +312,7 @@ export class CodexAppServerRequestError extends Schema.TaggedError<CodexAppServe
   ) {
     const diagnostics = schemaIssueDiagnostics(cause.issue);
     return new CodexAppServerRequestError({
-      code: -32602,
+      code: -32_602,
       errorMessage: `Invalid payload for method '${method}' during '${operation}'`,
       data: diagnostics,
       method,
@@ -329,7 +329,7 @@ export class CodexAppServerRequestError extends Schema.TaggedError<CodexAppServe
   ) {
     const diagnostics = { payloadKind: payloadKind(payload) };
     return new CodexAppServerRequestError({
-      code: -32602,
+      code: -32_602,
       errorMessage: `Method '${method}' does not accept a payload during '${operation}'`,
       data: diagnostics,
       method,
@@ -344,7 +344,7 @@ export class CodexAppServerRequestError extends Schema.TaggedError<CodexAppServe
     diagnostics: CodexAppServerRequestDiagnostics = {},
   ) {
     return new CodexAppServerRequestError({
-      code: -32603,
+      code: -32_603,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
       ...diagnostics,
@@ -353,7 +353,7 @@ export class CodexAppServerRequestError extends Schema.TaggedError<CodexAppServe
 
   static overloaded(message = 'Server overloaded; retry later.', data?: unknown) {
     return new CodexAppServerRequestError({
-      code: -32001,
+      code: -32_001,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
     });

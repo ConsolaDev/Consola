@@ -42,8 +42,8 @@ function utf8Bytes(frame: string, stopAbove: number): number {
   let bytes = 0;
   for (let index = 0; index < frame.length; ) {
     const code = frame.charCodeAt(index);
-    const pair = code >= 0xd800 && code <= 0xdbff && index + 1 < frame.length;
-    bytes += pair ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+    const pair = code >= 0xd8_00 && code <= 0xdb_ff && index + 1 < frame.length;
+    bytes += pair ? 4 : code < 0x80 ? 1 : code < 0x8_00 ? 2 : 3;
     if (bytes > stopAbove) return bytes;
     index += pair ? 2 : 1;
   }
@@ -83,8 +83,8 @@ export function splitSocketFrame(
   let bytes = PART_PREFIX.length;
   for (let index = 0; index < frame.length; ) {
     const code = frame.charCodeAt(index);
-    const pair = code >= 0xd800 && code <= 0xdbff && index + 1 < frame.length;
-    const size = pair ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+    const pair = code >= 0xd8_00 && code <= 0xdb_ff && index + 1 < frame.length;
+    const size = pair ? 4 : code < 0x80 ? 1 : code < 0x8_00 ? 2 : 3;
     if (bytes + size > partBytes) {
       parts.push(PART_PREFIX + frame.slice(start, index));
       start = index;

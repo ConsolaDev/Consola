@@ -491,10 +491,10 @@ it.layer(NodeServices.layer)('AntigravityTextGeneration', (it) => {
 
   it.effect.each([
     {
-      code: -32000,
+      code: -32_000,
       detail: 'Sign in to Antigravity in Settings before you continue.',
     },
-    { code: -32603, detail: 'Antigravity text generation failed.' },
+    { code: -32_603, detail: 'Antigravity text generation failed.' },
   ])('maps ACP error $code from the prompt request to a fixed detail', ({ code, detail }) =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture({

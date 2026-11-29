@@ -9,8 +9,8 @@ export type ThreadTitleMessage = {
   readonly attachments?: readonly ChatAttachment[] | undefined;
 };
 
-const MAX_CONTEXT = 8_000;
-const MAX_MESSAGE = 2_000;
+const MAX_CONTEXT = 8000;
+const MAX_MESSAGE = 2000;
 const OMITTED = '[Earlier content truncated]\n\n';
 const TRUNCATED = '\n[Content truncated]\n';
 
@@ -22,9 +22,9 @@ export function limitTitleMessage(text: string, budget: number): string {
   let tail = available - head;
   // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
   const last = text.charCodeAt(head - 1);
-  if (last >= 0xd800 && last <= 0xdbff) head -= 1;
+  if (last >= 0xd8_00 && last <= 0xdb_ff) head -= 1;
   const first = text.charCodeAt(text.length - tail);
-  if (tail > 0 && first >= 0xdc00 && first <= 0xdfff) tail -= 1;
+  if (tail > 0 && first >= 0xdc_00 && first <= 0xdf_ff) tail -= 1;
   return `${text.slice(0, head)}${TRUNCATED}${tail > 0 ? text.slice(-tail) : ''}`;
 }
 
@@ -72,7 +72,7 @@ export function formatThreadTitleContext(messages: readonly ThreadTitleMessage[]
   if (firstUser) add(firstUser, MAX_MESSAGE);
   for (const section of sections.toReversed()) {
     if (section.message.role === 'user') {
-      add(section, Math.min(MAX_MESSAGE, remaining - 2_000));
+      add(section, Math.min(MAX_MESSAGE, remaining - 2000));
     }
   }
   for (const section of sections.toReversed()) {

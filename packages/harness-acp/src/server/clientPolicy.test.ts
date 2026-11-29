@@ -325,7 +325,7 @@ describe('acpPermissionDisposition', () => {
         autoAcceptEdits,
         permissionRequest(
           'edit',
-          Array.from({ length: 1_000 }, () => ({ path: 'src/a.ts' })),
+          Array.from({ length: 1000 }, () => ({ path: 'src/a.ts' })),
         ),
       ),
       'allow',

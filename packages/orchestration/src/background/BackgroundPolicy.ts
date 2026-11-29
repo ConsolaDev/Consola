@@ -216,7 +216,7 @@ export const make = Effect.fn('background.policy.make')(function* () {
   const reportClientActivity: BackgroundPolicy['Service']['reportClientActivity'] = Effect.fn(
     'BackgroundPolicy.reportClientActivity',
   )(function* (sessionId, rpcClientId, input) {
-    const ttlMs = Math.min(Math.max(input.ttlMs ?? DEFAULT_LEASE_TTL_MS, 1_000), MAX_LEASE_TTL_MS);
+    const ttlMs = Math.min(Math.max(input.ttlMs ?? DEFAULT_LEASE_TTL_MS, 1000), MAX_LEASE_TTL_MS);
     const now = yield* DateTime.now;
     const expiresAt = DateTime.add(now, { milliseconds: ttlMs });
     const lease: ClientActivityLease = {

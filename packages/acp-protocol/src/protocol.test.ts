@@ -765,13 +765,13 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
             id: 1,
             error: {
               _tag: 'Cause',
-              code: -32602,
+              code: -32_602,
               message: 'Invalid params',
               data: [
                 {
                   _tag: 'Fail',
                   error: {
-                    code: -32602,
+                    code: -32_602,
                     message: 'Invalid params',
                     data: { field: 'hello' },
                   },
@@ -790,7 +790,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
       );
       assert.instanceOf(error, AcpError.AcpRequestError);
       assert.deepInclude(error, {
-        code: -32602,
+        code: -32_602,
         errorMessage: 'Invalid params',
         method: 'x/private',
         requestId: 1,
@@ -827,7 +827,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
       assert.deepEqual(JSON.parse(yield* Queue.take(output)), {
         jsonrpc: '2.0',
         id: 'peer-1',
-        error: { code: -32602, message: 'bad input', data: { field: 'name' } },
+        error: { code: -32_602, message: 'bad input', data: { field: 'name' } },
       });
       assert.equal(yield* Deferred.await(acknowledged), 'peer-1');
     }),
@@ -862,7 +862,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
         {
           jsonrpc: '2.0',
           id: 'peer-1',
-          error: { code: -32602, message: 'bad input', data: { field: 'name' } },
+          error: { code: -32_602, message: 'bad input', data: { field: 'name' } },
         },
       ]);
       assert.equal(yield* Queue.take(acknowledgements), 'peer-1');
@@ -872,29 +872,29 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
   it.effect.each([
     {
       name: 'typed failure',
-      cause: [{ _tag: 'Fail', error: { code: -32602, message: 'bad input', data: null } }],
-      error: { code: -32602, message: 'bad input', data: null },
+      cause: [{ _tag: 'Fail', error: { code: -32_602, message: 'bad input', data: null } }],
+      error: { code: -32_602, message: 'bad input', data: null },
     },
     {
       name: 'typed failure with interruption',
       cause: [
-        { _tag: 'Fail', error: { code: -32602, message: 'bad input', data: { field: 'name' } } },
+        { _tag: 'Fail', error: { code: -32_602, message: 'bad input', data: { field: 'name' } } },
         { _tag: 'Interrupt', fiberId: null },
       ],
-      error: { code: -32602, message: 'bad input', data: { field: 'name' } },
+      error: { code: -32_602, message: 'bad input', data: { field: 'name' } },
     },
     {
       name: 'defect',
       cause: [{ _tag: 'Die', defect: 'private defect' }],
-      error: { code: -32603, message: 'Internal error' },
+      error: { code: -32_603, message: 'Internal error' },
     },
     {
       name: 'failure with a defect',
       cause: [
-        { _tag: 'Fail', error: { code: -32602, message: 'bad input' } },
+        { _tag: 'Fail', error: { code: -32_602, message: 'bad input' } },
         { _tag: 'Die', defect: 'private defect' },
       ],
-      error: { code: -32603, message: 'Internal error' },
+      error: { code: -32_603, message: 'Internal error' },
     },
   ] as const)('emits a standard ACP error for a core $name', ({ cause, error }) =>
     Effect.gen(function* () {
@@ -946,7 +946,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
 
       const response = yield* decodeJsonRpcErrorResponse(yield* Queue.take(output));
       assert.equal(response.id, 9);
-      assert.equal(response.error.code, -32603);
+      assert.equal(response.error.code, -32_603);
     }),
   );
 

@@ -107,7 +107,7 @@ describe('fx model selection', () => {
               } else if (id === 'model') {
                 if (value === 'gateway-default') {
                   return yield* new EffectAcpErrors.AcpRequestError({
-                    code: -32602,
+                    code: -32_602,
                     errorMessage: 'Model rejected',
                   });
                 }

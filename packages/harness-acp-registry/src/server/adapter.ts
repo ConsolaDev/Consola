@@ -92,7 +92,7 @@ export interface AcpRegistryAdapterV2Options {
 }
 
 // Mistral Vibe's application rate-limit code, outside ACP.
-const MISTRAL_VIBE_RATE_LIMITED = -31001;
+const MISTRAL_VIBE_RATE_LIMITED = -31_001;
 
 const MistralVibeSessionRetrying = Schema.Struct({
   sessionId: Schema.String,
@@ -406,7 +406,7 @@ export const makeAcpRegistryAdapterV2 = Effect.fn('makeAcpRegistryAdapterV2')(fu
             return runtimeCoordinator.requestUrlAuthentication(options.instanceId, {
               elicitationId: elicitationId.trim().slice(0, 256),
               url: normalizedUrl,
-              message: message.trim().slice(0, 1_024),
+              message: message.trim().slice(0, 1024),
             });
           },
           withRuntimeStartup: <A, E, R>(effect: Effect.Effect<A, E, R>) =>

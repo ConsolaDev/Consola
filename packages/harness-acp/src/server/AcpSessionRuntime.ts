@@ -1026,7 +1026,7 @@ export function selectAcpAgentAuthMethod(
 }
 
 function isAcpAuthenticationRequired(error: EffectAcpErrors.AcpError): boolean {
-  return error._tag === 'AcpRequestError' && error.code === -32000;
+  return error._tag === 'AcpRequestError' && error.code === -32_000;
 }
 
 export interface AcpSessionRuntimeStartResult {
@@ -1868,7 +1868,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
           return;
         }
         return yield* new EffectAcpErrors.AcpRequestError({
-          code: -32602,
+          code: -32_602,
           errorMessage: `Invalid value ${formatConfigOptionValue(value)} for session config option "${configOption.id}": expected boolean`,
           data: {
             configId: configOption.id,
@@ -1879,7 +1879,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
       }
       if (typeof value !== 'string') {
         return yield* new EffectAcpErrors.AcpRequestError({
-          code: -32602,
+          code: -32_602,
           errorMessage: `Invalid value ${formatConfigOptionValue(value)} for session config option "${configOption.id}": expected string`,
           data: {
             configId: configOption.id,
@@ -1899,7 +1899,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
         return;
       }
       return yield* new EffectAcpErrors.AcpRequestError({
-        code: -32602,
+        code: -32_602,
         errorMessage: `Invalid value ${formatConfigOptionValue(value)} for session config option "${configOption.id}": expected one of ${allowedValues.join(', ')}`,
         data: {
           configId: configOption.id,
@@ -2424,7 +2424,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
           );
         } else {
           return yield* new EffectAcpErrors.AcpRequestError({
-            code: -32601,
+            code: -32_601,
             errorMessage: 'ACP agent does not advertise session/load or session/resume support',
           });
         }
@@ -2709,7 +2709,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
           (initialized) => initialized.agentCapabilities?.sessionCapabilities?.list != null,
           () =>
             new EffectAcpErrors.AcpRequestError({
-              code: -32601,
+              code: -32_601,
               errorMessage: 'ACP agent does not advertise session/list support',
             }),
         ),
@@ -2737,7 +2737,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
           (initialized) => initialized.agentCapabilities?.sessionCapabilities?.delete != null,
           () =>
             new EffectAcpErrors.AcpRequestError({
-              code: -32601,
+              code: -32_601,
               errorMessage: 'ACP agent does not advertise session/delete support',
             }),
         ),
@@ -2750,7 +2750,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
         (initialized) => initialized.agentCapabilities?.providers != null,
         () =>
           new EffectAcpErrors.AcpRequestError({
-            code: -32601,
+            code: -32_601,
             errorMessage: 'ACP agent does not advertise provider configuration support',
           }),
       ),
@@ -2762,7 +2762,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
           (initialized) => initialized.agentCapabilities?.providers != null,
           () =>
             new EffectAcpErrors.AcpRequestError({
-              code: -32601,
+              code: -32_601,
               errorMessage: 'ACP agent does not advertise provider configuration support',
             }),
         ),
@@ -2790,7 +2790,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
           (initialized) => initialized.agentCapabilities?.providers != null,
           () =>
             new EffectAcpErrors.AcpRequestError({
-              code: -32601,
+              code: -32_601,
               errorMessage: 'ACP agent does not advertise provider configuration support',
             }),
         ),
@@ -2804,7 +2804,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
         (initialized) => initialized.agentCapabilities?.auth?.logout != null,
         () =>
           new EffectAcpErrors.AcpRequestError({
-            code: -32601,
+            code: -32_601,
             errorMessage: 'ACP agent does not advertise logout support',
           }),
       ),

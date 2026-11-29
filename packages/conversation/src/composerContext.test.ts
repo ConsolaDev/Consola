@@ -206,8 +206,8 @@ describe('OrchestrationMessageContext', () => {
         targetId: 'target',
         selector: null,
         property: 'content',
-        previousValue: 'x'.repeat(8_000),
-        value: 'y'.repeat(8_000),
+        previousValue: 'x'.repeat(8000),
+        value: 'y'.repeat(8000),
       })),
     };
     expect(Option.isSome(decodeRecord(record))).toBe(true);

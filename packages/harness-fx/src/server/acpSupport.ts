@@ -197,7 +197,7 @@ export function withFxSessionMode(
       const target = fxModeId(requested, advertised);
       if (target === undefined) {
         return yield* new EffectAcpErrors.AcpRequestError({
-          code: -32602,
+          code: -32_602,
           errorMessage: `fx cannot run in mode "${requested}"; it advertises ${advertised.join(', ') || 'no modes'}.`,
           data: {
             configId: FX_MODE_CONFIG_ID,
@@ -295,7 +295,7 @@ export const applyFxModelSelection = Effect.fn('applyFxModelSelection')(function
         !collectSessionConfigOptionValues(modelOption).includes(target.model))
     ) {
       return yield* new EffectAcpErrors.AcpRequestError({
-        code: -32602,
+        code: -32_602,
         errorMessage: 'The default fx model is unavailable on its configured backend.',
         data: { configId: FX_MODEL_CONFIG_ID },
       });

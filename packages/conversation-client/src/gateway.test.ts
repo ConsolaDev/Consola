@@ -53,7 +53,7 @@ const PASS_LIFETIME_SECONDS = 8;
 /** How many renewals the conversation is followed across. */
 const RENEWALS = 3;
 /** How long each of the fixture's recorded frames waits before the host emits it. */
-const REPLAY_PACE_MS = 1_500;
+const REPLAY_PACE_MS = 1500;
 
 /** A session's address tag as the API makes it (`apps/cloud-api`'s `gatewayAddresses`). */
 const addressTag = (sessionId: string) => {

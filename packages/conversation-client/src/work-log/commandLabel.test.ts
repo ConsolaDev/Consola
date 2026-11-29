@@ -178,7 +178,7 @@ describe('commandProgramName', () => {
 
   it('bounds the number of top-level setup segments', () => {
     const command = [
-      ...Array.from({ length: 2_000 }, (_, index) => `export VALUE_${index}=configured`),
+      ...Array.from({ length: 2000 }, (_, index) => `export VALUE_${index}=configured`),
       'npm test',
     ].join(';');
 

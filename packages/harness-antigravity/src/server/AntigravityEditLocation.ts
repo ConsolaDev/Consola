@@ -10,7 +10,7 @@ import * as Schema from 'effect/Schema';
 const PRE_EDIT_FILE_LIMIT = 1024 * 1024;
 // The live preview runs synchronously. One budget covers every chunk in a call: the generic
 // ACP formatter's edit-distance limit, plus a size limit that skips diffing entirely.
-const EDIT_DIFF_BUDGET = 1_000;
+const EDIT_DIFF_BUDGET = 1000;
 const EDIT_TEXT_BUDGET = 256 * 1024;
 
 /** The edit is too large to preview cheaply; the turn's checkpoint diff still shows it. */

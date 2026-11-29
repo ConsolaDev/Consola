@@ -44,7 +44,7 @@ export function subagentThreadTitle(input: {
   let end = 69;
   const previous = detail.charCodeAt(end - 1);
   const next = detail.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+  if (previous >= 0xd8_00 && previous <= 0xdb_ff && next >= 0xdc_00 && next <= 0xdf_ff) {
     end -= 1;
   }
   return `${detail.slice(0, end)}...`;

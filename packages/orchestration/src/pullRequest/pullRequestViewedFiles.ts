@@ -25,7 +25,7 @@ const FILE_REVISIONS_CACHE_CAPACITY = 64;
  * Bounds a single scope, not how many scopes are held: a reader ticking one file after
  * another renews the same scope and grows it without limit otherwise.
  */
-const MAX_FILE_REVISION_PATHS = 1_000;
+const MAX_FILE_REVISION_PATHS = 1000;
 
 interface FileRevisionsDependencies {
   readonly runFork: (effect: Effect.Effect<void>) => unknown;

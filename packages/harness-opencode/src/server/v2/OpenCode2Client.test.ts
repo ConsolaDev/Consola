@@ -322,9 +322,9 @@ describe('OpenCode2Client usage limits', () => {
                   usageURL: usageURL ?? 'https://opencode.ai/console/' + workspace,
                 },
                 go: {
-                  rolling: { percent: 23, limited: false, resetsAt: 1793491200000 },
-                  weekly: { percent: 99, limited: true, resetsAt: 1793491200000 },
-                  monthly: { percent: 12, limited: false, resetsAt: 1793491200000 },
+                  rolling: { percent: 23, limited: false, resetsAt: 1_793_491_200_000 },
+                  weekly: { percent: 99, limited: true, resetsAt: 1_793_491_200_000 },
+                  monthly: { percent: 12, limited: false, resetsAt: 1_793_491_200_000 },
                 },
                 budgets: [
                   {
@@ -338,7 +338,7 @@ describe('OpenCode2Client usage limits', () => {
                     vendors: [],
                     picked: false,
                     shared: true,
-                    resetsAt: 1793491200000,
+                    resetsAt: 1_793_491_200_000,
                   },
                   {
                     id: 'models',
@@ -354,7 +354,7 @@ describe('OpenCode2Client usage limits', () => {
                     vendors: [],
                     picked: true,
                     shared: false,
-                    resetsAt: 1793491200000,
+                    resetsAt: 1_793_491_200_000,
                   },
                   {
                     id: 'zz_missing',
@@ -365,7 +365,7 @@ describe('OpenCode2Client usage limits', () => {
                     coverage: 'models',
                     models: [{ providerID: 'opencode', modelID: 'unknown', name: 'Unknown spend' }],
                     shared: false,
-                    resetsAt: 1793491200000,
+                    resetsAt: 1_793_491_200_000,
                   },
                   {
                     id: 'zero',
@@ -378,7 +378,7 @@ describe('OpenCode2Client usage limits', () => {
                     vendors: [],
                     picked: false,
                     shared: false,
-                    resetsAt: 1793491200000,
+                    resetsAt: 1_793_491_200_000,
                   },
                 ],
               },

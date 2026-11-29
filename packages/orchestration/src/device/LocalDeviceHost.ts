@@ -550,7 +550,7 @@ export const make = Effect.fn('LocalDeviceHost.make')(function* () {
         const uptime = (yield* Clock.currentTimeMillis) - hub.startedAtMillis;
         const delay = yield* Ref.modify(restartDelayRef, (current) => {
           if (uptime >= HUB_RESTART_STABLE_UPTIME_MS) return [0, 0];
-          const next = current === 0 ? 1_000 : Math.min(current * 2, HUB_RESTART_MAX_DELAY_MS);
+          const next = current === 0 ? 1000 : Math.min(current * 2, HUB_RESTART_MAX_DELAY_MS);
           return [current, next];
         });
         yield* Effect.logWarning('Device hub exited; restarting', {

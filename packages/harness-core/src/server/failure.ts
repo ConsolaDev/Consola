@@ -38,7 +38,7 @@ export class ContextHandoffBackgroundWorkError extends Schema.TaggedError<Contex
   }
 }
 
-export const MAX_PROVIDER_FAILURE_MESSAGE_LENGTH = 4_096;
+export const MAX_PROVIDER_FAILURE_MESSAGE_LENGTH = 4096;
 const MAX_PROVIDER_FAILURE_CODE_LENGTH = 128;
 
 const DEFAULT_PROVIDER_FAILURE_MESSAGE = 'Provider turn failed.';
@@ -203,7 +203,7 @@ function curatedCauseMessages(cause: unknown): {
         }
         // ACP reserves -32000 for auth_required; the agent's own text is not shown.
         case 'AcpRequestError':
-          if ((cause as Record<string, unknown>).code !== -32000) break;
+          if ((cause as Record<string, unknown>).code !== -32_000) break;
           return {
             known:
               'The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.',
@@ -319,7 +319,7 @@ function boundedText(value: string, maxLength: number): string {
   if (redacted.length <= maxLength) return redacted;
   let end = Math.max(0, maxLength - 1);
   const finalCodeUnit = redacted.charCodeAt(end - 1);
-  if (finalCodeUnit >= 0xd800 && finalCodeUnit <= 0xdbff) {
+  if (finalCodeUnit >= 0xd8_00 && finalCodeUnit <= 0xdb_ff) {
     end -= 1;
   }
   return `${redacted.slice(0, end)}…`;

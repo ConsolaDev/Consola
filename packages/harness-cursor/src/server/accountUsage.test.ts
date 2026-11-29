@@ -85,7 +85,7 @@ describe('Cursor account history', () => {
     'reads paginated Cursor account history including headless calls with separate cache tokens',
     () =>
       Effect.gen(function* () {
-        const accessToken = `header.${Buffer.from(JSON.stringify({ sub: 'auth|demo', exp: 4102444800 })).toString('base64url')}.signature`;
+        const accessToken = `header.${Buffer.from(JSON.stringify({ sub: 'auth|demo', exp: 4_102_444_800 })).toString('base64url')}.signature`;
         const credential = { kind: 'apiKey', apiKey: accessToken } as const;
         const pages: number[] = [];
         const signals: AbortSignal[] = [];
@@ -104,7 +104,7 @@ describe('Cursor account history', () => {
           return Response.json({
             totalUsageEventsCount: 1001,
             usageEventsDisplay: Array.from({ length: body.page === 1 ? 1000 : 1 }, (_, index) => ({
-              timestamp: String(1780000000000 + ((body.page - 1) * 1000 + index) * 1000),
+              timestamp: String(1_780_000_000_000 + ((body.page - 1) * 1000 + index) * 1000),
               model: 'claude-sonnet-4-5',
               conversationId: `conversation-${body.page}`,
               isHeadless: body.page === 2,
@@ -119,7 +119,7 @@ describe('Cursor account history', () => {
             })),
           });
         };
-        const result = yield* readAccountUsage(credential, 0, 1781000000000, request);
+        const result = yield* readAccountUsage(credential, 0, 1_781_000_000_000, request);
         assert.isNull(result.error);
         assert.deepStrictEqual(pages, [1, 2]);
         assert.lengthOf(signals, 2);
@@ -149,7 +149,7 @@ describe('Cursor account history', () => {
       const result = yield* readAccountUsage(
         { kind: 'apiKey', apiKey: accessToken },
         0,
-        1781000000000,
+        1_781_000_000_000,
         async ({ init }) => {
           const body = JSON.parse(String(init.body));
           scopes.push([body.teamId, body.userId]);
@@ -190,7 +190,7 @@ describe('Cursor account history', () => {
         const result = yield* readAccountUsage(
           { kind: 'apiKey', apiKey: accessToken },
           0,
-          1781000000000,
+          1_781_000_000_000,
           async ({ init }) => {
             const body = JSON.parse(String(init.body));
             scopes.push(body.teamId);
@@ -238,22 +238,26 @@ describe('Cursor account history', () => {
         yield* Effect.gen(function* () {
           const reader = yield* CursorAccountReader.CursorAccountReader;
           const credential = { kind: 'apiKey', apiKey: accessToken } as const;
-          assert.isNull((yield* reader.read(credential, 0, 1781000000000)).error);
+          assert.isNull((yield* reader.read(credential, 0, 1_781_000_000_000)).error);
           requests.length = 0;
-          assert.isNull((yield* reader.read(credential, 0, 1781000000000)).error);
+          assert.isNull((yield* reader.read(credential, 0, 1_781_000_000_000)).error);
           assert.deepStrictEqual(requests, ['GetFilteredUsageEvents', 'GetFilteredUsageEvents']);
           rejected = true;
-          assert.isNotNull((yield* reader.read(credential, 0, 1781000000000)).error);
+          assert.isNotNull((yield* reader.read(credential, 0, 1_781_000_000_000)).error);
           rejected = false;
           requests.length = 0;
-          assert.isNull((yield* reader.read(credential, 0, 1781000000000)).error);
+          assert.isNull((yield* reader.read(credential, 0, 1_781_000_000_000)).error);
           assert.include(requests, 'GetTeams');
           requests.length = 0;
           yield* TestClock.adjust(lifetime);
-          yield* reader.read(credential, 0, 1781000000000);
+          yield* reader.read(credential, 0, 1_781_000_000_000);
           assert.include(requests, 'GetTeams');
           requests.length = 0;
-          yield* reader.read({ ...credential, apiKey: accessToken + 'other' }, 0, 1781000000000);
+          yield* reader.read(
+            { ...credential, apiKey: accessToken + 'other' },
+            0,
+            1_781_000_000_000,
+          );
           assert.include(requests, 'GetTeams');
         }).pipe(
           Effect.provide(
@@ -286,7 +290,9 @@ describe('Cursor account history', () => {
         }),
       );
       const result = yield* makeCursorAccountUsageReader.pipe(
-        Effect.flatMap((read) => read({ kind: 'apiKey', apiKey: accessToken }, 0, 1781000000000)),
+        Effect.flatMap((read) =>
+          read({ kind: 'apiKey', apiKey: accessToken }, 0, 1_781_000_000_000),
+        ),
         Effect.provideService(HttpClient.HttpClient, client),
       );
       assert.isNull(result.error);
@@ -299,7 +305,7 @@ describe('Cursor account history', () => {
       const credential = { kind: 'apiKey', apiKey: accessToken } as const;
       const fullPage = Array.from({ length: 1000 }, () => ({ tokenUsage: null }));
       let requests = 0;
-      const result = yield* readAccountUsage(credential, 0, 1781000000000, async () => {
+      const result = yield* readAccountUsage(credential, 0, 1_781_000_000_000, async () => {
         requests += 1;
         return Response.json({
           totalUsageEventsCount: 100_001,
@@ -321,7 +327,7 @@ describe('Cursor account history', () => {
         { totalUsageEventsCount: 0 },
         { totalUsageEventsCount: 0, usageEventsDisplay: [] },
       ]) {
-        const result = yield* readAccountUsage(credential, 0, 1781000000000, async () =>
+        const result = yield* readAccountUsage(credential, 0, 1_781_000_000_000, async () =>
           Response.json(body),
         );
         assert.isNull(result.error);
@@ -337,7 +343,7 @@ describe('Cursor account history', () => {
         'invalid',
         0,
       ]) {
-        const result = yield* readAccountUsage(credential, 0, 1781000000000, async () =>
+        const result = yield* readAccountUsage(credential, 0, 1_781_000_000_000, async () =>
           Response.json(body),
         );
         assert.isNotNull(result.error);
@@ -351,14 +357,14 @@ describe('Cursor account history', () => {
       const accessToken = `header.${Buffer.from(JSON.stringify({ sub: 'auth|demo' })).toString('base64url')}.signature`;
       const credential = { kind: 'apiKey', apiKey: accessToken } as const;
       let requests = 0;
-      const result = yield* readAccountUsage(credential, 0, 1781000000000, async () => {
+      const result = yield* readAccountUsage(credential, 0, 1_781_000_000_000, async () => {
         requests++;
         return Response.json(
           requests === 1
             ? {
                 totalUsageEventsCount: 1000,
                 usageEventsDisplay: Array.from({ length: 1000 }, (_, index) => ({
-                  timestamp: String(1780000000000 + index),
+                  timestamp: String(1_780_000_000_000 + index),
                   model: 'gpt-5',
                   tokenUsage: { inputTokens: 10, outputTokens: 5 },
                 })),
@@ -379,14 +385,14 @@ describe('Cursor account history', () => {
         const accessToken = `header.${Buffer.from(JSON.stringify({ sub: 'auth|demo' })).toString('base64url')}.signature`;
         const credential = { kind: 'apiKey', apiKey: accessToken } as const;
         const event = (index: number) => ({
-          timestamp: String(1780000000000 + index),
+          timestamp: String(1_780_000_000_000 + index),
           model: 'gpt-5',
           tokenUsage: { inputTokens: 10, outputTokens: 5, totalCents: 1 },
         });
         for (const total of [2000, 2001, undefined]) {
           const expectedCount = total ?? 2001;
           let requests = 0;
-          const result = yield* readAccountUsage(credential, 0, 1781000000000, async () => {
+          const result = yield* readAccountUsage(credential, 0, 1_781_000_000_000, async () => {
             requests++;
             return Response.json({
               totalUsageEventsCount: total,
@@ -412,9 +418,9 @@ describe('Cursor account history', () => {
           assert.isNull(result.error);
           assert.strictEqual(result.records.length, expectedCount);
           assert.strictEqual(requests, 3);
-          assert.strictEqual(result.records.at(-1)?.timestampMs, 1780000001999);
+          assert.strictEqual(result.records.at(-1)?.timestampMs, 1_780_000_001_999);
           assert.strictEqual(
-            result.records.filter((record) => record.timestampMs === 1780000000999).length,
+            result.records.filter((record) => record.timestampMs === 1_780_000_000_999).length,
             total === 2000 ? 1 : 2,
           );
           assert.strictEqual(
@@ -423,7 +429,7 @@ describe('Cursor account history', () => {
           );
         }
         let requests = 0;
-        const inconsistent = yield* readAccountUsage(credential, 0, 1781000000000, async () => {
+        const inconsistent = yield* readAccountUsage(credential, 0, 1_781_000_000_000, async () => {
           requests++;
           return Response.json({
             totalUsageEventsCount: 1001,
@@ -442,9 +448,9 @@ describe('Cursor account history', () => {
     'does not present truncated Cursor account pages or authentication failures as complete history',
     () =>
       Effect.gen(function* () {
-        const accessToken = `header.${Buffer.from(JSON.stringify({ sub: 'auth|demo', exp: 4102444800 })).toString('base64url')}.signature`;
+        const accessToken = `header.${Buffer.from(JSON.stringify({ sub: 'auth|demo', exp: 4_102_444_800 })).toString('base64url')}.signature`;
         const credential = { kind: 'apiKey', apiKey: accessToken } as const;
-        const truncated = yield* readAccountUsage(credential, 0, 1781000000000, async () =>
+        const truncated = yield* readAccountUsage(credential, 0, 1_781_000_000_000, async () =>
           Response.json({ totalUsageEventsCount: 101, usageEventsDisplay: [] }),
         );
         assert.isNotNull(truncated.error);
@@ -452,7 +458,7 @@ describe('Cursor account history', () => {
         const denied = yield* readAccountUsage(
           credential,
           0,
-          1781000000000,
+          1_781_000_000_000,
           async () => new Response(accessToken, { status: 401 }),
         );
         assert.isNotNull(denied.error);
@@ -470,7 +476,7 @@ describe('readCursorAccountUsage', () => {
       const result = yield* readAccountUsage(
         { kind: 'apiKey', apiKey: 'api-key' },
         0,
-        1781000000000,
+        1_781_000_000_000,
         ({ url, headers }) => {
           requests.push([url, headers.get('authorization')]);
           return url.endsWith('/auth/exchange_user_api_key')
@@ -501,7 +507,7 @@ describe('readCursorAccountUsage', () => {
         readAccountUsage(
           { kind: 'apiKey', apiKey: 'api-key' },
           0,
-          1781000000000,
+          1_781_000_000_000,
           () => new Promise<Response>(() => {}),
         ),
       );
@@ -531,7 +537,7 @@ describe('readCursorAccountUsage', () => {
             return Response.json({
               totalUsageEventsCount: 8001,
               usageEventsDisplay: Array.from({ length: page === 9 ? 1 : 1000 }, (_, index) => ({
-                timestamp: String(1780000000000 + (page - 1) * 1000 + index),
+                timestamp: String(1_780_000_000_000 + (page - 1) * 1000 + index),
                 model: 'gpt-5',
                 tokenUsage: { inputTokens: 1 },
               })),
@@ -557,7 +563,7 @@ describe('readCursorAccountUsage', () => {
         const read = yield* Effect.forkChild(
           makeCursorAccountUsageReader.pipe(
             Effect.flatMap((reader) =>
-              reader({ kind: 'apiKey', apiKey: accessToken }, 0, 1781000000000),
+              reader({ kind: 'apiKey', apiKey: accessToken }, 0, 1_781_000_000_000),
             ),
             Effect.provideService(HttpClient.HttpClient, client),
           ),
@@ -576,8 +582,8 @@ describe('readCursorAccountUsage', () => {
         assert.deepStrictEqual(
           result.records.map((record) => record.timestampMs),
           Array.from(
-            { length: queued ? 16002 : 8001 },
-            (_, index) => 1780000000000 + (index % 8001),
+            { length: queued ? 16_002 : 8001 },
+            (_, index) => 1_780_000_000_000 + (index % 8001),
           ),
         );
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -601,7 +607,7 @@ describe('readCursorAccountUsage', () => {
         const result = yield* readAccountUsage(
           { kind: 'apiKey', apiKey: accessToken },
           0,
-          1781000000000,
+          1_781_000_000_000,
           ({ init, page }) => {
             if (page === 1) return Promise.resolve(Response.json(fullPage));
             if (page === 2) return Promise.resolve(secondPage());

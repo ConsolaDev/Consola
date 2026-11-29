@@ -8,6 +8,6 @@ export function provideDeterministicTestRuntime<A, E, R>(
 ) {
   return effect.pipe(
     Effect.provide(TestClock.layer()),
-    Random.withSeed(options.randomSeed ?? 0x1234_5678),
+    Random.withSeed(options.randomSeed ?? 0x12_34_56_78),
   );
 }

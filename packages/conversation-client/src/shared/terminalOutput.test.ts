@@ -127,10 +127,10 @@ describe('appendTerminalOutput', () => {
   });
 
   it('keeps a bounded tail that starts on a fresh line', () => {
-    const lines = Array.from({ length: 2_000 }, (_, index) => `line ${index}`).join('\n');
-    const state = feed([lines], 1_000);
+    const lines = Array.from({ length: 2000 }, (_, index) => `line ${index}`).join('\n');
+    const state = feed([lines], 1000);
     expect(state.truncated).toBe(true);
-    expect(state.text.length).toBeLessThanOrEqual(1_000);
+    expect(state.text.length).toBeLessThanOrEqual(1000);
     expect(state.text.startsWith('line ')).toBe(true);
     expect(state.text.endsWith('line 1999')).toBe(true);
     // A newline a quarter of the budget past the cut is too far to start on.
@@ -173,15 +173,15 @@ describe('appendTerminalOutput', () => {
     'stays bounded across many appends of huge output, including one endless line of %s',
     (character) => {
       let state = EMPTY_TERMINAL_OUTPUT;
-      for (let index = 0; index < 5_000; index += 1) {
-        state = appendTerminalOutput(state, 'y\n'.repeat(200), 4_096);
+      for (let index = 0; index < 5000; index += 1) {
+        state = appendTerminalOutput(state, 'y\n'.repeat(200), 4096);
       }
-      expect(state.text.length).toBeLessThanOrEqual(4_096);
+      expect(state.text.length).toBeLessThanOrEqual(4096);
       expect(state.truncated).toBe(true);
-      for (let index = 0; index < 1_000; index += 1) {
-        state = appendTerminalOutput(state, character.repeat(100), 4_096);
+      for (let index = 0; index < 1000; index += 1) {
+        state = appendTerminalOutput(state, character.repeat(100), 4096);
       }
-      expect(terminalOutputPlainText(state.text).length).toBeLessThanOrEqual(4_096);
+      expect(terminalOutputPlainText(state.text).length).toBeLessThanOrEqual(4096);
       expect(terminalOutputPlainText(state.text).endsWith(terminalOutputPlainText(character))).toBe(
         true,
       );
@@ -283,13 +283,13 @@ describe('appendTerminalOutput edge cases from review', () => {
 
   it('keeps the whole window within the tail when every line is long', () => {
     const long = `${'x'.repeat(900)}\n`;
-    const state = feed([long.repeat(64)], 4_096);
+    const state = feed([long.repeat(64)], 4096);
     const windowChars = state.screen.lines.reduce(
       (total, line) => total + line.reduce((sum, run) => sum + run.text.length, 0),
       0,
     );
-    expect(windowChars).toBeLessThanOrEqual(4_096);
-    expect(state.text.length).toBeLessThanOrEqual(4_096);
+    expect(windowChars).toBeLessThanOrEqual(4096);
+    expect(state.text.length).toBeLessThanOrEqual(4096);
     for (const prefix of ['😀', 'e\u0301']) {
       expect(feed([`a\n${prefix}bx\nZ\u001b[2A`], 4).text).toBe('bx\nZ');
     }
@@ -342,7 +342,7 @@ describe('appendTerminalOutput under adversarial output', () => {
       'abcdef\rX\u001b[31mred\u001b[0m\nnext line\r\u001b[2Kdone\n' +
       '\u001b[1;31mbold red\u001b[mplain\u001b[38:2::12:34:56mrgb\u001b[0m\n' +
       '\u001b[1;31mbold red again\u001b[mplain again\u001b[38:2::12:34:56mrgb again\u001b[0m';
-    for (const maxChars of [3, 1_024]) {
+    for (const maxChars of [3, 1024]) {
       const whole = feed([input], maxChars).text;
       for (let cut = 1; cut < input.length; cut += 1) {
         expect(feed([input.slice(0, cut), input.slice(cut)], maxChars).text).toBe(whole);

@@ -49,7 +49,7 @@ describe('claudeUsageResponseToLimits', () => {
             kind: 'weekly',
             label: 'Weekly',
             usedPercent: 18.4,
-            windowDurationMins: 10080,
+            windowDurationMins: 10_080,
             resetsAt: '2026-07-24T08:59:00.000Z',
           },
           {
@@ -57,7 +57,7 @@ describe('claudeUsageResponseToLimits', () => {
             kind: 'weekly',
             label: 'Weekly · Fable',
             usedPercent: 73,
-            windowDurationMins: 10080,
+            windowDurationMins: 10_080,
             resetsAt: '2026-07-24T08:59:00.000Z',
           },
         ],
@@ -102,7 +102,7 @@ describe('claudeUsageResponseToLimits', () => {
         kind: 'weekly',
         label: 'Weekly',
         usedPercent: 100,
-        windowDurationMins: 10080,
+        windowDurationMins: 10_080,
       },
     ]);
   });
@@ -114,13 +114,13 @@ describe('claudeUsageResponseToLimits', () => {
       seven_day: null,
       spend: {
         enabled: true,
-        used: { amount_minor: 4_631, currency: 'USD', exponent: 2 },
+        used: { amount_minor: 4631, currency: 'USD', exponent: 2 },
         limit: { amount_minor: 50_000, currency: 'USD', exponent: 2 },
         percent: 9,
       },
       extra_usage: {
         is_enabled: true,
-        used_credits: 4_631,
+        used_credits: 4631,
         monthly_limit: 50_000,
         utilization: 9.261999999999999,
         currency: 'USD',
@@ -258,7 +258,7 @@ describe('claudeRateLimitEventToUpdate', () => {
           kind: 'weekly',
           label: 'Weekly',
           usedPercent: 85,
-          windowDurationMins: 10080,
+          windowDurationMins: 10_080,
           resetsAt: '2026-07-14T03:33:20.000Z',
         },
       ],
@@ -279,7 +279,7 @@ describe('claudeRateLimitEventToUpdate', () => {
           kind: 'weekly',
           label: 'Weekly · Fable',
           usedPercent: 40,
-          windowDurationMins: 10080,
+          windowDurationMins: 10_080,
         },
       ],
     });

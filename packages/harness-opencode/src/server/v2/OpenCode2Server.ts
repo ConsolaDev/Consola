@@ -15,7 +15,7 @@ import * as OpenCodeRuntime from '../OpenCodeRuntime.ts';
 import * as OpenCodeServerOwner from '../OpenCodeServerOwner.ts';
 import * as OpenCode2Client from './OpenCode2Client.ts';
 
-const INFO_TIMEOUT_MS = 5_000;
+const INFO_TIMEOUT_MS = 5000;
 
 export interface OpenCode2Connection extends OpenCode2Client.OpenCode2Api {
   readonly url: string;

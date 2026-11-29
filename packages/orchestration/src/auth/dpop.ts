@@ -71,7 +71,7 @@ export const checkRequestDpopProof = Effect.fn('dpop.checkRequestDpopProof')(fun
     proof,
     method: input.request.method,
     url: url.value.href,
-    nowEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
+    nowEpochSeconds: Math.floor(now.epochMilliseconds / 1000),
     ...(input.expectedThumbprint ? { expectedThumbprint: input.expectedThumbprint } : {}),
     ...(input.expectedAccessToken ? { expectedAccessToken: input.expectedAccessToken } : {}),
   });

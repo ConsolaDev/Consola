@@ -38,7 +38,7 @@ const ExtResponse = jsonRpcResponse(Schema.Struct({ ok: Schema.Boolean }));
 const DieResponse = Schema.Struct({
   id: Schema.Number,
   error: Schema.Struct({
-    code: Schema.Literal(-32603),
+    code: Schema.Literal(-32_603),
     message: Schema.Literal('Internal error'),
   }),
 });

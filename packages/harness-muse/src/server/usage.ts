@@ -77,7 +77,7 @@ function parseRecord(parsed: unknown): readonly UsageRecord[] {
   return [
     {
       provider: 'muse',
-      timestampMs: Math.trunc(entry.recorded_at / 1_000),
+      timestampMs: Math.trunc(entry.recorded_at / 1000),
       model: typeof event.model === 'string' ? event.model : event.model.model_id,
       sessionId: entry.stream.id,
       totals,

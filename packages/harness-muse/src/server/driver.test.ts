@@ -169,8 +169,8 @@ it.layer(layerTest)('MuseDriver usage', (it) => {
           }),
         );
         const reading = (observedAtMs: number, usedPercent: number, tier: string) => ({
-          window: { usedPercent, windowDurationMins: 300, resetsAtMs: 1791465557000 },
-          weekly: { usedPercent: 50, resetsAtMs: 1791763200000 },
+          window: { usedPercent, windowDurationMins: 300, resetsAtMs: 1_791_465_557_000 },
+          weekly: { usedPercent: 50, resetsAtMs: 1_791_763_200_000 },
           observedAtMs,
           tier,
         });
@@ -193,12 +193,12 @@ it.layer(layerTest)('MuseDriver usage', (it) => {
             }),
           );
         });
-        yield* publish(1, reading(1791447762610, 70, 'tier-2'));
+        yield* publish(1, reading(1_791_447_762_610, 70, 'tier-2'));
         const latest = yield* instance.snapshot.getSnapshot;
         expect(latest.usageLimits?.unavailable).toBeUndefined();
         expect(latest.usageLimits?.windows.map((window) => window.usedPercent)).toEqual([70, 50]);
         expect(latest.auth.label).toBe('tier-2');
-        yield* publish(0, reading(1791447761610, 10, 'tier-1'));
+        yield* publish(0, reading(1_791_447_761_610, 10, 'tier-1'));
         expect((yield* instance.snapshot.getSnapshot).usageLimits).toEqual(latest.usageLimits);
         expect((yield* instance.snapshot.getSnapshot).auth.label).toBe('tier-2');
         const callsBeforeUsageRefresh = spawn.mock.calls.length;

@@ -47,14 +47,14 @@ export const RENEW_BEFORE_EXPIRY_MS = 30_000;
  * completes. Such a pass runs out first, and the host's close is a lost session, retried with
  * backoff.
  */
-export const RENEW_NO_SOONER_THAN_MS = 5_000;
+export const RENEW_NO_SOONER_THAN_MS = 5000;
 
 /** The first wait before a failed renewal is tried again; each next wait doubles, up to the cap. */
-export const RENEWAL_RETRY_FIRST_MS = 1_000;
-export const RENEWAL_RETRY_MAX_MS = 8_000;
+export const RENEWAL_RETRY_FIRST_MS = 1000;
+export const RENEWAL_RETRY_MAX_MS = 8000;
 
 /** How long before the pass runs out a failing renewal stops being tried again. */
-export const RENEWAL_STOPS_BEFORE_EXPIRY_MS = 3_000;
+export const RENEWAL_STOPS_BEFORE_EXPIRY_MS = 3000;
 
 /** The two claims that time a pass, read from its payload without checking its signature. */
 const PassTimes = Schema.fromJsonString(Schema.Struct({ iat: Schema.Finite, exp: Schema.Finite }));

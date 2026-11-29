@@ -174,8 +174,8 @@ const NATIVE_CLI_NO_BROWSER_PREFIX = 'No browser is available here';
 export function isAntigravitySignInRequiredError(error: unknown): boolean {
   return (
     (isAcpRequestError(error) &&
-      (error.code === -32000 ||
-        (error.code === -32603 && error.errorMessage.startsWith(NATIVE_CLI_NO_BROWSER_PREFIX)))) ||
+      (error.code === -32_000 ||
+        (error.code === -32_603 && error.errorMessage.startsWith(NATIVE_CLI_NO_BROWSER_PREFIX)))) ||
     (isAcpTransportError(error) && error.detail === ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE)
   );
 }
@@ -487,8 +487,8 @@ export const prepareAntigravityProfile = Effect.fn('prepareAntigravityProfile')(
     );
     const [stdout, stderr, exitCode] = yield* Effect.all(
       [
-        collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
-        collectUint8StreamText({ stream: child.stderr, maxBytes: 4_096 }),
+        collectUint8StreamText({ stream: child.stdout, maxBytes: 4096 }),
+        collectUint8StreamText({ stream: child.stderr, maxBytes: 4096 }),
         child.exitCode,
       ],
       { concurrency: 'unbounded' },
@@ -616,7 +616,7 @@ export const parseAntigravityAuthorizationUrl = Effect.fn('parseAntigravityAutho
     }
     if (kind === 'code') return { authorizationUrl, redirectUri, state };
     const redirect = yield* decodeUrl(redirectUri).pipe(Effect.mapError(invalidUrl));
-    if (Number(redirect.port) < 1_024) return yield* invalidUrl();
+    if (Number(redirect.port) < 1024) return yield* invalidUrl();
     return { authorizationUrl, redirectUri, state };
   },
 );

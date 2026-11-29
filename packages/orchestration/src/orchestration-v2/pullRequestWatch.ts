@@ -41,7 +41,7 @@ function isReviewAcknowledgement(remark: PullRequestComment): boolean {
   return (
     remark.author?.login.toLowerCase().replace(/\[bot\]$/, '') === 'coderabbitai' &&
     /<!-- This is an auto-generated reply by CodeRabbit -->[\s\S]*?<summary>[^\p{L}<]*Actions? performed<\/summary>\s*(?:<dl>\s*<dd>\s*<br>\s*)?(?:Full review|Review) triggered\./u.test(
-      remark.body.slice(0, 1_000),
+      remark.body.slice(0, 1000),
     )
   );
 }
@@ -388,7 +388,7 @@ function snippet(body: string): string {
   if (text.length <= SNIPPET_LENGTH) return text;
   // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
   const last = text.charCodeAt(SNIPPET_LENGTH - 4);
-  const end = last >= 0xd800 && last <= 0xdbff ? SNIPPET_LENGTH - 4 : SNIPPET_LENGTH - 3;
+  const end = last >= 0xd8_00 && last <= 0xdb_ff ? SNIPPET_LENGTH - 4 : SNIPPET_LENGTH - 3;
   return `${text.slice(0, end)}...`;
 }
 

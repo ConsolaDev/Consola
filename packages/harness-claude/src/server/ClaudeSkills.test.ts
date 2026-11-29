@@ -489,7 +489,7 @@ it.layer(NodeServices.layer)('discoverClaudeSkills', (it) => {
         yield* fs.writeFileString(
           path.join(bucket, 'manifest.json'),
           JSON.stringify({
-            lastUpdated: 1761990000000,
+            lastUpdated: 1_761_990_000_000,
             plugins: plugins.map(({ pluginId, name, generation }) => ({
               pluginId,
               name,

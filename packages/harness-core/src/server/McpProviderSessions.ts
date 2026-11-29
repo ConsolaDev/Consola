@@ -26,7 +26,7 @@ const MAX_KEPT_APPROVAL_REQUESTS = 8;
 
 // Antigravity truncates long HTML arguments to a marked tail of at most 8,000 characters.
 const BOUNDED_TEXT_MARKER = '[Earlier output truncated]\n\n';
-const KEPT_HTML_END_LENGTH = 8_000;
+const KEPT_HTML_END_LENGTH = 8000;
 
 interface KeptHtmlRender {
   readonly path: string | undefined;

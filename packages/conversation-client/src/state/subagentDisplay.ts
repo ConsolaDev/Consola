@@ -171,7 +171,7 @@ export function subagentDetailPreview(input: {
       let end = 280;
       const previous = compact.charCodeAt(end - 1);
       const next = compact.charCodeAt(end);
-      if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+      if (previous >= 0xd8_00 && previous <= 0xdb_ff && next >= 0xdc_00 && next <= 0xdf_ff) {
         end -= 1;
       }
       return `${compact.slice(0, end).trimEnd()}…`;

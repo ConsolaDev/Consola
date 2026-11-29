@@ -97,7 +97,7 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { idle: 799, shows: [] },
       { idle: 800, shows: ['A\n\n```ts\nx()'] },
       { dueAt: null },
-      { at: 1_300, text: 'A\n\n```ts\nx()\n```\n\nB', shows: 'A\n\n```ts\nx()\n```\n\n' },
+      { at: 1300, text: 'A\n\n```ts\nx()\n```\n\nB', shows: 'A\n\n```ts\nx()\n```\n\n' },
     ],
   },
   {
@@ -105,7 +105,7 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
     steps: [
       { at: 0, text: 'Steps:\n\n- one\n- tw', shows: 'Steps:\n\n- one\n' },
       { idle: 800, shows: ['Steps:\n\n- one\n- tw'] },
-      { at: 1_300, text: 'Steps:\n\n- one\n- two\n- th', shows: 'Steps:\n\n- one\n- two\n' },
+      { at: 1300, text: 'Steps:\n\n- one\n- two\n- th', shows: 'Steps:\n\n- one\n- two\n' },
     ],
   },
   {
@@ -114,7 +114,7 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { at: 0, text: 'Intro.\n\n| a | b |\n|---|---|\n| 1 |', shows: 'Intro.\n\n' },
       { idle: 800, shows: ['Intro.\n\n| a | b |\n|---|---|\n| 1 |'] },
       {
-        at: 1_300,
+        at: 1300,
         text: 'Intro.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter',
         shows: 'Intro.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n',
       },
@@ -126,13 +126,13 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { at: 0, text: 'A\n\nB', shows: 'A\n\n' },
       { idle: 800, shows: ['A\n\nB'] },
       { at: 900, text: 'A\n\nB more', shows: null },
-      { idle: 1_699, shows: [] },
-      { idle: 1_700, shows: ['A\n\nB more'] },
-      { idle: 5_000, shows: [] },
+      { idle: 1699, shows: [] },
+      { idle: 1700, shows: ['A\n\nB more'] },
+      { idle: 5000, shows: [] },
       // Its only boundary is behind what the idle delivery showed.
-      { at: 5_100, text: 'A\n\nB more and', shows: null },
-      { at: 5_200, text: 'A\n\nB more and.\n\nC', shows: 'A\n\nB more and.\n\n' },
-      { at: 5_300, final: 'A\n\nB more and.\n\nC.' },
+      { at: 5100, text: 'A\n\nB more and', shows: null },
+      { at: 5200, text: 'A\n\nB more and.\n\nC', shows: 'A\n\nB more and.\n\n' },
+      { at: 5300, final: 'A\n\nB more and.\n\nC.' },
       { idle: 10_000, shows: [] },
     ],
   },
@@ -150,7 +150,7 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { at: 0, text: 'A\n\nB', shows: 'A\n\n' },
       { idle: 800, shows: ['A\n\nB'] },
       { at: 800, final: 'A\n\nB.' },
-      { idle: 5_000, shows: [] },
+      { idle: 5000, shows: [] },
     ],
   },
   {
@@ -160,8 +160,8 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { at: 100, text: 'A\n\nB\n\nC', shows: null },
       { at: 200, text: 'A\n\nB\n\nC\n\nD', shows: null },
       { at: 300, text: 'A\n\nB\n\nC\n\nD\n\nE', shows: null },
-      { idle: 1_099, shows: [] },
-      { idle: 1_100, shows: ['A\n\nB\n\nC\n\nD\n\nE'] },
+      { idle: 1099, shows: [] },
+      { idle: 1100, shows: ['A\n\nB\n\nC\n\nD\n\nE'] },
     ],
   },
   {
@@ -171,8 +171,8 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { id: 'b', at: 300, text: 'B\n\ny', shows: 'B\n\n' },
       { dueAt: 800 },
       { idle: 800, shows: ['A\n\nx'] },
-      { dueAt: 1_100 },
-      { idle: 1_100, shows: ['B\n\ny'] },
+      { dueAt: 1100 },
+      { idle: 1100, shows: ['B\n\ny'] },
     ],
   },
   {
@@ -184,7 +184,7 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
     steps: [
       { at: 0, text: ' \n', shows: null },
       { idle: 800, shows: [' \n'] },
-      { idle: 5_000, shows: [] },
+      { idle: 5000, shows: [] },
     ],
   },
   {
@@ -192,13 +192,13 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
     name: 'provider rewrites and truncation',
     steps: [
       { at: 0, text: 'Original long paragraph.\n\n', shows: 'Original long paragraph.\n\n' },
-      { at: 1_000, text: 'New.\n\n', shows: 'New.\n\n' },
-      { at: 1_100, text: 'Old.\n\n', shows: null },
-      { idle: 1_900, shows: ['Old.\n\n'] },
-      { at: 2_500, text: 'Old', shows: null },
-      { idle: 3_300, shows: ['Old'] },
-      { at: 4_000, text: '', shows: null },
-      { idle: 4_800, shows: [''] },
+      { at: 1000, text: 'New.\n\n', shows: 'New.\n\n' },
+      { at: 1100, text: 'Old.\n\n', shows: null },
+      { idle: 1900, shows: ['Old.\n\n'] },
+      { at: 2500, text: 'Old', shows: null },
+      { idle: 3300, shows: ['Old'] },
+      { at: 4000, text: '', shows: null },
+      { idle: 4800, shows: [''] },
     ],
   },
   {
@@ -214,7 +214,7 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { at: 0, text: 'Intro\r\rBody', shows: 'Intro\r\r' },
       { dueAt: 800 },
       { idle: 800, shows: ['Intro\r\rBody'] },
-      { at: 1_200, text: 'Intro\r\rBody\r\rNext', shows: 'Intro\r\rBody\r\r' },
+      { at: 1200, text: 'Intro\r\rBody\r\rNext', shows: 'Intro\r\rBody\r\r' },
     ],
   },
   {
@@ -223,8 +223,8 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
       { at: 0, text: 'Intro\r', shows: null },
       { at: 400, text: 'Intro\r\nBody', shows: null },
       { at: 800, text: 'Intro\r\nBody\r\n\r', shows: 'Intro\r\nBody\r\n\r' },
-      { at: 1_200, text: 'Intro\r\nBody\r\n\r\nNext', shows: 'Intro\r\nBody\r\n\r\n' },
-      { idle: 2_000, shows: ['Intro\r\nBody\r\n\r\nNext'] },
+      { at: 1200, text: 'Intro\r\nBody\r\n\r\nNext', shows: 'Intro\r\nBody\r\n\r\n' },
+      { idle: 2000, shows: ['Intro\r\nBody\r\n\r\nNext'] },
     ],
   },
   {

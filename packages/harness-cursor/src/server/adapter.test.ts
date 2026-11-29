@@ -521,7 +521,7 @@ describe('CursorAdapterV2', () => {
         outputTokens: 181,
       },
       // The checkpoint holds the context fill; billed input counts every step.
-      contextFill: { usedTokens: 8_304, maxTokens: 200_000 },
+      contextFill: { usedTokens: 8304, maxTokens: 200_000 },
     },
   ])('ends the turn with $reason', ({ updates = [], wait, failure, answers, usage, contextFill }) =>
     Effect.gen(function* () {

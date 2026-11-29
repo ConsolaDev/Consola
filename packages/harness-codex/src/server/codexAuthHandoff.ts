@@ -5,7 +5,7 @@ import { oauthCallbackUrl } from '@consola/harness-core/shared/oauthCallback';
 
 export const CodexAuthHandoff = Schema.Struct({
   authorizationUrl: Schema.String.check(Schema.isMaxLength(16_384)),
-  returnUrl: Schema.String.check(Schema.isMaxLength(4_096)),
+  returnUrl: Schema.String.check(Schema.isMaxLength(4096)),
   environmentId: EnvironmentId,
   instanceId: ProviderInstanceId,
   flowId: Schema.NonEmptyString.check(Schema.isMaxLength(128)),

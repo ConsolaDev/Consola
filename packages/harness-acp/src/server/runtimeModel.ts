@@ -153,8 +153,8 @@ function appendTerminalOutput(
   let dropped = 0;
   while (dropped < excess + ACP_TERMINAL_OUTPUT_TRIM_BYTES) {
     const codePoint = combined.codePointAt(start)!;
-    dropped += codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
-    start += codePoint < 0x10000 ? 1 : 2;
+    dropped += codePoint < 0x80 ? 1 : codePoint < 0x8_00 ? 2 : codePoint < 0x1_00_00 ? 3 : 4;
+    start += codePoint < 0x1_00_00 ? 1 : 2;
   }
   return { output: combined.slice(start), outputBytes: combinedBytes - dropped };
 }
@@ -320,7 +320,7 @@ const MAX_ACP_CONTENT_TEXT_LENGTH = 65_536;
 const boundedContentText = (value: string): string => value.slice(0, MAX_ACP_CONTENT_TEXT_LENGTH);
 
 const boundedContentUri = (value: string | null | undefined): string => {
-  const uri = boundedContentMetadata(value, 4_096);
+  const uri = boundedContentMetadata(value, 4096);
   return uri.toLowerCase().startsWith('data:') ? '' : uri;
 };
 
@@ -335,7 +335,7 @@ export function acpContentBlockDisplayText(
         boundedContentMetadata(content.title, 512) ||
         boundedContentMetadata(content.name, 512) ||
         'resource';
-      const description = boundedContentMetadata(content.description, 2_048);
+      const description = boundedContentMetadata(content.description, 2048);
       const uri = boundedContentUri(content.uri);
       return `${description ? `${label}: ${description}` : label}${uri ? `\n${uri}` : ''}`;
     }
@@ -658,7 +658,7 @@ function locationsFromToolCallInput(input: {
 }
 
 // Agents resend cumulative output; bound it to avoid flooding event ingestion.
-const TOOL_CALL_CONTENT_MAX_CHARS = 8_000;
+const TOOL_CALL_CONTENT_MAX_CHARS = 8000;
 const TOOL_CALL_CONTENT_TRUNCATION_MARKER = '[Earlier output truncated]\n\n';
 
 /** The tail to keep, or undefined when the text fits or an adapter already bounded it. */
@@ -1837,7 +1837,7 @@ export function parseSessionUpdateEvent(params: EffectAcpSchema.SessionNotificat
       break;
     }
     case 'session_info_update': {
-      const title = upd.title?.trim().slice(0, 1_024);
+      const title = upd.title?.trim().slice(0, 1024);
       const updatedAt = upd.updatedAt?.trim().slice(0, 128);
       events.push({
         _tag: 'SessionInfoUpdated',
@@ -1850,8 +1850,8 @@ export function parseSessionUpdateEvent(params: EffectAcpSchema.SessionNotificat
       break;
     }
     case 'notice': {
-      const title = upd.title.trim().slice(0, 1_024);
-      const description = upd.description?.trim().slice(0, 4_096);
+      const title = upd.title.trim().slice(0, 1024);
+      const description = upd.description?.trim().slice(0, 4096);
       if (title.length === 0) break;
       events.push({
         _tag: 'NoticeReceived',

@@ -40,8 +40,8 @@ const MAX_SCAN_BYTES = 8 * 1024 * 1024;
 const MAX_CHILDREN = 16;
 const TRANSCRIPT_BYTE_CAP = 256 * 1024;
 const BATCH_TRANSCRIPT_BYTES = 512 * 1024;
-const STEP_TEXT_CAP = 4_000;
-const TOOL_INPUT_CAP = 1_000;
+const STEP_TEXT_CAP = 4000;
+const TOOL_INPUT_CAP = 1000;
 const MAX_MESSAGE_FILES = 256;
 const MAX_DETACHED_CHILDREN = 64;
 
@@ -379,7 +379,7 @@ const decodeTranscriptLine = Schema.decodeUnknownOption(Schema.fromJsonString(Tr
 
 const REASONING_TEXT_CAP = 16_000;
 const ASSISTANT_TEXT_CAP = 32_000;
-const TOOL_OUTPUT_CAP = 8_000;
+const TOOL_OUTPUT_CAP = 8000;
 
 const READ_TOOL_NAMES = new Set([
   'read_file',

@@ -370,7 +370,7 @@ export const make = Effect.gen(function* () {
           args: ['worktree', 'list', '--porcelain', ...args],
           cwd,
           allowNonZeroExit: true,
-          timeoutMs: 5_000,
+          timeoutMs: 5000,
         })
         .pipe(
           Effect.map((result) => (result.exitCode === 0 ? result.stdout : undefined)),

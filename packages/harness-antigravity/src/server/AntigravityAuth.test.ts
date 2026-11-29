@@ -285,7 +285,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))('AntigravityAuth'
         yield* Deferred.fail(
           harness.discovered,
           new AcpErrors.AcpRequestError({
-            code: -32603,
+            code: -32_603,
             errorMessage: `Internal error ${callbackUrl}`,
             method: 'session/new',
           }),

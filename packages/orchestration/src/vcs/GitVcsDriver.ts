@@ -756,7 +756,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
     const result = yield* gitCommand(vcsProcess, operation, cwd, args, {
       env: { LC_ALL: 'C' },
       allowNonZeroExit: true,
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
       maxOutputBytes,
     }).pipe(Effect.catchIf(isMissingExecutable, () => Effect.succeed(null)));
     if (result === null) return null;
@@ -787,7 +787,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
       'GitVcsDriver.isInsideWorkTree',
       cwd,
       ['rev-parse', '--is-inside-work-tree'],
-      4_096,
+      4096,
     ).pipe(Effect.map((stdout) => stdout?.trim() === 'true'));
 
   const execute: VcsDriver.VcsDriver['Service']['execute'] = (input) =>
@@ -911,7 +911,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
         ['remote', '-v'],
         {
           allowNonZeroExit: true,
-          timeoutMs: 5_000,
+          timeoutMs: 5000,
           maxOutputBytes: 64 * 1024,
         },
       );
@@ -1541,7 +1541,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
               cwd: input.cwd,
               args: [...indexConfig, 'ls-files', '--full-name', '--sparse', '--stage', '-v', '-z'],
               env: commitEnv,
-              maxOutputBytes: 4_096,
+              maxOutputBytes: 4096,
               outputMode: 'truncate',
               // Only tags and flagged or skip-worktree records matter; scan NUL-delimited records.
               onStdoutChunk: (chunk) => {
@@ -2198,7 +2198,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
         ],
         // A status that refreshes the index would take the lock a user's Git command needs.
         env: { GIT_OPTIONAL_LOCKS: '0' },
-        maxOutputBytes: 4_096,
+        maxOutputBytes: 4096,
         outputMode: 'truncate',
       });
       if (status.stdoutTruncated) return null;
@@ -2361,7 +2361,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
               command: 'git',
               cwd: input.cwd,
               args: ['ls-files', '--full-name', '--sparse', '-v', '-z', '--', ...scope],
-              maxOutputBytes: 4_096,
+              maxOutputBytes: 4096,
               outputMode: 'truncate',
               // The index can be huge; keep only the "S "/"s " records of the NUL-delimited list.
               onStdoutChunk: (chunk) => {
@@ -2812,7 +2812,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
             '--format=%H %gD %gs',
           ],
           undefined,
-          1_000,
+          1000,
         ).pipe(
           Effect.map((lines) => {
             for (const line of lines) {

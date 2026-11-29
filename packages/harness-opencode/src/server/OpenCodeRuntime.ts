@@ -52,7 +52,7 @@ import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const OPENCODE_EMPTY_CONFIG_CONTENT = '{}';
 
-const OPENCODE_HEALTH_TIMEOUT_MS = 5_000;
+const OPENCODE_HEALTH_TIMEOUT_MS = 5000;
 
 const OpenCodeHealthSchema = Schema.Struct({
   healthy: Schema.Literal(true),

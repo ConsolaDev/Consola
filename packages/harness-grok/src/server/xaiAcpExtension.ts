@@ -12,7 +12,7 @@ import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 
-export const xAiRateLimitedErrorCode = -32003;
+export const xAiRateLimitedErrorCode = -32_003;
 const completedXAiPromptIdLimit = 128;
 
 const XAiPromptCompleteNotification = Schema.Struct({
@@ -1335,7 +1335,7 @@ function xAiPromptFailure(
   if (notification.stopReason === 'error') {
     const agentResult = nonEmptyString(notification.agentResult);
     return new EffectAcpErrors.AcpRequestError({
-      code: -32603,
+      code: -32_603,
       errorMessage: 'Grok ended the turn with an error.',
       operation: 'receive-response',
       ...(agentResult === undefined

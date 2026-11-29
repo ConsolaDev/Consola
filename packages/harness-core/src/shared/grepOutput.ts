@@ -8,7 +8,7 @@ export interface GrepOutputResult {
 
 // Search results ride the timeline wire, so matched text shares one budget; later matches keep
 // their file and line without the text.
-const PREVIEW_BUDGET_CHARS = 8_000;
+const PREVIEW_BUDGET_CHARS = 8000;
 const NOTE_MAX_CHARS = 500;
 
 const SUMMARY_LINE = /^(?:Found \d+ (?:match|file)|No (?:files|matches) found)/i;

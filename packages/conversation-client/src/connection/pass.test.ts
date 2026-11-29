@@ -18,7 +18,7 @@ const providerOf = fakePassProvider;
 describe("a pass's lifetime", () => {
   it('is read from its own iat and exp, and is none for what is not a pass', () => {
     expect(
-      passLifetimeMs(fakePass({ serial: 1, issuedAtSeconds: 1_000, lifetimeSeconds: 300 })),
+      passLifetimeMs(fakePass({ serial: 1, issuedAtSeconds: 1000, lifetimeSeconds: 300 })),
     ).toEqual(Option.some(300_000));
     expect(passLifetimeMs('not-a-pass')).toEqual(Option.none());
     expect(passLifetimeMs('a.b.c')).toEqual(Option.none());
@@ -30,7 +30,7 @@ describe("a pass's lifetime", () => {
   it('is renewed 30 seconds before it runs out, or a quarter of a short life before', () => {
     expect(RENEW_BEFORE_EXPIRY_MS).toBe(30_000);
     expect(renewalTimeMs(0, 300_000)).toBe(270_000);
-    expect(renewalTimeMs(5_000, 4_000)).toBe(8_000);
+    expect(renewalTimeMs(5000, 4000)).toBe(8000);
   });
 });
 

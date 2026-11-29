@@ -103,7 +103,7 @@ const makeOpenCodeMessageId = Effect.fnUntraced(function* (
     const next = previous.epochMillis === epochMillis ? previous.counter + 1 : 1;
     return [next, { epochMillis, counter: next }] as const;
   });
-  const encodedTime = BigInt.asUintN(48, BigInt(epochMillis) * 0x1000n + BigInt(counter))
+  const encodedTime = BigInt.asUintN(48, BigInt(epochMillis) * 0x10_00n + BigInt(counter))
     .toString(16)
     .padStart(12, '0');
   const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -1149,7 +1149,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
         const settledNativeRequestIds = new Set<string>();
         const pendingChildRequestRoutes = new Set<string>();
         const rememberSettledRequest = (nativeRequestId: string) => {
-          if (settledNativeRequestIds.size >= 2_048) settledNativeRequestIds.clear();
+          if (settledNativeRequestIds.size >= 2048) settledNativeRequestIds.clear();
           settledNativeRequestIds.add(nativeRequestId);
         };
         // @effect-diagnostics-next-line abortControllerInEffect:off - Session closure aborts this stream independently of the creation fiber.
@@ -2256,7 +2256,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
           pendingChildRequestRoutes.add(nativeRequestId);
           yield* Effect.gen(function* () {
             for (let retry = 0; retry < 5; retry += 1) {
-              yield* Effect.sleep(Duration.millis(Math.min(200 * 2 ** retry, 2_000)));
+              yield* Effect.sleep(Duration.millis(Math.min(200 * 2 ** retry, 2000)));
               if (yield* attempt) return;
             }
           }).pipe(

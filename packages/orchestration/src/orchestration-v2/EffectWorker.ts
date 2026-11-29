@@ -1135,7 +1135,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
           }
           if (outcome === 'failed') {
             // Failed claims can leave overdue rows; cool off instead of rescheduling at the one-millisecond floor.
-            yield* Effect.sleep(Duration.millis(Math.min(1_000, livenessPollIntervalMs)));
+            yield* Effect.sleep(Duration.millis(Math.min(1000, livenessPollIntervalMs)));
             continue;
           }
 

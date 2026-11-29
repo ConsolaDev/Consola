@@ -29,7 +29,7 @@ import * as ServerConfig from '../config.ts';
 import * as ServerSettings from '../serverSettings.ts';
 import * as VcsDriverRegistry from '../vcs/VcsDriverRegistry.ts';
 
-const PROVIDER_DETECTION_CACHE_CAPACITY = 2_048;
+const PROVIDER_DETECTION_CACHE_CAPACITY = 2048;
 const PROVIDER_DETECTION_CACHE_TTL = Duration.seconds(5);
 const UNKNOWN_REMOTE_CACHE_CAPACITY = 512;
 const UNKNOWN_REMOTE_CACHE_TTL = Duration.hours(1);

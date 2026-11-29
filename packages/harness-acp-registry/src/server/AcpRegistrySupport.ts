@@ -57,7 +57,7 @@ const MAX_REGISTRY_BYTES = 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
 const MAX_COMMAND_OUTPUT_BYTES = 1024 * 1024;
 // Install errors become the provider status message; npm and uv print the actionable error last.
-const MAX_COMMAND_ERROR_TAIL_CHARS = 1_000;
+const MAX_COMMAND_ERROR_TAIL_CHARS = 1000;
 // Archive listings can exceed the output of package-manager commands.
 const MAX_ARCHIVE_LISTING_BYTES = 64 * 1024 * 1024;
 const MAX_PACKAGE_MANIFEST_BYTES = 1024 * 1024;
@@ -65,7 +65,7 @@ const MAX_PACKAGE_MANIFEST_BYTES = 1024 * 1024;
 const DEFAULT_SEARCH_LIMIT = 20;
 const REGISTRY_REQUEST_TIMEOUT = '30 seconds';
 // Searches reuse an index fetched this recently; prepare always fetches the latest.
-const REGISTRY_SEARCH_MAX_AGE_MS = 5 * 60 * 1_000;
+const REGISTRY_SEARCH_MAX_AGE_MS = 5 * 60 * 1000;
 const ARCHIVE_REQUEST_TIMEOUT = '20 minutes';
 const PACKAGE_INSTALL_TIMEOUT = '20 minutes';
 const PACKAGE_QUERY_TIMEOUT = '30 seconds';
@@ -80,9 +80,9 @@ const BoundedVersion = TrimmedNonEmptyString.check(
   Schema.isMaxLength(128),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._+-]*$/u),
 );
-const BoundedDescription = Schema.String.check(Schema.isMaxLength(1_024));
+const BoundedDescription = Schema.String.check(Schema.isMaxLength(1024));
 const BoundedMetadata = Schema.String.check(Schema.isMaxLength(256));
-const BoundedArgument = Schema.String.check(Schema.isMaxLength(1_024));
+const BoundedArgument = Schema.String.check(Schema.isMaxLength(1024));
 const PackageCommandName = Schema.String.check(
   Schema.isMaxLength(128),
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/iu),
@@ -109,7 +109,7 @@ const UvxPackage = Schema.String.check(
   ),
 );
 const HttpsUrl = Schema.String.check(
-  Schema.isMaxLength(2_048),
+  Schema.isMaxLength(2048),
   Schema.makeFilter((value) => {
     try {
       const url = new URL(value);
@@ -577,8 +577,8 @@ const UNPACKING_AGENT_IDS: ReadonlySet<string> = new Set(['antigravity-acp']);
 
 const INSTALL_LOCK_RETRY_COUNT = 300;
 const INSTALL_LOCK_RETRY_DELAY = '100 millis';
-const INSTALL_LOCK_STALE_MS = 5 * 60 * 1_000;
-const PREPARED_BINARY_RESERVATION_MS = 30 * 1_000;
+const INSTALL_LOCK_STALE_MS = 5 * 60 * 1000;
+const PREPARED_BINARY_RESERVATION_MS = 30 * 1000;
 
 function registryLaunchIdentity(input: {
   readonly version: string | null;

@@ -46,7 +46,7 @@ export function assertClaudeCompactAfterPeerTurnOutput(
       fromUser: true,
       status: 'completed',
       replies: [],
-      compactions: [[27445, 1192]],
+      compactions: [[27_445, 1192]],
     },
   ]);
   assert.lengthOf(runs, 3);

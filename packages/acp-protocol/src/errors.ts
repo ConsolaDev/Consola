@@ -362,7 +362,7 @@ export class AcpRequestError extends Schema.TaggedError<AcpRequestError>()('AcpR
 
   static parseError(message = 'Parse error', data?: unknown) {
     return new AcpRequestError({
-      code: -32700,
+      code: -32_700,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
     });
@@ -370,7 +370,7 @@ export class AcpRequestError extends Schema.TaggedError<AcpRequestError>()('AcpR
 
   static invalidRequest(message = 'Invalid request', data?: unknown) {
     return new AcpRequestError({
-      code: -32600,
+      code: -32_600,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
     });
@@ -378,14 +378,14 @@ export class AcpRequestError extends Schema.TaggedError<AcpRequestError>()('AcpR
 
   static methodNotFound(method: string) {
     return new AcpRequestError({
-      code: -32601,
+      code: -32_601,
       errorMessage: `Method not found: ${method}`,
     });
   }
 
   static invalidParams(message = 'Invalid params', data?: unknown) {
     return new AcpRequestError({
-      code: -32602,
+      code: -32_602,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
     });
@@ -394,7 +394,7 @@ export class AcpRequestError extends Schema.TaggedError<AcpRequestError>()('AcpR
   static invalidExtensionPayload(method: string, cause: Schema.SchemaError) {
     const diagnostics = schemaIssueDiagnostics(cause.issue);
     return new AcpRequestError({
-      code: -32602,
+      code: -32_602,
       errorMessage: `Invalid payload for ACP extension method '${method}'.`,
       data: diagnostics,
       method,
@@ -410,7 +410,7 @@ export class AcpRequestError extends Schema.TaggedError<AcpRequestError>()('AcpR
     diagnostics: AcpRequestDiagnostics = {},
   ) {
     return new AcpRequestError({
-      code: -32603,
+      code: -32_603,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
       ...diagnostics,
@@ -419,7 +419,7 @@ export class AcpRequestError extends Schema.TaggedError<AcpRequestError>()('AcpR
 
   static authRequired(message = 'Authentication required', data?: unknown) {
     return new AcpRequestError({
-      code: -32000,
+      code: -32_000,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
     });
@@ -427,7 +427,7 @@ export class AcpRequestError extends Schema.TaggedError<AcpRequestError>()('AcpR
 
   static resourceNotFound(message = 'Resource not found', data?: unknown) {
     return new AcpRequestError({
-      code: -32002,
+      code: -32_002,
       errorMessage: message,
       ...(data !== undefined ? { data } : {}),
     });

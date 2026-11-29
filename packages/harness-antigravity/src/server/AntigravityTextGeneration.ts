@@ -191,7 +191,7 @@ export const makeAntigravityTextGeneration = Effect.fn('makeAntigravityTextGener
               Effect.andThen(
                 Effect.fail(
                   new AcpRequestError({
-                    code: -32601,
+                    code: -32_601,
                     errorMessage: 'Tools and user input are disabled for text generation.',
                   }),
                 ),
@@ -278,7 +278,7 @@ export const makeAntigravityTextGeneration = Effect.fn('makeAntigravityTextGener
                 yield* runtime.setConfigOption(thinking.id, selected).pipe(
                   Effect.catchTags({
                     AcpRequestError: (error) =>
-                      error.code === -32602
+                      error.code === -32_602
                         ? Effect.logDebug('Antigravity rejected the saved thinking level', {
                             optionId: thinking.id,
                             value: selected,
@@ -314,7 +314,7 @@ export const makeAntigravityTextGeneration = Effect.fn('makeAntigravityTextGener
             return (yield* Ref.get(output)).trim();
           }).pipe(
             Effect.onInterrupt(() =>
-              runtime.cancel.pipe(Effect.timeoutOption(2_000), Effect.ignore),
+              runtime.cancel.pipe(Effect.timeoutOption(2000), Effect.ignore),
             ),
             Effect.raceFirst(Deferred.await(rejected)),
           );

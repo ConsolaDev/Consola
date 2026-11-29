@@ -45,6 +45,6 @@ export function assertOpenCode2SimpleOutput(
   });
   assert.deepInclude(providerTurn?.tokenUsage, {
     usedTokens: 8701 + 489 + 113,
-    maxTokens: 524288,
+    maxTokens: 524_288,
   });
 }

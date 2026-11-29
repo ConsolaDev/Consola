@@ -42,7 +42,7 @@ describe('msg', () => {
     const files = '{count, plural, one {# file} other {# files}}';
     expect(msg(files, { count: 1234 })).toBe('1,234 files');
     expect(msg(files, { count: 1 })).toBe('1 file');
-    expect(msg('{tokens, number} tokens', { tokens: 1234567 })).toBe('1,234,567 tokens');
+    expect(msg('{tokens, number} tokens', { tokens: 1_234_567 })).toBe('1,234,567 tokens');
     expect(msg('{tokens, number} tokens', { tokens: 'many' })).toBe('many tokens');
     expect(msg('Port {port}', { port: 3100 })).toBe('Port 3100');
   });

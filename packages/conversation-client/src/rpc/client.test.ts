@@ -358,7 +358,7 @@ describe('environment RPC', () => {
           Effect.forkChild,
         );
 
-        const expectedFirstSessionDelays = [250, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
+        const expectedFirstSessionDelays = [250, 500, 1000, 2000, 4000, 8000, 16_000, 30_000];
         const firstSessionDelays: number[] = [];
         let previous = yield* Queue.take(subscriptions);
         for (const delay of expectedFirstSessionDelays) {

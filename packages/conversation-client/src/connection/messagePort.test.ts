@@ -177,7 +177,7 @@ describe('the MessagePort driver', () => {
     // A config over 48 KiB, so the host sends it as parts.
     const config: HostConfig = {
       ...HOST_CONFIG,
-      cwd: `/home/sprocket/${'catalog-portal/'.repeat(8_000)}`,
+      cwd: `/home/sprocket/${'catalog-portal/'.repeat(8000)}`,
     };
     const channels = makeChannels(config);
     return Effect.gen(function* () {

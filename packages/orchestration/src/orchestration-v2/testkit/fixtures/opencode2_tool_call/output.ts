@@ -48,5 +48,5 @@ export function assertOpenCode2ToolCallOutput(
     inputTokens: 8767 + 487 + 45 + 9311,
     outputTokens: 59 + 33,
   });
-  assert.deepInclude(providerTurn?.tokenUsage, { usedTokens: 45 + 9311 + 33, maxTokens: 160000 });
+  assert.deepInclude(providerTurn?.tokenUsage, { usedTokens: 45 + 9311 + 33, maxTokens: 160_000 });
 }

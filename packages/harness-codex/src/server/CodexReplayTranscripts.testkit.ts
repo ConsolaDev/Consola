@@ -29,8 +29,8 @@ export function makeCodexReplayTurn(input: {
     itemsView: 'notLoaded',
     status: input.status,
     error: null,
-    startedAt: 1782622440,
-    completedAt: terminal ? 1782622450 : null,
+    startedAt: 1_782_622_440,
+    completedAt: terminal ? 1_782_622_450 : null,
     durationMs: null,
   };
 }
@@ -103,8 +103,8 @@ export function codexReplayPreamble(input: {
             preview: '',
             ephemeral: false,
             modelProvider: 'openai',
-            createdAt: 1782622440,
-            updatedAt: 1782622440,
+            createdAt: 1_782_622_440,
+            updatedAt: 1_782_622_440,
             status: { type: 'idle' },
             path: `/tmp/${input.nativeThreadId}.jsonl`,
             cwd: '/workspace',
@@ -338,7 +338,7 @@ export const backgroundExecTranscript = makeCodexReplayTranscript({
           item: backgroundCommandItem('inProgress'),
           threadId: BG_NATIVE_THREAD,
           turnId: BG_NATIVE_TURN,
-          startedAtMs: 1782622440500,
+          startedAtMs: 1_782_622_440_500,
         },
       },
     },
@@ -357,7 +357,7 @@ export const backgroundExecTranscript = makeCodexReplayTranscript({
           },
           threadId: BG_NATIVE_THREAD,
           turnId: BG_NATIVE_TURN,
-          completedAtMs: 1782622441000,
+          completedAtMs: 1_782_622_441_000,
         },
       },
     },
@@ -382,7 +382,7 @@ export const backgroundExecTranscript = makeCodexReplayTranscript({
           item: backgroundCommandItem('completed'),
           threadId: BG_NATIVE_THREAD,
           turnId: BG_NATIVE_TURN,
-          completedAtMs: 1782622465500,
+          completedAtMs: 1_782_622_465_500,
         },
       },
     },
@@ -431,7 +431,7 @@ export const makeBackgroundStopTranscript = (terminated: (typeof backgroundStopC
           terminated === 'thread_unloaded'
             ? {
                 id: 5,
-                error: { code: -32600, message: `thread not found: ${BG_NATIVE_THREAD}` },
+                error: { code: -32_600, message: `thread not found: ${BG_NATIVE_THREAD}` },
               }
             : { id: 5, result: { terminated: terminated === true } },
       },

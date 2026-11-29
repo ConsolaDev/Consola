@@ -554,7 +554,7 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
         cause: new Error(reason),
       });
     }
-    const suffix = (yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0');
+    const suffix = (yield* Random.nextIntBetween(0, 0xff_ff_ff)).toString(16).padStart(6, '0');
     const session = `t3-${suffix}`;
     const dir = path.join(hostDir, suffix);
     const configPath = path.join(dir, 'agent-device.json');
@@ -626,7 +626,7 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
               hostId,
               deviceId: device.id,
               reason: 'launch_failed',
-              diagnostics: truncate(error.reason, 1_997),
+              diagnostics: truncate(error.reason, 1997),
               cause: new Error(error.reason),
             })
           : error,
@@ -642,7 +642,7 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
     function* (lease: Lease) {
       const file = path.join(
         lease.dir,
-        `screenshot-${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16)}.png`,
+        `screenshot-${(yield* Random.nextIntBetween(0, 0xff_ff_ff)).toString(16)}.png`,
       );
       yield* agentDevice(lease, ['screenshot', file]);
       return yield* fs

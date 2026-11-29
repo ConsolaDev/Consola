@@ -162,7 +162,7 @@ describe('ThreadLiveEventCoalescer', () => {
     'replaces superseded tool output before charging the %s budget',
     (limit) =>
       Effect.gen(function* () {
-        const updates = Array.from({ length: 1_100 }, (_, index) => makeToolActivity(index + 1));
+        const updates = Array.from({ length: 1100 }, (_, index) => makeToolActivity(index + 1));
         const latest = updates.at(-1)!;
         const coalescer = yield* makeThreadLiveEventCoalescer(
           limit === 'items'
@@ -200,7 +200,7 @@ describe('ThreadLiveEventCoalescer', () => {
       });
       yield* coalescer.offer(first);
       const overflow = yield* coalescer
-        .offer(makeToolActivity(2, { output: 'x'.repeat(2_000) }))
+        .offer(makeToolActivity(2, { output: 'x'.repeat(2000) }))
         .pipe(Effect.result);
       expect(overflow._tag).toBe('Failure');
       yield* coalescer.closed;
@@ -485,7 +485,7 @@ describe('ThreadLiveEventCoalescer', () => {
   it.effect('keeps an unacknowledged batch charged and clears later events on overflow', () =>
     Effect.gen(function* () {
       const coalescer = yield* makeThreadLiveEventCoalescer({ maxItems: 3 });
-      const first = makeMessage(1, 'é'.repeat(1_024));
+      const first = makeMessage(1, 'é'.repeat(1024));
       yield* coalescer.offer(first);
 
       yield* Effect.scoped(

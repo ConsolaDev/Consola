@@ -18,7 +18,7 @@ export const MAX_CITATION_HREF_LENGTH =
       ASSISTANT_CITATION_MAX_COMMENT_LENGTH +
       3 * ASSISTANT_CITATION_MAX_ID_LENGTH +
       2 * ASSISTANT_CITATION_CONTEXT_LENGTH) +
-  1_000;
+  1000;
 export const CITATION_LINK = new RegExp(
   String.raw`\[Assistant quote\]\((${CITATION_HREF_PREFIX}[^\s)]{1,${MAX_CITATION_HREF_LENGTH - CITATION_HREF_PREFIX.length}})\)`,
   'g',
@@ -85,5 +85,5 @@ export function assistantCitationsToPlainText(prompt: string): string {
 export function splitsSurrogatePair(text: string, offset: number): boolean {
   const before = text.charCodeAt(offset - 1);
   const after = text.charCodeAt(offset);
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+  return before >= 0xd8_00 && before <= 0xdb_ff && after >= 0xdc_00 && after <= 0xdf_ff;
 }

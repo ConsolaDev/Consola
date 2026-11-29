@@ -209,8 +209,8 @@ describe('antigravityEditPatch', () => {
       antigravityEditPatch({
         path,
         rawInput: {
-          TargetContent: lines('old', 7_000),
-          ReplacementContent: lines('new', 7_000),
+          TargetContent: lines('old', 7000),
+          ReplacementContent: lines('new', 7000),
           StartLine: 1,
         },
       }),
@@ -224,7 +224,7 @@ describe('antigravityEditPatch', () => {
     expect(
       antigravityEditPatch({
         path,
-        rawInput: { ReplacementChunks: [chunk(1), chunk(1_000)] },
+        rawInput: { ReplacementChunks: [chunk(1), chunk(1000)] },
       }),
     ).toBe(ANTIGRAVITY_EDIT_DIFF_OMITTED);
     // Text over the size limit is not diffed at all.

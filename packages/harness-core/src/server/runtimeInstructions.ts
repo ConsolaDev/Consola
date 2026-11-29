@@ -51,7 +51,7 @@ function toSingleLine(value: string): string {
 }
 
 // Codex truncates context entries over 4,000 bytes, and this block is sent as its own entry.
-const WORKSPACE_INSTRUCTIONS_MAX_BYTES = 3_600;
+const WORKSPACE_INSTRUCTIONS_MAX_BYTES = 3600;
 const FOLDER_NAME_MAX_LENGTH = 64;
 // Control characters and Unicode line separators would let a name or path add lines.
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]/gu;

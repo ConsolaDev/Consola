@@ -223,7 +223,7 @@ const MAX_STRUCTURED_TOOL_OUTPUT_BYTES = 64 * 1024;
 
 function isBoundedStructuredToolValue(value: unknown): boolean {
   let bytes = MAX_STRUCTURED_TOOL_OUTPUT_BYTES;
-  let nodes = 4_096;
+  let nodes = 4096;
   const visit = (entry: unknown, depth: number): boolean => {
     if (depth > 32 || --nodes < 0 || bytes < 0) return false;
     if (Array.isArray(entry)) {
@@ -1056,7 +1056,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       };
 
       const readTokenUsage = (turn: ActivePiTurn, updatedAt: DateTime.Utc) =>
-        request({ type: 'get_session_stats' }, 2_000).pipe(
+        request({ type: 'get_session_stats' }, 2000).pipe(
           Effect.map((stats) =>
             tokenUsageFromStats(
               stats,
@@ -1801,7 +1801,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       // Abort leaves queued steers and follow-ups for Pi's next prompt, and Pi before 0.86 starts them
       // as soon as abort lands, so Stop clears them first. Pi before 0.84.4 rejects clear_queue.
       const clearNativeQueue = Effect.fnUntraced(function* (turn: ActivePiTurn) {
-        const cleared = yield* request({ type: 'clear_queue' }, 2_000).pipe(
+        const cleared = yield* request({ type: 'clear_queue' }, 2000).pipe(
           Effect.map((data) =>
             ['steering', 'followUp'].flatMap((key) => {
               const texts = recordField(data, key);
@@ -1824,7 +1824,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                   ...cleared.filter((text) => text.length > 0),
                 ]
                   .join('\n\n')
-                  .slice(0, 2_000),
+                  .slice(0, 2000),
               )
             : Effect.void,
         );
@@ -2026,7 +2026,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         const detail = recordString(event, 'error')?.trim();
         const message = [
           `${extensionName} failed${extensionEvent === undefined ? '' : ` during ${extensionEvent}`}.`,
-          detail === undefined || detail.length === 0 ? undefined : detail.slice(0, 2_000),
+          detail === undefined || detail.length === 0 ? undefined : detail.slice(0, 2000),
         ]
           .filter((part): part is string => part !== undefined)
           .join('\n\n');
@@ -2239,7 +2239,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       ) => {
         const providerTurnId = turn.providerTurn.id;
         const settleProbeGeneration = turn.settleProbeGeneration;
-        return request({ type: 'get_state' }, 2_000).pipe(
+        return request({ type: 'get_state' }, 2000).pipe(
           Effect.matchEffect({
             onSuccess: (data) =>
               Queue.offer(connection.events, {
@@ -2483,7 +2483,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
               const errorMessage =
                 recordString(event, 'errorMessage') ?? 'Pi context compaction failed.';
               yield* emitCompaction(turn, compaction, 'failed', {
-                summary: errorMessage.slice(0, 1_000),
+                summary: errorMessage.slice(0, 1000),
               });
               if (
                 (turn.settleWhenIdle || !turn.sawAgentActivity) &&
@@ -2596,7 +2596,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           case 'agent_settled': {
             if (turn?.interrupted === true) {
               if (state === null) return;
-              const liveState = yield* request({ type: 'get_state' }, 2_000).pipe(
+              const liveState = yield* request({ type: 'get_state' }, 2000).pipe(
                 Effect.orElseSucceed(() => undefined),
               );
               adoptLiveSessionFile(state, liveState);
@@ -3780,7 +3780,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
               stopRequested = true;
               if (interruptInput.requestRuntimeRestart === true && !turn.settleWhenIdle) {
                 yield* clearNativeQueue(turn);
-                yield* request({ type: 'abort' }, 2_000).pipe(Effect.ignore);
+                yield* request({ type: 'abort' }, 2000).pipe(Effect.ignore);
               }
               // Capture session identity and rollback refs while Pi can still answer; serialize with settlement.
               yield* sessionEventPermit.withPermits(1)(
@@ -3789,12 +3789,12 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                   if (state?.activeTurn === turn) {
                     // Probes answered before Stop may carry a session file the extension already left.
                     turn.settleProbeGeneration += 1;
-                    const liveState = yield* request({ type: 'get_state' }, 2_000).pipe(
+                    const liveState = yield* request({ type: 'get_state' }, 2000).pipe(
                       Effect.orElseSucceed(() => undefined),
                     );
                     adoptLiveSessionFile(state, liveState);
                     if (turn.stopTreeRefs === undefined) {
-                      turn.stopTreeRefs = yield* captureTurnTreeRefs(2_000);
+                      turn.stopTreeRefs = yield* captureTurnTreeRefs(2000);
                     }
                   }
                   yield* connection.terminate;

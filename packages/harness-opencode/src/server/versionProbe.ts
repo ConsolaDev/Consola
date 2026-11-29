@@ -19,7 +19,7 @@ export interface ProbedOpenCode {
 
 // Meant to stop a hung `--version`; wrapped installs can take several seconds to start cold.
 const OPENCODE_VERSION_PROBE_TIMEOUT_MS = 10_000;
-const OPENCODE_SERVER_PROBE_TIMEOUT_MS = 5_000;
+const OPENCODE_SERVER_PROBE_TIMEOUT_MS = 5000;
 // 2.x's own CLI decodes `{version, pid}` from `/api/info`; requiring both keeps unrelated JSON out.
 const decodeApiInfo = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ version: Schema.String, pid: Schema.Int })),
@@ -79,7 +79,7 @@ export const probeOpenCodeBinary = Effect.fn('probeOpenCodeBinary')(function* (
           Effect.fail(
             new OpenCodeRuntime.OpenCodeRuntimeError({
               operation: 'probeOpenCodeBinary',
-              detail: `OpenCode CLI version probe timed out after ${timeoutMs / 1_000} seconds.`,
+              detail: `OpenCode CLI version probe timed out after ${timeoutMs / 1000} seconds.`,
             }),
           ),
       }),

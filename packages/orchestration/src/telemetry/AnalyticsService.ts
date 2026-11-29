@@ -53,11 +53,11 @@ const SHUTDOWN_FLUSH_TIMEOUT = '1 second';
 // cannot store a batch, and a broken Cloudflare location can take about 5 minutes to fail over.
 // The waiting batch holds newer events back; `maxBufferedEvents` bounds them meanwhile.
 const MAX_BATCH_RETRY_MS = 30 * 60_000;
-const RETRY_BASE_DELAY_MS = 2_000;
+const RETRY_BASE_DELAY_MS = 2000;
 // Clients can report any number of owner ids; past this many per observer, new ones
 // are not sent. Each observer has its own cap, so client reports never crowd out the
 // server's own.
-const MAX_RECORDED_OWNERS = 1_000;
+const MAX_RECORDED_OWNERS = 1000;
 const RETRY_MAX_DELAY_MS = 300_000;
 // These statuses reject the batch itself; unlike 408/429, retrying cannot help.
 const REJECTED_BATCH_STATUSES = new Set([400, 401, 413]);
@@ -78,7 +78,7 @@ const TelemetryEnvConfig = Config.all({
   enabled: Config.Boolean('T3CODE_TELEMETRY_ENABLED').pipe(Config.option),
   flushBatchSize: Config.Number('T3CODE_TELEMETRY_FLUSH_BATCH_SIZE').pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number('T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS').pipe(
-    Config.withDefault(1_000),
+    Config.withDefault(1000),
   ),
   wslDistroName: Config.String('WSL_DISTRO_NAME').pipe(Config.option),
 });

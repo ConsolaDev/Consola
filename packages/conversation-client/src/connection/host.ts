@@ -51,7 +51,7 @@ import * as RpcSession from '../rpc/session.ts';
 /** How long t3's driver lets a host take to open its socket. */
 const SOCKET_OPEN_TIMEOUT = '15 seconds';
 /** How long a quiet socket's host check waits for the host's descriptor (t3's route check). */
-const HOST_CHECK_TIMEOUT_MS = 2_500;
+const HOST_CHECK_TIMEOUT_MS = 2500;
 
 export interface WebSocketHostOptions {
   /**

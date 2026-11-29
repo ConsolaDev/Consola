@@ -77,9 +77,9 @@ import {
 const DRIVER_KIND = ProviderDriverKind.make('acpRegistry');
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 // Cache only successful authenticated probes so sign-in changes remain visible.
-const PROBE_SUCCESS_TTL_MS = 15 * 60 * 1_000;
-const PROBE_PROVISIONAL_TTL_MS = 30 * 1_000;
-const REGISTRY_REFRESH_FAILURE_BACKOFF_MS = 60 * 1_000;
+const PROBE_SUCCESS_TTL_MS = 15 * 60 * 1000;
+const PROBE_PROVISIONAL_TTL_MS = 30 * 1000;
+const REGISTRY_REFRESH_FAILURE_BACKOFF_MS = 60 * 1000;
 
 function acpRegistryProbeTtlMs(provider: ServerProvider): number {
   const discoveredModels = provider.models.filter((model) => !model.isCustom);

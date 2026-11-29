@@ -271,7 +271,7 @@ describe('applyAntigravityAcpModelSelection', () => {
 
         expect(error).toMatchObject({
           _tag: 'AcpRequestError',
-          code: -32602,
+          code: -32_602,
           errorMessage: expect.stringContaining(`'${model}' is unavailable`),
         });
         expect(selections).toEqual([]);
@@ -624,7 +624,7 @@ it.layer(NodeServices.layer)('buildAntigravityPrompt', (it) => {
       }).pipe(Effect.flip);
       expect(error).toMatchObject({
         _tag: 'AcpRequestError',
-        code: -32602,
+        code: -32_602,
         errorMessage: expect.stringContaining("'screen.png' is too large"),
       });
     }),
@@ -727,7 +727,7 @@ it.layer(NodeServices.layer)('buildAntigravityPrompt', (it) => {
 
       expect(error).toMatchObject({
         _tag: 'AcpRequestError',
-        code: -32602,
+        code: -32_602,
         errorMessage: "Attachment 'example.tsx' changed while being read and is too large.",
       });
     }),
@@ -765,7 +765,7 @@ it.layer(NodeServices.layer)('buildAntigravityPrompt', (it) => {
 
       expect(error).toMatchObject({
         _tag: 'AcpRequestError',
-        code: -32602,
+        code: -32_602,
         errorMessage: "Could not read attachment 'screen.png'.",
       });
     }),

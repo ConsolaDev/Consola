@@ -64,13 +64,13 @@ describe('parseCodexLine', () => {
     const state = initialCodexScanState();
     parseCodexLine(sessionMeta, state);
     parseCodexLine(turnContext, state);
-    const record = parseCodexLine(tokenCount(19239, 11008, 299, 116), state);
+    const record = parseCodexLine(tokenCount(19_239, 11_008, 299, 116), state);
 
     expect(record?.provider).toBe('codex');
     expect(record?.model).toBe('gpt-5.6-sol');
     expect(record?.sessionId).toBe('019fbbc1-b12c-7360-a685-28c181f0025f');
-    expect(record?.totals.uncachedInputTokens).toBe(19239 - 11008);
-    expect(record?.totals.cachedInputTokens).toBe(11008);
+    expect(record?.totals.uncachedInputTokens).toBe(19_239 - 11_008);
+    expect(record?.totals.cachedInputTokens).toBe(11_008);
     expect(record?.totals.reasoningTokens).toBe(116);
   });
 
@@ -109,8 +109,8 @@ describe('parseCodexLine', () => {
     expect(parseCodexLine(counted(counters(20, 5), request), state)).toBeNull();
     expect(
       parseCodexLine(
-        counted({ ...counters(0, 0), total_tokens: 20330 }, request, {
-          model_context_window: 258400,
+        counted({ ...counters(0, 0), total_tokens: 20_330 }, request, {
+          model_context_window: 258_400,
         }),
         state,
       ),
@@ -529,8 +529,8 @@ describe('parseCodexLine', () => {
       const state = initialCodexScanState();
       parseCodexLine(turnContext, state);
       if (priorRequest) parseCodexLine(counted(counters(100, 20), counters(100, 20)), state);
-      const marker = counted({ ...counters(0, 0), total_tokens: 26387 }, counters(0, 0), {
-        model_context_window: 475000,
+      const marker = counted({ ...counters(0, 0), total_tokens: 26_387 }, counters(0, 0), {
+        model_context_window: 475_000,
       });
       expect(parseCodexLine(marker, state)).toBeNull();
       expect(
@@ -746,8 +746,8 @@ describe('parseCodexLine', () => {
       const state = initialCodexScanState();
       parseCodexLine(turnContext, state);
       const request = counters(100, 20);
-      const marker = counted({ ...counters(0, 0), total_tokens: 26387 }, markerTotal, {
-        model_context_window: 475000,
+      const marker = counted({ ...counters(0, 0), total_tokens: 26_387 }, markerTotal, {
+        model_context_window: 475_000,
       });
       const billed = [
         counted(request, request),
@@ -964,7 +964,7 @@ describe('parseCodexLine', () => {
       const copied = billed(
         stamped(
           '2026-08-01T05:00:00.001Z',
-          counted({ ...counters(0, 0), total_tokens: 26387 }, counters(0, 0)),
+          counted({ ...counters(0, 0), total_tokens: 26_387 }, counters(0, 0)),
         ),
       );
       const afterBurst = billed(stamped('2026-08-01T05:00:06.000Z', counted(request, request)));

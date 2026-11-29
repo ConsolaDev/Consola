@@ -48,13 +48,13 @@ import {
   legacyOwnerStartTimeCommand,
 } from './legacyServerOwner.ts';
 
-const HANDOFF_DELAY_MS = 2_000;
+const HANDOFF_DELAY_MS = 2000;
 /**
  * Migrations count toward it and can scale with the database: tens of GB on a cold page cache
  * take minutes. A missed window rolls back the database, so the next attempt pays the same cost.
  */
 const PREPARED_TIMEOUT_MS = 30 * 60_000;
-const TERMINATE_GRACE_MS = 5_000;
+const TERMINATE_GRACE_MS = 5000;
 // Keep SQLite startup and journaling from turning a full filesystem into a restart loop.
 const MIN_SERVICE_START_FREE_BYTES = 64 * 1024 ** 2;
 const DISK_SPACE_RETRY_MS = 30_000;
@@ -185,7 +185,7 @@ async function readSystemdUnitDirectory(): Promise<string | undefined> {
         'org.freedesktop.systemd1.Manager',
         'UnitPath',
       ],
-      { timeout: 5_000 },
+      { timeout: 5000 },
     );
     const { data } = JSON.parse(stdout) as { readonly data?: unknown };
     return Array.isArray(data) && data.every((entry) => typeof entry === 'string')
@@ -955,7 +955,7 @@ export async function stateDirOwned(baseDir: string): Promise<boolean> {
     NodeChildProcess.execFile(
       command,
       args,
-      { env: { ...process.env, ...env }, timeout: 2_000, maxBuffer: 16_384 },
+      { env: { ...process.env, ...env }, timeout: 2000, maxBuffer: 16_384 },
       (error, stdout) => resolve(error === null ? stdout : undefined),
     ),
   );

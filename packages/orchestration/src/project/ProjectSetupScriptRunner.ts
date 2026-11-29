@@ -138,7 +138,7 @@ export class ProjectSetupScriptRunner extends Context.Service<
 // Random per-run tokens prevent script output from spoofing completion.
 const COMPLETION_SENTINEL_PREFIX = '__CONSOLA_SETUP_DONE__';
 const OUTPUT_LINE_MAX_LENGTH = 400;
-const PARTIAL_LINE_MAX_LENGTH = 4_096;
+const PARTIAL_LINE_MAX_LENGTH = 4096;
 
 function completionSentinel(token: string): string {
   return `${COMPLETION_SENTINEL_PREFIX}_${token}:`;
@@ -180,7 +180,7 @@ function resolveCompletionShell(shell: string): CompletionShell | null {
 
 const utf8 = new TextEncoder();
 // Canonical TTY input (before a line editor starts reading) caps a line below 1 KiB on Linux.
-const POSIX_MAX_LINE_BYTES = 1_023;
+const POSIX_MAX_LINE_BYTES = 1023;
 const POSIX_APPEND = '__consola_command="$__consola_command"';
 
 function encodePosixScript(text: string): string {

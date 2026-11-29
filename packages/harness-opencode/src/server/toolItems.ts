@@ -33,7 +33,7 @@ export function openCodeToolOutput(
 }
 
 // Search results stay on the timeline wire, so keep their text a preview.
-const SEARCH_PREVIEW_MAX_CHARS = 8_000;
+const SEARCH_PREVIEW_MAX_CHARS = 8000;
 
 type ToolItemBase = Omit<
   Extract<OrchestrationV2TurnItem, { type: 'dynamic_tool' }>,

@@ -39,10 +39,10 @@ import * as ResourceMonitorBinary from './ResourceMonitorBinary.ts';
 import * as ServerConfig from '../config.ts';
 import { subscribeBeforeSnapshotWithoutMutex } from '../utils/subscribeBeforeSnapshot.ts';
 
-const SAMPLE_INTERVAL_MS = 1_000;
+const SAMPLE_INTERVAL_MS = 1000;
 // The sidecar treats 0 as "sample only on request".
 const IDLE_SAMPLE_INTERVAL_MS = 0;
-const BATTERY_SAMPLE_INTERVAL_MS = 5_000;
+const BATTERY_SAMPLE_INTERVAL_MS = 5000;
 const CONSTRAINED_SAMPLE_INTERVAL_MS = 15_000;
 const HANDSHAKE_TIMEOUT = Duration.seconds(5);
 const SAMPLE_REQUEST_TIMEOUT = Duration.seconds(5);

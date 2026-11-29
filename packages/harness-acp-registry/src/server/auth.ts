@@ -224,7 +224,7 @@ export const makeAcpRegistryAuth = Effect.fn('makeAcpRegistryAuth')(function* (o
     // Kept in the callback so output that arrives just before exit is not lost to the reader.
     let printed = '';
     const detachData = process.onData((data) => {
-      printed = (printed + data).slice(-4_096);
+      printed = (printed + data).slice(-4096);
       Queue.offerUnsafe(output, data.slice(-16_384));
     });
     const detachExit = process.onExit(({ exitCode }) => {

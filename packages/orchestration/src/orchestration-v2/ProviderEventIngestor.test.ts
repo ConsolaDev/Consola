@@ -1581,7 +1581,7 @@ layer('ProviderEventIngestorV2', (it) => {
   it.effect('persists a failed provider terminal as one expected error item', () =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
-      const retryStartedAt = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - 5_000);
+      const retryStartedAt = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - 5000);
       const eventSink = yield* EventSink.EventSinkV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
@@ -1621,7 +1621,7 @@ layer('ProviderEventIngestorV2', (it) => {
           retry: {
             attempt: 3,
             maxAttempts: 3,
-            retryDelayMs: 2_000,
+            retryDelayMs: 2000,
           },
           retryStartedAt,
           threadDisposition: 'reusable',
@@ -1644,7 +1644,7 @@ layer('ProviderEventIngestorV2', (it) => {
       assert.deepEqual(errorItem.retry, {
         attempt: 3,
         maxAttempts: 3,
-        retryDelayMs: 2_000,
+        retryDelayMs: 2000,
       });
       const errorStartedAt = errorItem.startedAt;
       assert.ok(errorStartedAt);

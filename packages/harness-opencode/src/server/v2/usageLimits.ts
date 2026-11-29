@@ -11,7 +11,7 @@ import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 
 const Instant = Schema.Finite.check(
-  Schema.isBetween({ minimum: -8640000000000000, maximum: 8640000000000000 }),
+  Schema.isBetween({ minimum: -8_640_000_000_000_000, maximum: 8_640_000_000_000_000 }),
 );
 const Meter = Schema.Struct({
   percent: Schema.Finite,
@@ -130,7 +130,7 @@ export const readServerUsageLimits = Effect.fn('OpenCode2Client.usageLimits')(fu
     if (go) {
       for (const [key, kind, label, duration] of [
         ['rolling', 'session', 'Session', 300],
-        ['weekly', 'weekly', 'Weekly', 10080],
+        ['weekly', 'weekly', 'Weekly', 10_080],
         ['monthly', 'monthly', 'Monthly', undefined],
       ] as const) {
         const meter = go[key];

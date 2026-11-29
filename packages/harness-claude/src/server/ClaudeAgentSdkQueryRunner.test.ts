@@ -147,7 +147,7 @@ it.effect('forked Claude sessions keep their compaction chain', () =>
           logicalParentUuid: uuid(4),
           compactMetadata: {
             trigger: 'manual',
-            preTokens: 19979,
+            preTokens: 19_979,
             preservedSegment: { headUuid: uuid(3), anchorUuid: uuid(6), tailUuid: uuid(4) },
             preservedMessages: {
               anchorUuid: uuid(6),
@@ -834,9 +834,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() === 'win32')('Claude CLI pro
     const child = processRow(1100, 1000, 1);
     const orphan = { ...child, ppid: 1 };
     const tables = [
-      [cli, { ...child, startTimeMicros: 1000001 }],
+      [cli, { ...child, startTimeMicros: 1_000_001 }],
       [cli, orphan],
-      [{ ...orphan, startTimeMicros: 1000002 }, processRow(1101, orphan.pid, 2)],
+      [{ ...orphan, startTimeMicros: 1_000_002 }, processRow(1101, orphan.pid, 2)],
     ];
     const tracker = makeClaudeDescendantPoll(Effect.sync(() => tables.shift() ?? [])).track(
       cli.pid,

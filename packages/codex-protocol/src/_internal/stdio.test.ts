@@ -202,8 +202,8 @@ describe('Codex App Server stderr excerpt', () => {
     },
     {
       name: 'launcher diagnostics remain bounded',
-      stderr: `${'x'.repeat(1_000)}\noauth2: invalid_request\nError: launcher exited with code 1\n`,
-      excerpt: `…${`${'x'.repeat(1_000)} | oauth2: invalid_request | Error: launcher exited with code 1`.slice(-511)}`,
+      stderr: `${'x'.repeat(1000)}\noauth2: invalid_request\nError: launcher exited with code 1\n`,
+      excerpt: `…${`${'x'.repeat(1000)} | oauth2: invalid_request | Error: launcher exited with code 1`.slice(-511)}`,
     },
     {
       name: 'ANSI color, carriage returns and repeated whitespace',
@@ -217,7 +217,7 @@ describe('Codex App Server stderr excerpt', () => {
     },
     {
       name: 'oversized line',
-      stderr: `Error: ${'x'.repeat(1_000)}`,
+      stderr: `Error: ${'x'.repeat(1000)}`,
       excerpt: `Error: ${'x'.repeat(504)}…`,
     },
   ])('$name', ({ stderr, excerpt }) => {
@@ -254,9 +254,9 @@ describe('Codex App Server stderr excerpt', () => {
   });
 
   it('keeps only the newest stderr', () => {
-    const tail = appendStderrTail('a'.repeat(8_000), `${'b'.repeat(400)}\nError: last`);
+    const tail = appendStderrTail('a'.repeat(8000), `${'b'.repeat(400)}\nError: last`);
 
-    assert.equal(tail.length, 8_192);
+    assert.equal(tail.length, 8192);
     assert.isTrue(tail.endsWith('Error: last'));
     assert.equal(stderrExcerpt(tail), 'Error: last');
   });

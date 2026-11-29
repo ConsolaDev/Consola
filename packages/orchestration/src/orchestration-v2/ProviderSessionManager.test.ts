@@ -801,7 +801,7 @@ function layerTest(input: {
 }
 
 const fakeHttpServer = HttpServer.HttpServer.of({
-  address: NetAddress.inetAddressFromIpStringUnsafe('127.0.0.1', 43123),
+  address: NetAddress.inetAddressFromIpStringUnsafe('127.0.0.1', 43_123),
   serve: (() => Effect.void) as HttpServer.HttpServer['Service']['serve'],
 });
 
@@ -914,7 +914,7 @@ function runBrowserAccessScenario(input: {
       Effect.provide(
         layerTest({
           state,
-          idleTimeoutMs: 1_000,
+          idleTimeoutMs: 1000,
           mcpConfigs,
           projectServiceLayer: layerProjectService,
           serverSettingsLayer: ServerSettings.layerTest({
@@ -1832,7 +1832,7 @@ it.effect('ProviderSessionManagerV2 still idles out a session releaseUnlessBusy 
       // The stopped run 1 never reports its end.
       yield* TestClock.adjust('2 seconds');
       assert.isFalse(yield* manager.isLive(providerSessionId));
-    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
   }),
 );
 
@@ -2137,7 +2137,7 @@ it.effect.each([
           ],
         });
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-        yield* TestClock.adjust(minutes * 60_000 - 1_000);
+        yield* TestClock.adjust(minutes * 60_000 - 1000);
         assert.isTrue(yield* manager.isLive(providerSessionId));
         yield* TestClock.adjust('1 second');
         assert.isFalse(yield* manager.isLive(providerSessionId));
@@ -2231,7 +2231,7 @@ const idleReleaseAroundRun = (start: 'compactThread' | 'resumeTurn') =>
       yield* Fiber.join(terminal);
       yield* TestClock.adjust('2 seconds');
       assert.isFalse(yield* manager.isLive(providerSessionId));
-    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
   });
 
 it.effect.each([
@@ -2353,7 +2353,7 @@ it.effect.each(['session metadata', 'session status changes', 'provider work'] a
           [],
         );
         assert.equal((yield* Ref.get(state)).closeCount, 1);
-      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
     }),
 );
 
@@ -2753,7 +2753,7 @@ it.effect(
         Effect.provide(
           layerTest({
             state,
-            idleTimeoutMs: 1_000,
+            idleTimeoutMs: 1000,
             mcpConfigs,
           }),
         ),
@@ -2810,7 +2810,7 @@ it.effect.each([
         yield* manager.close(providerSessionId);
       });
 
-      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
+      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000, mcpConfigs })));
     }),
 );
 
@@ -2861,7 +2861,7 @@ it.effect(
         Effect.provide(
           layerTest({
             state,
-            idleTimeoutMs: 1_000,
+            idleTimeoutMs: 1000,
             mcpConfigs,
             serverSettingsLayer: ServerSettings.layerTest({
               enableAgentBrowserAccess: false,
@@ -2939,7 +2939,7 @@ it.effect('ProviderSessionManagerV2 revokes MCP credentials when release persist
       Effect.provide(
         layerTest({
           state,
-          idleTimeoutMs: 1_000,
+          idleTimeoutMs: 1000,
           mcpConfigs,
           failReleaseEventWrites: true,
         }),
@@ -3227,7 +3227,7 @@ it.effect('ProviderSessionManagerV2 duplicate detach preserves replacement MCP c
       Effect.provide(
         layerTest({
           state,
-          idleTimeoutMs: 1_000,
+          idleTimeoutMs: 1000,
           capabilities: ExclusiveCapabilities,
           mcpConfigs,
         }),
@@ -3300,7 +3300,7 @@ it.effect(
         Effect.provide(
           layerTest({
             state,
-            idleTimeoutMs: 1_000,
+            idleTimeoutMs: 1000,
             mcpConfigs,
           }),
         ),
@@ -3365,7 +3365,7 @@ it.effect(
         Effect.provide(
           layerTest({
             state,
-            idleTimeoutMs: 1_000,
+            idleTimeoutMs: 1000,
             mcpConfigs,
             beforeOpen: (input) =>
               input.providerSessionId === undefined
@@ -3417,7 +3417,7 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
       assert.isUndefined(yield* mcpSessions.read(threadId));
     });
 
-    yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
+    yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000, mcpConfigs })));
   }),
 );
 
@@ -3474,7 +3474,7 @@ it.effect(
         assert.isNull(yield* Queue.take(received));
       });
 
-      yield* effect.pipe(Effect.scoped, Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+      yield* effect.pipe(Effect.scoped, Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
     }),
 );
 

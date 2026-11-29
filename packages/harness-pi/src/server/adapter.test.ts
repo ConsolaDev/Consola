@@ -753,7 +753,7 @@ describe('PiAdapterV2', () => {
           type: 'extension_ui_request',
           method: 'setStatus',
           statusKey: `key-${index}`,
-          statusText: index === 1 ? 'w'.repeat(20000) : 'Watching',
+          statusText: index === 1 ? 'w'.repeat(20_000) : 'Watching',
         });
       }
       for (const update of [
@@ -3869,8 +3869,8 @@ describe('PiAdapterV2', () => {
         kind: 'step',
         label: key,
         state,
-        startedAt: 1_000,
-        updatedAt: 2_000,
+        startedAt: 1000,
+        updatedAt: 2000,
         activity: { currentTool: 'bash', turnCount: 1, toolCount: 1 },
         agent: 'scout',
         model: 'anthropic/claude-haiku-5-5',
@@ -3885,15 +3885,15 @@ describe('PiAdapterV2', () => {
             `PI_SUBAGENT_ASYNC_JSON:${JSON.stringify({
               kind: 'pi-subagents.async-status-snapshot',
               version: 1,
-              generatedAt: 2_000,
+              generatedAt: 2000,
               runs: [
                 {
                   id: 'wf-1',
                   kind: 'workflow',
                   label: 'scout, scout',
                   state,
-                  startedAt: 1_000,
-                  updatedAt: 2_000,
+                  startedAt: 1000,
+                  updatedAt: 2000,
                   children: [step('alpha', alpha), step('beta', beta)],
                 },
               ],
@@ -4346,7 +4346,7 @@ describe('PiAdapterV2', () => {
       // Session stats total every message in the session, not this turn.
       fake.queueStats({
         tokens: {
-          input: 1_206,
+          input: 1206,
           cacheRead: 90_202,
           cacheWrite: 60_622,
           output: 250,
@@ -5312,7 +5312,7 @@ describe('PiAdapterV2', () => {
       yield* fake.emit({
         type: 'compaction_end',
         reason: 'manual',
-        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2_000 },
+        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2000 },
         aborted: false,
         willRetry: false,
       });
@@ -6047,12 +6047,12 @@ describe('PiAdapterV2', () => {
           {
             role: 'user',
             content: 'hello pi',
-            timestamp: 1700000000000,
+            timestamp: 1_700_000_000_000,
           },
           {
             role: 'assistant',
             content: [{ type: 'text', text: 'hello back' }],
-            timestamp: 1700000001000,
+            timestamp: 1_700_000_001_000,
           },
           { role: 'toolResult', content: [] },
         ],
@@ -6076,7 +6076,7 @@ describe('PiAdapterV2', () => {
         runtimePolicy,
       });
       const messages = {
-        messages: [{ role: 'user', content: 'same text', timestamp: 1700000000000 }],
+        messages: [{ role: 'user', content: 'same text', timestamp: 1_700_000_000_000 }],
       };
       fake.queueMessages(messages);
       const a = yield* runtime.readThreadSnapshot({ providerThread: first });
@@ -6444,7 +6444,7 @@ describe('PiAdapterV2', () => {
       yield* fake.emit({
         type: 'compaction_end',
         reason: 'threshold',
-        result: { summary: 'smaller', tokensBefore: 200_000, estimatedTokensAfter: 3_400 },
+        result: { summary: 'smaller', tokensBefore: 200_000, estimatedTokensAfter: 3400 },
         aborted: false,
         willRetry: false,
       });
@@ -6469,7 +6469,7 @@ describe('PiAdapterV2', () => {
           completedItem.turnItem.status === 'completed' &&
           completedItem.turnItem.title === 'Context compacted' &&
           completedItem.turnItem.beforeTokenCount === 200_000 &&
-          completedItem.turnItem.afterTokenCount === 3_400,
+          completedItem.turnItem.afterTokenCount === 3400,
       );
 
       yield* fake.emit({ type: 'agent_settled' });
@@ -6591,7 +6591,7 @@ describe('PiAdapterV2', () => {
         type: 'auto_retry_start',
         attempt: 1,
         maxAttempts: 3,
-        delayMs: 3_000,
+        delayMs: 3000,
         errorMessage: '529 overloaded',
       });
       const firstRetry = yield* takeEvent(
@@ -6605,7 +6605,7 @@ describe('PiAdapterV2', () => {
           firstRetry.turnItem.failure.retryable === true &&
           firstRetry.turnItem.retry?.attempt === 1 &&
           firstRetry.turnItem.retry.maxAttempts === 3 &&
-          firstRetry.turnItem.retry.retryDelayMs === 3_000,
+          firstRetry.turnItem.retry.retryDelayMs === 3000,
       );
 
       yield* fake.emit({
@@ -6709,7 +6709,7 @@ describe('PiAdapterV2', () => {
       yield* fake.emit({
         type: 'compaction_end',
         reason: 'threshold',
-        result: { summary: 'smaller', tokensBefore: 200_000, estimatedTokensAfter: 3_400 },
+        result: { summary: 'smaller', tokensBefore: 200_000, estimatedTokensAfter: 3400 },
         aborted: false,
         willRetry: false,
       });
@@ -6757,7 +6757,7 @@ describe('PiAdapterV2', () => {
         type: 'auto_retry_start',
         attempt: 1,
         maxAttempts: 5,
-        delayMs: 3_000,
+        delayMs: 3000,
         errorMessage: 'temporary network failure',
       });
       const running = yield* takeEvent(
@@ -6960,7 +6960,7 @@ describe('PiAdapterV2', () => {
         type: 'auto_retry_start',
         attempt: 2,
         maxAttempts: 5,
-        delayMs: 6_000,
+        delayMs: 6000,
         errorMessage: 'temporary network failure',
       });
       const retrying = yield* takeEvent(
@@ -7012,7 +7012,7 @@ describe('PiAdapterV2', () => {
       yield* fake.emit({
         type: 'compaction_end',
         reason: 'manual',
-        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2_000 },
+        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2000 },
         aborted: false,
         willRetry: false,
       });
@@ -7084,7 +7084,7 @@ describe('PiAdapterV2', () => {
       yield* fake.emit({
         type: 'compaction_end',
         reason: 'manual',
-        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2_000 },
+        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2000 },
         aborted: false,
         willRetry: false,
       });
@@ -7311,7 +7311,7 @@ describe('PiAdapterV2', () => {
       yield* fake.emit({
         type: 'compaction_end',
         reason: 'manual',
-        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2_000 },
+        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2000 },
         aborted: false,
         willRetry: false,
       });
@@ -7363,7 +7363,7 @@ describe('PiAdapterV2', () => {
       yield* fake.emit({
         type: 'compaction_end',
         reason: 'manual',
-        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2_000 },
+        result: { summary: 'smaller', tokensBefore: 10_000, estimatedTokensAfter: 2000 },
         aborted: false,
         willRetry: false,
       });
@@ -7695,7 +7695,7 @@ describe('PiRpc framing', () => {
       assert.equal(text, 'Dropping oversized pi stdout record.');
       assert.deepEqual(annotations, {
         recordLength: head.length + 28 * chunk.length,
-        maxRecordLength: 232084864,
+        maxRecordLength: 232_084_864,
       });
     }).pipe(
       Effect.scoped,

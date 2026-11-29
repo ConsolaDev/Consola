@@ -618,7 +618,7 @@ interface PathDirectoryListing {
 const PATH_DIRECTORY_LISTINGS_MAX_ENTRIES = 1024;
 // A directory changed within a coarse filesystem's timestamp step (FAT: 2 s) can change again
 // without moving its mtime, so its listing serves the lookups waiting on it but is not kept.
-const PATH_DIRECTORY_SETTLE_MS = 2_000;
+const PATH_DIRECTORY_SETTLE_MS = 2000;
 const NO_DIRECTORY_NAMES: ReadonlySet<string> = new Set();
 
 // A listing only speaks for names Windows matches by ASCII case folding. It omits 8.3 aliases
@@ -1044,7 +1044,7 @@ function locateXcodeGitWithXcrun(env: NodeJS.ProcessEnv): string | undefined {
     const located = NodeChildProcess.execFileSync('/usr/bin/xcrun', ['--find', 'git'], {
       encoding: 'utf8',
       env,
-      timeout: 5_000,
+      timeout: 5000,
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
     return NodePath.isAbsolute(located) ? located : undefined;

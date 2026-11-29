@@ -76,7 +76,7 @@ export const layer = Layer.effectDiscard(
         const attempt = current.get(key) ?? 0;
         const updated = new Map(current);
         updated.set(key, attempt + 1);
-        return [Math.min(100 * 2 ** Math.min(attempt, 6), 5_000), updated] as const;
+        return [Math.min(100 * 2 ** Math.min(attempt, 6), 5000), updated] as const;
       });
 
     // Cancelling or stopping a queued continuation ends it unstarted; only the request can release the adapter's wake latch.

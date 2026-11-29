@@ -52,7 +52,7 @@ describe('codexRateLimitsToLimits', () => {
         planType: 'team',
         rateLimitReachedType: null,
         primary: { usedPercent: 0, resetsAt: 1_784_000_000, windowDurationMins: 300 },
-        secondary: { usedPercent: 14, resetsAt: 1_784_500_000, windowDurationMins: 10080 },
+        secondary: { usedPercent: 14, resetsAt: 1_784_500_000, windowDurationMins: 10_080 },
         individualLimit: { remainingPercent: 0, resetsAt: 1_796_083_200 },
       },
     });
@@ -85,7 +85,7 @@ describe('codexRateLimitsToLimits', () => {
         snapshot: {
           planType: 'plus',
           primary: { usedPercent: 12, resetsAt: 1_784_000_000, windowDurationMins: 300 },
-          secondary: { usedPercent: 47, resetsAt: 1_784_500_000, windowDurationMins: 10080 },
+          secondary: { usedPercent: 47, resetsAt: 1_784_500_000, windowDurationMins: 10_080 },
         },
       }),
     ).toEqual({
@@ -104,7 +104,7 @@ describe('codexRateLimitsToLimits', () => {
           kind: 'weekly',
           label: 'Weekly',
           usedPercent: 47,
-          windowDurationMins: 10080,
+          windowDurationMins: 10_080,
           resetsAt: '2026-07-19T22:26:40.000Z',
         },
       ],
@@ -133,7 +133,7 @@ describe('codexRateLimitsToLimits', () => {
       limitId: 'codex_bengalfox',
       individualLimit: { remainingPercent: 99, resetsAt: 1_784_500_000 },
       primary: { usedPercent: 0, windowDurationMins: 300 },
-      secondary: { usedPercent: 90, windowDurationMins: 10080 },
+      secondary: { usedPercent: 90, windowDurationMins: 10_080 },
     };
     expect(
       codexRateLimitsToLimits({
@@ -141,7 +141,7 @@ describe('codexRateLimitsToLimits', () => {
         snapshot: spark,
         rateLimitsByLimitId: {
           codex_bengalfox: spark,
-          codex: { secondary: { usedPercent: 42, windowDurationMins: 10080 } },
+          codex: { secondary: { usedPercent: 42, windowDurationMins: 10_080 } },
         },
       }).windows,
     ).toEqual([
@@ -150,7 +150,7 @@ describe('codexRateLimitsToLimits', () => {
         kind: 'weekly',
         label: 'Weekly',
         usedPercent: 42,
-        windowDurationMins: 10080,
+        windowDurationMins: 10_080,
       },
     ]);
   });
@@ -170,7 +170,7 @@ describe('codexRateLimitsToUpdate', () => {
   it('does not republish cached windows over a newer account probe', () => {
     const cached = {
       primary: { usedPercent: 0, resetsAt: 1_784_000_000, windowDurationMins: 300 },
-      secondary: { usedPercent: 20, resetsAt: 1_784_500_000, windowDurationMins: 10080 },
+      secondary: { usedPercent: 20, resetsAt: 1_784_500_000, windowDurationMins: 10_080 },
     };
     expect(codexRateLimitsToUpdate(cached)?.windows).toHaveLength(2);
     expect(codexRateLimitsToUpdate(structuredClone(cached), cached)).toBeUndefined();
@@ -193,7 +193,7 @@ describe('codexRateLimitsToUpdate', () => {
   it('carries only the windows the notification names', () => {
     expect(
       codexRateLimitsToUpdate({
-        secondary: { usedPercent: 51, windowDurationMins: 10080 },
+        secondary: { usedPercent: 51, windowDurationMins: 10_080 },
       }),
     ).toEqual({
       windows: [
@@ -202,7 +202,7 @@ describe('codexRateLimitsToUpdate', () => {
           kind: 'weekly',
           label: 'Weekly',
           usedPercent: 51,
-          windowDurationMins: 10080,
+          windowDurationMins: 10_080,
         },
       ],
     });
@@ -215,13 +215,13 @@ describe('codexRateLimitsToUpdate', () => {
         limitId: 'codex_bengalfox',
         individualLimit: { remainingPercent: 99, resetsAt: 1_784_500_000 },
         primary: { usedPercent: 0, windowDurationMins: 300 },
-        secondary: { usedPercent: 90, windowDurationMins: 10080 },
+        secondary: { usedPercent: 90, windowDurationMins: 10_080 },
       }),
     ).toBeUndefined();
     expect(
       codexRateLimitsToUpdate({
         limitId: 'codex',
-        secondary: { usedPercent: 42, windowDurationMins: 10080 },
+        secondary: { usedPercent: 42, windowDurationMins: 10_080 },
       })?.windows,
     ).toEqual([
       {
@@ -229,7 +229,7 @@ describe('codexRateLimitsToUpdate', () => {
         kind: 'weekly',
         label: 'Weekly',
         usedPercent: 42,
-        windowDurationMins: 10080,
+        windowDurationMins: 10_080,
       },
     ]);
   });
@@ -240,7 +240,7 @@ describe('codexRateLimitsFailureMessage', () => {
     expect(
       codexRateLimitsFailureMessage(
         new CodexErrors.CodexAppServerRequestError({
-          code: -32603,
+          code: -32_603,
           errorMessage:
             'failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized',
         }),
@@ -306,13 +306,13 @@ describe('codexUsageLimitResetAt', () => {
   it('waits for every exhausted window and never invents an unknown reset', () => {
     expect(
       codexUsageLimitResetAt({
-        primary: { usedPercent: 100, resetsAt: 2000000000 },
-        secondary: { usedPercent: 100, resetsAt: 2000100000 },
+        primary: { usedPercent: 100, resetsAt: 2_000_000_000 },
+        secondary: { usedPercent: 100, resetsAt: 2_000_100_000 },
       }),
     ).toBe('2033-05-19T07:20:00.000Z');
     expect(codexUsageLimitResetAt({ primary: { usedPercent: 100 } })).toBeNull();
     expect(
-      codexUsageLimitResetAt({ primary: { usedPercent: 50, resetsAt: 2000000000 } }),
+      codexUsageLimitResetAt({ primary: { usedPercent: 50, resetsAt: 2_000_000_000 } }),
     ).toBeNull();
   });
 });

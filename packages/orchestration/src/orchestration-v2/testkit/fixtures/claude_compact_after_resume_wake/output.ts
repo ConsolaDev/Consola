@@ -27,7 +27,7 @@ export function assertClaudeCompactAfterResumeWakeOutput(
       fromUser: true,
       status: 'completed',
       replies: ['A_REPORTED'],
-      compactions: [[27445, 1192]],
+      compactions: [[27_445, 1192]],
     },
   ]);
 }

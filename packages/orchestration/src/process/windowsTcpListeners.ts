@@ -25,7 +25,7 @@ const parseWindowsTcpListenerLine = (line: string): WindowsTcpListener | null =>
   const host = localEndpoint.slice(0, lastColon);
   if (!LSOF_LOCAL_HOST_TOKENS.has(host) && host !== '::') return null;
   const port = Number(localEndpoint.slice(lastColon + 1));
-  if (!Number.isInteger(port) || port <= 0 || port >= 65536) return null;
+  if (!Number.isInteger(port) || port <= 0 || port >= 65_536) return null;
   const pid = Number(fields.at(-1));
   return { port, pid: Number.isInteger(pid) && pid > 0 ? pid : null };
 };

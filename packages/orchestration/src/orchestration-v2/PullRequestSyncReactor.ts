@@ -42,17 +42,17 @@ import * as Orchestrator from './Orchestrator.ts';
 import * as ProjectionStore from './ProjectionStore.ts';
 import { isTerminalRunStatus } from './ThreadManagementService.ts';
 
-const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1_000;
+const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 // Every server polls every open linked pull request, and most of them sit untouched for days.
 // One nobody has updated for QUIET_AFTER_MS is read on the quiet cadence instead of each sweep;
 // requested refreshes, watches and a host CLI's merge command still read it at once.
-export const QUIET_AFTER_MS = 30 * 60 * 1_000;
-export const QUIET_SYNC_INTERVAL_MS = 5 * 60 * 1_000;
+export const QUIET_AFTER_MS = 30 * 60 * 1000;
+export const QUIET_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 // A pull request closed this long ago is rarely reopened, so the sweep stops reading it, as it
 // does merged ones. A reader that sees it open, or a requested refresh, still reads it at once.
-const CLOSED_FINAL_AFTER_MS = 24 * 60 * 60 * 1_000;
+const CLOSED_FINAL_AFTER_MS = 24 * 60 * 60 * 1000;
 // A link whose host read failed waits a sweep, then twice as long after each further failure.
-const FAILED_READ_BACKOFF_MS = 60 * 1_000;
+const FAILED_READ_BACKOFF_MS = 60 * 1000;
 
 // Where a shell starts a command, past `NAME=value` assignments and wrappers like `timeout 60`.
 // A create command anywhere else, as in `echo "gh pr create"`, is text, not a command that runs.

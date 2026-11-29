@@ -55,7 +55,7 @@ const describeStatus = (label: string, status: number, message: string | undefin
           : `returned HTTP ${status}`;
   const trimmed = message?.trim();
   const end =
-    (trimmed?.codePointAt(MAX_ERROR_DETAIL_LENGTH - 1) ?? 0) > 0xffff
+    (trimmed?.codePointAt(MAX_ERROR_DETAIL_LENGTH - 1) ?? 0) > 0xff_ff
       ? MAX_ERROR_DETAIL_LENGTH - 1
       : MAX_ERROR_DETAIL_LENGTH;
   const detail = trimmed?.slice(0, end);

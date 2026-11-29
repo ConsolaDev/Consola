@@ -819,7 +819,7 @@ describe('AcpRuntimeModel', () => {
   });
 
   it('bounds an oversized cumulative tool_call_update content buffer to a tail window', () => {
-    const hugeText = Array.from({ length: 2_000 }, (_, i) => `line ${i}: ${'x'.repeat(50)}`).join(
+    const hugeText = Array.from({ length: 2000 }, (_, i) => `line ${i}: ${'x'.repeat(50)}`).join(
       '\n',
     );
     expect(hugeText.length).toBeGreaterThan(60_000);
@@ -844,7 +844,7 @@ describe('AcpRuntimeModel', () => {
 
     expect(event.toolCall.detail).toBeDefined();
     const detail = event.toolCall.detail!;
-    expect(detail.length).toBe(8_028);
+    expect(detail.length).toBe(8028);
     expect(detail.startsWith('[Earlier output truncated]')).toBe(true);
     expect(detail.endsWith(hugeText.slice(-100))).toBe(true);
 
@@ -855,7 +855,7 @@ describe('AcpRuntimeModel', () => {
         };
       }
     ).update;
-    expect(rawUpdate.content[0]?.content.text.length).toBeLessThan(8_100);
+    expect(rawUpdate.content[0]?.content.text.length).toBeLessThan(8100);
     expect(JSON.stringify(event).length).toBeLessThan(hugeText.length);
   });
 
@@ -870,7 +870,7 @@ describe('AcpRuntimeModel', () => {
     let finalDetail: string | undefined;
     let cumulativeBuffer = '';
 
-    for (let i = 0; i < 1_000; i += 1) {
+    for (let i = 0; i < 1000; i += 1) {
       cumulativeBuffer += `frame ${i}: ${'#'.repeat(50)}\n`;
       const isLast = i === 999;
 
@@ -960,7 +960,7 @@ describe('AcpRuntimeModel', () => {
     if (lastEntry?.type !== 'content' || lastEntry.content.type !== 'text') {
       throw new Error('expected a bounded text entry');
     }
-    expect(lastEntry.content.text.length).toBeLessThan(8_100);
+    expect(lastEntry.content.text.length).toBeLessThan(8100);
     expect(lastEntry.content.text.endsWith(hugeTail.slice(-100))).toBe(true);
     expect(content[2]).toEqual({
       type: 'diff',
@@ -1153,7 +1153,7 @@ describe('AcpRuntimeModel', () => {
       sessionId: 'session-1',
       update: {
         sessionUpdate: 'usage_update',
-        used: 2_500,
+        used: 2500,
         size: 10_000,
         cost: { amount: 0.42, currency: 'USD' },
       },
@@ -1175,7 +1175,7 @@ describe('AcpRuntimeModel', () => {
     expect(usage.events[0]).toMatchObject({
       _tag: 'UsageUpdated',
       usage: {
-        usedTokens: 2_500,
+        usedTokens: 2500,
         maxTokens: 10_000,
         cost: { amount: 0.42, currency: 'USD' },
       },

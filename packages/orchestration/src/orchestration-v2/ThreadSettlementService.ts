@@ -57,7 +57,7 @@ export interface SettlementPullRequest {
   readonly mergedAt?: string | null;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SETTLE_SCRIPT_SLOT_TIMEOUT = '5 minutes';
 
 function toMillis(value: DateTime.Utc | null | undefined): number | null {

@@ -980,7 +980,7 @@ const program = Effect.gen(function* () {
       const requestedSessionId = String(request.sessionId ?? sessionId);
       if (rejectPromptUntilLoaded && sessionsLoading.has(requestedSessionId)) {
         return yield* new AcpError.AcpRequestError({
-          code: -32002,
+          code: -32_002,
           errorMessage: `Resource not found: ${requestedSessionId}`,
         });
       }
@@ -1081,7 +1081,7 @@ const program = Effect.gen(function* () {
             state: 'idle',
             stopReason: 'error',
             ...(idleError === 'details'
-              ? { error: { code: -32000, message: 'Missing Authentication header' } }
+              ? { error: { code: -32_000, message: 'Missing Authentication header' } }
               : {}),
           },
         });
@@ -1168,7 +1168,7 @@ const program = Effect.gen(function* () {
         }
         if (vibeRetryOutcome === 'failed') {
           return yield* new AcpError.AcpRequestError({
-            code: -31001,
+            code: -31_001,
             errorMessage: 'Rate limit exceeded for mistral (model: mistral-vibe-cli-latest).',
           });
         }

@@ -30,5 +30,5 @@ export const legacyOwnerStartedBeforeRecord = (
   if (output === undefined) return true;
   const trimmed = output.trim();
   const startedAt = Date.parse(platform === 'win32' ? trimmed : `${trimmed} UTC`);
-  return !Number.isFinite(startedAt) || startedAt <= recordedAt + 1_000;
+  return !Number.isFinite(startedAt) || startedAt <= recordedAt + 1000;
 };
