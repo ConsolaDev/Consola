@@ -62,7 +62,14 @@ export type SlackMessageOutcome =
   /** The author may talk to the factory, and asked for something. */
   | { kind: 'admitted'; personId: string; factory: Factory }
   /** Not started, with a reply in the thread that says why. */
-  | { kind: 'no-orchestrator' | CellFailureCode | 'already-running' | 'no-permalink' }
+  | {
+      kind:
+        | 'no-orchestrator'
+        | 'connections'
+        | CellFailureCode
+        | 'already-running'
+        | 'no-permalink';
+    }
   /**
    * Started: the session, its thread, its run, and the start handed to the runner. When the
    * runner could not be told, the session ended `failed`, and the thread hears so from the
@@ -164,7 +171,8 @@ const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();
  * Starts a request from Slack for an admitted author, per the design's "Starting a request". The
  * checks come first, each refusal said in the thread in words, and nothing is recorded or sent:
  *
- * 1. the factory's latest files hold an agent team with no issues and an orchestrator;
+ * 1. the factory's latest files hold an agent team with no issues and an orchestrator, and every
+ *    server its agents name resolves (`serversForRun`; the first problem is what the thread hears);
  * 2. the request works in the first repository the factory lists (`factory.yml`'s `repos:`), or
  *    in none when it lists none: its sandbox then starts in an empty folder, with no git token;
  * 3. the workspace's runner offers that repository, if there is one (in any case), and the
@@ -192,7 +200,7 @@ export async function startSlackRequest(
   const say = (text: string) =>
     bot.post({ channel: message.channelId, threadTs: message.threadTs, text });
   const decline = async (
-    kind: 'no-orchestrator' | CellFailureCode | 'already-running' | 'no-permalink',
+    kind: 'no-orchestrator' | 'connections' | CellFailureCode | 'already-running' | 'no-permalink',
     text: string,
   ) => {
     await say(text);
@@ -209,6 +217,12 @@ export async function startSlackRequest(
     return decline('no-orchestrator', START_WORDS.noOrchestrator(factoryUrl));
   }
   const { team } = parsed;
+  // An agent naming a server that does not resolve starts nothing: the first problem is the answer.
+  const { problems } = await ports.serversForRun(workspaceId, factory.id, team);
+  if (problems.size > 0) {
+    const first = team.agents.flatMap((agent) => problems.get(agent.name) ?? []).at(0);
+    return decline('connections', first?.message ?? FAILURE_WORDS.connections_unresolved);
+  }
   // A factory that lists no repository works in none: nothing to clone, and no git token.
   const wanted = team.repositories.at(0) ?? null;
 

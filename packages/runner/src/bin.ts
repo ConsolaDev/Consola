@@ -287,11 +287,15 @@ export const runRunner = (
     );
     yield* socket.connect({
       live: sessions.liveNow,
-      onMessage: (message) =>
-        message.type === 'session.start'
-          ? sessions.start(message)
-          : // A stop waits for the sandbox; the socket's next message does not.
-            sessions.stop(message.sessionId).pipe(Effect.forkDetach, Effect.asVoid),
+      onMessage: (message) => {
+        if (message.type === 'session.start') return sessions.start(message);
+        // A stop waits for the sandbox; the socket's next message does not.
+        if (message.type === 'session.stop') {
+          return sessions.stop(message.sessionId).pipe(Effect.forkDetach, Effect.asVoid);
+        }
+        // A record's ack, resend or refusal: the runner copies no record until 42.22 (CON-190).
+        return log(`a ${message.type} from the cell, dropped: the runner copies no record yet`);
+      },
     });
     yield* socket.replaced;
     return yield* new RunnerReplaced({

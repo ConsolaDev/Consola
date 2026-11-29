@@ -287,8 +287,10 @@ cookie, since its state is signed for the workspace, the factory and the
 person, and Slack's events (`POST /api/slack/events/{factoryId}`) are signed
 with the app's signing secret and sit outside the origin check. The secrets
 the app keeps for a connection (a Slack app's client and signing secrets and
-bot token) are sealed with AES-256-GCM under `CONNECTION_SECRETS_KEY`, by
-`company/adapters/sealing` alone; without the key Slack is off.
+bot token, and an MCP connection's API key) are sealed with AES-256-GCM under
+`CONNECTION_SECRETS_KEY`, by `company/adapters/sealing` alone; without the
+key Slack and MCP connections are off, and rotating it makes every MCP
+connection read `needs_reconnect` until its key is entered again.
 `SLACK_PUBLIC_URL` (a tunnel in development) is where Slack reaches the API,
 else `PUBLIC_URL`.
 
@@ -323,7 +325,8 @@ and its runners say to each other: the runner socket's messages, the readers
 of a repository and a harness, the session pass's claims, the lines a session
 host prints for its runner, a follow-up the app sends an agent run's host, and
 the frame of an ended session's record, which the app keeps without opening
-its items. It does no
+its items, with the numbered batches, acks and seal that copy it out of the
+sandbox. It does no
 I/O, so any layer of `company` may import it; before changing it, read
 `packages/runner-protocol/AGENTS.md`. `company` also imports
 `packages/factory-spec` (`@consola/factory-spec`), the factory files' schema
