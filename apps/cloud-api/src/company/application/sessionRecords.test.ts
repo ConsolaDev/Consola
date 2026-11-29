@@ -539,6 +539,27 @@ describe("a record's MCP app documents", () => {
     expect(lines[0]?.length).toBeLessThan(2_000);
   });
 
+  it("keeps a document that starts with a byte order mark, and one at a chunk's cut, through the hash check", async () => {
+    // t3 keeps a document's leading BOM (`injectMcpAppCsp`); a decoder that drops it spoils the hash.
+    await holds('s-1', 'stopped');
+    const marked = '\uFEFF<!doctype html><p>Sprocket</p>\uFEFF<p>catalog</p>';
+    const cut = marked.indexOf('\uFEFF', 1);
+    const pieces = [marked.slice(0, cut), marked.slice(cut)].map((text, index) => ({
+      sha256: sha256(marked),
+      index,
+      text,
+    }));
+    await receive(withChunks(0, [entry('s-1-html-1', marked)], pieces));
+    await receive(seal('s-1', 1));
+    expect(await answered('s-1')).toMatchObject({ state: 'sealed', droppedAppDocuments: [] });
+    const served = await gatewayAppDocument({ records }, 's-1', 's-1-html-1');
+    expect(served).toEqual({
+      kind: 'ok',
+      document: { ...entry('s-1-html-1', marked), text: marked },
+    });
+    expect(served.kind === 'ok' && served.document.text.startsWith('\uFEFF')).toBe(true);
+  });
+
   it('keeps a policy-less document with no policy, and the documents go with the session', async () => {
     await holds('s-1', 'stopped');
     const plain = entry('s-1-html-1', HTML, { csp: undefined });

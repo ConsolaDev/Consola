@@ -97,7 +97,10 @@ export function appDocumentChunks(
   bytes: Uint8Array,
   maxBytes: number = CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
 ): string[] | null {
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  // `ignoreBOM`: a default decoder drops a byte order mark that starts what it decodes, so a
+  // document that starts with one (t3 keeps it), or a chunk cut just before a U+FEFF, would lose
+  // it, and the cell would find the bytes not the entry's.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const chunks: string[] = [];
   let start = 0;
   try {

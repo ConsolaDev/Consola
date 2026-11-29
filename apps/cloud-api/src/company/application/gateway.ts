@@ -8,6 +8,9 @@ import type { GatewayPorts } from './ports.js';
 
 export { readSocketChecks } from '../domain/sessionGateway.js';
 
+/** A decoder that keeps a leading byte order mark, which a default one drops. */
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
+
 /**
  * An MCP app document an ended session's record keeps beside it (42.46, CON-214), for the session
  * gateway to serve on an origin of its own (42.45, CON-213): its entry and its text, the bytes the
@@ -37,8 +40,9 @@ export async function gatewayAppDocument(
   if (kept === null) return { kind: 'not_found' };
   const { content, ...entry } = kept;
   // The bytes were made from text as the record was sealed (`gatherAppDocumentTexts`), so they are
-  // UTF-8 and read back as that text exactly.
-  return { kind: 'ok', document: { ...entry, text: new TextDecoder().decode(content) } };
+  // UTF-8 and read back as that text exactly, a leading byte order mark included (t3 keeps one,
+  // and the hash covers it).
+  return { kind: 'ok', document: { ...entry, text: UTF8.decode(content) } };
 }
 
 /**

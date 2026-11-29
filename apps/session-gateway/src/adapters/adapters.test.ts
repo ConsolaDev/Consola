@@ -160,6 +160,17 @@ describe('the API client', () => {
       expect(calls[0]?.redirect).toBe('error');
     });
 
+    it('hands on a document that starts with a byte order mark, its hash checked with it', async () => {
+      // t3 keeps a document's leading U+FEFF; the hash covers it, so nothing on the way drops it.
+      const marked = `\uFEFF${HTML}`;
+      const kept = await entry(marked);
+      stubFetch(() => json(200, { ...kept, text: marked }));
+      expect(await documents().appDocument('s-1', 's-1-html-1')).toEqual({
+        kind: 'document',
+        document: { entry: kept, html: marked },
+      });
+    });
+
     it('refuses a document that is not the one its entry names, and never hands it on', async () => {
       const kept = await entry();
       for (const [answer, reason] of [

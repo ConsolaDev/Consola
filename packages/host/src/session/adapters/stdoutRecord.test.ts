@@ -404,7 +404,11 @@ describe('printRecord', () => {
           // No event at all: no head, so no record and no record-done.
           const none = collector();
           const nothing = yield* printRecord({
-            handle: { stop: handle.stop, appDocument: handle.appDocument, events: () => Stream.never },
+            handle: {
+              stop: handle.stop,
+              appDocument: handle.appDocument,
+              events: () => Stream.never,
+            },
             sessionId: spec.sessionId,
             write: none.write,
             catchUp: Duration.millis(50),
@@ -432,12 +436,24 @@ describe("the record's app documents", () => {
     expect(appDocumentChunks(new Uint8Array(0))).toEqual([]);
   });
 
+  it('keeps a byte order mark that starts a document, and one a cut puts at the start of a chunk', () => {
+    // A default decoder drops a leading U+FEFF; t3 keeps a document's (`injectMcpAppCsp`).
+    const text = '\uFEFF<p>a</p>\uFEFF<p>b</p>';
+    const bytes = new TextEncoder().encode(text);
+    const cut = new TextEncoder().encode('\uFEFF<p>a</p>').byteLength;
+    const chunks = appDocumentChunks(bytes, cut);
+    expect(chunks?.[1]?.startsWith('\uFEFF')).toBe(true);
+    expect(chunks?.join('')).toBe(text);
+    expect(appDocumentChunks(bytes)).toEqual([text]);
+  });
+
   it(
     'carries a saved app document after the event that names it, its bytes in chunks, and the cell keeps it',
     () =>
-      // Past a chunk's 512 KiB, with characters of every UTF-8 length at the cuts.
+      // Past a chunk's 512 KiB, with characters of every UTF-8 length at the cuts, and a byte
+      // order mark first, which t3 keeps and a default decoder would drop.
       withAppReplay(
-        `<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
+        `\uFEFF<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
         ({ spec, handle }) =>
           Effect.gen(function* () {
             const out = collector();
@@ -469,8 +485,9 @@ describe("the record's app documents", () => {
             // What the cell keeps beside the record is what the orchestration saved, byte for byte.
             const saved = yield* handle.appDocument(app.attachmentId);
             expect(saved).not.toBeNull();
+            expect(saved?.slice(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]));
             expect(sealed.documents.get(app.attachmentId)).toBe(
-              new TextDecoder().decode(saved ?? new Uint8Array()),
+              new TextDecoder('utf-8', { ignoreBOM: true }).decode(saved ?? new Uint8Array()),
             );
             expect(entry?.bytes).toBe(saved?.byteLength);
           }),
