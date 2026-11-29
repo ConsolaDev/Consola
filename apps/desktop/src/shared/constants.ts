@@ -163,6 +163,10 @@ export const IPC_CHANNELS = {
   // "Open in" a session's folder (renderer -> main; main finds the apps and opens)
   OPEN_IN_LIST: 'open-in:list', // The apps on this computer a folder can be opened in, the file manager last
   OPEN_IN_OPEN: 'open-in:open', // Open a folder in one of them; main checks the app and the folder first
+  // A session's conversation on the machine host: main relays a port to its socket.
+  CONVERSATION_OPEN_PORT: 'conversation:open-port', // Ask for a port to a session's conversation; main builds the open from its records
+  CONVERSATION_PORT: 'conversation:port', // Main → preload: the port, under its ask's request id
+  CONVERSATION_ANSWER_FOLDER: 'conversation:answer-folder', // The person's answer to the folder question main last put for a session
 
   // Window identity (main -> one renderer)
   WINDOW_WORKSPACE_CHANGED: 'window:workspace-changed',

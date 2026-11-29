@@ -276,6 +276,8 @@ import type { ActivateWorkspaceResult, WorkspaceView } from '../shared/types';
 import { automationsRetryMs, automationsTickMs } from './test-mode';
 import { automationsShown, labs } from './labs';
 import { noticeTarget } from './automations/noticeTarget';
+import { setupConversations } from './machineHost/conversationIpc';
+import type { Conversations } from './machineHost/conversationIpc';
 
 // One terminal per session tab, kept alive while the session is open
 let terminalManager: TerminalManager | null = null;
@@ -295,6 +297,8 @@ let worktreeCleanupService: WorktreeCleanupService | null = null;
 let snoozer: Snoozer | null = null;
 let usageLimitService: UsageLimitService | null = null;
 let onSnoozeResume: (() => void) | null = null;
+/** Sessions' conversations on the machine host, and the host itself (`machineHost/`). */
+let conversations: Conversations | null = null;
 
 // The single writer for workspaces and sessions, shared by every window
 let workspaceService: WorkspaceService | null = null;
@@ -1107,6 +1111,16 @@ export function setupIpcHandlers(): boolean {
       return describeError(error);
     }
   };
+
+  // A session's conversation runs on the machine host, which main starts now and stops at quit;
+  // a window reaches it only through a port main relays (`machineHost/`).
+  conversations = setupConversations({
+    workspaces,
+    harnesses,
+    prepareFolder: async (workspace, session) => {
+      await rebuilder.ensureCheckout(workspace, session);
+    },
+  });
 
   const inbox = new InboxService({
     getWorkspace: (id) => workspaces.getAll().find((workspace) => workspace.id === id),
@@ -3342,7 +3356,11 @@ ${truncatedDiff}`;
       // webviews unmount, and main lets go of them (the tabs stay).
       const before = getWorkspaceFor(requesting);
       const letGoOfPages = () => {
-        if (before && before !== workspaceId) browser.detachWindow(requesting);
+        if (before && before !== workspaceId) {
+          browser.detachWindow(requesting);
+          // Its conversations' ports too: a window gets them only for its own workspace.
+          conversations?.detachWindow(requesting.webContents.id);
+        }
       };
 
       if (workspaceId === null) {
@@ -3466,6 +3484,9 @@ export function viewMemoryPort(): ViewMemoryAccess {
 }
 
 export function cleanupIpcHandlers(): void {
+  // The host itself stops at `will-quit` (`setupConversations`), once the windows are gone.
+  conversations?.dispose();
+  conversations = null;
   workspaceService = null;
   // Every view reached disk as it was set, so there is nothing to flush —
   // only the reference to drop, alongside the other services.
