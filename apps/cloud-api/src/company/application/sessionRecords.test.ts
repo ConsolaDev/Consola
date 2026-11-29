@@ -627,6 +627,37 @@ describe("a record's MCP app documents", () => {
     expect(await rowsOf('s-1')).toEqual({ entries: 0, contents: 0 });
   });
 
+  it('says a document is kept, and serves it, only once the record that keeps it is sealed', async () => {
+    await holds('s-1', 'stopped');
+    await receive(withChunks(0, [entry('s-1-html-1')], chunks(HTML)));
+    expect(await records.hasAppDocument('acme', 's-1', 's-1-html-1')).toBe(false);
+    // Rows no seal wrote, beside a record still being copied, hand out no address either.
+    await db.insert(conversationRecordAppDocumentContents).values({
+      workspaceId: 'acme',
+      sessionId: 's-1',
+      sha256: sha256(HTML),
+      bytes: Buffer.byteLength(HTML, 'utf8'),
+      content: Buffer.from(HTML, 'utf8'),
+    });
+    await db.insert(conversationRecordAppDocuments).values({
+      workspaceId: 'acme',
+      sessionId: 's-1',
+      attachmentId: 's-1-html-0',
+      sha256: sha256(HTML),
+      csp: null,
+    });
+    expect(await records.hasAppDocument('acme', 's-1', 's-1-html-0')).toBe(false);
+    expect(await gatewayAppDocument(seeing(), 's-1', 's-1-html-0', 'person-1')).toEqual({
+      kind: 'not_found',
+    });
+    await db.delete(conversationRecordAppDocuments);
+    await db.delete(conversationRecordAppDocumentContents);
+    await receive(seal('s-1', 1));
+    expect(await records.hasAppDocument('acme', 's-1', 's-1-html-1')).toBe(true);
+    expect(await records.hasAppDocument('acme', 's-1', 's-1-html-2')).toBe(false);
+    expect(await records.hasAppDocument('globex', 's-1', 's-1-html-1')).toBe(false);
+  });
+
   it('serves the gateway a document only for a person who still sees the session, read live', async () => {
     await holds('s-1', 'stopped');
     await receive(withChunks(0, [entry('s-1-html-1')], chunks(HTML)));

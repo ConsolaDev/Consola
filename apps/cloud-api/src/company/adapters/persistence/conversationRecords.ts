@@ -271,6 +271,7 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
             eq(conversationRecordAppDocumentContents.sha256, conversationRecordAppDocuments.sha256),
           ),
         )
+        .innerJoin(conversationRecords, ofSealedRecordOfDocument)
         .where(
           and(
             eq(conversationRecordAppDocuments.sessionId, sessionId),
@@ -290,6 +291,7 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
       const [row] = await db
         .select({ attachmentId: conversationRecordAppDocuments.attachmentId })
         .from(conversationRecordAppDocuments)
+        .innerJoin(conversationRecords, ofSealedRecordOfDocument)
         .where(
           and(
             eq(conversationRecordAppDocuments.workspaceId, workspaceId),
@@ -309,6 +311,17 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
     },
   };
 }
+
+/**
+ * The sealed record an app document's entry belongs to. Entries are written only in the seal's
+ * own transaction, but both reads of them join `sealed` too, so no other write of them can hand
+ * out an address or a document before the seal.
+ */
+const ofSealedRecordOfDocument = and(
+  eq(conversationRecords.workspaceId, conversationRecordAppDocuments.workspaceId),
+  eq(conversationRecords.sessionId, conversationRecordAppDocuments.sessionId),
+  eq(conversationRecords.sealed, true),
+);
 
 /** The session's record, in the workspace that holds it. */
 const ofSession = (workspaceId: string, sessionId: string) =>
