@@ -23,6 +23,7 @@ import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import { ThreadId } from '@consola/conversation';
 import { FOLDER_QUESTION_TYPE } from '@consola/runner-protocol';
 import type { RuntimeMode } from '@consola/conversation';
@@ -42,6 +43,7 @@ import {
 import type { Composition, CompositionLayer, ThreadHandle } from '../../runtime/threadRuntime.ts';
 import type { CompositionOptions } from '../../runtime/orchestration.ts';
 import {
+  decideCliGate,
   decideFolder,
   decideHeldFolder,
   folderQuestion,
@@ -56,7 +58,7 @@ import {
 } from '../core/harnessRecord.ts';
 import type { HarnessInstance } from '../core/harnessRecord.ts';
 import type { OpenRequest, OpenSessionView } from '../core/requests.ts';
-import { cliTrustsFolder, folderLoads } from './folderTrust.ts';
+import { cliTrustsFolder, cliVersion, folderLoads } from './folderTrust.ts';
 
 /**
  * A request the machine host does not carry out, and why, in words; and, when it waits for the
@@ -261,6 +263,7 @@ const makeSessions = (
 
     const fileSystem = Context.get(context, FileSystem.FileSystem);
     const path = Context.get(context, Path.Path);
+    const spawner = Context.get(context, ChildProcessSpawner.ChildProcessSpawner);
     const withFiles = <A>(effect: Effect.Effect<A, never, FileSystem.FileSystem | Path.Path>) =>
       effect.pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -278,9 +281,21 @@ const makeSessions = (
       const known = machineHarnessOf(request.harness);
       if ('refused' in known) return yield* new MachineRefused({ reason: known.refused });
       const cliTrusts =
-        held === 'none' || known.folderGate === 'cli'
-          ? false
-          : yield* withFiles(cliTrustsFolder(request.harness, request.cwd));
+        held === 'none' ? false : yield* withFiles(cliTrustsFolder(request.harness, request.cwd));
+      // A CLI that keeps an untrusted folder out itself is counted on only from the version whose
+      // gate was seen; an older one opens only where its record trusts the folder.
+      if (known.folderGate === 'cli' && known.cliGateSince !== undefined && !cliTrusts) {
+        const gate = decideCliGate({
+          harnessId: request.harness.id,
+          cwd: request.cwd,
+          since: known.cliGateSince,
+          cliTrusts,
+          version: yield* cliVersion(request.harness).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          ),
+        });
+        if (gate !== 'holds') return yield* new MachineRefused({ reason: gate.refused });
+      }
       const decision = decideHeldFolder(
         decideFolder({
           gate: known.folderGate,

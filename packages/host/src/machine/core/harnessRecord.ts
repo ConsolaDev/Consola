@@ -38,6 +38,11 @@ type MachineHarness = {
   readonly folderGate: FolderGate;
   /** With `folderGate: 'host'`: what an instance that loads nothing from its folder adds. */
   readonly withoutFolder?: Readonly<Record<string, unknown>>;
+  /**
+   * With `folderGate: 'cli'`: the first CLI version whose own gate was seen to keep an untrusted
+   * folder out. An older one opens only in a folder its record trusts (`decideCliGate`).
+   */
+  readonly cliGateSince?: string;
 };
 
 /** The desktop's drivers the machine host runs. */
@@ -50,7 +55,9 @@ export const MACHINE_HARNESSES: Readonly<Record<string, MachineHarness>> = {
     folderGate: 'host',
     withoutFolder: { settingSources: ['user'] },
   },
-  codex: { harness: 'codex', driver: 'codex', folderGate: 'cli' },
+  // `codex app-server` keeps an untrusted folder's `.codex` layer out itself (seen with codex-cli
+  // 0.172.0, CON-234); an older Codex may not, so it opens only where its record trusts the folder.
+  codex: { harness: 'codex', driver: 'codex', folderGate: 'cli', cliGateSince: '0.172.0' },
 };
 
 /**

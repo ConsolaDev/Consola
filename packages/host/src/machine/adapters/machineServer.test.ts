@@ -650,6 +650,12 @@ describe('the machine host', () => {
         configDir: join(machine.home(), '.codex-sprocket'),
         extraArgs: [],
       };
+      // Codex's record trusts the folder, so the host reads no version of it (below, the floor).
+      mkdirSync(harness.configDir, { recursive: true });
+      writeFileSync(
+        join(harness.configDir, 'config.toml'),
+        `[projects.${JSON.stringify(realpathSync(cwd))}]\ntrust_level = "trusted"\n`,
+      );
       const spec: SessionSpec = { sessionId: 'session-sprocket-codex', harness: 'codex', cwd };
       const recorded = (args: RegExp) => readCalls(record).some((cli) => args.test(cli.args));
       const until = (done: () => boolean) =>
@@ -703,6 +709,60 @@ describe('the machine host', () => {
         });
       }
       expect(machine.calls()).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "counts on Codex's own folder gate only from the version it was seen in: an older Codex opens only where its record trusts the folder",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'codex.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.171.0' });
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: join(own, 'codex'),
+        configDir: join(machine.home(), '.codex-floor'),
+        extraArgs: [],
+      };
+      mkdirSync(harness.configDir, { recursive: true });
+      const open = (sessionId: string, cwd: string) =>
+        call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { sessionId, cwd, harness });
+      const started = await startMachine(stateDir, socketPath, 'none');
+
+      // Below the floor, in a folder Codex does not trust: refused, in words, and nothing opens.
+      const untrusted = folder('mh-codex-untrusted-');
+      expect(await open('session-sprocket-old', untrusted)).toEqual({
+        status: 409,
+        json: {
+          error: `Harness sprocket-codex's CLI, 0.171.0, is older than 0.172.0, the first whose own folder-trust check was seen to keep an untrusted folder's settings out, and it does not trust ${untrusted}: update it, or trust the folder in the CLI itself, then open it again.`,
+        },
+      });
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
+      // Its version was asked of the record's own binary, from the home folder.
+      expect(readCalls(record)).toContainEqual({
+        cli: 'codex',
+        home: machine.home(),
+        claudeConfigDir: '',
+        codexHome: harness.configDir,
+        args: '--version',
+      });
+
+      // Once Codex's own record trusts the folder, the same Codex opens there.
+      writeFileSync(
+        join(harness.configDir, 'config.toml'),
+        `[projects.${JSON.stringify(realpathSync(untrusted))}]\ntrust_level = "trusted"\n`,
+      );
+      expect((await open('session-sprocket-old', untrusted)).status).toBe(201);
+
+      // At the floor, Codex keeps an untrusted folder out itself: it opens there, asking nothing.
+      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.172.0' });
+      expect((await open('session-sprocket-new', folder('mh-codex-new-'))).status).toBe(201);
+      expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );

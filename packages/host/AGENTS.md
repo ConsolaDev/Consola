@@ -1665,8 +1665,14 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     servers, hooks and exec policies; its skills still load) until Codex's own record trusts the
     folder (`[projects."<path>"] trust_level = "trusted"`). So a Codex open needs no answer and
     asks nothing: it always opens on `harness-<id>`, and a yes cannot load an untrusted folder's
-    layer either. The host does not check the Codex version, so an older Codex without that gate
-    would load it.
+    layer either (Consola writes no Codex trust). That gate is counted on only from the version it
+    was seen in (`MACHINE_HARNESSES`' `cliGateSince`, `0.172.0`; `decideCliGate`): where Codex's
+    record does not trust the folder (`readCodexFolderTrust`, harness-codex: the folder's real path
+    or its repository's, in `<CODEX_HOME>/config.toml`, else "untrusted"), the host asks the
+    record's binary its version (`codex --version`, from the home folder, with the record's
+    config folder) and refuses, in words, a Codex older than that, or one whose version it cannot
+    read, rather than run on a gate it may not have. Whether Codex should be asked too, as Claude
+    is, is the owner's call.
 
   A session with a tool policy never reaches the machine host: those stay terminal sessions,
   launched `--restricted` (root `AGENTS.md`, "Never Type Into a Confirmation Menu").
@@ -1709,7 +1715,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   folder, refused from the no's own socket, and the no's turn then run on `nofolder-<id>`; a yes, a
   restart and no answer leaving it there; an untrusted folder with no answer refused with the
   question, its `loads` named; the same open once the record's `.claude.json` trusts the folder,
-  on `harness-<id>` with no answer; a yes session refused once the answer is no); the state
+  on `harness-<id>` with no answer; a yes session refused once the answer is no); Codex's gate
+  floor (a fake Codex 0.171.0 refused in a folder its `config.toml` does not trust, its version
+  asked of the record's binary, then opened once the record trusts the folder, and a 0.172.0
+  opened in an untrusted one); the state
   folder's modes, its fresh settings and its lock; and the refusals (a harness it does not run, a
   bad body, a chunked one past the cap). That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in

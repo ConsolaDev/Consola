@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { FOLDER_QUESTION_LOADS_MAX, readFolderQuestion } from '@consola/runner-protocol';
-import { decideFolder, decideHeldFolder, folderQuestion } from './folderTrust.ts';
+import {
+  decideCliGate,
+  decideFolder,
+  decideHeldFolder,
+  folderQuestion,
+  versionAtLeast,
+} from './folderTrust.ts';
 
 describe('the folder-trust rule', () => {
   it("loads the folder where the CLI trusts it, else on the person's yes, and nothing on their no", () => {
@@ -56,5 +62,31 @@ describe('the folder-trust rule', () => {
     });
     const many = Array.from({ length: FOLDER_QUESTION_LOADS_MAX + 5 }, (_, at) => `f${at}`);
     expect(folderQuestion('/w', 'work', many).loads).toHaveLength(FOLDER_QUESTION_LOADS_MAX);
+  });
+});
+
+describe('a CLI that keeps folders out itself', () => {
+  it('counts a version at or after the floor, never a pre-release of it or one it cannot read', () => {
+    expect(versionAtLeast('0.172.0', '0.172.0')).toBe(true);
+    expect(versionAtLeast('0.173.1', '0.172.0')).toBe(true);
+    expect(versionAtLeast('1.0.0', '0.172.0')).toBe(true);
+    expect(versionAtLeast('0.172.1-alpha.2', '0.172.0')).toBe(true);
+    expect(versionAtLeast('0.171.9', '0.172.0')).toBe(false);
+    expect(versionAtLeast('0.172.0-alpha.1', '0.172.0')).toBe(false);
+    expect(versionAtLeast('codex-cli 0.172.0', '0.172.0')).toBe(false);
+    expect(versionAtLeast(null, '0.172.0')).toBe(false);
+  });
+
+  it('opens where the CLI trusts the folder or its gate is new enough, and refuses in words below it', () => {
+    const gate = { harnessId: 'sprocket-codex', cwd: '/Users/sprocket/catalog-portal', since: '0.172.0' };
+    expect(decideCliGate({ ...gate, cliTrusts: false, version: '0.172.0' })).toBe('holds');
+    expect(decideCliGate({ ...gate, cliTrusts: true, version: '0.150.0' })).toBe('holds');
+    expect(decideCliGate({ ...gate, cliTrusts: false, version: '0.150.0' })).toEqual({
+      refused:
+        "Harness sprocket-codex's CLI, 0.150.0, is older than 0.172.0, the first whose own folder-trust check was seen to keep an untrusted folder's settings out, and it does not trust /Users/sprocket/catalog-portal: update it, or trust the folder in the CLI itself, then open it again.",
+    });
+    expect(decideCliGate({ ...gate, cliTrusts: false, version: null })).toMatchObject({
+      refused: expect.stringContaining('of a version it could not read'),
+    });
   });
 });

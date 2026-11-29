@@ -84,3 +84,43 @@ export function folderQuestion(
 /** Why an open waits for the person's answer, in words. */
 export const folderQuestionReason = (cwd: string, harnessId: string): string =>
   `Harness ${harnessId}'s CLI does not trust ${cwd}: ask the person whether the folder's own settings, hooks and MCP servers may load, then open it again with their answer (folderAnswer).`;
+
+/** A CLI version, `major.minor.patch` with an optional pre-release, as numbers to compare. */
+const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Whether `version` is `floor` or later. A pre-release of a version counts before it, and a
+ * version this cannot read counts before every floor: a gate the CLI may not have is not counted
+ * on.
+ */
+export function versionAtLeast(version: string | null, floor: string): boolean {
+  const have = version === null ? null : VERSION.exec(version.trim());
+  const need = VERSION.exec(floor);
+  if (have === null || need === null) return false;
+  for (const index of [1, 2, 3]) {
+    const difference = Number(have[index]) - Number(need[index]);
+    if (difference !== 0) return difference > 0;
+  }
+  return have[4] === undefined || need[4] !== undefined;
+}
+
+/**
+ * For a harness whose CLI keeps an untrusted folder out itself (`cli`), whether the machine host
+ * may count on that gate: where the CLI's own record trusts the folder there is nothing to keep
+ * out, and elsewhere only a version at or after the first one whose gate was seen keep the
+ * folder's settings out (`since`) is counted on. Below it the open is refused, in words, rather
+ * than run on a gate the CLI may not have.
+ */
+export function decideCliGate(input: {
+  readonly harnessId: string;
+  readonly cwd: string;
+  readonly since: string;
+  readonly cliTrusts: boolean;
+  readonly version: string | null;
+}): 'holds' | { readonly refused: string } {
+  if (input.cliTrusts || versionAtLeast(input.version, input.since)) return 'holds';
+  const version = input.version === null ? 'of a version it could not read' : input.version;
+  return {
+    refused: `Harness ${input.harnessId}'s CLI, ${version}, is older than ${input.since}, the first whose own folder-trust check was seen to keep an untrusted folder's settings out, and it does not trust ${input.cwd}: update it, or trust the folder in the CLI itself, then open it again.`,
+  };
+}
