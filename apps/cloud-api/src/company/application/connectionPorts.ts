@@ -6,6 +6,7 @@ import type {
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import type { McpCallRecord, RelayRun } from '../domain/relay.js';
 import type { Sealed } from '../domain/slack.js';
 
 /**
@@ -56,6 +57,11 @@ export type ConnectionStore = {
     connectionId: string,
     list: Omit<ToolList, 'liveHash'>,
   ): Promise<void>;
+  /**
+   * Notes the tool list a server gave live, as one conditional update: only when `seenAt` is later
+   * than both the checked list's `readAt` and the live note already kept. An equal hash is noted
+   * too, which clears a "changed" when a server's tools change back.
+   */
   noteLiveHash(
     workspaceId: string,
     connectionId: string,
@@ -69,6 +75,45 @@ export type ConnectionStore = {
   setHealth(workspaceId: string, connectionId: string, health: ConnectionHealth): Promise<void>;
   /** The connection with its secret, grants, tools and calls. */
   remove(workspaceId: string, connectionId: string): Promise<'removed' | 'not_found'>;
+  /**
+   * Keeps calls agents made through the relay, and notes the live tool lists they carried
+   * (`noteLiveHash`'s rule), in one transaction: all or none, so a report sent again after a
+   * failure never records its calls twice. A call whose connection is not there fails the whole
+   * write (its foreign key): the caller drops those first.
+   */
+  recordCalls(calls: readonly McpCallRecord[], notes?: readonly LiveHashNote[]): Promise<void>;
+};
+
+/** A live tool list's hash, as one connection's server gave it when a call started. */
+export type LiveHashNote = {
+  workspaceId: string;
+  connectionId: string;
+  liveHash: string;
+  seenAt: string;
+};
+
+/** Makes a run's relay token, and hashes one the relay presents. It never logs. */
+export type RelayTokens = {
+  /**
+   * A new token, 32 random bytes and a 16-byte tag of them under the relay's secret, in
+   * base64url (64 letters), and its hash: only the hash is kept.
+   */
+  mint(): { token: string; hash: string };
+  /** A token's SHA-256, in hex. */
+  hashOf(token: string): string;
+};
+
+/**
+ * Where a run's relay token is kept: by its hash, never the token, one per session, with the
+ * servers the run was given. Every method throws when the database does not answer.
+ */
+export type RelayTokenStore = {
+  /** Keeps a run's token by its hash. A second token for one session throws: one per run. */
+  insert(run: RelayRun, tokenHash: string): Promise<void>;
+  /** The run whose token hashes to `tokenHash`, or null: none, or a row whose servers do not parse. */
+  findByHash(tokenHash: string): Promise<RelayRun | null>;
+  /** The runs of these sessions, whoever's, in no order. A row whose servers do not parse is left out. */
+  findForSessions(sessionIds: readonly string[]): Promise<RelayRun[]>;
 };
 
 /**

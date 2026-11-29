@@ -3,6 +3,7 @@
 //   pnpm dev:cloud:all                    everything below
 //   pnpm dev:cloud:all --no-runner        leave the runner out
 //   pnpm dev:cloud:all --no-tunnel        leave the tunnel out
+//   pnpm dev:cloud:all --no-relay         leave the relay out
 //
 //   api     apps/cloud-api on 127.0.0.1:3100, restarting on every edit (tsx watch)
 //   web     apps/cloud-web on http://localhost:5175 (Vite)
@@ -14,6 +15,9 @@
 //           packages/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET (a runner's
 //           .env still at packages/host/.env, where it lived before the runner was a package of
 //           its own, is read there, with a line saying to move it)
+//   relay   apps/relay on 3300 (the run door) and 3301 (the internal door), restarting on every
+//           edit: only when apps/cloud-api/.env sets RELAY_SECRET, RELAY_URL and
+//           RELAY_INTERNAL_URL. Its settings come from that .env, so it needs no .env of its own
 //   tunnel  the Cloudflare tunnel that brings GitHub's and Slack's hooks to the API: only when
 //           apps/cloud-api/.env sets CLOUDFLARE_TUNNEL_TOKEN and no cloudflared tunnel is
 //           running already (one started by hand is left alone)
@@ -27,6 +31,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
+import { relayEnv, relaySkipped } from './dev-relay.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const API_ENV = 'apps/cloud-api/.env';
@@ -46,7 +51,7 @@ const port = apiEnv.PORT || '3100';
 // ── Output ──────────────────────────────────────────────────────────────────────────────────
 
 const useColor = process.stdout.isTTY;
-const COLORS = { dev: 90, api: 36, web: 35, gateway: 32, runner: 33, tunnel: 34 };
+const COLORS = { dev: 90, api: 36, web: 35, gateway: 32, runner: 33, tunnel: 34, relay: 95 };
 
 function log(name, line) {
   const label = `[${name}]`.padEnd(9);
@@ -209,6 +214,7 @@ if (!existsSync(`${ROOT}/${API_ENV}`)) {
 const runnerWhy = runnerSkipped();
 const tunnelWhy = tunnelSkipped();
 const gatewayWhy = gatewaySkipped();
+const relayWhy = relaySkipped(apiEnv, API_ENV, flags);
 
 say('building the packages the apps load…');
 const build = spawnSync(
@@ -222,6 +228,7 @@ const build = spawnSync(
     '--filter=@consola/cloud-web^...',
     ...(gatewayWhy ? [] : ['--filter=@consola/session-gateway^...']),
     ...(runnerWhy ? [] : ['--filter=@consola/runner^...']),
+    ...(relayWhy ? [] : ['--filter=@consola/relay^...']),
     '--output-logs=errors-only',
   ],
   { cwd: ROOT, stdio: 'inherit' },
@@ -235,6 +242,7 @@ process.on('exit', () => signalAll('SIGKILL'));
 say(`web     http://localhost:5175`);
 say(`api     http://127.0.0.1:${port}`);
 say(`gateway ${gatewayWhy ?? `${apiEnv.SESSION_GATEWAY_URL} (each session at its own address)`}`);
+say(`relay   ${relayWhy ?? 'http://127.0.0.1:3300 (run door), 3301 (internal door)'}`);
 say(`runner  ${runnerWhy ?? 'starts once the API answers'}`);
 if (!runnerWhy && runnerEnvFile === OLD_RUNNER_ENV) {
   say(
@@ -249,6 +257,12 @@ start('web', 'pnpm', ['--filter', '@consola/cloud-web', 'run', 'dev'], { essenti
 if (!gatewayWhy) {
   start('gateway', 'pnpm', ['--filter', '@consola/session-gateway', 'run', 'dev'], {
     env: gatewayEnv(),
+  });
+}
+
+if (!relayWhy) {
+  start('relay', 'pnpm', ['--filter', '@consola/relay', 'run', 'dev'], {
+    env: relayEnv(apiEnv, port),
   });
 }
 

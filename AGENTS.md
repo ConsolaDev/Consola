@@ -13,7 +13,7 @@ Consola is an Electron desktop application that provides a structured AI-assiste
 ```bash
 pnpm run dev              # Full dev environment (Vite HMR + tsc --watch + Electron auto-restart)
 pnpm run dev:cloud        # Consola Cloud: the API (3100) and the web app (5175)
-pnpm run dev:cloud:all    # All of it locally: API, web, session gateway, runner and hooks tunnel (tools/dev-cloud.mjs)
+pnpm run dev:cloud:all    # All of it locally: API, web, session gateway, relay, runner and hooks tunnel (tools/dev-cloud.mjs)
 pnpm run build            # Production build (all processes)
 pnpm start                # Run production build
 pnpm run test:e2e         # Run Playwright E2E tests
@@ -72,7 +72,9 @@ All commands above run from the repository root. The pnpm workspace contains
 `apps/desktop` (`consola`), `apps/website` (`@consola/website`),
 `apps/cloud-api` (`@consola/cloud-api`), `apps/cloud-web`
 (`@consola/cloud-web`), `apps/session-gateway` (`@consola/session-gateway`,
-AGPL, between the browser and every cloud session's host),
+AGPL, between the browser and every cloud session's host), `apps/relay`
+(`@consola/relay`, AGPL, between cloud sessions and the MCP servers their
+factories connect),
 `packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
@@ -340,6 +342,17 @@ move to a Cloudflare Worker; it imports no workspace package but
 `@consola/runner-protocol`. With no gateway configured, a pass names the
 sandbox's own address, which no browser can reach.
 
+A cloud run's agents reach the MCP servers their factory connects only
+through the relay (`apps/relay`, its own `AGENTS.md`), the gateway's mirror:
+a small service deployed apart from the API that carries a sandbox out to the
+servers an admin chose, so a connection's credential never enters a sandbox.
+It holds no database and no keys: it asks the API's relay routes
+(`POST /api/relay/resolve`, `POST /api/relay/calls`, with `RELAY_SECRET`)
+what a run's token reaches, and every connection it makes goes through one
+guard (`adapters/net/guardedFetch.ts`: https only, public addresses only,
+the address checked the address connected, no redirect, a size and a time).
+It imports no workspace package.
+
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four
 exceptions. `cloud-api`'s `company` part, and only it (with the ring's own
@@ -395,9 +408,10 @@ in every cloud app, a new app included:
   `fetch` in its services.
 - The package graph cannot see a file read across apps, so
   `.github/scripts/ci-scope.mjs` checks the client with every change to the
-  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway`, whose
-  client of the gateway routes is typed the same way:
-  `src/adapters/api/apiContract.ts`), and a new pair is added there.
+  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway` and
+  `cloud-api` → `relay`, whose clients of the gateway's and the relay's
+  routes are typed the same way: `src/adapters/api/apiContract.ts`), and a
+  new pair is added there.
 
 `apps/cloud-api/AGENTS.md` ("The contract") holds the details and the
 library's traps.

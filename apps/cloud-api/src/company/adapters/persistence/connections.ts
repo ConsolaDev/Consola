@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm';
-import type { ConnectionStore } from '../../application/connectionPorts.js';
+import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import type { ConnectionStore, LiveHashNote } from '../../application/connectionPorts.js';
 import { MCP_PROVIDER } from '../../domain/mcpConnections.js';
 import type {
   Grant,
@@ -13,6 +13,7 @@ import {
   connectionSecrets,
   connectionTools,
   connections,
+  mcpCalls,
 } from './connectionTables.js';
 import type { Database } from './database.js';
 import { UNIQUE_VIOLATION, failedWith } from './sqlState.js';
@@ -135,6 +136,27 @@ const grantRow = (workspaceId: string, grant: Grant): typeof connectionGrants.$i
 
 const here = (workspaceId: string, connectionId: string) =>
   and(eq(connections.workspaceId, workspaceId), eq(connections.connectionId, connectionId));
+
+/**
+ * Notes a live tool list on a connection's tools row, as one conditional update: only when
+ * `seenAt` is later than both the list's own `read_at` (a Check since reads the server afresh) and
+ * the live note already kept (a batch reported late never overwrites a newer one). `db` is the
+ * database or a transaction.
+ */
+async function noteLive(db: Pick<Database, 'update'>, note: LiveHashNote): Promise<void> {
+  const seenAt = new Date(note.seenAt);
+  await db
+    .update(connectionTools)
+    .set({ liveHash: note.liveHash, liveSeenAt: seenAt })
+    .where(
+      and(
+        eq(connectionTools.workspaceId, note.workspaceId),
+        eq(connectionTools.connectionId, note.connectionId),
+        lt(connectionTools.readAt, seenAt),
+        or(isNull(connectionTools.liveSeenAt), lt(connectionTools.liveSeenAt, seenAt)),
+      ),
+    );
+}
 
 export function createConnectionStore(db: Database): ConnectionStore {
   const exists = async (workspaceId: string, connectionId: string): Promise<boolean> =>
@@ -306,15 +328,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
     },
 
     async noteLiveHash(workspaceId, connectionId, liveHash, seenAt) {
-      await db
-        .update(connectionTools)
-        .set({ liveHash, liveSeenAt: new Date(seenAt) })
-        .where(
-          and(
-            eq(connectionTools.workspaceId, workspaceId),
-            eq(connectionTools.connectionId, connectionId),
-          ),
-        );
+      await noteLive(db, { workspaceId, connectionId, liveHash, seenAt });
     },
 
     async forgetTools(workspaceId, connectionId) {
@@ -349,6 +363,31 @@ export function createConnectionStore(db: Database): ConnectionStore {
 
     async setHealth(workspaceId, connectionId, health) {
       await db.update(connections).set({ health }).where(here(workspaceId, connectionId));
+    },
+
+    async recordCalls(calls, notes = []) {
+      if (calls.length === 0 && notes.length === 0) return;
+      await db.transaction(async (tx) => {
+        if (calls.length > 0) {
+          await tx.insert(mcpCalls).values(
+            calls.map((call) => ({
+              workspaceId: call.workspaceId,
+              callId: call.callId,
+              sessionId: call.sessionId,
+              factoryId: call.factoryId,
+              connectionId: call.connectionId,
+              server: call.server,
+              tool: call.tool,
+              startedAt: new Date(call.startedAt),
+              durationMs: call.durationMs,
+              outcome: call.outcome,
+              refusal: call.refusal,
+              responseBytes: call.responseBytes,
+            })),
+          );
+        }
+        for (const note of notes) await noteLive(tx, note);
+      });
     },
 
     async remove(workspaceId, connectionId) {
