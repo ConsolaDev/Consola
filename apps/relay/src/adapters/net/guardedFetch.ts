@@ -35,7 +35,10 @@ export type GuardOptions = {
 
 /**
  * Addresses the relay never connects to: this machine, the local network, and the ranges that
- * never route. Copied from the desktop's `workItemAssets.ts` (no app imports another).
+ * never route. The desktop's `workItemAssets.ts` list (copied: no app imports another), and four
+ * IPv6 ranges that carry an IPv4 address or lead nowhere public: 6to4 and Teredo (RFC 7526,
+ * deprecated: a relay of theirs reaches whatever IPv4 address the address carries), site-local
+ * (deprecated) and the discard prefix.
  */
 const NON_PUBLIC = new BlockList();
 for (const [network, prefix] of [
@@ -58,6 +61,10 @@ for (const [network, prefix] of [
   ['fc00::', 7],
   ['fe80::', 10],
   ['ff00::', 8],
+  ['2002::', 16],
+  ['2001::', 32],
+  ['fec0::', 10],
+  ['100::', 64],
 ] as const) {
   NON_PUBLIC.addSubnet(network, prefix, 'ipv6');
 }
@@ -68,7 +75,7 @@ LOOPBACK_V4.addSubnet('127.0.0.0', 8, 'ipv4');
 /** The names `http` may go to, with `allowLoopback`, as a URL's `hostname` spells them. */
 const LOOPBACK_NAMES = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
-type Place = 'public' | 'loopback' | 'private';
+export type Place = 'public' | 'loopback' | 'private';
 
 /** The eight 16-bit groups of an IPv6 address (its zone left out), or null. */
 function groupsOf(address: string): number[] | null {
@@ -100,7 +107,7 @@ const zeros = (groups: number[], count: number): boolean =>
   groups.slice(0, count).every((group) => group === 0);
 
 /** Where an address leads. Anything that cannot be read as the family it claims is private. */
-function placeOf(address: string, family: 4 | 6): Place {
+export function placeOf(address: string, family: 4 | 6): Place {
   if (isIP(address) !== family) return 'private';
   if (family === 4) {
     if (LOOPBACK_V4.check(address, 'ipv4')) return 'loopback';
@@ -108,12 +115,18 @@ function placeOf(address: string, family: 4 | 6): Place {
   }
   const groups = groupsOf(address);
   if (groups === null) return 'private';
-  const [, , , , , sixth = 0, seventh = 0, eighth = 0] = groups;
+  const [first, second, , , fifth = 0, sixth = 0, seventh = 0, eighth = 0] = groups;
+  const carried = ipv4Of(seventh, eighth);
+  const publicOnly = (): Place => (placeOf(carried, 4) === 'public' ? 'public' : 'private');
   // ::ffff:0:0/96, an IPv4 address written as IPv6: it leads where that IPv4 address does.
-  if (zeros(groups, 5) && sixth === 0xff_ff) return placeOf(ipv4Of(seventh, eighth), 4);
-  // 64:ff9b::/96, NAT64's prefix: public only when the IPv4 address it carries is.
-  if (groups[0] === 0x64 && groups[1] === 0xff_9b && zeros(groups.slice(2), 4)) {
-    return placeOf(ipv4Of(seventh, eighth), 4) === 'public' ? 'public' : 'private';
+  if (zeros(groups, 5) && sixth === 0xff_ff) return placeOf(carried, 4);
+  // ::ffff:0:0:0/96, SIIT's IPv4-translated addresses: a translator's, so never this machine.
+  if (zeros(groups, 4) && fifth === 0xff_ff && sixth === 0) return publicOnly();
+  // 64:ff9b::/32, NAT64's: its well-known /96 is public only when the IPv4 address it carries is.
+  // The rest is local-use (64:ff9b:1::/48, RFC 8215), whose prefix length, so where it carries
+  // an IPv4 address, only its network knows, or not assigned: neither is public.
+  if (first === 0x64 && second === 0xff_9b) {
+    return zeros(groups.slice(2), 4) ? publicOnly() : 'private';
   }
   if (zeros(groups, 7) && eighth === 1) return 'loopback';
   // ::/96: `::`, and the IPv4-compatible addresses IPv6 gave up on.

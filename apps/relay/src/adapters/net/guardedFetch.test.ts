@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Refused } from '../../domain/refused.js';
 import type { RefusalReason } from '../../domain/refused.js';
-import { guardedFetch } from './guardedFetch.js';
+import { guardedFetch, placeOf } from './guardedFetch.js';
 import type { Lookup } from './guardedFetch.js';
 
 /**
@@ -104,6 +104,53 @@ const failureOf = async (work: Promise<unknown>): Promise<Error> => {
   throw new Error('expected a failure');
 };
 
+describe('placeOf', () => {
+  it.each([
+    // Public, and loopback.
+    ['203.0.113.7', 4, 'public'],
+    ['8.8.8.8', 4, 'public'],
+    ['2001:db8::7', 6, 'public'],
+    ['::ffff:8.8.8.8', 6, 'public'],
+    ['64:ff9b::808:808', 6, 'public'],
+    ['::ffff:0:808:808', 6, 'public'],
+    ['127.0.0.1', 4, 'loopback'],
+    ['::1', 6, 'loopback'],
+    ['::ffff:127.0.0.1', 6, 'loopback'],
+    // The desktop's block list, and the IPv4 an IPv6 address carries.
+    ['10.0.0.5', 4, 'private'],
+    ['169.254.169.254', 4, 'private'],
+    ['100.64.0.9', 4, 'private'],
+    ['::ffff:a9fe:a9fe', 6, 'private'],
+    ['64:ff9b::7f00:1', 6, 'private'],
+    ['fd00::5', 6, 'private'],
+    ['fe80::1%en0', 6, 'private'],
+    ['::', 6, 'private'],
+    ['::a9fe:a9fe', 6, 'private'],
+    // 6to4 and Teredo, whichever address they carry.
+    ['2002:808:808::1', 6, 'private'],
+    ['2002:a00:5::', 6, 'private'],
+    ['2002:7f00:1::', 6, 'private'],
+    ['2002:a9fe:a9fe::1', 6, 'private'],
+    ['2001::1', 6, 'private'],
+    ['2001:0:4136:e378:8000:63bf:f5ff:fffa', 6, 'private'],
+    // Local-use NAT64, and NAT64's well-known prefix outside its /96.
+    ['64:ff9b:1::808:808', 6, 'private'],
+    ['64:ff9b:1:abcd:a:0:500:0', 6, 'private'],
+    ['64:ff9b:0:1::808:808', 6, 'private'],
+    // SIIT carrying a private address (never loopback), site-local, discard.
+    ['::ffff:0:a00:5', 6, 'private'],
+    ['::ffff:0:7f00:1', 6, 'private'],
+    ['fec0::1', 6, 'private'],
+    ['100::1', 6, 'private'],
+    ['100::ffff:ffff:ffff:ffff', 6, 'private'],
+    // What is no address of the family it claims.
+    ['sprocket', 4, 'private'],
+    ['::1', 4, 'private'],
+  ] as const)('places %s (IPv%i) as %s', (address, family, place) => {
+    expect(placeOf(address, family)).toBe(place);
+  });
+});
+
 describe('guardedFetch', () => {
   it('refuses http to a public host', async () => {
     const lookup = answering([PUBLIC_V4]);
@@ -134,6 +181,14 @@ describe('guardedFetch', () => {
     ['a loopback address', [PUBLIC_V4, { address: '127.0.0.1', family: 4 }]],
     ['a CGNAT address', [PUBLIC_V6, { address: '100.64.0.9', family: 4 }]],
     ['something that is no address', [PUBLIC_V4, { address: 'sprocket', family: 4 }]],
+    ['a 6to4 address carrying 10.0.0.5', [PUBLIC_V6, { address: '2002:a00:5::', family: 6 }]],
+    [
+      'a Teredo address',
+      [PUBLIC_V6, { address: '2001:0:4136:e378:8000:63bf:f5ff:fffa', family: 6 }],
+    ],
+    ['an SIIT address carrying 10.0.0.5', [PUBLIC_V4, { address: '::ffff:0:a00:5', family: 6 }]],
+    ['a site-local address', [PUBLIC_V6, { address: 'fec0::5', family: 6 }]],
+    ['a discard address', [PUBLIC_V6, { address: '100::5', family: 6 }]],
   ] as const)(
     'refuses a host whose answers mix a public and a private address: %s',
     async (_, answers) => {
@@ -154,6 +209,21 @@ describe('guardedFetch', () => {
         '[::a9fe:a9fe]',
         '[fe80::1]',
         '[fd00:ec2::254]',
+        // 6to4 and Teredo (RFC 7526, deprecated), whichever address they carry.
+        '[2002:a9fe:a9fe::1]',
+        '[2002:7f00:1::]',
+        '[2002:a00:5::]',
+        '[2001::1]',
+        '[2001:0:4136:e378:8000:63bf:f5ff:fffa]',
+        // Local-use NAT64 (RFC 8215), whose prefix length (so where it carries an IPv4 address)
+        // only its network knows, and NAT64's well-known prefix outside its /96.
+        '[64:ff9b:1::a9fe:a9fe]',
+        '[64:ff9b:1:abcd:a:0:500:0]',
+        '[64:ff9b:0:1::a9fe:a9fe]',
+        // SIIT's IPv4-translated addresses, site-local and discard.
+        '[::ffff:0:a9fe:a9fe]',
+        '[fec0::a9fe:a9fe]',
+        '[100::a9fe:a9fe]',
       ]) {
         expect([host, await refusalOf(fetch(`https://${host}/latest/meta-data/`))]).toEqual([
           host,
@@ -170,6 +240,12 @@ describe('guardedFetch', () => {
       { address: '::ffff:a9fe:a9fe', family: 6 },
       { address: '64:ff9b::a9fe:a9fe', family: 6 },
       { address: 'fe80::1%en0', family: 6 },
+      { address: '2002:a9fe:a9fe::1', family: 6 },
+      { address: '2001::1', family: 6 },
+      { address: '64:ff9b:1::a9fe:a9fe', family: 6 },
+      { address: '::ffff:0:a9fe:a9fe', family: 6 },
+      { address: 'fec0::1', family: 6 },
+      { address: '100::1', family: 6 },
     ] as const) {
       const fetch = guard({ allowLoopback: true, lookup: answering([address]) });
       expect([address.address, await refusalOf(fetch(`https://${NAME}/`))]).toEqual([
