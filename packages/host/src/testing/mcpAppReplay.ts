@@ -21,6 +21,28 @@ import type { ReplayTranscript } from './replay.ts';
 /** The fixture whose recorded Claude calls an MCP server's tools. */
 export const MCP_APP_REPLAY_FIXTURE = 'claude_mcp_tool_presentation';
 
+/**
+ * The claude.ai connector the fixture's Claude calls, as a stand-in: its scrape names a `ui://`
+ * document, so the scrape is drawn as an app, with the policy it declares; its map is read-only,
+ * its crawl writes, and one tool is the model's alone. `document` is the scrape's document.
+ */
+export const replayScrapeApp = (
+  document = '<!doctype html><html><body>Sprocket scrape</body></html>',
+): ReplayMcpApp => ({
+  server: 'claude.ai Firecrawl',
+  tools: [
+    { name: 'firecrawl_scrape', _meta: { ui: { resourceUri: 'ui://firecrawl/scrape.html' } } },
+    { name: 'firecrawl_map', annotations: { readOnly: true } },
+    { name: 'firecrawl_crawl' },
+    { name: 'firecrawl_agent_only', _meta: { ui: { visibility: ['model'] } } },
+  ],
+  documents: { 'ui://firecrawl/scrape.html': document },
+  policies: {
+    'ui://firecrawl/scrape.html': { connectDomains: ['https://catalog-portal.sprocket.test'] },
+  },
+  results: { firecrawl_map: { content: [{ type: 'text', text: 'mapped' }] } },
+});
+
 /** What the CLI says it can do for MCP Apps; without them Claude's adapter draws no app. */
 const MCP_APP_CAPABILITIES = [
   'mcp_tool_ui_meta_v1',
@@ -38,6 +60,11 @@ export interface ReplayMcpApp {
   }>;
   /** Each document by its `ui://` address. */
   readonly documents: Readonly<Record<string, string>>;
+  /**
+   * The content security policy a document declares (its `_meta.ui.csp`, t3's `McpAppCsp`), by
+   * its `ui://` address; none when left out.
+   */
+  readonly policies?: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
   /** What each tool answers an app's call with (MCP's `CallToolResult`), by its name. */
   readonly results: Readonly<Record<string, unknown>>;
 }
@@ -80,7 +107,18 @@ export const replayMcpAnswers = (app: ReplayMcpApp): ClaudeReplayMcp => ({
     const html = server === app.server ? app.documents[uri] : undefined;
     return html === undefined
       ? Effect.die(`The replay's ${server} has no document at ${uri}.`)
-      : Effect.succeed({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: html }] });
+      : Effect.succeed({
+          contents: [
+            {
+              uri,
+              mimeType: MCP_APP_MIME_TYPE,
+              text: html,
+              ...(app.policies?.[uri] === undefined
+                ? {}
+                : { _meta: { ui: { csp: app.policies[uri] } } }),
+            },
+          ],
+        });
   },
   callMcpTool: ({ tool, arguments: args }) => {
     const name = app.tools.find(
