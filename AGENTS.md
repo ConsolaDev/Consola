@@ -374,10 +374,16 @@ either, so any layer of `company` may import it. `cloud-web`'s `domain`
 imports it too, and only there (its `boundary.test.ts`), so a factory's
 definition page checks the files as the person edits them with the very rules
 the API saves them by. It holds no Node builtin, so it loads in a browser
-(its `sha256.test.ts`). Last, `cloud-web`'s `ui` imports `packages/agent-ui`
-(`@consola/agent-ui`, MIT), the chat a running cloud session's page mounts,
-with its stylesheet, and only there, never in `domain`, `services` or a
-test. Setup is in `apps/cloud-api/README.md`. Before changing a cloud app,
+(its `sha256.test.ts`). Last, a running cloud session's chat: `cloud-web`'s
+`ui` imports `packages/conversation-ui` (`@consola/conversation-ui`), the
+conversation's view the session's page mounts, with its stylesheet, which
+opens no connection; and its `services` import `packages/conversation-client`
+(`@consola/conversation-client`, MIT) with the wire it speaks,
+`packages/conversation` (`@consola/conversation`, MIT), which hold the
+connection to the session's host (through the session gateway, with the
+API's pass). Each only there, never in `domain` or a test, and `ui` never
+the client or `effect`, so it opens no socket. Setup is in
+`apps/cloud-api/README.md`. Before changing a cloud app,
 read its own `AGENTS.md` (`apps/cloud-api/AGENTS.md`,
 `apps/cloud-web/AGENTS.md`): it holds the layer rules and the dependency rule
 that keeps them apart.
@@ -591,7 +597,9 @@ serves t3's RPC behind a session pass, the Consola packages it imports being
 `@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`,
 `@consola/harness-pi`), and, in its tests, `@consola/harness-testing` and their replay kits, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
-t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Beside them,
+t3's chat view behind `AgentChat`, which no app mounts any more: `cloud-web` draws a cloud
+session with `conversation-ui` since 42.31 (CON-199), and `agent-ui` goes in 42.55 (CON-223).
+Beside them,
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
 it dials the cloud app's runner socket and starts each session in a sandbox through
 `@consola/sandbox` (on E2B, from the `consola-session` template in
