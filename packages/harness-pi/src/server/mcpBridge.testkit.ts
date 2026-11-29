@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
-import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { PI_CONSOLA_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 
 interface RegisteredTool {
   readonly name: string;
@@ -95,18 +95,18 @@ export async function loadMcpBridge(
     outputSchema: { type: "object", properties: { count: { type: "number" } } },
   }));
   const source = NodeModule.stripTypeScriptTypes(
-    PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+    PI_CONSOLA_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
       "export default async function",
       "async function",
     ),
   );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\nconsolaMcpExtension(pi)`, {
     process: {
       env: {
-        T3_MCP_URL: "http://fixture.invalid/mcp",
-        T3_MCP_BEARER_TOKEN: "fixture-token",
-        T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
-        T3_PI_RUNTIME_MODE: options.runtimeMode,
+        CONSOLA_MCP_URL: "http://fixture.invalid/mcp",
+        CONSOLA_MCP_BEARER_TOKEN: "fixture-token",
+        CONSOLA_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
+        CONSOLA_PI_RUNTIME_MODE: options.runtimeMode,
       },
     },
     AbortSignal,

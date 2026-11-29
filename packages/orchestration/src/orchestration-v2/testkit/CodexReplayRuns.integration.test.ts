@@ -132,7 +132,7 @@ describe("Codex replays through the orchestration", () => {
     Effect.gen(function* () {
       const { scenario, prompt, entries } = capacityRecoverTranscript();
     const fs = yield* FileSystem.FileSystem;
-    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-capacity-retry-" });
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "consola-capacity-retry-" });
     const localTranscript = yield* decodeReplayTranscriptJson(
       (yield* encodeReplayTranscriptJson(
         makeCodexReplayTranscript({ scenario, entries }),
@@ -224,7 +224,7 @@ describe("Codex replays through the orchestration", () => {
     const transcript = makeBackgroundStopTranscript(true);
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-stop-workspace-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "consola-bg-stop-workspace-" });
       const localTranscript = yield* decodeReplayTranscriptJson(
         (yield* encodeReplayTranscriptJson(transcript)).replaceAll(
           yield* encodeStringJson("/workspace"),
@@ -351,7 +351,7 @@ describe("Codex replays through the orchestration", () => {
   it.effect("ends a background command when its Codex process is gone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-stale-workspace-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "consola-bg-stale-workspace-" });
       const staleTranscript = makeCodexReplayTranscript({
         scenario: "codex-bg-stop-untracked",
         entries: [
@@ -451,7 +451,7 @@ describe("Codex replays through the orchestration", () => {
   it.effect("records a command's late result after its run stopped listening", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-late-result-workspace-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "consola-bg-late-result-workspace-" });
       const transcript = makeCodexReplayTranscript({
         scenario: "codex-bg-late-result",
         entries: [

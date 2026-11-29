@@ -86,7 +86,7 @@ There is no root export; import the narrowest subpath, as in t3.
   folded as a terminal shows it), `./user-message` (a sent message's file
   cards and context chips, and who it is drawn as from: an MCP app's message,
   `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
-  summary types), `./t3ToolSummary`: the presentation helpers a view draws a
+  summary types), `./consolaToolSummary`: the presentation helpers a view draws a
   timeline with.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
   `/clear`, a side chat, usage limits, Codex feedback) and
@@ -346,8 +346,8 @@ fork drops or what a browser bundle may not hold:
 - **Kept, with their tests:** `mcpApps/host.ts` (edited by 42.42, CON-210: it
   names itself `consola`, offers downloads only when it is handed a
   `downloadFile`, and holds `decideMcpAppToolCall`), `work-log/` (`commandLabel`,
-  `itemDetail`, `presentation`, `scrollAnchor`, `t3ToolSentences`,
-  `toolPresentation`, `userInput`), `t3ToolSummary.ts`, `providerClients.ts`,
+  `itemDetail`, `presentation`, `scrollAnchor`, `consolaToolSentences`,
+  `toolPresentation`, `userInput`), `consolaToolSummary.ts`, `providerClients.ts`,
   `state/threadStream.ts`, `state/orchestrationV2Projection.ts`,
   `state/threadHistoryMerge.ts`, `state/pendingUserInput.ts`,
   `state/turnItemPresentation.ts`, `state/orchestrationV2TestFixtures.ts`,

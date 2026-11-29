@@ -30,7 +30,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
   const fs = yield* FileSystem.FileSystem;
   const run: TextGenerationOperations.Runner = Effect.fn("AcpRegistryTextGeneration.run")(
     function* (request) {
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-acp-text-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "consola-acp-text-" });
       const runtime = yield* makeAcpRegistryManagementRuntime({ ...input, cwd });
       const output = yield* Ref.make("");
       yield* runtime.handleSessionUpdate(({ update }) => {

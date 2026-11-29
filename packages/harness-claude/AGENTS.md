@@ -169,7 +169,7 @@ Claude spawns through it). `src/claudeCompaction.ts` came from t3's `shared`.
   the port scanner's test layer, and `DEFAULT_PROVIDER_HOST_SETTINGS` where
   they took `contracts`' `DEFAULT_SERVER_SETTINGS`.
 
-t3's names (`T3_CODE_…`, `t3-claude-` temporary folders, `T3CODE_THREAD_ID`)
+t3's names (`CONSOLA_…`, `t3-claude-` temporary folders, `CONSOLA_THREAD_ID`)
 stay until 42.51 (CON-219).
 
 ### What stayed with the orchestration

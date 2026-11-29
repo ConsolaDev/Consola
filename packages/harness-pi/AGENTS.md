@@ -73,8 +73,8 @@ these changes:
   `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json` (below);
   `src/boundary.test.ts` (below).
 
-Names, environment variables and messages are t3's (`T3_MCP_URL`,
-`T3CODE_THREAD_ID`, `T3 Code`) until 42.51 (CON-219).
+Names, environment variables and messages are t3's (`CONSOLA_MCP_URL`,
+`CONSOLA_THREAD_ID`, `T3 Code`) until 42.51 (CON-219).
 
 ## The rule
 

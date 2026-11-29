@@ -1175,7 +1175,7 @@ describe('a cloud session through the session gateway', () => {
       expect(stopped.status).toBe(202);
       await noneAlive(sandbox, "the sandbox's processes to end");
       await waitFor(async () => {
-        const descriptor = await fetch(`${address}/.well-known/t3/environment`);
+        const descriptor = await fetch(`${address}/.well-known/consola/environment`);
         return descriptor.status === 200 ? undefined : descriptor.status;
       }, 'the gateway to stop reaching the ended session');
       expectNothingSecretPrinted([pass, ...client.passes], client);

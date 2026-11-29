@@ -43,9 +43,9 @@ const BUNDLED_CODEX_RANGES: CodexCompatibilityRanges = [
   { range: "<0.149.0", status: "broken" },
 ];
 const COMPATIBILITY_MESSAGES: Partial<Record<ServerProviderCompatibilityAdvisory["status"], string>> = {
-  broken: "This provider version is known to be incompatible with this T3 Code release.",
-  unsupported: "This provider version is outside the supported range for this T3 Code release.",
-  graceful: "This provider version has limited compatibility with this T3 Code release.",
+  broken: "This provider version is known to be incompatible with this Consola release.",
+  unsupported: "This provider version is outside the supported range for this Consola release.",
+  graceful: "This provider version has limited compatibility with this Consola release.",
 };
 /** The host's compatibility lookup over Codex's ranges, rated as t3's model manifest rates them. */
 const compatibilityLookup =
@@ -83,7 +83,7 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const baseDir =
-    input.baseDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-install-test-" }));
+    input.baseDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-install-test-" }));
   const localDirectory = `${baseDir}/local`;
   const localBinaryPath = `${localDirectory}/codex${input.platform === "win32" ? ".exe" : ""}`;
   const probeLog = `${baseDir}/local-probes.txt`;
@@ -260,7 +260,7 @@ it.effect.each([
   ({ layout, persists }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-install-test-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-install-test-" });
       const packageDirectory =
         layout === "npm shim"
           ? `${baseDir}/local/node_modules/@openai/codex`
@@ -511,7 +511,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-install-test-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-install-test-" });
       const baseDir = `${directory}/not-a-directory`;
       yield* fs.writeFileString(baseDir, "existing file");
       const h = yield* makeHarness({ baseDir });
@@ -530,7 +530,7 @@ it.effect.each(["cached update", "reverify"] as const)(
   (operation) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-verify-test-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-verify-test-" });
       const managed = `${baseDir}/tools/codex`;
       const installedVersion = operation === "cached update" ? "0.156.0" : asset.version;
       const target = "aarch64-pc-windows-msvc";

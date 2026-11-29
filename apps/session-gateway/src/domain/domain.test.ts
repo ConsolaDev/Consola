@@ -54,8 +54,8 @@ describe('a session’s address', () => {
 describe('a request’s kind', () => {
   it('needs a pass but for the descriptor, and a preflight is the gateway’s', () => {
     expect(kindOf('OPTIONS', '/anything')).toBe('preflight');
-    expect(kindOf('GET', '/.well-known/t3/environment')).toBe('descriptor');
-    expect(kindOf('POST', '/.well-known/t3/environment')).toBe('with-pass');
+    expect(kindOf('GET', '/.well-known/consola/environment')).toBe('descriptor');
+    expect(kindOf('POST', '/.well-known/consola/environment')).toBe('with-pass');
     expect(kindOf('GET', '/api/auth/session')).toBe('with-pass');
     expect(kindOf('GET', '/ws')).toBe('with-pass');
     expect(kindOf('GET', '/mcp')).toBe('with-pass');

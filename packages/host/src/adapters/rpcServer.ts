@@ -284,7 +284,7 @@ const CLOSE_HANDSHAKE_TIMEOUT = Duration.seconds(5);
  * The version of the t3 server whose code this host runs, which `@consola/orchestration` keeps as
  * its own: `packages/orchestration/package.json` `version` (`rpcServer.test.ts` checks they agree).
  */
-export const T3_SERVER_VERSION = '0.1.13';
+export const HOST_VERSION = '0.1.13';
 
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
@@ -350,7 +350,7 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * id a client checks the config against). It advertises no optional capability but the one every
  * protocol-2 server sends: what it does not serve, t3's UI does not offer.
  *
- * Anyone who reaches the port reads it, before any credential (`/.well-known/t3/environment`), so
+ * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
  * port public) names no operating system, architecture or version to scan for: `unknown`, `other`
  * and `GENERIC_SERVER_VERSION`. One that does names its own. The config a client it let in reads
@@ -366,7 +366,7 @@ export const hostEnvironment = (options: {
     environmentId: EnvironmentId.make(options.sessionId),
     label: 'Consola host',
     platform: named ? { os: platformOs(), arch: platformArch() } : { os: 'unknown', arch: 'other' },
-    serverVersion: named ? T3_SERVER_VERSION : GENERIC_SERVER_VERSION,
+    serverVersion: named ? HOST_VERSION : GENERIC_SERVER_VERSION,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     capabilities: { repositoryIdentity: false, inlineMessageContext: true },
   };

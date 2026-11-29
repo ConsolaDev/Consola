@@ -28,7 +28,7 @@ gone. It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code
 
 `package.json`'s `version` is `0.1.13`, t3's server version at the last copy:
 the files that report the server's version read it (`../package.json`), and
-the host (`T3_SERVER_VERSION`) and agent-ui (`T3_APP_VERSION`) check theirs
+the host (`HOST_VERSION`) and agent-ui (`T3_APP_VERSION`) check theirs
 against it.
 
 ## It names no harness

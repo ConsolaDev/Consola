@@ -275,7 +275,7 @@ describe('consola-runner', () => {
         const hostUrl = String(running.hostUrl);
         expect(hostUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
         // The session's host listens where the runner said: the stand-in answers.
-        expect(yield* statusOf(`${hostUrl}/.well-known/t3/environment`)).toBe(200);
+        expect(yield* statusOf(`${hostUrl}/.well-known/consola/environment`)).toBe(200);
         const inSandbox = descendantsOf(runner.pid);
         expect(inSandbox.length).toBeGreaterThan(0);
 

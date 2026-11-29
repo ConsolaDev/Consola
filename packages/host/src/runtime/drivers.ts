@@ -48,7 +48,7 @@ export type HostDriversEnv =
  * listed them. Cursor is never one of them, and Antigravity's harness is not registered. Not
  * exported: the host only ever hydrates them guarded, as `HOST_DRIVERS`.
  */
-const T3_HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = [
+const UNGUARDED_HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = [
   CodexDriver,
   ClaudeDriver,
   OpenCodeDriver,
@@ -57,7 +57,7 @@ const T3_HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = [
 ];
 
 /**
- * The drivers a host can run: `T3_HOST_DRIVERS`, each creating its instance without a CLI's login
+ * The drivers a host can run: `UNGUARDED_HOST_DRIVERS`, each creating its instance without a CLI's login
  * (`withoutCliCredentialsDriver`). A session hydrates only the one its harness names
  * (`hostDriverFor`, `orchestration.ts`).
  *
@@ -65,7 +65,7 @@ const T3_HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = [
  * `resolveClaudeSdkExecutablePath` and passes it as `pathToClaudeCodeExecutable`, never the
  * SDK's bundled copy.
  */
-export const HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = T3_HOST_DRIVERS.map(
+export const HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = UNGUARDED_HOST_DRIVERS.map(
   withoutCliCredentialsDriver,
 );
 

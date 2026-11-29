@@ -1,8 +1,8 @@
 import { mFallback, msg } from "./i18n.ts";
 import type { MFunctionType } from "./i18n.ts";
-import type { T3McpToolSummaryAction } from "@consola/harness-core/shared/t3McpToolPresentation";
+import type { ConsolaMcpToolSummaryAction } from "@consola/harness-core/shared/consolaMcpToolPresentation";
 
-export interface T3ToolSummaryCall {
+export interface ConsolaToolSummaryCall {
   readonly input: unknown;
   readonly output: unknown;
   readonly outcome: "completed" | "failed" | "unfinished";
@@ -66,14 +66,14 @@ function readInput(value: unknown): Record<string, unknown> | undefined {
 }
 
 /** MCP errors can be returned as data even when the provider completed the tool call. */
-export function t3ToolResultIndicatesFailure(output: unknown): boolean {
+export function consolaToolResultIndicatesFailure(output: unknown): boolean {
   return readResult(output).failed;
 }
 
 // A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another outcome.
-export function t3ToolOutcomeLabel(
-  action: T3McpToolSummaryAction,
-  call: T3ToolSummaryCall,
+export function consolaToolOutcomeLabel(
+  action: ConsolaMcpToolSummaryAction,
+  call: ConsolaToolSummaryCall,
   resolve: MFunctionType = mFallback,
 ): string | undefined {
   if (
@@ -98,7 +98,7 @@ export function t3ToolOutcomeLabel(
           : Array.isArray(output?.checks) &&
             (output.checks.length === 0 ||
               output.checks.some((check) => asRecord(check)?.rerun !== true));
-  return contradicted ? summarizeT3ToolCalls(action, [call], resolve).label : undefined;
+  return contradicted ? summarizeConsolaToolCalls(action, [call], resolve).label : undefined;
 }
 
 function countEntities(ids: ReadonlyArray<string | undefined>): number {
@@ -127,9 +127,9 @@ function pullRequestCount(
   return count;
 }
 
-export function summarizeT3ToolCalls(
-  action: T3McpToolSummaryAction,
-  calls: ReadonlyArray<T3ToolSummaryCall>,
+export function summarizeConsolaToolCalls(
+  action: ConsolaMcpToolSummaryAction,
+  calls: ReadonlyArray<ConsolaToolSummaryCall>,
   resolve: MFunctionType = mFallback,
 ): { label: string; failedCount: number } {
   const results = calls.map((call) => {

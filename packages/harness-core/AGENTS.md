@@ -147,7 +147,7 @@ stay until 42.51 (CON-219).
   - whole: `model`, `toolOutput`, `toolActivity`, `schemaJson`, `cliRelease`,
     `KeyedLock`, `Struct`, `Array`, `hostClassification`, `mediaPreview`,
     `video`, `grepOutput`, `windowsSystem`, `semver`, `cliArgs`,
-    `oauthCallback`, `t3McpToolPresentation`, `backgroundActivitySettings`,
+    `oauthCallback`, `consolaMcpToolPresentation`, `backgroundActivitySettings`,
     `appImageRuntimeEnv`, `relaySigning` (in `shared/`); `HostProcess`,
     `shell`, `AgentScope`, `nodeRuntime`, `atomicWrite`, `symlink`,
     `nodeSqliteClient`, `envTrampoline`, `Net`, `PtyAdapter` (in `server/`);
@@ -166,7 +166,7 @@ stay until 42.51 (CON-219).
   - with the tests of those that moved whole (`model`, `toolOutput` and its
     MCP app cases, `toolActivity`, `schemaJson`, `cliRelease`, `KeyedLock`,
     `hostClassification`, `video`, `grepOutput`, `semver`, `cliArgs`,
-    `relaySigning`, `t3McpToolPresentation`, `AgentScope`, `nodeRuntime`,
+    `relaySigning`, `consolaMcpToolPresentation`, `AgentScope`, `nodeRuntime`,
     `atomicWrite`, `nodeSqliteClient`, `Net`, `shell`). `shell.test.ts`'s case
     that decodes a desktop telemetry message, which is `contracts`', stayed in
     `shared` as `shellEnvironmentMessage.test.ts`.

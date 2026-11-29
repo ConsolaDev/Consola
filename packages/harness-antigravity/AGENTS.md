@@ -85,7 +85,7 @@ server, `vendor/t3code/apps/server/src` (`orchestration-v2/Adapters/`,
     input text and a list of the wire's `ChatAttachment`, as harness-acp's
     `buildAttachmentPrompt` hands them.
   - The server's `package.json` version, sent as the ACP client's version: a
-    constant, `T3_CODE_CLIENT_VERSION` (`0.1.13`, t3's at the last copy), with
+    constant, `CONSOLA_CLIENT_VERSION` (`0.1.13`, t3's at the last copy), with
     t3's client name.
   - `mcp/McpToolExposure.ts`'s two tool names: `TOOL_SEARCH` and `TOOL_CALL`,
     now `@consola/harness-core/server/mcpSession`'s.
