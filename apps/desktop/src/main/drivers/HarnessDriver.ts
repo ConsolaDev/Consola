@@ -37,6 +37,12 @@ export interface CliNameRead {
  * differs between CLIs: where the binary lives, how a session is named on the
  * command line, which environment variable redirects its profile, and how to
  * tell whether it is installed and signed in.
+ *
+ * Only for a CLI in a terminal (42.40). A conversation on the machine host is
+ * driven by the host's harness packages from the harness record main hands
+ * it, never through a driver, so nothing here reads a conversation's
+ * transcript or starts its CLI. What every harness needs whatever its
+ * sessions are (the health, capabilities and usage-limit probes) stays here.
  */
 export interface HarnessDriver {
   readonly id: HarnessDriverId;
