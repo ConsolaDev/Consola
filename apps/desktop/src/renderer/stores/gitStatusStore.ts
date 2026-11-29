@@ -151,6 +151,21 @@ export function uncommittedFor(
   return state.rootPath === dir && state.isLoading && state.statsRoot !== dir ? 'reading' : null;
 }
 
+/** What a checkout's watcher last saw: the checkout, and whether its session was working. */
+export interface TurnWatch {
+  readonly rootPath: string | null;
+  readonly working: boolean;
+}
+
+/**
+ * Whether a turn ended on the same checkout, so it is read again. A move to another checkout is
+ * not one: the move reads the new checkout itself, and a session switch away from a working
+ * session (the view is not keyed by session) would otherwise read it twice.
+ */
+export function turnEndedOn(before: TurnWatch, now: TurnWatch): boolean {
+  return before.working && !now.working && now.rootPath !== null && before.rootPath === now.rootPath;
+}
+
 /**
  * Keep git status on `rootPath`: read it whenever the root changes — the
  * header is often the only thing showing it, with no explorer or review panel
@@ -162,11 +177,12 @@ export function useGitStatusAutoRefresh(rootPath: string | null, working = false
   const refresh = useGitStatusStore((state) => state.refresh);
   const isLoading = useGitStatusStore((state) => state.isLoading);
   const lastRefreshTime = useRef<number>(0);
-  const wasWorking = useRef(working);
+  const watched = useRef<TurnWatch>({ rootPath, working });
 
   useEffect(() => {
-    const ended = wasWorking.current && !working;
-    wasWorking.current = working;
+    const now = { rootPath, working };
+    const ended = turnEndedOn(watched.current, now);
+    watched.current = now;
     if (!ended || !rootPath) return;
     lastRefreshTime.current = Date.now();
     void refresh(rootPath);
