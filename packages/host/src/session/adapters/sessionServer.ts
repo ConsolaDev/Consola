@@ -18,7 +18,12 @@ import { MCP_PATH, serveMcp } from './mcpHttp.ts';
 import { parsePassKey, verifyPassWith } from './passVerifier.ts';
 import type { PassKeyInvalid } from './passVerifier.ts';
 import { hostEnvironment, hostRedactedUrlParams, listenHost } from '../../adapters/rpcServer.ts';
-import type { HostAccess, HostListenError, HostListening } from '../../adapters/rpcServer.ts';
+import type {
+  HostAccess,
+  HostListenError,
+  HostListening,
+  ServedSession,
+} from '../../adapters/rpcServer.ts';
 import { makeSocketTickets } from './socketTickets.ts';
 
 export interface SessionServerOptions {
@@ -115,6 +120,12 @@ export const listenSessionHost = (
       );
     const tickets = makeSocketTickets();
     const agentRun = options.runtime.agentRun ?? null;
+    // The one session this host serves: every socket, and t3's calls before the socket.
+    const session: ServedSession = {
+      sessionId: options.sessionId,
+      environment: sessionHostEnvironment(options),
+      runtime: options.runtime,
+    };
     const access: HostAccess = {
       auth: SESSION_HOST_AUTH,
       verify: (pass) =>
@@ -135,6 +146,7 @@ export const listenSessionHost = (
             ? { admitted: false, reason: TICKET_REFUSED_REASON }
             : {
                 admitted: true,
+                session,
                 until: { atSeconds: redeemed.passExpiresAtSeconds, reason: PASS_EXPIRED_REASON },
               };
         }),
@@ -153,12 +165,9 @@ export const listenSessionHost = (
       },
     };
     return yield* listenHost({
-      port: options.port,
-      host: options.host,
-      sessionId: options.sessionId,
-      environment: sessionHostEnvironment(options),
+      address: { port: options.port, host: options.host },
       access,
-      runtime: options.runtime,
+      httpSession: session,
     });
   });
 

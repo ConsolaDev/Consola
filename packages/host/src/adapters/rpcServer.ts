@@ -84,6 +84,7 @@ import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
 import { subscribeHostShell } from './hostShell.ts';
+import { prepareSocketPath, sealSocket } from './socketPath.ts';
 
 /**
  * The methods of t3's `WsRpcGroup` this host serves; it answers every other with
@@ -143,6 +144,7 @@ export class HostListenError extends Schema.TaggedError<HostListenError>()('Host
 
 /** A listening host: its port, and how many clients it serves now. */
 export interface HostListening {
+  /** The port it listens on; `0` for a host on a Unix socket (`HostAddress`). */
   readonly port: number;
   /** The RPC connections open now: each socket `HostAccess` let in, until it closes. */
   readonly connectedClients: () => number;
@@ -152,6 +154,8 @@ export interface HostListening {
 export type SocketAdmission =
   | {
       readonly admitted: true;
+      /** The session the socket is served: one per connection, which the program chooses. */
+      readonly session: ServedSession;
       /**
        * When the socket is closed (`4401`), in epoch seconds, and the reason it is closed with:
        * the end of the credential that let it in. `null` keeps it open until it closes.
@@ -196,18 +200,35 @@ export interface HostAccess {
   > | null;
 }
 
-export interface HostServerOptions {
-  /** `0` asks for an ephemeral port; `listenHost` answers the one it got. */
-  readonly port: number;
-  /** The address to bind. The caller chooses it; this server adds no default. */
-  readonly host: string;
-  /** The one session this host serves: its thread's id, and its environment's. */
+/**
+ * Where a host listens: a port on an address (`0` asks for an ephemeral port, which `listenHost`
+ * answers; the caller chooses the address, and this server adds no default), or a Unix socket
+ * only this user may open (`socketPath.ts`: mode `0600`, in a folder of mode `0700`).
+ */
+export type HostAddress =
+  | { readonly port: number; readonly host: string }
+  | { readonly socketPath: string };
+
+/**
+ * A session a connection is served: its thread's id (its environment's too), the host as a t3
+ * environment (`hostEnvironment`), and its thread.
+ */
+export interface ServedSession {
   readonly sessionId: string;
-  /** The host as a t3 environment (`hostEnvironment`), which anyone who reaches the port reads. */
   readonly environment: ExecutionEnvironmentDescriptor;
-  /** Who it lets in (`HostAccess`). */
-  readonly access: HostAccess;
   readonly runtime: ThreadHandle;
+}
+
+export interface HostServerOptions {
+  readonly address: HostAddress;
+  /** Who it lets in, and which session each socket is served (`HostAccess`). */
+  readonly access: HostAccess;
+  /**
+   * The session t3's calls before the socket serve (`hostHttp.ts`: the descriptor, which anyone
+   * who reaches the host reads, a ticket, and the session's reads), or `null` for a host that
+   * serves none of them: each is then the `404` of an unknown path.
+   */
+  readonly httpSession: ServedSession | null;
 }
 
 /** The path t3's client connects to (`connection/resolver.ts`, t3's `ws.ts` route). */
@@ -365,14 +386,17 @@ export const withProviderStatusDeltas =
 
 type StreamItem = OrchestrationV2ThreadStreamItem;
 
-/** One connection's handlers: the served methods for the session's thread, and the refusals. */
-const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClient) =>
+/** One connection's handlers: the served methods for its session's thread, and the refusals. */
+const layerHandlers = (
+  session: ServedSession,
+  auth: ServerAuthDescriptor,
+  settingsClient: SettingsClient,
+) =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const { runtime, sessionId } = options;
+      const { runtime, sessionId, environment } = session;
       const threadId = ThreadId.make(sessionId);
       const { server } = runtime;
-      const { environment } = options;
 
       const loadServerConfig = Effect.fn('host.loadServerConfig')(function* (
         workspaceSnapshotsOnDemand: boolean,
@@ -385,7 +409,7 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
         );
         const config: ServerConfig = {
           environment,
-          auth: options.access.auth,
+          auth,
           cwd: server.cwd,
           keybindingsConfigPath: server.keybindingsConfigPath,
           keybindings: [],
@@ -743,15 +767,19 @@ const refuseConnection = Effect.fn('host.refuseConnection')(
  * first cancels it.
  */
 const serveRpc = Effect.fn('host.serveRpc')(function* (
-  options: HostServerOptions,
+  auth: ServerAuthDescriptor,
   url: URL,
-  until: Extract<SocketAdmission, { admitted: true }>['until'],
+  admission: Extract<SocketAdmission, { admitted: true }>,
 ) {
+  const { until } = admission;
   const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
   yield* RpcServer.make(WsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
     Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
     Effect.provide(
-      Layer.merge(layerHandlers(options, readSettingsClient(url)), layerAuthorization),
+      Layer.merge(
+        layerHandlers(admission.session, auth, readSettingsClient(url)),
+        layerAuthorization,
+      ),
     ),
     Effect.forkScoped,
   );
@@ -806,13 +834,15 @@ const app = Effect.fn('host.app')(function* (
   if (own !== null) return yield* own;
   // Everything but the socket: t3's calls before it, and a CORS-readable `404` for the rest.
   if (url.pathname !== WS_PATH) {
+    const served = options.httpSession;
+    if (served === null) return HttpServerResponse.empty({ status: 404 });
     return yield* serveHostHttp(
       {
-        environment: options.environment,
+        environment: served.environment,
         auth: access.auth,
         verify: access.verify,
         issueTicket: access.issueTicket,
-        runtime: options.runtime,
+        runtime: served.runtime,
       },
       url,
     );
@@ -826,7 +856,7 @@ const app = Effect.fn('host.app')(function* (
         Effect.sync(() => {
           connections.open += 1;
         }),
-        () => serveRpc(options, url, admission.until),
+        () => serveRpc(access.auth, url, admission),
         () =>
           Effect.sync(() => {
             connections.open -= 1;
@@ -845,24 +875,38 @@ const app = Effect.fn('host.app')(function* (
 });
 
 /**
- * Serves one session's thread at `ws://<host>:<port>/ws` in the caller's scope, to whoever
- * `access` lets in, and answers the port it listens on (the one asked for, or the ephemeral one
- * `0` got) and its count of connected clients. Closing the scope stops the server and its
- * connections. Fails with `HostListenError` when it cannot listen.
+ * Serves sessions' threads at `/ws` in the caller's scope, on a port or a Unix socket
+ * (`HostAddress`), each socket the session `access` admits it to, and answers the port it listens
+ * on (the one asked for, the ephemeral one `0` got, or `0` on a socket) and its count of
+ * connected clients. Closing the scope stops the server and its connections (and removes its
+ * socket). Fails with `HostListenError` when it cannot listen, a socket path that is not its own
+ * included (`socketPath.ts`).
  */
 export const listenHost = (
   options: HostServerOptions,
 ): Effect.Effect<HostListening, HostListenError, Scope.Scope> =>
   Effect.gen(function* () {
+    const { address: at } = options;
+    const socketPath = 'socketPath' in at ? at.socketPath : null;
+    if (socketPath !== null) {
+      yield* prepareSocketPath(socketPath).pipe(
+        Effect.mapError((cause) => new HostListenError({ cause })),
+      );
+    }
     const server = yield* NodeHttpServer.make(() => createServer(), {
-      port: options.port,
-      host: options.host,
+      ...('socketPath' in at ? { path: at.socketPath } : { port: at.port, host: at.host }),
       // The server makes its `ws` WebSocketServer at the first upgrade and closes it with the
       // scope; with client tracking (ws's default) that close waits for every socket to end,
       // and it runs before the server's own finalizer closes them, so closing a scope with a
       // connected client would hang. The server tracks its sockets itself (`upgradedWebSockets`).
       websocket: { clientTracking: false },
     }).pipe(Effect.mapError((cause) => new HostListenError({ cause })));
+    // Bound in its `0700` folder, the socket is then made `0600` before a request is served.
+    if (socketPath !== null) {
+      yield* sealSocket(socketPath).pipe(
+        Effect.mapError((cause) => new HostListenError({ cause })),
+      );
+    }
     const connections = { open: 0 };
     // No request span: one would record the request's URL, and a credential may travel in it (a
     // socket's ticket). Every request runs with the parameters a credential may travel in among
@@ -876,7 +920,7 @@ export const listenHost = (
     );
     const address = server.address;
     const listening: HostListening = {
-      port: address._tag === 'UnixPathAddress' ? options.port : address.port,
+      port: address._tag === 'UnixPathAddress' ? 0 : address.port,
       connectedClients: () => connections.open,
     };
     return listening;
