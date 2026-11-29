@@ -16,7 +16,7 @@ import { mcpCalls } from './company/adapters/persistence/connectionTables.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
 import { createDrizzleStores } from './company/adapters/persistence/stores.js';
 import { RELAY_PROBE_PATH } from './company/adapters/relay/relayProbe.js';
-import { relayTokens } from './company/adapters/relay/relayTokens.js';
+import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createBoundSealer } from './company/adapters/sealing/secretSealer.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import type { CloudSession } from './company/domain/cloudSession.js';
@@ -174,7 +174,7 @@ async function aRunningRun(): Promise<Running> {
   const runs = createRelayRuns({
     store: createConnectionStore(harness.db.company),
     tokens: createRelayTokenStore(harness.db.company),
-    tokenMaker: relayTokens,
+    tokenMaker: createRelayTokens(RELAY_SECRET),
     sessions: company.cloudSessions,
     sealer: createBoundSealer(SECRETS_KEY),
     clock: systemClock,

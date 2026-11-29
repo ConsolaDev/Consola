@@ -94,7 +94,10 @@ export type LiveHashNote = {
 
 /** Makes a run's relay token, and hashes one the relay presents. It never logs. */
 export type RelayTokens = {
-  /** A new token, 32 random bytes in base64url, and its hash: only the hash is kept. */
+  /**
+   * A new token, 32 random bytes and a 16-byte tag of them under the relay's secret, in
+   * base64url (64 letters), and its hash: only the hash is kept.
+   */
   mint(): { token: string; hash: string };
   /** A token's SHA-256, in hex. */
   hashOf(token: string): string;

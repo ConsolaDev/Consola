@@ -1786,9 +1786,18 @@ call out for MCP is the relay's internal door.
   call gives up after `RELAY_PROBE_TIMEOUT_MS` (15 s), and every failure is
   `relay_unavailable`, reported in one line that quotes nothing the relay
   sent.
-- **A run's token** (`relay_token`; `adapters/relay/relayTokens.ts`): 32
-  random bytes in base64url, made by `createRelayRuns`'s `mint` as a run
-  starts (step 7 calls it; the tests do now), and kept as its SHA-256 alone,
+- **A run's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
+  `createRelayTokens`): `base64url(random || tag)`, 48 bytes in 64 letters,
+  where `random` is 32 random bytes and `tag` the first 16 bytes of
+  HMAC-SHA256 of them under `HMAC-SHA256(RELAY_SECRET, "consola relay run
+  token v1")` (`relayTokenOf`). The relay holds the secret too, so it refuses
+  a made-up token by its tag alone, before it reads a body or asks this app:
+  a flood of made-up tokens never reaches `resolve`. (The design says "32
+  random bytes, base64url"; the tag is the controller's addition, 2026-11-29.)
+  `relayTokens.test.ts` holds a test vector the relay's own test holds too, so
+  the two cannot drift. With no relay configured none is made. It is made by
+  `createRelayRuns`'s `mint` as a run starts (step 7 calls it; the tests do
+  now), and kept as the SHA-256 of the whole token alone,
   one per session (`relay_token_pk`, and `relay_token_hash` unique), with what
   the run was given, as JSON: `{ factoryId, servers: [{ name, connectionId,
   tools }] }`, what `serversForRun` resolved. It goes with its session. There

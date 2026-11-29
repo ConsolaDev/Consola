@@ -45,7 +45,7 @@ import { createBoundSealer, createSecretSealer } from './company/adapters/sealin
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
-import { relayTokens } from './company/adapters/relay/relayTokens.js';
+import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
 import { linkTokens } from './company/adapters/slack/linkTokens.js';
 import { createSlackApi } from './company/adapters/slack/slackApi.js';
@@ -380,7 +380,9 @@ export async function composeApi(
   });
 
   // The relay, which is no person and presents its secret: what a run's token reaches on a server,
-  // with its credential, and the calls agents made through it. Step 7 mints each run's token.
+  // with its credential, and the calls agents made through it. Step 7 mints each run's token,
+  // tagged under the relay's secret so the relay refuses a made-up one by itself.
+  const relayTokens = createRelayTokens(relay?.secret ?? null);
   registerRelayRoutes(app, {
     secret: relay?.secret ?? null,
     runs: createRelayRuns({
