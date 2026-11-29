@@ -24,8 +24,10 @@ export const systemClock: Clock = {
 };
 
 /**
- * How often idle sessions are ended and the rest have the API asked again: well within a run's
- * minute (`LIMITS.resolveCacheMs`), so an access taken away ends an idle session within two.
+ * How often idle sessions are ended, the rest have the API asked again, and the cache lets go of
+ * what it keeps past use: well within a run's minute (`LIMITS.resolveCacheMs`), so an access
+ * taken away ends an idle session within two, and an answer's credential is gone within half a
+ * minute of its `until`.
  */
 export const SWEEP_EVERY_MS = 30_000;
 
@@ -63,8 +65,9 @@ export async function startRelay(
   const open = openUpstream(guarded);
   const api = createRelayApi({ apiUrl: config.apiUrl, secret: config.secret, log });
   const reporter = createReporter(api, clock, log);
+  const cache = createResolveCache(api, clock, sha256);
   const door = createRunDoor({
-    resolve: createResolveCache(api, clock, sha256),
+    resolve: cache,
     open,
     hash: sha256,
     report: (call) => reporter.add(call),
@@ -88,6 +91,7 @@ export async function startRelay(
   const sweepLater = (): void => {
     if (stopped) return;
     stopSweep = clock.after(SWEEP_EVERY_MS, () => {
+      cache.sweep();
       run
         .sweep()
         .catch(() => log('a sweep of the sessions failed'))

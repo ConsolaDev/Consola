@@ -22,28 +22,41 @@ import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './port
  * - **Made-up tokens cost the API little.** A 404 is kept `LIMITS.unknownKeptMs` (by the token's
  *   hash and the server, at most `LIMITS.unknownKept`, the oldest dropped first): it only refuses,
  *   so keeping it widens nothing. And at most `LIMITS.resolvesInFlight` asks are open at once for
- *   keys with nothing kept; past them such a key is `unavailable` at once, without asking. A key
- *   with an answer kept (a live run renewing it) is never held back by that cap.
+ *   keys the API has not resolved lately; past them such a key is `unavailable` at once, without
+ *   asking. A key it resolved within `LIMITS.idleSessionMs` (a live run renewing its answer, which
+ *   it does just as the answer runs out) is never held back by that cap: it is remembered by the
+ *   token's hash and the server alone, with no credential.
  *
  * Reports go through untouched.
  */
 
 type Kept = { answer: RunReach; freshUntil: number };
 
-/** How many answers may be kept before those past use are swept. */
-const SWEEP_PAST = 256;
+/** The cache: the API's port, and how what it keeps is let go. */
+export type ResolveCache = ResolvePort & {
+  /**
+   * Lets go of every answer no use is left in (past its keeping and its `until`, with its
+   * credential), every 404 past its keeping and every end no ask can still predate. The relay's
+   * sweep calls it (`SWEEP_EVERY_MS`).
+   */
+  sweep(): void;
+  /** How many answers and 404s it keeps. */
+  readonly size: number;
+};
 
 /** A token holds no line break (a header carries it), so this joins the two unambiguously. */
 const keyOf = (token: string, server: string): string => `${token}\n${server}`;
 const tokenOf = (key: string): string => key.slice(0, key.lastIndexOf('\n'));
 
-export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher): ResolvePort {
+export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher): ResolveCache {
   const kept = new Map<string, Kept>();
   const asking = new Map<string, Promise<ResolveAnswer>>();
   /** The 404s kept, by the token's hash and the server, with when each was answered. */
   const unknownAt = new Map<string, number>();
-  /** Asks open for keys with nothing kept. */
+  /** Asks open for keys the API has not resolved lately. */
   let strangers = 0;
+  /** When the API last resolved each key, by the token's hash and the server: no credential. */
+  const resolvedAt = new Map<string, number>();
   /** How many token ends there have been: an ask notes it as it starts. */
   let epoch = 0;
   /**
@@ -52,10 +65,16 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
    */
   const endedAt = new Map<string, { epoch: number; at: number }>();
 
-  /** Drops every answer no use is left in, and every end no ask can still predate. */
-  const sweep = (now: number): void => {
-    for (const [key, entry] of kept) {
-      if (now >= entry.freshUntil && now >= entry.answer.untilMs) kept.delete(key);
+  /** Whether a kept answer has no use left: past its keeping, and past its own `until`. */
+  const spent = (entry: Kept, now: number): boolean =>
+    now >= entry.freshUntil && now >= entry.answer.untilMs;
+
+  const sweep = (): void => {
+    const now = clock.now();
+    for (const [key, entry] of kept) if (spent(entry, now)) kept.delete(key);
+    for (const [key, at] of unknownAt) if (now - at >= LIMITS.unknownKeptMs) unknownAt.delete(key);
+    for (const [key, at] of resolvedAt) {
+      if (now - at >= LIMITS.idleSessionMs) resolvedAt.delete(key);
     }
     for (const [token, end] of endedAt) {
       if (now - end.at >= LIMITS.resolveCacheMs) endedAt.delete(token);
@@ -66,6 +85,8 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     epoch += 1;
     endedAt.set(token, { epoch, at: clock.now() });
     for (const key of [...kept.keys()]) if (tokenOf(key) === token) kept.delete(key);
+    const hashed = hash(token);
+    for (const key of [...resolvedAt.keys()]) if (tokenOf(key) === hashed) resolvedAt.delete(key);
   };
 
   const settle = (
@@ -84,15 +105,16 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     }
     switch (answer.kind) {
       case 'resolved': {
+        resolvedAt.set(keyOf(hash(token), server), now);
         const freshUntil = Math.min(answer.answer.untilMs, now + LIMITS.resolveCacheMs);
         if (freshUntil > now) kept.set(key, { answer: answer.answer, freshUntil });
         else kept.delete(key);
-        if (kept.size + endedAt.size > SWEEP_PAST) sweep(now);
         return answer;
       }
       case 'unknown': {
         kept.delete(key);
         const unknownKey = keyOf(hash(token), server);
+        resolvedAt.delete(unknownKey);
         unknownAt.delete(unknownKey);
         unknownAt.set(unknownKey, now);
         // The oldest first: a map keeps the order its keys were set in.
@@ -120,22 +142,30 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     resolve(token, server) {
       const key = keyOf(token, server);
       const now = clock.now();
-      const entry = kept.get(key);
+      let entry = kept.get(key);
+      // An answer with no use left is let go as it is read, its credential with it.
+      if (entry !== undefined && spent(entry, now)) {
+        kept.delete(key);
+        entry = undefined;
+      }
       if (entry !== undefined && now < entry.freshUntil) {
         return Promise.resolve({ kind: 'resolved', answer: entry.answer });
       }
       const pending = asking.get(key);
       if (pending !== undefined) return pending;
+      const hashedKey = keyOf(hash(token), server);
       if (entry === undefined) {
-        const unknownKey = keyOf(hash(token), server);
-        const answeredAt = unknownAt.get(unknownKey);
+        const answeredAt = unknownAt.get(hashedKey);
         if (answeredAt !== undefined) {
           if (now - answeredAt < LIMITS.unknownKeptMs) return Promise.resolve({ kind: 'unknown' });
-          unknownAt.delete(unknownKey);
+          unknownAt.delete(hashedKey);
         }
       }
-      // A key with nothing kept asks only while few such asks are open.
-      const stranger = entry === undefined;
+      // A key the API has not resolved lately asks only while few such asks are open.
+      const lastResolved = resolvedAt.get(hashedKey);
+      const stranger =
+        entry === undefined &&
+        (lastResolved === undefined || now - lastResolved >= LIMITS.idleSessionMs);
       if (stranger && strangers >= LIMITS.resolvesInFlight) {
         return Promise.resolve({ kind: 'unavailable' });
       }
@@ -157,5 +187,9 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
       return asked;
     },
     report: (calls) => port.report(calls),
+    sweep,
+    get size() {
+      return kept.size + unknownAt.size;
+    },
   };
 }

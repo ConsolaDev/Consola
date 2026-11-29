@@ -282,6 +282,25 @@ describe('the resolve cache', () => {
     expect(many.asked).toHaveLength(LIMITS.unknownKept + 2);
   });
 
+  it('lets go of an answer and its credential once no use is left in it, at the next sweep', async () => {
+    const clock = fakeClock();
+    const api = fakeApi((_token, server) =>
+      server === 'sentry'
+        ? { kind: 'unknown' }
+        : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
+    );
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await cache.resolve('another-token-of-another-run-0123456789', SERVER);
+    await cache.resolve(TOKEN, 'sentry');
+    expect(cache.size).toBe(3);
+    cache.sweep();
+    expect(cache.size).toBe(3);
+    await clock.advance(60_000);
+    cache.sweep();
+    expect(cache.size).toBe(0);
+  });
+
   it('passes reports through as they are', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
