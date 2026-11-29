@@ -29,16 +29,16 @@ const eventStreamEnds = process.env.CONSOLA_TEST_EVENT_STREAM === 'ends';
 const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 /** `transcript` with every recorded frame waiting `paceMs` before it is emitted. */
-const paced = <T extends { readonly entries: ReadonlyArray<{ readonly type: string }> }>(
-  transcript: T,
-): T =>
+const paced = (
+  transcript: Parameters<typeof replayClaudeDriver>[0],
+): Parameters<typeof replayClaudeDriver>[0] =>
   paceMs > 0
-    ? ({
+    ? {
         ...transcript,
         entries: transcript.entries.map((entry) =>
           entry.type === 'emit_inbound' ? { ...entry, afterMs: paceMs } : entry,
         ),
-      } as T)
+      }
     : transcript;
 
 /** `runtime`, its threads' close hanging: each `open` leaves a finalizer that never returns. */
