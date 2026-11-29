@@ -147,11 +147,14 @@ stay until 42.51 (CON-219).
     `shared` as `shellEnvironmentMessage.test.ts`.
   - left in `shared`, each for the one harness that uses it to take:
     `claudeCompaction`, `codexAuthHandoff`, `generatedImageMarkdown`,
-    `providerAuthReturnUrl` (Claude's and Codex's), `orchestrationTiming`
-    (Muse's), `usageLimits`' `CURSOR_USAGE_WINDOWS` (Cursor's), and the test
-    kits `testing/symlinks` and `testing/gitRepositoryEnv`, which are
+    `providerAuthReturnUrl` (Claude's and Codex's), and the test kits
+    `testing/symlinks` and `testing/gitRepositoryEnv`, which are
     `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went
-    to `harness-acp` (42.7, CON-175).
+    to `harness-acp` (42.7, CON-175). Muse and Cursor took theirs as they
+    forked (42.10, CON-178): `orchestrationTiming`'s `formatDuration` is
+    `harness-muse`'s (`shared` keeps `deriveSubagentElapsedMs`, which t3's
+    views read), and `usageLimits`' `CURSOR_USAGE_WINDOWS` is on
+    `harness-cursor`'s client side, which `shared` imports.
 - **From `provider-acp`** (42.7, CON-175, when it became `harness-acp`):
   `server/posixProcessTree.ts`, the POSIX process tree reader that was in its
   `server/AcpSessionRuntime.ts` (`makePosixProcessTreeController`,
@@ -200,9 +203,9 @@ copied provider packages and lifted server under `vendor/t3code` (and
 provider host is this package's `ProviderHost`), the harnesses forked out of the
 copy (`@consola/harness-acp` and the four ACP harnesses on it,
 `@consola/harness-grok`, `harness-kiro`, `harness-fx` and
-`harness-acp-registry`, and `@consola/harness-opencode` and `harness-pi`) and
-`@consola/agent-ui`'s copy of t3's chat. Each depends on it
-(`"@consola/harness-core": "workspace:*"`).
+`harness-acp-registry`, `@consola/harness-opencode` and `harness-pi`, and
+`@consola/harness-muse` and `harness-cursor`) and `@consola/agent-ui`'s copy
+of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
 
 A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
 copy of t3's chat, which read its root and `shared/` entry points, and through
