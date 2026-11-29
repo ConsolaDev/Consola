@@ -239,7 +239,7 @@ describe('the run server', () => {
     }
   });
 
-  it('answers 502 with the door’s words for a server it cannot reach, 503 while the API is down', async () => {
+  it('answers 502 with the door’s words for a server it cannot reach, 503 while the API is down or the run is full', async () => {
     const { server, state } = setUp();
     for (const [refusal, status] of [
       [
@@ -247,6 +247,8 @@ describe('the run server', () => {
         502,
       ],
       [new Refusal('api_unavailable', RUN_WORDS.apiUnavailable), 503],
+      // A run whose requests to its servers fill its slots: its CLI may try again shortly.
+      [new Refusal('too_many_calls', RUN_WORDS.tooManyOpens), 503],
     ] as const) {
       state.refuseOpen = refusal;
       const answer = await ask(server, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });

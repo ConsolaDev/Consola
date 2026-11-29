@@ -126,8 +126,11 @@ connects:
 - **At most `LIMITS.connectionsPerOrigin` (32) connections to one origin**,
   every session's together; past them a request waits for one, within its
   own time. It bounds what one server can draw out of the relay, whatever
-  it makes the relay send, and is set past `callsPerRun` so one run cannot
-  take every connection to a server many factories share.
+  it makes the relay send, and is set past `callsPerRun` (8), which holds
+  every request a run makes to its servers (a call, a list and a session's
+  handshake alike, "The run door"), so one run cannot take every connection
+  to a server many factories share. A session's `DELETE` takes no slot: one
+  is sent only as a session the run had opened ends.
 - **No redirect is followed.** Every 3xx is `Refused('redirect')`, its body
   discarded.
 - **An answer is read up to `maxBytes`**, counted as it is read (after
@@ -320,11 +323,13 @@ session, a 401 marking the server failed):
   connection whose address or credential changed, so the CLI's next session
   uses the new one.
 - **At most `LIMITS.callsPerRun` requests to the server at once** for a
-  token, every session of it together, a list counted as a call, and **one
-  list at a time in a session**: lists asked while one is open share its
-  answer and its hash, so an agent cannot fill the guard's connections to a
-  server every run shares (`LIMITS.connectionsPerOrigin`). A shared list
-  takes no one asker's stop, and is bounded by its own time. And
+  token, every session of it together, a list and a session's handshake (the
+  connect an `initialize` makes) each counted as a call, and **one list at a
+  time in a session**: lists asked while one is open share its answer and its
+  hash, so an agent cannot fill the guard's connections to a server every run
+  shares (`LIMITS.connectionsPerOrigin`). An `initialize` past them is a 503
+  in words ("Try again shortly"), and reaches no server. A shared list takes
+  no one asker's stop, and is bounded by its own time. And
   **`LIMITS.sessionsPerRun` sessions**: an `initialize`
   holds its run's slot from its first step, so initializes that come together
   cannot each find room; past the most, the run's least recently used idle
@@ -495,7 +500,8 @@ after the 404, each live list's hash, a grant lowered to read, eight calls
 at once, the credential masked in a result, a definition and a progress
 line, the server's own words, a call stopped, a session its server ended or
 whose connection changed, a recheck, lists asked together answered by one,
-a list counted toward the calls). `adapters/mcp/runServer.test.ts` drives
+a list counted toward the calls, an open's handshake holding a slot).
+`adapters/mcp/runServer.test.ts` drives
 the run server in process with the SDK's own client: the path, a bare 401, a
 token of another shape or a forged tag before its body, the door or a slot,
 a session checked before its body, an initialize's 64 KiB, a body past the

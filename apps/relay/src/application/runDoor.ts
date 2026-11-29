@@ -35,9 +35,10 @@ import type {
  *   address or key changed ends it too, so the agent's next session uses the new one.
  * - **The tools are the API's**: a list is the server's live list cut to the names the API gave
  *   (`onlyGranted`), and a call to any other tool is refused in words, never sent.
- * - **At most `LIMITS.callsPerRun` calls at once for one token**, every session of it together, a
- *   list counted as one; and **one list at a time in a session**, every list asked meanwhile
- *   sharing its answer, so an agent cannot fill a server's connections, which every run shares.
+ * - **At most `LIMITS.callsPerRun` requests to the server at once for one token**, every session
+ *   of it together, a list and a session's handshake each counted as a call; and **one list at a
+ *   time in a session**, every list asked meanwhile sharing its answer, so an agent cannot fill a
+ *   server's connections, which every run shares.
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
@@ -60,7 +61,7 @@ export type RefusalCode =
   | 'upstream_failed'
   /** A tool the run was not given. */
   | 'not_granted'
-  /** The run has `LIMITS.callsPerRun` calls open already. */
+  /** The run has `LIMITS.callsPerRun` requests (calls, lists, handshakes) open already. */
   | 'too_many_calls';
 
 /**
@@ -199,6 +200,13 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         void closeUpstream();
       };
 
+      // The handshake is a request to the server like a call: it holds one of the run's slots
+      // while it runs, so a run's opens cannot take every connection to a server many runs share.
+      const busy = callsOpen.get(token) ?? 0;
+      if (busy >= LIMITS.callsPerRun) {
+        return new Refusal('too_many_calls', RUN_WORDS.tooManyOpens);
+      }
+      callsOpen.set(token, busy + 1);
       const startedAt = clock.now();
       try {
         upstream = await ports.open({ url: opened.url, headers: { ...opened.headers } }, signal, {
@@ -211,6 +219,8 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         if (!(error instanceof UpstreamFailed)) throw error;
         reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
         return new Refusal('upstream_failed', wordsOf(error));
+      } finally {
+        release(token);
       }
       const connected = upstream;
       /** The list open in this session, which every list asked meanwhile shares. */

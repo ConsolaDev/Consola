@@ -396,7 +396,9 @@ export function createRunServer(options: {
     if (session instanceof Refusal) {
       log(`refused a session on ${server}: ${session.code}`);
       if (session.code === 'access_ended') return unauthorized();
-      const status = session.code === 'api_unavailable' ? 503 : 502;
+      // The API down, or the run's slots full: the CLI may try again shortly.
+      const status =
+        session.code === 'api_unavailable' || session.code === 'too_many_calls' ? 503 : 502;
       return rpcError(status, idOf(body), -32_000, session.words);
     }
     if (closed) {

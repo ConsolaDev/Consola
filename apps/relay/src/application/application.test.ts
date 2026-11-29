@@ -31,6 +31,7 @@ import type { RunSession } from './runDoor.js';
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const TOKEN = 'run-token-sprocket-0123456789abcdefghijklmnop';
+const OTHER_TOKEN = 'run-token-sprocket-zyxwvutsrqponmlkjihgfedcba';
 const SERVER = 'linear';
 
 /** What the API answers for a run of `sprocket` on `linear`, until `untilMs`. */
@@ -455,6 +456,8 @@ type FakeServer = {
   answer: (name: string, progress?: (progress: Progress) => void) => Promise<CallResult>;
   /** Fails the next open with this. */
   failOpen?: UpstreamFailed;
+  /** Each open's handshake waits for this, when set. */
+  openGate?: Promise<void>;
 };
 
 /** A server the run door reaches through a fake upstream. */
@@ -469,6 +472,7 @@ function fakeServer(): FakeServer {
     open: async (target, _signal, events) => {
       if (server.failOpen !== undefined) throw server.failOpen;
       server.opened.push({ target, events });
+      await server.openGate;
       const upstream: Upstream = {
         list: async () => {
           server.lists += 1;
@@ -748,6 +752,50 @@ describe('the run door', () => {
     expect(run.reports).toEqual([
       expect.objectContaining({ tool: null, outcome: 'upstream_unreachable', refusal: null }),
     ]);
+  });
+
+  it('holds an open’s handshake in one of the run’s call slots, so its opens cannot fill a server’s connections', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const busy = await run.open();
+    let finish: () => void = () => {};
+    run.server.openGate = new Promise((done) => {
+      finish = done;
+    });
+    const opening = Array.from({ length: LIMITS.callsPerRun }, () =>
+      run.runDoor.open(TOKEN, SERVER, run.events),
+    );
+    await clock.advance(0);
+    expect(run.server.opened).toHaveLength(1 + LIMITS.callsPerRun);
+    // Past the slots: another open is refused in words, and never reaches the server.
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyOpens),
+    );
+    expect(run.server.opened).toHaveLength(1 + LIMITS.callsPerRun);
+    // The opens hold the slots a call would take, every session of the run together.
+    expect(await busy.callTool('list_issues', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    expect(run.server.calls).toEqual([]);
+    // Another run's token has slots of its own: its open reaches the server.
+    const other = run.runDoor.open(OTHER_TOKEN, SERVER, run.events);
+    await clock.advance(0);
+    expect(run.server.opened).toHaveLength(2 + LIMITS.callsPerRun);
+    finish();
+    const opened = await Promise.all([...opening, other]);
+    expect(opened.every((each) => !(each instanceof Refusal))).toBe(true);
+    // Each handshake gave its slot back: calls go again.
+    run.server.openGate = undefined;
+    expect(await busy.callTool('list_issues', {}, never)).not.toBeInstanceOf(Refusal);
+    // So does one that failed.
+    run.server.failOpen = new UpstreamFailed('unreachable', UPSTREAM_WORDS.connectionRefused);
+    for (let index = 0; index < LIMITS.callsPerRun + 1; index += 1) {
+      expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+        new Refusal('upstream_failed', UPSTREAM_WORDS.connectionRefused),
+      );
+    }
+    run.server.failOpen = undefined;
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).not.toBeInstanceOf(Refusal);
   });
 
   it('holds a run to eight calls at once, across its sessions', async () => {
