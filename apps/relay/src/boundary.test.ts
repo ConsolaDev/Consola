@@ -78,7 +78,7 @@ const SDK = '@modelcontextprotocol/sdk';
 const NODE = 'node:*';
 
 /** Packages no file may import, a test's included. */
-const NEVER = [
+const NEVER = new Set([
   // Keys: the relay signs and checks no token; it compares a secret and nothing more.
   'jose',
   // Data: the relay keeps none.
@@ -94,7 +94,7 @@ const NEVER = [
   'sqlite3',
   // Sandboxes: the relay starts none and holds no provider's key.
   'e2b',
-];
+]);
 const NEVER_SCOPES = ['@consola/', '@e2b/'];
 
 const LAYERS: Layer[] = [
@@ -156,10 +156,8 @@ const LAYERS: Layer[] = [
  * fails once one of them exists, so a name leaves this list as its folder arrives.
  */
 const TO_COME = [
-  'domain',
   'application',
   'adapters/api',
-  'adapters/net',
   'adapters/mcp',
   'adapters/node',
   'compose',
@@ -262,7 +260,7 @@ const packageName = (specifier: string): string => {
 
 const isNever = (specifier: string): boolean =>
   specifier === 'consola' ||
-  NEVER.includes(packageName(specifier)) ||
+  NEVER.has(packageName(specifier)) ||
   NEVER_SCOPES.some((scope) => specifier.startsWith(scope));
 
 const layerOf = (path: string): Layer | null =>
