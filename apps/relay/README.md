@@ -13,7 +13,14 @@ API alone, which a firewall keeps closed to the internet.
 
 ## Run it locally
 
-Copy `.env.example` to `.env`, set `RELAY_SECRET` to the API's (`apps/cloud-api/.env`), then:
+With the local cloud, `pnpm dev:cloud:all` starts the relay when `apps/cloud-api/.env` sets all three
+of `RELAY_SECRET` (`openssl rand -base64 32`, never the gateway's or the runner's), `RELAY_URL`
+(`https://relay-dev.consola.dev`, the development tunnel's hostname) and `RELAY_INTERNAL_URL`
+(`http://127.0.0.1:3301`); otherwise it prints one line saying what to set. It passes the relay its
+secret, the API's address and both ports from that file, so the relay needs no `.env` of its own.
+`--no-relay` leaves it out.
+
+To run it alone, copy `.env.example` to `.env`, set `RELAY_SECRET` to the API's (`apps/cloud-api/.env`), then:
 
 ```bash
 pnpm --filter @consola/relay dev     # tsx watch, restarting on every edit
