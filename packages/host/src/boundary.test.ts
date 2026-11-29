@@ -155,14 +155,24 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES, ...HARNESS_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
   {
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES, ...HARNESS_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
@@ -196,7 +206,12 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES, ...HARNESS_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
 ];
 

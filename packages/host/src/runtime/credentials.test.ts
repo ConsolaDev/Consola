@@ -179,12 +179,7 @@ describe('HOST_DRIVERS', () => {
   it('include an OpenCode driver that reads OpenCode Go usage only with usage access', () => {
     // So the guard's answer is what keeps OpenCode's credential database closed.
     const driver = readFileSync(
-      fileURLToPath(
-        new URL(
-          '../../../harness-opencode/src/server/driver.ts',
-          import.meta.url,
-        ),
-      ),
+      fileURLToPath(new URL('../../../harness-opencode/src/server/driver.ts', import.meta.url)),
       'utf8',
     );
     expect(driver).toMatch(/withUsageAccess\(\s*usageAccess,\s*readOpenCodeGoUsageLimits\(/);
