@@ -48,13 +48,15 @@ CON-227's last step).
 ## The rules
 
 - **No database, no keys at rest.** The relay keeps nothing it is told: a
-  credential lives in memory only as long as the answer that carried it (at
-  most a minute, the answer's `until`) and the agent's session that was
+  credential lives in memory only as long as the answer that carried it (a
+  minute at most, the answer's `until`, then let go as it is read or by the
+  next sweep, `SWEEP_EVERY_MS`, 30 s) and the agent's session that was
   opened with it, which asks the API again on every list and call, and at
-  every sweep (`SWEEP_EVERY_MS`, 30 s) once its answer is past keeping; the
-  API's first 404 or 410 for its token drops the answer and ends the session.
-  It signs nothing and holds no key of its own; its one secret is
-  `RELAY_SECRET`, compared, never stored elsewhere.
+  every sweep once its answer is past keeping; the API's first 404 or 410 for
+  its token drops the answer and ends the session. It signs nothing, makes no
+  token and holds no key of its own; its one secret is `RELAY_SECRET`, with
+  which it compares the API's secret and checks a run token's tag, never
+  stored elsewhere.
 - **Every connection out goes through the guard** (`adapters/net/guardedFetch.ts`,
   below), from both doors, but one: `adapters/api` calls the API, Consola's
   own, at `API_URL`, with the global `fetch` that `openapi-fetch` uses. What
@@ -65,8 +67,9 @@ CON-227's last step).
     so for listeners; `node:https`, `node:http2`, `node:tls`, `node:dgram`
     and `node:child_process` nowhere (`NETWORK_BUILTINS`: `node:*` in a
     layer's list allows none of them). `node:crypto` only in
-    `adapters/node`, and there only `createHash` and `timingSafeEqual`
-    (`onlyNames`): the relay hashes and compares, and makes no key or token.
+    `adapters/node`, and there only `createHash`, `createHmac` and
+    `timingSafeEqual` (`onlyNames`): the relay hashes, checks a token's tag
+    and compares, and makes no key or token.
   - No layer refers to a global that connects (`fetch`, `WebSocket`,
     `EventSource`, `XMLHttpRequest`), except `fetch` in `adapters/api`.
     `adapters/net` itself uses undici's own `fetch`, never the global one.
@@ -263,15 +266,25 @@ session, a 401 marking the server failed):
   `WebStandardStreamableHTTPServerTransport`, which its Node transport only
   wraps), so the listener carries bytes and nothing more.
 - **The run's token first.** `Authorization: Bearer <token>` with a token of
-  the shape the API makes (`RUN_TOKEN_PATTERN`: 32 bytes in base64url, 43
-  letters), or a bare 401, before anything of the body is read or the API
-  asked. A token the API does not know (404) or a run that ended (410) is a
-  401 too. Every 401 is bare: no body, no `WWW-Authenticate`, so the CLI marks
-  the server failed and tries no OAuth.
-- **A body is read up to `LIMITS.messageBytes`**, counted in bytes as it
-  arrives: a `Content-Length` past it is a 413 with nothing read, and a body
-  with none stops being read the moment it passes it (the listener holds its
-  own cap behind it).
+  the shape the API makes (`RUN_TOKEN_PATTERN`: 48 bytes in base64url, 64
+  letters) whose tag is the relay's (`TokenCheck`, `runTokenCheck` in
+  `adapters/node/hasher.ts`: the last 16 bytes are the first 16 of
+  HMAC-SHA256 of the first 32 under `HMAC-SHA256(RELAY_SECRET, "consola relay
+  run token v1")`, compared in constant time, as the API's `relayTokenOf`
+  makes them), or a bare 401, before anything of the body is read, the cache
+  looked in, a slot taken or the API asked: a made-up token costs a hash and
+  never reaches the API. (The design says "32 random bytes, base64url"; the
+  tag is the controller's addition, 2026-11-29. The two apps' tests share a
+  test vector.) A token the API does not know (404) or a run that ended
+  (410) is a 401 too. Every 401 is bare: no body, no `WWW-Authenticate`, so
+  the CLI marks the server failed and tries no OAuth.
+- **A session's id, server and token come before its body.** A request under
+  a session's id with another token or server is a 404 from its headers
+  alone. A body is read counted in bytes as it arrives, up to
+  `LIMITS.initializeBytes` (64 KiB) with no session (an `initialize`) and
+  `LIMITS.messageBytes` in one: a `Content-Length` past it is a 413 with
+  nothing read, and a body with none stops being read the moment it passes it
+  (the listener holds its own cap behind it).
 - **A session is its token's and its server's.** It is kept by its id, with
   the token's hash and the server's name, and a request under its id with
   another token or on another server is a 404, as an id that never was (the
@@ -298,11 +311,23 @@ session, a 401 marking the server failed):
   its token's latest 410 settles as ended and keeps nothing, and while the API
   does not answer a kept answer is served only until its own `until`. So a
   grant taken away stops a run's calls within a minute, and never from a
-  stale answer after a 404. A 404 or 410 ends the session; so does a
+  stale answer after a 404. A 404 is kept `LIMITS.unknownKeptMs` (5 s, by the
+  token's hash and the server, at most `LIMITS.unknownKept`): it only
+  refuses. At most `LIMITS.resolvesInFlight` (32) asks are open at once for
+  keys the API has not resolved lately; past them such a key is
+  `unavailable` at once. A key it resolved within `LIMITS.idleSessionMs` (a
+  live run renewing its answer) is never held back, remembered by the token's
+  hash with no credential. With the token's tag checked first, only tokens
+  the API made reach that cap: it is a backstop. A 404 or 410 ends the session; so does a
   connection whose address or credential changed, so the CLI's next session
   uses the new one.
-- **At most `LIMITS.callsPerRun` calls at once** for a token, every session
-  of it together, and **`LIMITS.sessionsPerRun` sessions**: an `initialize`
+- **At most `LIMITS.callsPerRun` requests to the server at once** for a
+  token, every session of it together, a list counted as a call, and **one
+  list at a time in a session**: lists asked while one is open share its
+  answer and its hash, so an agent cannot fill the guard's connections to a
+  server every run shares (`LIMITS.connectionsPerOrigin`). A shared list
+  takes no one asker's stop, and is bounded by its own time. And
+  **`LIMITS.sessionsPerRun` sessions**: an `initialize`
   holds its run's slot from its first step, so initializes that come together
   cannot each find room; past the most, the run's least recently used idle
   session is ended, and with none idle the new one is refused in words.
@@ -314,7 +339,10 @@ session, a 401 marking the server failed):
 - **A server's progress** on a call goes to the CLI with the CLI's own
   progress token, on that call's stream; **its "tools changed"** sends the
   CLI `notifications/tools/list_changed` on its standing stream, and the CLI
-  lists again. A server's own requests (sampling, elicitation, roots) are the
+  lists again. The relay does not list on hearing it (the brief's "re-lists
+  and sends"): the CLI's own list does, and moves the live hash, and the
+  notice is best-effort anyway (the server can send it only on a request's
+  answer). A server's own requests (sampling, elicitation, roots) are the
   upstream's to refuse: its client declares no capabilities.
 - **Sessions end**, since the CLI never sends `DELETE`: one with no request
   open (its standing GET aside) for `LIMITS.idleSessionMs` is ended by the
@@ -456,27 +484,34 @@ answer is open, and events split anywhere (1, 3 and 7 bytes at a time).
 `application/application.test.ts` holds the use cases with fakes for every
 port: the cache (a minute at most, its own `until`, a 404 for one server, a
 410 for every server, the API down, one ask at a time, an ask from before a
-410), the reporter (every five seconds, a full batch at once, kept while the
+410, at most 32 asks for strangers with a known key past the cap, a 404 kept
+5 s and at most 1024, letting go at the sweep), the reporter (every five seconds, a full batch at once, kept while the
 API takes none and at most 1000, a refused report dropped, closing), and
 the run door (the granted tools only, a refusal in words, a call reported,
 a grant removed stopping calls once the cache runs out and never served
 after the 404, each live list's hash, a grant lowered to read, eight calls
 at once, the credential masked in a result, a definition and a progress
 line, the server's own words, a call stopped, a session its server ended or
-whose connection changed, a recheck). `adapters/mcp/runServer.test.ts`
-drives the run server in process with the SDK's own client: the path, a bare
-401, a token of another shape before its body, a body past the cap by its
-length and in chunks, the 400 before `initialize`, 502 and 503, refusals in
+whose connection changed, a recheck, lists asked together answered by one,
+a list counted toward the calls). `adapters/mcp/runServer.test.ts` drives
+the run server in process with the SDK's own client: the path, a bare 401, a
+token of another shape or a forged tag before its body, the door or a slot,
+a session checked before its body, an initialize's 64 KiB, a body past the
+cap by its length and in chunks, a session's larger cap, a session its
+server ended as it opened, the 400 before `initialize`, 502 and 503, refusals in
 words alone, method not found, progress and a changed list, a session under
 another token or server, a session the door ended, the idle sweep, the
 sessions of a run (initializes that come together included) and closing.
 `adapters/node/node.test.ts` holds the hash, the secret compared as two
-32-byte digests (`timingSafeEqual` spied), the internal door and the
+32-byte digests (`timingSafeEqual` spied), the run token's tag (the test
+vector the API's `relayTokens.test.ts` holds too), the internal door and the
 listeners; `adapters/api/relayApi.test.ts` the API's routes against
 `fakeApi.ts`. `relay.test.ts` holds the whole: the relay `startRelay`
 builds, on port 0, asking `fakeApi.ts`, reaching `stubMcpServer.ts`, driven
-by the SDK's client as an agent's CLI: only its tools, a wrong token, a
-session under another token, `server/discover`, a redirect, the internal
-door, a report for every call, the credential masked and progress passed
-on, and a grant removed. `config.test.ts` and `boundary.test.ts` hold the
+by the SDK's client as an agent's CLI: only its tools, a wrong token (a
+forged tag never asked of the API), a flood of forged tokens that stops no
+minted one, a session under another token, `server/discover`, a redirect,
+the internal door, lists asked together reaching the server once, a report
+for every call, the credential masked and progress passed on, a grant
+removed, a run that ended mid-session, and an idle session the sweep ends. `config.test.ts` and `boundary.test.ts` hold the
 rest.
