@@ -6,6 +6,7 @@ import { connect } from 'node:net';
 import { serverProviderDeltas, WS_METHODS } from '@t3tools/contracts';
 import {
   CommandId,
+  MCP_APPS_WS_METHODS,
   MessageId,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
@@ -943,6 +944,56 @@ describe('serveHost', () => {
             serverTime: expect.any(String),
           });
           yield* runTheTurn(handle, prompt);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    "serves an MCP app's requests for the session's own thread, through the orchestration's checks",
+    () =>
+      withServedReplay('simple', ({ spec, handle, prompt, connect }) =>
+        Effect.gen(function* () {
+          yield* runTheTurn(handle, prompt);
+          const { client } = yield* connect();
+          const own = ThreadId.make(spec.sessionId);
+          const other = ThreadId.make('session-sprocket-other');
+          const itemId = TurnItemId.make('item-sprocket-no-app');
+          const reasonOf = (exit: Exit.Exit<unknown, unknown>) =>
+            Exit.isFailure(exit)
+              ? exit.cause.reasons
+                  .filter(Cause.isFailReason)
+                  .map((reason) => (reason.error as { readonly reason?: unknown }).reason)
+              : [];
+          // Another thread is refused before the orchestration is asked.
+          const elsewhere = yield* client[MCP_APPS_WS_METHODS.mcpAppsCallTool]({
+            threadId: other,
+            itemId,
+            name: 'refresh_weather',
+            arguments: {},
+          }).pipe(Effect.exit);
+          expect(reasonOf(elsewhere)).toEqual(['not-an-app']);
+          const contextElsewhere = yield* client[MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext]({
+            threadId: own,
+            itemId,
+            conversationThreadId: other,
+          }).pipe(Effect.exit);
+          expect(reasonOf(contextElsewhere)).toEqual(['not-an-app']);
+          // The session's own thread reaches the orchestration, which finds no app at that row.
+          for (const exit of [
+            yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({
+              threadId: own,
+              itemId,
+              name: 'refresh_weather',
+            }).pipe(Effect.exit),
+            yield* client[MCP_APPS_WS_METHODS.mcpAppsReadResource]({
+              threadId: own,
+              itemId,
+              uri: 'ui://sprocket/weather.html',
+            }).pipe(Effect.exit),
+          ]) {
+            expect(reasonOf(exit)).toEqual(['not-an-app']);
+          }
         }),
       ),
     REPLAY_TIMEOUT_MS,

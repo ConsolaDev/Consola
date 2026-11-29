@@ -259,6 +259,7 @@ type ThreadHandle = {
     command: OrchestrationV2Command,
   ): Effect<{ sequence: number }, NotOfferedError | ThreadRuntimeError>;
   commandOutput(itemId: TurnItemId): Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  mcpApps: McpAppRequests; // the orchestration's: an MCP app's tool calls, reads and context
   server: ThreadServerView; // what the server-config and provider RPCs read
   shell: ThreadShellView; // the session's rows of t3's shell, for the shell routes
   lastActivityMs(): number;
@@ -300,6 +301,12 @@ type ThreadServerView = {
   accepted is not run again (t3 answers its first sequence).
 - `commandOutput(itemId)` is t3's `CommandOutputHub.subscribe` for one of the
   thread's command rows: the hub its provider sessions write to.
+- `mcpApps` is the orchestration's `McpAppRequests` (`mcpApps/McpAppRequests.ts`):
+  what an MCP app drawn in the thread asks of its server. It finds the app by
+  the row that drew it, reaches only that app's server, through the provider
+  session that ran its tool, refuses a tool hidden from the app
+  (`_meta.ui.visibility`), and keeps the app's context for the model as the
+  app's.
 - `ended` fails with `ThreadStreamEnded` once the stream that keeps
   `snapshot()` current (t3's `streamStoredEvents`, which runs as long as the
   orchestration does) ends or fails: from then on the snapshot, and the status
@@ -403,7 +410,14 @@ port does not close an idle chat.
   carries the provider list), `server.probe` (the session's liveness check,
   which answers the server's time, as t3's does) and
   `server.refreshProviders` (the composer's model picker and its folder
-  snapshot, or the usage limits alone for `limitsOnly`). Each follows its
+  snapshot, or the usage limits alone for `limitsOnly`), and the four
+  `mcpApps.*` methods (an MCP app's tool calls, its tool's definition, its
+  resource reads and its context for the model: `ThreadHandle.mcpApps`, for an
+  app drawn in the session's own thread; another thread, or a context for
+  another conversation, is `McpAppRequestError` `not-an-app` before the
+  orchestration is asked). Whether a tool that writes may run is the person's,
+  asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
+  what an app may reach. Each follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread

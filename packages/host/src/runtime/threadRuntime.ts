@@ -28,6 +28,7 @@ import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
+import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
@@ -90,6 +91,13 @@ export type ThreadHandle = {
   commandOutput(
     itemId: TurnItemId,
   ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  /**
+   * What the thread's MCP apps ask of their servers (the orchestration's `McpAppRequests`): a
+   * tool call, a tool's definition, a resource read and the app's context for the model, each
+   * through the provider session that ran the app's tool, refused for a tool hidden from the app
+   * or on another server. The host's socket serves them for the session's own thread alone.
+   */
+  readonly mcpApps: McpAppRequests.McpAppRequests['Service'];
   /** What t3's server-config and provider RPCs read: `ThreadServerView`. */
   readonly server: ThreadServerView;
   /** The thread list's rows for the session, as t3's shell routes read them: `ThreadShellView`. */
@@ -502,6 +510,7 @@ const make = (
             return { sequence: result.sequence };
           }),
           commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
+          mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
           server: {
             providers: Context.get(context, ProviderRegistry.ProviderRegistry),
             settings: settings.getSettings,
