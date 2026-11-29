@@ -287,7 +287,7 @@ Each took the helper of `shared` only it used, so neither imports `shared` or
   `orchestrationTiming.ts` and its test keep `deriveSubagentElapsedMs`, which
   t3's views read, until 42.54 (CON-222).
 - Cursor took `CURSOR_USAGE_WINDOWS` from `shared`'s `src/usageLimits.ts`, onto
-  its client side (`packages/harness-cursor/src/client.ts`, exported by
+  its client side (`packages/harness-cursor/src/usageWindows.ts`, exported by
   `@consola/harness-cursor/client`). `usageLimits.ts`' views of Cursor's
   windows import it from there, so `shared` depends on
   `@consola/harness-cursor` (`"workspace:*"`).

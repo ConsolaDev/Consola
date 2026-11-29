@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vite-plus/test';
  * Keeps the package one harness, Cursor's, over what every harness builds on, in two sides, with
  * the Cursor SDK loaded in one place.
  *
- * - **The client side**: `client.ts` and `settings.ts` (`./client`, `./settings`), the label,
- *   icon, settings form and usage windows a browser reads
+ * - **The client side**: `client.ts`, `settings.ts` and `usageWindows.ts` (`./client`,
+ *   `./settings`), the label, icon, settings form and usage windows a browser reads
  *   (`conversation-client`, 42.24, and t3's chat through `client-runtime` and `shared` today). A
  *   file there imports only harness-core's contract side (its root, `client`, `modelShortName` and
  *   `shared/` entry points), the wire, the modules of `effect` it lists (`CLIENT_EFFECT_MODULES`)
@@ -48,7 +48,7 @@ const SDK_LOADS = ['@cursor/sdk', '@cursor/sdk/sqlite'];
  */
 const CREATE_REQUIRE_FILES = [SDK_LOADER, 'server/sdk.test.ts'];
 /** The client side's files: what `./client` and `./settings` load. */
-const CLIENT_FILES = ['client.ts', 'settings.ts'];
+const CLIENT_FILES = ['client.ts', 'settings.ts', 'usageWindows.ts'];
 
 const HARNESS_CORE = '@consola/harness-core';
 const CONVERSATION = '@consola/conversation';
@@ -538,9 +538,7 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
       ).toEqual([]);
     }
     // The usage windows are the client's: a view names and orders them from `./client`.
-    expect(readFileSync(join(SRC, 'client.ts'), 'utf8')).toContain(
-      'export const CURSOR_USAGE_WINDOWS',
-    );
+    expect(reachedFrom('client.ts').files).toContain('usageWindows.ts');
   });
 
   it("the list of effect's modules holds what the client side uses, and no more", () => {
@@ -610,6 +608,7 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
   it.each([
     // The client side: harness-core's contract side, the wire, effect's listed modules, its own.
     ['client.ts', './settings.ts', true],
+    ['client.ts', './usageWindows.ts', true],
     ['client.ts', '@consola/harness-core/client', true],
     ['settings.ts', '@consola/harness-core', true],
     ['settings.ts', '@consola/harness-core/shared/model', true],
@@ -619,13 +618,13 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
     ['settings.ts', 'effect', false],
     ['client.ts', '@consola/harness-core/server/HostProcess', false],
     ['client.ts', './server/driver.ts', false],
-    ['settings.ts', './server/usageLimits.ts', false],
+    ['usageWindows.ts', './server/usageLimits.ts', false],
     ['client.ts', './server.ts', false],
     ['client.ts', 'yaml', false],
     ['settings.ts', 'node:path', false],
     // The server side: harness-core's Node side, any module of effect, its parsers, Node's builtins.
     ['server/driver.ts', './adapter.ts', true],
-    ['server/usageLimits.ts', '../client.ts', true],
+    ['server/usageLimits.ts', '../usageWindows.ts', true],
     ['server/driver.ts', '@consola/harness-core/server/driver', true],
     ['server/driver.ts', '@consola/conversation', true],
     ['server/adapter.ts', 'effect/process/ChildProcess', true],

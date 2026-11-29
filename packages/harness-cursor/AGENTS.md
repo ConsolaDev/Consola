@@ -57,8 +57,8 @@ their names are the patch's, not this package's.
 
 ## Two sides
 
-- **The client side**, `src/client.ts` and `src/settings.ts`, the entry
-  points `./client` (`cursorClient`: its
+- **The client side**, `src/client.ts`, `src/settings.ts` and
+  `src/usageWindows.ts`, the entry points `./client` (`cursorClient`: its
   driver kind, label, model families, ACP registry id, settings form,
   environment field and icon, from harness-core's `defineProviderClient`; and
   `CURSOR_USAGE_WINDOWS`, the usage windows a Cursor plan reports, in the order
@@ -66,9 +66,7 @@ their names are the patch's, not this package's.
   It does no I/O and loads in a browser: t3's chat reads it through
   `client-runtime`'s provider registry and `shared`'s usage limits (which name
   and order Cursor's windows), and `conversation-client` (42.24) will read it
-  from here. It is those two files and no other, since `@consola/agent-ui`'s
-  build lets in only the files a harness's `client` and `settings` entries
-  name.
+  from here.
 - **The Node side**, every other source file: `./server` (`CursorDriver`, the
   adapter's constructor and options), `./server/CursorSdk` (the SDK's loader
   as a service), `./server/CursorAgentSdk` and
@@ -88,9 +86,9 @@ with these changes:
   `@t3tools/provider-cursor/server/…`), and so does the global symbol the SDK
   loader tags an SDK error's kind with (`sdkErrorKind`), which only this
   package reads.
-- `CURSOR_USAGE_WINDOWS`, in `src/client.ts`, is `shared`'s `usageLimits.ts`
-  constant, which the server's usage limits and `shared`'s views read;
-  `./client` exports it, and `shared` imports it from there.
+- `src/usageWindows.ts` is `shared`'s `usageLimits.ts` `CURSOR_USAGE_WINDOWS`,
+  which the server's usage limits and `shared`'s views read; `./client`
+  exports it, and `shared` imports it from there.
 - `skills.test.ts` and `adapter.test.ts` take `symlinksSupported` from
   `@consola/harness-testing/symlinks`, where they took `shared`'s
   `testing/symlinks`.

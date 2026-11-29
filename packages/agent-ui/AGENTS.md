@@ -627,9 +627,12 @@ each held to no I/O by its package's boundary test. Every other entry is a harne
 entry of `@consola/harness-testing` (fake CLIs, the test provider host, replays, fixture
 helpers), whatever its name. So is a relative or absolute path into a harness's other files
 (`refusedHarnessFile`: for harness-core its `server/`, `testing/` and tests; for harness-testing
-every file; for any other harness every file but its client entries' targets, read from its `exports`, so a client side that grows a file of its
-own is refused until `refusedHarnessFile` learns it), and, as a last check on what the build
-resolved however it was named, the build fails as it loads such a file. The guard
+every file; for any other harness every file but its client files: its client entries'
+targets, read from its `exports`, and every file they reach through relative imports that load
+code, type-only imports not followed (`clientFilesIn`), so a client side may grow files of its
+own, as Cursor's usage windows beside its `client.ts`, while a sibling none of them reaches is
+refused), and, as a last check on what the build resolved however it was named, the build fails
+as it loads such a file. The guard
 is a top-level plugin (`enforce: 'pre'`) for the library and in `worker.plugins` for t3's
 workers: a plugin in `build.rolldownOptions.plugins` runs after Vite's resolver, which answers
 an installed package first, so it is never asked. `build/bundleGuards.test.ts` builds fixtures

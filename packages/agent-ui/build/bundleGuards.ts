@@ -12,8 +12,9 @@
  *   no I/O. Any other entry is a harness's Node side (`server…`, the `testing` of OpenCode, Muse
  *   Code and Cursor, and every entry of `@consola/harness-testing`, the test kit), which may
  *   import Node's builtins and its SDK, and is refused by name. It also refuses a
- *   module the build resolved to a harness's file that is none of those (`refusedHarnessFile`),
- *   however it was reached: a relative or absolute path, or an alias.
+ *   module the build resolved to a harness's file that none of those is or reaches
+ *   (`refusedHarnessFile`, `clientFilesIn`), however it was reached: a relative or absolute path,
+ *   or an alias.
  *   It must be asked before Vite's
  *   resolver, which answers an installed package first: a top-level plugin with
  *   `enforce: 'pre'` (and in `worker.plugins`), never in `build.rolldownOptions.plugins`. CI's
@@ -34,8 +35,9 @@
  *   a file from t3's copy it cannot name. `build/checkNotices.ts` reads the file back, for CI.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as ts from 'typescript';
 import type { Plugin } from 'vite-plus';
 import { SPDX_TEXTS } from './spdxTexts.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
@@ -107,20 +109,82 @@ export const refusedImport = (source: string, importer: string | undefined): str
 /** A source file's path without its extension, so `./client` and `./client.ts` are one file. */
 const withoutExtension = (file: string): string => file.replace(/\.[cm]?[jt]sx?$/, '');
 
-/** A harness's client files: the targets of its client entry points, from its `exports`. */
+/** The extensions a relative import may leave out, in the order a file is looked for. */
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.mjs'];
+
+/**
+ * The relative specifiers a source file loads code from: its `import` and `export … from`
+ * declarations and dynamic `import()`s whose specifier starts with `./` or `../`, but not those
+ * that name types alone (`import type`, `export type … from`), which load nothing.
+ */
+const relativeValueImportsOf = (source: string, fileName: string): string[] => {
+  const tree = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  const add = (node: ts.Node | undefined): void => {
+    if (node === undefined || !ts.isStringLiteralLike(node)) return;
+    if (node.text.startsWith('./') || node.text.startsWith('../')) found.push(node.text);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node)) {
+      if (!node.importClause?.isTypeOnly) add(node.moduleSpecifier);
+    } else if (ts.isExportDeclaration(node)) {
+      if (!node.isTypeOnly) add(node.moduleSpecifier);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      add(node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return found;
+};
+
+/** The file a path under `src/` names (`client`, `./settings.ts`), with its extension, or none. */
+const sourceFileIn = (src: string, path: string): string | undefined => {
+  const candidates = /\.[cm]?[jt]sx?$/.test(path)
+    ? [path]
+    : [...SOURCE_EXTENSIONS.map((extension) => `${path}${extension}`), `${path}/index.ts`];
+  return candidates.find((candidate) => existsSync(join(src, candidate)));
+};
+
+/**
+ * A harness package's client files, each as a path under its `src/` without its extension: the
+ * targets of its client entry points (`HARNESS_CLIENT_ENTRIES`, from its `exports`) and every
+ * file they reach through relative imports that load code (`relativeValueImportsOf`), followed
+ * until no new file appears. A client side that grows a file of its own (Cursor's usage windows
+ * beside its `client.ts`) is then let in, and nothing a client file does not reach is. An import
+ * that leaves `src/`, or names no file, is not followed: the build fails on it by itself.
+ */
+export const clientFilesIn = (packageDir: string): ReadonlySet<string> => {
+  const src = join(packageDir, 'src');
+  const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as {
+    exports?: Record<string, { import?: string } | string>;
+  };
+  const files = new Set<string>();
+  const walk = (path: string): void => {
+    const file = sourceFileIn(src, path);
+    if (file === undefined || files.has(withoutExtension(file))) return;
+    files.add(withoutExtension(file));
+    const source = readFileSync(join(src, file), 'utf8');
+    for (const specifier of relativeValueImportsOf(source, file)) {
+      const target = posix.join(posix.dirname(file), specifier);
+      if (target === '..' || target.startsWith('../')) continue;
+      walk(target);
+    }
+  };
+  for (const entry of HARNESS_CLIENT_ENTRIES) {
+    const target = manifest.exports?.[`./${entry}`];
+    const file = typeof target === 'string' ? target : target?.import;
+    if (file?.startsWith('./src/')) walk(file.slice('./src/'.length));
+  }
+  return files;
+};
+
+/** Each harness's client files (`clientFilesIn`), read once per build. */
 const clientFiles = new Map<string, ReadonlySet<string>>();
 const clientFilesOf = (name: string): ReadonlySet<string> => {
   const known = clientFiles.get(name);
   if (known !== undefined) return known;
-  const manifest = JSON.parse(
-    readFileSync(join(WORKSPACE_PACKAGES, name, 'package.json'), 'utf8'),
-  ) as { exports?: Record<string, { import?: string } | string> };
-  const files = new Set<string>();
-  for (const entry of HARNESS_CLIENT_ENTRIES) {
-    const target = manifest.exports?.[`./${entry}`];
-    const file = typeof target === 'string' ? target : target?.import;
-    if (file?.startsWith('./src/')) files.add(withoutExtension(file.slice('./src/'.length)));
-  }
+  const files = clientFilesIn(join(WORKSPACE_PACKAGES, name));
   clientFiles.set(name, files);
   return files;
 };
@@ -129,8 +193,9 @@ const clientFilesOf = (name: string): ReadonlySet<string> => {
  * Whether a path (an absolute module id, or where a relative or absolute import leads) is a
  * harness's file a browser may not hold: under `packages/harness-<name>/src/`, for harness-core a
  * file of its Node side or its tests (`server/`, `testing/`, `*.test.*`), for the test kit every
- * file, for any other harness a file that is not one of its client entry points'
- * (`clientFilesOf`). A file outside the harness packages is never one.
+ * file, for any other harness a file that is not one of its client files (`clientFilesIn`: its
+ * client entry points' targets and what they import). A file outside the harness packages is
+ * never one.
  */
 export const refusedHarnessFile = (id: string): boolean => {
   const clean = id.split('?')[0] ?? id;
