@@ -124,6 +124,7 @@ describe('the host lines', () => {
       'record-head',
       'record-event',
       'record-app-document',
+      'record-app-document-chunk',
       'record-done',
     ]);
     expect(encodeHostLine({ type: 'ready', port: 7420 })).toBe('{"type":"ready","port":7420}\n');
