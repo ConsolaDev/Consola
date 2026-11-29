@@ -622,9 +622,11 @@ same way: a browser bundle may import only harness-core's contract side (its roo
 `modelShortName` and `shared/` entry points) and each other harness's client entry points
 (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`, which t3's `client-runtime` reads for
 OpenCode and Pi), each held to no I/O by its package's boundary test. Every other entry is a
-harness's Node side (`server…`, OpenCode's `testing`, `@consola/harness-testing`'s kits) and is
-refused. So is a relative or absolute path into a harness's other files (`refusedHarnessFile`:
-for harness-core its `server/`, `testing/` and tests; for any other harness every file but its
+harness's Node side (`server…`, OpenCode's `testing`) and is refused, and so is every entry of
+`@consola/harness-testing` (fake CLIs, the test provider host, replays, fixture helpers), whatever
+its name. So is a relative or absolute path into a harness's other files (`refusedHarnessFile`:
+for harness-core its `server/`, `testing/` and tests; for harness-testing every file; for any
+other harness every file but its
 client entries' targets, read from its `exports`, so a client side that grows a file of its
 own is refused until `refusedHarnessFile` learns it), and, as a last check on what the build
 resolved however it was named, the build fails as it loads such a file. The guard

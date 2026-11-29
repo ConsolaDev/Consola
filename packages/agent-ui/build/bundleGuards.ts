@@ -9,8 +9,9 @@
  *   way: a browser reads only harness-core's contract side (its root, `client`, `modelShortName`
  *   and `shared/` entry points) and each other harness's client entry points
  *   (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`), which their boundary tests hold to doing
- *   no I/O. Any other entry is a harness's Node side (`server…`, OpenCode's `testing`, a test kit),
- *   which may import Node's builtins and its SDK, and is refused by name. It also refuses a
+ *   no I/O. Any other entry is a harness's Node side (`server…`, OpenCode's `testing`, and every
+ *   entry of `@consola/harness-testing`, the test kit), which may import Node's builtins and its
+ *   SDK, and is refused by name. It also refuses a
  *   module the build resolved to a harness's file that is none of those (`refusedHarnessFile`),
  *   however it was reached: a relative or absolute path, or an alias.
  *   It must be asked before Vite's
@@ -62,21 +63,27 @@ const HARNESS_CORE = 'harness-core';
 const HARNESS_CORE_CONTRACT_ENTRIES = new Set(['', 'client', 'modelShortName']);
 const HARNESS_CORE_CONTRACT_PREFIX = 'shared/';
 /**
- * The entry points of a harness package (any but harness-core) that a browser may import: its
- * client side, a label, an icon and a settings form, which the harness's boundary test holds to
- * doing no I/O. Every other entry of a harness is Node code.
+ * The entry points of a harness package (any but harness-core and the test kit) that a browser may
+ * import: its client side, a label, an icon and a settings form, which the harness's boundary test
+ * holds to doing no I/O. Every other entry of a harness is Node code.
  */
 export const HARNESS_CLIENT_ENTRIES = ['client', 'settings'];
+/**
+ * What harness tests run against (`@consola/harness-testing`: fake CLIs, a provider host, replays,
+ * fixture helpers), Node code for tests whatever an entry's name: no entry of it reaches a browser.
+ */
+const HARNESS_TESTING = 'harness-testing';
 
 /**
  * Whether a browser bundle may import `source`: true for anything but a harness package, and for
  * a harness package only what the allow-list names (harness-core's contract side, any other
- * harness's `HARNESS_CLIENT_ENTRIES`).
+ * harness's `HARNESS_CLIENT_ENTRIES`, and nothing of the test kit's).
  */
 export const harnessImportAllowed = (source: string): boolean => {
   const match = HARNESS_PACKAGE.exec(source);
   if (match === null) return true;
   const [, name, entry = ''] = match;
+  if (name === HARNESS_TESTING) return false;
   if (name === HARNESS_CORE) {
     return (
       HARNESS_CORE_CONTRACT_ENTRIES.has(entry) ||
@@ -119,9 +126,9 @@ const clientFilesOf = (name: string): ReadonlySet<string> => {
 /**
  * Whether a path (an absolute module id, or where a relative or absolute import leads) is a
  * harness's file a browser may not hold: under `packages/harness-<name>/src/`, for harness-core a
- * file of its Node side or its tests (`server/`, `testing/`, `*.test.*`), for any other harness a
- * file that is not one of its client entry points' (`clientFilesOf`). A file outside the harness
- * packages is never one.
+ * file of its Node side or its tests (`server/`, `testing/`, `*.test.*`), for the test kit every
+ * file, for any other harness a file that is not one of its client entry points'
+ * (`clientFilesOf`). A file outside the harness packages is never one.
  */
 export const refusedHarnessFile = (id: string): boolean => {
   const clean = id.split('?')[0] ?? id;
@@ -129,6 +136,7 @@ export const refusedHarnessFile = (id: string): boolean => {
   const [name, folder, ...rest] = clean.slice(WORKSPACE_PACKAGES.length).split(sep);
   if (name === undefined || !name.startsWith('harness-') || folder !== 'src') return false;
   const file = rest.join('/');
+  if (name === HARNESS_TESTING) return true;
   if (name === HARNESS_CORE) {
     return (
       file.startsWith('server/') ||

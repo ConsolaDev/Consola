@@ -153,6 +153,8 @@ describe('serverSdkGuard, in the package build', () => {
     '@consola/harness-opencode/testing',
     '@consola/harness-pi/server/usage',
     '@consola/harness-testing/fakeCli',
+    '@consola/harness-testing/TestProviderHost',
+    '@consola/harness-testing/symlinks',
   ]) {
     it(`fails a build whose file imports a harness's Node side (${source})`, {
       timeout: BUILD_TIMEOUT,
@@ -169,6 +171,7 @@ describe('serverSdkGuard, in the package build', () => {
     ['an absolute path', join(packages, 'harness-pi', 'src', 'server', 'usage.ts')],
     ['an absolute path', join(packages, 'harness-opencode', 'src', 'testing.ts')],
     ['a relative path', join(packages, 'harness-core', 'src', 'server', 'HostProcess.ts')],
+    ['an absolute path', join(packages, 'harness-testing', 'src', 'replayGate.ts')],
   ] as const) {
     it(`fails a build whose file imports a harness's Node side by ${spelling} (${file})`, {
       timeout: BUILD_TIMEOUT,
@@ -211,6 +214,10 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-pi/server',
       '@consola/harness-pi/src/client.ts',
       '@consola/harness-testing/replayWorkspace',
+      '@consola/harness-testing/gitRepositoryEnv',
+      // The test kit has no client side: a client-named entry of it would be Node code too.
+      '@consola/harness-testing/client',
+      '@consola/harness-testing/settings',
       '@consola/harness-acp/client/x',
     ]) {
       expect(harnessImportAllowed(source), source).toBe(false);
@@ -241,6 +248,8 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-opencode', 'server', 'v2', 'adapter.ts'),
       at('harness-pi', 'server', 'usage.ts'),
       at('harness-testing', 'fakeCli.ts'),
+      at('harness-testing', 'client.ts'),
+      at('harness-testing', 'symlinks.ts'),
     ]) {
       expect(refusedHarnessFile(id), id).toBe(true);
     }
