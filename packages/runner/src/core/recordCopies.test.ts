@@ -91,12 +91,13 @@ const connected = (limits: Partial<RecordCopyLimits> = {}, atMs = 0): RecordCopi
 /**
  * The cell's side, as cloud-api keeps it: the protocol's judge over the copy it holds, keeping
  * each message it is told to, answering as the step says. `failNext` drops the next message as a
- * store that failed would, answering nothing.
+ * store that failed would, answering nothing, and `loses` each message it names.
  */
 class Cell {
   copy: ConversationRecordCopy = EMPTY_CONVERSATION_RECORD_COPY;
   readonly kept: Message[] = [];
   failNext = false;
+  loses: (message: Message) => boolean = () => false;
 
   receive(messages: readonly Message[]): Array<RecordAck | RecordResend | RecordRefusal> {
     const answers: Array<RecordAck | RecordResend | RecordRefusal> = [];
@@ -105,6 +106,7 @@ class Cell {
         this.failNext = false;
         continue;
       }
+      if (this.loses(message)) continue;
       const held =
         !this.copy.sealed && message.sequence < this.copy.held
           ? (this.kept[message.sequence] ?? null)
@@ -505,7 +507,7 @@ describe('RecordCopies', () => {
     expect(at(10_500)).toEqual([1]);
   });
 
-  it('sends again what the cell answers a probe it lacks, from a number it asked before too', () => {
+  it('probes, while a resend it acted on is in force, with the message that resend asked for, and leaves the resend in force', () => {
     const copies = connected({ batchWaitMs: 0, overdueMs: 1000 });
     copies.take(SESSION, headLine(), 0);
     for (let n = 1; n <= 3; n += 1) {
@@ -513,30 +515,65 @@ describe('RecordCopies', () => {
       copies.tick(0);
     }
     copies.answer(ack(0), 10);
-    // A gap at 1, sent again; and that resend lost too (the store still failing): the cell's
-    // later resends from 1 are ignored, as each message it read past the gap asks once.
+    // A gap at 1, sent again. The cell's later resends from 1 are ignored, as each message it read
+    // past the gap asks once.
     expect(numbersIn(copies.answer(resend(1), 20))).toEqual([1, 2]);
     expect(copies.answer(resend(1), 30).send).toEqual([]);
     // A resend the runner ignored is no ack: the probe counts from the resend's send. It is the
-    // newest, whose answer says what the cell lacks, and is acted on.
+    // message the cell asked for, which it holds every message below, so it answers with an ack.
     expect(copies.tick(1019).send).toEqual([]);
-    expect(numbersIn(copies.tick(1020))).toEqual([2]);
-    expect(numbersIn(copies.answer(resend(1), 1040))).toEqual([1, 2]);
+    expect(numbersIn(copies.tick(1020))).toEqual([1]);
+    // The resend stays in force: one from 1 may answer a message read past the gap before it went
+    // again, still on its way, and is ignored.
+    expect(copies.answer(resend(1), 1030).send).toEqual([]);
     copies.answer(ack(2), 1050);
     expect(copies.inFlight).toBe(0);
   });
 
-  it('probes one copy at a time, the oldest first, until the cell answers about it', () => {
-    const copies = connected({ batchWaitMs: 0, overdueMs: 1000, overdueMaxMs: 1000 });
+  it('copies on when what a resend sent again was lost too: the probe brings the message asked for, the next the newest, whose resend is acted on', () => {
+    const copies = connected({ batchWaitMs: 0, overdueMs: 1000 });
+    const cell = new Cell();
+    // Batch 1 is lost, and lost again when the gap's resend brings it.
+    let losses = 2;
+    cell.loses = (message) => message.sequence === 1 && losses-- > 0;
+    copies.take(SESSION, headLine(), 0);
+    for (let n = 1; n <= 3; n += 1) {
+      copies.take(SESSION, eventLine(event(n)), 0);
+      exchange(copies, cell, copies.tick(0), 0);
+    }
+    copies.take(SESSION, doneLine('whole', 3), 0);
+    exchange(copies, cell, copies.end(SESSION, ENDED_AT, 0), 0);
+    expect(losses).toBe(0);
+    // Batch 1 alone, which the cell keeps.
+    const first = copies.tick(1000);
+    expect(numbersIn(first)).toEqual([1]);
+    exchange(copies, cell, first, 1000);
+    // Batch 2 and the seal came past the gap: the newest, answered with a resend from 2, which
+    // sends both again.
+    const second = copies.tick(2000);
+    expect(numbersIn(second)).toEqual([3]);
+    exchange(copies, cell, second, 2000);
+    expect(copies.holds(SESSION)).toBe(false);
+    expect(cell.record()).toMatchObject({ events: [event(1), event(2), event(3)], cutOff: null });
+  });
+
+  it('probes one copy at a time, oldest first, and passes the probe on to the next overdue copy at each round the cell gives no answer about', () => {
+    const copies = connected({ batchWaitMs: 0, overdueMs: 1000, overdueMaxMs: 10_000 });
     copies.take(SESSION, headLine(SESSION), 0);
     copies.take(OTHER, headLine(OTHER), 0);
     copies.tick(0);
-    // Both overdue: only the oldest copy is probed, again and again while the cell says nothing.
-    expect(sentIn(copies.tick(1000))).toEqual([expect.objectContaining({ sessionId: SESSION })]);
-    expect(sentIn(copies.tick(2000))).toEqual([expect.objectContaining({ sessionId: SESSION })]);
-    // The cell answers about it: the other's turn.
-    copies.answer(ack(0, SESSION), 2100);
-    expect(sentIn(copies.tick(2100))).toEqual([expect.objectContaining({ sessionId: OTHER })]);
+    const probed = (ms: number) => sentIn(copies.tick(ms)).map((message) => message.sessionId);
+    // Both overdue: the oldest copy is probed, alone, and nothing more until its round ends,
+    // twice the wait later.
+    expect(probed(1000)).toEqual([SESSION]);
+    expect(probed(2999)).toEqual([]);
+    // No answer by then: the probe passes on to the other, its round twice as long again.
+    expect(probed(3000)).toEqual([OTHER]);
+    expect(probed(6999)).toEqual([]);
+    expect(probed(7000)).toEqual([SESSION]);
+    // The cell answers about the copy probed: the next overdue copy's turn, at once.
+    copies.answer(ack(0, SESSION), 7100);
+    expect(probed(7100)).toEqual([OTHER]);
   });
 
   it('gives a copy up once its oldest message has gone unacknowledged for an hour of time connected, and only connected', () => {
@@ -929,27 +966,31 @@ describe("RecordCopies against a cell that reads all of a runner's sockets in on
    * happens at each moment (lines printed, sessions ended, the socket dropped or dialled again),
    * then time moves the copies and the cell answers what it handled. Answers that come for a
    * socket that closed are lost, as they are on a real socket. Answers how many messages the
-   * runner sent, and how many of those were sent again.
+   * runner sent, how many of those were sent again, and the most times one message was sent.
+   * The runner logs nothing, unless `logged` is given to gather what it logs.
    */
   const simulate = (
     cell: QueueCell,
     untilMs: number,
     at: (runner: Runner, nowMs: number) => void,
+    logged?: string[],
   ) => {
     const copies = new RecordCopies();
     let socket = 0;
     let open = false;
     let now = 0;
     let sends = 0;
-    const messages = new Set<string>();
+    const messages = new Map<string, number>();
     const send = (step: RecordStep) => {
-      expect(step.log).toEqual([]);
+      if (logged === undefined) expect(step.log).toEqual([]);
+      else logged.push(...step.log);
       if (step.send.length > 0) expect(open).toBe(true);
       for (const text of step.send) {
         sends += 1;
         // Which message, by how its JSON starts (its type, session and number): reading
         // megabytes again here would only slow the test down. The cell reads each one whole.
-        messages.add(text.slice(0, text.indexOf(',', text.indexOf('"sequence":'))));
+        const key = text.slice(0, text.indexOf(',', text.indexOf('"sequence":')));
+        messages.set(key, (messages.get(key) ?? 0) + 1);
         cell.enqueue(socket, text);
       }
     };
@@ -975,7 +1016,12 @@ describe("RecordCopies against a cell that reads all of a runner's sockets in on
       }
     }
     expect(copies.heldBytes).toBe(0);
-    return { sent: messages.size, again: sends - messages.size };
+    return {
+      sent: messages.size,
+      again: sends - messages.size,
+      mostSends: Math.max(0, ...messages.values()),
+      sentThrice: [...messages.values()].filter((times) => times >= 3).length,
+    };
   };
 
   /** Each session prints its head, `events` events of 200 KiB and its last word. */
@@ -1110,5 +1156,99 @@ describe("RecordCopies against a cell that reads all of a runner's sockets in on
     expect(cell.eventsSealed(SESSIONS[0] ?? '')).toBe(180);
     expect(cell.eventsSealed(SESSIONS[1] ?? '')).toBe(10);
     expect(cell.eventsSealed(SESSIONS[2] ?? '')).toBe(10);
+  });
+
+  it('copies whole, within minutes, a record that lost only its newest message, beside an older one whose store always fails', () => {
+    const [failing = '', other = ''] = SESSIONS;
+    const cell = new QueueCell(16 * 1024);
+    // Every message of the first copy is lost, and the other's seal once: nothing comes after
+    // it to show the gap, so only a probe of it can bring it back.
+    let sealLost = false;
+    cell.storesFail = (_nowMs, message) => {
+      if (message.sessionId === failing) return true;
+      if (message.sessionId !== other || message.type !== 'record.seal' || sealLost) return false;
+      sealLost = true;
+      return true;
+    };
+    const logged: string[] = [];
+    let wholeAt: number | null = null;
+    simulate(
+      cell,
+      RECORD_COPY_LIMITS.giveUpMs + 60_000,
+      (runner, nowMs) => {
+        if (nowMs === 0) {
+          runner.connect();
+          // The two sessions end together, the failing one's head first.
+          for (const sessionId of [failing, other]) {
+            runner.print(sessionId, headLine(sessionId));
+            for (let n = 1; n <= 3; n += 1) runner.print(sessionId, eventLine(event(n)));
+            runner.print(sessionId, doneLine('whole', 3));
+          }
+          for (const sessionId of [failing, other]) runner.end(sessionId);
+        }
+        if (wholeAt === null && cell.eventsSealed(other) === 3) wholeAt = nowMs;
+      },
+      logged,
+    );
+    expect(sealLost).toBe(true);
+    // The first probe went to the older copy, at 30 s, and had no answer by its round's end at
+    // 90 s: the probe passed on, and the seal went again.
+    expect(wholeAt).toBeGreaterThanOrEqual(90_000);
+    expect(wholeAt).toBeLessThan(91_000);
+    // The failing copy is probed in its turn until it is given up at the hour.
+    expect(cell.eventsSealed(failing)).toBeNull();
+    expect(logged).toEqual([
+      `session ${failing}: its record's copy is dropped: the cell did not acknowledge its message 0 within ${RECORD_COPY_LIMITS.giveUpMs / 1000} s connected`,
+    ]);
+  });
+
+  it('copies every record whole through a store that failed once in a cell slower than 0.5 MiB/s, its resends still queued when the probe goes', () => {
+    const [first = ''] = SESSIONS;
+    // 250 KiB/s.
+    const cell = new QueueCell(256);
+    let failed = false;
+    cell.storesFail = (_nowMs, message) => {
+      if (failed || message.sessionId !== first || message.sequence !== 2) return false;
+      failed = true;
+      return true;
+    };
+    const { again, mostSends, sentThrice } = simulate(cell, 900_000, (runner, nowMs) => {
+      if (nowMs === 0) {
+        runner.connect();
+        runner.print(first, headLine(first));
+      }
+      // The first session prints five events of 200 KiB a second for twenty seconds: a batch of
+      // 2 MiB every two seconds, which the cell takes 8 s to read, so a window is a minute of its
+      // work.
+      const second = nowMs / 1000;
+      if (Number.isInteger(second) && second >= 1 && second <= 20) {
+        for (let n = 1; n <= 5; n += 1) runner.print(first, large((second - 1) * 5 + n));
+      }
+      if (nowMs === 20_000) runner.print(first, doneLine('whole', 100));
+      if (nowMs === 22_000) {
+        runner.end(first);
+        for (const sessionId of SESSIONS.slice(1)) {
+          runner.print(sessionId, headLine(sessionId));
+          for (let n = 1; n <= 20; n += 1) runner.print(sessionId, large(n));
+          runner.print(sessionId, doneLine('whole', 20));
+          runner.end(sessionId);
+        }
+      }
+    });
+    expect(failed).toBe(true);
+    // The gap is found (batch 3 read past it) 16 s after batch 1's ack, before any probe, and the
+    // batches from 2 go again; the cell is still reading the first sends past the gap, each
+    // answered with a resend from 2, when the probe goes 30 s later. The probe brings batch 2
+    // alone, and the resend stays in force, so those answers send nothing again: one message goes
+    // a third time, the probe, and the window never does (its first sends and its resends, under
+    // two windows, are the most the cell's queue holds).
+    expect(mostSends).toBe(3);
+    expect(sentThrice).toBe(1);
+    expect(again).toBeLessThanOrEqual(12);
+    expect(cell.maxQueuedBytes).toBeLessThanOrEqual(2 * RECORD_COPY_LIMITS.inFlightMaxBytes);
+    expect(cell.maxQueuedBytes).toBeLessThanOrEqual(CELL_QUEUED_MAX_BYTES);
+    expect(cell.eventsSealed(first)).toBe(100);
+    expect(cell.eventsSealed(SESSIONS[1] ?? '')).toBe(20);
+    expect(cell.eventsSealed(SESSIONS[2] ?? '')).toBe(20);
   });
 });
