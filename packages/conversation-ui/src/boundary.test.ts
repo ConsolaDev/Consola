@@ -14,8 +14,9 @@ import { describe, expect, it } from 'vite-plus/test';
  * - `@consola/conversation-client`'s entry points, but not those that reach a host
  *   (`REFUSED_CLIENT_ENTRIES`: the connection, the host's routes before the socket, the RPC
  *   session), nor its tests; and, of the rest, a value import only of an entry whose files never
- *   reach the socket client (`SOCKET_CODE`: `state/thread`, `state/mcp-apps` and `operations`
- *   do, so the view may name their types, `import type`, and nothing else);
+ *   reach the socket client (`SOCKET_CODE`: `state/thread`, `state/conversation`,
+ *   `state/mcp-apps` and `operations` do, so the view may name their types, `import type`, and
+ *   nothing else);
  * - `@consola/harness-core`'s contract side (its root, `client`, `modelShortName` and
  *   `shared/…`), and each harness's client side (`client`, `settings`), never a `server` or
  *   `testing` entry, nor anything of `@consola/harness-testing`;
@@ -302,7 +303,7 @@ describe("conversation-ui's boundary", () => {
   });
 
   it("refuses a value import of the client's entries that load its socket client, not their types", () => {
-    for (const entry of ['state/thread', 'state/mcp-apps', 'operations']) {
+    for (const entry of ['state/thread', 'state/conversation', 'state/mcp-apps', 'operations']) {
       const specifier = `@consola/conversation-client/${entry}`;
       expect(refusal('index.ts', specifier), specifier).toMatch(/loads the socket client/);
       expect(refusal('index.ts', specifier, true), specifier).toBeNull();

@@ -217,7 +217,7 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   (`REFUSED_CLIENT_ENTRIES`: `connection`, `authorization`, `rpc`), and of the
   rest only by `import type` those whose files load the socket client
   (`SOCKET_CODE`, walked through the client's value imports: `state/thread`,
-  `state/mcp-apps` and `operations` today, so a composer or an app's frame
+  `state/conversation`, `state/mcp-apps` and `operations` today, so a composer or an app's frame
   cannot pull the socket client into cloud-web's `ui` by a value import),
   `@consola/harness-core`'s contract side (root, `client`, `modelShortName`,
   `shared/…`), each harness's `client` and `settings`, and the view libraries
