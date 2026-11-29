@@ -786,8 +786,9 @@ describe('the runner socket', () => {
       );
     });
 
-    it('close a socket that sends more than the app holds queued for one socket, and read nothing more of it', async () => {
-      expect(RUNNER_QUEUED_MAX_BYTES).toBe(32 * 1024 * 1024);
+    it('close a socket that sends more than the app holds queued of one runner, and read nothing more of it', async () => {
+      // Three times the 16 MiB a runner keeps of its records out unanswered on a connection.
+      expect(RUNNER_QUEUED_MAX_BYTES).toBe(48 * 1024 * 1024);
       runner.closeAll();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       runner = build('set', { queuedMaxBytes: 3 * 1024 * 1024 });
@@ -827,6 +828,49 @@ describe('the runner socket', () => {
           { type: 'record.ack', sessionId: 's-1', sequence: 1 },
           { type: 'record.ack', sessionId: 's-1', sequence: 1 },
           { type: 'record.ack', sessionId: 's-1', sequence: 2 },
+        ]),
+      );
+    });
+
+    it("count what a socket that closed left waiting against its runner's next socket", async () => {
+      runner.closeAll();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      runner = build('set', { queuedMaxBytes: 3 * 1024 * 1024 });
+      await listen(runner);
+      await holds('s-1', 'running');
+      const first = await connect({ runningSessionIds: ['s-1'] });
+      // The store holds the first batch, so the next one waits in the queue behind it.
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      afterFind = async (id) => {
+        if (id !== 's-1') return;
+        afterFind = null;
+        await gate;
+      };
+      const megabyte = 'z'.repeat(1024 * 1024);
+      first.send(batch('s-1', 0, [megabyte]));
+      first.send(batch('s-1', 1, [megabyte]));
+      await readByCell(first);
+      // The socket drops with its two megabytes still waiting, and the runner dials again.
+      first.socket.terminate();
+      await first.closed;
+      const second = await open();
+      second.send(hello({ runningSessionIds: ['s-1'] }));
+      // Counted per socket, this one would have room; counted for the runner, it has not.
+      second.send(batch('s-1', 0, [megabyte]));
+      expect(await second.closed).toBe(RUNNER_SOCKET_CLOSE.backlogged);
+      release();
+      await waitFor(async () => expect((await records.copyOf('s-1'))?.copy.held).toBe(2));
+      // Once what waited is handled, the runner's next socket is read as ever.
+      const third = await connect({ runningSessionIds: ['s-1'] });
+      third.send(batch('s-1', 0, [megabyte]));
+      third.send(batch('s-1', 1, [megabyte]));
+      await waitFor(() =>
+        expect(answers(third.received)).toEqual([
+          { type: 'record.ack', sessionId: 's-1', sequence: 1 },
+          { type: 'record.ack', sessionId: 's-1', sequence: 1 },
         ]),
       );
     });

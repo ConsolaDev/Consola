@@ -39,19 +39,26 @@ export const RUNNER_SOCKET_PATH = '/api/runner';
 export const RUNNER_FRAME_LIMIT_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
 
 /**
- * The most of one socket's frames the app holds read and not yet handled, in bytes, as they came:
- * 32 MiB. Every socket's messages wait in one queue, and a record's batch can be 4 MiB, so past
- * this the socket is closed (`RUNNER_SOCKET_CLOSE.backlogged`) rather than the queue left to grow
- * with what one runner sends. A runner keeps at most 16 MiB of its records out unanswered
- * (`@consola/runner`'s `RECORD_IN_FLIGHT_MAX_BYTES`), so an honest one never reaches it.
+ * The most of the runner's frames the app holds read and not yet handled, in bytes, as they came,
+ * across all its sockets: 48 MiB. Every socket's messages wait in one queue, and a record's batch
+ * can be 4 MiB, so past this the socket the frame came on is closed
+ * (`RUNNER_SOCKET_CLOSE.backlogged`) rather than the queue left to grow with what one runner
+ * sends. It is counted per runner, never per socket: a socket that closes leaves its frames in the
+ * queue, still counted, and its runner's next socket sends what was not answered again.
+ *
+ * It is three times what a runner keeps of its records out unanswered on a connection, 16 MiB
+ * (`@consola/runner`'s `RECORD_IN_FLIGHT_MAX_BYTES`), and the two move together: room for a window
+ * still waiting in the queue, the probes a runner sends while its answers are overdue (one message
+ * a round), and, after the socket drops and comes back, the next window while the last one's
+ * frames still wait. So an honest runner never reaches it.
  */
-export const RUNNER_QUEUED_MAX_BYTES = 32 * 1024 * 1024;
+export const RUNNER_QUEUED_MAX_BYTES = 48 * 1024 * 1024;
 
 /** Why the app closes a runner's socket. A runner reconnects after any but `replaced`. */
 export const RUNNER_SOCKET_CLOSE = {
   /** Another socket of the same runner said hello, and serves the workspace now. */
   replaced: 4000,
-  /** It sent more than the app holds queued for one socket (`RUNNER_QUEUED_MAX_BYTES`). */
+  /** It sent more than the app holds queued of one runner (`RUNNER_QUEUED_MAX_BYTES`). */
   backlogged: 4001,
   /** The app is stopping (1001, Going Away). */
   shuttingDown: 1001,
@@ -93,9 +100,7 @@ type Connection = {
    */
   replaced: boolean;
   closed: boolean;
-  /** What of its frames waits in the queue, read and not yet handled, in bytes as they came. */
-  queuedBytes: number;
-  /** Closed for sending more than the queue holds of one socket: what it sends after is dropped. */
+  /** Closed for sending more than the queue holds of its runner: what it sends after is dropped. */
   backlogged: boolean;
 };
 
@@ -139,8 +144,9 @@ function readFrame(data: unknown): ReadResult<RunnerMessage> {
  * - **One queue.** Every socket's messages are handled one at a time, in the order the app
  *   read them, whichever socket they came on: a later socket's `hello` is judged only once
  *   everything an earlier socket sent is applied or dropped. At most `RUNNER_QUEUED_MAX_BYTES`
- *   of one socket's frames wait in it, measured before they are parsed: past it the socket is
- *   closed (`backlogged`, 4001) and what it sends after is never read.
+ *   of the runner's frames wait in it, across all its sockets, measured before they are parsed:
+ *   the socket whose frame would pass it is closed (`backlogged`, 4001) and what it sends after
+ *   is never read.
  * - **Updates** reach `applyRunnerUpdate`, those of a socket that has since closed included,
  *   unless another socket's `hello` came first. What cannot be read is logged with its reason
  *   alone, never the frame, and dropped, unanswered; the socket stays open.
@@ -184,6 +190,12 @@ export function createRunnerSocket(deps: {
    * session, no longer listed, for one lost in a restart.
    */
   let queue: Promise<void> = Promise.resolve();
+  /**
+   * What of the runner's frames waits in `queue`, read and not yet handled, in bytes as they came.
+   * The secret admits one runner, so every socket is its: one that closed leaves its frames here,
+   * counted, while the next one sends what was not answered again.
+   */
+  let queuedBytes = 0;
 
   const secretDigest = settings ? digest(settings.secret) : null;
   const admits = (authorization: string | undefined): boolean => {
@@ -341,7 +353,6 @@ export function createRunnerSocket(deps: {
       ready: false,
       replaced: false,
       closed: false,
-      queuedBytes: 0,
       backlogged: false,
     };
     return {
@@ -352,12 +363,13 @@ export function createRunnerSocket(deps: {
       onMessage: (event, socket) => {
         connection.socket = socket;
         if (connection.backlogged) return;
-        // Measured before it is parsed: what waits is bounded as it came, per socket.
+        // Measured before it is parsed: what waits is bounded as it came, across the runner's
+        // sockets.
         const bytes = typeof event.data === 'string' ? Buffer.byteLength(event.data, 'utf8') : 0;
-        if (connection.queuedBytes + bytes > queuedMaxBytes) {
+        if (queuedBytes + bytes > queuedMaxBytes) {
           connection.backlogged = true;
           report(
-            `The cell closed a runner's socket that sent more than it holds queued (${queuedMaxBytes} bytes); the runner sends what was not answered again once it reconnects.`,
+            `The cell closed a runner's socket that sent more than it holds queued of one runner (${queuedMaxBytes} bytes); the runner sends what was not answered again once it reconnects.`,
           );
           close(connection, RUNNER_SOCKET_CLOSE.backlogged, 'too much sent before it was answered');
           return;
@@ -368,7 +380,7 @@ export function createRunnerSocket(deps: {
           return;
         }
         const message = read.value;
-        connection.queuedBytes += bytes;
+        queuedBytes += bytes;
         // A handler that throws must neither stop the later messages nor leave an unhandled
         // rejection (which ends the process): log the reason alone, never a body.
         queue = queue
@@ -385,7 +397,7 @@ export function createRunnerSocket(deps: {
             }
           })
           .finally(() => {
-            connection.queuedBytes -= bytes;
+            queuedBytes -= bytes;
           });
       },
       onClose: () => {
