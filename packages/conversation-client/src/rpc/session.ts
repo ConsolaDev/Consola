@@ -19,6 +19,7 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
+import { joinSocketFrameParts } from "@consola/conversation/socketFrameParts";
 
 import { makeWsRpcProtocolClient, PING_TIMEOUT, type WsRpcProtocolClient } from "./protocol.ts";
 import {
@@ -208,8 +209,11 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     let awaitingReply = false;
     const layerSocket = Layer.effect(
       Socket.Socket,
+      // A host told `frameParts=1` sends a frame longer than one part as `\u001e`-marked parts
+      // (`@consola/conversation/socketFrameParts`), which RpcClient cannot read alone. Joining
+      // them first hands it whole frames, each held-back part counted as one frame.
       Effect.map(Effect.service(Socket.Socket), (opened) =>
-        countingFrames(opened, (count) => {
+        countingFrames(joinSocketFrameParts(opened), (count) => {
           if (count === 0) return;
           inboundFrames += count;
           awaitingReply = false;
@@ -379,11 +383,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     ).pipe(
       Effect.filterOrElse(
         (config) => config.environment.environmentId === connection.environmentId,
-        (config) =>
-          environmentMismatchError({
-            expected: connection.environmentId,
-            actual: config.environment.environmentId,
-          }),
+        () => environmentMismatchError({ expected: connection.environmentId }),
       ),
       Effect.withSpan("environment.initialSync"),
     );

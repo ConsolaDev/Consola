@@ -8,8 +8,14 @@ import {
 import { ConnectionBlockedError } from "./model.ts";
 import type { HostEnvironmentDescriptor } from "../rpc/hostWire.ts";
 
+/**
+ * Why the host's orchestration protocol keeps this client from connecting, or null when it does
+ * not. `host` is the name the app gave the host (its target's label): the descriptor's own label
+ * is the host's to choose, so it never reaches Consola's sentences.
+ */
 export function orchestrationProtocolCompatibilityError(
   descriptor: HostEnvironmentDescriptor,
+  host: string,
 ): ConnectionBlockedError | null {
   // Servers shipped before negotiation use the original wire protocol.
   const serverProtocolVersion = descriptor.orchestrationProtocolVersion ?? 1;
@@ -22,16 +28,14 @@ export function orchestrationProtocolCompatibilityError(
         ...translatableDetail(
           msg(
             "This client is not supported by this host. Update the app to connect to {host}.",
-            { host: descriptor.label },
+            { host },
           ),
         ),
       })
     : new ConnectionBlockedError({
         reason: "unsupported",
         ...translatableDetail(
-          msg("This client requires a newer host. Update {host} to connect.", {
-            host: descriptor.label,
-          }),
+          msg("This client requires a newer host. Update {host} to connect.", { host }),
         ),
       });
 }

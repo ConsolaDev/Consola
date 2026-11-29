@@ -7,9 +7,12 @@ import {
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
 
+/** The name the app gave the host (its target's label). */
+const HOST = "Sprocket's host";
+
 const descriptor = (orchestrationProtocolVersion?: number): HostEnvironmentDescriptor => ({
   environmentId: EnvironmentId.make("session-sprocket"),
-  label: "Consola host",
+  label: "A label the host chose",
   serverVersion: "9.0.0",
   ...(orchestrationProtocolVersion === undefined ? {} : { orchestrationProtocolVersion }),
 });
@@ -17,7 +20,7 @@ const descriptor = (orchestrationProtocolVersion?: number): HostEnvironmentDescr
 describe("orchestration protocol compatibility", () => {
   it("accepts the current protocol and announces it without disturbing the socket's ticket", () => {
     expect(
-      orchestrationProtocolCompatibilityError(descriptor(ORCHESTRATION_PROTOCOL_VERSION)),
+      orchestrationProtocolCompatibilityError(descriptor(ORCHESTRATION_PROTOCOL_VERSION), HOST),
     ).toBeNull();
 
     const socketUrl = new URL(appendOrchestrationProtocol("wss://host.test/ws?wsTicket=secret"));
@@ -28,7 +31,7 @@ describe("orchestration protocol compatibility", () => {
   });
 
   it("treats missing metadata as protocol 1", () => {
-    const error = orchestrationProtocolCompatibilityError(descriptor());
+    const error = orchestrationProtocolCompatibilityError(descriptor(), HOST);
     if (Number(ORCHESTRATION_PROTOCOL_VERSION) === 1) {
       expect(error).toBeNull();
     } else {
@@ -39,14 +42,19 @@ describe("orchestration protocol compatibility", () => {
   it("blocks a different protocol before connecting, either way", () => {
     const newer = orchestrationProtocolCompatibilityError(
       descriptor(ORCHESTRATION_PROTOCOL_VERSION + 1),
+      HOST,
     );
     expect(newer).toMatchObject({ reason: "unsupported" });
     expect(newer?.message).toContain("This client is not supported");
 
     const older = orchestrationProtocolCompatibilityError(
       descriptor(ORCHESTRATION_PROTOCOL_VERSION - 1),
+      HOST,
     );
     expect(older).toMatchObject({ reason: "unsupported" });
-    expect(older?.message).toBe("This client requires a newer host. Update Consola host to connect.");
+    expect(older?.message).toBe("This client requires a newer host. Update Sprocket's host to connect.");
+    // The host's own label never reaches the sentence: it is the host's to choose.
+    expect(newer?.message).not.toContain("A label the host chose");
+    expect(older?.message).not.toContain("A label the host chose");
   });
 });

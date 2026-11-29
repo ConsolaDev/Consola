@@ -18,15 +18,17 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
   );
 }
 
+/**
+ * The host at the address serves another session than the one asked for. The sentence names only
+ * the session asked for: the id the host answered with is the host's to choose.
+ */
 export function environmentMismatchError(input: {
   readonly expected: EnvironmentId;
-  readonly actual: EnvironmentId;
 }): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",
     ...translatableDetail(
-      msg("This address now serves another session ({actual}, not {expected}).", {
-        actual: input.actual,
+      msg("This address now serves another session, not {expected}.", {
         expected: input.expected,
       }),
     ),

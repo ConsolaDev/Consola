@@ -66,12 +66,9 @@ export const makeWebSocketDriver = Effect.fn("ConnectionDriver.makeWebSocketDriv
         Effect.mapError(mapRemoteEnvironmentError),
       );
       if (descriptor.environmentId !== target.environmentId) {
-        return yield* environmentMismatchError({
-          expected: target.environmentId,
-          actual: descriptor.environmentId,
-        });
+        return yield* environmentMismatchError({ expected: target.environmentId });
       }
-      const incompatible = orchestrationProtocolCompatibilityError(descriptor);
+      const incompatible = orchestrationProtocolCompatibilityError(descriptor, target.label);
       if (incompatible !== null) return yield* incompatible;
 
       const pass = yield* options.pass;
