@@ -4185,6 +4185,7 @@
           "token",
           "server"
         ],
+        "additionalProperties": false,
         "description": "What a run token reaches on one server."
       },
       "RelayCalls": {
@@ -4278,7 +4279,8 @@
                 "refusal",
                 "responseBytes",
                 "liveHash"
-              ]
+              ],
+              "additionalProperties": false
             },
             "description": "At most 500; a relay holding more reports them in more calls."
           }
@@ -4286,6 +4288,7 @@
         "required": [
           "calls"
         ],
+        "additionalProperties": false,
         "description": "Calls agents made through the relay, never their arguments or results."
       }
     },

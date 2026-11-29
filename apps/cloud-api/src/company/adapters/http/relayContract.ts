@@ -50,7 +50,7 @@ const shapes = {
 };
 
 export const RelayResolveRequest = z
-  .object({
+  .strictObject({
     token: z.string().openapi({
       description: "The run's token, as its agent's CLI presented it to the relay.",
     }),
@@ -112,7 +112,7 @@ export const postRelayResolve = createRoute({
 });
 
 // Shape only: `readRelayCalls` holds a report to exactly what a call is.
-const RelayCallShape = z.object({
+const RelayCallShape = z.strictObject({
   workspaceId: z.string(),
   sessionId: z.string().openapi({ description: "The run's cloud session." }),
   connectionId: z.string(),
@@ -134,7 +134,7 @@ const RelayCallShape = z.object({
 });
 
 export const RelayCalls = z
-  .object({
+  .strictObject({
     calls: z.array(RelayCallShape).openapi({
       description: `At most ${RELAY_CALLS_MAX}; a relay holding more reports them in more calls.`,
     }),

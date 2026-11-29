@@ -346,12 +346,27 @@ describe("the relay's routes", () => {
       [postRelayResolve, RELAY_RESOLVE_PATH, { token: run.token }],
       [postRelayCalls, RELAY_CALLS_PATH, { calls: [{ ...call, outcome: 'exploded' }] }],
       [postRelayCalls, RELAY_CALLS_PATH, { calls: Array.from({ length: 501 }, () => call) }],
+      [postRelayResolve, RELAY_RESOLVE_PATH, { token: run.token, server: 'tracker', more: 1 }],
+      [postRelayCalls, RELAY_CALLS_PATH, { calls: [], more: 1 }],
+      [postRelayCalls, RELAY_CALLS_PATH, { calls: [{ ...call, arguments: { query: 'x' } }] }],
     ] as const) {
       const answer = await post(path, body);
       expect(answer.status).toBe(400);
+      expect(answer.headers.get('cache-control')).toBe('no-store');
       expect(await answerOf(route, answer)).toEqual({ error: 'invalid_request' });
     }
   });
+});
+
+it('answers a body that is no JSON with 415 and no-store, as the contract declares', async () => {
+  const answer = await harness.app.request(RELAY_CALLS_PATH, {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain', ...asRelay() },
+    body: 'calls',
+  });
+  expect(answer.status).toBe(415);
+  expect(answer.headers.get('cache-control')).toBe('no-store');
+  expect(await answerOf(postRelayCalls, answer)).toEqual({ error: 'unsupported_media_type' });
 });
 
 describe("the relay's calls", () => {
