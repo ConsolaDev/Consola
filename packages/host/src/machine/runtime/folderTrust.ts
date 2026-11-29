@@ -5,13 +5,19 @@
  * `.claude.json` (`readClaudeFolderTrust`), Codex's from its `config.toml`
  * (`readCodexFolderTrust`); each answers "untrusted" wherever it is not sure.
  */
-import { readClaudeFolderFiles, readClaudeFolderTrust } from '@consola/harness-claude/server';
+import {
+  claudeLaunchArgPathsInFolder,
+  readClaudeFolderFiles,
+  readClaudeFolderTrust,
+} from '@consola/harness-claude/server';
+import type { ClaudeLaunchArgPath } from '@consola/harness-claude/server';
 import { probeCodexCliVersion, readCodexFolderTrust } from '@consola/harness-codex/server';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Effect from 'effect/Effect';
 import type * as FileSystem from 'effect/FileSystem';
 import type * as Path from 'effect/Path';
 import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import { launchArgsOf } from '../core/harnessRecord.ts';
 import type { HarnessRecord } from '../core/harnessRecord.ts';
 
 /**
@@ -59,6 +65,14 @@ export const cliVersion = (
       environment: yield* HostProcess.Environment,
     });
   });
+
+/**
+ * The files and folders the record's extra arguments make its CLI read or write inside the
+ * session's folder, parsed as its harness parses its launch arguments (Claude's:
+ * `claudeLaunchArgPathsInFolder`); none for a CLI that keeps folders out itself.
+ */
+export const argumentsIntoFolder = (record: HarnessRecord): readonly ClaudeLaunchArgPath[] =>
+  record.driverId === 'claude' ? claudeLaunchArgPathsInFolder(launchArgsOf(record.extraArgs)) : [];
 
 /** What of `cwd` the record's CLI would load, relative to it, for the person's question. */
 export const folderLoads = (

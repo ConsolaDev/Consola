@@ -16,6 +16,10 @@ export {
   readClaudeFolderTrust,
   type ClaudeFolderTrust,
 } from "./server/ClaudeFolderTrust.ts";
+export {
+  claudeLaunchArgPathsInFolder,
+  type ClaudeLaunchArgPath,
+} from "./server/ClaudeLaunchArgPaths.ts";
 export * as ClaudeResetCredits from "./server/claudeResetCredits.ts";
 export { hasValidClaudeManifestAdapters } from "./server/ClaudeModelManifest.ts";
 export { claudeUsageResponseToLimits, windowLimitsModel } from "./server/claudeUsageLimits.ts";

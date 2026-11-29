@@ -4,7 +4,6 @@ import {
   folderSettingsOfInstance,
   harnessInstanceOf,
   launchArgsOf,
-  relativeFolderPaths,
   modelSelectionOn,
   readHarnessRecord,
 } from './harnessRecord.ts';
@@ -81,57 +80,6 @@ describe('a harness record', () => {
     expect(harnessInstanceOf({ id: 'c', driverId: 'codex', extraArgs: [] }, 'none')).toEqual({
       refused: "Harness c's CLI cannot run without its folder's own settings.",
     });
-  });
-
-  it('refuses, for sessions that load nothing from their folder, an argument that names a file of it', () => {
-    const record = (extraArgs: string[]) => ({ id: 'work', driverId: 'claude', extraArgs });
-    expect(
-      harnessInstanceOf(record(['--settings', '.claude/team.json', '--chrome']), 'none'),
-    ).toEqual({
-      refused:
-        'Harness work\'s arguments name ".claude/team.json" by a path relative to the session\'s folder, whose own settings the answer for it keeps out: give it an absolute path.',
-    });
-    // The same record loads them where the folder's settings load.
-    expect(harnessInstanceOf(record(['--settings', '.claude/team.json']), 'cli')).toMatchObject({
-      instanceId: 'harness-work',
-    });
-    // Absolute paths, JSON text and other flags' values are no file of the folder.
-    expect(
-      harnessInstanceOf(
-        record([
-          '--settings',
-          '{"model":"opus"}',
-          '--plugin-dir=/Users/sprocket/plugins',
-          '--add-dir',
-          '/srv/sprocket',
-          '--model',
-          'opus',
-        ]),
-        'none',
-      ),
-    ).toMatchObject({ instanceId: 'nofolder-work' });
-  });
-
-  it('finds every relative path a folder-reading flag names, in each of its forms', () => {
-    expect(
-      relativeFolderPaths([
-        '--plugin-dir=plugins',
-        '--add-dir',
-        '/abs',
-        'docs',
-        '../shared',
-        '--mcp-config',
-        '.mcp.json',
-        '{"mcpServers":{}}',
-        '--model',
-        'notapath',
-        '--settings',
-        '~/settings.json',
-        '--',
-        '--settings',
-        'after.json',
-      ]),
-    ).toEqual(['plugins', 'docs', '../shared', '.mcp.json', '~/settings.json']);
   });
 
   it('refuses a CLI the machine host does not run', () => {

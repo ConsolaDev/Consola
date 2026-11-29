@@ -186,19 +186,23 @@ const projectionOf = (client: T3Client, sessionId: string) =>
 
 /**
  * Opens a Claude session on a harness record that pins nothing (so its CLI is the `claude` on the
- * PATH), sends it a message and answers the error its failed run ends with.
+ * PATH), sends it a message and answers the error its failed run ends with. The folder is a fresh
+ * one no CLI trusts, so the person's answer for it decides the instance (CON-234): yes, unless
+ * `folderAnswer` says no.
  */
-const failedTurn = async (socketPath: string) => {
+const failedTurn = async (socketPath: string, folderAnswer: 'yes' | 'no' = 'yes') => {
   const sessionId = 'session-sprocket-claude';
   const cwd = folder('mh-cwd-');
   const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
     sessionId,
     cwd,
     harness: { id: 'claude', driverId: 'claude', extraArgs: [] },
-    // A fresh folder no CLI trusts: the person said yes to it (the folder-trust rule, CON-234).
-    folderAnswer: 'yes',
+    folderAnswer,
   });
-  expect(opened.status).toBe(201);
+  expect(opened).toMatchObject({
+    status: 201,
+    json: { instanceId: folderAnswer === 'yes' ? 'harness-claude' : 'nofolder-claude' },
+  });
   return Effect.runPromise(
     Effect.scoped(
       connectMachineSession(socketPath, sessionId).pipe(
@@ -319,6 +323,27 @@ describe('the machine host bundle', () => {
         .calls()
         .filter((cli) => cli.cli === 'claude' && cli.args.includes('stream-json'));
       expect(sdkRuns.length).toBeGreaterThan(0);
+      child.kill('SIGTERM');
+      expect((await end).code).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "hands a no's Claude turn the user's setting source alone, through the SDK it carries",
+    async () => {
+      const { child, end, socketPath } = await started(appFolder());
+      expect(await failedTurn(socketPath, 'no')).toMatch(
+        /^Claude Code process exited with code 1 before it started\./,
+      );
+      // On `nofolder-claude` the production composition hands the CLI `--setting-sources=user`,
+      // and no other sources, on every run the SDK starts.
+      const sources = machine
+        .calls()
+        .filter((cli) => cli.cli === 'claude' && cli.args.includes('stream-json'))
+        .map((cli) => cli.args.split(' ').filter((arg) => arg.startsWith('--setting-sources')));
+      expect(sources.length).toBeGreaterThan(0);
+      for (const named of sources) expect(named).toEqual(['--setting-sources=user']);
       child.kill('SIGTERM');
       expect((await end).code).toBe(0);
     },

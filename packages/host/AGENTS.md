@@ -1875,9 +1875,14 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     `settingSources: ["user"]`, which harness-claude's adapter hands the SDK for every turn
     (dropping a `--setting-sources` launch argument), title generation (`--setting-sources user`)
     and its own reads of settings. A record whose extra arguments name a file or folder Claude
-    Code reads by a path relative to the session's folder (`--settings`, `--plugin-dir`,
-    `--add-dir`, `--mcp-config`: `relativeFolderPaths`) is refused there, in words, since the
-    path would resolve inside the folder; on `harness-<id>` it is kept. The folder's `CLAUDE.md` did not reach a turn in that check
+    Code reads or writes by a path inside the session's folder is refused there, in words
+    (`argumentsIntoFolder`, over harness-claude's `claudeLaunchArgPathsInFolder`, which parses
+    them as the adapter does: `--settings`, `--agents`, whose agents can define MCP servers,
+    `--mcp-config`, `--system-prompt-file`, `--append-system-prompt-file`, `--debug-file`,
+    `--add-dir` and `--plugin-dir`). It fails closed: only an absolute path, a `~/` one where the
+    adapter reads the file itself, or, for a flag that takes one, a JSON object every reader reads
+    as JSON is kept; a relative path, an array, JSON that does not parse, and a bare or empty
+    value are refused. On `harness-<id>` the arguments are kept as they are. The folder's `CLAUDE.md` did not reach a turn in that check
     either way, even through `claude -p`, so its loading is the SDK's documented rule (`project`
     loads it). Its trust is `readClaudeFolderTrust` (harness-claude): the record's
     `projects[<folder>].hasTrustDialogAccepted` in the config folder's `.claude.json` (else
@@ -1894,8 +1899,9 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     record does not trust the folder (`readCodexFolderTrust`, harness-codex: the folder's real path
     or its repository's, in `<CODEX_HOME>/config.toml`, else "untrusted"), the host asks the
     record's binary its version (`codex --version`, from the home folder, with the record's
-    config folder) and refuses, in words, a Codex older than that, or one whose version it cannot
-    read, rather than run on a gate it may not have. Whether Codex should be asked too, as Claude
+    config folder; kept per binary path until the binary's modification time or size changes, and
+    not asked again for a session already open) and refuses, in words, a Codex older than that,
+    or one whose version it cannot read, rather than run on a gate it may not have. Whether Codex should be asked too, as Claude
     is, is the owner's call.
 
   A session with a tool policy never reaches the machine host: those stay terminal sessions,
@@ -1961,10 +1967,11 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   folder, refused from the no's own socket, and the no's turn then run on `nofolder-<id>`; a yes, a
   restart and no answer leaving it there; an untrusted folder with no answer refused with the
   question, its `loads` named; the same open once the record's `.claude.json` trusts the folder,
-  on `harness-<id>` with no answer; a yes session refused once the answer is no); Codex's gate
-  floor (a fake Codex 0.171.0 refused in a folder its `config.toml` does not trust, its version
-  asked of the record's binary, then opened once the record trusts the folder, and a 0.172.0
-  opened in an untrusted one); the state
+  on `harness-<id>` with no answer; a yes session refused once the answer is no; a no's record
+  with `--agents team.json` refused, and with an absolute path opened); Codex's gate floor (a
+  fake Codex 0.171.0 refused in a folder its `config.toml` does not trust, its version asked of
+  the record's binary once for two opens, then opened once the record trusts the folder, and a
+  changed binary, 0.172.10, asked again and opened in an untrusted one); the state
   folder's modes, its fresh settings and its lock; and the refusals (a harness it does not run, a
   bad body, a chunked one past the cap). That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
@@ -1973,7 +1980,8 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   bundle, reads its metafile, stages it for this machine (real files, no metafile, the run-time
   packages, none of the SDK's own executables) and runs it from there: it starts and stops, it
   refuses to start without the SDK beside it, and a Claude session on a record that pins nothing
-  runs a turn through the SDK the stage carries, on the fake `claude` on the `PATH`, or, with none
+  runs a turn through the SDK the stage carries, on the fake `claude` on the `PATH` (and, answered
+  no, on `nofolder-claude`, every run the SDK starts handed `--setting-sources=user` alone), or, with none
   there, ends its turn saying Claude Code is not installed. `machine/machineStage.test.ts` stages
   from a workspace of its own: a native build for the target and not another's, a target the
   install lacks refused with the install that adds it, an optional package in no install and not

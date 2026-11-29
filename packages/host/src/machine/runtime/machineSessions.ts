@@ -43,6 +43,7 @@ import {
 import type { Composition, CompositionLayer, ThreadHandle } from '../../runtime/threadRuntime.ts';
 import type { CompositionOptions } from '../../runtime/orchestration.ts';
 import {
+  argumentsIntoFolderReason,
   decideCliGate,
   decideFolder,
   decideHeldFolder,
@@ -58,7 +59,7 @@ import {
 } from '../core/harnessRecord.ts';
 import type { HarnessInstance } from '../core/harnessRecord.ts';
 import type { OpenRequest, OpenSessionView } from '../core/requests.ts';
-import { cliTrustsFolder, cliVersion, folderLoads } from './folderTrust.ts';
+import { argumentsIntoFolder, cliTrustsFolder, cliVersion, folderLoads } from './folderTrust.ts';
 
 /**
  * A request the machine host does not carry out, and why, in words; and, when it waits for the
@@ -274,25 +275,59 @@ const makeSessions = (
     // recorded on (`held`); or the refusal, with the question for the person where the rule
     // waits for their answer. A conversation that began without its folder's settings goes on
     // without them, so its CLI's record is not read.
+    // A CLI's version as its binary last answered it, by its path: asked again only once the
+    // binary changed (its modification time or size), so reopening never waits on it.
+    const versions = new Map<string, { readonly stamp: string; readonly version: string | null }>();
+    const versionOf = Effect.fn('MachineSessions.versionOf')(function* (
+      record: OpenRequest['harness'],
+    ) {
+      const binary = record.binaryPath;
+      const stamp =
+        binary === undefined || !binary.startsWith('/')
+          ? null
+          : yield* fileSystem.stat(binary).pipe(
+              Effect.map((info) =>
+                JSON.stringify([
+                  Option.getOrUndefined(info.mtime)?.getTime(),
+                  Number(info.size),
+                  record.configDir ?? '',
+                ]),
+              ),
+              Effect.orElseSucceed(() => null),
+            );
+      const cached = binary === undefined ? undefined : versions.get(binary);
+      if (stamp !== null && cached?.stamp === stamp) return cached.version;
+      const version = yield* cliVersion(record).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      if (binary !== undefined && stamp !== null) versions.set(binary, { stamp, version });
+      return version;
+    });
+
     const folderSettingsFor = Effect.fn('MachineSessions.folderSettingsFor')(function* (
       request: OpenRequest,
       held: FolderSettings | null,
+      alreadyOpen = false,
     ) {
       const known = machineHarnessOf(request.harness);
       if ('refused' in known) return yield* new MachineRefused({ reason: known.refused });
       const cliTrusts =
         held === 'none' ? false : yield* withFiles(cliTrustsFolder(request.harness, request.cwd));
       // A CLI that keeps an untrusted folder out itself is counted on only from the version whose
-      // gate was seen; an older one opens only where its record trusts the folder.
-      if (known.folderGate === 'cli' && known.cliGateSince !== undefined && !cliTrusts) {
+      // gate was seen; an older one opens only where its record trusts the folder. A session
+      // already open passed it as it opened.
+      if (
+        known.folderGate === 'cli' &&
+        known.cliGateSince !== undefined &&
+        !cliTrusts &&
+        !alreadyOpen
+      ) {
         const gate = decideCliGate({
           harnessId: request.harness.id,
           cwd: request.cwd,
           since: known.cliGateSince,
           cliTrusts,
-          version: yield* cliVersion(request.harness).pipe(
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          ),
+          version: yield* versionOf(request.harness),
         });
         if (gate !== 'holds') return yield* new MachineRefused({ reason: gate.refused });
       }
@@ -307,12 +342,13 @@ const makeSessions = (
       );
       if ('refused' in decision) return yield* new MachineRefused({ reason: decision.refused });
       if ('ask' in decision) {
-        const loads = yield* withFiles(folderLoads(request.harness, request.cwd));
         // The folder by its real path, which main keys the person's answer by: an open through a
-        // link to it, or by another spelling of it, finds the same answer.
+        // link to it, or by another spelling of it, finds the same answer; what it loads is read
+        // from there too, as the CLI sees its working folder.
         const folder = yield* fileSystem
           .realPath(request.cwd)
           .pipe(Effect.orElseSucceed(() => request.cwd));
+        const loads = yield* withFiles(folderLoads(request.harness, folder));
         return yield* new MachineRefused({
           reason: folderQuestionReason(folder, request.harness.id),
           question: folderQuestion(folder, request.harness.id, loads),
@@ -335,7 +371,7 @@ const makeSessions = (
               });
             }
             // As it is, where the folder-trust rule lets it go on.
-            yield* folderSettingsFor(request, existing.session.folderSettings);
+            yield* folderSettingsFor(request, existing.session.folderSettings, true);
             return existing.session;
           }
           const known = machineHarnessOf(request.harness);
@@ -347,6 +383,13 @@ const makeSessions = (
             return yield* new MachineRefused({ reason: recorded.refused });
           }
           const folderSettings = yield* folderSettingsFor(request, recorded?.held ?? null);
+          // On the instance that loads nothing of the folder, no argument may bring its files in.
+          const intoFolder = folderSettings === 'none' ? argumentsIntoFolder(request.harness) : [];
+          if (intoFolder.length > 0) {
+            return yield* new MachineRefused({
+              reason: argumentsIntoFolderReason(request.harness.id, intoFolder),
+            });
+          }
           const instance = harnessInstanceOf(request.harness, folderSettings);
           if ('refused' in instance) return yield* new MachineRefused({ reason: instance.refused });
           yield* writeInstance(instance);
