@@ -197,7 +197,8 @@ imports it as `@consola/harness-acp/server/<file>` and depends on it
 `provider/Drivers/AntigravityDriver.ts`, `provider/AntigravityAuth.ts`,
 `provider/AntigravityProvider.ts`, `provider/antigravityAuthSupport.ts`,
 `provider/acp/AntigravityAcpSupport.ts`, `AntigravityChildWork.ts` and
-`AntigravityProtocol.ts`, `textGeneration/AntigravityTextGeneration.ts`), with
+`AntigravityProtocol.ts`, `textGeneration/AntigravityTextGeneration.ts`, which
+left for `harness-antigravity` in 42.13, below), with
 `mcp/delegatedTaskModes.ts` and `process/providerProcesses.ts`. That rename, in
 those import lines and that dependency, is the one edit this fork made to what
 stays here.
@@ -212,6 +213,46 @@ stays here.
 - Its tests ran under the root `vite.config.ts` here
   (`--config ../../vite.config.ts`); they now run under the package's own,
   which keeps that file's test settings.
+
+### Antigravity's harness: `@consola/harness-antigravity` (42.13, CON-181)
+
+The lifted server's twenty Antigravity files left `apps/server/src` whole
+(`git mv`) for `packages/harness-antigravity/src/server`
+(`@consola/harness-antigravity`, `packages/harness-antigravity/AGENTS.md`), MIT
+with t3's `LICENSE`, in one folder: `orchestration-v2/Adapters/AntigravityAdapterV2.ts`;
+`provider/AntigravityAuth.ts`, `AntigravityInstallation.ts`, `AntigravityProvider.ts`,
+`antigravityAuthSupport.ts`, `antigravityCallback.ts` and `antigravityCliRelease.ts`;
+`provider/Drivers/AntigravityDriver.ts`, `AntigravitySkills.ts`, `AntigravityUsage.ts`
+and `antigravityUsageReader.ts`; the eight of `provider/acp/` (`AntigravityAcpSupport.ts`,
+`AntigravityChildWork.ts`, `AntigravityClientFiles.ts`, `AntigravityEditLocation.ts`,
+`AntigravityProfilePaths.ts`, `AntigravityProtocol.ts`, `AntigravitySessionFiles.ts`,
+`AntigravityTurnOutcome.ts`), which leaves that folder empty; and
+`textGeneration/AntigravityTextGeneration.ts`. t3's tests of them, which no lift
+copied, came from t3 at `c1bc3845` into the package, with the mock ACP agent they
+run (`scripts/acp-mock-agent.ts`), not into this folder. What else changed here:
+
+- `mcp/McpToolExposure.ts` is gone: it was lifted only because
+  `AntigravityAcpSupport.ts` read its two tool names (`TOOL_SEARCH`,
+  `TOOL_CALL`), which are now `@consola/harness-core/server/mcpSession`'s. The
+  lifted tree loses 21 files in all.
+- `provider/builtInDrivers.ts` imports `AntigravityDriver` from
+  `@consola/harness-antigravity/server`; `policy/managedProviders.ts` and
+  `settingsSecrets.ts` import `AntigravitySettings` from
+  `@consola/harness-antigravity/settings`, which left `harness-core`'s
+  `settings.ts` for the package; and `packages/client-runtime/src/providerClients.ts`
+  lists `antigravityClient` from `@consola/harness-antigravity/client` in place
+  of its inline Antigravity entry. The server's and `client-runtime`'s
+  `package.json` depend on it (`"@consola/harness-antigravity": "workspace:*"`).
+- `provider/providerCompatibility.ts` re-exports `brokenRuntimeError`, which
+  moved to `@consola/harness-core/server/compatibility` (Codex's adapter and
+  the adapter registry still import it from here), and drops the imports only
+  it used.
+
+The package imports `@consola/harness-acp`, `@consola/acp-protocol`,
+`@consola/harness-core` and `@consola/conversation` alone among workspace
+packages. Its two Effect keys are `@consola/harness-antigravity/server/AntigravityInstallation`
+and `.../AntigravityUsage` (t3's `t3/provider/AntigravityInstallation` and
+`t3/provider/Drivers/AntigravityUsage`). No host registers it.
 
 ## Copied packages
 
@@ -331,8 +372,8 @@ they need, and gives them entry packages shaped like `provider-pi`. The rules:
 ### `t3` (`apps/server`)
 
 - `package.json` is Consola's: `version` `0.1.13` (t3's server version at
-  `c1bc3845`; fourteen lifted files read `.version`, and nothing else, from
-  this file, by `../package.json`, `../../package.json` or `../../../package.json`), `"license":
+  `c1bc3845`; thirteen lifted files read `.version`, and nothing else, from
+  this file (fourteen until Antigravity's `AntigravityAcpSupport.ts` left, 42.13), by `../package.json`, `../../package.json` or `../../../package.json`), `"license":
   "MIT"`, `"exports": { "./*": "./src/*" }`, `provider-pi`'s `typecheck` script, a
   `test` script that runs `vitest.config.ts` (below), and only the dependencies the lifted files import, each at
   the version t3's lockfile resolves for its `apps/server` importer

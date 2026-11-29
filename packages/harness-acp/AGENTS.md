@@ -63,18 +63,18 @@ icons are each harness's own `client`).
   (`makeAcpNativeLoggerFactory`).
 - `stderr`: the tail of the agent's stderr, cleaned for a failure's message.
 
-Who imports it, by these entry points: the four ACP harnesses still in the copy
+Who imports it, by these entry points: `harness-antigravity` (42.13, CON-181,
+`packages/harness-antigravity/AGENTS.md`), Antigravity's files out of the lifted
+server; the four ACP harnesses still in the copy
 (`vendor/t3code/packages/provider-acp-registry`, `provider-fx`, `provider-grok`,
 `provider-kiro`), which become `harness-acp-registry`, `harness-fx`,
-`harness-grok` and `harness-kiro` in 42.8 (CON-176), and the lifted server's
-Antigravity files (`vendor/t3code/apps/server/src`: `orchestration-v2/Adapters/AntigravityAdapterV2.ts`,
-`provider/Drivers/AntigravityDriver.ts`, `provider/Antigravity{Auth,Provider}.ts`,
-`provider/antigravityAuthSupport.ts`, `provider/acp/Antigravity{AcpSupport,ChildWork,Protocol}.ts`,
-`textGeneration/AntigravityTextGeneration.ts`), which become `harness-antigravity`
-in 42.13 (CON-181), with two more of the server's files
-(`mcp/delegatedTaskModes.ts`, `process/providerProcesses.ts`). Each depends on
-it (`"@consola/harness-acp": "workspace:*"`). The host reaches it only through
-the ACP registry's driver; it imports nothing of it itself.
+`harness-grok` and `harness-kiro` in 42.8 (CON-176); and two of the lifted
+server's own files (`vendor/t3code/apps/server/src`: `mcp/delegatedTaskModes.ts`,
+`process/providerProcesses.ts`). Each depends on it
+(`"@consola/harness-acp": "workspace:*"`). The host reaches it only through
+the ACP registry's driver and the lifted server's list of drivers
+(`provider/builtInDrivers.ts`, which names Antigravity's); it imports nothing
+of it itself.
 
 ## Where each file came from
 

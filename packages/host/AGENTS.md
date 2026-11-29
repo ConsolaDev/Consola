@@ -1063,7 +1063,11 @@ build it and its id), from a bundle rather than from source.
   `dist/consola-host.meta.json`. Each file holds everything it runs but Node's
   own modules (and `ws`'s optional `bufferutil` and `utf-8-validate`, required
   inside a `try`), and none of the runner's code: no file of `@consola/runner`
-  or `@consola/sandbox`, and no E2B SDK (`bundle.test.ts`). Its exceptions:
+  or `@consola/sandbox`, and no E2B SDK (`bundle.test.ts`). Nor does it hold
+  `@napi-rs/keyring`: `@consola/harness-antigravity`, which t3's list of drivers
+  (`provider/builtInDrivers.ts`) brings in though the host registers no
+  Antigravity, reads Antigravity's usage from its own SQLite files, and t3
+  dropped the reader that needed the keyring before the last copy. Its exceptions:
   - **External:** `@ff-labs/fff-node` (t3's workspace file search) and
     `ffi-rs` (the native bridge it loads). t3 requires both at run time with
     `createRequire(import.meta.url)`, so from beside the bundle:
