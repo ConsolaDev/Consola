@@ -325,7 +325,7 @@ run (`scripts/acp-mock-agent.ts`), not into this folder. What else changed here:
 - `mcp/McpToolExposure.ts` is gone: it was lifted only because
   `AntigravityAcpSupport.ts` read its two tool names (`TOOL_SEARCH`,
   `TOOL_CALL`), which are now `@consola/harness-core/server/mcpSession`'s. The
-  lifted tree loses 21 files in all: 897 are left under `src/`, `scripts/` and
+  lifted tree loses 21 files in all: 891 are left under `src/`, `scripts/` and
   `schema/` (`git ls-files`).
 - `provider/builtInDrivers.ts` imports `AntigravityDriver` from
   `@consola/harness-antigravity/server`; `policy/managedProviders.ts` and
@@ -359,17 +359,20 @@ host.
 
 - Gone from `apps/server/src`, moved whole (`git mv`) and flattened into
   `packages/harness-codex/src/server/`: every file of the Codex lift but the
-  orchestration's (below), 53 in all: `codexModelOptions.ts`;
+  orchestration's (below), 50 in all: `codexModelOptions.ts`;
   `orchestration-v2/Adapters/CodexAdapterV2.ts` and its test and test kit;
   `provider/Codex*.ts` (`CodexMcpElicitation.ts` less the answer, below), `provider/codex*.ts`,
   `provider/Drivers/Codex*.ts` and `codexUsage.ts`, with their tests;
   `provider/managedRelease.ts`, which only Codex's installation reads;
-  `provider/testFixtures/codex*`; `textGeneration/CodexTextGeneration.ts` and
-  its test; `usage/CodexUsageHistory.ts`; and `testUtils/processProbe.ts` (to
-  `src/testing/`), which only Codex's test read.
+  `textGeneration/CodexTextGeneration.ts` and its test;
+  `usage/CodexUsageHistory.ts`; and `testUtils/processProbe.ts` (to
+  `src/testing/`), which only Codex's test read. Deleted, as nothing read
+  them: `provider/testFixtures/codexCollabMockPeer.mjs`, `.sh` and
+  `codexMultiAgentWire.json`.
 - Gone from `packages/shared/src`, moved whole, and from its `exports`:
-  `codexAuthHandoff.ts` and `providerAuthReturnUrl.ts`, with their tests, and
-  `codexAuthCallback.ts`. `generatedImageMarkdown.ts` stayed: it reads the
+  `codexAuthHandoff.ts` and `providerAuthReturnUrl.ts`, with their tests; and
+  deleted, `codexAuthCallback.ts` (the desktop's loopback helper, which nothing
+  imported). `generatedImageMarkdown.ts` stayed: it reads the
   chat's Markdown pipeline, so the adapter asks the host for it
   (`ProviderHost.appendGeneratedImageEmbeds`, which `ProviderHostLive.ts` fills
   from it).
@@ -562,10 +565,11 @@ was here before it was forked out, above). The rules:
   effect-tsgo's `deterministicKeys` rule expects (`<package name>/<path under
   src>`), as in t3. Under another name the same tsconfig fails with 135
   `deterministicKeys` errors.
-- `vitest.config.ts` is Consola's: the shared `../../vite.config.ts` plus
-  one `testNamePattern` that skips the tests listed in `NOT_RUN_HERE` (today
-  one, see "The lifted server's tests"). The entry packages' test configs
-  spread it.
+- `vitest.config.ts` is Consola's: the shared `../../vite.config.ts`. It
+  had one `testNamePattern` that skipped the tests listed in `NOT_RUN_HERE`
+  (one Codex case, see "The lifted server's tests"), which left with Codex
+  (42.12): `@consola/harness-codex`'s `vite.config.ts` skips it now. The entry
+  packages' test configs spread it.
 - t3's `apps/server/vite.config.ts` is not copied: it does not load here. It
   imports `../../scripts/lib/public-config.ts`, `tagged-source-version.ts`,
   `cli-external-packages.ts` and `./src/testUtils/weightedShardSequencer.ts`,
@@ -3630,6 +3634,8 @@ The test file is not edited; `apps/server/vitest.config.ts`
 (`NOT_RUN_HERE`) skips that one test by name, in `t3`'s test and in
 `provider-codex`'s, and the file's other three run. The skip shows as one
 skipped test. Without it, the test fails with `Cannot find module …/bin.ts`.
+Since 42.12 the file runs with Codex's other tests in `@consola/harness-codex`,
+whose `vite.config.ts` holds `NOT_RUN_HERE`; the server's config skips nothing.
 
 **Ingestion and projection.** 15 test files, 373 tests, all passing on macOS
 and on Linux, upstream's own counts (the files are byte-identical):

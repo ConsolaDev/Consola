@@ -148,8 +148,9 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   `CODEX_CLIENT_VERSION` (`0.1.13`, t3's server version at the last copy,
   which it read from the server's `package.json`).
 - From `shared`, Codex's alone: `codexAuthHandoff.ts`, `providerAuthReturnUrl.ts`
-  (with their tests) and `codexAuthCallback.ts` (the desktop's loopback helper,
-  which nothing in Consola imports; it went with the handoff it reads).
+  (with their tests). `codexAuthCallback.ts` (the desktop's loopback helper,
+  which nothing in Consola imported) and three test fixtures no test read
+  (`codexCollabMockPeer.mjs`, `.sh`, `codexMultiAgentWire.json`) were deleted.
   `generatedImageMarkdown.ts` stayed in `shared`: it reads the chat's Markdown
   pipeline (`markdownPipeline.ts`, `markdownLinks.ts`), which no harness carries,
   so the adapter asks the host (`ProviderHost.appendGeneratedImageEmbeds`).
