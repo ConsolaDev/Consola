@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allows, NOT_SHIPPED, refusals } from './check-licenses.mjs';
+import { allows, CLOSED_SOURCE_SDKS, refusals } from './check-licenses.mjs';
 
 test('permissive and GPL-3.0-compatible licences are allowed', () => {
   for (const license of ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'MPL-2.0', 'GPL-3.0-only', 'ISC']) {
@@ -54,7 +54,7 @@ test('a package that is never shipped is not refused, and says why', () => {
   assert.deepEqual(refusals(report), [
     { name: 'unlabelled', versions: ['0.1.0'], license: 'Unknown' },
   ]);
-  for (const [name, reason] of Object.entries(NOT_SHIPPED)) {
+  for (const [name, reason] of Object.entries(CLOSED_SOURCE_SDKS)) {
     assert.ok(reason.length > 0, name);
   }
 });

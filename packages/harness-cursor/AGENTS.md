@@ -33,10 +33,16 @@ in its graph"). Its client side (`client`, `settings`) is still read in a browse
 ## The SDK is closed source
 
 The Cursor SDK is Anysphere's, under Cursor's own licence: an ordinary npm
-dependency, which nothing Consola hands out may carry a copy of (root
-`AGENTS.md`, "Licensing"; `.github/scripts/check-licenses.mjs`' `NOT_SHIPPED`
-names it and its platform binaries, `LICENSE-EXCEPTION` lets Consola be
-combined with it). Three things keep it where it belongs:
+dependency of this package, which goes only where something loads it (root
+`AGENTS.md`, "Licensing"; `.github/scripts/check-licenses.mjs`'
+`CLOSED_SOURCE_SDKS` names it and its platform binaries, `LICENSE-EXCEPTION`
+lets Consola be combined with it). No host registers this harness, so nothing
+Consola builds or hands out carries the SDK. Once the machine host registers
+it, the desktop installer carries it as it carries the Claude Agent SDK (42.34,
+CON-202): beside the machine host's bundle, in the machine host's run-time
+packages (`packages/host/scripts/stage-machine.ts`), with its
+`@cursor/sdk-<platform>` helpers as real files, which the SDK finds by path.
+Three things keep it where it belongs:
 
 - **It loads in one place.** `src/server/sdk.ts` loads it at run time, with the
   `require` it makes beside itself (`createRequire(import.meta.url)`, which
@@ -48,7 +54,7 @@ combined with it). Three things keep it where it belongs:
   refuses `@consola/harness-cursor/server…` and `/testing`, naming the file
   (`serverSdkGuard`), and fails on any `@cursor/sdk` import; CI greps its
   `dist/` for the SDK's name too.
-- **The host's bundle stubs the Node side** (above).
+- **The host's bundles refuse the Node side** (above).
 
 t3's patch to it (`patches/@cursor__sdk@1.5.2.patch`, which among its changes
 calls the two hooks `server/CursorAgentSdk.ts` sets: one hears the phase a
