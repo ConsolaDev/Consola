@@ -96,16 +96,11 @@ The app is built in layers, and imports point inward only.
   workspace's calls the API, naming the workspace and reading the caller's
   refusals; `teams.ts`: `teamsService`;
   `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
-<<<<<<< HEAD
-  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`;
-  `mcpConnections.ts`: `mcpConnectionsService`), Better
-  Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`), the
-=======
   `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
-  `acceptInvitation`, `declineInvitation`, `loadMyInvitations`), Better
+  `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
+  `mcpConnections.ts`: `mcpConnectionsService`), Better
   Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`,
   `signInWithAnotherAccount`), the
->>>>>>> origin/main
   clipboard (`clipboard.ts`: `copyText`) and the address bar
   (`signInRedirect.ts`: `takeSignInErrorCode`; `address.ts`: `currentHash`,
   `openHash`, `replaceHash`, `onHashChange`; `settingsAddress.ts`:
@@ -141,12 +136,8 @@ The app is built in layers, and imports point inward only.
   `FactorySettingsPage` with `FactorySlackSection` and `FactoryMcpSection`, and
   `SourceChoice`), Settings
   (`SettingsDialog.tsx`, its pages in `settingsPages.tsx`: `GeneralPage.tsx`
-<<<<<<< HEAD
   with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with `McpConnections.tsx`
-  and `McpConnectionDialog.tsx`, and `TeamsPage.tsx` with
-=======
-  with `WorkspaceIconPicker`, `ConnectionsPage.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
->>>>>>> origin/main
+  and `McpConnectionDialog.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in card) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`). A screen asks a
@@ -869,12 +860,8 @@ under a topbar of their own.
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
   (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
-<<<<<<< HEAD
-  `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`,
-  `ui/McpConnections.css`,
-=======
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
->>>>>>> origin/main
+  `ui/McpConnections.css`,
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
   `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
@@ -1099,7 +1086,6 @@ plainly (`not-configured`).
   Leaving it replaces its entry with the dashboard (`leaveSlackLink`), so back
   does not return to a link that has done its work.
 
-<<<<<<< HEAD
 ## MCP connections
 
 Remote MCP servers an owner or admin connects by address and API key, for
@@ -1143,7 +1129,7 @@ answer holds a key, and the page never keeps one.
   the API's words. Add there makes the factory's own; the rest is done in
   Settings › Connections, and the section reads itself again as Settings
   closes.
-=======
+
 ## Members and invites
 
 Settings → Members (`#/settings/members`, an entry of `SETTINGS_PAGES` before
@@ -1215,7 +1201,6 @@ another tab changed the session's workspace, which says nothing about
 membership, and a report for a workspace that is no longer the active one is
 stale and decides nothing. The server does not move a removed person's
 session, so the page does.
->>>>>>> origin/main
 
 ## Adding a feature
 
