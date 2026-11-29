@@ -34,6 +34,13 @@ import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
 
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
+import {
+  makePosixProcessTreeController,
+  posixProcessIsZombie,
+  PosixProcessTreeUnsupportedError,
+  type PosixProcessIdentity,
+  type PosixProcessTreeController,
+} from "@consola/harness-core/server/posixProcessTree";
 import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from "./stderr.ts";
 import {
   collectSessionConfigOptionValues,
@@ -201,23 +208,9 @@ export class AcpProcessGroupTerminationError extends Schema.TaggedError<AcpProce
 
 const isAcpProcessGroupTerminationError = Schema.is(AcpProcessGroupTerminationError);
 
-export interface AcpPosixProcessIdentity {
-  readonly executable: string | undefined;
-  readonly pgid: number;
-  readonly pid: number;
-  readonly ppid: number;
-  readonly sid: number;
-  readonly state?: string;
-  readonly startTime: string;
-}
-
-export interface AcpPosixProcessTreeController {
-  readonly childPidsOf: (pid: number) => ReadonlyArray<number>;
-  readonly childrenOf: (pid: number) => ReadonlyArray<AcpPosixProcessIdentity>;
-  readonly identity: (pid: number) => AcpPosixProcessIdentity | undefined;
-  readonly snapshot: () => ReadonlyArray<AcpPosixProcessIdentity>;
-  readonly signalProcess: (pid: number, signal: NodeJS.Signals) => void;
-}
+/** harness-core's (`server/posixProcessTree`), under the names this runtime's callers know. */
+export type AcpPosixProcessIdentity = PosixProcessIdentity;
+export type AcpPosixProcessTreeController = PosixProcessTreeController;
 
 export interface AcpLinuxCgroupLease {
   readonly contains: (pid: number) => boolean;
@@ -567,91 +560,6 @@ export function signalLinuxCgroupRootTerm(input: {
   } catch {}
 }
 
-function readLinuxProcessIdentity(pid: number): AcpPosixProcessIdentity | undefined {
-  try {
-    const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, "utf8");
-    const commandEnd = stat.lastIndexOf(")");
-    if (commandEnd < 0) return undefined;
-    const fields = stat
-      .slice(commandEnd + 2)
-      .trim()
-      .split(/\s+/);
-    // After comm: state, ppid, pgrp, session, … starttime (field 22 / index 19).
-    const state = fields[0];
-    const ppid = Number(fields[1]);
-    const pgid = Number(fields[2]);
-    const sid = Number(fields[3]);
-    const startTime = fields[19];
-    if (
-      state === undefined ||
-      !Number.isSafeInteger(ppid) ||
-      !Number.isSafeInteger(pgid) ||
-      !Number.isSafeInteger(sid) ||
-      startTime === undefined
-    ) {
-      return undefined;
-    }
-    let executable: string | undefined;
-    try {
-      executable = NodeFS.readlinkSync(`/proc/${pid}/exe`);
-    } catch {
-      executable = undefined;
-    }
-    return { executable, pgid, pid, ppid, sid, startTime, state };
-  } catch {
-    return undefined;
-  }
-}
-
-/** Linux zombies keep pid/starttime until reaped; they are not live survivors. */
-export function posixProcessIsZombie(process: AcpPosixProcessIdentity): boolean {
-  return process.state === "Z";
-}
-
-function readLinuxChildPids(pid: number): ReadonlyArray<number> {
-  const childPids = new Set<number>();
-  let taskIds: ReadonlyArray<string> = [];
-  try {
-    taskIds = NodeFS.readdirSync(`/proc/${pid}/task`).filter((entry) =>
-      /^[1-9][0-9]*$/.test(entry),
-    );
-  } catch {
-    return [];
-  }
-  for (const taskId of taskIds) {
-    try {
-      for (const childPid of NodeFS.readFileSync(`/proc/${pid}/task/${taskId}/children`, "utf8")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .map(Number)) {
-        childPids.add(childPid);
-      }
-    } catch {}
-  }
-  return [...childPids];
-}
-
-function makeLinuxProcessTreeController(): AcpPosixProcessTreeController {
-  return {
-    childPidsOf: readLinuxChildPids,
-    childrenOf: (pid) =>
-      readLinuxChildPids(pid).flatMap((childPid) => {
-        const identity = readLinuxProcessIdentity(childPid);
-        return identity === undefined ? [] : [identity];
-      }),
-    identity: readLinuxProcessIdentity,
-    snapshot: () =>
-      // By name only: withFileTypes lstats entries, which throws when a process exits mid-scan.
-      NodeFS.readdirSync("/proc").flatMap((entry) => {
-        if (!/^[1-9][0-9]*$/.test(entry)) return [];
-        const identity = readLinuxProcessIdentity(Number(entry));
-        return identity === undefined ? [] : [identity];
-      }),
-    signalProcess: (pid, signal) => process.kill(pid, signal),
-  };
-}
-
 export function observePosixOwnershipLedger(input: {
   readonly childQueues: Map<number, Array<number>>;
   readonly controller: AcpPosixProcessTreeController;
@@ -764,13 +672,18 @@ function observePosixOwnershipLedgerContinuously(input: {
   ).pipe(withWallClock);
 }
 
-export function makePosixProcessTreeController(
-  platform: NodeJS.Platform,
-): AcpPosixProcessTreeController {
-  if (platform === "linux") return makeLinuxProcessTreeController();
-  throw new AcpProcessGroupTerminationError({
-    detail: `Detached ACP descendant ownership is unsupported on ${platform}`,
-  });
+const isPosixProcessTreeUnsupportedError = Schema.is(PosixProcessTreeUnsupportedError);
+
+/** harness-core's process tree, with its refusal of a platform worded as this runtime's error. */
+function acpPosixProcessTreeController(platform: NodeJS.Platform): AcpPosixProcessTreeController {
+  try {
+    return makePosixProcessTreeController(platform);
+  } catch (cause) {
+    if (!isPosixProcessTreeUnsupportedError(cause)) throw cause;
+    throw new AcpProcessGroupTerminationError({
+      detail: `Detached ACP descendant ownership is unsupported on ${platform}`,
+    });
+  }
 }
 
 function samePosixProcessIdentity(
@@ -1591,7 +1504,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
                 detail: "POSIX ACP descendant ownership requires a supported host platform",
               });
             }
-            return makePosixProcessTreeController(options.processGroupPlatform);
+            return acpPosixProcessTreeController(options.processGroupPlatform);
           },
           catch: (cause) =>
             new EffectAcpErrors.AcpSpawnError({ command: options.spawn.command, cause }),
@@ -1657,7 +1570,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         });
       }
       const controller = yield* Effect.try({
-        try: () => posixController ?? makePosixProcessTreeController(platform),
+        try: () => posixController ?? acpPosixProcessTreeController(platform),
         catch: (cause) =>
           isAcpProcessGroupTerminationError(cause)
             ? cause
