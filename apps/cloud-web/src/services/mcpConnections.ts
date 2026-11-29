@@ -69,6 +69,15 @@ function invalidOf(error: unknown): Invalid | null {
       }
     }
   }
+  if (Object.keys(messages).length === 0) {
+    const first: unknown = Array.isArray(problems)
+      ? (problems as unknown[]).find((p) => isObject(p) && typeof p.message === 'string')
+      : undefined;
+    messages.form =
+      isObject(first) && typeof first.message === 'string'
+        ? first.message
+        : 'Consola Cloud refused this connection. Check its address, header and key, then try again.';
+  }
   return { kind: 'invalid', messages };
 }
 
@@ -178,7 +187,9 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         const body: McpChange = {};
         if (change.displayName !== undefined) body.displayName = change.displayName.trim();
         if (change.url !== undefined) body.url = change.url;
-        if (change.header !== undefined) body.header = change.header.trim();
+        if (change.header !== undefined && change.header.trim() !== '') {
+          body.header = change.header.trim();
+        }
         if (change.scheme !== undefined) body.scheme = change.scheme;
         if (change.apiKey !== undefined && change.apiKey !== '') body.apiKey = change.apiKey;
         const answer = await onWorkspace(workspace.id, (api) =>

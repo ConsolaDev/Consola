@@ -152,6 +152,26 @@ describe('edit, grants, check and remove', () => {
     expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ displayName: 'Tracker 2' });
   });
 
+  it('never sends a blank header', async () => {
+    const { service, seen } = harness({
+      'PATCH /api/mcp-connections/c-1': { status: 200, body: tracker },
+    });
+    await service.edit(SPROCKET, 'c-1', { header: '  ', displayName: 'T' });
+    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ displayName: 'T' });
+  });
+
+  it('puts a form message in when no field matched', async () => {
+    const { service } = harness({
+      'PATCH /api/mcp-connections/c-1': {
+        status: 400,
+        body: { error: 'invalid_connection', problems: [] },
+      },
+    });
+    const answer = await service.edit(SPROCKET, 'c-1', { url: 'https://x.example' });
+    expect(answer.kind).toBe('invalid');
+    expect('messages' in answer && answer.messages.form).toContain('Check');
+  });
+
   it('sets grants', async () => {
     const { service, seen } = harness({
       'PUT /api/mcp-connections/c-1/grants': { status: 200, body: tracker },

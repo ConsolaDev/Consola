@@ -134,3 +134,21 @@ export function checkMcpDraft(draft: McpDraft, editing: boolean): McpProblems {
   }
   return problems;
 }
+
+/**
+ * What an edit changes: the draft's fields that differ from the connection, and a key only when
+ * one was typed. A blank header means the API's default, `authorization`. An empty change is
+ * sent as nothing, so the page cannot make the API check the server again by accident.
+ */
+export function changesOf(connection: McpConnection, draft: McpDraft): McpChange {
+  const change: McpChange = {};
+  if (draft.displayName.trim() !== connection.displayName) {
+    change.displayName = draft.displayName.trim();
+  }
+  if (draft.url !== connection.url) change.url = draft.url;
+  const header = draft.header.trim().toLowerCase() || 'authorization';
+  if (header !== connection.header) change.header = header;
+  if (draft.scheme !== connection.scheme) change.scheme = draft.scheme;
+  if (draft.apiKey !== '') change.apiKey = draft.apiKey;
+  return change;
+}

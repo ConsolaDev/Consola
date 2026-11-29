@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkMcpDraft } from './mcpConnections';
-import type { McpDraft } from './mcpConnections';
+import { changesOf, checkMcpDraft } from './mcpConnections';
+import type { McpConnection, McpDraft } from './mcpConnections';
 import {
   healthWords,
   messagesForMcpAnswer,
@@ -105,5 +105,38 @@ describe('the words', () => {
     expect(messagesForMcpAnswer({ kind: 'not-found' })).toContain('gone');
     expect(messagesForMcpAnswer({ kind: 'switched' })).toContain('Reload');
     expect(MCP_ASK_HINT).toBe('Ask an owner or admin to connect a server.');
+  });
+});
+
+describe('changesOf', () => {
+  const connection: McpConnection = {
+    connectionId: 'c-1',
+    name: 'tracker',
+    displayName: 'Tracker',
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    owner: { kind: 'workspace' },
+    health: 'ok',
+    tools: null,
+    grants: [],
+  };
+  const form: McpDraft = { ...draft, apiKey: '' };
+
+  it('is empty for an unchanged form', () => {
+    expect(changesOf(connection, form)).toEqual({});
+  });
+
+  it('names only what changed', () => {
+    expect(changesOf(connection, { ...form, displayName: 'Tickets' })).toEqual({
+      displayName: 'Tickets',
+    });
+    expect(changesOf(connection, { ...form, header: 'X-Api-Key' })).toEqual({
+      header: 'x-api-key',
+    });
+    expect(changesOf(connection, { ...form, apiKey: 'sk-new' })).toEqual({ apiKey: 'sk-new' });
+    expect(
+      changesOf({ ...connection, header: 'x-api-key' }, { ...form, header: 'x-api-key' }),
+    ).toEqual({});
   });
 });
