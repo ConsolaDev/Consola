@@ -101,7 +101,7 @@ describe('the relay probe', () => {
     },
   );
 
-  it('cuts what is long and refuses a tool list it cannot tell apart', async () => {
+  it('refuses a tool list with an over-long or repeated tool, and cuts a failure message', async () => {
     const tool = (name: string, extra: Record<string, unknown> = {}) => ({
       name,
       inputSchema: {},
@@ -110,23 +110,24 @@ describe('the relay probe', () => {
     });
     const answered = (tools: unknown[]) => json(200, { kind: 'tools', tools, toolsHash: HASH });
 
-    const cutAt = await standIn(
-      answered([tool('a', { title: 't'.repeat(300), description: 'd'.repeat(20_000) })]),
-    );
-    const read = await probeAt(cutAt).probe(TARGET);
-    expect(read).toMatchObject({ kind: 'tools' });
-    if (read.kind !== 'tools') throw new Error('not tools');
-    expect(read.tools[0]?.title).toHaveLength(200);
-    expect(read.tools[0]?.description).toHaveLength(10_000);
-    await closeStandIn();
-
-    for (const tools of [[tool('a'), tool('a')], [tool('')], [tool('n'.repeat(129))]]) {
+    for (const tools of [
+      [tool('a'), tool('a')],
+      [tool('')],
+      [tool('n'.repeat(129))],
+      [tool('a', { title: 't'.repeat(201) })],
+      [tool('a', { description: 'd'.repeat(10_001) })],
+    ]) {
       const reported: string[] = [];
       const at = await standIn(answered(tools));
       expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
       expect(reported).toHaveLength(1);
       await closeStandIn();
     }
+    const limit = await standIn(
+      answered([tool('a', { title: 't'.repeat(200), description: 'd'.repeat(10_000) })]),
+    );
+    expect(await probeAt(limit).probe(TARGET)).toMatchObject({ kind: 'tools' });
+    await closeStandIn();
     const long = await standIn(json(200, { kind: 'unreachable', message: 'm'.repeat(900) }));
     expect(await probeAt(long).probe(TARGET)).toEqual({
       kind: 'unreachable',

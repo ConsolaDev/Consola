@@ -22,10 +22,14 @@ const FAILURE_KINDS: ReadonlySet<string> = new Set<FailureKind>([
 ]);
 const isFailureKind = (kind: string): kind is FailureKind => FAILURE_KINDS.has(kind);
 const HASH = /^[0-9a-f]{64}$/;
-/** What the app keeps of a tool: a name as MCP's guidance allows, and a title and description cut. */
-const TOOL_NAME_MAX = 128;
-const TITLE_MAX = 200;
-const DESCRIPTION_MAX = 10_000;
+/**
+ * The most of a tool the app reads, in characters. The relay uses the same numbers (and answers a
+ * longer list `too_large`), so what a person reviews is what an agent gets: a tool past them makes
+ * the whole answer unreadable here, never cut.
+ */
+export const TOOL_NAME_MAX = 128;
+export const TOOL_TITLE_MAX = 200;
+export const TOOL_DESCRIPTION_MAX = 10_000;
 /** A failure's words, cut: the relay's own, kept for the page. */
 const MESSAGE_MAX = 500;
 const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
@@ -61,24 +65,29 @@ function readTool(value: unknown): McpTool | null {
   if (!isRecord(value) || typeof value.name !== 'string') return null;
   if (value.name === '' || value.name.length > TOOL_NAME_MAX) return null;
   if (typeof value.readOnly !== 'boolean' || !('inputSchema' in value)) return null;
-  if (value.title !== undefined && typeof value.title !== 'string') return null;
-  if (value.description !== undefined && typeof value.description !== 'string') return null;
+  if (value.title !== undefined) {
+    if (typeof value.title !== 'string' || value.title.length > TOOL_TITLE_MAX) return null;
+  }
+  if (value.description !== undefined) {
+    if (typeof value.description !== 'string') return null;
+    if (value.description.length > TOOL_DESCRIPTION_MAX) return null;
+  }
   const tool: McpTool = {
     name: value.name,
     inputSchema: value.inputSchema,
     readOnly: value.readOnly,
   };
-  if (value.title !== undefined) tool.title = cut(value.title, TITLE_MAX);
-  if (value.description !== undefined) tool.description = cut(value.description, DESCRIPTION_MAX);
+  if (value.title !== undefined) tool.title = value.title;
+  if (value.description !== undefined) tool.description = value.description;
   return tool;
 }
 
 /**
  * What the internal door answered, as the probe's port says it: the tools and their hash (each
  * tool's name, title, description, input schema and whether it is read-only, nothing more), or a
- * failure with the relay's words. Names are 1 to 128 characters and unique, a title is cut to 200
- * characters, a description to 10 000 and a failure's message to 500; a name out of range or twice
- * is no answer. Null for anything else.
+ * failure with the relay's words. Names are 1 to 128 characters and unique, a title is at most 200
+ * characters and a description 10 000; a tool past a limit, a name out of range or twice is no
+ * answer, never cut. A failure's message is cut to 500. Null for anything else.
  */
 export function readProbeAnswer(value: unknown): ProbeAnswer | null {
   if (!isRecord(value) || typeof value.kind !== 'string') return null;
