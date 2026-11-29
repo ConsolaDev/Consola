@@ -131,6 +131,52 @@ export function launchArgsOf(args: readonly string[]): string {
     .join(' ');
 }
 
+/**
+ * Claude Code's flags whose values name files or folders it reads (`--add-dir` and
+ * `--mcp-config` take several), each as settings, plugins, skills or MCP servers: a relative one
+ * resolves inside the session's folder.
+ */
+const FOLDER_PATH_FLAGS: ReadonlySet<string> = new Set([
+  '--settings',
+  '--plugin-dir',
+  '--add-dir',
+  '--mcp-config',
+]);
+const VARIADIC_FLAGS: ReadonlySet<string> = new Set(['--add-dir', '--mcp-config']);
+
+/** A flag's value that is a path relative to the working folder (JSON text is none). */
+const isRelativePath = (value: string): boolean =>
+  value !== '' && !value.startsWith('/') && !value.startsWith('{') && !value.startsWith('[');
+
+/**
+ * The values of a record's extra arguments that name a file or folder Claude Code reads
+ * (`FOLDER_PATH_FLAGS`) by a relative path, as `--flag value`, `--flag=value` or, for the flags
+ * that take several, each value up to the next flag; none after `--`.
+ */
+export function relativeFolderPaths(args: readonly string[]): string[] {
+  const relative: string[] = [];
+  let collecting: { readonly variadic: boolean } | null = null;
+  for (const arg of args) {
+    if (arg === '--') break;
+    if (arg.startsWith('-')) {
+      collecting = null;
+      const equals = arg.indexOf('=');
+      const flag = equals === -1 ? arg : arg.slice(0, equals);
+      if (!FOLDER_PATH_FLAGS.has(flag)) continue;
+      if (equals === -1) {
+        collecting = { variadic: VARIADIC_FLAGS.has(flag) };
+      } else if (isRelativePath(arg.slice(equals + 1))) {
+        relative.push(arg.slice(equals + 1));
+      }
+      continue;
+    }
+    if (collecting === null) continue;
+    if (isRelativePath(arg)) relative.push(arg);
+    if (!collecting.variadic) collecting = null;
+  }
+  return relative;
+}
+
 /** The CLI a record runs, or why the machine host does not run it, in words. */
 export function machineHarnessOf(
   record: HarnessRecord,
@@ -158,6 +204,14 @@ export function harnessInstanceOf(
   if ('refused' in known) return known;
   if (folderSettings === 'none' && known.withoutFolder === undefined) {
     return { refused: `Harness ${record.id}'s CLI cannot run without its folder's own settings.` };
+  }
+  // On an instance that loads nothing of its folder, an argument may not bring the folder's files
+  // back in: a relative path resolves inside the folder.
+  const relative = folderSettings === 'none' ? relativeFolderPaths(record.extraArgs) : [];
+  if (relative.length > 0) {
+    return {
+      refused: `Harness ${record.id}'s arguments name ${relative.map((value) => JSON.stringify(value)).join(', ')} by a path relative to the session's folder, whose own settings the answer for it keeps out: give ${relative.length === 1 ? 'it an absolute path' : 'them absolute paths'}.`,
+    };
   }
   const instanceId = `${INSTANCE_PREFIXES[folderSettings]}${record.id}`;
   if (!Schema.is(ProviderInstanceId)(instanceId)) {

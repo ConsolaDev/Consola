@@ -1653,7 +1653,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     user's own hooks still ran. So the host keeps the folder out: `nofolder-<id>` carries
     `settingSources: ["user"]`, which harness-claude's adapter hands the SDK for every turn
     (dropping a `--setting-sources` launch argument), title generation (`--setting-sources user`)
-    and its own reads of settings. The folder's `CLAUDE.md` did not reach a turn in that check
+    and its own reads of settings. A record whose extra arguments name a file or folder Claude
+    Code reads by a path relative to the session's folder (`--settings`, `--plugin-dir`,
+    `--add-dir`, `--mcp-config`: `relativeFolderPaths`) is refused there, in words, since the
+    path would resolve inside the folder; on `harness-<id>` it is kept. The folder's `CLAUDE.md` did not reach a turn in that check
     either way, even through `claude -p`, so its loading is the SDK's documented rule (`project`
     loads it). Its trust is `readClaudeFolderTrust` (harness-claude): the record's
     `projects[<folder>].hasTrustDialogAccepted` in the config folder's `.claude.json` (else
