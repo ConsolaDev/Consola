@@ -25,7 +25,6 @@
  * What cannot be drawn (no address, one refused, no bridge, an app that left its page or was
  * closed) is the plain tool row, with a line saying why when there is one to say.
  */
-import { CommandId, MessageId } from '@consola/conversation';
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import {
   clampMcpAppHeight,
@@ -52,6 +51,7 @@ import type { McpAppCommand } from '@consola/conversation-client/state/mcp-apps'
 import { Button, useThemeContext } from '@radix-ui/themes';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { newCommandId, newMessageId } from '../composer/ids.ts';
 import { ItemHeader, ItemRow, Preformatted, Tag } from '../items/parts.tsx';
 import type { ConversationAppHost } from './appHost.ts';
 import { appDocumentAddress } from './documentAddress.ts';
@@ -60,6 +60,13 @@ type DynamicToolItem = Extract<OrchestrationV2TurnItem, { readonly type: 'dynami
 
 /** How much of a tool call's arguments a question shows. */
 const MAX_ASK_DETAIL_CHARS = 4_000;
+/**
+ * How long a question's yes stays disabled once it is drawn: an app can time its request to a
+ * press the person was already making, and that press must not land on the yes.
+ */
+export const ASK_ARMING_MS = 700;
+/** How soon after a question is answered an app may put another. */
+export const ASK_COOLDOWN_MS = 1_000;
 
 /** A question the frame puts to the person before it acts for the app. */
 interface Ask {
@@ -190,6 +197,50 @@ export function McpAppView({ item, app, appHost, plain }: McpAppViewProps) {
   );
 }
 
+/**
+ * A question put to the person for the app, drawn over the frame, which it covers whole and never
+ * moves or resizes. Its yes is disabled for `ASK_ARMING_MS` once drawn, and then takes only a
+ * press that began on it (or the keyboard), so a press the app timed its request to, begun on the
+ * app before the question was there, cannot answer it.
+ */
+function AskOverFrame({ ask }: { readonly ask: Ask }) {
+  const [armed, setArmed] = useState(false);
+  const pressedOnYes = useRef(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setArmed(true), ASK_ARMING_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className="cui-app-ask" role="alertdialog" aria-label={ask.title} data-app-ask="">
+      <div className="cui-app-ask-title">{ask.title}</div>
+      {ask.note === undefined ? null : <div className="cui-item-detail">{ask.note}</div>}
+      {ask.detail === undefined ? null : <Preformatted text={ask.detail} />}
+      <div className="cui-app-ask-actions">
+        <Button
+          size="1"
+          aria-disabled={!armed}
+          data-armed={armed ? '' : undefined}
+          onPointerDown={() => {
+            pressedOnYes.current = armed;
+          }}
+          onClick={(event) => {
+            // A press counts only once armed, and only when it began on this button armed; a
+            // click from the keyboard has no press (`detail` 0).
+            const fromKeyboard = event.detail === 0;
+            if (!armed || (!fromKeyboard && !pressedOnYes.current)) return;
+            ask.answer(true);
+          }}
+        >
+          {ask.confirm}
+        </Button>
+        <Button size="1" variant="soft" color="gray" onClick={() => ask.answer(false)}>
+          {ask.decline}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 interface McpAppFrameProps {
   readonly item: DynamicToolItem;
   readonly app: McpAppReference;
@@ -206,6 +257,7 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
   const boxRef = useRef<HTMLDivElement | null>(null);
   const loads = useRef(0);
   const asking = useRef<Ask | null>(null);
+  const lastAnswerAt = useRef(Number.NEGATIVE_INFINITY);
   // What the bridge reads when the app asks, without rebuilding it (which would lose the app).
   const latest = useRef({ item, appHost, theme, onStopped, width: 0, tool: undefined as unknown });
   useLayoutEffect(() => {
@@ -228,11 +280,19 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
       }
     };
 
-    /** Asks the person, one question at a time; another while one waits is refused. */
+    /**
+     * Asks the person, one question at a time: another while one waits is refused, and so is one
+     * sooner than `ASK_COOLDOWN_MS` after the last was answered, so an app cannot put questions to
+     * the person in a loop.
+     */
     const askPerson = (question: Omit<Ask, 'answer'>) =>
       new Promise<boolean>((resolve, reject) => {
         if (asking.current !== null) {
           reject(new McpAppHostRefusal({ message: 'Another request is waiting for an answer.' }));
+          return;
+        }
+        if (performance.now() - lastAnswerAt.current < ASK_COOLDOWN_MS) {
+          reject(new McpAppHostRefusal({ message: 'Too many requests: wait a moment.' }));
           return;
         }
         const pending: Ask = {
@@ -240,6 +300,7 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
           answer: (yes) => {
             if (asking.current !== pending) return;
             asking.current = null;
+            lastAnswerAt.current = performance.now();
             setAsk(null);
             resolve(yes);
           },
@@ -292,8 +353,8 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
       },
       readResource: ({ uri }) => run({ type: 'read-resource', input: { ...target(), uri } }),
       openLink: async (url) => {
-        const open = latest.current.appHost.openLink;
-        if (open === undefined) {
+        const openApart = latest.current.appHost.openLink;
+        if (openApart === undefined) {
           throw new McpAppHostRefusal({ message: 'Links cannot be opened here.' });
         }
         const allowed = await askPerson({
@@ -303,7 +364,7 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
           decline: 'Cancel',
         });
         if (!allowed) throw new McpAppHostRefusal({ message: 'The person did not open it.' });
-        open(url);
+        openApart(url);
       },
       sendMessage: async (text) => {
         const allowed = await askPerson({
@@ -319,8 +380,8 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
           input: {
             threadId: latest.current.item.threadId,
             app: { server: app.server, tool: app.tool, itemId: latest.current.item.id },
-            messageId: MessageId.make(`message:mcp-app:${crypto.randomUUID()}`),
-            commandId: CommandId.make(`command:mcp-app:${crypto.randomUUID()}`),
+            messageId: newMessageId(),
+            commandId: newCommandId(),
             text,
           },
         });
@@ -405,21 +466,6 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
         <ItemHeader label={`${app.server} · ${app.tool}`} status={item.status}>
           <Tag color="gray">App</Tag>
         </ItemHeader>
-        {ask === null ? null : (
-          <div className="cui-app-ask" role="alertdialog" aria-label={ask.title} data-app-ask="">
-            <div className="cui-app-ask-title">{ask.title}</div>
-            {ask.note === undefined ? null : <div className="cui-item-detail">{ask.note}</div>}
-            {ask.detail === undefined ? null : <Preformatted text={ask.detail} />}
-            <div className="cui-app-ask-actions">
-              <Button size="1" onClick={() => ask.answer(true)}>
-                {ask.confirm}
-              </Button>
-              <Button size="1" variant="soft" color="gray" onClick={() => ask.answer(false)}>
-                {ask.decline}
-              </Button>
-            </div>
-          </div>
-        )}
         <div ref={boxRef} className="cui-app-box" style={{ height }}>
           {address === null ? null : (
             <iframe
@@ -430,10 +476,13 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
               allow=""
               referrerPolicy="no-referrer"
               onLoad={onLoad}
+              // While a question is open the app takes no press, key or focus.
+              inert={ask !== null}
               className="cui-app-frame"
               style={{ colorScheme: theme }}
             />
           )}
+          {ask === null ? null : <AskOverFrame ask={ask} />}
         </div>
       </div>
     </ItemRow>

@@ -47,10 +47,13 @@ const SENDERS: Partial<Record<ItemOf<'user_message'>['createdBy'], string>> = {
 };
 
 export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'> }) {
-  const sender = SENDERS[item.createdBy];
+  // An MCP app's message (`context.app`) is the app's words, which the person let through: it is
+  // never drawn as the person's own.
+  const app = item.context?.app;
+  const sender = app === undefined ? SENDERS[item.createdBy] : `Sent by the ${app.server} app`;
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <div className="cui-user-message">
+      <div className="cui-user-message" data-sender={app === undefined ? undefined : 'mcp-app'}>
         {sender === undefined ? null : <div className="cui-item-detail">{sender}</div>}
         {item.workflowScript === true ? (
           <Disclosure summary="A workflow's script">
