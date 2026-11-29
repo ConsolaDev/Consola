@@ -246,7 +246,10 @@ back on the global one. It gives the use cases an `Upstream`
 
 `probe(open, hash, target, signal)` is the internal door's answer, the
 API's `ProbeAnswer`, which its `readProbeAnswer` reads strictly: the tools,
-each with `readOnly` (`annotations.readOnlyHint === true`), and `toolsHash`;
+each with `readOnly` (`annotations.readOnlyHint === true`) and every value of
+the credential's headers `[redacted]` in every string (`redactedEverywhere`,
+as the run door masks a list, so a server that echoes its key never has it
+kept beside the sealed one or shown), and `toolsHash`, of the list unmasked;
 or `unreachable` (a timeout included), `refused` (a 401 or 403, or an MCP
 error of the server's), `not_mcp` or `too_large`, with the relay's words.
 It ends the server's session before it answers. Its `signal` is required:
@@ -520,7 +523,8 @@ after the 404, each live list's hash, a grant lowered to read, eight calls
 at once, the credential masked in a result, a definition and a progress
 line, the server's own words, a call stopped, a session its server ended or
 whose connection changed, a recheck, lists asked together answered by one,
-a list counted toward the calls, an open's handshake holding a slot).
+a list counted toward the calls, an open's handshake holding a slot), and
+the probe (the credential masked in its tools, the hash of the list as sent).
 `adapters/mcp/runServer.test.ts` drives
 the run server in process with the SDK's own client: the path, a bare 401, a
 token of another shape or a forged tag before its body, the door or a slot,

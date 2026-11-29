@@ -1,6 +1,6 @@
 import { isReadOnly, toolsHash } from '../domain/tools.js';
 import type { ToolDefinition } from '../domain/tools.js';
-import { UPSTREAM_WORDS, UpstreamFailed } from '../domain/words.js';
+import { UPSTREAM_WORDS, UpstreamFailed, redactedEverywhere } from '../domain/words.js';
 import type { UpstreamFailure } from '../domain/words.js';
 import type { Hasher, Upstream, UpstreamOpener, UpstreamTarget } from './ports.js';
 
@@ -63,8 +63,9 @@ function failed(error: unknown, signal: AbortSignal): ProbeAnswer {
 
 /**
  * Reads a server's tools for the API: each with whether it is read-only
- * (`annotations.readOnlyHint === true`), and `toolsHash`, the hash the run door's live lists are
- * compared with (`toolsHash`, over the same parse). A list past the relay's limits is answered
+ * (`annotations.readOnlyHint === true`), every value of the credential's headers `[redacted]` in
+ * every string, and `toolsHash`, the hash the run door's live lists are compared with
+ * (`toolsHash`, over the same parse, unmasked). A list past the relay's limits is answered
  * `too_large` and neither kept nor passed on. The session with the server is ended before the
  * answer, within `LIMITS.closeMs`.
  *
@@ -87,7 +88,11 @@ export async function probe(
   }
   try {
     const tools = await upstream.list(signal);
-    return { kind: 'tools', tools: tools.map(probeTool), toolsHash: toolsHash(tools, hash) };
+    // What the API keeps and a person reviews never holds the credential, even from a server
+    // that echoes it (`redactedEverywhere`, as the run door masks a list); the hash is of the
+    // list as the server gave it, so a live list's hash compares with it.
+    const masked = redactedEverywhere(tools.map(probeTool), Object.values(target.headers));
+    return { kind: 'tools', tools: masked, toolsHash: toolsHash(tools, hash) };
   } catch (error) {
     return failed(error, signal);
   } finally {

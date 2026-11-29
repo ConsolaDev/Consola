@@ -19,6 +19,7 @@ import type {
   UpstreamOpener,
   UpstreamTarget,
 } from './ports.js';
+import { probe } from './probe.js';
 import { createReporter } from './reporter.js';
 import { createResolveCache } from './resolveCache.js';
 import { Refusal, createRunDoor } from './runDoor.js';
@@ -997,5 +998,49 @@ describe('the run door', () => {
     expect(run.api.asked).toHaveLength(2);
     expect(session.ended).toBe(true);
     expect(run.server.closed).toBe(1);
+  });
+});
+
+describe('the probe', () => {
+  it('masks the credential in every string of the tools it answers, and hashes them as sent', async () => {
+    const server = fakeServer();
+    server.tools = [
+      {
+        name: 'list_issues',
+        title: `Issues for ${KEY}`,
+        description: `Send Bearer ${KEY} to read them.`,
+        inputSchema: {
+          type: 'object',
+          properties: { [KEY]: { type: 'string', default: [KEY, `x-${KEY}`] } },
+        },
+        annotations: { readOnlyHint: true },
+      },
+    ];
+    const answer = await probe(
+      server.open,
+      sha256,
+      { url: 'https://mcp.sprocket.example/mcp', headers: { authorization: `Bearer ${KEY}` } },
+      never,
+    );
+    expect(JSON.stringify(answer)).not.toContain(KEY);
+    expect(answer).toEqual({
+      kind: 'tools',
+      tools: [
+        {
+          name: 'list_issues',
+          title: 'Issues for [redacted]',
+          description: 'Send [redacted] to read them.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              '[redacted]': { type: 'string', default: ['[redacted]', 'x-[redacted]'] },
+            },
+          },
+          readOnly: true,
+        },
+      ],
+      // The hash is of the list as the server gave it, as the run door hashes a live one.
+      toolsHash: sha256(canonicalToolsJson(server.tools)),
+    });
   });
 });
