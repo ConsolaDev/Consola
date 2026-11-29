@@ -6,6 +6,7 @@ import {
 } from "@consola/harness-core";
 import {
   CommandId,
+  ProviderDriverKind,
   type ChatAttachment,
   type MessageId,
   type OrchestrationV2AppThread,
@@ -29,6 +30,7 @@ import type { OrchestratorV2Error } from "./Orchestrator.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ThreadTitleModel from "./ThreadTitleModel.ts";
 
 import { formatThreadTitleContext } from "@consola/harness-core/server/threadTitleContext";
 export { formatThreadTitleContext } from "@consola/harness-core/server/threadTitleContext";
@@ -89,6 +91,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const fileSystem = yield* FileSystem.FileSystem;
+  const titleModel = yield* ThreadTitleModel.ThreadTitleModel;
 
   const complete = (input: {
     readonly threadId: ThreadId;
@@ -218,10 +221,17 @@ const make = Effect.gen(function* () {
           message: "This thread has no messages to title yet.",
         };
       }
-      const settings = resolveProjectSettings(
-        yield* serverSettings.getSettings,
-        projection.thread.projectId,
-      ).settings;
+      const current = yield* serverSettings.getSettings;
+      const settings = resolveProjectSettings(current, projection.thread.projectId).settings;
+      // The thread's own title model, where the host hands one in, comes before its project's
+      // and the server's, and keeps to the thread's instance.
+      const instanceId = projection.thread.providerInstanceId;
+      const own = titleModel.forThread({
+        thread: projection.thread,
+        driver:
+          current.providerInstances[instanceId]?.driver ?? ProviderDriverKind.make(instanceId),
+        configured: settings.textGenerationModelSelection,
+      });
       // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
       const worktreePath = projection.thread.worktreePath;
       const worktreeExists =
@@ -235,7 +245,8 @@ const make = Effect.gen(function* () {
         ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
         ...(inherited === undefined ? {} : { forkSource: inherited }),
         instructions: settings.threadTitleInstructions,
-        modelSelection: settings.textGenerationModelSelection,
+        modelSelection: own ?? settings.textGenerationModelSelection,
+        ...(own === undefined ? {} : { instanceOnly: true }),
         projectId: projection.thread.projectId,
       });
       const generatedTitle = result.title.trim();

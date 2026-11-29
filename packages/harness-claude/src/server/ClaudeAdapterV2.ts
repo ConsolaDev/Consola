@@ -79,6 +79,7 @@ import {
   claudeMcpToolNamePart,
   claudeMcpToolPrefix,
   MCP_APP_OUTPUT_KEY,
+  escapeMcpAppTags,
   mcpAppToolResourceUri,
 } from "@consola/conversation/mcpApp";
 import { AgentScope } from "@consola/harness-core/server/AgentScope";
@@ -3501,6 +3502,9 @@ const unseenClaudeAppContext = (
 };
 
 // MCP app notes are app-written, so they go as quoted user input like Codex's untrusted context.
+// A note's text names its app and says the words are the app's (the orchestration's
+// `mcpAppModelContextText`, which quotes them); its tags are escaped again where its tag is built
+// (`escapeMcpAppTags`, which changes escaped text no further), so no `<` can close the tag early.
 // A slash command runs only when it opens a plain-text prompt; its note waits for the next turn.
 // Returns `message` itself when it adds nothing.
 const withClaudeAppContext = (
@@ -3516,7 +3520,7 @@ const withClaudeAppContext = (
     const updatedAt = entry.updatedAt === undefined ? "" : ` updated_at="${entry.updatedAt}"`;
     return {
       type: "text" as const,
-      text: `<external_${entry.key}${updatedAt}>${entry.text}</external_${entry.key}>`,
+      text: `<external_${entry.key}${updatedAt}>${escapeMcpAppTags(entry.text)}</external_${entry.key}>`,
     };
   });
   const bytes = Buffer.byteLength(encodeClaudeJson(contextBlocks));

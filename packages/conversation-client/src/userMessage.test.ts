@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId, ScheduledTaskId } from "@consola/conversation";
+import { ComposerContextId, GuestMessageId, ScheduledTaskId, TurnItemId } from "@consola/conversation";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/shared/composerContextReferences";
 
 import {
@@ -198,6 +198,23 @@ describe("resolveUserMessagePresentation", () => {
         },
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
+  });
+
+  it("attributes an MCP app's message to the app, never to the person who let it through", () => {
+    const app = {
+      server: "sprocket weather",
+      tool: "show_weather",
+      itemId: TurnItemId.make("turn-item:weather"),
+    };
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        creationSource: "web",
+        text: "Refresh Oslo",
+        context: { app },
+      }),
+    ).toEqual({ text: "Refresh Oslo", attribution: "app", scheduledTaskId: undefined, app });
   });
 
   it("attributes older server-sent restart continuations to T3 Code, not another agent", () => {

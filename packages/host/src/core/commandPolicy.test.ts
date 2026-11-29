@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   claimsHostId,
   decideCommand,
+  decideQueuedRun,
+  hostRefusalWords,
+  NO_LONGER_QUEUED,
+  USAGE_LIMIT_HOLDS_QUEUE,
   HOST_ID_PREFIX,
   hostCommandId,
   hostMessageId,
@@ -13,17 +17,76 @@ describe('decideCommand', () => {
     expect(decideCommand('message.dispatch')).toBe('run');
   });
 
-  it.each(['thread.fork', 'checkpoint.rollback'])('does not offer %s', (type) => {
+  it.each(['queue.resume', 'queued-run.start', 'queued-run.cancel'])(
+    'runs %s, the queue behind a turn',
+    (type) => {
+      expect(decideCommand(type)).toBe('run');
+    },
+  );
+
+  it.each([
+    'thread.fork',
+    'checkpoint.rollback',
+    'queued-run.edit',
+    'queued-message.promote-to-steer',
+    'queued-run.reorder',
+  ])('does not offer %s', (type) => {
     expect(decideCommand(type)).toBe('not-offered');
   });
 
-  it('offers exactly the four commands of one session', () => {
+  it('offers exactly the seven commands of one session', () => {
     expect([...OFFERED_COMMANDS].sort()).toEqual([
       'message.dispatch',
+      'queue.resume',
+      'queued-run.cancel',
+      'queued-run.start',
       'run.interrupt',
       'runtime-request.respond',
       'thread.model-selection.set',
     ]);
+  });
+});
+
+describe('decideQueuedRun', () => {
+  const persons = {
+    messageId: '3b7c9a52-8d0e-4f3a-9b1c-2e6d7f8a9b0c',
+    delegatedCompletion: false,
+    notification: false,
+  };
+
+  it('lets a client remove or start a person’s queued message', () => {
+    expect(decideQueuedRun(persons)).toBe('run');
+  });
+
+  it.each([
+    [
+      'an agent run’s report of a dispatched agent',
+      { ...persons, messageId: hostMessageId('session-sprocket-run', 'report:run-1') },
+    ],
+    [
+      'a person’s follow-up the host fenced',
+      { ...persons, messageId: hostMessageId('session-sprocket-run', 'follow-up:slack:Ev1:ab12') },
+    ],
+    ['a subagent’s report', { ...persons, delegatedCompletion: true }],
+    ['a provider’s notification', { ...persons, notification: true }],
+  ])('refuses %s', (_, message) => {
+    expect(decideQueuedRun(message)).toBe('not-the-persons');
+  });
+});
+
+describe('hostRefusalWords', () => {
+  it('words t3’s refusals that name a control Consola does not offer, or a run’s id', () => {
+    expect(hostRefusalWords('Continue the limited thread before resuming its queue.')).toBe(
+      USAGE_LIMIT_HOLDS_QUEUE,
+    );
+    expect(hostRefusalWords('Run run:thread:session-sprocket:ordinal:2 is not queued.')).toBe(
+      NO_LONGER_QUEUED,
+    );
+  });
+
+  it('keeps every other refusal in t3’s words', () => {
+    const t3Words = 'A queued user message can only be sent now while the thread is stopped.';
+    expect(hostRefusalWords(t3Words)).toBe(t3Words);
   });
 });
 

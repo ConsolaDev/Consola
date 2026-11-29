@@ -153,7 +153,12 @@ export function cloudSessionRoutes(
     switch (answer.kind) {
       case 'ok':
         return c.json(
-          { pass: answer.pass, hostUrl: answer.hostUrl, expiresAt: answer.expiresAt },
+          {
+            pass: answer.pass,
+            hostUrl: answer.hostUrl,
+            via: answer.via,
+            expiresAt: answer.expiresAt,
+          },
           200,
         );
       case 'not_found':

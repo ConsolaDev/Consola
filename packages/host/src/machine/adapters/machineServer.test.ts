@@ -28,7 +28,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vite-plus/test'
 import NodeWebSocket from 'ws';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.ts';
-import { loadReplay, REPLAY_TITLE, sendMessage, statuses } from '../../testing/replay.ts';
+import { loadReplay, replayTitleOn, sendMessage, statuses } from '../../testing/replay.ts';
 import { connectMachineSession, machineSocketUrl } from '../../testing/t3Client.ts';
 import type { T3Client } from '../../testing/t3Client.ts';
 import { MACHINE_SESSIONS_PATH } from '../core/requests.ts';
@@ -300,23 +300,25 @@ describe('the machine host', () => {
         expect(conversation[1]?.text).toContain('fixture simple ok');
         answered.push(conversation);
       }
-      // Both sessions share the fixture's folder, whose project titles on the first one's
-      // instance: the first is titled there; the second asks no one, and keeps its seed.
-      const [titled, seeded] = sessions;
-      if (titled === undefined || seeded === undefined) throw new Error('two sessions expected');
-      await withSession(socketPath, titled.spec.sessionId, (client) =>
-        Effect.gen(function* () {
-          while (
-            (yield* projectionOf(client, titled.spec.sessionId)).thread.title !== REPLAY_TITLE
-          ) {
-            yield* Effect.sleep(Duration.millis(100));
-          }
-        }),
-      );
-      const untitled = await withSession(socketPath, seeded.spec.sessionId, (client) =>
-        projectionOf(client, seeded.spec.sessionId),
-      );
-      expect(untitled.thread.title).toBe(replay.text.trim());
+      // Both sessions share the fixture's folder, and with it t3's project and its title model:
+      // each thread is titled on its own instance all the same (the orchestration's
+      // `ThreadTitleModel`), which is asked once, for that thread alone. Each instance names
+      // itself and counts its asks in the titles it gives (`replayTitleOn`).
+      for (const session of sessions) {
+        const title = await withSession(socketPath, session.spec.sessionId, (client) =>
+          Effect.gen(function* () {
+            for (;;) {
+              const { thread } = yield* projectionOf(client, session.spec.sessionId);
+              // `New thread`, then the first message's seed, then the generated title.
+              if (thread.title !== 'New thread' && thread.title !== replay.text.trim()) {
+                return thread.title;
+              }
+              yield* Effect.sleep(Duration.millis(100));
+            }
+          }),
+        );
+        expect(title).toBe(replayTitleOn(session.modelSelection.instanceId, 1));
+      }
       expect(await stopMachine(first)).toBe(0);
       expect(existsSync(socketPath)).toBe(false);
 
@@ -350,9 +352,8 @@ describe('the machine host', () => {
       expect(await stopMachine(second)).toBe(0);
 
       // Each record's own binary ran with that record's config folder, and no other's; nothing ran
-      // the `claude` on the PATH. What did run from the PATH is Codex's installation service,
-      // which runs `codex --version` as the production composition is built (`isolateMachine`
-      // checks every such call saw no config folder).
+      // from the PATH, not even the `codex` Codex's installation service probes, which the host
+      // builds only when something needs it (`layerLazy`).
       for (const harness of harnesses) {
         const calls = readCalls(records.get(harness.id) ?? '');
         expect(calls.length).toBeGreaterThan(0);
@@ -360,7 +361,7 @@ describe('the machine host', () => {
           expect(cli).toMatchObject({ home: machine.home(), claudeConfigDir: harness.configDir });
         }
       }
-      expect(machine.calls().filter((call) => call.cli !== 'codex')).toEqual([]);
+      expect(machine.calls()).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );
@@ -566,6 +567,77 @@ describe('the machine host', () => {
       expect(await stopMachine(second)).toBe(0);
       // The host's start no longer warns that the rule is not kept.
       expect(second.stderr()).not.toMatch(/CON-203 is not enforced/);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'runs no codex until a Codex harness is opened, and then only the record’s own, for its probe and its turn',
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const cwd = folder('mh-cwd-');
+      const own = folder('mh-clis-');
+      const record = join(own, 'codex.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['codex']);
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: join(own, 'codex'),
+        configDir: join(machine.home(), '.codex-sprocket'),
+        extraArgs: [],
+      };
+      const spec: SessionSpec = { sessionId: 'session-sprocket-codex', harness: 'codex', cwd };
+      const recorded = (args: RegExp) => readCalls(record).some((cli) => args.test(cli.args));
+      const until = (done: () => boolean) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            while (!done()) yield* Effect.sleep(Duration.millis(100));
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: Duration.minutes(1),
+              orElse: () =>
+                Effect.die(new Error(`no such call: ${JSON.stringify(readCalls(record))}`)),
+            }),
+          ),
+        );
+
+      // The production composition, which composes Codex's driver and its installation service:
+      // started, with no Codex harness, it has run no codex, then or a moment later.
+      const started = await startMachine(stateDir, socketPath, 'none');
+      await Effect.runPromise(Effect.sleep(Duration.seconds(2)));
+      expect(machine.calls()).toEqual([]);
+      expect(readCalls(record)).toEqual([]);
+
+      // Opened, the Codex instance probes its CLI: the record's own binary.
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: spec.sessionId,
+        cwd,
+        harness,
+      });
+      expect(opened).toMatchObject({ status: 201, json: { harnessId: harness.id } });
+      await until(() => recorded(/--version/));
+      // A message starts the session's CLI, its app-server (the fake fails it, so the turn does).
+      await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          const { modelSelection } = (yield* projectionOf(client, spec.sessionId)).thread;
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+            sendMessage(spec, 'Say hello to sprocket.', modelSelection),
+          );
+        }),
+      );
+      await until(() => recorded(/^app-server(?! --help)/));
+      expect(await stopMachine(started)).toBe(0);
+
+      for (const cli of readCalls(record)) {
+        expect(cli).toMatchObject({
+          cli: 'codex',
+          home: machine.home(),
+          codexHome: harness.configDir,
+        });
+      }
+      expect(machine.calls()).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );

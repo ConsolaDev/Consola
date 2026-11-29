@@ -1,12 +1,17 @@
 import { CODE_REVIEW_TEAM_FILES, parseAgentTeam } from '@consola/factory-spec';
+import { readFollowUp } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
 import type { CloudSession } from './cloudSession.js';
+import { followUpBody } from './followUp.js';
+import type { SlackMessage } from './slackEvents.js';
 import {
   factoryPageUrl,
   isOpenRequest,
   runPageUrl,
   shouldPost,
+  SLACK_FOLLOW_UP_AUTHOR,
   slackAnswerFor,
+  slackFollowUpKey,
   slackRequestStart,
   slackRequestTitle,
   slackStateOf,
@@ -148,5 +153,52 @@ describe('what Consola says in the thread', () => {
     expect(
       withoutBroadcasts('<!channel> <!here> <!everyone|everyone> <!subteam^S0X|@sales> <@U0FAY>'),
     ).toBe('@channel @here @everyone @group <@U0FAY>');
+  });
+});
+
+describe('a follow-up from Slack', () => {
+  /** A reply in a thread, as `readSlackEvent` takes one. */
+  const reply = (over: Partial<SlackMessage> = {}): SlackMessage => ({
+    via: 'mention',
+    userId: 'U0FAY',
+    teams: [],
+    channelId: 'C0CATALOG',
+    ts: '1795000050.000100',
+    threadTs: '1795000000.000100',
+    text: 'also check the cart page',
+    ...over,
+  });
+
+  it("is keyed by the message's channel and timestamp, so the same message is the same key", () => {
+    expect(slackFollowUpKey(reply())).toBe('slack:C0CATALOG:1795000050.000100');
+    // Whatever it says, and whoever wrote it: the key names the message.
+    expect(slackFollowUpKey(reply({ text: 'something else', userId: 'U0DANA' }))).toBe(
+      'slack:C0CATALOG:1795000050.000100',
+    );
+    expect(slackFollowUpKey(reply({ ts: '1795000060.000100' }))).not.toBe(
+      slackFollowUpKey(reply()),
+    );
+    expect(slackFollowUpKey(reply({ channelId: 'D0DANA' }))).not.toBe(slackFollowUpKey(reply()));
+  });
+
+  it('makes a key the host reads, for the longest channel and timestamp Consola takes', () => {
+    const longest = reply({ channelId: 'C'.repeat(64), ts: `${'9'.repeat(12)}.${'9'.repeat(12)}` });
+    const followUp = {
+      key: slackFollowUpKey(longest),
+      text: longest.text,
+      authorLabel: SLACK_FOLLOW_UP_AUTHOR,
+    };
+    expect(readFollowUp(followUp)).toEqual({ ok: true, value: followUp });
+  });
+
+  it('says who wrote it with a label, never a name', () => {
+    expect(SLACK_FOLLOW_UP_AUTHOR).toBe('a teammate in Slack');
+    expect(
+      followUpBody({
+        key: slackFollowUpKey(reply()),
+        text: 'also check the cart page',
+        author: { personId: 'person-fay', label: SLACK_FOLLOW_UP_AUTHOR },
+      }),
+    ).toMatchObject({ ok: true, value: { authorLabel: 'a teammate in Slack' } });
   });
 });
