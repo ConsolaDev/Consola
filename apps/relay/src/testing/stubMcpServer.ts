@@ -92,8 +92,6 @@ export type StubOptions = {
   hugeList?: { count?: number; descriptionBytes?: number };
   /** Lists the tools on pages of this many. */
   pageSize?: number;
-  /** Answers with JSON in place of an event stream. */
-  json?: boolean;
   /** Answers 401, with a body, to any request whose `header` is not `value`. */
   key?: { header: string; value: string };
 };
@@ -217,7 +215,6 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
       }
       const opened = new StreamableHTTPServerTransport({
         sessionIdGenerator: randomUUID,
-        enableJsonResponse: options.json ?? false,
         onsessioninitialized: (session) => {
           sessions.set(session, opened);
         },
