@@ -8,13 +8,15 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import { CommandId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import { readMachineRefusal } from '@consola/runner-protocol';
 import type {
   ModelSelection,
   OrchestrationV2Command,
@@ -266,7 +268,14 @@ describe('the machine host', () => {
       });
       const sessions = harnesses.map((harness) => ({
         spec: { sessionId: `session-sprocket-${harness.id}`, harness: 'claude', cwd: replay.cwd },
-        open: { sessionId: `session-sprocket-${harness.id}`, cwd: replay.cwd, harness, model },
+        // The fixture's folder is one no CLI trusts: the person said yes to it.
+        open: {
+          sessionId: `session-sprocket-${harness.id}`,
+          cwd: replay.cwd,
+          harness,
+          model,
+          folderAnswer: 'yes',
+        },
         modelSelection: { instanceId: `harness-${harness.id}`, model } as ModelSelection,
       })) satisfies ReadonlyArray<{ spec: SessionSpec }>;
 
@@ -274,7 +283,13 @@ describe('the machine host', () => {
       expect(lstatSync(socketPath).mode & 0o777).toBe(0o600);
       for (const session of sessions) {
         const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, session.open);
-        expect(opened).toMatchObject({ status: 201, json: { sessionId: session.spec.sessionId } });
+        expect(opened).toMatchObject({
+          status: 201,
+          json: {
+            sessionId: session.spec.sessionId,
+            instanceId: session.modelSelection.instanceId,
+          },
+        });
       }
       // Opening an open session again answers it as it is.
       const again = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, sessions[0]?.open);
@@ -284,6 +299,7 @@ describe('the machine host', () => {
         sessions: sessions.map((session) => ({
           sessionId: session.spec.sessionId,
           harnessId: session.open.harness.id,
+          instanceId: session.modelSelection.instanceId,
           cwd: replay.cwd,
         })),
       });
@@ -352,7 +368,14 @@ describe('the machine host', () => {
         404,
       );
       expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({
-        sessions: [{ sessionId: sessions[1]?.spec.sessionId, harnessId: 'work', cwd: replay.cwd }],
+        sessions: [
+          {
+            sessionId: sessions[1]?.spec.sessionId,
+            harnessId: 'work',
+            instanceId: 'harness-work',
+            cwd: replay.cwd,
+          },
+        ],
       });
       expect(await stopMachine(second)).toBe(0);
 
@@ -399,7 +422,7 @@ describe('the machine host', () => {
       };
       const sessionId = 'session-sprocket-resume';
       const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
-      const open = { sessionId, cwd: replay.cwd, harness, model };
+      const open = { sessionId, cwd: replay.cwd, harness, model, folderAnswer: 'yes' };
       const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
 
       // The first CLI process: the first turn. Exit 0 says the replay played all of its part.
@@ -458,6 +481,204 @@ describe('the machine host', () => {
   );
 
   it(
+    "keeps the folder-trust rule: a no runs on an instance that loads nothing from the folder; no answer where the CLI does not trust the folder is a question; the CLI's trust needs none",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-no';
+      const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
+      const no = { sessionId, cwd: replay.cwd, harness, model, folderAnswer: 'no' };
+      const modelSelection = { instanceId: 'nofolder-personal', model } as ModelSelection;
+
+      // The person said no: the session runs on the record's instance that loads Claude Code's
+      // user settings alone, and a turn there runs (the turn's options are harness-claude's to
+      // test: `settingSources: ["user"]` reaches the SDK).
+      const first = await startMachine(stateDir, socketPath);
+      expect(await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, no)).toMatchObject({
+        status: 201,
+        json: { sessionId, harnessId: 'personal', instanceId: 'nofolder-personal' },
+      });
+      const settings = JSON.parse(
+        readFileSync(join(stateDir, 'userdata', 'settings.json'), 'utf8'),
+      ) as { providerInstances: Record<string, { config: Record<string, unknown> }> };
+      expect(settings.providerInstances['nofolder-personal']?.config).toMatchObject({
+        binaryPath: harness.binaryPath,
+        homePath: configDir,
+        settingSources: ['user'],
+      });
+      expect(settings.providerInstances['harness-personal']).toBeUndefined();
+      // A session of the same record the person answered yes for, before their no, keeps the
+      // record's instance that loads the folder registered beside it (and in the model picker,
+      // under the same name). Each instance plays the fixture through once.
+      const before = {
+        sessionId: 'session-sprocket-before',
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      };
+      expect(await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, before)).toMatchObject({
+        status: 201,
+        json: { instanceId: 'harness-personal' },
+      });
+      const onFolder = { instanceId: 'harness-personal', model } as ModelSelection;
+      const answeredYes = await converse(
+        socketPath,
+        { ...spec, sessionId: before.sessionId },
+        replay.text,
+        onFolder,
+      );
+      expect(answeredYes.thread.modelSelection.instanceId).toBe('harness-personal');
+      // The no's own socket may not move its thread there: a message or a model naming that
+      // instance is refused, in words, before t3 would take it as a provider switch.
+      const moved = await withSession(socketPath, sessionId, (client) =>
+        Effect.gen(function* () {
+          const dispatch = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+          const message = yield* dispatch(sendMessage(spec, replay.text, onFolder)).pipe(
+            Effect.flip,
+          );
+          const selection = yield* dispatch({
+            type: 'thread.model-selection.set',
+            commandId: CommandId.make('command-sprocket-move'),
+            threadId: ThreadId.make(sessionId),
+            modelSelection: onFolder,
+          }).pipe(Effect.flip);
+          return [message, selection].map((error) => error.message);
+        }),
+      );
+      expect(moved).toEqual([
+        'This session runs on nofolder-personal and stays there: message.dispatch may not move it to harness-personal. Start a new session to use another harness.',
+        'This session runs on nofolder-personal and stays there: thread.model-selection.set may not move it to harness-personal. Start a new session to use another harness.',
+      ]);
+      const projection = await converse(socketPath, spec, replay.text, modelSelection);
+      expect(projection.thread.modelSelection.instanceId).toBe('nofolder-personal');
+      expect(conversationOf(projection)[1]?.text).toContain('fixture simple ok');
+      // A yes now changes nothing for it: it is answered as it is.
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...no, folderAnswer: 'yes' }))
+          .status,
+      ).toBe(201);
+      expect(await stopMachine(first)).toBe(0);
+
+      // The production composition, its CLI the record's fake: opens that need no turn.
+      const second = await startMachine(stateDir, socketPath, 'none');
+      // Recorded without its folder's settings, it goes on without them, whatever is answered.
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...no, folderAnswer: undefined }))
+          .status,
+      ).toBe(201);
+      const reopened = await withSession(socketPath, sessionId, (client) =>
+        projectionOf(client, sessionId),
+      );
+      expect(reopened.thread.modelSelection.instanceId).toBe('nofolder-personal');
+
+      // No answer, in a folder the CLI does not trust: refused, with the question for the person.
+      const untrusted = folder('mh-untrusted-');
+      mkdirSync(join(untrusted, '.claude'));
+      writeFileSync(join(untrusted, '.claude', 'settings.json'), '{"hooks":{}}');
+      writeFileSync(join(untrusted, '.mcp.json'), '{"mcpServers":{}}');
+      const ask = { sessionId: 'session-sprocket-ask', cwd: untrusted, harness, model };
+      const asked = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, ask);
+      expect(asked.status).toBe(409);
+      const refusal = readMachineRefusal(asked.json);
+      if (!refusal.ok) throw new Error(refusal.reason);
+      // The folder by its real path (the temporary folder is a link's target on a Mac).
+      expect(refusal.value.question).toEqual({
+        type: 'folder-settings',
+        cwd: realpathSync(untrusted),
+        harnessId: 'personal',
+        loads: ['.claude/settings.json', '.mcp.json'],
+      });
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({
+        sessions: [
+          { sessionId, harnessId: 'personal', instanceId: 'nofolder-personal', cwd: replay.cwd },
+        ],
+      });
+
+      // Once Claude Code's own record trusts the folder (the person answered its prompt in a
+      // terminal), the same open needs no answer, and loads what the CLI loads.
+      writeFileSync(
+        join(configDir, '.claude.json'),
+        JSON.stringify({
+          projects: { [realpathSync(untrusted)]: { hasTrustDialogAccepted: true } },
+        }),
+      );
+      expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, ask)).status).toBe(201);
+      const trusted = await withSession(socketPath, ask.sessionId, (client) =>
+        projectionOf(client, ask.sessionId),
+      );
+      expect(trusted.thread.modelSelection.instanceId).toBe('harness-personal');
+
+      // A conversation that loads its folder's settings is refused once the answer is no.
+      const yes = { sessionId: 'session-sprocket-yes', cwd: folder('mh-yes-'), harness, model };
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...yes, folderAnswer: 'yes' }))
+          .status,
+      ).toBe(201);
+      const changed = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        ...yes,
+        folderAnswer: 'no',
+      });
+      expect(changed.status).toBe(409);
+      expect(changed.json).toEqual({
+        error:
+          "Session session-sprocket-yes's conversation loads its folder's own settings, which the answer for its folder now refuses: start a new session there.",
+      });
+
+      // On a no, a record's argument may not name a file of the folder: `--agents` can define MCP
+      // servers, and a relative path resolves inside the folder. An absolute one opens.
+      const agentsFolder = folder('mh-agents-');
+      const withAgents = (agents: string) => ({
+        sessionId: 'session-sprocket-agents',
+        cwd: agentsFolder,
+        harness: { ...harness, extraArgs: ['--agents', agents] },
+        model,
+        folderAnswer: 'no',
+      });
+      expect(
+        await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, withAgents('team.json')),
+      ).toEqual({
+        status: 409,
+        json: {
+          error:
+            'Harness personal\'s arguments give --agents "team.json", which its CLI could read inside the session\'s folder, whose own settings the answer for it keeps out: give it an absolute path, or a JSON object where the flag takes one.',
+        },
+      });
+      expect(
+        (
+          await call(
+            socketPath,
+            'POST',
+            MACHINE_SESSIONS_PATH,
+            withAgents(join(configDir, 'team.json')),
+          )
+        ).status,
+      ).toBe(201);
+      expect(await stopMachine(second)).toBe(0);
+      // The host's start no longer warns that the rule is not kept.
+      expect(second.stderr()).not.toMatch(/CON-203 is not enforced/);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'stores an upload for its own session alone, and takes a message naming it once, as it stored it',
     async () => {
       const scope = await Effect.runPromise(Scope.make());
@@ -495,11 +716,13 @@ describe('the machine host', () => {
         CONSOLA_TEST_OUTBOUND_FILE: outbound,
       });
       for (const { sessionId } of specs) {
+        // The fixture's folder is one no CLI trusts: the person said yes to it.
         const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
           sessionId,
           cwd: replay.cwd,
           harness,
           model,
+          folderAnswer: 'yes',
         });
         expect(opened.status).toBe(201);
       }
@@ -635,6 +858,12 @@ describe('the machine host', () => {
         configDir: join(machine.home(), '.codex-sprocket'),
         extraArgs: [],
       };
+      // Codex's record trusts the folder, so the host reads no version of it (below, the floor).
+      mkdirSync(harness.configDir, { recursive: true });
+      writeFileSync(
+        join(harness.configDir, 'config.toml'),
+        `[projects.${JSON.stringify(realpathSync(cwd))}]\ntrust_level = "trusted"\n`,
+      );
       const spec: SessionSpec = { sessionId: 'session-sprocket-codex', harness: 'codex', cwd };
       const recorded = (args: RegExp) => readCalls(record).some((cli) => args.test(cli.args));
       const until = (done: () => boolean) =>
@@ -663,7 +892,10 @@ describe('the machine host', () => {
         cwd,
         harness,
       });
-      expect(opened).toMatchObject({ status: 201, json: { harnessId: harness.id } });
+      expect(opened).toMatchObject({
+        status: 201,
+        json: { harnessId: harness.id, instanceId: `harness-${harness.id}` },
+      });
       await until(() => recorded(/--version/));
       // A message starts the session's CLI, its app-server (the fake fails it, so the turn does).
       await withSession(socketPath, spec.sessionId, (client) =>
@@ -685,6 +917,68 @@ describe('the machine host', () => {
         });
       }
       expect(machine.calls()).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "counts on Codex's own folder gate only from the version it was seen in: an older Codex opens only where its record trusts the folder",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'codex.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.171.0' });
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: join(own, 'codex'),
+        configDir: join(machine.home(), '.codex-floor'),
+        extraArgs: [],
+      };
+      mkdirSync(harness.configDir, { recursive: true });
+      const open = (sessionId: string, cwd: string) =>
+        call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { sessionId, cwd, harness });
+      const started = await startMachine(stateDir, socketPath, 'none');
+
+      // Below the floor, in a folder Codex does not trust: refused, in words, and nothing opens.
+      const untrusted = folder('mh-codex-untrusted-');
+      expect(await open('session-sprocket-old', untrusted)).toEqual({
+        status: 409,
+        json: {
+          error: `Harness sprocket-codex's CLI, 0.171.0, is older than 0.172.0, the first whose own folder-trust check was seen to keep an untrusted folder's settings out, and it does not trust ${untrusted}: update it, or trust the folder in the CLI itself, then open it again.`,
+        },
+      });
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
+      // Its version was asked of the record's own binary, from the home folder.
+      expect(readCalls(record)).toContainEqual({
+        cli: 'codex',
+        home: machine.home(),
+        claudeConfigDir: '',
+        codexHome: harness.configDir,
+        args: '--version',
+      });
+      // Asked once: another open of the unchanged binary is refused on the answer it gave.
+      const versionAsks = () => readCalls(record).filter((cli) => cli.args === '--version').length;
+      expect(versionAsks()).toBe(1);
+      expect((await open('session-sprocket-old-again', folder('mh-codex-untrusted-'))).status).toBe(
+        409,
+      );
+      expect(versionAsks()).toBe(1);
+
+      // Once Codex's own record trusts the folder, the same Codex opens there.
+      writeFileSync(
+        join(harness.configDir, 'config.toml'),
+        `[projects.${JSON.stringify(realpathSync(untrusted))}]\ntrust_level = "trusted"\n`,
+      );
+      expect((await open('session-sprocket-old', untrusted)).status).toBe(201);
+
+      // A newer Codex keeps an untrusted folder out itself: it opens there, asking nothing. The
+      // binary changed, so its version is asked again.
+      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.172.10' });
+      expect((await open('session-sprocket-new', folder('mh-codex-new-'))).status).toBe(201);
+      expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );

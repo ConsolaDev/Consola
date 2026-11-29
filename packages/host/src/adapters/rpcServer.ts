@@ -611,6 +611,7 @@ const layerHandlers = (
                 error._tag === 'NotOfferedError' ||
                 error._tag === 'HostIdRefused' ||
                 error._tag === 'QueuedRunRefused' ||
+                error._tag === 'InstanceRefused' ||
                 error._tag === 'SessionClosed' ||
                 error._tag === 'AttachmentRefused'
               ) {
@@ -754,11 +755,21 @@ const layerHandlers = (
             }),
           ),
         // t3's `ws.ts` handler over t3's provider registry, less usage-limit sources, a model
-        // refresh per instance and on-demand machine catalogs. A folder snapshot is only ever
-        // the session's own folder's.
+        // refresh per instance and on-demand machine catalogs. It names no instance but the
+        // thread's own, and a folder snapshot is only ever the session's own folder's: a folder's
+        // probe loads the instance's setting sources, so another instance's (on the machine host,
+        // `harness-<id>` beside a no's `nofolder-<id>`) would load the folder's settings, and run
+        // the commands they name.
         [WS_METHODS.serverRefreshProviders]: (input) =>
           Effect.gen(function* () {
             const registry = server.providers;
+            if (input.instanceId !== undefined && input.instanceId !== server.instanceId) {
+              return yield* new ProviderSetupError({
+                instanceId: input.instanceId,
+                operation: 'refresh',
+                detail: `This session runs on ${server.instanceId}; it refreshes no other instance.`,
+              });
+            }
             if (input.modelCatalogOnly === true) {
               yield* registry.refreshModelCatalog;
               return { providers: [] };
@@ -769,9 +780,9 @@ const layerHandlers = (
               return { providers: [] };
             }
             const { instanceId, cwd } = input;
-            if (instanceId !== undefined && cwd !== undefined && cwd !== server.cwd) {
+            if (cwd !== undefined && cwd !== server.cwd) {
               return yield* new ProviderSetupError({
-                instanceId,
+                instanceId: instanceId ?? server.instanceId,
                 operation: 'refresh',
                 detail: 'This host scans only its session’s folder.',
               });

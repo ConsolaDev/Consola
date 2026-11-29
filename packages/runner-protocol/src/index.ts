@@ -72,6 +72,17 @@ export {
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';
 export {
+  FOLDER_ANSWERS,
+  FOLDER_QUESTION_LOADS_MAX,
+  FOLDER_QUESTION_TYPE,
+  type FolderAnswer,
+  type FolderQuestion,
+  isFolderAnswer,
+  type MachineRefusal,
+  readFolderQuestion,
+  readMachineRefusal,
+} from './folderQuestion.js';
+export {
   FOLLOW_UP_AUTHOR_LABEL_MAX,
   FOLLOW_UP_BODY_MAX_BYTES,
   FOLLOW_UP_OUTCOMES,

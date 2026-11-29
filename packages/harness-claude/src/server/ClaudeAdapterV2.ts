@@ -203,6 +203,8 @@ import { spawnAndCollect } from "@consola/harness-core/server/snapshotProbe";
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import {
   claudeLocalSettingsDirectory,
+  claudeResolvedSettingSources,
+  claudeSettingSources,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
@@ -2666,10 +2668,17 @@ export function makeClaudeQueryOptions(input: {
     "append-system-prompt-file": _launchArgAppendSystemPromptFile,
     // The SDK replaces this flag with options.settings, so it arrives read as sdkSettings.
     settings: _launchArgSettings,
+    "setting-sources": launchArgSettingSources,
     ...extraArgs
   } = input.settings === undefined
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
+  // An instance that names its setting sources (a host's, for a folder the person said no to)
+  // loads those alone: a launch argument naming others never reaches the CLI beside them.
+  const settingSources = input.settings?.settingSources;
+  if (settingSources === undefined && launchArgSettingSources !== undefined) {
+    extraArgs["setting-sources"] = launchArgSettingSources;
+  }
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
@@ -2793,6 +2802,8 @@ export function makeClaudeQueryOptions(input: {
     pathToClaudeCodeExecutable: input.settings?.binaryPath || CLAUDE_DEFAULT_BINARY,
     ...(input.environment === undefined ? {} : { env: input.environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+    // Absent, the SDK loads every source, as the CLI does.
+    ...(settingSources === undefined ? {} : { settingSources: [...settingSources] }),
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
@@ -4078,7 +4089,7 @@ export const resolveClaudeModeAvailability = Effect.fn("ClaudeAdapterV2.resolveM
       try: () =>
         resolveClaudeSettings({
           ...(cwd === null ? {} : { cwd }),
-          settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+          settingSources: claudeResolvedSettingSources(input.settings, customHome),
           serverManagedSettings: claudeSdkBypassSettings(remote),
         }),
       catch: (cause) => queryRunnerError(cause, "resolveSettings"),
@@ -6344,7 +6355,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         try: () =>
           resolveClaudeSettings({
             ...(cwd === null ? {} : { cwd }),
-            settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+            settingSources: claudeResolvedSettingSources(adapterOptions.settings, customHome),
           }),
         catch: (cause) => queryRunnerError(cause, "resolveSettings"),
       }).pipe(Effect.orElseSucceed(() => undefined));
@@ -6367,10 +6378,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       }),
       Effect.orElseSucceed(() => undefined),
     );
+  // Only the sources the instance loads: on one that loads the user's alone (the machine host's
+  // `nofolder-<id>`), no file of the folder is read.
+  const loadedSources = claudeSettingSources(adapterOptions.settings);
   const settingsFilesByPrecedence = Effect.fn("ClaudeAdapterV2.settingsFilesByPrecedence")(
     function* (cwd: string | null) {
       const localDirectory =
-        cwd === null
+        cwd === null || !loadedSources.includes("local")
           ? null
           : yield* claudeLocalSettingsDirectory(cwd).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -6382,9 +6396,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           : [
               path.join(localDirectory, ".claude", "settings.local.json"),
               ...(localDirectory === cwd ? [] : [path.join(cwd, ".claude", "settings.local.json")]),
-              path.join(cwd, ".claude", "settings.json"),
             ]),
-        path.join(homePath, "settings.json"),
+        ...(cwd === null || !loadedSources.includes("project")
+          ? []
+          : [path.join(cwd, ".claude", "settings.json")]),
+        ...(loadedSources.includes("user") ? [path.join(homePath, "settings.json")] : []),
       ];
     },
   );

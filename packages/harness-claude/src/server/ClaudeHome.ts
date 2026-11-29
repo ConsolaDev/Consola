@@ -1,4 +1,8 @@
-import type { ClaudeSettings, ProviderInstanceEnvironment } from "@consola/harness-core";
+import type {
+  ClaudeSettings,
+  ClaudeSettingSource,
+  ProviderInstanceEnvironment,
+} from "@consola/harness-core";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -11,6 +15,30 @@ import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
+
+const ALL_SETTING_SOURCES: ReadonlyArray<ClaudeSettingSource> = ["user", "project", "local"];
+
+/** The setting sources Claude Code loads for an instance: the ones it names, else all three. */
+export function claudeSettingSources(
+  config: Pick<ClaudeSettings, "settingSources">,
+): ReadonlyArray<ClaudeSettingSource> {
+  return config.settingSources ?? ALL_SETTING_SOURCES;
+}
+
+/**
+ * The sources T3 Code reads itself with the SDK's `resolveSettings`, of those the instance loads.
+ * `resolveSettings` takes the user source from this process's home, so under a custom Claude home
+ * the user's settings are read apart and only the folder's sources are left here.
+ */
+export function claudeResolvedSettingSources(
+  config: Pick<ClaudeSettings, "settingSources">,
+  customHome: boolean,
+): Array<ClaudeSettingSource> {
+  const loaded = claudeSettingSources(config);
+  return ALL_SETTING_SOURCES.filter(
+    (source) => loaded.includes(source) && !(customHome && source === "user"),
+  );
+}
 
 export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,

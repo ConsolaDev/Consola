@@ -12,6 +12,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
+  ProviderInstanceId,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
@@ -44,6 +45,7 @@ import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import {
   claimsHostId,
   decideCommand,
+  otherInstanceNamed,
   decideQueuedRun,
   HOST_ID_PREFIX,
 } from '../core/commandPolicy.ts';
@@ -114,8 +116,9 @@ export type ThreadHandle = {
   /**
    * Runs one of the commands the host offers (`decideCommand`); refuses every other, and one that
    * takes an id the host keeps for its own (`claimsHostId`), a removal or start of a queued run
-   * whose message is not a person's (`decideQueuedRun`, `QueuedRunRefused`), and every command
-   * once the session is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
+   * whose message is not a person's (`decideQueuedRun`, `QueuedRunRefused`), one that names a
+   * provider instance other than the thread's own (`otherInstanceNamed`, `InstanceRefused`), and
+   * every command once the session is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
    * were stored at (a command id already accepted is not run again, and answers its first
    * sequence).
    */
@@ -126,6 +129,7 @@ export type ThreadHandle = {
     | NotOfferedError
     | HostIdRefused
     | QueuedRunRefused
+    | InstanceRefused
     | SessionClosed
     | AttachmentRefused
     | ThreadRuntimeError
@@ -329,6 +333,11 @@ export type ThreadServerView = {
   readonly settingsChanges: ServerSettings.ServerSettingsService['Service']['subscribeChanges'];
   /** The session's folder: the thread's project, where its turns run. */
   readonly cwd: string;
+  /**
+   * The thread's own provider instance, the one it opened on: no command moves the thread off it
+   * (`InstanceRefused`), and the provider RPCs refresh no other.
+   */
+  readonly instanceId: ProviderInstanceId;
   /** t3's config paths a server config names: keybindings (not served) and logs. */
   readonly keybindingsConfigPath: string;
   readonly logsDir: string;
@@ -412,6 +421,20 @@ export class QueuedRunRefused extends Schema.TaggedError<QueuedRunRefused>()('Qu
 }) {
   override get message(): string {
     return 'That queued message is one the host delivers itself (an agent’s report, a follow-up or a notification), so it cannot be removed or run from here.';
+  }
+}
+
+/**
+ * A client's command names a provider instance other than the thread's own (`otherInstanceNamed`):
+ * a thread stays on the instance it opened on, so a model of another is refused, never a switch.
+ */
+export class InstanceRefused extends Schema.TaggedError<InstanceRefused>()('InstanceRefused', {
+  commandType: Schema.String,
+  instanceId: Schema.String,
+  ownInstanceId: Schema.String,
+}) {
+  override get message(): string {
+    return `This session runs on ${this.ownInstanceId} and stays there: ${this.commandType} may not move it to ${this.instanceId}. Start a new session to use another harness.`;
   }
 }
 
@@ -783,6 +806,14 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       if (claimsHostId(command)) {
         return yield* new HostIdRefused({ commandType: command.type });
       }
+      const other = otherInstanceNamed(command, modelSelection.instanceId);
+      if (other !== null) {
+        return yield* new InstanceRefused({
+          commandType: command.type,
+          instanceId: other,
+          ownInstanceId: modelSelection.instanceId,
+        });
+      }
       return yield* dispatching.withPermits(1)(
         Effect.gen(function* () {
           if (isClosed) return yield* new SessionClosed({ sessionId });
@@ -847,6 +878,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       settings: settings.getSettings,
       settingsChanges: settings.subscribeChanges,
       cwd: spec.cwd,
+      instanceId: modelSelection.instanceId,
       keybindingsConfigPath: config.keybindingsConfigPath,
       logsDir: config.logsDir,
     },

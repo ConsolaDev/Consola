@@ -72,13 +72,6 @@ export const parseMachineArgs = (
   });
 
 /**
- * One line on stderr as it starts: what a turn loads from its folder, until the folder-trust rule
- * (42.35, CON-203) is the machine host's to enforce.
- */
-export const MACHINE_FOLDER_WARNING =
-  "consola-machine-host: warning: a turn loads its folder's project settings, hooks and MCP servers with no trust prompt (CON-203 is not enforced yet), and t3 writes checkpoint refs into its git repository.";
-
-/**
  * The machine host for `argv` over `sessionsFor`'s sessions (`makeMachineSessions` over
  * `layerComposition` in production): its sessions, its socket, the ready line, then serving until interrupted.
  */
@@ -92,7 +85,6 @@ export const machineCommand = (
     Effect.gen(function* () {
       const args = yield* parseMachineArgs(argv);
       yield* prepareStateFolder(args.stateDir);
-      process.stderr.write(`${MACHINE_FOLDER_WARNING}\n`);
       const sessions = yield* sessionsFor(machineComposition(args.stateDir));
       yield* listenMachineHost({ socketPath: args.socketPath, sessions });
       yield* Effect.sync(() => process.stdout.write(readyLine(args.socketPath)));

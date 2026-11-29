@@ -53,6 +53,18 @@ each other, written once so that no side keeps its own copy:
   the host's record lines, the runner's numbered batches and seal, the cell's
   answers, their caps, the bounds on a copy that never moves, and the rule the
   cell judges each numbered message by ("Copying a record out", below).
+- what desktop main and the machine host say about a folder's own settings
+  before a session opens in it (`src/folderQuestion.ts`: `FolderAnswer`,
+  `FolderQuestion`, `MachineRefusal`; "A folder's own settings", below). On
+  the Mac, desktop main plays the runner's part for the machine host.
+
+Desktop main compiles as CommonJS with `node10` resolution, which reads a
+package's top-level `main` and `types`, never `exports` or a subpath: so
+`package.json` names the root entry both ways, and main imports everything
+from the root (`@consola/runner-protocol`), which re-exports every module. At
+run time Electron's Node loads this ESM package with `require` (seen with
+Electron 43's Node 24.22.1). Once desktop main depends on it (CON-205), a
+change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
@@ -533,6 +545,29 @@ lines and the cell's answers, and whose batches the cloud app then reads
 already), then the host (which prints the lines). A runner older than its
 host's record reads a newer head or document field and leaves it out, so the
 record it copies does not hold it; deploying readers first covers that.
+
+## A folder's own settings
+
+A conversation on the Mac loads its folder's own settings, hooks and MCP
+servers only where the harness's CLI already trusts the folder (CON-203); the
+machine host enforces it (`packages/host/AGENTS.md`, "Folder trust"). Desktop
+main asks the person where the CLI does not, keeps the answer per folder, and
+sends it with every open in that folder as `folderAnswer`, a `FolderAnswer`
+(`yes` or `no`, `isFolderAnswer`). The open request itself is the machine
+host's (`packages/host/src/machine/core/requests.ts`).
+
+- **An open the host cannot decide without the answer** is refused `409`
+  with a `MachineRefusal` (`{ error, question }`, read with
+  `readMachineRefusal`), whose `question` is a `FolderQuestion`: `type`
+  `folder-settings`, the folder's real path (`cwd`, links followed, which
+  main keeps the answer by), the harness record (`harnessId`), and `loads`,
+  what the CLI would load as the folder's own (relative paths, `..` for what
+  it reads above the folder, at most `FOLDER_QUESTION_LOADS_MAX`, possibly
+  none). Main asks the person, keeps the answer, and opens again with it.
+- **Every other refusal** (`400`, `409`, `413`) is a `MachineRefusal` with no
+  `question`: its `error` says why, in words.
+- The readers are strict, as the others here, and every path in a question is
+  on one line, so main and a view may show it as it is.
 
 ## Changing the protocol
 
