@@ -452,4 +452,39 @@ describe("makeMcpAppHost", () => {
       expect(sent.find((m) => m.id === id)?.result).toEqual({});
     }
   });
+
+  it("offers no downloads, and names itself Consola, when its host saves no files", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const host = makeMcpAppHost({
+      app,
+      hostVersion: "1.0.0",
+      post: (message) => sent.push(message as Record<string, unknown>),
+      hostContext: () => context("dark", "inline"),
+      callTool: async () => ({ content: [] }),
+      readResource: async () => ({ contents: [] }),
+      openLink: async () => undefined,
+      sendMessage: async () => undefined,
+      updateModelContext: async () => undefined,
+      requestDisplayMode: async () => "inline",
+      onRequestTeardown: () => undefined,
+      onSizeChanged: () => undefined,
+    });
+    initialize(host);
+    const result = sent[0]?.result as
+      | { hostInfo: unknown; hostCapabilities: Record<string, unknown> }
+      | undefined;
+    expect(result?.hostInfo).toEqual({ name: "consola", version: "1.0.0" });
+    expect(result?.hostCapabilities).not.toHaveProperty("downloadFile");
+    host.receive({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "ui/download-file",
+      params: { contents: [{ type: "resource_link", uri: "file:///etc/passwd" }] },
+    });
+    await flush();
+    expect(sent.find((m) => m.id === 9)?.error).toEqual({
+      code: -32601,
+      message: "Method not found: ui/download-file",
+    });
+  });
 });
