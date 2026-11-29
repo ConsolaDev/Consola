@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { AssistantCitation, ResponseContextRecord } from "@t3tools/contracts";
+import type { AssistantCitation, ResponseContextRecord } from "@consola/conversation";
 import {
   assistantCitationLabel,
   serializeAssistantCitation,

@@ -1,10 +1,12 @@
 import type {
-  OrchestrationV2Notification,
   PullRequestCheck,
   PullRequestComment,
   PullRequestDetail,
-  ThreadPullRequestWatch,
 } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Notification,
+  ThreadPullRequestWatch,
+} from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */

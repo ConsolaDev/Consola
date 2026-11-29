@@ -25,6 +25,8 @@ import {
   formatSubagentDisplayTitle,
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   ProviderDriverKind,
   type ModelSelection,
@@ -34,12 +36,10 @@ import {
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
   type ProviderInstanceId,
-  type ServerProvider,
   type ThreadId,
   type EnvironmentId,
   type NodeId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   BotIcon,

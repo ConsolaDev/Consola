@@ -254,8 +254,10 @@ Each part is built in rings, and imports point inward only.
     links' tokens (`linkTokens.ts`), with `node:crypto`;
   - `sealing/` seals and opens what the app keeps secret with AES-256-GCM
     (`secretSealer.ts`), as two sealers on keys of their own: the
-    connections' (Slack's client and signing secrets and bot tokens) under
-    `CONNECTION_SECRETS_KEY`, and the sessions' (what a session's host needs
+    connections' (Slack's client and signing secrets and bot tokens, as v1,
+    and MCP connections' API keys, as the row-bound v2 that names its key id)
+    under `CONNECTION_SECRETS_KEY`, so rotating it makes every MCP connection
+    read `needs_reconnect` until its key is entered again, and the sessions' (what a session's host needs
     to be reached, below, "The session gateway") under `SESSION_SECRETS_KEY`.
     It is the only code that names a cipher (`src/boundary.test.ts`,
     `SEALING`);
@@ -1431,6 +1433,12 @@ in `company/domain/agentRun.ts`, the use cases in
   is logged, ids and names only, never the payload, and the event's answer
   stays. A mention of a factory's Slack bot, or a direct message to it, starts
   one too, for its orchestrator (below, "Requests from Slack").
+- **Its servers come first.** `startAgentRunsFor` asks `serversForRun` (below,
+  "MCP connections") before any run starts. When an agent of the team names a
+  server that does not resolve, each run the event fires is recorded `failed`
+  with `error_code` `connections_unresolved` and the problems' sentences in its
+  `error`, in agent order, and nothing is sent: no runner message, no pass, no
+  sandbox. A team whose agents name no server starts as before.
 - **The row** is a `cloud_session` with no `person_id`, its `origin`
   (`{ kind: 'automation', factoryId, factoryName, automation, agent, item:
   { kind: 'pull_request', repository, number, url, title, headSha } }`) and
@@ -1549,6 +1557,9 @@ answers in the same Slack thread. Slack is on only with
 `CONNECTION_SECRETS_KEY`; without it, the route answers 503
 `slack_not_configured`.
 
+- **Its servers come first.** `startSlackRequest` asks `serversForRun` after
+  it reads the orchestrator's team. A problem is a `connections` decline: the
+  thread hears the first problem's sentence, and nothing is recorded or sent.
 - **The route.** `POST /api/slack/events/{factoryId}` (`postSlackEvent` in
   `company/adapters/http/slackEventsContract.ts`, served by
   `slackEvents.ts`). It is in the contract, like GitHub's webhooks, with its
@@ -1618,8 +1629,8 @@ answers in the same Slack thread. Slack is on only with
   that lists no repository (CON-166) starts its request with none: the
   session's `repository` is null, the runner's offer of repositories is not
   asked, the `session.start` leaves `repository` out, and the runner starts
-  the sandbox in an empty folder with no git token (`packages/host/AGENTS.md`,
-  "The `runner` command"); the prompt says so. Then, in
+  the sandbox in an empty folder with no git token (`packages/runner/AGENTS.md`,
+  "A session with no repository"); the prompt says so. Then, in
   this order: the cloud session (an agent run, `personId` null, title
   `<factory> · Slack: <first line>` cut to 200 characters, origin
   `{ kind: 'slack', factoryId, factoryName, agent, via, message: { teamId,
@@ -1650,11 +1661,60 @@ answers in the same Slack thread. Slack is on only with
   (`isDeadTokenError`) marks the factory's app `needs_reinstall`; and no
   Slack failure changes a session or a run.
 
+## MCP connections
+
+A workspace's MCP connections (CON-226): remote MCP servers an owner or admin
+connects by address and API key, for the whole workspace or for one factory,
+and grants to factories. The rules are in `company/domain/mcpConnections.ts`,
+the use cases in `company/application/mcpConnections.ts` (`createMcpConnections`),
+the routes in `company/adapters/http/mcpConnections.ts`, their contract in
+`mcpConnectionsContract.ts`.
+
+- **What the tables hold** (`adapters/persistence/connectionTables.ts`, each
+  with `workspace_id`): `connection` (the connection: its `factory_id`, null for
+  a workspace one and its owner's for a factory's own, its `name`, unique among
+  the workspace's and among a factory's, and its `settings` as JSON text: the
+  address, the header and its scheme), `connection_secret` (the sealed API key),
+  `connection_grant` (a connection granted to a factory, `read` or `write`: a
+  workspace connection's grants name the factories it reaches, and a factory's
+  own connection has one for its own factory too, so every lookup reads grants
+  alone), `connection_tools` (the checked tool list) and `mcp_call` (one
+  call an agent made: which, when, how long and how it ended, never its
+  arguments or result).
+- **The key is sealed for its row** (`createBoundSealer`, sealing v2):
+  `v2.<keyId>.<iv>.<ciphertext>.<tag>`, AES-256-GCM under
+  `CONNECTION_SECRETS_KEY` with the binding `sealBinding`
+  (`<workspaceId>|<connectionId>|api_token`) as associated data. A text copied
+  to another row, or sealed under another key, opens to `null`. Slack's v1
+  sealer does not open it. Without the key nothing is added, edited or checked
+  (`connections_not_configured`). The key is opened only to hand it to the relay's probe;
+  no view, answer or report line holds it.
+- **Who may manage.** Only owners and admins add, edit, grant, check and remove
+  (`mayManageConnections`); a member is refused before anything is read. Every
+  member reads, but only what `factoriesSeenBy` lets them see: the workspace's
+  connections, the grants to factories they see and those factories' own
+  connections, never another team's.
+- **The checked tool list is the only source of what a run may call.** A check
+  asks the relay (`RelayProbe`: cloud-api never connects to a server) for the
+  server's tools and keeps them with their hash (`connection_tools`). An agent's
+  `mcpServers:` resolve against that list alone (`resolveAgentServers`): a
+  server not connected, a list never read, a tool the list lacks, or a write
+  tool without a `write` grant is a problem (`ServerProblem`), never a guess.
+  With no relay, a check is 503 `relay_not_configured` and a connection stays
+  `unchecked`.
+- **A run is refused while `MCP_IN_CLOUD_RUNS` is off.** The constant stays
+  `false` until cloud runs reach MCP servers, so `agentServerProblems` adds
+  `not_in_cloud_runs_yet` for every agent that names any server. A run starts
+  only when `serversForRun` has no problem (`problems.size === 0`; an agent
+  that names no server is in neither map). The agent-run and Slack-request use
+  cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
+  themselves; `compose.ts` passes it.
+
 ## The runner's socket
 
-A workspace's runner (`consola-host runner`) connects out to the app, so the
-app never has to reach it (`company/adapters/runner/runnerSocket.ts`). Read
-`packages/runner-protocol/AGENTS.md` first: the messages are its, and it
+A workspace's runner (`consola-runner`, `packages/runner`) connects out to the
+app, so the app never has to reach it (`company/adapters/runner/runnerSocket.ts`).
+Read `packages/runner-protocol/AGENTS.md` first: the messages are its, and it
 calls this side of the socket the cell.
 
 - **Configuration.** `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`,
@@ -1685,7 +1745,10 @@ calls this side of the socket the cell.
   `maxPayload`); a larger one closes the socket with 1009 before it is read. A
   frame that is not text, not JSON or not a message `readRunnerMessage` reads
   is logged with the reader's reason alone, never the frame, and dropped, and
-  the socket stays open.
+  the socket stays open. A record's `record.batch` or `record.seal`
+  (`packages/runner-protocol/AGENTS.md`, "Copying a record out") is logged by
+  its type alone and dropped, unanswered, until the app keeps records (42.21,
+  CON-189), so a runner that copies one holds it and sends it again.
 - **One runner per workspace.** The runner serves `RUNNER_WORKSPACE_ID`,
   whatever its `hello` calls it. Every socket's messages are handled one at a
   time, in one queue, in the order the app read them, whichever socket they
@@ -1980,7 +2043,7 @@ is not part of the suite yet.
 - `drizzle/` holds the one migration chain, for both parts, written by
   `pnpm --filter @consola/cloud-api db:generate --name <what>` after a schema
   changes. `drizzle.config.ts` reads accounts' `auth-schema.ts` and company's
-  `tables.ts`, `gitHubTables.ts` and `slackTables.ts`. The migrations apply
+  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`. The migrations apply
   when the API starts,
   and `db:generate` should then report no schema changes, which
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started

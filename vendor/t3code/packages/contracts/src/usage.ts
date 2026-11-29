@@ -1,24 +1,17 @@
 import * as Schema from "effect/Schema";
-
-import { ForwardCompatibleArray, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import {
+  ForwardCompatibleArray,
+  NonNegativeInt,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
+import { UsageProviderKind, UsageSource, UsageTokenTotals } from "@consola/harness-core";
 
 /** Bump for incompatible UsageSummary changes; skipped unknown array variants need no bump. */
 export const USAGE_CONTRACT_VERSION = 6 as const;
 
 export const USAGE_MERGE_COMPATIBLE_SINCE = 4 as const;
-
-export const UsageProviderKind = Schema.Literals([
-  "claude",
-  "codex",
-  "grok",
-  "cursor",
-  "opencode",
-  "antigravity",
-  "pi",
-  "muse",
-]);
-export type UsageProviderKind = typeof UsageProviderKind.Type;
 
 const USAGE_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -32,16 +25,6 @@ export type UsageResolution = typeof UsageResolution.Type;
 
 export const UsageCostSource = Schema.Literals(["providerReported", "modelPriced", "unpriced"]);
 export type UsageCostSource = typeof UsageCostSource.Type;
-
-/** Sum uncached input, cache reads, and cache writes for input totals; reasoning is already included in output. */
-export const UsageTokenTotals = Schema.Struct({
-  uncachedInputTokens: NonNegativeInt,
-  cachedInputTokens: NonNegativeInt,
-  cacheCreationTokens: NonNegativeInt,
-  outputTokens: NonNegativeInt,
-  reasoningTokens: NonNegativeInt,
-});
-export type UsageTokenTotals = typeof UsageTokenTotals.Type;
 
 export const UsageCategoryCost = Schema.Struct({
   input: Schema.Number,
@@ -72,39 +55,6 @@ export const UsageBucket = Schema.Struct({
   sessions: NonNegativeInt,
 });
 export type UsageBucket = typeof UsageBucket.Type;
-
-export const UsageSourceFingerprint = Schema.Struct({
-  hostId: TrimmedNonEmptyString,
-  provider: UsageProviderKind,
-  resolvedHomePath: TrimmedNonEmptyString,
-  /** Transcript directory device:inode distinguishes machines sharing a hostname and home path. */
-  volumeId: Schema.String,
-  /**
-   * Opaque identity of a directory that the Windows server of a desktop install
-   * reads natively and its managed WSL server reads through a drvfs mount. Path
-   * and `volumeId` differ between the two sides, so clients treat sources with
-   * an equal value as one directory in addition to the fields above.
-   */
-  physicalSourceId: Schema.optionalKey(TrimmedNonEmptyString),
-});
-export type UsageSourceFingerprint = typeof UsageSourceFingerprint.Type;
-
-export const UsageSourceStatus = Schema.Literals(["ok", "missing", "partial", "failed"]);
-export type UsageSourceStatus = typeof UsageSourceStatus.Type;
-
-export const UsageSource = Schema.Struct({
-  fingerprint: UsageSourceFingerprint,
-  status: UsageSourceStatus,
-  scannedFiles: NonNegativeInt,
-  skippedFiles: NonNegativeInt,
-  malformedRecords: NonNegativeInt,
-  /** Total this count; bucket counts double-count sessions spanning days or models. */
-  distinctSessions: NonNegativeInt,
-  message: Schema.NullOr(TrimmedNonEmptyString),
-  /** Cached response during refresh; repeat with awaitRefresh for fresh data. */
-  refreshing: Schema.optionalKey(Schema.Literal(true)),
-});
-export type UsageSource = typeof UsageSource.Type;
 
 export const UsagePricingStatus = Schema.Literals(["fresh", "cached", "unavailable"]);
 export type UsagePricingStatus = typeof UsagePricingStatus.Type;
@@ -175,13 +125,3 @@ export const UsageSummary = Schema.Struct({
   accessRequests: Schema.optional(ForwardCompatibleArray(UsageAccessRequest)),
 });
 export type UsageSummary = typeof UsageSummary.Type;
-
-export class UsageReadError extends Schema.TaggedError<UsageReadError>()("UsageReadError", {
-  reason: Schema.Literals(["scanFailed", "invalidWindow"]),
-  detail: TrimmedNonEmptyString,
-  cause: Schema.optional(Schema.Defect()),
-}) {
-  override get message(): string {
-    return `Usage read failed (${this.reason}): ${this.detail}`;
-  }
-}

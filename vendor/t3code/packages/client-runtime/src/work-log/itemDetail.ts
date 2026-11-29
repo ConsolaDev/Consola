@@ -1,15 +1,15 @@
+import type { AssetResource } from "@t3tools/contracts";
 import type {
-  AssetResource,
   OrchestrationV2FileSearchResult,
   OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { commandItemOutput } from "@t3tools/shared/commandOutput";
-import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
+import { MCP_APP_OUTPUT_KEY } from "@consola/conversation/mcpApp";
 import {
   mcpToolResultOutput,
   toolOutputImageBlocks,
   toolOutputImages,
-} from "@t3tools/shared/toolOutput";
+} from "@consola/harness-core/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;

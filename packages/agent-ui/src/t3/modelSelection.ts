@@ -1,21 +1,25 @@
+import { type ServerSettings } from "@t3tools/contracts";
 import {
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
+  type ServerProvider,
+} from "@consola/harness-core";
+import {
   type ModelSelection,
   type ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
+import {
+  createModelSelection,
+  resolveSelectableModel,
+} from "@consola/harness-core/shared/model";
 import {
   type CustomModelDefinition,
-  createModelSelection,
   normalizeCustomModelSlug,
   readCustomModelEntries,
-  resolveSelectableModel,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import { getComposerProviderState } from "./components/chat/composerProviderState";
 import { type ClientSettings, UnifiedSettings } from "@t3tools/contracts/settings";
 import { resolveModelPreferences } from "@t3tools/shared/serverSettings";

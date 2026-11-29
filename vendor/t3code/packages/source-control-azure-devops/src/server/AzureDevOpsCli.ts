@@ -5,16 +5,18 @@ import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
-  NonNegativeInt,
-  TrimmedNonEmptyString,
   type SourceControlRepositoryVisibility,
   type VcsError,
   type VcsProcessExitFailureKind,
 } from "@t3tools/contracts";
+import {
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "@consola/conversation";
 
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
 import { AzureCliInstallLocation } from "./azureCliLauncher.ts";
 import {
   decodeAzureDevOpsPullRequestJson,

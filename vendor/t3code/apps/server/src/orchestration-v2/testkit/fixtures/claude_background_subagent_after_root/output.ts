@@ -3,7 +3,7 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
   ProviderReplayTranscript,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import {

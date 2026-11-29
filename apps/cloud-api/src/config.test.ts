@@ -36,7 +36,16 @@ describe('loadConfig', () => {
       connectionSecretsKey: null,
       slackPublicUrl: 'http://localhost:5175',
       sandboxHosts: { suffixes: ['e2b.app'], local: false },
+      relayLoopback: false,
     });
+  });
+
+  it('reads RELAY_ALLOW_LOOPBACK, false when unset or empty', () => {
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: 'true' }).relayLoopback).toBe(true);
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: '' }).relayLoopback).toBe(false);
+    expect(() => loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: 'yes' })).toThrow(
+      /RELAY_ALLOW_LOOPBACK/,
+    );
   });
 
   describe("the sessions' host addresses", () => {

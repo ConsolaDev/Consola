@@ -35,15 +35,15 @@ import {
   type ReviewDiffPreviewInput,
   type ReviewDiffFileStat,
   type ReviewDiffPreviewSource,
-  trimAsciiWhitespace,
   type VcsRef,
 } from "@t3tools/contracts";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { trimAsciiWhitespace } from "@consola/conversation";
+import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
 import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { compactTraceAttributes } from "@t3tools/shared/observability";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
-import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shell";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
+import { resolveSpawnCommand, runsGitWithoutConsole } from "@consola/harness-core/server/shell";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";

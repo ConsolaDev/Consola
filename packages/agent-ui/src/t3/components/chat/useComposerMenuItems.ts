@@ -9,16 +9,16 @@ import {
 } from "@t3tools/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
+import type { PullRequestListInput } from "@t3tools/contracts";
+import type { ServerProvider } from "@consola/harness-core";
 import type {
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  PullRequestListInput,
-  ServerProvider,
   ThreadId,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,

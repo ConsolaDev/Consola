@@ -1,12 +1,13 @@
 import type { SdkCredentialStore } from "@cursor/sdk";
-import { ProviderSetupError, type ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderSetupError } from "@consola/harness-core";
+import { type ProviderInstanceId } from "@consola/conversation";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 
 const Credentials = Schema.fromJsonString(
   Schema.Struct({

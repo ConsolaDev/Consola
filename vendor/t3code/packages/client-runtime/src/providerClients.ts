@@ -1,20 +1,16 @@
-import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  isProviderDriverKind,
-  ProviderDriverKind,
-} from "@t3tools/contracts";
-import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
-import { modelShortName } from "@t3tools/provider-core/modelShortName";
+import { ClaudeSettings, CodexSettings, isProviderDriverKind } from "@consola/harness-core";
+import { ProviderDriverKind } from "@consola/conversation";
+import { antigravityClient } from "@consola/harness-antigravity/client";
+import { acpRegistryClient } from "@consola/harness-acp-registry/client";
+import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
+import { modelShortName } from "@consola/harness-core/modelShortName";
 import { cursorClient } from "@t3tools/provider-cursor/client";
-import { fxClient } from "@t3tools/provider-fx/client";
-import { grokClient } from "@t3tools/provider-grok/client";
-import { kiroClient } from "@t3tools/provider-kiro/client";
+import { fxClient } from "@consola/harness-fx/client";
+import { grokClient } from "@consola/harness-grok/client";
+import { kiroClient } from "@consola/harness-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
-import { openCodeClient } from "@t3tools/provider-opencode/client";
-import { piClient } from "@t3tools/provider-pi/client";
+import { openCodeClient } from "@consola/harness-opencode/client";
+import { piClient } from "@consola/harness-pi/client";
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {
@@ -46,13 +42,7 @@ export const providerClients = makeProviderClientRegistry([
   grokClient,
   fxClient,
   openCodeClient,
-  {
-    driverKind: ProviderDriverKind.make("antigravity"),
-    label: "Antigravity",
-    modelFamilies: ["Gemini "],
-    acpRegistryAgentIds: ["antigravity-acp"],
-    settingsSchema: AntigravitySettings,
-  },
+  antigravityClient,
   kiroClient,
   museClient,
   piClient,

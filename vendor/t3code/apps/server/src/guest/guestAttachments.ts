@@ -1,9 +1,9 @@
 import {
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_MESSAGE_MAX_ATTACHMENTS,
-  isProviderSendTurnSupportedImageMimeType,
 } from "@t3tools/contracts";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { isProviderSendTurnSupportedImageMimeType } from "@consola/conversation";
+import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
 import { markdownDestinationHostPath } from "@t3tools/shared/markdownLinks";
 import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
 import { isAbsolutePath, isNetworkPath } from "@t3tools/shared/path";

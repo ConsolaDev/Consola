@@ -9,11 +9,15 @@ import type {
   SettingSource,
   ToolCall,
 } from "@cursor/sdk";
-import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { formatReadToolLabel, formatSearchToolLabel } from "@consola/harness-core/shared/toolActivity";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import {
+  defaultInstanceIdForDriver,
+  type ServerProviderModel,
+  type ServerProviderSkill,
+} from "@consola/harness-core";
 import {
   isOrchestrationV2WorkActive,
-  defaultInstanceIdForDriver,
   type ChatAttachment,
   type ModelSelection,
   type OrchestrationV2ConversationMessage,
@@ -28,10 +32,8 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   type ProviderInstanceId,
-  type ServerProviderModel,
-  type ServerProviderSkill,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -44,12 +46,12 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
-import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import { backgroundWorkNotification } from "@consola/harness-core/server/notification";
+import { mcpToolPresentation } from "@consola/harness-core/server/mcpToolPresentation";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as McpProviderSession from "@consola/harness-core/server/mcpSession";
 import { CursorTransportFailure } from "./transportFailure.ts";
 import { cursorContextWindowTokens, cursorSdkModelSelection } from "./sdkModel.ts";
 import {
@@ -60,21 +62,21 @@ import {
   rewriteCursorSkillMentions,
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
-import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { t3OrchestrationPrompt } from "@consola/harness-core/server/orchestrationInstructions";
+import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import { makeProviderFailure } from "@consola/harness-core/server/failure";
+import { turnScopedSelectionTransition } from "@consola/harness-core/server/selectionTransition";
 import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
-} from "@t3tools/provider-core/server/attachmentPrompt";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@consola/harness-core/server/attachmentPrompt";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import {
   makeSubagentChildThread,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
-} from "@t3tools/provider-core/server/subagentProjection";
+} from "@consola/harness-core/server/subagentProjection";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import { isCursorSdkError } from "./sdk.ts";
 export { cursorSdkModelSelection } from "./sdkModel.ts";

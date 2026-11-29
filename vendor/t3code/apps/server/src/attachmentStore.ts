@@ -3,12 +3,12 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import type { ChatAttachment } from "@t3tools/contracts";
+import type { ChatAttachment } from "@consola/conversation";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   previewRecordingIdFromToolItem,
-} from "@t3tools/shared/toolOutput";
+} from "@consola/harness-core/shared/toolOutput";
 
 import {
   normalizeAttachmentRelativePath,

@@ -1,20 +1,23 @@
-import { isListedThreadLineage, isWebhookDedupeTemplate } from "@t3tools/contracts";
+import { isWebhookDedupeTemplate } from "@t3tools/contracts";
+import { isListedThreadLineage } from "@consola/conversation";
 import {
-  EnvironmentId,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
-  type ProjectId,
-  ScheduledTaskId,
   type ScheduledTask,
   type ScheduledTaskSchedule,
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertSchedule,
   scheduledTaskThreadMode,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ProjectId,
+  ScheduledTaskId,
   type ModelSelection,
   type RuntimeMode,
   type ProviderInteractionMode,
-  type ServerSettings,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   parseMaxDeliveryAge,

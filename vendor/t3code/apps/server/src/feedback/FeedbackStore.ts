@@ -2,17 +2,19 @@
 // what it recorded, so it stays answerable after its turn ends and after a restart.
 import {
   type AgentFeedbackAnswerInput,
-  type AgentFeedbackMode,
+  AgentFeedbackRequestError,
+} from "@t3tools/contracts";
+import { type AgentFeedbackMode } from "@consola/harness-core";
+import {
   type AgentFeedbackPreview,
   type AgentFeedbackRequestStatus,
-  AgentFeedbackRequestError,
   type AgentFeedbackTrace,
   CommandId,
   type NodeId,
   type RunId,
   type ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

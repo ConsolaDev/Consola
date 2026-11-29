@@ -19,9 +19,9 @@ import type {
   IssueLinkedPullRequest,
   IssueState,
   IssueTemplate,
-  PullRequestState,
 } from "@t3tools/contracts";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import type { PullRequestState } from "@consola/conversation";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 import type { TrackerIssueSummary } from "@t3tools/source-control-core/server/IssueTracker";
 
 /** GitLab's ceiling on `per_page`, which is what every bounded read asks for. */

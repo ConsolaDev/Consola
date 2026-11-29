@@ -3,12 +3,14 @@ import { translatableDetail } from "../errors/translatable.ts";
 import {
   AuthAccessTokenType,
   connectDeviceVerificationCode,
-  type ClientConnectionMethod,
-  EnvironmentId,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
+import {
+  type ClientConnectionMethod,
+  EnvironmentId,
+} from "@consola/conversation";
 import { RelayEnvironmentConnectScope } from "@t3tools/contracts/relay";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import {
   exchangeRemoteDpopAccessToken,

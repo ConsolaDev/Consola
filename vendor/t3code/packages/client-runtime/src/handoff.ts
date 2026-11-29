@@ -1,16 +1,18 @@
 import type {
+  ServerProvider,
+  ServerProviderModel,
+} from "@consola/harness-core";
+import type {
   ModelSelection,
   OrchestrationV2ModelSwitch,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
   ProviderInstanceId,
-  ServerProvider,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 
 import { isReasoningSelect } from "./modelTraits.ts";
 import type { ThreadStructure } from "./state/models.ts";

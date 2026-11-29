@@ -6,23 +6,27 @@ import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipb
 import { Spinner } from "~/components/ui/spinner";
 import {
   type AssetResource,
-  AuthPreviewOperateScope,
   type EditorId,
-  type EnvironmentId,
-  type ProjectId,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
-import { AuthFilesystemWriteScope } from "@t3tools/contracts";
 import {
-  isWorkspaceAudioPreviewPath,
-  isWorkspaceImagePreviewPath,
+  AuthPreviewOperateScope,
+  type EnvironmentId,
+  type ProjectId,
+} from "@consola/conversation";
+import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
+import { AuthFilesystemWriteScope } from "@consola/conversation";
+import {
   isWorkspaceFontPreviewPath,
   isWorkspaceVideoPreviewPath,
   officePreviewKind,
   binaryPreviewKind,
 } from "@t3tools/shared/filePreview";
+import {
+  isWorkspaceAudioPreviewPath,
+  isWorkspaceImagePreviewPath,
+} from "@consola/harness-core/shared/mediaPreview";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import {

@@ -12,13 +12,13 @@ import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
   ClientSettings,
-  EnvironmentId,
   EnvironmentSpeechStatus,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@t3tools/contracts";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import * as Schema from "effect/Schema";

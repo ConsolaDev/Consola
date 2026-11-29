@@ -1,12 +1,12 @@
+import { type ServerProvider } from "@consola/harness-core";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { buildServerProvider } from "@t3tools/provider-core/server/snapshotProbe";
+import { buildServerProvider } from "@consola/harness-core/server/snapshotProbe";
 
 export interface UnavailableProviderSnapshotInput {
   readonly driverKind: ProviderDriverKind | string;

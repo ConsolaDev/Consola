@@ -1,19 +1,6 @@
 import {
-  CommandId,
-  type RunId,
-  idleCompactionOf,
   isProviderAvailable,
-  MessageId,
-  type ModelSelection,
-  NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
-  TurnItemId,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
@@ -36,7 +23,6 @@ import {
   type OrchestratorMcpTaskCancelResult,
   type OrchestratorMcpUpdateScheduledTaskInput,
   type OrchestratorMcpListScheduledTasksInput,
-  type ProjectId,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
@@ -51,25 +37,43 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
-  type ProviderInteractionMode,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
-  ProviderRequestKind,
-  type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   scheduledTaskThreadMode,
-  type ServerProvider,
-  type ServerProviderModel,
-  ThreadId,
-  isOrchestrationV2WorkActive,
-  latestProviderTurnForAttempt,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  type ProviderOptionDescriptor,
+  type ServerProvider,
+  type ServerProviderModel,
+} from "@consola/harness-core";
+import {
+  CommandId,
+  type RunId,
+  idleCompactionOf,
+  MessageId,
+  type ModelSelection,
+  NodeId,
+  TurnItemId,
+  type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestrationV2TurnItem,
+  type ProjectId,
+  type ProviderInteractionMode,
+  type ProviderOptionSelection,
+  ProviderRequestKind,
+  type RuntimeMode,
+  ThreadId,
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+} from "@consola/conversation";
+import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@consola/harness-core/shared/model";
+import { backgroundWorkHoldsCompletion } from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
+import { runRanAfter } from "@consola/conversation/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
@@ -98,7 +102,7 @@ import {
   delegatedTaskProgress,
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
-} from "@t3tools/provider-core/server/subagentProjection";
+} from "@consola/harness-core/server/subagentProjection";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,

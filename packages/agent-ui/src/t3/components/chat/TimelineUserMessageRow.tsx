@@ -4,13 +4,13 @@ import { filePreviewKind } from "@t3tools/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { findRevealRef } from "./markdownFindContext";
+import { type ServerProviderSkill } from "@consola/harness-core";
 import {
   type EnvironmentId,
   type MessageId,
   type ScheduledTaskId,
-  type ServerProviderSkill,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";

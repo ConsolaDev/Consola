@@ -1,4 +1,4 @@
-import type { TurnItemId } from "@t3tools/contracts";
+import type { TurnItemId } from "@consola/conversation";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

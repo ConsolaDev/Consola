@@ -1,17 +1,21 @@
 import { pipe } from "effect/Function";
 import {
+  resolveProjectProviderInstanceEnabled,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
-  resolveProjectProviderInstanceEnabled,
+  type ServerProvider,
+  type ServerProviderModel,
+  type ServerProviderState,
+} from "@consola/harness-core";
+import {
   type ModelSelection,
   type ProjectId,
   type ProviderDriverKind,
   ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerSettings,
-  type ServerProviderState,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,

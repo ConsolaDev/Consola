@@ -1,5 +1,9 @@
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
+import { isAttachmentOnlyBootstrapPrompt } from "@consola/harness-core/shared/composerContextReferences";
+import {
+  type ServerSettingsError,
+  TextGenerationError,
+} from "@consola/harness-core";
 import {
   CommandId,
   type ChatAttachment,
@@ -7,10 +11,8 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type RunId,
-  type ServerSettingsError,
-  TextGenerationError,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -28,8 +30,8 @@ import * as ProjectStore from "./ProjectStore.ts";
 import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
-import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
-export { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
+import { formatThreadTitleContext } from "@consola/harness-core/server/threadTitleContext";
+export { formatThreadTitleContext } from "@consola/harness-core/server/threadTitleContext";
 
 export class ThreadTitleRegenerationService extends Context.Service<
   ThreadTitleRegenerationService,

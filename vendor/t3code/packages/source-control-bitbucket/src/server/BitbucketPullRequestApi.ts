@@ -16,13 +16,13 @@ import type {
   PullRequestCommit,
   PullRequestListState,
   PullRequestMergeMethod,
-  PullRequestMergeability,
   PullRequestReviewCommentDraft,
   PullRequestReviewPosition,
   PullRequestReviewThread,
   PullRequestReviewVerdict,
   PullRequestReviewerCandidateList,
 } from "@t3tools/contracts";
+import type { PullRequestMergeability } from "@consola/conversation";
 
 import * as BitbucketApi from "./BitbucketApi.ts";
 import { parseDiffFileRevisions } from "@t3tools/source-control-core/server/diffFileRevisions";

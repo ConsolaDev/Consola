@@ -1,13 +1,17 @@
 import {
-  type EnvironmentId,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
-  type ProviderInstanceId,
+} from "@t3tools/contracts";
+import {
   type ServerProvider,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
+import {
+  type EnvironmentId,
+  type ProviderInstanceId,
+} from "@consola/conversation";
 import { Atom } from "effect/reactivity";
 
 import { deadlineStore } from "./clock.ts";

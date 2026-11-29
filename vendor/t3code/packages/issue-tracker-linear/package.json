@@ -19,6 +19,7 @@
     "generate": "graphqlgen"
   },
   "dependencies": {
+    "@consola/conversation": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/source-control-core": "workspace:*",
     "effect": "catalog:"

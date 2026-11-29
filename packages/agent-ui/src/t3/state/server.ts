@@ -1,14 +1,14 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
   type EnvironmentTheme,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleLegacyThreadMigrationPayload,
   type ServerLifecycleWelcomePayload,
-  type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
+import { type EnvironmentId } from "@consola/conversation";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,

@@ -1,30 +1,32 @@
 import {
   GitCommandError,
-  isRuntimeModeAbove,
-  linkOriginIsFenced,
   managedPolicyDeniedMessage,
   managedRuntimeModeDenial,
-  type OrchestrationV2LinkOrigin,
-  type ProjectId,
-  type ProjectTrackedFolder,
-  type ProviderInteractionMode,
-  type RuntimeMode,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
   TaskFolderError,
   type TaskFolderRepository,
-  type ThreadId,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
   type WorkspaceLayoutCommandsResult,
   type WorktreeLayoutCommandKind,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
+import {
+  linkOriginIsFenced,
+  type OrchestrationV2LinkOrigin,
+  type ProjectId,
+  type ProjectTrackedFolder,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+  type ThreadId,
+} from "@consola/conversation";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@t3tools/shared/git";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

@@ -6,6 +6,8 @@
  * one that speaks for the factory.
  */
 
+import type { AgentServer } from '../agents';
+
 /** One file of a factory, by its path relative to the factory's folder. */
 export type TeamFile = { readonly path: string; readonly content: string };
 
@@ -33,6 +35,8 @@ export type TeamAgent = {
    * nobody an orchestrator. `[]`: nobody. A list: only those agents.
    */
   spawnableBy?: string[];
+  /** The MCP servers it names (and the tools it narrows each to), as the steps design's agent files do. */
+  mcpServers?: AgentServer[];
   /** Its `agent.md` body, without the blank lines around it. */
   instructions: string;
 };

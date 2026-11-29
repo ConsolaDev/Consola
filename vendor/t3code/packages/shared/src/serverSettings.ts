@@ -1,9 +1,5 @@
 import type { ModelPreferences } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_MODEL_BY_PROVIDER,
-  DEFAULT_TEXT_GENERATION_MODEL,
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  defaultInstanceIdForDriver,
   globalIdleCompaction,
   type IdleCompactionMode,
   isProviderAvailable,
@@ -13,29 +9,38 @@ import {
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
-  type ModelSelection,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   ProjectSettingsOverrides,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
   ServerSettings,
   type ServerSettingsPatch,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import {
+  type ModelSelection,
+  type ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { deepMerge } from "./Struct.ts";
-import { fromLenientJson } from "./schemaJson.ts";
-import { createModelSelection, readCustomModelEntries } from "./model.ts";
+import { deepMerge } from "@consola/harness-core/shared/Struct";
+import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
+import { createModelSelection } from "@consola/harness-core/shared/model";
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  DEFAULT_TEXT_GENERATION_MODEL,
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  defaultInstanceIdForDriver,
+  type ServerProvider,
+} from "@consola/harness-core";
+import { readCustomModelEntries } from "@consola/harness-core/shared/model";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
   normalizeServerBackgroundActivitySettings,
   resolveBackgroundActivitySettings,
-} from "./backgroundActivitySettings.ts";
+} from "@consola/harness-core/shared/backgroundActivitySettings";
 
 // Only observability: a value the server migrates on load elsewhere in the file must not drop it.
 const ServerObservabilitySettingsJson = fromLenientJson(

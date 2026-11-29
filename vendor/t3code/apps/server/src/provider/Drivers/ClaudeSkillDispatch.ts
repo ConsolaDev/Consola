@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@t3tools/contracts";
+import type { ServerProviderSkill } from "@consola/harness-core";
 
 /**
  * Claude expands one skill per message only when `/name` starts the text block.

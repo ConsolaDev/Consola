@@ -8,18 +8,20 @@ import {
   MessageId,
   ThreadId,
   type AssistantCitation,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   assistantCitationLabel,
-  assistantCitationsToPlainText,
   collectAssistantCitations,
   expandAssistantCitationsForProvider,
   formatAssistantCitationHref,
-  parseAssistantCitationHref,
   renderAssistantCitationsAsText,
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "./assistantCitations.ts";
+import {
+  assistantCitationsToPlainText,
+  parseAssistantCitationHref,
+} from "@consola/harness-core/shared/assistantCitations";
 
 const citation: AssistantCitation = {
   version: 1,

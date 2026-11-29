@@ -4,15 +4,17 @@ import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-s
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
-  AuthSettingsWriteScope,
   requiredScopesForServerSettingsPatch,
-  type EnvironmentId,
-  type ProviderInstanceMutation,
-  type ProviderInstanceId,
   ServerSettings,
   type ServerSettingsPatch,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import { type ProviderInstanceMutation } from "@consola/harness-core";
+import {
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type ProviderInstanceId,
+} from "@consola/conversation";
 import {
   type ClientSettingsPatch,
   type ClientSettings,

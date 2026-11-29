@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from '@t3tools/contracts';
+import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import { isActiveRun } from 't3/orchestration-v2/CommandPolicy.ts';

@@ -7,8 +7,8 @@ import {
   ProviderInstanceId,
   type RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
+} from "@consola/conversation";
+import { subagentResultForRun } from "@consola/harness-core/server/subagentProjection";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Digest from "effect/crypto/Digest";

@@ -1,11 +1,13 @@
 import type {
-  EnvironmentId,
   IssueListEntry,
   IssueListResult,
-  IssueTrackerKind,
   IssueTrackerSummary,
-  ProjectId,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
+} from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

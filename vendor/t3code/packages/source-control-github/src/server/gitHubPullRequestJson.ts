@@ -6,12 +6,10 @@ import * as Schema from "effect/Schema";
 import { GraphQL } from "effect/graphql";
 import type {
   PullRequestStackMembership,
-  PullRequestActor,
   PullRequestReferenceCandidate,
   PullRequestPreview,
   PullRequestCheck,
   PullRequestCheckStatus,
-  PullRequestChecksState,
   PullRequestComment,
   PullRequestCommit,
   PullRequestFileViewedState,
@@ -20,11 +18,9 @@ import type {
   PullRequestMergeMethod,
   PullRequestMergeQueueRemoval,
   PullRequestOmittedFileStat,
-  PullRequestMergeability,
   PullRequestReaction,
   PullRequestReactionContent,
   PullRequestReviewCommentDraft,
-  PullRequestReviewDecision,
   PullRequestReviewPosition,
   PullRequestReviewThread,
   PullRequestReviewVerdict,
@@ -33,11 +29,17 @@ import type {
   PullRequestReviewerKind,
   PullRequestLabelCandidate,
   PullRequestLabelCandidateList,
-  PullRequestState,
   PullRequestThreadComment,
 } from "@t3tools/contracts";
+import type {
+  PullRequestActor,
+  PullRequestChecksState,
+  PullRequestMergeability,
+  PullRequestReviewDecision,
+  PullRequestState,
+} from "@consola/conversation";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 import {
   dedupeChecks,
   rollupCheckStatuses,

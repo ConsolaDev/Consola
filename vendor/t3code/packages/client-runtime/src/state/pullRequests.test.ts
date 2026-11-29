@@ -2,17 +2,19 @@ import { createCommandPermissions } from "./commandPermissions.ts";
 import { RpcPermissionGuard } from "../rpc/client.ts";
 import { vi } from "vite-plus/test";
 import {
-  EnvironmentId,
-  AuthSourceControlWriteScope,
-  AuthOrchestrationOperateScope,
-  ProjectId,
   PullRequestOperationError,
-  SourceControlProviderKind,
   WS_METHODS,
   type AuthSessionState,
   type PullRequestListInput,
   type PullRequestListEntry,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  AuthSourceControlWriteScope,
+  AuthOrchestrationOperateScope,
+  ProjectId,
+  SourceControlProviderKind,
+} from "@consola/conversation";
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import * as Deferred from "effect/Deferred";

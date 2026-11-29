@@ -1,11 +1,13 @@
 import {
+  type ServerConfig,
+  type VcsListRefsResult,
+} from "@t3tools/contracts";
+import {
   type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadDetailSnapshot,
-  type ServerConfig,
   type ThreadId,
-  type VcsListRefsResult,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

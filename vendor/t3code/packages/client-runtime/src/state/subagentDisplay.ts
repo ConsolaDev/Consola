@@ -1,11 +1,11 @@
+import type { ServerProvider } from "@consola/harness-core";
 import type {
   ModelSelection,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2ThreadShell,
   OrchestrationProjectShell,
-  ServerProvider,
-} from "@t3tools/contracts";
-import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
+} from "@consola/conversation";
+import { formatModelSlugName, resolveSelectableModel } from "@consola/harness-core/shared/model";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";

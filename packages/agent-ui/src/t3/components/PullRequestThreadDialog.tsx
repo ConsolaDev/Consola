@@ -2,7 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

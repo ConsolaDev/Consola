@@ -1,6 +1,7 @@
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@consola/harness-core";
+import type { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
 import type * as Stream from "effect/Stream";
-import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
+import type { ManagedServerProvider } from "@consola/harness-core/server/snapshot";
 
 export type ProviderSnapshotSource = {
   readonly instanceId: ProviderInstanceId;

@@ -23,18 +23,20 @@ import {
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
+  type PreviewAnnotationPayload,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { DEFAULT_MODEL } from "@consola/harness-core";
+import {
   AuthOrchestrationOperateScope,
-  DEFAULT_MODEL,
   type EnvironmentId,
   type ModelSelection,
-  type PreviewAnnotationPayload,
   type ResponseContextRecord,
-  type ScopedThreadRef,
   type ThreadContextRecord,
   type ThreadId,
   ProviderInteractionMode,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { wasBootstrapThreadDeleted } from "@t3tools/client-runtime/errors";
 import {
   declinePendingApprovals,
@@ -50,7 +52,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -133,10 +135,10 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  threadContextsOutsideEnvironment,
-} from "@t3tools/shared/composerContextReferences";
+} from "@consola/harness-core/shared/composerContextReferences";
 import {
   draftFanoutSelectionsAtom,
   draftSendState,

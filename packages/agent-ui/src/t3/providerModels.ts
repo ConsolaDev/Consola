@@ -2,13 +2,16 @@ import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
-  ProviderDriverKind,
   type ModelCapabilities,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderModel,
-} from "@t3tools/contracts";
-import { createModelCapabilities, resolveSelectableModel } from "@t3tools/shared/model";
+} from "@consola/harness-core";
+import {
+  ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@consola/conversation";
+import { resolveSelectableModel } from "@consola/harness-core/shared/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],

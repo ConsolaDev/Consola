@@ -1,10 +1,10 @@
+import { isRuntimeModeAbove } from "@consola/harness-core";
 import {
-  isRuntimeModeAbove,
   type OrchestrationV2DomainEvent,
   type ProviderInteractionMode,
   type RuntimeMode,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import type * as Ref from "effect/Ref";
 

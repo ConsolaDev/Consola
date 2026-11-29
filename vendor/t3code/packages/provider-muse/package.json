@@ -30,16 +30,17 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
     "@muse-code/sdk": "1.4.6",
     "@t3tools/contracts": "workspace:*",
-    "@t3tools/provider-core": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@t3tools/provider-testing": "workspace:*",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }

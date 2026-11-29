@@ -1,10 +1,9 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
 import type { VcsStatusRemoteResult, VcsStatusResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   applyGitStatusStreamEvent,
-  formatGeneratedBranchName,
   buildTemporaryWorktreeBranchName,
   flattenTemporaryWorktreeBranchName,
   isBareGitConfig,
@@ -13,9 +12,12 @@ import {
   parseGitRemoteRepository,
   parseOriginUrlFromGitConfig,
   resolveAutoFeatureBranchName,
-  sanitizeFeatureBranchName,
   WORKTREE_BRANCH_PREFIX,
 } from "./git.ts";
+import {
+  formatGeneratedBranchName,
+  sanitizeFeatureBranchName,
+} from "@consola/harness-core/shared/git";
 
 describe("normalizeGitRemoteUrl", () => {
   it("canonicalizes equivalent GitHub remotes across protocol variants", () => {

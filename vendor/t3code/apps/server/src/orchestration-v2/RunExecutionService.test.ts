@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { ServerSettingsError } from "@consola/harness-core";
 import {
   CheckpointScopeId,
   ChatAttachmentId,
@@ -26,10 +27,9 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  ServerSettingsError,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Exit from "effect/Exit";
@@ -45,7 +45,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { CodexAppServerRequestError } from "effect-codex-app-server/errors";
+import { CodexAppServerRequestError } from "@consola/codex-protocol/errors";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../persistence/Errors.ts";
@@ -53,8 +53,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";

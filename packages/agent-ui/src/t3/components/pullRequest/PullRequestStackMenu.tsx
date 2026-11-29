@@ -1,9 +1,9 @@
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestStack,
   PullRequestMergeMethod,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { ClockIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { msg, T, useGT, Var } from "gt-react";

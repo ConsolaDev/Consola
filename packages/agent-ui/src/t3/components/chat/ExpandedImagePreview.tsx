@@ -1,14 +1,14 @@
-import type { SnapShotSource } from "@t3tools/contracts";
+import type { SnapShotSource } from "@consola/conversation";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
 import type {
   AssetCreateUrlResult,
   AssetResource,
-  EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { videoMimeType } from "@t3tools/shared/video";
+import type { EnvironmentId } from "@consola/conversation";
+import { videoMimeType } from "@consola/harness-core/shared/video";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";

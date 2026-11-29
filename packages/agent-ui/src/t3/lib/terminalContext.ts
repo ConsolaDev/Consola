@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@consola/conversation";
 import { msg } from "gt-react";
 import {
   formatComposerContextReference,

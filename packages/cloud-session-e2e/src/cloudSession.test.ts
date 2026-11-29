@@ -5,10 +5,11 @@
 /**
  * A Consola cloud session end to end, with no Google, no credential and no provider: the cloud
  * app as it is built (`@consola/cloud-api`'s `dist/main.js`) on a PGlite folder of the test's own;
- * the runner command over local sandboxes (`@consola/host`'s `src/testing/replayRunner.ts`, whose
- * sandboxes run the session command over a replayed Claude); and t3's own client, connected to the
- * session's host with the pass the app signed. A person is signed in by a session the test writes
- * into the app's database, and every request carries its cookie, signed as Better Auth signs one.
+ * the runner over local sandboxes (`@consola/runner`'s `src/testing/localRunner.ts`), whose
+ * sandboxes run the host's session command over a replayed Claude (`@consola/host`'s
+ * `src/testing/replaySession.ts`); and t3's own client, connected to the session's host with the
+ * pass the app signed. A person is signed in by a session the test writes into the app's
+ * database, and every request carries its cookie, signed as Better Auth signs one.
  *
  * Every process runs on a machine of the test's own (`@consola/host`'s `src/testing/machine.ts`):
  * a temporary home, no CLI or API-key variable, none of the runner's secrets (an E2B key, a git
@@ -35,11 +36,12 @@ import {
   readCalls,
   writeFakeClis,
 } from '@consola/host/src/testing/machine.ts';
-import { RUNNER_SECRET_VARIABLES } from '@consola/host/src/testing/localProvider.ts';
 import { loadReplay, REPLAY_TITLE, sendMessage } from '@consola/host/src/testing/replay.ts';
 import { connectHost, connectT3Client, hostSocketUrl } from '@consola/host/src/testing/t3Client.ts';
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from '@t3tools/contracts';
-import type { OrchestrationV2ThreadStreamItem } from '@t3tools/contracts';
+import { RUNNER_SECRET_VARIABLES } from '@consola/runner/src/testing/localProvider.ts';
+import { WS_METHODS } from '@t3tools/contracts';
+import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import type { OrchestrationV2ThreadStreamItem } from '@consola/conversation';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
@@ -51,13 +53,22 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 const resolve = createRequire(import.meta.url).resolve;
 /** The cloud app as `pnpm --filter @consola/cloud-api build` writes it (turbo's `^build` does). */
 const APP_MAIN = join(dirname(resolve('@consola/cloud-api/package.json')), 'dist', 'main.js');
-/** The runner command, its sandboxes local processes of a replayed session (test-only). */
-const REPLAY_RUNNER = join(
-  dirname(resolve('@consola/host/package.json')),
+/** The runner, its sandboxes local processes (test-only). */
+const LOCAL_RUNNER = join(
+  dirname(resolve('@consola/runner/package.json')),
   'src',
   'testing',
-  'replayRunner.ts',
+  'localRunner.ts',
 );
+/**
+ * What each local sandbox's start script runs (`CONSOLA_TEST_SESSION_HOST`): the host's session
+ * command, its Claude replaying t3's `simple` fixture, recorded in `full-access`.
+ */
+const REPLAY_SESSION_HOST = [
+  join(dirname(resolve('@consola/host/package.json')), 'src', 'testing', 'replaySession.ts'),
+  'simple',
+  'full-access',
+];
 /** The session gateway as `pnpm --filter @consola/session-gateway build` writes it. */
 const GATEWAY_MAIN = join(
   dirname(resolve('@consola/session-gateway/package.json')),
@@ -584,14 +595,15 @@ beforeEach(async () => {
   const passPrivateKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
   const app = await startApp(on, { workspaceId: signedIn.workspaceId, passPrivateKey });
   const runner = startNode(
-    REPLAY_RUNNER,
-    ['runner', '--cell-url', `ws://127.0.0.1:${app.port}/api/runner`, '--runner-id', RUNNER_ID],
+    LOCAL_RUNNER,
+    ['--cell-url', `ws://127.0.0.1:${app.port}/api/runner`, '--runner-id', RUNNER_ID],
     {
       ...env,
       CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
       CONSOLA_RUNNER_REPOSITORIES: REPOSITORY,
       ANTHROPIC_API_KEY: 'test',
       GIT_TOKEN: 'test',
+      CONSOLA_TEST_SESSION_HOST: JSON.stringify(REPLAY_SESSION_HOST),
     },
   );
   cloud = { machine: on, signedIn, passPrivateKey, app, runner, sandboxPids: [] };

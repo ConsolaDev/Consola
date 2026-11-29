@@ -1,17 +1,19 @@
 import {
+  type Project,
+  type ProjectCreatePayload,
+  type ProjectUpdatePayload,
+  type ProjectSnapshot,
+} from "@t3tools/contracts";
+import {
   CommandId,
   type OrchestrationProjectShell,
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectId,
-  type Project,
-  type ProjectCreatePayload,
   type ProjectTrackedFolder,
-  type ProjectUpdatePayload,
-  type ProjectSnapshot,
   type ThreadId,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+} from "@consola/conversation";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import { isWslSharePath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
@@ -27,7 +29,7 @@ import * as Schema from "effect/Schema";
 
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import {

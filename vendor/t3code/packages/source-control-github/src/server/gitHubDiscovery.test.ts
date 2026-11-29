@@ -1,5 +1,6 @@
-import { ServerSettings, SourceControlProviderKind } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ServerSettings } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@consola/conversation";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

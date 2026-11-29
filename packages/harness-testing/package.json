@@ -1,0 +1,54 @@
+{
+  "name": "@consola/harness-testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What harness tests run against: replays of recorded provider transcripts (the transcript reader, its gates, a checkpoint workspace), fake CLIs, a provider host for tests, and two fixture helpers (inherited git selectors, whether symlinks work). Tests only: list it in devDependencies alone. A fork of t3code's provider-testing.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./fakeCli": {
+      "types": "./src/fakeCli.ts",
+      "import": "./src/fakeCli.ts"
+    },
+    "./gitRepositoryEnv": {
+      "types": "./src/gitRepositoryEnv.ts",
+      "import": "./src/gitRepositoryEnv.ts"
+    },
+    "./replayGate": {
+      "types": "./src/replayGate.ts",
+      "import": "./src/replayGate.ts"
+    },
+    "./replayTranscript": {
+      "types": "./src/replayTranscript.ts",
+      "import": "./src/replayTranscript.ts"
+    },
+    "./replayWorkspace": {
+      "types": "./src/replayWorkspace.ts",
+      "import": "./src/replayWorkspace.ts"
+    },
+    "./symlinks": {
+      "types": "./src/symlinks.ts",
+      "import": "./src/symlinks.ts"
+    },
+    "./TestProviderHost": {
+      "types": "./src/TestProviderHost.ts",
+      "import": "./src/TestProviderHost.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}

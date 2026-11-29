@@ -1,8 +1,8 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   EnvironmentId,
   type OrchestrationV2ArchivedShellSnapshot,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";
 import * as Order from "effect/Order";

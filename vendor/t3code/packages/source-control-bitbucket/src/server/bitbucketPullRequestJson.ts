@@ -7,18 +7,20 @@ import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type {
-  PullRequestActor,
   PullRequestCheck,
   PullRequestCheckStatus,
   PullRequestComment,
   PullRequestCommit,
-  PullRequestMergeability,
   PullRequestReviewThread,
   PullRequestReviewerCandidate,
-  PullRequestState,
 } from "@t3tools/contracts";
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import type {
+  PullRequestActor,
+  PullRequestMergeability,
+  PullRequestState,
+} from "@consola/conversation";
+import { TrimmedNonEmptyString } from "@consola/conversation";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 
 import { dedupeChecks } from "@t3tools/source-control-core/server/pullRequestChecks";
 

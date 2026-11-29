@@ -1,16 +1,17 @@
 import type {
-  OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
   ThreadId,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
+} from "@consola/conversation";
+import { isOrchestrationV2WorkActive } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
-
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
+import type {
+  PendingBackgroundWorkTask,
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 
 const BACKGROUND_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "command_execution",
@@ -45,8 +46,6 @@ const SETTLED_FOR_BACKGROUND_WAIT_RUN_STATUSES = new Set<OrchestrationV2Run["sta
 ]);
 
 void TERMINAL_RUN_STATUSES;
-
-export type PendingBackgroundWorkTask = OrchestrationV2PendingBackgroundTask;
 
 export function turnItemUpdateCanEndBackgroundWork(
   item: Pick<OrchestrationV2TurnItem, "type" | "status">,
@@ -97,27 +96,6 @@ export function hasPendingBackgroundSubagent(
       (task) => task.kind === "subagent" && task.providerInstanceId === providerInstanceId,
     ) ?? false
   );
-}
-
-export function backgroundWorkHoldsCompletion(
-  tasks: ReadonlyArray<Pick<PendingBackgroundWorkTask, "kind" | "awaited">>,
-): boolean {
-  return tasks.some(
-    (task) => task.awaited === true || backgroundWorkKindHoldsCompletion(task.kind),
-  );
-}
-
-// Commands and monitors are as often a dev server or its watchdog as a wait, so they hold
-// only when the agent marks them awaited.
-function backgroundWorkKindHoldsCompletion(kind: PendingBackgroundWorkTask["kind"]): boolean {
-  switch (kind) {
-    case "command":
-    case "monitor":
-      return false;
-    case "subagent":
-    case "background_task":
-      return true;
-  }
 }
 
 const PULL_REQUEST_WATCH_TASK_ID = "pull-request-watch:";

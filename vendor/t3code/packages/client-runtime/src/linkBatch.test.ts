@@ -1,4 +1,5 @@
-import { EnvironmentId, PeerLinkError } from "@t3tools/contracts";
+import { PeerLinkError } from "@t3tools/contracts";
+import { EnvironmentId } from "@consola/conversation";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 

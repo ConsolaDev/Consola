@@ -1,13 +1,7 @@
 import {
-  EnvironmentId,
-  ProviderDriverKind,
   ServerSelfUpdateError,
-  ProviderInstanceId,
-  type ProviderInstallState,
-  type ProviderSetupInput,
   ServerObservability,
   EnvironmentThemeId,
-  UsageLimitSourceId,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -16,6 +10,16 @@ import {
   WS_METHODS,
   CALM_HOST_PRESSURE,
 } from "@t3tools/contracts";
+import {
+  type ProviderInstallState,
+  type ProviderSetupInput,
+  UsageLimitSourceId,
+} from "@consola/harness-core";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Cause from "effect/Cause";

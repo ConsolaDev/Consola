@@ -9,11 +9,13 @@ import {
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
   type ScopedThreadRef,
-  type RunId,
 } from "@t3tools/contracts";
+import {
+  CHECKPOINT_DIFF_TRUNCATED_MARKER,
+  type RunId,
+} from "@consola/conversation";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -52,7 +54,7 @@ import {
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
 import { ChatMarkdownAssetImage } from "./chat/ChatMarkdownMedia";
 import { workspaceAssetResource } from "./files/filePreviewMode";
 import { useHideTestFiles } from "./diffs/useHideTestFiles";

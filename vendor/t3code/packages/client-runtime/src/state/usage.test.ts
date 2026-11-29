@@ -1,13 +1,15 @@
 import {
-  EnvironmentId,
-  ProviderInstanceId,
-  ProviderSetupError,
   UsageDay,
   USAGE_CONTRACT_VERSION,
   type UsageModelFilter,
   type UsageSummary,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
+import { ProviderSetupError } from "@consola/harness-core";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

@@ -8,14 +8,17 @@ import {
   voiceInputBlocksSubmission,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import { AuthOrchestrationOperateScope, CLOUD_SPEECH_LABELS } from "@t3tools/contracts";
+import { CLOUD_SPEECH_LABELS } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@consola/conversation";
 import type {
-  EnvironmentId,
   EnvironmentSpeechModel,
   EnvironmentSpeechStatus,
-  ProjectId,
   SpeechBenchmarkTier,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+} from "@consola/conversation";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { chooseSetupSpeechModel } from "@t3tools/shared/speech";
 import { useNavigate } from "@tanstack/react-router";

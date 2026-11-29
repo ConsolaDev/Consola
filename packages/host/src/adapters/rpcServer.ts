@@ -3,37 +3,41 @@ import { createServer } from 'node:http';
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
-  EnvironmentId,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  serverProviderDeltas,
+  SETTINGS_SECRET_REFERENCES_CAPABILITY,
+  WS_METHODS,
+  WsRpcGroup,
+} from '@t3tools/contracts';
+import { ProviderSetupError } from '@consola/harness-core';
+import {
+  EnvironmentId,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CommandOutputError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetThreadProjectionError,
-  ProviderSetupError,
   RpcScopeAuthorization,
-  serverProviderDeltas,
-  SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ThreadId,
-  WS_METHODS,
-  WsRpcGroup,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import type {
   ExecutionEnvironmentDescriptor,
-  OrchestrationV2Command,
-  OrchestrationV2SubscribeThreadInput,
-  OrchestrationV2ThreadStreamItem,
   ServerAuthDescriptor,
   ServerConfig,
   ServerConfigStreamEvent,
-  ServerProvider,
 } from '@t3tools/contracts';
-import { dedupeSnapshotBodies } from '@t3tools/shared/orchestrationV2DedupedBodies';
+import type { ServerProvider } from '@consola/harness-core';
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2SubscribeThreadInput,
+  OrchestrationV2ThreadStreamItem,
+} from '@consola/conversation';
+import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
-} from '@t3tools/shared/socketFrameParts';
+} from '@consola/conversation/socketFrameParts';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';

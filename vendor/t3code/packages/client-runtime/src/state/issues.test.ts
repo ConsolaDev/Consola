@@ -3,15 +3,17 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeV8 from "node:v8";
 import * as NodeVM from "node:vm";
 import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
   type IssueComment,
   type IssueCommentsPage,
   type IssueDetail,
   type IssueListEntry,
   type IssueListResult,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

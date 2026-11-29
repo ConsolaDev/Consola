@@ -1,15 +1,17 @@
 import { Spinner } from "~/components/ui/spinner";
 import type {
-  EnvironmentId,
-  ProjectId,
-  PullRequestActor,
   PullRequestFilterOptionsInput,
   PullRequestInvolvement,
   PullRequestLabel,
   PullRequestListFilters,
   PullRequestListState,
-  SourceControlProviderKind,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+  PullRequestActor,
+  SourceControlProviderKind,
+} from "@consola/conversation";
 import {
   CircleCheckIcon,
   CircleDashedIcon,

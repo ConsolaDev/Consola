@@ -1,14 +1,18 @@
 import {
   type PullRequestAction,
   type PullRequestReviewVerdict,
-  type RepositoryIdentity,
+  type SourceControlProviderInfo,
+} from "@t3tools/contracts";
+import {
   secretSetting,
   SettingsSecretValue,
+} from "@consola/harness-core";
+import {
+  type RepositoryIdentity,
   SourceControlProviderKind,
-  type SourceControlProviderInfo,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   canonicalRepositoryPath,
   normalizeGitRemoteUrl,

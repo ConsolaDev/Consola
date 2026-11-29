@@ -3,15 +3,17 @@
 // A `file` request instead moves its value to an owner-only file for the agent's own shell.
 // A secret the user pasted in chat goes straight to such a file, with no card.
 import {
+  SecretRequestError,
+  type SecretRequestAnswerInput,
+} from "@t3tools/contracts";
+import { type SecretReference } from "@consola/harness-core";
+import {
   CommandId,
   SecretRef,
-  SecretRequestError,
   type OrchestrationV2TurnItem,
   type ProjectId,
-  type SecretReference,
-  type SecretRequestAnswerInput,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 
 import * as Clock from "effect/Clock";

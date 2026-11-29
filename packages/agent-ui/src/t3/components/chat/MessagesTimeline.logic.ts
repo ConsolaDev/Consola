@@ -53,30 +53,31 @@ import {
   type ThreadShell,
   type TurnDiffSummary,
 } from "../../types";
+import { type WorktreeSetupSnapshot } from "@t3tools/contracts";
 import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
   type MessageId,
   type OrchestrationV2IdleCompaction,
-  type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
   type RuntimeRequestId,
   RunId,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
-import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
-import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
+import { resolveT3McpToolDefinition } from "@consola/harness-core/shared/t3McpToolPresentation";
+import { compactDynamicToolOutput } from "@consola/harness-core/shared/toolOutput";
+import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
+import { type HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
+import { mcpAppReferencesEqual, type McpAppReference } from "@consola/conversation/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { collectToolFilePaths } from "@consola/harness-core/shared/toolActivity";
 import {
   dynamicToolTitle,
   formatReadToolLabel,

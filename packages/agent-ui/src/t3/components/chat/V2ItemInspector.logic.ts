@@ -1,4 +1,4 @@
-import type { OrchestrationV2FileChangeDetail } from "@t3tools/contracts";
+import type { OrchestrationV2FileChangeDetail } from "@consola/conversation";
 
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 

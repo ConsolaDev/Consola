@@ -1,11 +1,11 @@
 import type {
   AssetCreateUrlResult,
   AssetResource,
-  EnvironmentId,
   PreviewOpenInput,
   PreviewSessionSnapshot,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import {
   type AtomCommandResult,

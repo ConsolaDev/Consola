@@ -1,9 +1,11 @@
 import {
-  ProviderInstanceId,
   ProviderSetupError,
-  type OrchestrationV2ProviderCapabilities,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
+import {
+  ProviderInstanceId,
+  type OrchestrationV2ProviderCapabilities,
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,8 +15,8 @@ import * as Scope from "effect/Scope";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import { brokenRuntimeError } from "../provider/providerCompatibility.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import { ProviderAdapterDriverCreateError } from "@t3tools/provider-core/server/adapterDriver";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderAdapterDriverCreateError } from "@consola/harness-core/server/adapterDriver";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 
 const isProviderSetupError = Schema.is(ProviderSetupError);
 

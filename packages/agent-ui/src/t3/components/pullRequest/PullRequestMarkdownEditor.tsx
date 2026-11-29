@@ -1,10 +1,10 @@
 import { T, useGT } from "gt-react";
 import { useState } from "react";
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   AuthSourceControlWriteScope,
   type EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import { cn } from "~/lib/utils";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";

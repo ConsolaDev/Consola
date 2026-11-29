@@ -4,14 +4,9 @@ import * as NodeVM from "node:vm";
 import { vi } from "vite-plus/test";
 import {
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
-  EnvironmentId,
   type FilesystemBrowseEntry,
   type IssueListInput,
   type IssueListResult,
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ArchivedShellSnapshot,
-  ThreadId,
-  ProjectId,
   type ReviewDiffPreviewInput,
   type PreviewEvent,
   type TerminalAttachInput,
@@ -20,6 +15,13 @@ import {
   type TerminalSummary,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ArchivedShellSnapshot,
+  ThreadId,
+  ProjectId,
+} from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

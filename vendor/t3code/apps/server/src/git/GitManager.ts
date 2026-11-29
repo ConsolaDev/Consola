@@ -35,18 +35,20 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   VcsStatusResult,
-  ModelSelection,
-  type OrchestrationV2TurnItem,
-  type ProjectId,
-  PROVIDER_DISPLAY_NAMES,
-  ProviderDriverKind,
   SourceControlProviderError,
   type SourceControlWritingStyleSettings,
-  type ThreadId,
-  type ThreadPullRequestKey,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
 } from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@consola/harness-core";
+import {
+  ModelSelection,
+  type OrchestrationV2TurnItem,
+  type ProjectId,
+  ProviderDriverKind,
+  type ThreadId,
+  type ThreadPullRequestKey,
+} from "@consola/conversation";
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
@@ -54,9 +56,11 @@ import {
 import {
   mergeGitStatusParts,
   resolveAutoFeatureBranchName,
+} from "@t3tools/shared/git";
+import {
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
-} from "@t3tools/shared/git";
+} from "@consola/harness-core/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
   type ChangeRequestTerminology,
@@ -71,13 +75,13 @@ import { sourceControlDefinitions } from "../sourceControl/sourceControlDefiniti
 import {
   GitManagerError,
   GitPullRequestMaterializationError,
-  trimAsciiWhitespace,
 } from "@t3tools/contracts";
+import { trimAsciiWhitespace } from "@consola/conversation";
 import {
   historicalMessage,
   renderHistory,
   selectHistory,
-} from "@t3tools/provider-core/server/handoffBudget";
+} from "@consola/harness-core/server/handoffBudget";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
   conventionalCommitsTextGenerationPolicy,

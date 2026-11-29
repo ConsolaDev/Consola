@@ -1,15 +1,17 @@
 import {
   repositoryGroupingKeyOf,
+  type PullRequestLinkedThreadsResult,
+} from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
+import {
   type EnvironmentId,
   type ModelSelection,
-  type PullRequestLinkedThreadsResult,
   type RepositoryIdentity,
-  type ServerProvider,
   type ThreadLinkedPullRequest,
   type ThreadId,
   type ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import { resolveSelectableModel, type SelectableModelOption } from "@t3tools/shared/model";
+} from "@consola/conversation";
+import { resolveSelectableModel, type SelectableModelOption } from "@consola/harness-core/shared/model";
 import type { AsyncResult } from "effect/reactivity";
 import type { PromptLinkPullRequest, PromptLinkRepository } from "@t3tools/shared/promptLinks";
 import {

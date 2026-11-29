@@ -15,8 +15,10 @@ import {
   makeTestWorkspace,
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
+import { FAILURE_WORDS } from '../domain/agentRun.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
+import type { ServerProblem } from '../domain/mcpConnections.js';
 import { keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
 import type { GitHubEvent } from './agentRuns.js';
 import { applyRunnerUpdate, getSession, listSessions, stopSession } from './cloudSessions.js';
@@ -39,12 +41,15 @@ let teams: TeamStore;
 let factories: FactoryStore;
 let stores: ReturnType<typeof createDrizzleStores>;
 let membership: FakeMembership;
+/** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
+let serverProblems: Map<string, ServerProblem[]>;
 
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   stores = createDrizzleStores(db);
   ({ teams, factories } = stores);
   membership = fakeMembership();
+  serverProblems = new Map();
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -125,6 +130,7 @@ function portsFor(connected: Offer | null = offer) {
     gateway: null,
     factories,
     runs: stores.runs,
+    serversForRun: async () => ({ problems: serverProblems }),
     report,
   };
   return { ports, channel, starts, lines };
@@ -169,6 +175,91 @@ async function runOf(id: string) {
   if (read.kind !== 'found') throw new Error(`no run ${id}: ${read.kind}`);
   return read;
 }
+
+describe('an agent run waits for its servers', () => {
+  const unresolved = (server: string, message: string): ServerProblem => ({
+    server,
+    code: 'not_in_cloud_runs_yet',
+    message,
+  });
+
+  it("a pull request's run whose agent names a server is recorded failed with connections_unresolved and the problem", async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serverProblems.set('review', [unresolved('linear', 'Cloud runs cannot reach `linear` yet.')]);
+    const { ports, starts, channel } = portsFor();
+
+    expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
+
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({
+      status: 'failed',
+      errorCode: 'connections_unresolved',
+      error: 'Cloud runs cannot reach `linear` yet.',
+      runnerId: null,
+      endedAt: 1000,
+    });
+    expect(starts).toEqual([]);
+    expect(channel.startSession).not.toHaveBeenCalled();
+    expect((await runOf('run-1')).run).toMatchObject({ phase: 'failed' });
+  });
+
+  it("says every agent's problems, in agent order", async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
+    const names = team.agents.map((agent) => agent.name);
+    expect(names.length).toBeGreaterThan(1);
+    // Set in reverse: the sentences still follow the team's order.
+    for (const name of [...names].reverse()) {
+      serverProblems.set(name, [unresolved('linear', `${name} cannot reach it.`)]);
+    }
+    const { ports } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run?.error).toBe(names.map((name) => `${name} cannot reach it.`).join(' '));
+  });
+
+  it('says a sentence several agents share once, in first-seen order', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
+    const names = team.agents.map((agent) => agent.name);
+    for (const name of names) {
+      serverProblems.set(name, [
+        unresolved('linear', 'Not yet.'),
+        unresolved('linear', `${name} is missing.`),
+      ]);
+    }
+    const { ports } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run?.error).toBe(`Not yet. ${names.map((name) => `${name} is missing.`).join(' ')}`);
+  });
+
+  it("falls back to the failure's words when the problems name no agent of the team", async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serverProblems.set('stranger', [unresolved('linear', 'Not yet.')]);
+    const { ports } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({
+      errorCode: 'connections_unresolved',
+      error: FAILURE_WORDS.connections_unresolved,
+    });
+  });
+
+  it('a team that names no server starts as before', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({ status: 'starting', errorCode: null, error: null });
+    expect(starts).toHaveLength(1);
+  });
+});
 
 describe('an event starts agent runs', () => {
   it("starts one orchestrator run for an opened pull request, with the plan's prompt and the head to check out", async () => {

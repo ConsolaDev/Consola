@@ -1,10 +1,10 @@
+import type { ServerProvider } from "@consola/harness-core";
 import type {
   EnvironmentId,
   OrchestrationV2ProviderFailureClass,
   ProviderInstanceId,
-  ServerProvider,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { Dispatch, SetStateAction } from "react";
 import {
   dismissProviderStatusBannerForSession,

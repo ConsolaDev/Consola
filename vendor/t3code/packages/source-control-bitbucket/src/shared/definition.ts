@@ -1,9 +1,11 @@
 import {
   makeProviderSettingsSchema,
   SettingsSecretValue,
+} from "@consola/harness-core";
+import {
   SourceControlProviderKind,
   TrimmedString,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {

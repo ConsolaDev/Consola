@@ -9,14 +9,16 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
+  type ScopedThreadRef,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
+import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
-  type ScopedThreadRef,
   ThreadId,
-  sessionGrantsScope,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";

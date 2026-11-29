@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
-  EnvironmentId,
-  ThreadId,
-  AuthFilesystemReadScope,
-  EnvironmentAuthorizationError,
   type FilesystemEntryMetadata,
   type FilesystemGetMetadataInput,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+  AuthFilesystemReadScope,
+  EnvironmentAuthorizationError,
+} from "@consola/conversation";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";

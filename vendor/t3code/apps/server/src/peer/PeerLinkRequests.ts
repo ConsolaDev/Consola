@@ -5,12 +5,6 @@
  * (provider CLIs abandon a long tool call): the answer reaches the agent as a notification.
  */
 import {
-  CommandId,
-  type EnvironmentId,
-  MessageId,
-  type NodeId,
-  type OrchestrationV2Notification,
-  type OrchestrationV2TurnItem,
   type OrchestratorMcpEnvironmentLinkInput,
   type OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpFailure,
@@ -18,17 +12,25 @@ import {
   PeerLinkError,
   PeerLinkRequestError,
   type PeerLinkRequestAnswerInput,
+} from "@t3tools/contracts";
+import {
+  CommandId,
+  type EnvironmentId,
+  MessageId,
+  type NodeId,
+  type OrchestrationV2Notification,
+  type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";

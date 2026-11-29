@@ -17,16 +17,18 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type {
-  EnvironmentId,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProjectId,
   ScheduledTask,
-  ScheduledTaskId,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliverySummary,
-  ThreadId,
 } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@consola/conversation";
 import {
   DEFAULT_WEBHOOK_PROMPT,
   emptyWebhookFilterDraft,
@@ -41,11 +43,13 @@ import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
-  ProviderInstanceId,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
-  trimAsciiWhitespace,
 } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  trimAsciiWhitespace,
+} from "@consola/conversation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -85,7 +89,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
-import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@t3tools/contracts";
+import { clampManagedRuntimeMode } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@consola/conversation";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
@@ -121,7 +126,7 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "..
 import { Skeleton } from "../ui/skeleton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {

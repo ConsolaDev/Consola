@@ -19,14 +19,16 @@ import {
 } from "@t3tools/client-runtime/thread-pull-requests";
 import type {
   ContextMenuItem,
+  PreviewSessionSnapshot,
+  ResolvedKeybindingsConfig,
+} from "@t3tools/contracts";
+import type {
   EnvironmentId,
   IssueTrackerKind,
-  PreviewSessionSnapshot,
   ProjectId,
   PullRequestState,
-  ResolvedKeybindingsConfig,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import {

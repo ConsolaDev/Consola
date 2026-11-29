@@ -4,13 +4,13 @@ import {
   useComposerDraftModelState,
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   type ModelSelection,
   type ProjectId,
   ProviderDriverKind,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,

@@ -4,7 +4,8 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@consola/conversation";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 

@@ -28,6 +28,8 @@ import {
   canDetachThreadProviderSession,
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
@@ -37,10 +39,8 @@ import {
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
-  type ScopedThreadRef,
-  type ServerProvider,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";

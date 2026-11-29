@@ -2,6 +2,8 @@ import {
   GUEST_PENDING_ATTACHMENT_BYTES_LIMIT,
   GUEST_PENDING_MESSAGE_LIMIT,
   GUEST_RESOLVED_MESSAGE_LIMIT,
+} from "@t3tools/contracts";
+import {
   type GuestMessageAttribution,
   type GuestMessageId,
   type OrchestrationMessageContext,
@@ -9,7 +11,7 @@ import {
   type OrchestrationV2ServerCommand,
   type ThreadGuestMessage,
   type ThreadGuestShare,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 

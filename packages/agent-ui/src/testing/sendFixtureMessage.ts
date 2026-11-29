@@ -7,7 +7,7 @@
  */
 import { connectHost } from '@consola/host/src/testing/t3Client.ts';
 import { loadReplay, sendMessage } from '@consola/host/src/testing/replay.ts';
-import { ORCHESTRATION_V2_WS_METHODS } from '@t3tools/contracts';
+import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 
 const [port = '', pass = '', sessionId = ''] = process.argv.slice(2);

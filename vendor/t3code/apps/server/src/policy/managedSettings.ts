@@ -1,12 +1,12 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  isRuntimeModeAbove,
   type ManagedPolicySetting,
   ProjectSettingsOverrides,
-  type RuntimeMode,
   ServerSettings,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
+import { type RuntimeMode } from "@consola/conversation";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";

@@ -1,9 +1,10 @@
-import type { AssetResource, ThreadId } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts";
+import type { ThreadId } from "@consola/conversation";
 import {
   audioMimeTypeFromExtension,
   mediaMimeType,
   mediaMimeTypeFromExtension,
-} from "@t3tools/shared/mediaPreview";
+} from "@consola/harness-core/shared/mediaPreview";
 
 import {
   classifyMarkdownImageSource,

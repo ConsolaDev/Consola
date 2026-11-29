@@ -13,7 +13,7 @@
  * session whose stop hangs; with `CONSOLA_TEST_EVENT_STREAM=ends`, the stream that keeps the
  * thread's snapshot current ends at once (`endEventsAfter`).
  */
-import type { RuntimeMode } from '@t3tools/contracts';
+import type { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { runHostProcess, sessionCommand } from '../bin.ts';

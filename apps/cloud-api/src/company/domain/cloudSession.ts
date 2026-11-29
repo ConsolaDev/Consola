@@ -25,6 +25,8 @@ export const CELL_FAILURE_CODES = {
   harnessNotOffered: 'harness_not_offered',
   /** The app could not compose a start the protocol reads from the factory's team. */
   agentRunInvalid: 'agent_run_invalid',
+  /** An agent of the run names an MCP server that does not resolve, so nothing ran. */
+  connectionsUnresolved: 'connections_unresolved',
 } as const;
 export type CellFailureCode = (typeof CELL_FAILURE_CODES)[keyof typeof CELL_FAILURE_CODES];
 

@@ -5,11 +5,11 @@ import {
   type EnvironmentRpcSubscriptionObservation,
 } from "@t3tools/client-runtime/rpc";
 import {
-  type BackgroundScope,
   type ClientActivityReportInput,
-  type EnvironmentId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { type BackgroundScope } from "@consola/harness-core";
+import { type EnvironmentId } from "@consola/conversation";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -5,7 +5,7 @@ import {
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import {
   isExecutableOnPath,
   isMissingExecutable,

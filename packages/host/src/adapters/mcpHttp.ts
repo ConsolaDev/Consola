@@ -15,7 +15,7 @@ import * as Effect from 'effect/Effect';
 import * as HttpIncomingMessage from 'effect/http/HttpIncomingMessage';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
-import type { ThreadId } from '@t3tools/contracts';
+import type { ThreadId } from '@consola/conversation';
 import {
   callToolResult,
   initializeResult,

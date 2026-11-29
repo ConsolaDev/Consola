@@ -1,19 +1,21 @@
-import type { ThreadId } from "@t3tools/contracts";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { ThreadId } from "@consola/conversation";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { isNetworkPath } from "@t3tools/shared/path";
 import {
-  clampHtmlRenderHeight,
   HTML_RENDER_COLUMN_WIDTH,
-  HTML_RENDER_MAX_TITLE_LENGTH,
   HTML_RENDER_MEASURE_FONTS,
   HTML_RENDER_MEASURE_WIDTHS,
   htmlRenderTheme,
   htmlRenderThemeFragment,
   injectHtmlRenderBootstrap,
-  type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
+import {
+  clampHtmlRenderHeight,
+  HTML_RENDER_MAX_TITLE_LENGTH,
+} from "@consola/harness-core/shared/htmlRender";
+import { type HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
 import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,

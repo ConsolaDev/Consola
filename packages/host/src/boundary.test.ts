@@ -23,10 +23,13 @@ const ANY_PACKAGE = '*';
 /** Every `node:` builtin, however it is spelled. */
 const NODE_BUILTINS = 'node:*';
 /**
- * t3's test kits: `@t3tools/provider-testing`, any package's `testing` entry
- * (`@t3tools/provider-claude/testing`), Codex's app-server replay
- * (`effect-codex-app-server/replay`), and any `testkit` module of the lifted server
- * (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests only.
+ * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
+ * package's `testing` entry (`@t3tools/provider-claude/testing`), and any `testkit` module of the
+ * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
+ * only. A kit is known by those names alone: a package that exports one under another name (a
+ * harness's `fixtures` entry, say) extends `matches`'s `TEST_KITS` case in the same change.
+ * Codex's app-server replay was one too until it left the copy with its package: as
+ * `@consola/codex-protocol/replay` it is a Consola package's, which no ring names (`NEVER`).
  */
 const TEST_KITS = 'test-kits';
 
@@ -41,9 +44,8 @@ type Layer = {
   noGlobals: string[];
   /**
    * The Consola packages it may import, each by its exact name (never a path inside it), though
-   * `NEVER` refuses every other: the contracts the host speaks and the interface it runs sandboxes
-   * through. A test file takes the list of the module it sits beside (`adapters/x.test.ts`,
-   * `adapters`'s).
+   * `NEVER` refuses every other: the contract the host speaks with its runner and its cell. A test
+   * file takes the list of the module it sits beside (`adapters/x.test.ts`, `adapters`'s).
    */
   consola: string[];
   /**
@@ -68,17 +70,76 @@ const MACHINE_GLOBALS = [
 ];
 
 /**
- * What a runner and its cell say to each other (MIT). It does no I/O, so every ring may name it.
+ * What a runner, its cell and the session hosts it starts say to each other (MIT). It does no
+ * I/O, so every ring may name it.
  */
 const RUNNER_PROTOCOL = '@consola/runner-protocol';
-/** The sandbox interface (`sandboxesFrom`) and its fake: the outer rings run sandboxes with it. */
-const SANDBOX = '@consola/sandbox';
 /**
- * The E2B provider, an entry point of its own so nothing else loads E2B's SDK: only the wiring
- * builds it, from the runner's key (`productionProvider`), and loads it only then (a dynamic
- * `import()`), so a session's host, which runs the same file, never loads E2B's SDK.
+ * A conversation's wire (MIT): the thread's ids, items, commands and RPC methods, forked out of
+ * t3's contracts and shared. It does no I/O, so every ring may name it: the package and each of
+ * its entry points (`@consola/conversation/socketFrameParts`), read from its `exports`.
  */
-const SANDBOX_E2B = '@consola/sandbox/e2b';
+const CONVERSATION = '@consola/conversation';
+const CONVERSATION_ENTRIES = Object.keys(
+  (
+    JSON.parse(readFileSync(join(SRC, '../../conversation/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+).map((entry) => (entry === '.' ? CONVERSATION : `${CONVERSATION}/${entry.slice(2)}`));
+/**
+ * What every harness builds on (MIT), forked out of t3's provider-core and the harness parts of
+ * its contracts and shared, in two sides read from its `exports`. Its contract side (the root,
+ * `client` and `modelShortName`: the provider and instance shapes, settings, model selection,
+ * labels) does no I/O, so every ring may name it. Its server side (`@consola/harness-core/server/…`:
+ * the adapter contract, drivers, the host's port, the CLI helpers) is Node code, which the rings
+ * that run t3's runtime may name, never `core`.
+ */
+const HARNESS_CORE = '@consola/harness-core';
+const HARNESS_CORE_ENTRIES = Object.keys(
+  (
+    JSON.parse(readFileSync(join(SRC, '../../harness-core/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+).map((entry) => (entry === '.' ? HARNESS_CORE : `${HARNESS_CORE}/${entry.slice(2)}`));
+const HARNESS_CORE_CONTRACT = HARNESS_CORE_ENTRIES.filter(
+  (entry) => !entry.startsWith(`${HARNESS_CORE}/server/`),
+);
+/**
+ * What harness tests run against (MIT), forked out of t3's provider-testing: replays of recorded
+ * transcripts, fake CLIs, a provider host for tests. A test kit (`TEST_KITS`), so only `testing`
+ * and the tests may name it, each of its entry points read from its `exports` (it has no root).
+ */
+const HARNESS_TESTING = '@consola/harness-testing';
+const HARNESS_TESTING_ENTRIES = Object.keys(
+  (
+    JSON.parse(readFileSync(join(SRC, '../../harness-testing/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
+/**
+ * The harnesses the host registers that have left the copy (MIT, forked out of t3's provider
+ * packages): their drivers and run adapters, Node code, each entry point read from its
+ * `exports` (none has a root). The rings that run t3's runtime may name them, as they name
+ * harness-core's Node side, never `core`; an entry named `testing` stays a test kit
+ * (`TEST_KITS`), refused outside `testing` and the tests.
+ */
+const HARNESSES = [
+  '@consola/harness-acp-registry',
+  '@consola/harness-opencode',
+  '@consola/harness-pi',
+];
+const HARNESS_ENTRIES = HARNESSES.flatMap((name) =>
+  Object.keys(
+    (
+      JSON.parse(
+        readFileSync(join(SRC, `../../${name.slice('@consola/'.length)}/package.json`), 'utf8'),
+      ) as { exports: Record<string, unknown> }
+    ).exports,
+  ).map((entry) => (entry === '.' ? name : `${name}/${entry.slice(2)}`)),
+);
 
 const LAYERS: Layer[] = [
   {
@@ -88,8 +149,9 @@ const LAYERS: Layer[] = [
     reaches: ['core'],
     refuses: [NODE_BUILTINS, 'effect/process', 'ws', 'jose'],
     noGlobals: MACHINE_GLOBALS,
-    // The protocol's types and readers, never the sandboxes: starting one is the adapters'.
-    consola: [RUNNER_PROTOCOL],
+    // The protocol's and the wire's types and readers, and the harnesses' shapes, never the
+    // harnesses' Node side.
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_CONTRACT],
   },
   {
     // Effect services over the vendored packages. Free to use them and `core`, never the
@@ -98,14 +160,24 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
   {
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, SANDBOX],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
@@ -116,7 +188,13 @@ const LAYERS: Layer[] = [
     refuses: [],
     noGlobals: [],
     testSeams: true,
-    consola: [RUNNER_PROTOCOL, SANDBOX],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+      ...HARNESS_TESTING_ENTRIES,
+    ],
   },
   // The bin: signal handlers first, then the program, loaded from `bin.ts` alone. No package,
   // so its handlers are in place before anything loads.
@@ -127,13 +205,18 @@ const LAYERS: Layer[] = [
     noGlobals: [],
     consola: [],
   },
-  // The one wiring file, where everything meets, and the one place a real provider is made.
+  // The one wiring file, where everything meets.
   {
     at: 'bin',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, SANDBOX, SANDBOX_E2B],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
 ];
 
@@ -236,30 +319,6 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
   return specifiers;
 }
 
-/**
- * The module specifiers a source file loads as it loads: each `import` and `export … from` but one
- * of types alone (`import type`, `export type`), which compiling drops. A dynamic `import()` loads
- * only once it runs, and a `require()` (which the host's ESM does not use) is not looked for.
- */
-function loadedWithModuleOf(source: string, fileName = 'x.ts'): string[] {
-  const tree = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
-  return tree.statements.flatMap((statement) => {
-    if (ts.isImportDeclaration(statement)) {
-      if (statement.importClause?.isTypeOnly) return [];
-      return ts.isStringLiteralLike(statement.moduleSpecifier)
-        ? [statement.moduleSpecifier.text]
-        : [NON_LITERAL];
-    }
-    if (ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined) {
-      if (statement.isTypeOnly) return [];
-      return ts.isStringLiteralLike(statement.moduleSpecifier)
-        ? [statement.moduleSpecifier.text]
-        : [NON_LITERAL];
-    }
-    return [];
-  });
-}
-
 /** Objects whose members are globals, so `globalThis.fetch` refers to `fetch`. */
 const GLOBAL_OBJECTS = new Set(['globalThis', 'global', 'window', 'self']);
 
@@ -360,9 +419,7 @@ function matches(pattern: string, specifier: string): boolean {
   if (pattern === NODE_BUILTINS) return isBuiltin(specifier);
   if (pattern === TEST_KITS) {
     return (
-      packageName(specifier) === '@t3tools/provider-testing' ||
-      specifier === 'effect-codex-app-server/replay' ||
-      specifier.startsWith('effect-codex-app-server/replay/') ||
+      packageName(specifier) === HARNESS_TESTING ||
       /\/testing$/.test(specifier) ||
       /(^|\/)testkit\//.test(specifier) ||
       /\.testkit\.ts$/.test(specifier)
@@ -382,12 +439,22 @@ function layerOf(path: string): Layer | null {
 }
 
 /**
+ * Tests that sit beside no module of their own, and the module each tests: `bundle.test.ts` tests
+ * the bin as `scripts/bundle.ts` bundles it, and reads what it prints as the runner does.
+ */
+const TESTED_MODULE: Readonly<Record<string, string>> = { 'bundle.test.ts': 'bin' };
+
+/**
  * The Consola packages `file` may import: its layer's, or, for a test, the layer of the module it
- * sits beside (`bin.test.ts` is `bin`'s; `boundary.test.ts` beside no module takes none).
+ * sits beside or tests (`bin.test.ts` and `bundle.test.ts` are `bin`'s; `boundary.test.ts` beside
+ * no module takes none), and the test kit, `@consola/harness-testing`, as every test could name
+ * t3's `provider-testing` before it left the copy.
  */
 function consolaAllowedIn(file: string): string[] {
-  const module = file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
-  return layerOf(module)?.consola ?? [];
+  const module = TESTED_MODULE[file] ?? file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
+  const layer = layerOf(module);
+  if (!layer) return [];
+  return isTestFile(file) ? [...layer.consola, ...HARNESS_TESTING_ENTRIES] : layer.consola;
 }
 
 /**
@@ -498,18 +565,20 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', 't3/orchestration-v2/Orchestrator.ts', true],
     ['runtime/x.ts', 'node:path', true],
     ['runtime/x.ts', './drivers.ts', true],
-    ['runtime/x.ts', '@t3tools/provider-testing/replayWorkspace', false],
+    ['runtime/x.ts', '@consola/harness-testing/replayWorkspace', false],
     ['runtime/x.ts', '@t3tools/provider-claude/testing', false],
     ['runtime/x.ts', '@t3tools/server-orchestration/testing', false],
     ['runtime/x.ts', 't3/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
     ['runtime/x.ts', 't3/mcp/McpSessionRegistry.testkit.ts', false],
-    ['runtime/x.ts', 'effect-codex-app-server/replay', false],
-    ['adapters/x.ts', 'effect-codex-app-server/replay', false],
-    ['runtime/x.ts', 'effect-codex-app-server', true],
-    ['runtime/x.test.ts', 'effect-codex-app-server/replay', true],
+    // The protocol clients forked out of the copy are Consola packages, which no ring names: the
+    // harnesses that speak them will import them, not the host.
+    ['runtime/x.ts', '@consola/codex-protocol/client', false],
+    ['runtime/x.ts', '@consola/acp-protocol/client', false],
+    ['runtime/x.ts', '@consola/codex-protocol/replay', false],
+    ['runtime/x.test.ts', '@consola/codex-protocol/replay', false],
     ['runtime/x.test.ts', '@t3tools/provider-claude/testing', true],
     ['adapters/x.ts', '@t3tools/provider-claude/testing', false],
-    ['bin.ts', '@t3tools/provider-testing/replayGate', false],
+    ['bin.ts', '@consola/harness-testing/replayGate', false],
     ['runtime/x.ts', '../testing/machine.ts', false],
     ['adapters/x.ts', '../testing/machine.ts', false],
     ['bin.ts', './testing/machine.ts', false],
@@ -539,32 +608,96 @@ describe('the dependency rule', () => {
     ['adapters/x.ts', '@consola/automation-engine', false],
     ['core/x.test.ts', '../adapters/ws.ts', true],
     ['x.test.ts', '@consola/factory-spec', false],
-    // The two Consola packages the host builds on: the runner protocol in every ring, the
-    // sandbox interface outside `core` and `runtime`, each by its own name only.
+    // The Consola packages the host builds on: the runner protocol and the conversation's wire
+    // in every ring, each by its own name (or an entry point it exports) only. The sandboxes and
+    // the runner are the runner's (`@consola/runner`): no file of the host's names them.
     ['core/x.ts', '@consola/runner-protocol', true],
     ['runtime/x.ts', '@consola/runner-protocol', true],
     ['adapters/x.ts', '@consola/runner-protocol', true],
     ['testing/x.ts', '@consola/runner-protocol', true],
     ['bin.ts', '@consola/runner-protocol', true],
-    ['adapters/x.ts', '@consola/sandbox', true],
-    ['testing/x.ts', '@consola/sandbox', true],
-    ['bin.ts', '@consola/sandbox', true],
-    ['core/x.ts', '@consola/sandbox', false],
-    ['runtime/x.ts', '@consola/sandbox', false],
     ['core/x.test.ts', '@consola/runner-protocol', true],
-    ['adapters/x.test.ts', '@consola/sandbox', true],
-    ['bin.test.ts', '@consola/sandbox', true],
-    ['core/x.test.ts', '@consola/sandbox', false],
     ['x.test.ts', '@consola/runner-protocol', false],
-    // E2B's provider is made in the wiring alone.
-    ['bin.ts', '@consola/sandbox/e2b', true],
-    ['bin.test.ts', '@consola/sandbox/e2b', true],
-    ['core/x.ts', '@consola/sandbox/e2b', false],
-    ['runtime/x.ts', '@consola/sandbox/e2b', false],
-    ['adapters/x.ts', '@consola/sandbox/e2b', false],
-    ['testing/x.ts', '@consola/sandbox/e2b', false],
-    ['adapters/x.test.ts', '@consola/sandbox/e2b', false],
-    ['main.ts', '@consola/sandbox/e2b', false],
+    ['bundle.test.ts', '@consola/runner-protocol', true],
+    ['bundle.test.ts', '@consola/sandbox', false],
+    ['core/x.ts', '@consola/conversation', true],
+    ['runtime/x.ts', '@consola/conversation', true],
+    ['adapters/x.ts', '@consola/conversation', true],
+    ['testing/x.ts', '@consola/conversation', true],
+    ['bin.ts', '@consola/conversation', true],
+    ['adapters/x.ts', '@consola/conversation/socketFrameParts', true],
+    ['core/x.ts', '@consola/conversation/orchestrationV2ThreadError', true],
+    ['adapters/x.test.ts', '@consola/conversation', true],
+    ['main.ts', '@consola/conversation', false],
+    ['x.test.ts', '@consola/conversation', false],
+    ['adapters/x.ts', '@consola/conversation/src/index.ts', false],
+    ['adapters/x.ts', '@consola/conversation/rpc', false],
+    // What every harness builds on: its contract side in every ring, its Node side where t3's
+    // runtime runs, never in `core`.
+    ['core/x.ts', '@consola/harness-core', true],
+    ['core/x.ts', '@consola/harness-core/client', true],
+    ['runtime/x.ts', '@consola/harness-core', true],
+    ['runtime/x.ts', '@consola/harness-core/server/driver', true],
+    ['adapters/x.ts', '@consola/harness-core/server/ProviderHost', true],
+    ['testing/x.ts', '@consola/harness-core/server/textGeneration', true],
+    ['bin.ts', '@consola/harness-core', true],
+    ['runtime/x.test.ts', '@consola/harness-core/server/HostProcess', true],
+    ['core/x.ts', '@consola/harness-core/server/driver', false],
+    ['core/x.test.ts', '@consola/harness-core/server/driver', false],
+    ['main.ts', '@consola/harness-core', false],
+    ['x.test.ts', '@consola/harness-core', false],
+    ['runtime/x.ts', '@consola/harness-core/src/index.ts', false],
+    ['runtime/x.ts', '@consola/harness-core/server', false],
+    // The harnesses forked out of the copy: where t3's runtime runs, never in `core`, each entry
+    // point by its own name, and a `testing` entry only where a test kit may be.
+    ['runtime/x.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.ts', '@consola/harness-opencode/server/OpenCodeRuntime', true],
+    ['runtime/x.ts', '@consola/harness-pi/server', true],
+    ['adapters/x.ts', '@consola/harness-pi/client', true],
+    ['testing/x.ts', '@consola/harness-opencode/testing', true],
+    ['bin.ts', '@consola/harness-pi/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/testing', true],
+    ['core/x.ts', '@consola/harness-opencode/server', false],
+    ['core/x.ts', '@consola/harness-pi/client', false],
+    ['main.ts', '@consola/harness-pi/server', false],
+    ['x.test.ts', '@consola/harness-opencode/server', false],
+    ['runtime/x.ts', '@consola/harness-opencode/testing', false],
+    ['runtime/x.ts', '@consola/harness-opencode', false],
+    ['runtime/x.ts', '@consola/harness-pi/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-opencode/server/usage', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server/AcpRegistrySupport', true],
+    ['adapters/x.ts', '@consola/harness-acp-registry/client', true],
+    ['testing/x.ts', '@consola/harness-acp-registry/testing', true],
+    ['bin.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.test.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.test.ts', '@consola/harness-acp-registry/testing', true],
+    ['core/x.ts', '@consola/harness-acp-registry/server', false],
+    ['core/x.ts', '@consola/harness-acp-registry/client', false],
+    ['main.ts', '@consola/harness-acp-registry/server', false],
+    ['x.test.ts', '@consola/harness-acp-registry/server', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/testing', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server/probe', false],
+    // Grok, Kiro and FX left the copy too, but the host registers none of them.
+    ['runtime/x.ts', '@consola/harness-grok/server', false],
+    ['runtime/x.ts', '@consola/harness-kiro/server', false],
+    ['runtime/x.ts', '@consola/harness-fx/server', false],
+    ['runtime/x.ts', '@consola/harness-acp/server/adapter', false],
+    // The test kit harness tests run against: in `testing` and the tests, never anywhere else,
+    // each entry point by its own name (it has no root).
+    ['testing/x.ts', '@consola/harness-testing/replayWorkspace', true],
+    ['testing/x.ts', '@consola/harness-testing/fakeCli', true],
+    ['runtime/x.test.ts', '@consola/harness-testing/TestProviderHost', true],
+    ['bin.test.ts', '@consola/harness-testing/fakeCli', true],
+    ['core/x.ts', '@consola/harness-testing/replayGate', false],
+    ['adapters/x.ts', '@consola/harness-testing/replayTranscript', false],
+    ['main.ts', '@consola/harness-testing/fakeCli', false],
+    ['x.test.ts', '@consola/harness-testing/fakeCli', false],
+    ['testing/x.ts', '@consola/harness-testing', false],
+    ['testing/x.ts', '@consola/harness-testing/src/fakeCli.ts', false],
     ...[
       'core/x.ts',
       'runtime/x.ts',
@@ -572,10 +705,17 @@ describe('the dependency rule', () => {
       'testing/x.ts',
       'bin.ts',
       'bin.test.ts',
+      'adapters/x.test.ts',
     ].flatMap((file) =>
-      ['@consola/agent-ui', '@consola/cloud-api', '@consola/sandbox/dist/index.js'].map(
-        (specifier): [string, string, boolean] => [file, specifier, false],
-      ),
+      [
+        '@consola/agent-ui',
+        '@consola/cloud-api',
+        '@consola/runner',
+        '@consola/runner/src/core/runnerDecisions.ts',
+        '@consola/sandbox',
+        '@consola/sandbox/e2b',
+        '@consola/sandbox/dist/index.js',
+      ].map((specifier): [string, string, boolean] => [file, specifier, false]),
     ),
     ['adapters/x.ts', '@consola/runner-protocol/dist/index.js', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
@@ -680,26 +820,5 @@ describe('the dependency rule', () => {
     expect(violationsOf('core/x.ts', 'const m = await import(name);')).toEqual([
       'core/x.ts imports <non-literal specifier>',
     ]);
-  });
-
-  it("bin.ts loads E2B's provider only when a runner asks for it, so a session's host never loads E2B's SDK", () => {
-    const bin = readFileSync(join(SRC, 'bin.ts'), 'utf8');
-    expect(importsOf(bin, 'bin.ts')).toContain(SANDBOX_E2B);
-    expect(loadedWithModuleOf(bin, 'bin.ts')).not.toContain(SANDBOX_E2B);
-  });
-
-  it('the checker tells what loads with a module from what loads once it runs', () => {
-    expect(loadedWithModuleOf(`import { E2BProvider } from '${SANDBOX_E2B}';`)).toEqual([
-      SANDBOX_E2B,
-    ]);
-    expect(loadedWithModuleOf(`export { E2BProvider } from '${SANDBOX_E2B}';`)).toEqual([
-      SANDBOX_E2B,
-    ]);
-    expect(loadedWithModuleOf(`import '${SANDBOX_E2B}';`)).toEqual([SANDBOX_E2B]);
-    expect(loadedWithModuleOf(`import type { E2BProvider } from '${SANDBOX_E2B}';`)).toEqual([]);
-    expect(loadedWithModuleOf(`export type { E2BProvider } from '${SANDBOX_E2B}';`)).toEqual([]);
-    expect(
-      loadedWithModuleOf(`const load = async () => (await import('${SANDBOX_E2B}')).E2BProvider;`),
-    ).toEqual([]);
   });
 });

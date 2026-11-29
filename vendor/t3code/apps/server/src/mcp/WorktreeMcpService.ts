@@ -1,9 +1,6 @@
 import {
-  CommandId,
   type GitCommandError,
   type TaskFolderError,
-  MessageId,
-  type ProjectId,
   WorktreeMcpFailure,
   type WorktreeMcpContinuationStatus,
   type WorktreeMcpHandoffInput,
@@ -13,6 +10,11 @@ import {
   type VcsListRefsInput,
   type VcsListRefsResult,
 } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  type ProjectId,
+} from "@consola/conversation";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

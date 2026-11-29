@@ -1,10 +1,10 @@
 import type { AgentRun } from '@consola/runner-protocol';
-import { ProjectId, ThreadId } from '@t3tools/contracts';
+import { ProjectId, ThreadId } from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2StoredEvent,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 // @effect-diagnostics nodeBuiltinImport:off - A follow-up's ids carry a SHA-256 of its message.
 import { createHash } from 'node:crypto';
 import * as Duration from 'effect/Duration';

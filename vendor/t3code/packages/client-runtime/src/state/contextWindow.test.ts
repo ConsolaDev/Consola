@@ -1,12 +1,14 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
+import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   formatClaudeResumeCompactionQuestion,

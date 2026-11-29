@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { routineSpan } from "@t3tools/shared/observability";
+import { routineSpan } from "@consola/harness-core/shared/observability";
 
 // Enough for a client that was away for a while to catch up; older news is in the stores.
 const KEPT = 1_000;

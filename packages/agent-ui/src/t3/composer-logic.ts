@@ -1,9 +1,9 @@
 import type { ClientSettings } from "@t3tools/contracts/settings";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import type {
   AssistantCitation,
   EnvironmentId,
-  ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
 import {
   serializeAssistantCitation,

@@ -76,11 +76,31 @@ AGPL, between the browser and every cloud session's host),
 `packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
-(`@consola/runner-protocol`, MIT), `packages/host` (`@consola/host`, AGPL),
+(`@consola/runner-protocol`, MIT), `packages/conversation`
+(`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
+copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
+harness builds on, forked out of t3's copy), `packages/harness-opencode` and
+`packages/harness-pi` (`@consola/harness-opencode` and `@consola/harness-pi`,
+MIT, OpenCode's and Pi's harnesses, forked out of t3's copy),
+`packages/harness-testing`
+(`@consola/harness-testing`, MIT, what harness tests run against, forked out of
+t3's copy, for tests only), `packages/harness-acp` (`@consola/harness-acp`, MIT,
+the shared adapter the ACP harnesses are built on, forked out of t3's copy),
+`packages/harness-grok`, `packages/harness-kiro`, `packages/harness-fx` and
+`packages/harness-acp-registry` (`@consola/harness-grok` and the rest, MIT, the
+ACP harnesses on it, forked out of t3's copy),
+`packages/harness-antigravity` (`@consola/harness-antigravity`, MIT,
+Antigravity's harness on `harness-acp`, out of t3's lifted server; no host
+registers it yet),
+`packages/runner` (`@consola/runner`, AGPL, a
+workspace's runner, which starts every cloud session's sandbox), `packages/host`
+(`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
-app, the session gateway, a runner on local sandboxes and t3's client, with
-no credential) and the copied
+app, the session gateway, the runner on local sandboxes and t3's client, with
+no credential), the packages forked out of t3code (`packages/acp-protocol`,
+`@consola/acp-protocol`, and `packages/codex-protocol`,
+`@consola/codex-protocol`, both MIT) and the copied
 t3code packages under `vendor/t3code/` ("Vendored t3code", below). Turborepo
 orchestrates builds, tests, and typechecking; the root runs leave `vendor/`
 out. Paths below beginning with `src/`, `scripts/`, or `dist/` are relative to
@@ -116,7 +136,10 @@ every package that depends on them), and each job runs for those alone, so
 a change to one cloud app never starts the desktop's macOS jobs. A new
 workspace package gets its own job without the workflow naming it, except
 under `vendor/`: the copied t3code packages are checked together, with their
-own scripts, in the `vendor` job. `@consola/agent-ui` has a job of its own,
+own scripts, in the `vendor` job. A package's job runs its typecheck, tests
+and build, and its `generate:check` when it has one (the protocol clients,
+whose code is checked against the release it is generated from, over the
+network, with the run's token). `@consola/agent-ui` has a job of its own,
 like the website, for its browser tests and the checks of its built library.
 The script also holds four rules the package graph cannot see:
 
@@ -138,7 +161,9 @@ ruleset requires. It passes when every job it waits on passed or was
 skipped. Desktop E2E runs but does not block a merge yet, because main has
 known failures. CodeQL (`codeql.yml`) and a dependency review run on every
 pull request, and the lint job checks every installed dependency's licence
-(`.github/scripts/check-licenses.mjs`).
+(`.github/scripts/check-licenses.mjs`) and that no package lists one made for
+tests (`@consola/harness-testing`) outside `devDependencies`
+(`.github/scripts/check-test-only-packages.mjs`).
 
 ## Architecture Overview
 
@@ -268,8 +293,10 @@ cookie, since its state is signed for the workspace, the factory and the
 person, and Slack's events (`POST /api/slack/events/{factoryId}`) are signed
 with the app's signing secret and sit outside the origin check. The secrets
 the app keeps for a connection (a Slack app's client and signing secrets and
-bot token) are sealed with AES-256-GCM under `CONNECTION_SECRETS_KEY`, by
-`company/adapters/sealing` alone; without the key Slack is off.
+bot token, and an MCP connection's API key) are sealed with AES-256-GCM under
+`CONNECTION_SECRETS_KEY`, by `company/adapters/sealing` alone; without the
+key Slack and MCP connections are off, and rotating it makes every MCP
+connection read `needs_reconnect` until its key is entered again.
 `SLACK_PUBLIC_URL` (a tunnel in development) is where Slack reaches the API,
 else `PUBLIC_URL`.
 
@@ -302,8 +329,10 @@ tests, which drive it as a runner would), imports
 `packages/runner-protocol` (`@consola/runner-protocol`, MIT), what the app
 and its runners say to each other: the runner socket's messages, the readers
 of a repository and a harness, the session pass's claims, the lines a session
-host prints for its runner, and a follow-up the app sends an agent run's host.
-It does no
+host prints for its runner, a follow-up the app sends an agent run's host, and
+the frame of an ended session's record, which the app keeps without opening
+its items, with the numbered batches, acks and seal that copy it out of the
+sandbox. It does no
 I/O, so any layer of `company` may import it; before changing it, read
 `packages/runner-protocol/AGENTS.md`. `company` also imports
 `packages/factory-spec` (`@consola/factory-spec`), the factory files' schema
@@ -390,8 +419,8 @@ Consola answers in the Slack thread (`apps/cloud-api/AGENTS.md`, "Requests from
 Slack"). A factory needs no repository: one whose `factory.yml` lists none (or
 that has no `factory.yml`) has its request from Slack start in a sandbox whose
 working folder is empty and that holds no git token, so its agents can push
-nowhere (`session.start` leaves `repository` out; `packages/host/AGENTS.md`,
-"The `runner` command"). Nothing
+nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
+"A session with no repository"). Nothing
 in the steps design depends on it. Known gap: the sandbox holds the runner's own
 git token and loads the pull request's own `.claude` settings, whoever opened it,
 so a runner serves agent runs only on repositories whose contributors are
@@ -407,18 +436,99 @@ forks them, and a change is no longer recorded file by file in `vendor/t3code/UP
 Outside the port, the old rules hold until 42.56 (CON-224) removes them for good: never edit a
 copied file there or in `packages/agent-ui/src/t3/` (Biome ignores them), and record a change
 that cannot be avoided, and every file copied, in `vendor/t3code/UPSTREAM.md`, in the same
-commit. Two Consola packages build on it:
+commit. The forks so far (`UPSTREAM.md`, "Forked out of this folder"):
+`packages/conversation` (`@consola/conversation`, MIT, t3's `LICENSE`), the thread's wire out
+of `contracts` and `shared` (42.2): its ids, items, commands, stream items, the thread's RPC
+methods (`WsThreadRpcGroup`, which `contracts`' `WsRpcGroup` merges) and MCP apps' shapes and
+checks, importing only the modules of `effect` it lists and `@consola/runner-protocol`, and
+doing no I/O (its `boundary.test.ts`), and, Consola's own, the envelope of an ended session's
+record (42.4, `@consola/conversation/conversationRecord`): the record's events, around a frame
+that is `runner-protocol`'s, so the runner and cloud-api keep a record without opening an item.
+Everything that speaks the wire imports it, the copied packages and `agent-ui`'s copy included.
+And `packages/harness-core` (`@consola/harness-core`, MIT, t3's
+`LICENSE`), what every harness builds on (42.3): t3's `provider-core` (the adapter and driver
+contracts, the host's port, snapshots, maintenance, text generation), the harness parts of
+`contracts` (the provider and instance shapes, each harness's settings and their forms, model
+selection, usage limits) and every helper of `shared` that more than one harness imports, or a
+harness and the orchestration (`model`, `toolOutput`, `AgentScope`, `HostProcess`, `shell`, …),
+one copy each so the harness forks never race to move one. Its contract side (the root, `client`
+and `shared/`) does no I/O and loads in a browser; its `server/` side is Node code, which
+`agent-ui`'s build refuses; it imports no workspace package but `@consola/conversation` (its
+`boundary.test.ts`). A harness reads the host's settings through
+`ProviderHostSettings`, the eight fields of t3's `ServerSettings` it needs, which `ServerSettings`
+takes from it. And `packages/harness-testing` (`@consola/harness-testing`, MIT, t3's `LICENSE`),
+what harness tests run against (42.6): t3's `provider-testing` (replays of recorded transcripts,
+their gates and checkout, fake CLIs, a provider host for tests) and the fixture helpers a forked
+test takes from it rather than from `shared` (`gitRepositoryEnv`, `symlinks`), importing no
+workspace package but `harness-core` and `conversation` (its `boundary.test.ts`). It is for tests
+only: no package lists it outside `devDependencies`, by name, alias or path
+(`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). And `packages/harness-acp`
+(`@consola/harness-acp`, MIT, t3's `LICENSE`), the shared adapter the Agent Client Protocol
+harnesses are built on (42.7): t3's `provider-acp` (the ACP session runtime, the adapter over
+harness-core's contract, the client's file, terminal and permission policy, the MCP-over-ACP
+bridge), which Grok, Kiro, FX, the ACP registry and Antigravity build on, importing no workspace
+package but `harness-core`, `conversation` and `acp-protocol` (its `boundary.test.ts`). And the four
+harnesses on it (42.8), each MIT with t3's `LICENSE`: `packages/harness-grok` (`grok agent stdio`),
+`packages/harness-kiro` (`kiro-cli acp`), `packages/harness-fx` (`fx acp`) and
+`packages/harness-acp-registry` (any agent in the ACP registry: Claude ACP, Copilot, Devin, Droid,
+Kimi and others), t3's `provider-grok`, `provider-kiro`, `provider-fx` and
+`provider-acp-registry`, each importing no workspace package but `harness-core`, `conversation`,
+`acp-protocol` and `harness-acp`; the host registers the ACP registry alone of them. And two
+harnesses, `packages/harness-opencode` (`@consola/harness-opencode`) and `packages/harness-pi`
+(`@consola/harness-pi`), both MIT with t3's `LICENSE` (42.9): t3's `provider-opencode` (over
+OpenCode's SDKs; its OpenCode Go read stays behind t3's usage access, which the host refuses
+every harness) and `provider-pi` (RPC over stdio with `pi --mode rpc`, no SDK), each importing no
+workspace package but `harness-core` and `conversation`. Every harness's client side (`client`,
+`settings`) loads in a browser (its `boundary.test.ts`); `agent-ui`'s build lets in no other
+entry of a harness package, and no path to its other files. And
+`packages/harness-antigravity` (`@consola/harness-antigravity`, MIT, t3's `LICENSE`),
+Antigravity's harness (42.13): the Antigravity files of t3's lifted server (its adapter and
+driver over `harness-acp`, sign-in, managed runtime, status probe, skills, usage reader and text
+generation) with t3's tests of them, a browser-safe `client` and `settings`, and a `server`
+entry point that no host registers yet, importing no workspace package but `harness-acp`,
+`acp-protocol`, `harness-core` and `conversation` (its `boundary.test.ts`). A fork keeps
+t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
+checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
+Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
+copy:
 `packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
-serves t3's RPC behind a session pass, and in its runner role (`consola-host runner`) starts
-sessions in sandboxes through `@consola/sandbox` (on E2B, from the `consola-session` template in
-`packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
-speaking `@consola/runner-protocol` to the cloud app (the only two Consola packages it imports), and
+serves t3's RPC behind a session pass, the Consola packages it imports being
+`@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core` and the harnesses
+it registers that have left the copy (`@consola/harness-acp-registry`,
+`@consola/harness-opencode`, `@consola/harness-pi`), and, in its tests,
+`@consola/harness-testing`, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
-t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Read each
-one's `AGENTS.md` before changing it. The copied packages' own checks are not part of
+t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Beside them,
+`packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
+it dials the cloud app's runner socket and starts each session in a sandbox through
+`@consola/sandbox` (on E2B, from the `consola-session` template in
+`packages/host/sandbox-template/`, which runs the host from a bundle that is never published),
+speaking `@consola/runner-protocol` (the only two Consola packages it imports). It imports
+nothing from the copy and loads no agent code: no t3 code, agent SDK, orchestration, harness,
+conversation package or host, which its boundary test and a test of the modules it loads keep
+true. It still leans on the copy's tooling, as the host does: its `tsconfig.json` extends
+`vendor/t3code/tsconfig.base.json` (Effect's language-service rules), and its `effect`,
+`@effect/platform-node`, `@types/node` and `vite-plus` versions are t3's `catalog:` entries in
+`pnpm-workspace.yaml`, so both move out of `vendor/` before it goes (CON-224). Read each one's
+`AGENTS.md` before changing it. The copied packages' own checks are not part of
 `pnpm test` or `pnpm typecheck`: run
 `pnpm run test:vendor` and `pnpm run typecheck:vendor` (CI's `vendor` job, on Linux, where a
 few of t3's tests assume Linux and fail on macOS).
+
+A fork leaves `vendor/t3code/` for `packages/<name>` under `@consola/<name>`, stays MIT with
+t3's `LICENSE`, keeps t3's toolchain (Effect 4, `effect-tsgo`, Vite+) and renames its Effect
+service keys to start with its package name (effect-tsgo's `deterministicKeys`). Every importer,
+in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
+A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
+job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
+`conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,
+`harness-antigravity`, `harness-opencode` and `harness-pi` (above), the forks so far are the
+two generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
+`packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
+protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's
+`package` job runs for any package that has it, fails unless the committed code is what that
+release generates (ACP's assets checked by their sha256, Codex's tag by its commit); its README
+says how to move to the next release.
 
 ## Critical Patterns
 
@@ -1665,7 +1775,8 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
 
 - **Packages other people build against are MIT.** Plugin API types
   (`@consola/plugin-types`), the `factory-spec` schema, the runner protocol
-  (`@consola/runner-protocol`), integration manifest
+  (`@consola/runner-protocol`), a conversation's wire (`@consola/conversation`,
+  a fork of t3's code that keeps t3's notice), integration manifest
   formats: anything a third party compiles against gets its own MIT `LICENSE`
   and `"license": "MIT"`, so plugin and integration authors choose their own
   license. Such a package must not import from `apps/*` — that would pull

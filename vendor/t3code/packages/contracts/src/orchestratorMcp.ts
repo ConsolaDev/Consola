@@ -1,49 +1,49 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-
-import { AuthMcpClientAccess } from "./auth.ts";
-import {
-  ContextTransferId,
-  EnvironmentId,
-  IsoDateTime,
-  MessageId,
-  NodeId,
-  NonNegativeInt,
-  PositiveInt,
-  ProjectId,
-  RunId,
-  RuntimeRequestId,
-  ScheduledTaskId,
-  SecretRef,
-  ThreadId,
-  TrimmedNonEmptyString,
-  TurnItemId,
-} from "./baseSchemas.ts";
 import {
   ScheduledTaskRunStatus,
   ScheduledTaskSchedule,
   ScheduledTaskUpsertSchedule,
 } from "./scheduledTask.ts";
-import { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "./providerPolicy.ts";
-import { PullRequestState } from "./pullRequest.ts";
-import {
-  ThreadLinkedPullRequest,
-  ThreadPullRequestKey,
-  ThreadPullRequestLinkSource,
-} from "./threadPullRequest.ts";
 import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
-import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
+  AuthMcpClientAccess,
+  ContextTransferId,
+  EnvironmentId,
+  IsoDateTime,
+  LastThreadTitleRegeneration,
+  MessageId,
+  NodeId,
+  NonNegativeInt,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
-} from "./orchestrationV2.ts";
-import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+  PositiveInt,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderInteractionMode,
+  ProviderOptionSelection,
+  ProviderOptionSelectionValue,
+  ProviderRequestKind,
+  PullRequestState,
+  RunId,
+  RuntimeMode,
+  RuntimeRequestId,
+  ScheduledTaskId,
+  SecretRef,
+  ThreadId,
+  ThreadLinkedPullRequest,
+  ThreadPullRequestKey,
+  ThreadPullRequestLinkSource,
+  ThreadTitleRegeneration,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "@consola/conversation";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));

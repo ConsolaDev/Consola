@@ -8,8 +8,8 @@ import type {
   AuthMcpApprovalDecisionRequest,
   AuthMcpApprovalDetails,
   AuthMcpAuthorizationRequest,
-  EnvironmentId,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as HttpClient from "effect/http/HttpClient";

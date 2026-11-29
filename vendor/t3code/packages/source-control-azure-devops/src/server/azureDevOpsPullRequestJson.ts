@@ -7,16 +7,18 @@ import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type {
-  PullRequestActor,
   PullRequestCheck,
   PullRequestComment,
   PullRequestLabel,
   PullRequestMergeMethod,
+} from "@t3tools/contracts";
+import type {
+  PullRequestActor,
   PullRequestMergeability,
   PullRequestState,
-} from "@t3tools/contracts";
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+} from "@consola/conversation";
+import { TrimmedNonEmptyString } from "@consola/conversation";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 
 import { azureDevOpsPullRequestWebUrl } from "./azureDevOpsPullRequests.ts";
 

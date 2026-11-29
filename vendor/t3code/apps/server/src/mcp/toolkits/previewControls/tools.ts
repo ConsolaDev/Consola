@@ -1,11 +1,11 @@
 import {
   clampedPositiveInt,
-  NonNegativeInt,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   PreviewListResult,
   PreviewTabId,
 } from "@t3tools/contracts";
+import { NonNegativeInt } from "@consola/conversation";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";

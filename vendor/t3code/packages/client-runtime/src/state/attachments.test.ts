@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   type AttachmentCreateUploadUrlInput,
   type AttachmentCreateUploadUrlResult,
   type AttachmentDeleteInput,
 } from "@t3tools/contracts";
+import { EnvironmentId } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { Atom, AtomRegistry } from "effect/reactivity";

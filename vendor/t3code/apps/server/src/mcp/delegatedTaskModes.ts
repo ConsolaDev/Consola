@@ -1,15 +1,17 @@
 import {
-  type ModelSelection,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
+} from "@t3tools/contracts";
+import { type ProviderOptionDescriptor } from "@consola/harness-core";
+import {
+  type ModelSelection,
   type ProviderInteractionMode,
-  type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   type RuntimeMode,
-} from "@t3tools/contracts";
-import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
+} from "@consola/conversation";
+import { ACP_SESSION_MODE_OPTION_ID } from "@consola/harness-acp/server/sessionConfig";
 import * as Effect from "effect/Effect";
 
 /** How much a runtime mode allows, narrowest first. */

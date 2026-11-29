@@ -15,34 +15,36 @@ import {
 } from "@t3tools/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
 import {
-  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   GitCommandError,
   PullRequestDetail,
   PullRequestOperationError,
   type PullRequestAction,
-  type PullRequestActor,
   type PullRequestBaseComparison,
   type PullRequestCheck,
-  type PullRequestChecksState as ContractPullRequestChecksState,
   type PullRequestComment,
   type PullRequestActivity,
   type PullRequestCommit,
-  type PullRequestContextMetadata,
   type PullRequestDetailView,
-  type PullRequestMergeability,
   type PullRequestReaction,
   type PullRequestMergeMethod,
   type PullRequestRef,
-  type RepositoryIdentity,
   type PullRequestConversationThread,
   type PullRequestReviewThread,
-  type PullRequestState,
   type PullRequestUpdateMethod,
+  type VcsRef,
+} from "@t3tools/contracts";
+import {
+  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
+  type PullRequestActor,
+  type PullRequestChecksState as ContractPullRequestChecksState,
+  type PullRequestContextMetadata,
+  type PullRequestMergeability,
+  type RepositoryIdentity,
+  type PullRequestState,
   SourceControlProviderKind,
   type ThreadLinkedPullRequest,
   type ThreadPullRequestLink,
-  type VcsRef,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   legacyThreadPullRequestKey,
   resolveThreadCurrentPullRequestLink,

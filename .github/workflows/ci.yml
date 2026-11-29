@@ -70,6 +70,10 @@ jobs:
         run: pnpm run lint:oxlint --format=github --quiet
       - name: Licences
         run: node .github/scripts/check-licenses.mjs
+      # A package made for tests (@consola/harness-testing) is listed in
+      # devDependencies alone, so nothing that ships installs it.
+      - name: Test-only packages
+        run: node .github/scripts/check-test-only-packages.mjs
       - name: Repository scripts' tests
         run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs'
 
@@ -194,8 +198,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # The tests run @consola/host's replay host and import its testing
-      # modules, which load the host's workspace dependencies
-      # (@consola/runner-protocol, @consola/sandbox) from their built dist/.
+      # modules, which load the host's workspace dependency
+      # (@consola/runner-protocol) from its built dist/.
       # This job runs each step with pnpm, not Turborepo, so nothing builds
       # them otherwise.
       - name: Build the host's dependencies
@@ -289,6 +293,15 @@ jobs:
         run: pnpm exec turbo run typecheck --filter="$PACKAGE" --env-mode=loose
       - name: Test
         run: pnpm exec turbo run test --filter="$PACKAGE" --env-mode=loose
+      # A package generated from a protocol's release (packages/acp-protocol,
+      # packages/codex-protocol) checks its committed code is what that release
+      # generates. It downloads the release from GitHub, with this run's token
+      # for the API's rate limit, and a download that fails three times fails
+      # the step, naming its address. Packages without the script skip it.
+      - name: Generated code
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm --filter "$PACKAGE" run --if-present generate:check
       - name: Build
         run: pnpm exec turbo run build --filter="$PACKAGE" --env-mode=loose
 

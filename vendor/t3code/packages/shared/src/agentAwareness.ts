@@ -1,18 +1,17 @@
+import { type Project } from "@t3tools/contracts";
 import {
   isListedThreadLineage,
   type EnvironmentId,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
-  type Project,
   type RuntimeRequestId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
-
+import { monitorHoldsWakeCompletion } from "./orchestrationV2PendingBackgroundWork.ts";
 import {
   backgroundWorkHoldsCompletion,
-  monitorHoldsWakeCompletion,
-} from "./orchestrationV2PendingBackgroundWork.ts";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 
 export type AgentAwarenessPhase =
   | "starting"

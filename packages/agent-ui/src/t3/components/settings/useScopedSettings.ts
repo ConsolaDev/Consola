@@ -1,20 +1,18 @@
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@consola/conversation";
 import { useEnvironmentsWithScope } from "../../state/session";
-import {
-  requiredScopesForServerSettingsPatch,
-  EnvironmentAuthorizationError,
-} from "@t3tools/contracts";
+import { requiredScopesForServerSettingsPatch } from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@consola/conversation";
 import { readEnvironmentScope } from "../../state/session";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import {
   DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type UnifiedSettings,
 } from "@t3tools/contracts";
+import { type EnvironmentId } from "@consola/conversation";
 
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";

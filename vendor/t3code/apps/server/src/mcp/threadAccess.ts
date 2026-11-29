@@ -2,18 +2,18 @@ import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
 import {
   CommandId,
   type EnvironmentId,
-  isRuntimeModeAbove,
-  OrchestratorMcpFailure,
   type ProjectId,
   type ProviderInstanceId,
   type ProviderInteractionMode,
   type RuntimeMode,
   ThreadId,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   hasThreadLinks,
   parseThreadLinkHref,

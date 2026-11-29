@@ -29,6 +29,323 @@ t3 stays readable MIT code. A fix there can still be copied by hand, with
 attribution, when it is worth it; that is a change like any other, not a
 re-sync.
 
+## Forked out of this folder
+
+What the port has moved out of the copy, and where it went. The counts and
+lists below ("Copied packages", "Lifted by Consola", "The chat view") are the
+copy's at `c1bc3845`; this section is what has left it since.
+
+### The wire: `@consola/conversation` (42.2, CON-170)
+
+`packages/conversation` (`packages/conversation/AGENTS.md`) holds the thread's
+wire, out of `contracts` and `shared`. Every importer in this folder and in
+`packages/agent-ui/src/t3` imports those names from `@consola/conversation`
+(the package) or `@consola/conversation/<helper>` (an entry point), and every
+package here that does depends on it (`"@consola/conversation":
+"workspace:*"`).
+
+- Gone from `packages/contracts/src`, moved whole (`git mv`):
+  `assistantCitations.ts`, `baseSchemas.ts`, `chatAttachment.ts`,
+  `checkpointDiff.ts`, `composerContext.ts`, `mcpApps.ts`, `modelSelection.ts`,
+  `orchestrationDispatch.ts`, `orchestrationProject.ts`, `orchestrationV2.ts`,
+  `orchestrationV2IdTable.ts`, `threadPullRequest.ts`, `threadSearch.ts`,
+  `threadTags.ts`, `threadTitle.ts`, with the tests of seven of them
+  (`baseSchemas`, `chatAttachment`, `composerContext`, `modelSelection`,
+  `orchestrationV2`, `orchestrationV2IdTable`, `threadPullRequest`).
+  `src/index.ts` no longer exports them.
+- Split, the part the wire names moved and the rest kept here:
+  `agentFeedback.ts`, `auth.ts`, `environment.ts`, `guestShare.ts`,
+  `issue.ts`, `model.ts`, `project.ts`, `providerInstance.ts`,
+  `providerPolicy.ts`, `providerRuntime.ts`, `pullRequest.ts`,
+  `sourceControl.ts`, and `rpc.ts` (the thread's methods, as
+  `WsThreadRpcGroup`, which `WsRpcGroup` merges; `MCP_APPS_WS_METHODS`, which
+  `WS_METHODS` spreads; `RpcScopeAuthorization`). What stayed imports what
+  moved from `@consola/conversation`, and so does every other file of
+  `contracts` that read a moved name.
+- Gone from `packages/shared/src`, moved whole, and from its `exports`:
+  `mcpApp.ts`, `socketFrameParts.ts`, `orchestrationV2BoundedSnapshot.ts`,
+  `orchestrationV2DedupedBodies.ts`, `orchestrationV2ThreadError.ts`,
+  `orchestrationV2ManualContinuation.ts`, `orchestrationV2Timeline.ts`, with
+  their tests; `mcpApp.test.ts`'s `mcpAppFromToolItem` cases, which test
+  `toolOutput.ts`, stayed as `src/toolOutput.mcpApp.test.ts`.
+
+`delimitedPreview.ts` and `orchestrationV2PendingBackgroundWork.ts` stayed in
+`shared`: the first is a view's (a CSV attachment's preview, read only by
+`agent-ui`'s copy of t3's chat), and the second reads t3's MCP tool
+presentation (`t3McpToolPresentation.ts`) to name background work. The harness
+parts of `contracts` went to `@consola/harness-core` (below), and what is left of
+`contracts` and `shared` is 42.54's (CON-222).
+
+### What every harness builds on: `@consola/harness-core` (42.3, CON-171)
+
+`packages/harness-core` (`packages/harness-core/AGENTS.md`) holds
+`provider-core`, the harness parts of `contracts` and the helpers of `shared` a
+harness imports. Every importer in this folder and in
+`packages/agent-ui/src/t3` imports those names from `@consola/harness-core` (the
+contract side) or `@consola/harness-core/<entry>` (`client`, `modelShortName`,
+`server/<file>`), and every package here that does depends on it
+(`"@consola/harness-core": "workspace:*"`, in place of
+`"@t3tools/provider-core"`).
+
+- Gone: `packages/provider-core`, moved whole (`git mv`) to
+  `packages/harness-core/src`.
+- Gone from `packages/contracts/src`, moved whole: `acpRegistry.ts`,
+  `model.ts`, `providerInstance.ts`, `providerPolicy.ts`, `providerRuntime.ts`,
+  `providerSetup.ts`, `providerUsageLimits.ts`, `secretReference.ts`,
+  `usageLimitSourceId.ts`, with the tests of three (`acpRegistry`,
+  `providerInstance`, `providerSetup`). `src/index.ts` no longer exports them.
+- Split, the part a harness names moved and the rest kept here: `settings.ts`,
+  `server.ts` (its provider snapshot shapes, `serverProvider.ts` there),
+  `usage.ts`, `background.ts`, `git.ts`, `provider.ts`,
+  `pullRequestReviewGuide.ts`, `resourceTelemetry.ts` and
+  `settingsSecretValue.ts`. What stayed imports what moved from
+  `@consola/harness-core`. `ServerSettings` takes eight of its fields from
+  `ProviderHostSettings` there, the part of the server's settings a harness
+  reads through `ProviderHost`, which now names it rather than `ServerSettings`.
+- Gone from `packages/shared/src`, moved whole, and from its `exports`: the
+  helpers more than one harness imports (or a harness and the orchestration),
+  with what they reach, into `src/shared/` when they do no I/O and
+  `src/server/` otherwise (`packages/harness-core/AGENTS.md`, "Where each file
+  came from", lists them): `model.ts`, `toolOutput.ts`, `toolActivity.ts`,
+  `schemaJson.ts`, `cliRelease.ts`, `KeyedLock.ts`, `Struct.ts`, `Array.ts`,
+  `hostClassification.ts`, `mediaPreview.ts`, `video.ts`, `grepOutput.ts`,
+  `windowsSystem.ts`, `semver.ts`, `cliArgs.ts`, `oauthCallback.ts`,
+  `t3McpToolPresentation.ts`, `backgroundActivitySettings.ts`,
+  `appImageRuntimeEnv.ts`, `relaySigning.ts`, `HostProcess.ts`, `shell.ts`,
+  `AgentScope.ts`, `nodeRuntime.ts`, `atomicWrite.ts`, `symlink.ts`,
+  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`,
+  with their tests; `shell.test.ts`'s case that decodes a desktop telemetry
+  message stayed as `src/shellEnvironmentMessage.test.ts`. Their Effect keys
+  start with `@consola/harness-core/`.
+- Split, the part a harness or `provider-core` reads moved into `src/shared/`:
+  `assistantCitations.ts`, `composerContextReferences.ts`,
+  `composerInlineTokens.ts`, `git.ts`, `htmlRender.ts`, `image.ts`,
+  `observability.ts`, `orchestrationV2PendingBackgroundWork.ts`, `path.ts`,
+  `usageLimits.ts`. What both halves read (the citation link format, the skill
+  mention pattern, the routine span attribute) is defined there and imported
+  here.
+- `shared/src/testing/` stays whole; `harness-core` has copies of the setup
+  files t3's root test config ran for `provider-core`, and of `symlinks.ts`.
+
+### The protocol clients: `@consola/acp-protocol` and `@consola/codex-protocol` (42.5, CON-173)
+
+Two packages left this folder whole, as Consola's own, each MIT with t3's
+`LICENSE`:
+
+| Was here as | Is now |
+|---|---|
+| `effect-acp` (`packages/effect-acp`, 23 files) | `@consola/acp-protocol` (`packages/acp-protocol` in Consola's tree), regenerated from the Agent Client Protocol's releases |
+| `effect-codex-app-server` (`packages/effect-codex-app-server`, 21 files) | `@consola/codex-protocol` (`packages/codex-protocol`), regenerated from Codex's app-server protocol at a Codex release |
+
+Every importer here imports them by their new names, with a `workspace:*`
+dependency. That rename is the one edit this fork made to what stays here: a
+copied or lifted file that imported either package differs from `c1bc3845` in
+those import lines (a `package.json`, in that dependency), and in nothing else.
+
+A fork is a workspace package under `packages/`, so CI checks it in its own
+`package` job (its typecheck, tests and `generate:check`), not in the
+`vendor` job below; a change to it still runs the `vendor` job too, for the
+packages here that import it.
+
+### What harness tests run against: `@consola/harness-testing` (42.6, CON-174)
+
+`provider-testing` left this folder whole (`git mv`, its six files:
+`fakeCli.ts`, `replayGate.ts`, `replayTranscript.ts`, `replayWorkspace.ts` with
+its test, `TestProviderHost.ts`) for `packages/harness-testing`
+(`@consola/harness-testing`, `packages/harness-testing/AGENTS.md`), MIT with
+t3's `LICENSE`. Every importer here imports it as
+`@consola/harness-testing/<entry>` and lists it in `devDependencies`
+(`"@consola/harness-testing": "workspace:*"`, in place of
+`"@t3tools/provider-testing"`): the tests of `provider-acp-registry`,
+`provider-cursor`, `provider-fx`, `provider-grok`, `provider-kiro`,
+`provider-muse`, `provider-opencode` and `provider-pi` (of which the four ACP
+ones, `provider-opencode` and `provider-pi` have left since, below, and kept
+it), and the lifted server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
+`CodexAdapterV2.testkit.ts`, `orchestration-v2/testkit/`,
+`textGeneration/CodexTextGeneration.test.ts`). That rename, in those import
+lines and that dependency, is the one edit this fork made to what stays here.
+
+- It imports `@consola/harness-core` and `@consola/conversation` alone among
+  workspace packages: `TestProviderHost` holds harness-core's
+  `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` by default), not
+  `contracts`' `ServerSettings`, which still satisfies it, so the tests here
+  that hand it `DEFAULT_SERVER_SETTINGS` are unchanged; and `replayWorkspace.ts`
+  reads a copy of `shared`'s `testing/gitRepositoryEnv.ts`, which `shared` keeps.
+- That copy, and one of `shared`'s `testing/symlinks.ts`, are entry points of
+  their own (`@consola/harness-testing/gitRepositoryEnv`, `/symlinks`): a test
+  forked out of this folder takes them from there, while what stays here reads
+  `shared`'s.
+- It is for tests only: no package lists it outside `devDependencies`
+  (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job).
+- The root `tsconfig.effect.json` and `vite.config.ts` here still name
+  `packages/provider-testing` among the test kits their overrides cover, which
+  matches nothing now; the package's own copy of `tsconfig.effect.json` names
+  its files (`src/**/*`) in that place.
+
+### The shared ACP adapter: `@consola/harness-acp` (42.7, CON-175)
+
+`provider-acp` left this folder whole, its 21 files, for `packages/harness-acp`
+(`@consola/harness-acp`, `packages/harness-acp/AGENTS.md`), MIT with t3's
+`LICENSE`: `package.json` and the 19 under `src/server/` (ten source files and
+nine tests) by `git mv`, so their history follows, and `tsconfig.json`
+replaced by the package's own (it extends the `tsconfig.base.json` here and a
+copy of `tsconfig.effect.json`). `shared`'s `mcpResponsePayloads.ts`, which
+only its MCP-over-ACP bridge read, went with it (`git mv`, with its test).
+Every importer here imports it as `@consola/harness-acp/server/<file>` and
+depends on it (`"@consola/harness-acp": "workspace:*"`, in place of
+`"@t3tools/provider-acp"`): `provider-acp-registry`, `provider-fx`,
+`provider-grok` and `provider-kiro` (which have left since, below, and kept
+it), and the lifted server's Antigravity files
+(`orchestration-v2/Adapters/AntigravityAdapterV2.ts`,
+`provider/Drivers/AntigravityDriver.ts`, `provider/AntigravityAuth.ts`,
+`provider/AntigravityProvider.ts`, `provider/antigravityAuthSupport.ts`,
+`provider/acp/AntigravityAcpSupport.ts`, `AntigravityChildWork.ts` and
+`AntigravityProtocol.ts`, `textGeneration/AntigravityTextGeneration.ts`, which
+left for `harness-antigravity` in 42.13, below), with
+`mcp/delegatedTaskModes.ts`. The fork made three edits to what stays here:
+that rename, in those import lines and that dependency; `shared`'s `exports`
+no longer lists `./mcpResponsePayloads`; and `process/providerProcesses.ts`,
+which read the session runtime's POSIX process tree reader
+(`makePosixProcessTreeController`, `posixProcessIsZombie`), imports it from
+`@consola/harness-core/server/posixProcessTree` instead, where it now lives
+(below), and no longer imports the package.
+
+- It imports `@consola/harness-core`, `@consola/conversation` and
+  `@consola/acp-protocol` alone among workspace packages: no `contracts`, no
+  `shared`.
+- Its one Effect key, the session runtime's, is
+  `@consola/harness-acp/server/AcpSessionRuntime` (t3's
+  `@t3tools/provider-acp/server/AcpSessionRuntime`); every file here that
+  reads the service imports it from there.
+- The POSIX process tree reader went from its `server/AcpSessionRuntime.ts`
+  to `@consola/harness-core/server/posixProcessTree` (`PosixProcessIdentity`,
+  `PosixProcessTreeController`, `posixProcessIsZombie`,
+  `makePosixProcessTreeController`): `providerProcesses.ts`, which Claude's
+  adapter and the adapters' shared infrastructure read, uses it too, and a
+  harness that is not ACP never imports `harness-acp`.
+- Its tests ran under the root `vite.config.ts` here
+  (`--config ../../vite.config.ts`); they now run under the package's own,
+  which keeps that file's test settings.
+
+### The ACP harnesses: `@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry` (42.8, CON-176)
+
+The four providers built on the shared ACP adapter left this folder whole,
+each for a package of its own, MIT with t3's `LICENSE`: every file by
+`git mv`, so its history follows, but `tsconfig.json`, which each package's
+own replaced (it extends the `tsconfig.base.json` here and a copy of
+`tsconfig.effect.json`).
+
+| Was here as | Files | Is now |
+|---|---|---|
+| `provider-grok` | 23: 14 source files, six tests and a fake agent (`src/server/testFixtures/`) | `@consola/harness-grok` (`packages/harness-grok`) |
+| `provider-kiro` | 11: eight source files and a test | `@consola/harness-kiro` (`packages/harness-kiro`) |
+| `provider-fx` | 18: ten source files and six tests | `@consola/harness-fx` (`packages/harness-fx`) |
+| `provider-acp-registry` | 33: 21 source files, eight tests and two fake installers (`src/server/testing/`) | `@consola/harness-acp-registry` (`packages/harness-acp-registry`) |
+
+(Each count takes in its `package.json` and `tsconfig.json`; each package's
+`AGENTS.md` says what it holds.) Every importer here imports them as
+`@consola/harness-<name>/<entry>` and depends on them
+(`"@consola/harness-<name>": "workspace:*"`, in place of
+`"@t3tools/provider-<name>"`): `client-runtime` (`src/providerClients.ts`, the
+four `client` entries) and the lifted server (`policy/managedProviders.ts`,
+`provider/ProviderInstanceRegistryHydration.ts`, `provider/builtInDrivers.ts`,
+`settingsSecrets.ts`, `terminal/Manager.ts`, `usage/cliproxyApi.ts`). That
+rename, in those import lines and those dependencies, is the one edit this
+fork made to what stays here.
+
+- Each imports `@consola/harness-core`, `@consola/conversation`,
+  `@consola/acp-protocol` and `@consola/harness-acp` alone among workspace
+  packages. The ACP registry's last reach into `contracts`
+  (`learnedModelOptions.ts`'s `ServerSettings`, two tests'
+  `DEFAULT_SERVER_SETTINGS`) is harness-core's `ProviderHostSettings` and
+  `DEFAULT_PROVIDER_HOST_SETTINGS` now, and `@consola/acp-protocol`, which
+  their sources import, is a dependency of each (the copy listed it among the
+  devDependencies).
+- The ACP registry's two Effect keys start with
+  `@consola/harness-acp-registry/server/` (t3's
+  `@t3tools/provider-acp-registry/server/`); the other three declare none.
+- Grok's `server/acpSupport.ts` drops an `Effect.provide(NodeServices.layer)`
+  that changed nothing (it read a `Context.Reference` that layer does not
+  provide), so no source of the four imports `@effect/platform-node`.
+- Their tests ran under the root `vite.config.ts` here
+  (`--config ../../vite.config.ts`); each now runs under its package's own,
+  which keeps that file's test settings.
+- `@consola/host` registers the ACP registry, by its new name; Grok, Kiro and
+  FX it does not register, as before.
+
+### Two harnesses: `@consola/harness-opencode` and `@consola/harness-pi` (42.9, CON-177)
+
+`provider-opencode` (44 files) and `provider-pi` (24 files) left this folder
+whole (`git mv`) for `packages/harness-opencode` (`@consola/harness-opencode`)
+and `packages/harness-pi` (`@consola/harness-pi`), each MIT with t3's
+`LICENSE` (`packages/harness-opencode/AGENTS.md`,
+`packages/harness-pi/AGENTS.md`). Every importer here imports them by their
+new names, with a `workspace:*` dependency in place of
+`"@t3tools/provider-opencode"` and `"@t3tools/provider-pi"`: the lifted server
+(`apps/server`: `provider/builtInDrivers.ts`, `policy/managedProviders.ts`,
+`settingsSecrets.ts`, `project/AgentSessionScanner.ts`) and `client-runtime`
+(`src/providerClients.ts`), and through `client-runtime` `agent-ui`'s copy of
+t3's chat, which names neither itself. That rename, in those import lines and
+those dependencies, is the one edit this fork made to what stays here.
+
+- Neither imports a `@t3tools` package. Their sources named none already; the
+  three tests that took `contracts`' `DEFAULT_SERVER_SETTINGS` (OpenCode's
+  `driver.test.ts` and `usage.test.ts`, Pi's `driver.test.ts`) take
+  harness-core's `DEFAULT_PROVIDER_HOST_SETTINGS`, and Pi's `adapter.test.ts`,
+  which read `client-runtime`'s `work-log/itemDetail.ts` by a relative path
+  into this folder (`turnItemOutputText`), reads a copy of that function's
+  `dynamic_tool` case beside it (`turnItemOutputText.testkit.ts`), which
+  `client-runtime` keeps.
+- OpenCode's Effect keys start with `@consola/harness-opencode/` (t3's with
+  `@t3tools/provider-opencode/`); Pi declares none.
+- OpenCode's driver is t3's byte for byte, so its OpenCode Go read stays
+  behind usage access ("Local changes", below).
+- The `@opencode/client`, `@opencode/protocol` and `@opencode/schema`
+  `>effect` overrides in `pnpm-workspace.yaml` ("Consola's side", below) are
+  for OpenCode 2's SDKs, which `@consola/harness-opencode` installs now; they
+  name the SDKs, not the package, so they apply unchanged.
+
+### Antigravity's harness: `@consola/harness-antigravity` (42.13, CON-181)
+
+The lifted server's twenty Antigravity files left `apps/server/src` whole
+(`git mv`) for `packages/harness-antigravity/src/server`
+(`@consola/harness-antigravity`, `packages/harness-antigravity/AGENTS.md`), MIT
+with t3's `LICENSE`, in one folder: `orchestration-v2/Adapters/AntigravityAdapterV2.ts`;
+`provider/AntigravityAuth.ts`, `AntigravityInstallation.ts`, `AntigravityProvider.ts`,
+`antigravityAuthSupport.ts`, `antigravityCallback.ts` and `antigravityCliRelease.ts`;
+`provider/Drivers/AntigravityDriver.ts`, `AntigravitySkills.ts`, `AntigravityUsage.ts`
+and `antigravityUsageReader.ts`; the eight of `provider/acp/` (`AntigravityAcpSupport.ts`,
+`AntigravityChildWork.ts`, `AntigravityClientFiles.ts`, `AntigravityEditLocation.ts`,
+`AntigravityProfilePaths.ts`, `AntigravityProtocol.ts`, `AntigravitySessionFiles.ts`,
+`AntigravityTurnOutcome.ts`), which leaves that folder empty; and
+`textGeneration/AntigravityTextGeneration.ts`. t3's tests of them, which no lift
+copied, came from t3 at `c1bc3845` into the package, with the mock ACP agent they
+run (`scripts/acp-mock-agent.ts`), not into this folder. What else changed here:
+
+- `mcp/McpToolExposure.ts` is gone: it was lifted only because
+  `AntigravityAcpSupport.ts` read its two tool names (`TOOL_SEARCH`,
+  `TOOL_CALL`), which are now `@consola/harness-core/server/mcpSession`'s. The
+  lifted tree loses 21 files in all: 897 are left under `src/`, `scripts/` and
+  `schema/` (`git ls-files`).
+- `provider/builtInDrivers.ts` imports `AntigravityDriver` from
+  `@consola/harness-antigravity/server`; `policy/managedProviders.ts` and
+  `settingsSecrets.ts` import `AntigravitySettings` from
+  `@consola/harness-antigravity/settings`, which left `harness-core`'s
+  `settings.ts` for the package; and `packages/client-runtime/src/providerClients.ts`
+  lists `antigravityClient` from `@consola/harness-antigravity/client` in place
+  of its inline Antigravity entry. The server's and `client-runtime`'s
+  `package.json` depend on it (`"@consola/harness-antigravity": "workspace:*"`).
+- `provider/providerCompatibility.ts` re-exports `brokenRuntimeError`, which
+  moved to `@consola/harness-core/server/compatibility` (Codex's adapter and
+  the adapter registry still import it from here), and drops the imports only
+  it used.
+
+The package imports `@consola/harness-acp`, `@consola/acp-protocol`,
+`@consola/harness-core` and `@consola/conversation` alone among workspace
+packages. Its two Effect keys are `@consola/harness-antigravity/server/AntigravityInstallation`
+and `.../AntigravityUsage` (t3's `t3/provider/AntigravityInstallation` and
+`t3/provider/Drivers/AntigravityUsage`). No host registers it.
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
@@ -43,20 +360,20 @@ Asked for:
 |---|---|
 | `@t3tools/contracts` | `packages/contracts` |
 | `@t3tools/shared` | `packages/shared` |
-| `@t3tools/provider-core` | `packages/provider-core` |
+| `@t3tools/provider-core` | `packages/provider-core` (forked out, above) |
 | `@t3tools/client-runtime` | `packages/client-runtime` |
-| `effect-acp` | `packages/effect-acp` |
-| `effect-codex-app-server` | `packages/effect-codex-app-server` |
-| `@t3tools/provider-acp` | `packages/provider-acp` |
-| `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` |
-| `@t3tools/provider-opencode` | `packages/provider-opencode` |
-| `@t3tools/provider-pi` | `packages/provider-pi` |
+| `effect-acp` | `packages/effect-acp` (forked out, above) |
+| `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
+| `@t3tools/provider-acp` | `packages/provider-acp` (forked out, above) |
+| `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` (forked out, above) |
+| `@t3tools/provider-opencode` | `packages/provider-opencode` (forked out, above) |
+| `@t3tools/provider-pi` | `packages/provider-pi` (forked out, above) |
 | `@t3tools/provider-cursor` | `packages/provider-cursor` |
-| `@t3tools/provider-grok` | `packages/provider-grok` |
-| `@t3tools/provider-kiro` | `packages/provider-kiro` |
-| `@t3tools/provider-fx` | `packages/provider-fx` |
+| `@t3tools/provider-grok` | `packages/provider-grok` (forked out, above) |
+| `@t3tools/provider-kiro` | `packages/provider-kiro` (forked out, above) |
+| `@t3tools/provider-fx` | `packages/provider-fx` (forked out, above) |
 | `@t3tools/provider-muse` | `packages/provider-muse` |
-| `@t3tools/provider-testing` | `packages/provider-testing` |
+| `@t3tools/provider-testing` | `packages/provider-testing` (forked out, above) |
 
 Pulled in by those (`workspace:` dependencies, transitively):
 
@@ -79,7 +396,10 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
-set by a relative path.
+set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
+`provider-testing`, `provider-acp`, the four ACP providers, `provider-opencode` and
+`provider-pi`), 20 of them are still here, holding 1,154 files now that the wire's and the
+harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -91,7 +411,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all.
+are already here. 34 copied packages in all, 23 of them still here.
 
 ## Copied root files
 
@@ -120,7 +440,8 @@ app; nothing here loads them.
 
 t3 has not moved its Claude and Codex adapters out of its server yet ("Drivers
 not moved yet still live in provider/Drivers"). Consola lifts the server files
-they need, and gives them entry packages shaped like `provider-pi`. The rules:
+they need, and gives them entry packages shaped like `provider-pi` (t3's, as it
+was here before it was forked out, above). The rules:
 
 - **Each lifted server file lives once, at its upstream path:**
   `vendor/t3code/apps/server/` mirrors t3's `apps/server/` (`src/…`,
@@ -128,7 +449,7 @@ they need, and gives them entry packages shaped like `provider-pi`. The rules:
   file is copied byte for byte from `c1bc3845`.
 - When a lifted file imports another server file, that file is lifted too,
   transitively. Nothing is stubbed or rewritten to avoid a copy. Imports of
-  the copied packages (`@t3tools/*`, `effect-acp`, …) stay package imports. A
+  the copied packages (`@t3tools/*`, and the forks' `@consola/*` names) stay package imports. A
   later lift (Codex, the orchestration) adds what its closure lacks to the
   same tree; files already there are not copied again. The last copy
   (`c1bc3845`) computed the tree again from every lift's seeds at once
@@ -145,8 +466,8 @@ they need, and gives them entry packages shaped like `provider-pi`. The rules:
 ### `t3` (`apps/server`)
 
 - `package.json` is Consola's: `version` `0.1.13` (t3's server version at
-  `c1bc3845`; fourteen lifted files read `.version`, and nothing else, from
-  this file, by `../package.json`, `../../package.json` or `../../../package.json`), `"license":
+  `c1bc3845`; thirteen lifted files read `.version`, and nothing else, from
+  this file (fourteen until Antigravity's `AntigravityAcpSupport.ts` left, 42.13), by `../package.json`, `../../package.json` or `../../../package.json`), `"license":
   "MIT"`, `"exports": { "./*": "./src/*" }`, `provider-pi`'s `typecheck` script, a
   `test` script that runs `vitest.config.ts` (below), and only the dependencies the lifted files import, each at
   the version t3's lockfile resolves for its `apps/server` importer
@@ -215,8 +536,9 @@ the name `t3` those files pass the Effect checks unchanged here too.
 What each entry reaches matters to anything that bundles it. `./server` reaches
 67 lifted files and, among native or vendor code, the Claude Agent SDK,
 `ffi-rs` (through `src/policy/ManagedPolicy.ts`), the `client` subpaths of the
-other providers, `provider-acp`'s `server/AcpSessionRuntime` and the
-source-control packages' `server/driver` subpaths, so not the Cursor SDK. `./testing` reaches
+other providers, `provider-acp`'s `server/AcpSessionRuntime` (since 42.7,
+`@consola/harness-core`'s `server/posixProcessTree` in its place, so no
+`harness-acp`) and the source-control packages' `server/driver` subpaths, so not the Cursor SDK. `./testing` reaches
 the whole Claude closure below, `@t3tools/provider-cursor/server` (and with it
 `@cursor/sdk`) included, and is for tests only. The table under `server-orchestration`, "What each entry
 reaches", lists every entry of the three entry packages.
@@ -326,7 +648,7 @@ walked again for the last copy (the same walker gives `d51d8c47`'s counts,
 
 | Package | Entry | Reaches `@cursor/sdk`? | Through |
 |---|---|---|---|
-| `provider-claude` | `./server` (427 files) | no | the Claude Agent SDK, `ffi-rs`, the other providers' `client` subpaths, `provider-acp`'s `server/AcpSessionRuntime` and the source-control `server/driver` subpaths |
+| `provider-claude` | `./server` (427 files) | no | the Claude Agent SDK, `ffi-rs`, the other providers' `client` subpaths, `provider-acp`'s `server/AcpSessionRuntime` (since 42.7, `@consola/harness-core`'s `server/posixProcessTree` in its place) and the source-control `server/driver` subpaths |
 | `provider-claude` | `./settings` (84) | no | |
 | `provider-claude` | `./testing` (1,029) | yes | `ClaudeAdapterV2.testkit.ts` → `testkit/ProviderReplayHarness.ts` → `workspace/restoreMissingWorktree.ts` → `terminal/Manager.ts` → `provider/ProviderInstanceRegistryHydration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts` → `@t3tools/provider-cursor/server/CursorAgentSdk` (and `CursorAgentSdkProcessRunner`, `CursorSdk`); also `provider/builtInDrivers.ts` → `provider-cursor/server` |
 | `provider-codex` | `./server` (618) | no | `ffi-rs`, the `client` and `server/driver` subpaths of other providers |
@@ -1579,7 +1901,8 @@ socket, and its session read. One more file is lifted for it, byte for byte
 
 - `httpCors.ts`: t3's browser API CORS lists
   (`browserApiCorsAllowedMethods`, `browserApiCorsAllowedHeaders`). It imports
-  only `@t3tools/contracts`.
+  only `@t3tools/contracts` (since 42.2, the one name it reads,
+  `ORCHESTRATION_PROTOCOL_HEADER`, from `@consola/conversation`).
 
 The host's answers follow these t3 handlers (lines at `c1bc3845`, re-read for
 the last copy): `http.ts` `layerBrowserApiCors` (315-340, the packaged default:
@@ -2875,13 +3198,15 @@ left. Nothing re-syncs it again.
 |---|---|---|
 | `packages/*/package.json` (all 34) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
 
-No other copied file differs from `c1bc3845`, the lifted files in
+At the copy no other copied file differed from `c1bc3845`, the lifted files in
 `apps/server/` included (its `tsconfig.json` too). `apps/server/package.json` is
 Consola's, not t3's, though it keeps t3's name, `t3`.
 
 This is the last time the table is kept file by file. From the next issue of
 project 42 on, the port edits copied files as it forks them, and records why in its
-own commits and packages, not here ("This is the last copy", above).
+own commits and packages, not here ("This is the last copy", above). What has left
+the folder is under "Forked out of this folder"; the files here that import it (their
+imports, and their `package.json` dependency on it) are its importers, changed with it.
 
 **Dropped at the last copy: the OpenCode Go edit.** Until `c1bc3845`,
 `packages/provider-opencode/src/server/driver.ts` passed `enabled: false` to its
@@ -2891,10 +3216,12 @@ which no file system a host provides can stop) and sends it to `opencode.ai`; no
 setting or injected service turned it off, and five driver tests of that read were
 skipped (`NOT_RUN_HERE`, in a `vitest.config.ts` of Consola's). t3 now runs that read
 only when the instance has usage access (`withUsageAccess(usageAccess, …)`, from
-`provider-core`'s `usageLimits.ts`), which the driver's `create` takes as an input. The
+`provider-core`'s `usageLimits.ts`, now `@consola/harness-core`'s), which the driver's `create` takes as an input. The
 host's credentials guard answers it no for every driver (`@consola/host`'s
 `AGENTS.md`, "The host never reads a CLI's login"), so the file is t3's again, byte
-for byte, with its test script, and the driver's tests all run.
+for byte, with its test script, and the driver's tests all run. It left this folder
+since with its package (`packages/harness-opencode/src/server/driver.ts`, still t3's
+byte for byte; "Forked out of this folder", above).
 
 ## Consola's side
 
@@ -2999,7 +3326,10 @@ In the repository root:
   (or the change checks everything) the script's `vendor` output runs the
   job below. `@consola/agent-ui` has a job of its own (`Agent UI`), for its
   browser tests and the checks of its built library, and `@consola/host` is
-  checked by the per-package matrix.
+  checked by the per-package matrix. So is each package forked out of this
+  folder (`@consola/conversation`), with its own tests, since it is not under
+  `vendor/`; a change to it is a change to every copied package that imports
+  it, so the `vendor` job runs too.
 - `.github/scripts/check-licenses.mjs`: main's licence check reads every
   installed package's `license`. The copy brings two SDKs whose licences
   Consola cannot ship under, `@anthropic-ai/claude-agent-sdk` (Anthropic's
@@ -3048,7 +3378,8 @@ In the repository root:
 pnpm resolves the copied packages' ranges itself here. Direct dependencies
 that landed on another version than t3's lockfile has, at the last copy:
 
-- `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode`, range `^1.3.15`
+- `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode` (now
+  `@consola/harness-opencode`, forked out), range `^1.3.15`
 - `unbash` 5.1.0 (t3: 5.0.0), `client-runtime`, range `^5.0.0`
 - `hast-util-to-html` 9.0.7 (t3: 9.0.5), `shared`, range `^9.0.5`
 - `yaml` 2.9.1 (t3: 2.9.0), catalog range `^2.9.0` (`provider-cursor`, `shared`,
@@ -3144,7 +3475,8 @@ for their cause, not yet on Linux:
 - `provider-fx` `src/server/skills.test.ts`, two tests: they compare paths
   under the temporary folder, which macOS reaches through the `/var` →
   `/private/var` symlink. They pass with `TMPDIR` set to its real path. Also
-  at `d51d8c47`.
+  at `d51d8c47`. The package has left this folder since (`packages/harness-fx`,
+  "Forked out of this folder"), and they fail there the same way.
 - `source-control-github` `src/server/GitHubRest.test.ts`, "reports a gh
   timeout as a timeout and does not cache it", fails when `GH_TOKEN` is set in
   the environment, on any OS. Also at `d51d8c47`.

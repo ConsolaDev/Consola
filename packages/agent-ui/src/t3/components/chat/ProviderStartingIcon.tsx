@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
+import { PROVIDER_DISPLAY_NAMES } from "@consola/harness-core";
 import {
   type EnvironmentId,
-  PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
   type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 

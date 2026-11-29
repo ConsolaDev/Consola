@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { ThreadId } from "./baseSchemas.ts";
+import { ThreadId } from "@consola/conversation";
 import {
   CALM_HOST_PRESSURE,
   type HostPressure,

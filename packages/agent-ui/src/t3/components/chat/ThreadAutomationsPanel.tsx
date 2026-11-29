@@ -6,12 +6,12 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
+import { type ScheduledTask } from "@t3tools/contracts";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  type ScheduledTask,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   isAtomCommandInterrupted,

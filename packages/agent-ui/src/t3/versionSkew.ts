@@ -1,11 +1,11 @@
 import type {
-  EnvironmentId,
   ServerConfig,
   ServerInstallation,
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
-import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

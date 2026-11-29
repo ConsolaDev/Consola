@@ -1,10 +1,10 @@
+import type { PreviewAnnotationPayload } from "@t3tools/contracts";
+import type { UserInputQuestion } from "@consola/harness-core";
 import type {
   PreviewAnnotationContextRecord,
-  PreviewAnnotationPayload,
   ReviewCommentContextRecord,
   ThreadContextRecord,
-  UserInputQuestion,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   projectComposerContextForProvider,
   replaceComposerContextReferences,

@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - Tokens are random bytes, compared by their hashes in constant time.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { EnvironmentId } from '@t3tools/contracts';
-import type { ThreadId } from '@t3tools/contracts';
-import * as McpProviderSessions from '@t3tools/provider-core/server/McpProviderSessions';
+import { EnvironmentId } from '@consola/conversation';
+import type { ThreadId } from '@consola/conversation';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';

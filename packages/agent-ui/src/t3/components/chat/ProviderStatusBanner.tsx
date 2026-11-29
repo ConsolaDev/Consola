@@ -1,8 +1,8 @@
+import { type ServerProvider } from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { memo, useRef, useState, useSyncExternalStore } from "react";

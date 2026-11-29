@@ -5,16 +5,20 @@ import {
   type ProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import {
-  type EnvironmentId,
   type EnvironmentMachineKind,
   type ProjectEntry,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
+  type ServerProviderSkill,
+  type ServerProviderSlashCommand,
+} from "@consola/harness-core";
+import {
+  type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type PullRequestContextMetadata,
-  type ScopedThreadRef,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import {
   BlocksIcon,
   FolderIcon,

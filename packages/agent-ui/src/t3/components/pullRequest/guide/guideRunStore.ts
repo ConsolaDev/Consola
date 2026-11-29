@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef } from "@t3tools/contracts";
+import type { PullRequestRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@consola/conversation";
 import { create } from "zustand";
 
 import type { PullRequestDetailTab } from "~/rightPanelStore";

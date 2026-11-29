@@ -1,8 +1,5 @@
 import {
   AuthAccessTokenType,
-  AuthAccessWriteScope,
-  AuthMcpClientAccess,
-  AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   type AuthAccessTokenResult,
@@ -11,21 +8,26 @@ import {
   type AuthClientSession,
   type AuthConnectDevice,
   type AuthCreatePairingCredentialInput,
-  type AuthEnvironmentScope,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
-  type AuthSessionId,
   type AuthSessionState,
   authScopeResponse,
   type ServerAuthDescriptor,
   type ServerAuthSessionMethod,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-  DpopFailureReason,
-  type DpopFailureReason as DpopFailureReasonType,
   mcpClientScopes,
 } from "@t3tools/contracts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import {
+  AuthAccessWriteScope,
+  AuthMcpClientAccess,
+  AuthOrchestrationOperateScope,
+  type AuthEnvironmentScope,
+  type AuthSessionId,
+  DpopFailureReason,
+  type DpopFailureReason as DpopFailureReasonType,
+} from "@consola/conversation";
+import { isLocalLoopbackHost } from "@consola/harness-core/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

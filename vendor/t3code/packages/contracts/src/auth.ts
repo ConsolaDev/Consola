@@ -1,14 +1,32 @@
 import * as Schema from "effect/Schema";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
-
 import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  AuthDiagnosticsReadScope,
+  AuthEnvironmentMaintainScope,
+  AuthEnvironmentScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthMcpClientAccess,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthPreviewOperateScope,
+  AuthProvidersManageScope,
+  AuthRelayConfigureScope,
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
   AuthSessionId,
-  ForwardCompatibleArray,
+  AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
+  AuthTerminalOperateScope,
+  AuthTerminalReadScope,
   ClientSurface,
   ClientWebDeployment,
+  ForwardCompatibleArray,
+  RuntimeMode,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import { RuntimeMode } from "./providerPolicy.ts";
+} from "@consola/conversation";
 
 export const ServerAuthPolicy = Schema.Literals([
   "desktop-managed-local",
@@ -27,48 +45,8 @@ export const ServerAuthSessionMethod = Schema.Literals([
   "dpop-access-token",
 ]);
 export type ServerAuthSessionMethod = typeof ServerAuthSessionMethod.Type;
-
-export const AuthOrchestrationReadScope = "orchestration:read" as const;
-export const AuthOrchestrationOperateScope = "orchestration:operate" as const;
-export const AuthSettingsWriteScope = "settings:write" as const;
-// Also decides where credentials go: secret providers, references, and key-bearing endpoints.
-export const AuthProvidersManageScope = "providers:manage" as const;
-export const AuthEnvironmentMaintainScope = "environment:maintain" as const;
-export const AuthPreviewOperateScope = "preview:operate" as const;
-export const AuthDiagnosticsReadScope = "diagnostics:read" as const;
-export const AuthTerminalReadScope = "terminal:read" as const;
-export const AuthTerminalOperateScope = "terminal:operate" as const;
-export const AuthSourceControlWriteScope = "source-control:write" as const;
-export const AuthFilesystemReadScope = "filesystem:read" as const;
-export const AuthFilesystemWriteScope = "filesystem:write" as const;
 /** Retained for decoding existing credentials; grants no current RPC access. */
 const AuthReviewWriteScope = "review:write" as const;
-export const AuthAccessReadScope = "access:read" as const;
-export const AuthAccessWriteScope = "access:write" as const;
-export const AuthRelayReadScope = "relay:read" as const;
-export const AuthRelayWriteScope = "relay:write" as const;
-export const AuthRelayConfigureScope = "relay:configure" as const;
-export const AuthEnvironmentScope = Schema.Literals([
-  AuthOrchestrationReadScope,
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  AuthProvidersManageScope,
-  AuthEnvironmentMaintainScope,
-  AuthPreviewOperateScope,
-  AuthDiagnosticsReadScope,
-  AuthTerminalReadScope,
-  AuthTerminalOperateScope,
-  AuthFilesystemReadScope,
-  AuthFilesystemWriteScope,
-  AuthReviewWriteScope,
-  AuthSourceControlWriteScope,
-  AuthAccessReadScope,
-  AuthAccessWriteScope,
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  AuthRelayConfigureScope,
-]);
-export type AuthEnvironmentScope = typeof AuthEnvironmentScope.Type;
 export const AuthEnvironmentScopes = Schema.Array(AuthEnvironmentScope);
 export type AuthEnvironmentScopes = typeof AuthEnvironmentScopes.Type;
 
@@ -267,15 +245,6 @@ export type AuthWebSocketTicketUse = typeof AuthWebSocketTicketUse.Type;
 
 export const AuthWebSocketTicketParams = Schema.Struct({ use: AuthWebSocketTicketUse });
 
-export const AuthMcpClientAccess = Schema.Literals([
-  "read-only",
-  "approval-required",
-  "auto-accept-edits",
-  "auto",
-  "full-access",
-]);
-export type AuthMcpClientAccess = typeof AuthMcpClientAccess.Type;
-
 /** The scopes an agent session gets for an access level, and a pairing code must carry. */
 export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<AuthGrantScope> =>
   access === "read-only"
@@ -442,15 +411,6 @@ export class AuthAccessStreamError extends Schema.TaggedError<AuthAccessStreamEr
   "AuthAccessStreamError",
   {
     message: Schema.String,
-  },
-) {}
-
-export class EnvironmentAuthorizationError extends Schema.TaggedError<EnvironmentAuthorizationError>()(
-  "EnvironmentAuthorizationError",
-  {
-    message: Schema.String,
-    requiredScope: AuthEnvironmentScope,
-    requiredPermission: Schema.optionalKey(Schema.String),
   },
 ) {}
 

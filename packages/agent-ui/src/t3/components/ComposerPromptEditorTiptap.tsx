@@ -36,11 +36,9 @@ import {
   type NodeType,
   type ResolvedPos,
 } from "@tiptap/pm/model";
-import type {
-  AssistantCitation,
-  ComposerContextClipboardFragment,
-  ServerProviderSkill,
-} from "@t3tools/contracts";
+import type { ComposerContextClipboardFragment } from "@t3tools/contracts";
+import type { ServerProviderSkill } from "@consola/harness-core";
+import type { AssistantCitation } from "@consola/conversation";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

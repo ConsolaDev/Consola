@@ -1,10 +1,10 @@
+import { type ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@consola/harness-core";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import {

@@ -1,7 +1,12 @@
 import * as Schema from "effect/Schema";
-
-import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  AuthEnvironmentScope,
+  AuthMcpClientAccess,
+  EnvironmentId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "@consola/conversation";
 
 /**
  * A link from this environment to another one (the peer). This environment

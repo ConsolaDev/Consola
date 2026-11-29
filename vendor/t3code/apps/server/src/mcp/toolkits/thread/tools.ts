@@ -1,7 +1,11 @@
 import {
   OrchestratorMcpEnvironmentTarget,
-  ScheduledTaskId,
   ScheduledTask,
+  OrchestratorMcpFailure,
+  clampedPositiveInt,
+} from "@t3tools/contracts";
+import {
+  ScheduledTaskId,
   OrchestrationSearchThreadsInput,
   OrchestrationThreadSearchMatch,
   OrchestrationV2ThreadForkSourcePoint,
@@ -13,14 +17,12 @@ import {
   RuntimeRequestId,
   ProviderUserInputAnswers,
   IsoDateTime,
-  OrchestratorMcpFailure,
   OrchestrationV2DispatchCommandResult,
   ThreadId,
   RunId,
   NonNegativeInt,
   ProjectId,
-  clampedPositiveInt,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";

@@ -1,12 +1,14 @@
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type ServerProvider,
   type UsageLimitSourceAccount,
   UsageLimitSourceId,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@consola/conversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -21,12 +23,12 @@ import {
   collectExternalUsageLinks,
   collectLimitPools,
   elapsedShare,
-  exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
   usesChatGptSharing,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
+import { exhaustedUsageWindow } from "@consola/harness-core/shared/usageLimits";
 import { collectLimitNotices } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");

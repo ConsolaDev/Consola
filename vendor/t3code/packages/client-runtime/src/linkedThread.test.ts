@@ -1,12 +1,12 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - The probe fixture uses a Node macrotask boundary.
 import * as NodeTimersPromises from "node:timers/promises";
+import { type PeerLinkClientPairingResult } from "@t3tools/contracts";
 import {
   EnvironmentId,
   EventId,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadStreamItem,
-  type PeerLinkClientPairingResult,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,17 +1,19 @@
 import {
-  type AuthSessionId,
   type BackgroundPolicySnapshot,
-  type BackgroundScope,
   type ClientActivityLease,
   type ClientActivityReportInput,
   type HostPowerSnapshot,
-  type RpcClientId,
 } from "@t3tools/contracts";
+import { type BackgroundScope } from "@consola/harness-core";
+import {
+  type AuthSessionId,
+  type RpcClientId,
+} from "@consola/conversation";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
   type ResolvedBackgroundActivitySettings,
-} from "@t3tools/shared/backgroundActivitySettings";
+} from "@consola/harness-core/shared/backgroundActivitySettings";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

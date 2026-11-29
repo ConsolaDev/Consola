@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { serverProviderDeltas, WS_METHODS } from '@t3tools/contracts';
 import {
   CommandId,
   MessageId,
@@ -11,18 +12,16 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
   RunId,
-  serverProviderDeltas,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2SubscribeShellInput,
   OrchestrationV2ThreadStreamItem,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -47,7 +46,7 @@ import {
   executeEnvironmentHttpRequest,
   makeEnvironmentHttpApiGroupClient,
 } from '@t3tools/client-runtime/rpc';
-import { boundedSnapshotProjection } from '@t3tools/shared/orchestrationV2BoundedSnapshot';
+import { boundedSnapshotProjection } from '@consola/conversation/orchestrationV2BoundedSnapshot';
 import { PASS_AUDIENCE, PASS_MAX_LIFETIME_SECONDS, PASS_TYPE } from '@consola/runner-protocol';
 import { decodeJwt, SignJWT } from 'jose';
 import { userFacingDispatchErrorMessage } from 't3/orchestration-v2/UserFacingErrors.ts';
@@ -69,6 +68,12 @@ import {
 } from '../testing/replay.ts';
 import { signCellPass } from '../testing/cellPass.ts';
 import {
+  foldThreadStream,
+  projectionJson,
+  quietSequence,
+  storedProjection,
+} from '../testing/conversationRecord.ts';
+import {
   askHostTicket,
   connectHost,
   connectT3Client,
@@ -76,7 +81,7 @@ import {
   issueHostTicket,
 } from '../testing/t3Client.ts';
 import type { T3Client } from '../testing/t3Client.ts';
-import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@t3tools/shared/socketFrameParts';
+import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
 import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import { HOST_SCOPES } from './hostHttp.ts';
 import { PassKeyInvalid } from './passVerifier.ts';
@@ -1359,6 +1364,39 @@ describe("the shell and a cold thread: what t3's client reads once connected", (
             _tag: 'EnvironmentAuthInvalidError',
             reason: 'invalid_credential',
           });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe("an ended session's record: what is kept reads back as the live session showed it", () => {
+  it(
+    "folds a replayed session as t3's client watched it over the socket, and from its record, to one projection",
+    () =>
+      withServedReplay('simple', ({ spec, handle, prompt, connect }) =>
+        Effect.gen(function* () {
+          // Live: t3's client, subscribed as the session starts, as a browser watching it is.
+          const client = yield* connect();
+          const items = yield* subscribe(client, spec);
+          const live: StreamItem[] = [yield* take(items)];
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](prompt);
+          yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+          const through = yield* quietSequence(handle);
+          live.push(
+            ...(yield* takeUntil(items, (item) => isEvent(item) && item.sequence >= through)),
+          );
+
+          // Stored: every event of the thread, kept as a record in JSON and read back.
+          const stored = yield* storedProjection(handle, spec.sessionId, through);
+
+          expect(
+            stored?.turnItems.some(
+              (item) =>
+                item.type === 'assistant_message' && item.text.includes('fixture simple ok'),
+            ),
+          ).toBe(true);
+          expect(projectionJson(stored)).toEqual(projectionJson(foldThreadStream(live)));
         }),
       ),
     REPLAY_TIMEOUT_MS,

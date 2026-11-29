@@ -1,15 +1,17 @@
 import {
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
-  type EnvironmentId,
   type TerminalAttachInput,
   type TerminalCloseInput,
   type TerminalOpenInput,
   type TerminalResizeInput,
   type TerminalSummary,
   type TerminalWriteInput,
-  type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ThreadId,
+} from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";

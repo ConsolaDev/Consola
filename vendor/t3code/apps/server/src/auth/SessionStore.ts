@@ -1,15 +1,17 @@
 import {
-  AuthSessionId,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
   type AuthClientMetadata,
   type AuthClientSession,
-  type AuthEnvironmentScope,
   AuthWebSocketTicketUse,
-  RuntimeMode,
   type ServerAuthSessionMethod,
 } from "@t3tools/contracts";
+import {
+  AuthSessionId,
+  type AuthEnvironmentScope,
+  RuntimeMode,
+} from "@consola/conversation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

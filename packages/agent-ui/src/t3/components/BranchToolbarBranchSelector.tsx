@@ -8,13 +8,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  type ContextMenuItem,
+  type VcsRef,
+} from "@t3tools/contracts";
+import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  type ContextMenuItem,
   type EnvironmentId,
-  type VcsRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { GitBranchIcon } from "lucide-react";
 import {

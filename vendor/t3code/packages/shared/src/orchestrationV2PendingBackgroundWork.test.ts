@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, ProviderThreadId } from "@t3tools/contracts";
+import { ProviderInstanceId, ProviderThreadId } from "@consola/conversation";
 import {
-  backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
+import {
+  backgroundWorkHoldsCompletion,
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 
 describe("backgroundWorkHoldsCompletion", () => {
   it.each([

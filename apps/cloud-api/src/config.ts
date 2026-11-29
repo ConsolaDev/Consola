@@ -109,6 +109,11 @@ export type CloudConfig = {
   slackPublicUrl: string;
   /** Where the app may call a session's host itself. */
   sandboxHosts: SandboxHostsConfig;
+  /**
+   * `RELAY_ALLOW_LOOPBACK`: whether an MCP connection's address may be `http` on loopback, for
+   * development against a stub server. False when unset.
+   */
+  relayLoopback: boolean;
 };
 
 /** Where the web app's dev proxy, the runner and the webhook tunnel expect the API. */
@@ -303,6 +308,7 @@ const rawEnv = z.object({
     .regex(SECRETS_KEY, `must be 32 random bytes in base64 (${MAKE_A_SECRETS_KEY})`)
     .optional(),
   // No message quotes the value: it is a key.
+  RELAY_ALLOW_LOOPBACK: z.enum(['true', 'false'], { error: 'must be true or false' }).optional(),
   SESSION_SECRETS_KEY: z
     .string()
     .regex(SECRETS_KEY, `must be 32 random bytes in base64 (${MAKE_A_SECRETS_KEY})`)
@@ -345,6 +351,7 @@ const OPTIONAL = [
   ...EMAIL_SETTINGS,
   'CONNECTION_SECRETS_KEY',
   'SLACK_PUBLIC_URL',
+  'RELAY_ALLOW_LOOPBACK',
 ] as const;
 
 /** The GitHub App's settings: all of them or none, so a half-made app never starts. */
@@ -535,6 +542,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     connectionSecretsKey: parsed.CONNECTION_SECRETS_KEY ?? null,
     slackPublicUrl: parsed.SLACK_PUBLIC_URL ?? parsed.PUBLIC_URL,
     sandboxHosts: sandboxHosts.hosts,
+    relayLoopback: parsed.RELAY_ALLOW_LOOPBACK === 'true',
   };
 }
 

@@ -1,0 +1,312 @@
+import { sealConversationRecord } from './conversationRecord.js';
+import type {
+  ConversationRecordCutOff,
+  ConversationRecordEnd,
+  SealedConversationRecord,
+} from './conversationRecord.js';
+import type { HostRecordDone } from './hostLine.js';
+import { conversationRecordBatchBytes, RUNNER_SOCKET_FRAME_LIMIT_BYTES } from './messages.js';
+import type {
+  ConversationRecordPart,
+  RecordAck,
+  RecordBatch,
+  RecordRefusal,
+  RecordResend,
+  RecordSeal,
+} from './messages.js';
+import { refused, sameJson } from './read.js';
+import type { ReadResult } from './read.js';
+
+/**
+ * How an ended session's record is copied out of its sandbox, which stops after ten idle minutes:
+ * the session's host prints it on stdout (its record lines, `HostLine`), its runner passes it on to
+ * the cell in numbered batches (`RecordBatch`) and seals it when the session ends (`RecordSeal`),
+ * and the cell answers each (`RecordAck`, `RecordResend`, `RecordRefusal`) and puts the record
+ * together from the batches and the seal (`sealConversationRecordParts`). Nothing on the way opens
+ * an event, and the cell never does: a new kind of item needs no deploy of the runner or the cell.
+ *
+ * This file holds the caps and the bound the sides share, and the rules a copy keeps, as pure
+ * functions: what the cell does with the next numbered message (`judgeConversationRecordMessage`),
+ * the record those messages make, and the cut-off a host's last word makes.
+ */
+
+/**
+ * The longest record line a host prints, in bytes of UTF-8 as the pipe carries it, without its
+ * newline: a runner reads a line up to this many bytes, counting bytes, never UTF-16 code units.
+ * It leaves 64 KiB of a batch for the rest of the message (its type, the session, the number and
+ * the part's own keys), so an honest host's event (`JSON.stringify`'s own text, which comes back
+ * unchanged when it is written again) that fits in a line fits in a batch of its own. A host that
+ * cannot print an event within it stops its copy there (`too-large`).
+ *
+ * That holds for an honest host only. Writing a line's JSON again can make it longer (a number
+ * printed `1e20` comes back 21 bytes long, a byte that is no UTF-8 comes back as U+FFFD, three), and
+ * the agent can print any line. So a runner measures every batch it builds
+ * (`conversationRecordBatchBytes`), one event alone included, and seals the record `too-large` when
+ * an event cannot fit in a batch: it never sends a batch over `CONVERSATION_RECORD_BATCH_MAX_BYTES`,
+ * which the cell would close the socket on (1009), and the resend after the next `hello` would
+ * close it again.
+ */
+export const CONVERSATION_RECORD_LINE_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES - 64 * 1024;
+
+/**
+ * The most a record may hold, in bytes: its batches together, each as
+ * `conversationRecordBatchBytes` counts it. A runner never sends a batch that would take a record
+ * past it: it stops the copy there and seals the record `too-large`; the cell refuses one that
+ * would, and seals the record `too-large` itself. A record this size is what a browser reads back
+ * whole to show an ended conversation.
+ */
+export const CONVERSATION_RECORD_MAX_BYTES = 32 * 1024 * 1024;
+
+/**
+ * How long a runner keeps a copy whose oldest unacknowledged message goes unacknowledged, counting
+ * only the time it is connected to the cell: an hour. Past it, or past
+ * `CONVERSATION_RECORD_RESENDS_MAX` sends of that message, whichever comes first, the runner gives
+ * the copy up: it drops what it holds of it, logs it with the session's id, and lists the session
+ * in `copyingSessionIds` no more, so the cell seals what it holds `unfinished` at the next `hello`.
+ * It bounds a copy the cell can never keep (a store that fails every time answers nothing), which
+ * would otherwise be held, up to `CONVERSATION_RECORD_MAX_BYTES`, and sent forever.
+ */
+export const CONVERSATION_RECORD_GIVE_UP_MS = 60 * 60 * 1000;
+
+/**
+ * How many times a runner sends a copy's oldest unacknowledged message, the first send included,
+ * before it gives the copy up (as `CONVERSATION_RECORD_GIVE_UP_MS` says): sixty. It bounds what
+ * the time bound cannot see: a socket that drops and comes back keeps the connected time short,
+ * while every `hello` sends the copy again.
+ */
+export const CONVERSATION_RECORD_RESENDS_MAX = 60;
+
+/**
+ * The most a runner holds of all its copies together, in bytes: its unacknowledged messages, each
+ * as `conversationRecordBatchBytes` counts a batch, and what it has read of a record and not yet
+ * put in one. 256 MiB, eight records at their cap. While the cell is away no copy moves and
+ * neither bound above runs out, so past this one the runner drops its oldest copies (the oldest
+ * unacknowledged message first) until it holds no more, logging each with its session's id, and
+ * lists their sessions in `copyingSessionIds` no more.
+ */
+export const CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
+ * What the cell holds of one session's record, which is all the rules need: how many numbered
+ * messages it holds (so the next it takes is numbered `held`), how many bytes its batches take,
+ * and whether it is sealed (by the runner's seal, or by the cell itself, which leaves `held` as it
+ * was). The messages are kept where the cell keeps records, each with the copy that holds it in
+ * one transaction; a repeat to an unsealed record is compared with the one it holds
+ * (`judgeConversationRecordMessage`'s `held`).
+ */
+export type ConversationRecordCopy = {
+  readonly held: number;
+  readonly bytes: number;
+  readonly sealed: boolean;
+};
+
+/** A copy that holds nothing yet: what a session's record starts as. */
+export const EMPTY_CONVERSATION_RECORD_COPY: ConversationRecordCopy = {
+  held: 0,
+  bytes: 0,
+  sealed: false,
+};
+
+/** How the cell seals what it holds of a record it refuses: `too-large` for the cap. */
+export type RefusedRecordCutOff = Extract<ConversationRecordCutOff, 'too-large' | 'unfinished'>;
+
+/** What the cell does with a record's numbered message, and what it answers. */
+export type ConversationRecordCopyStep =
+  /**
+   * The next message: keep it with `copy`, the copy that holds it, in one transaction, then send
+   * `answer`, its ack.
+   */
+  | {
+      readonly kind: 'keep';
+      readonly copy: ConversationRecordCopy;
+      readonly answer: RecordAck;
+    }
+  /**
+   * One the copy holds already: the same content again, a runner resending what it did not see
+   * acknowledged; or any message below a sealed record's last, which is not compared. Keep
+   * nothing, and send `answer`, the ack of the last message the copy holds.
+   */
+  | { readonly kind: 'repeat'; readonly answer: RecordAck }
+  /**
+   * One past the next the copy takes: a message before it never reached the copy (a store that
+   * failed, say). Nothing is refused: keep nothing, and send `answer`, a resend from `copy.held`.
+   */
+  | { readonly kind: 'ahead'; readonly answer: RecordResend }
+  /**
+   * One the cell can never keep. Keep nothing more of the record and send `answer`; seal what the
+   * copy holds at once, with `sealWith` (`too-large` for the cap, `unfinished` otherwise), or with
+   * nothing when it is sealed already or holds no batch, which makes no record. `copy` is the copy
+   * after it, kept with the seal in one transaction: sealed when `sealWith` is set, so a message
+   * still in flight is judged against a sealed record (acked below its last, refused past it),
+   * never answered with a resend and sealed a second time at the next `hello`.
+   */
+  | {
+      readonly kind: 'refuse';
+      readonly reason: string;
+      readonly sealWith: RefusedRecordCutOff | null;
+      readonly copy: ConversationRecordCopy;
+      readonly answer: RecordRefusal;
+    };
+
+/**
+ * What the cell does with the next numbered message of a record, `message`, read by
+ * `readRunnerMessage`, for the session `copy` is of. `held` is the message the copy holds at
+ * `message.sequence`, as it was read, when the copy is not sealed and holds one there
+ * (`message.sequence` below `copy.held`), and null otherwise; it is compared whatever order the
+ * stored JSON keeps its keys in. A sealed record's messages are not needed: everything below its
+ * last is acknowledged without being compared, so the cell may drop them once the record is put
+ * together.
+ *
+ * - `keep` the next one (`copy.held`), or `refuse` a batch that would take the record past
+ *   `CONVERSATION_RECORD_MAX_BYTES` (sealed `too-large`).
+ * - `repeat` a message the copy holds with the same content, or any below a sealed record's last.
+ * - `ahead`, a gap: a message past the next. Nothing was lost on the runner's side, so the cell
+ *   asks for everything from the next again rather than end the copy.
+ * - `refuse` (sealed `unfinished`) a repeat with other content (another part, another end, a batch
+ *   where the seal is, a seal where a batch is, which leaves batches missing), and anything at or
+ *   past a sealed record's next number (a batch or a seal after the seal).
+ *
+ * Each refusal's reason names the field and never what it held, so it can be logged and sent
+ * back. Never throws.
+ */
+export function judgeConversationRecordMessage(
+  copy: ConversationRecordCopy,
+  message: RecordBatch | RecordSeal,
+  held: RecordBatch | RecordSeal | null,
+): ConversationRecordCopyStep {
+  const { sessionId, sequence } = message;
+  const ackOfLast = (): ConversationRecordCopyStep => ({
+    kind: 'repeat',
+    answer: { type: 'record.ack', sessionId, sequence: copy.held - 1 },
+  });
+  const refuse = (reason: string, cutOff: RefusedRecordCutOff): ConversationRecordCopyStep => {
+    const sealWith = copy.sealed || copy.held === 0 ? null : cutOff;
+    return {
+      kind: 'refuse',
+      reason,
+      sealWith,
+      copy: sealWith === null ? copy : { ...copy, sealed: true },
+      answer: { type: 'record.refused', sessionId, sequence, reason },
+    };
+  };
+
+  if (sequence < copy.held) {
+    if (copy.sealed) return ackOfLast();
+    const problem = repeatProblem(message, held);
+    return problem === null ? ackOfLast() : refuse(problem, 'unfinished');
+  }
+  if (copy.sealed) {
+    return refuse(
+      message.type === 'record.seal'
+        ? '`sequence` comes after the seal: the record is sealed already'
+        : '`sequence` comes after the seal: no batch follows a sealed record',
+      'unfinished',
+    );
+  }
+  if (sequence > copy.held) {
+    return {
+      kind: 'ahead',
+      answer: { type: 'record.resend', sessionId, sequence: copy.held },
+    };
+  }
+  const ack: RecordAck = { type: 'record.ack', sessionId, sequence };
+  if (message.type === 'record.seal') {
+    // `readRunnerMessage` refuses a seal numbered 0; a copy given one by hand refuses it here.
+    if (copy.held === 0) {
+      return refuse("`sequence` comes before the record's first batch", 'unfinished');
+    }
+    return { kind: 'keep', copy: { ...copy, held: copy.held + 1, sealed: true }, answer: ack };
+  }
+  const bytes = copy.bytes + conversationRecordBatchBytes(message);
+  if (bytes > CONVERSATION_RECORD_MAX_BYTES) {
+    return refuse(
+      `\`part\` takes the record past its size cap (${CONVERSATION_RECORD_MAX_BYTES} bytes)`,
+      'too-large',
+    );
+  }
+  return { kind: 'keep', copy: { held: copy.held + 1, bytes, sealed: false }, answer: ack };
+}
+
+/** Why a message under a number an unsealed copy holds is not the one it holds, or null if it is. */
+function repeatProblem(
+  message: RecordBatch | RecordSeal,
+  held: RecordBatch | RecordSeal | null,
+): string | null {
+  if (held === null || held.sequence !== message.sequence || held.sessionId !== message.sessionId) {
+    return '`sequence` is one the copy holds, and the message it holds there was not given';
+  }
+  if (message.type === 'record.seal') {
+    if (held.type !== 'record.seal') {
+      return '`sequence` leaves batches out: the copy holds a batch at it, not the seal';
+    }
+    return sameJson(held.end, message.end)
+      ? null
+      : '`end` is not the end of the seal the copy holds at its `sequence`';
+  }
+  if (held.type !== 'record.batch') return '`sequence` is the seal the copy holds, not a batch';
+  return sameJson(held.part, message.part)
+    ? null
+    : '`part` is not the part of the batch the copy holds at its `sequence`';
+}
+
+/**
+ * A whole record from the parts of its batches, in `sequence` order, and its end: the seal's, or
+ * the cell's own (`conversationRecordEnd`) for a record it sealed itself. The head is the first
+ * part's; the events and the documents are every part's, one part after the other. The documents
+ * are read here, as the record's reader reads them: one it cannot keep is left out and named in
+ * `droppedAppDocuments`, by its place among the record's documents. Refused when there is no part,
+ * when the first has no head and when a later one has one. Never throws.
+ */
+export function sealConversationRecordParts(input: {
+  readonly parts: readonly ConversationRecordPart[];
+  readonly end: ConversationRecordEnd;
+}): ReadResult<SealedConversationRecord> {
+  const [first, ...rest] = input.parts;
+  if (first === undefined) return refused('`parts` is empty: a record starts with its head');
+  if (first.head === undefined) return refused('`parts[0]` has no `head`');
+  const later = rest.findIndex((part) => part.head !== undefined);
+  if (later !== -1) {
+    return refused(`\`parts[${later + 1}].head\`: the head comes in the first part alone`);
+  }
+  const events: unknown[] = [];
+  const appDocuments: unknown[] = [];
+  for (const part of input.parts) {
+    for (const event of part.events) events.push(event);
+    for (const document of part.appDocuments) appDocuments.push(document);
+  }
+  return sealConversationRecord({ head: first.head, events, appDocuments, end: input.end });
+}
+
+/**
+ * The record's `cutOff` from its host's last word (`done`, its `record-done` line) and what the
+ * runner took of the copy (`taken`: the `record-event` and `record-app-document` lines it read and
+ * put in its batches):
+ *
+ * - no `record-done` before the session ended (`null`: the host crashed, the sandbox's lifetime
+ *   ran out): `unfinished`;
+ * - counts that differ from what the runner took (a line too long to read, one the reader
+ *   refused, one the agent printed): `copy-fell-behind`, since events are missing or extra
+ *   wherever the line was;
+ * - otherwise the host's word: `whole` is null, `fell-behind` `copy-fell-behind`, `too-large`
+ *   `too-large`.
+ *
+ * A runner that cut the copy itself (an event that could not fit in a batch, the record's size
+ * cap) seals it `too-large` instead.
+ */
+export function cutOffForHostCopy(
+  done: HostRecordDone | null,
+  taken: { readonly events: number; readonly appDocuments: number },
+): ConversationRecordCutOff | null {
+  if (done === null) return 'unfinished';
+  if (done.events !== taken.events || done.appDocuments !== taken.appDocuments) {
+    return 'copy-fell-behind';
+  }
+  switch (done.copy) {
+    case 'whole':
+      return null;
+    case 'fell-behind':
+      return 'copy-fell-behind';
+    case 'too-large':
+      return 'too-large';
+  }
+}

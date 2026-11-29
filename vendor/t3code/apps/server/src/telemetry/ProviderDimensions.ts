@@ -1,8 +1,8 @@
+import type { ServerProvider } from "@consola/harness-core";
 import type {
   ModelSelection,
   OrchestrationV2ThreadShell,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/conversation";
 
 import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
 

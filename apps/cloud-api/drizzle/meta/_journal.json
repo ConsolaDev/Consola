@@ -33,15 +33,8 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1795904350738,
-      "tag": "0004_member_unique",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1795906936548,
-      "tag": "0005_invitations",
+      "when": 1795909564750,
+      "tag": "0004_mcp_connections",
       "breakpoints": true
     }
   ]

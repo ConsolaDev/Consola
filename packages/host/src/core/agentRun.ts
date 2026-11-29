@@ -17,7 +17,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadProjection,
-} from '@t3tools/contracts';
+} from '@consola/conversation';
 
 /** The most dispatched agents that may run at once; a dispatch past it is refused. */
 export const MAX_RUNNING_AGENTS = 4;

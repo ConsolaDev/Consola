@@ -13,8 +13,6 @@ import {
   PullRequestChangeBreakdown,
   PullRequestFilesViewedResult,
   PullRequestLinkedThreadsResult,
-  type EnvironmentId,
-  type PullRequestActor,
   type PullRequestActionInput,
   type PullRequestListInput,
   type PullRequestListStatsInput,
@@ -27,11 +25,15 @@ import {
   type PullRequestMergeMethod,
   type PullRequestLabel,
   type PullRequestLabelCandidateList,
-  type PullRequestState,
   PullRequestOperationError,
   PullRequestSummary,
   type VcsStatusResult,
 } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type PullRequestActor,
+  type PullRequestState,
+} from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { persistPullRequestStats } from "./pullRequestStatsPersistence.ts";
