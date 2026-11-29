@@ -239,7 +239,10 @@ export const makeMessagePortDriver = Effect.fn("ConnectionDriver.makeMessagePort
           httpBaseUrl: null,
         };
         yield* reportProgress({ stage: "opening", prepared });
-        // The host's first config names its session: one that serves another is refused there.
+        // The host's first config must carry the target's environment id, or the session refuses
+        // it. That catches a port wired to the wrong host, nothing more: on the machine host, which
+        // serves many sessions, the id names the host rather than a conversation, and it is no
+        // secret. Whoever answers on the port is main's to decide.
         const session = yield* sessions.connect(
           prepared,
           Layer.succeed(Socket.Socket, fromHostPort(port)),

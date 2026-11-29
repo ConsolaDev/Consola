@@ -177,8 +177,12 @@ Main decides who may connect, so there is no pass, no ticket and no address:
   RPC socket for it (with the client's orchestration protocol and
   `frameParts=1`) and hands over one end of a `MessageChannel`, relaying every
   frame both ways as one message, a string, unchanged. The host's first config
-  must name the target's session, or the attempt is refused (the session's
-  check); the target is `local`, so an offline report never parks it.
+  must carry the target's environment id, or the attempt is refused (the
+  session's check, worded for a port: there is no address to name). That
+  catches a port wired to the wrong host and nothing more: on the machine
+  host, which serves many sessions, the id names the host rather than a
+  conversation, and it is no secret, so who answers on the port is main's to
+  decide. The target is `local`, so an offline report never parks it.
 - **A port carries one session.** The attempt's scope closes it, and the
   session's end does: main closes the host's socket behind it. Main closing
   its end (the host's socket closed, the host restarted) fires the port's

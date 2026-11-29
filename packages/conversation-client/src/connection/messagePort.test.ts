@@ -351,6 +351,31 @@ describe("the MessagePort driver", () => {
     }).pipe(Effect.scoped, Effect.timeout(WAIT)),
   );
 
+  it.live("refuses a host whose config names another environment, in a sentence for a port", () => {
+    const channels = makeChannels({
+      ...HOST_CONFIG,
+      environment: { ...HOST_CONFIG.environment, environmentId: EnvironmentId.make("sprocket-other") },
+    });
+    return Effect.gen(function* () {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      const blocked = yield* SubscriptionRef.changes(supervisor.state).pipe(
+        Stream.filter((state) => state.phase === "blocked"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(blocked.lastFailure).toMatchObject({
+        _tag: "ConnectionBlockedError",
+        reason: "configuration",
+        detail: "This port reaches a host that does not serve session-sprocket-port.",
+      });
+      yield* closedWithin(channels.hosts[0]!);
+    }).pipe(
+      Effect.provide(supervisorLayer(channels.port)),
+      Effect.ensuring(channels.closeAll),
+      Effect.timeout(WAIT),
+    );
+  });
+
   it.effect("asks nothing of a quiet port's host: there is no route to check", () =>
     Effect.gen(function* () {
       const channels = makeChannels();
