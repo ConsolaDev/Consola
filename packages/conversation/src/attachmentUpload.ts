@@ -49,13 +49,18 @@ export const AttachmentUploadId = Schema.String.check(
 );
 export type AttachmentUploadId = typeof AttachmentUploadId.Type;
 
-/** No control character (a line break, a tab, a NUL): a name is shown and named in a prompt. */
-const NO_CONTROL_CHARACTERS = /^[^\p{Cc}]*$/u;
+/**
+ * No control character (a line break, a tab, a NUL), no line or paragraph separator (U+2028,
+ * U+2029) and no invisible formatting character (`\p{Cf}`: a right-to-left override such as
+ * U+202E, a zero-width space): a name is shown, and named in the agent's prompt, so it stays on
+ * one line and reads as it is (`evil\u202Egnp.exe` would show as `evilexe.png`).
+ */
+const PLAIN_ONE_LINE = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u;
 
-/** A file's name as the person's computer gave it, at most 255 characters on one line. */
+/** A file's name as the person's computer gave it, at most 255 characters on one plain line. */
 export const AttachmentUploadName = TrimmedNonEmptyString.check(
   Schema.isMaxLength(255),
-  Schema.isPattern(NO_CONTROL_CHARACTERS),
+  Schema.isPattern(PLAIN_ONE_LINE),
 );
 
 const ChunkBytes = Schema.Uint8ArrayFromBase64.check(
@@ -89,7 +94,7 @@ export const AttachmentUploadFileChunk = Schema.Struct({
   type: Schema.Literal("file"),
   mimeType: TrimmedNonEmptyString.check(
     Schema.isMaxLength(100),
-    Schema.isPattern(NO_CONTROL_CHARACTERS),
+    Schema.isPattern(PLAIN_ONE_LINE),
   ),
   sizeBytes: PositiveInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_FILE_BYTES)),
 });
@@ -179,7 +184,7 @@ export function attachmentSizeText(bytes: number): string {
 export function attachmentRefusal(attachment: AttachmentFacts): string | undefined {
   const name = `"${attachment.name}"`;
   if (!Schema.is(AttachmentUploadName)(attachment.name)) {
-    return `${name} cannot be attached: its name is empty, longer than 255 characters, or holds a line break.`;
+    return `${name} cannot be attached: its name is empty, longer than 255 characters, or holds a line break or an invisible character.`;
   }
   if (attachment.sizeBytes < 1) return `${name} is empty, so there is nothing to attach.`;
   if (attachment.type === "image") {
@@ -191,7 +196,7 @@ export function attachmentRefusal(attachment: AttachmentFacts): string | undefin
     }
     return undefined;
   }
-  if (attachment.mimeType.length > 100 || !NO_CONTROL_CHARACTERS.test(attachment.mimeType)) {
+  if (attachment.mimeType.length > 100 || !PLAIN_ONE_LINE.test(attachment.mimeType)) {
     return `${name} cannot be attached: its type cannot be read.`;
   }
   if (attachment.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {

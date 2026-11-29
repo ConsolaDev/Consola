@@ -74,6 +74,26 @@ describe("an upload's chunk", () => {
     expect(decodes({ name: "a\u0000b.png" })).toBe(false);
     expect(decodes({ name: `${"a".repeat(252)}.png` })).toBe(false);
   });
+
+  it("refuses a name with a line or paragraph separator, or an invisible formatting character", () => {
+    // A right-to-left override would show `evil\u202Egnp.exe` as `evilexe.png`.
+    for (const name of [
+      "evil\u202Egnp.exe",
+      "a\u2028b.png",
+      "a\u2029b.png",
+      "a\u200Bb.png",
+      "a\u2066b\u2069.png",
+      "a\uFEFFb.png",
+    ]) {
+      expect(decodes({ name })).toBe(false);
+      expect(
+        attachmentRefusal({ type: "image", name, mimeType: "image/png", sizeBytes: 1 }),
+      ).toMatch(/holds a line break or an invisible character/);
+    }
+    // Quotes and brackets are a name's own: the prompt quotes them (harness-core's
+    // `quoteAttachmentName`).
+    expect(decodes({ name: 'a "b" [c].png' })).toBe(true);
+  });
 });
 
 describe("what may be attached", () => {

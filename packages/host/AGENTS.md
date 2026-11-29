@@ -763,6 +763,13 @@ The bytes are the person's and untrusted:
   (`image/…` in any case, an SVG's `image/svg+xml` say) is stored as
   `application/octet-stream` (`storedMimeType`): Pi's harness sends any
   `image/…` attachment to its model as an image.
+- **A name** is never a path, and the agent reads it in its prompt
+  (`[Attached file "<name>" is saved at: <path>]`), so the wire refuses one
+  with a control character, a line or paragraph separator or an invisible
+  formatting character (a right-to-left override would hide its extension),
+  and harness-core quotes it (`quoteAttachmentName`: quotes and backslashes
+  escaped, anything invisible written as `\u{…}`), so it closes neither its
+  quote nor its frame.
 - **How much.** At most `MAX_RECEIVING_UPLOADS` (8) under way at once, and
   `UNSENT_UPLOADS_MAX_BYTES` (256 MiB, twice the 128 MiB one message may
   carry in all, `ATTACHMENT_MESSAGE_MAX_BYTES`) of uploads no message has

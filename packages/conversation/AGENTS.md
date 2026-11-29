@@ -233,7 +233,11 @@ port the desktop relays, so Consola's upload is its own
   types every provider reads (PNG, JPEG, GIF, WebP; never SVG) up to 10 MiB, a
   file of any type up to 50 MiB (one that says it is an image, an SVG say, is
   stored as `application/octet-stream`: the host checks no file's bytes, and
-  never lets one pass for an image), a name of at most 255 characters on one line,
+  never lets one pass for an image), a name of at most 255 characters on one
+  plain line (no control character, no line or paragraph separator, no
+  invisible formatting character such as a right-to-left override: a name is
+  shown, and quoted in the agent's prompt by harness-core's
+  `quoteAttachmentName`),
   at most 100 per message, 80 MiB of images together, and
   `ATTACHMENT_MESSAGE_MAX_BYTES` (128 MiB) of attachments in all, of which a
   host holds at least twice unsent, so a whole message always uploads.
