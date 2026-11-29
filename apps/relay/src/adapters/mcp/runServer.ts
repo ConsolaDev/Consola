@@ -165,15 +165,16 @@ function heardEnding(response: Response, done: () => void): Response {
 }
 
 /**
- * A POST's JSON, read up to `LIMITS.messageBytes` counted in bytes as they arrive: a
- * `Content-Length` past it is refused before anything is read, and a body that passes it stops
- * being read the moment it does (the listener ends one with a `RangeError` at its own cap).
+ * A POST's JSON, read up to `max` bytes counted as they arrive: a `Content-Length` past it is
+ * refused before anything is read, and a body that passes it stops being read the moment it does
+ * (the listener ends one with a `RangeError` at its own cap).
  */
 async function jsonOf(
   request: Request,
+  max: number,
 ): Promise<{ kind: 'json'; value: unknown } | { kind: 'too_large' | 'not_json' }> {
   const declared = Number(request.headers.get('content-length') ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > LIMITS.messageBytes) return { kind: 'too_large' };
+  if (Number.isFinite(declared) && declared > max) return { kind: 'too_large' };
   const reader = request.body?.getReader();
   if (reader === undefined) return { kind: 'not_json' };
   const chunks: Uint8Array[] = [];
@@ -183,7 +184,7 @@ async function jsonOf(
       const step = await reader.read();
       if (step.done) break;
       size += step.value.byteLength;
-      if (size > LIMITS.messageBytes) {
+      if (size > max) {
         await reader.cancel().catch(() => undefined);
         return { kind: 'too_large' };
       }
@@ -441,11 +442,25 @@ export function createRunServer(options: {
       if (request.method !== 'POST' && request.method !== 'GET' && request.method !== 'DELETE') {
         return new Response(null, { status: 405, headers: { allow: 'GET, POST, DELETE' } });
       }
-      // The JSON a POST carries, read here (up to the cap) so the SDK is handed it parsed, after
-      // the relay has seen what it asks.
+      // A session's request is its token's and its server's, which its headers tell before its
+      // body is read.
+      const id = request.headers.get('mcp-session-id');
+      const held = id === null ? undefined : sessions.get(id);
+      if (
+        id !== null &&
+        (held === undefined ||
+          held.ending ||
+          held.server !== server ||
+          held.tokenHash !== hash(token))
+      ) {
+        return noSession();
+      }
+      // The JSON a POST carries, read here so the SDK is handed it parsed, after the relay has
+      // seen what it asks: up to a session's cap, or an `initialize`'s small one with none.
       let body: unknown;
       if (request.method === 'POST') {
-        const read = await jsonOf(request);
+        const max = held === undefined ? LIMITS.initializeBytes : LIMITS.messageBytes;
+        const read = await jsonOf(request, max);
         if (read.kind !== 'json') {
           return read.kind === 'too_large'
             ? tooLarge()
@@ -453,20 +468,7 @@ export function createRunServer(options: {
         }
         body = read.value;
       }
-
-      const id = request.headers.get('mcp-session-id');
-      if (id !== null) {
-        const held = sessions.get(id);
-        if (
-          held === undefined ||
-          held.ending ||
-          held.server !== server ||
-          held.tokenHash !== hash(token)
-        ) {
-          return noSession();
-        }
-        return serve(held, request, body);
-      }
+      if (held !== undefined) return serve(held, request, body);
       if (closed) {
         return rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
       }

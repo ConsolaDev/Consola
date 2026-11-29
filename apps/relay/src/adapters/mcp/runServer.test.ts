@@ -425,6 +425,85 @@ describe('the run server', () => {
     expect(state.opens).toBe(0);
   });
 
+  it('checks a session’s id, server and token before it reads a body', async () => {
+    const { server } = setUp();
+    const { transport } = await agent(server);
+    const id = transport.sessionId ?? '';
+    for (const [path, token, sessionId] of [
+      ['/mcp/linear', TOKEN, 'no-such-session'],
+      ['/mcp/linear', OTHER, id],
+      ['/mcp/sentry', TOKEN, id],
+    ] as const) {
+      let pulled = false;
+      const answer = await server.handle(
+        new Request(new URL(path, ORIGIN), {
+          method: 'POST',
+          headers: {
+            ...bearer(token),
+            'content-type': 'application/json',
+            'mcp-session-id': sessionId,
+          },
+          body: new ReadableStream<Uint8Array>(
+            {
+              pull(controller) {
+                pulled = true;
+                controller.enqueue(new Uint8Array(1024));
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+          duplex: 'half',
+        } as RequestInit),
+      );
+      expect([path, sessionId === id, answer.status, pulled]).toEqual([
+        path,
+        sessionId === id,
+        404,
+        false,
+      ]);
+    }
+  });
+
+  it('reads an initialize up to its own small cap', async () => {
+    const { server, state } = setUp();
+    const padded = {
+      ...INITIALIZE,
+      params: { ...INITIALIZE.params, pad: 'p'.repeat(LIMITS.initializeBytes) },
+    };
+    const declared = await ask(server, '/mcp/linear', { headers: bearer(TOKEN), body: padded });
+    expect(declared.status).toBe(413);
+    let sent = 0;
+    const chunked = await server.handle(
+      new Request(new URL('/mcp/linear', ORIGIN), {
+        method: 'POST',
+        headers: { ...bearer(TOKEN), 'content-type': 'application/json' },
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              sent += 4096;
+              controller.enqueue(new Uint8Array(4096).fill(32));
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(chunked.status).toBe(413);
+    expect(sent).toBeLessThanOrEqual(LIMITS.initializeBytes + 4096);
+    expect(state.opens).toBe(0);
+  });
+
+  it('reads a session’s request up to the larger cap', async () => {
+    const { server } = setUp();
+    const { client } = await agent(server);
+    const result = await client.callTool({
+      name: 'list_issues',
+      arguments: { pad: 'p'.repeat(LIMITS.initializeBytes * 2) },
+    });
+    expect(result).toEqual({ content: [{ type: 'text', text: 'list_issues done' }] });
+  });
+
   it('refuses a body past the cap: at once by its length, and as it passes it when it has none', async () => {
     const { server, state } = setUp();
     let pulled = 0;

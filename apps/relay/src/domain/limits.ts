@@ -9,8 +9,16 @@
  * what a person reviews is what an agent gets, never a list cut to fit.
  */
 export const LIMITS = {
-  /** The most one answer from a server may hold, in bytes: the guard's cap on every answer. */
+  /**
+   * The most one answer from a server may hold, in bytes: the guard's cap on every answer, and
+   * the run door's on a request in a session.
+   */
   messageBytes: 4 * 1024 * 1024,
+  /**
+   * The most the run door reads of a request with no session (an `initialize`, a few hundred
+   * bytes from a CLI), before it knows whose it is.
+   */
+  initializeBytes: 64 * 1024,
   /** The most a server's tool list may hold, every page of it, in bytes of its tools' JSON. */
   toolListBytes: 2 * 1024 * 1024,
   /** The most tools a server may list, and the most pages it may list them on. */
