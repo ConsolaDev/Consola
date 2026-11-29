@@ -2394,6 +2394,28 @@ describe('invites', () => {
       });
     });
 
+    it('keeps a removed person out when they use the invite they accepted', async () => {
+      const { dana, workspaceId } = await acme();
+      const invite = await invitedTo(dana, workspaceId);
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+      expect((await acceptLink(invite.token, cleo)).status).toBe(200);
+      const removed = await fromPage(
+        'DELETE',
+        `/api/me/workspace/members/${cleo.personId}`,
+        '/api/me/workspace/members/{personId}',
+        dana,
+        workspaceId,
+      );
+      expect(removed.status).toBe(200);
+      const again = { personId: cleo.personId, headers: await signInAgain(cleo.personId) };
+
+      expect(await acceptLink(invite.token, again)).toEqual(closedAs('accepted'));
+      expect(await acceptMine(invite.id, again)).toEqual(closedAs('accepted'));
+      expect((await membersRows(workspaceId)).map((row) => row.userId)).not.toContain(
+        cleo.personId,
+      );
+    });
+
     it('joins once when accepted twice at the same moment', async () => {
       const { dana, workspaceId } = await acme();
       const { token } = await invitedTo(dana, workspaceId);
