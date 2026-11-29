@@ -26,7 +26,7 @@ import * as HttpIncomingMessage from 'effect/http/HttpIncomingMessage';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import type { PassClaims } from '../core/pass.ts';
-import type { AgentRunSession } from '../runtime/threadRuntime.ts';
+import type { AgentRunSession } from '../runtime/agentRunSession.ts';
 import type { PassRejected } from './passVerifier.ts';
 
 export { FOLLOW_UP_PATH } from '@consola/runner-protocol';

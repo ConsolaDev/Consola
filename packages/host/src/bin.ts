@@ -47,7 +47,10 @@ import {
 } from './adapters/stdoutEvents.ts';
 import { isLoopback } from './core/bind.ts';
 import { isIdle } from './core/idle.ts';
+import type { SessionHostSpec } from './core/sessionHostSpec.ts';
 import type { SessionSpec } from './core/sessionSpec.ts';
+import { openSession } from './runtime/agentRunSession.ts';
+import type { SessionHandle } from './runtime/agentRunSession.ts';
 import * as ThreadRuntime from './runtime/threadRuntime.ts';
 
 export const DEFAULT_PORT = 7420;
@@ -307,7 +310,7 @@ const IDLE_CHECK_INTERVAL = Duration.seconds(1);
  * from the last moment one was; the host counts as active when it becomes ready.
  */
 const untilIdle = (
-  handle: ThreadRuntime.ThreadHandle,
+  handle: SessionHandle,
   listening: HostListening,
   idleMinutes: number,
 ): Effect.Effect<void> =>
@@ -367,17 +370,14 @@ export const runSession = (
   Effect.gen(function* () {
     const cellKey =
       args.access.type === 'key' ? yield* readPassKey(args.access.publicKeyFile) : null;
-    const spec: SessionSpec =
+    const spec: SessionHostSpec =
       args.agentRunFile === undefined
         ? args.spec
         : { ...args.spec, agentRun: yield* readAgentRunFile(args.agentRunFile) };
     yield* folderMustExist(spec.cwd);
     yield* Effect.sync(() => process.stderr.write(`${folderWarning(spec.cwd)}\n`));
     const stateDir = args.stateDir ?? (yield* temporaryStateDir);
-    const handle = yield* Effect.gen(function* () {
-      const runtime = yield* ThreadRuntime.ThreadRuntime;
-      return yield* runtime.open(spec);
-    }).pipe(Effect.provide(runtimeFor({ stateDir })));
+    const handle = yield* openSession(spec).pipe(Effect.provide(runtimeFor({ stateDir })));
     const access = cellKey ?? (yield* devAccess(args.spec.sessionId));
     const listening = yield* listenHost({
       port: args.port,

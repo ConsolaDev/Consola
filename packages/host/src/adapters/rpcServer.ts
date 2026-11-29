@@ -82,6 +82,7 @@ import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol
 import { isLoopback } from '../core/bind.ts';
 import type { PassLifetime } from '../core/pass.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
+import type { AgentRunSession } from '../runtime/agentRunSession.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { FOLLOW_UP_PATH, serveFollowUp } from './followUpHttp.ts';
 import { serveHostHttp } from './hostHttp.ts';
@@ -169,7 +170,7 @@ export interface HostServerOptions {
    * it (`PassLifetime` `dev`). Only on loopback: `listenHost` refuses one bound anywhere else.
    */
   readonly dev?: boolean;
-  readonly runtime: ThreadHandle;
+  readonly runtime: ThreadHandle & { readonly agentRun?: AgentRunSession | null };
 }
 
 /** The path t3's client connects to (`connection/resolver.ts`, t3's `ws.ts` route). */
@@ -791,7 +792,7 @@ const app = Effect.fn('host.app')(function* (
     );
   // An agent run's tools, for its threads' CLIs alone: a thread's token, never a pass, and no
   // CORS (`mcpHttp.ts`). Every other session has no `/mcp`: it is the `404` below.
-  const agentRun = options.runtime.agentRun;
+  const agentRun = options.runtime.agentRun ?? null;
   if (url.pathname === MCP_PATH && agentRun !== null) return yield* serveMcp(agentRun);
   // A person's follow-up for an agent run's orchestrator, from the cell: a pass, and no CORS
   // (`followUpHttp.ts`). Every other session has no such path: it is the `404` below.

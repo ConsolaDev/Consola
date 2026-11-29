@@ -7,8 +7,10 @@ import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
+import type { SessionHostSpec } from '../core/sessionHostSpec.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
-import type { ThreadHandle } from '../runtime/threadRuntime.ts';
+import { openSession, openSessionForTests } from '../runtime/agentRunSession.ts';
+import type { SessionHandle } from '../runtime/agentRunSession.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { isolateMachine } from '../testing/machine.ts';
 import {
@@ -57,7 +59,7 @@ const withReportedReplay = <A, E>(
   runtimeMode: RuntimeMode | undefined,
   body: (session: {
     readonly spec: SessionSpec;
-    readonly handle: ThreadRuntime.ThreadHandle;
+    readonly handle: SessionHandle;
     readonly lines: HostLine[];
     /** The fixture's first message. */
     readonly text: string;
@@ -70,7 +72,7 @@ const withReportedReplay = <A, E>(
     return yield* withState((stateDir) =>
       Effect.gen(function* () {
         const spec = sessionSpec(name, cwd, variant.modelSelection);
-        const handle = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
+        const handle = yield* openSession(spec);
         const lines: HostLine[] = [];
         const said = { status: 'idle' as const, title: handle.snapshot().thread.title };
         yield* reportSession(handle, (line) => Effect.sync(() => lines.push(line)), said).pipe(
@@ -137,7 +139,7 @@ describe('the host lines', () => {
 /** Just what `reportSession` reads of a projection: its title, runs and runtime requests. */
 const projectionTitled = (title: string) =>
   ({ thread: { title }, runs: [], runtimeRequests: [] }) as unknown as ReturnType<
-    ThreadHandle['snapshot']
+    SessionHandle['snapshot']
   >;
 
 describe('reportSession', () => {
@@ -147,7 +149,7 @@ describe('reportSession', () => {
       const handle = {
         snapshot: () => projectionTitled('Sprocket catalog'),
         snapshots: () => Stream.make(projectionTitled('Sprocket catalog')),
-      } as unknown as ThreadHandle;
+      } as unknown as SessionHandle;
       const lines: HostLine[] = [];
       yield* reportSession(handle, (line) => Effect.sync(() => lines.push(line)), {
         status: 'idle',
@@ -227,10 +229,10 @@ describe('an agent run’s lines', () => {
         snapshot: () => projectionTitled('New thread'),
         snapshots: () => Stream.make(projectionTitled('New thread')),
         agentRun: { views: () => Stream.fromIterable(views), view: () => views[2] },
-      } as unknown as ThreadHandle;
+      } as unknown as SessionHandle;
       const lines: HostLine[] = [];
       const write = (line: HostLine) => Effect.sync(() => lines.push(line));
-      yield* reportAgentRun(handle.agentRun as NonNullable<ThreadHandle['agentRun']>, write);
+      yield* reportAgentRun(handle.agentRun as NonNullable<SessionHandle['agentRun']>, write);
       expect(lines).toEqual([
         { type: 'agent-run', state: 'working' },
         { type: 'agent-run', state: 'done', summary: 'Posted the review.' },
@@ -251,11 +253,12 @@ describe('an agent run’s lines', () => {
         const { variant, transcript, text, cwd } = yield* loadReplay('simple');
         return yield* withState((stateDir) =>
           Effect.gen(function* () {
-            const spec: SessionSpec = {
+            const spec: SessionHostSpec = {
               ...sessionSpec('agent-run', cwd, variant.modelSelection),
               agentRun: { agent: 'orchestrator', prompt: text, agents: [], files: [] },
             };
-            const handle = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
+            // The fixture's first frame holds no MCP server, so the replay starts without one.
+            const handle = yield* openSessionForTests(spec, { agentRunMcp: false });
             const agentRun = handle.agentRun;
             if (agentRun === null) return yield* Effect.die(new Error('no agent run'));
             expect(handle.snapshot().thread.runtimeMode).toBe('full-access');
@@ -283,8 +286,7 @@ describe('an agent run’s lines', () => {
             Effect.provide(
               ThreadRuntime.layerForTests(
                 { stateDir },
-                // The fixture's first frame holds no MCP server, so the replay starts without one.
-                { drivers: [replayClaudeDriver(transcript)], agentRunMcp: false },
+                { drivers: [replayClaudeDriver(transcript)] },
               ),
             ),
           ),
