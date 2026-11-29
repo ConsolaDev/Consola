@@ -1224,9 +1224,17 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     copy. One whose bytes do not fit, or are not UTF-8, has its entry printed
     alone (a warning on stderr says so), and the cell leaves it out of the
     record and names it, so its tool shows as a plain row, never silently. A
-    document that is not saved (its tool's row names an id with no file) is
-    logged and printed not at all. Its lines are printed with the event's,
-    uninterruptibly.
+    document whose bytes cannot be had (its tool's row names an id with no
+    file, or one `appDocument` will not read: a link, which it never follows,
+    `O_NOFOLLOW`, something not a file, or one past
+    `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`, which it never reads past),
+    or whose policy no entry can hold, is logged and still named: its entry
+    with no bytes (`unsavedAppDocument`, a digest of zeros and length 0, which
+    no chunk carries), so the cell names it left out too. Only an id no entry
+    can name is printed not at all. Its lines are printed with the event's,
+    uninterruptibly. A decoder that cuts a document into chunks keeps a byte
+    order mark (`ignoreBOM`): t3 keeps a document's leading one, and the hash
+    covers it.
   - **It never holds up a turn.** The events come from t3's bounded
     subscription (`streamStoredEventsFrom`): t3 publishes to an unbounded hub
     and buffers what a subscriber has not taken, up to 1,000 events or 8 MiB,
@@ -1347,8 +1355,11 @@ kept by the seal as the cell keeps it (`sealedPrintedRecord` gathers and
 checks the chunks as the cell does), byte for byte what the orchestration
 saved, its policy with it, and the stored conversation's tool row names it;
 and one whose bytes do not fit (`appDocumentsMaxBytes: 0`) is its entry alone,
-left out and named, the record still whole. `session/core/recordCopy.test.ts`
-holds `admitAppDocument`'s rules.
+left out and named, the record still whole, and so is one whose saved file is
+gone. The replay's document starts with a byte order mark, which the seal's
+hash check keeps. `session/core/recordCopy.test.ts` holds `admitAppDocument`'s
+rules, and `runtime/savedAppDocument.test.ts` the reader's (no link followed,
+nothing past the cap).
 
 ## Agent runs
 

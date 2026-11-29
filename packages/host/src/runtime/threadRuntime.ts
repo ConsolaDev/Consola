@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - A session's project is named after its folder, and its saved MCP app documents are read from where the orchestration saved them.
-import { readFile } from 'node:fs/promises';
+import { constants, open } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { CommandId, ProjectId, ThreadId } from '@consola/conversation';
 import type {
@@ -31,6 +31,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
+import { CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES } from '@consola/runner-protocol';
 import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
 import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
@@ -61,6 +62,30 @@ import type { OrchestrationOptions } from './orchestration.ts';
 /** One stored event of the thread: `{ sequence, event }`, and the command that caused it. */
 export type ThreadEvent = OrchestrationV2StoredEvent;
 
+/**
+ * A saved MCP app document's bytes at `path`, or null when the file is not a regular file, is
+ * longer than `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` or changed while it is read; it throws
+ * for one it cannot open, a link among them (`O_NOFOLLOW`: the id names a file in the attachments
+ * folder, never one a link there points to). Never reads past that cap.
+ */
+export async function readSavedAppDocument(path: string): Promise<Uint8Array | null> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES) return null;
+    // One byte more than it says, to see a file that grew since.
+    const buffer = new Uint8Array(stat.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await file.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    return length === stat.size ? buffer.subarray(0, length) : null;
+  } finally {
+    await file.close();
+  }
+}
 /** One Consola session, run as one t3 thread whose id is the session id. */
 export type ThreadHandle = {
   /**
@@ -119,8 +144,10 @@ export type ThreadHandle = {
   /**
    * An MCP app's document as the orchestration saved it (`McpAppSnapshot`, which the tool's item
    * then names by its attachment id), read from where it saved it: its bytes, or null when no
-   * document is saved under that id (one that names none, or one removed since). The session's
-   * record carries it (`session/adapters/stdoutRecord.ts`).
+   * document is saved under that id (one that names none, or one removed since), and when the file
+   * there cannot be read as one: a link (never followed), not a regular file, or longer than the
+   * largest document a record names (`CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`, never read
+   * past). The session's record carries it (`session/adapters/stdoutRecord.ts`).
    */
   appDocument(attachmentId: string): Effect.Effect<Uint8Array | null>;
   /** What t3's server-config and provider RPCs read: `ThreadServerView`. */
@@ -768,8 +795,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       });
       if (path === null) return Effect.succeed(null);
       // Nothing to read there is no document, and so is a file that cannot be read.
-      return Effect.tryPromise({ try: () => readFile(path), catch: () => null }).pipe(
-        Effect.map((bytes): Uint8Array | null => new Uint8Array(bytes)),
+      return Effect.tryPromise({ try: () => readSavedAppDocument(path), catch: () => null }).pipe(
         Effect.orElseSucceed(() => null),
       );
     },

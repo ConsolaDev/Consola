@@ -32,6 +32,7 @@ import type { OrchestrationV2StoredEvent } from '@consola/conversation';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import {
   CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
   conversationRecordHead,
   readConversationRecordAppDocument,
 } from '@consola/runner-protocol';
@@ -118,6 +119,15 @@ export function appDocumentChunks(
   return chunks;
 }
 
+/**
+ * The entry of an app document whose bytes cannot be had (not saved, unreadable, or one no entry
+ * with its bytes can hold): its attachment id, with a digest no bytes have (all zeros) and no
+ * length. No chunk ever carries it, so the cell leaves it out and names it, and its tool shows as
+ * a plain row; refused only for an id no entry can name.
+ */
+export const unsavedAppDocument = (attachmentId: string) =>
+  readConversationRecordAppDocument({ attachmentId, sha256: '0'.repeat(64), bytes: 0 });
+
 /** The app an event's tool item names, by the attachment its document is saved as. */
 const appNamedBy = (stored: OrchestrationV2StoredEvent) => {
   const { event } = stored;
@@ -163,6 +173,20 @@ export const printRecord = (options: {
     const entered = new Set<string>();
     const sent = new Set<string>();
 
+    // A document's entry with no bytes after it, when it fits: the cell leaves it out and names it.
+    const printEntryAlone = (document: ConversationRecordAppDocument): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        if (copy === null) return;
+        const entry = encodeHostLine({ type: 'record-app-document', document });
+        const next = admitAppDocument(
+          copy,
+          { entryBytes: lineBytes(entry), chunkBytes: null },
+          limits,
+        );
+        copy = next.copy;
+        if (next.print !== 'nothing') yield* write(entry);
+      });
+
     // A saved document's lines, after the event that first names it: its entry, then its bytes
     // when they fit and no entry before it printed them. It never stops the copy.
     const printAppDocument = (stored: OrchestrationV2StoredEvent): Effect.Effect<void> =>
@@ -171,22 +195,26 @@ export const printRecord = (options: {
         if (app === undefined || entered.has(app.attachmentId) || copy === null) return;
         entered.add(app.attachmentId);
         const bytes = yield* handle.appDocument(app.attachmentId);
-        if (bytes === null) {
+        const read =
+          bytes === null
+            ? null
+            : readConversationRecordAppDocument({
+                attachmentId: app.attachmentId,
+                sha256: createHash('sha256').update(bytes).digest('hex'),
+                bytes: bytes.byteLength,
+                ...(app.csp === undefined ? {} : { csp: app.csp }),
+              });
+        if (bytes === null || read === null || !read.ok) {
+          // Its bytes cannot be had, or no entry holds them as the tool declared them: it is still
+          // named, with none, so the cell names it left out, never silently, and never keeps its
+          // bytes under another policy than the tool's.
           yield* Effect.logWarning(
-            `The record of session ${sessionId} names app document ${app.attachmentId}, which is not saved: its tool shows as a plain row.`,
+            read === null || read.ok
+              ? `The record of session ${sessionId} names app document ${app.attachmentId}, which is not saved or cannot be read (a link, or past ${CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES} bytes): its tool shows as a plain row.`
+              : `The record of session ${sessionId} leaves app document ${app.attachmentId} out: ${read.reason}.`,
           );
-          return;
-        }
-        const read = readConversationRecordAppDocument({
-          attachmentId: app.attachmentId,
-          sha256: createHash('sha256').update(bytes).digest('hex'),
-          bytes: bytes.byteLength,
-          ...(app.csp === undefined ? {} : { csp: app.csp }),
-        });
-        if (!read.ok) {
-          yield* Effect.logWarning(
-            `The record of session ${sessionId} leaves app document ${app.attachmentId} out: ${read.reason}.`,
-          );
+          const unsaved = unsavedAppDocument(app.attachmentId);
+          if (unsaved.ok) yield* printEntryAlone(unsaved.value);
           return;
         }
         const document: ConversationRecordAppDocument = read.value;

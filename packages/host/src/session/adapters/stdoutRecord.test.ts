@@ -496,6 +496,39 @@ describe("the record's app documents", () => {
   );
 
   it(
+    'names a document whose saved file is gone, or cannot be read, with no bytes, which the cell leaves out',
+    () =>
+      withAppReplay(
+        '<!doctype html><html><body>Sprocket scrape</body></html>',
+        ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const out = collector();
+            const record = yield* printRecord({
+              handle: { ...handle, appDocument: () => Effect.succeed(null) },
+              sessionId: spec.sessionId,
+              write: out.write,
+            });
+            yield* record.done;
+            const copied = copiedFrom(out.texts);
+            expect(copied.appDocuments).toEqual([
+              expect.objectContaining({ sha256: '0'.repeat(64), bytes: 0 }),
+            ]);
+            expect(copied.appDocumentChunks).toEqual([]);
+            expect(copied.done).toMatchObject({ copy: 'whole', appDocuments: 1 });
+            const sealed = sealedProjection(copied);
+            expect(sealed.cutOff).toBeNull();
+            expect(sealed.appDocuments).toEqual([]);
+            expect(sealed.droppedAppDocuments).toEqual([
+              { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
+            ]);
+            const [app] = drawnApps(sealed.projection);
+            expect(copied.appDocuments[0]).toMatchObject({ attachmentId: app?.attachmentId });
+          }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
     'prints a document whose bytes do not fit as its entry alone, which the cell leaves out and names',
     () =>
       withAppReplay(
