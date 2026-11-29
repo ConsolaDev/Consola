@@ -28,7 +28,10 @@ icons are each harness's own `client`).
 
 - `AcpSessionRuntime`: the agent process and its session. It spawns the CLI
   in its own process group (a Linux cgroup where it can, with a ledger of the
-  POSIX processes it owns, so a stop ends the whole tree), opens the ACP
+  POSIX processes it owns, so a stop ends the whole tree; the process tree it
+  reads is harness-core's, `@consola/harness-core/server/posixProcessTree`,
+  whose types it names `AcpPosixProcessIdentity` and
+  `AcpPosixProcessTreeController`), opens the ACP
   connection over its stdio (`@consola/acp-protocol/client`), initializes,
   picks an auth method (`selectAcpAgentAuthMethod`), creates, loads or resumes
   the session, and streams its events. It is the package's one Effect service
@@ -56,9 +59,18 @@ icons are each harness's own `client`).
   agent terminals) and the decisions over it (when a tool call's update is
   worth emitting, replay during a session load).
 - `sessionConfig`: a session's config options as harness-core's provider
-  option descriptors (`acpProviderOptionDescriptors`), with the two option ids
-  of t3's own (`_t3/session-mode`, `_t3/empty`), which are values the client
-  sends and so keep t3's spelling.
+  option descriptors (`acpProviderOptionDescriptors`), with two names of t3's
+  own: the option id `_t3/session-mode` (the agent's session mode, offered as
+  one more option) and the option value `_t3/empty` (an agent's empty choice,
+  since a choice's id may not be empty). Neither reaches the agent: the
+  adapter turns a `_t3/session-mode` pick into the runtime's `setMode` (unless
+  the agent offers a config option of that very id) and `_t3/empty` back into
+  `""` before it sets an option. They live on Consola's own wire instead: in a
+  model selection's `options` (`ModelSelection.options`), which a thread
+  stores with its model selection, and the lifted server's
+  `mcp/delegatedTaskModes.ts` matches `_t3/session-mode`. So 42.51's rename
+  (CON-219) has to migrate the selections already stored, not only the
+  constants.
 - `nativeLogging`: the ACP traffic written to the provider's native log
   (`makeAcpNativeLoggerFactory`).
 - `stderr`: the tail of the agent's stderr, cleaned for a failure's message.
@@ -71,18 +83,33 @@ Antigravity files (`vendor/t3code/apps/server/src`: `orchestration-v2/Adapters/A
 `provider/Drivers/AntigravityDriver.ts`, `provider/Antigravity{Auth,Provider}.ts`,
 `provider/antigravityAuthSupport.ts`, `provider/acp/Antigravity{AcpSupport,ChildWork,Protocol}.ts`,
 `textGeneration/AntigravityTextGeneration.ts`), which become `harness-antigravity`
-in 42.13 (CON-181), with two more of the server's files
-(`mcp/delegatedTaskModes.ts`, `process/providerProcesses.ts`). Each depends on
-it (`"@consola/harness-acp": "workspace:*"`). The host reaches it only through
-the ACP registry's driver; it imports nothing of it itself.
+in 42.13 (CON-181), with one more of the server's files,
+`mcp/delegatedTaskModes.ts`. Each depends on it
+(`"@consola/harness-acp": "workspace:*"`). The host imports nothing of it
+itself; it reaches it through the ACP registry, which it registers
+(`@t3tools/provider-acp-registry/server` and its `AcpRegistrySupport`), and
+through the lifted server it runs, whose built-in driver list
+(`provider/builtInDrivers.ts`, from `ProviderInstanceRegistryHydration.ts`)
+names the Antigravity, Grok, Kiro and FX drivers, none of which the host
+registers. Claude's adapter does not reach it: the process tree
+`process/providerProcesses.ts` reads for it is harness-core's.
 
 ## Where each file came from
 
-Every file of `provider-acp`, moved whole (`git mv`, its history follows), with
-these changes:
+Every file of `provider-acp`, moved whole (`git mv`, its history follows) but
+`tsconfig.json`, which the package's own replaced (below), with these changes:
 
 - Its one Effect key is `@consola/harness-acp/server/AcpSessionRuntime` (t3's
   was `@t3tools/provider-acp/server/AcpSessionRuntime`).
+- **To `harness-core`:** the POSIX process tree reader that was in
+  `AcpSessionRuntime.ts` (the process identity and controller types, the Linux
+  `/proc` reader, `posixProcessIsZombie`, `makePosixProcessTreeController`) is
+  `@consola/harness-core/server/posixProcessTree`, since the lifted server's
+  `process/providerProcesses.ts`, which Claude's adapter reads, uses it too,
+  and a harness that is not ACP never imports this package. The runtime keeps
+  its `Acp`-named types as aliases of harness-core's, and words harness-core's
+  refusal of a platform (`PosixProcessTreeUnsupportedError`) as its own
+  `AcpProcessGroupTerminationError`, as before.
 - **From `shared`:** `src/server/mcpResponsePayloads.ts`, with its test, moved
   whole: only the MCP-over-ACP bridge read it, so it is this package's, not
   harness-core's (which holds what two or more harnesses share).
