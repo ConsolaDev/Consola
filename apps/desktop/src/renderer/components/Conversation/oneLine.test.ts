@@ -9,9 +9,9 @@ describe("a line of the host's folder question", () => {
   });
 
   it('writes out what could break the line or hide a name', () => {
-    expect(oneLine('a\nb')).toBe('a\\u{a}b');
-    expect(oneLine(`evil${String.fromCodePoint(0x202e)}txt.sh`)).toBe('evil\\u{202e}txt.sh');
-    expect(oneLine(`x${String.fromCodePoint(0x2028)}y`)).toBe('x\\u{2028}y');
-    expect(oneLine(`zero${String.fromCodePoint(0x200d)}width`)).toBe('zero\\u{200d}width');
+    expect(oneLine('a\nb')).toBe(String.raw`a\u{a}b`);
+    expect(oneLine('evil\u202Etxt.sh')).toBe(String.raw`evil\u{202e}txt.sh`);
+    expect(oneLine('x\u2028y')).toBe(String.raw`x\u{2028}y`);
+    expect(oneLine('zero\u200Dwidth')).toBe(String.raw`zero\u{200d}width`);
   });
 });

@@ -4,10 +4,7 @@ import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { Session } from '../../../shared/workspace';
 import { showConversation } from '../../services/conversationRegistry';
-import {
-  conversationKey,
-  sessionConversationFor,
-} from '../../services/sessionConversation';
+import { conversationKey, sessionConversationFor } from '../../services/sessionConversation';
 import type { ConversationAccess, SessionConversation } from '../../services/sessionConversation';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
@@ -28,11 +25,14 @@ export default function ConversationPane({
 }: {
   session: Pick<Session, 'id' | 'claudeSessionId'>;
 }) {
-  const key = conversationKey(session);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the key names the session and its conversation
-  const conversation = useMemo(() => sessionConversationFor(session), [key]);
+  const { id, claudeSessionId } = session;
+  const key = conversationKey({ id, claudeSessionId });
+  const conversation = useMemo(
+    () => sessionConversationFor({ id, claudeSessionId }),
+    [id, claudeSessionId],
+  );
   useEffect(() => showConversation(key), [key]);
-  return <ConversationView key={key} sessionId={session.id} conversation={conversation} />;
+  return <ConversationView key={key} sessionId={id} conversation={conversation} />;
 }
 
 function ConversationView({
@@ -51,6 +51,7 @@ function ConversationView({
     return (
       <div className="conversation-pane" data-conversation-pane>
         <FolderQuestion
+          key={`${access.question.harnessId}:${access.question.cwd}`}
           question={access.question}
           answering={access.answering}
           words={access.words}

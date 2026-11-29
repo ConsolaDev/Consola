@@ -13,7 +13,8 @@ import './styles.css';
 const ConversationPane = lazy(() => import('./ConversationPane'));
 
 /** What the pane says when its code could not load. */
-export const PANE_NOT_LOADED_WORDS = 'The conversation could not be loaded. Restart Consola to try again.';
+export const PANE_NOT_LOADED_WORDS =
+  'The conversation could not be loaded. Restart Consola to try again.';
 
 export function SessionConversationPane({
   session,
@@ -37,7 +38,9 @@ export function useConversationHousekeeping(workspace: Workspace | undefined): v
   const sessions = workspace?.sessions;
   useEffect(() => {
     keepConversationsOf(
-      new Set((sessions ?? []).filter((session) => session.onMachineHost).map((session) => session.id)),
+      new Set(
+        (sessions ?? []).filter((session) => session.onMachineHost).map((session) => session.id),
+      ),
     );
   }, [sessions]);
 }
@@ -45,7 +48,7 @@ export function useConversationHousekeeping(workspace: Workspace | undefined): v
 class PaneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
 
-  static getDerivedStateFromError(): { failed: boolean } {
+  static getDerivedStateFromError() {
     return { failed: true };
   }
 

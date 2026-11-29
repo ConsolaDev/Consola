@@ -45,11 +45,11 @@ export function FolderQuestion({
   const [armed, setArmed] = useState(false);
   const pressedOn = useRef<ConversationFolderAnswer | null>(null);
 
+  // Drawn unarmed, and armed once, a while after (a new question draws a new card: its key).
   useEffect(() => {
-    setArmed(false);
     const timer = window.setTimeout(() => setArmed(true), FOLDER_ANSWER_ARMING_MS);
     return () => window.clearTimeout(timer);
-  }, [question]);
+  }, []);
 
   const onPointerDown = (answer: ConversationFolderAnswer) => (event: ReactPointerEvent) => {
     pressedOn.current = armed && event.isTrusted ? answer : null;

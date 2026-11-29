@@ -34,8 +34,8 @@ const held = new Map<string, Entry>();
 let clock = 0;
 
 /** The conversation held for a session, under its key (the session and its conversation). */
-export function heldConversation<T extends HeldConversation>(key: string): T | undefined {
-  return held.get(key)?.held as T | undefined;
+export function heldConversation(key: string): HeldConversation | undefined {
+  return held.get(key)?.held;
 }
 
 /** Holds a conversation just opened, letting go of the least recently shown past the cap. */

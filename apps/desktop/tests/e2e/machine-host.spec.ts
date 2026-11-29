@@ -60,7 +60,7 @@ test('a window reaches its session on the machine host through a port main relay
           false,
           'machine-stub',
         );
-        const create = (name: string, index: number) =>
+        const create = (name: string, index: number, kind: 'interactive' | 'conductor') =>
           window.workspaceAPI.createSession(workspace.id, {
             name,
             nameIsUserSet: true,
@@ -68,16 +68,28 @@ test('a window reaches its session on the machine host through a port main relay
             instanceId: `machine-host-${index}`,
             harnessId: 'machine-stub',
             scopeId: workspace.scopes[0].id,
+            kind,
           });
-        const conversation = await create('Catalog conversation', 0);
-        const terminal = await create('Catalog terminal', 1);
+        const conversation = await create('Catalog conversation', 0, 'interactive');
+        // A conductor is a terminal session, which main never makes a conversation (42.39).
+        const terminal = await create('Catalog terminal', 1, 'conductor');
         return {
-          conversation: { id: conversation!.id, hostId: conversation!.claudeSessionId },
-          terminal: { id: terminal!.id, name: 'Catalog terminal' },
+          conversation: {
+            id: conversation!.id,
+            hostId: conversation!.claudeSessionId,
+            onMachineHost: conversation!.onMachineHost,
+          },
+          terminal: {
+            id: terminal!.id,
+            name: 'Catalog terminal',
+            onMachineHost: terminal!.onMachineHost,
+          },
         };
       },
       { root, stub },
     );
+    expect(made.conversation.onMachineHost).toBe(true);
+    expect(made.terminal.onMachineHost).toBeUndefined();
     // The window holds the workspace; neither session's pane is mounted yet.
     await page
       .getByRole('navigation', { name: 'Workspaces', exact: true })
@@ -148,13 +160,10 @@ test('a window reaches its session on the machine host through a port main relay
         },
       ]);
 
-    // A session whose pane started its terminal stays a terminal session (CON-204).
+    // A terminal session, whose pane runs its terminal, is never opened on the host (CON-204).
     await openSession(app, page, 'Sprocket', made.terminal);
     await expect(exchange(made.terminal.id)).resolves.toEqual({
-      asked: {
-        status: 'refused',
-        reason: 'This session runs in a terminal, and stays one until it is closed.',
-      },
+      asked: { status: 'refused', reason: 'A conductor runs in a terminal.' },
     });
     expect(lines('opens.jsonl')).toHaveLength(1);
 

@@ -115,6 +115,7 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
   const harnessId = session?.harnessId;
   // A conversation on the machine host: no terminal, and never marked started (42.39).
   const onMachineHost = session?.onMachineHost === true;
+  const found = session !== undefined;
 
   // Launch settings are resolved from the registry on every render rather than
   // copied onto the session, so editing a harness in Settings reaches its
@@ -135,10 +136,10 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
   // Record that this tab has launched, so reopening it resumes the
   // conversation instead of trying to create a session ID Claude already has.
   useEffect(() => {
-    if (!hasStarted && sessionId && session && !onMachineHost) {
+    if (!hasStarted && sessionId && found && !onMachineHost) {
       void updateSession(workspaceId, sessionId, { hasStarted: true });
     }
-  }, [hasStarted, sessionId, workspaceId, updateSession, session, onMachineHost]);
+  }, [hasStarted, sessionId, workspaceId, updateSession, found, onMachineHost]);
 
   if (!workspace || !session) {
     return (
@@ -176,25 +177,25 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
             {onMachineHost ? (
               <SessionConversationPane session={session} />
             ) : (
-            <TerminalPanel
-              instanceId={instanceId}
-              workspaceId={workspaceId}
-              sessionId={session.id}
-              policy={
-                policyNote !== null
-                  ? { line: policyNote, readOnly: session.toolPolicy === 'read-only' }
-                  : undefined
-              }
-              continueBlock={continuationBlock(session, runs) ?? undefined}
-              cwd={terminalCwd}
-              claudeSessionId={session.claudeSessionId}
-              resume={session.hasStarted}
-              harness={launchFields}
-              // Read from the session record rather than re-resolved: unlike
-              // the harness's launch fields, this was chosen once for this
-              // conversation and must not drift.
-              model={session.model}
-            />
+              <TerminalPanel
+                instanceId={instanceId}
+                workspaceId={workspaceId}
+                sessionId={session.id}
+                policy={
+                  policyNote !== null
+                    ? { line: policyNote, readOnly: session.toolPolicy === 'read-only' }
+                    : undefined
+                }
+                continueBlock={continuationBlock(session, runs) ?? undefined}
+                cwd={terminalCwd}
+                claudeSessionId={session.claudeSessionId}
+                resume={session.hasStarted}
+                harness={launchFields}
+                // Read from the session record rather than re-resolved: unlike
+                // the harness's launch fields, this was chosen once for this
+                // conversation and must not drift.
+                model={session.model}
+              />
             )}
           </Panel>
           {/* The info panel, always the first thing after the conversation.

@@ -262,9 +262,9 @@ describe('ConversationService', () => {
     // A session main never made a conversation is a terminal, started or not.
     expect(conversationRefusal(session({ onMachineHost: undefined }), harness())).toBe(terminal);
     const unmarked = setUp({ workspaces: [workspace([session({ onMachineHost: undefined })])] });
-    await expect(
-      unmarked.service.openPort(unmarked.window(), 'session-1', 'ask'),
-    ).resolves.toEqual({ status: 'refused', reason: terminal });
+    await expect(unmarked.service.openPort(unmarked.window(), 'session-1', 'ask')).resolves.toEqual(
+      { status: 'refused', reason: terminal },
+    );
     expect(unmarked.deps.calls.open).not.toHaveBeenCalled();
 
     const started = setUp({ workspaces: [workspace([session({ hasStarted: true })])] });

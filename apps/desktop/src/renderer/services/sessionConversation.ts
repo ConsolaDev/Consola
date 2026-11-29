@@ -39,6 +39,7 @@ import type { Session } from '../../shared/workspace';
 import { conversationBridge } from './conversationBridge';
 import type { OpenedConversation } from './conversationBridge';
 import { heldConversation, holdConversation } from './conversationRegistry';
+import type { HeldConversation } from './conversationRegistry';
 
 /**
  * A session's conversation on the machine host, as the window holds it (42.39, CON-207): the one
@@ -73,7 +74,12 @@ export type ConversationAccess =
   | { kind: 'connecting' }
   | { kind: 'connected' }
   /** The host asks the person about the session's folder before it opens. */
-  | { kind: 'question'; question: ConversationFolderQuestion; answering: boolean; words: string | null }
+  | {
+      kind: 'question';
+      question: ConversationFolderQuestion;
+      answering: boolean;
+      words: string | null;
+    }
   /** Main will not open this session as a conversation, in its words. */
   | { kind: 'refused'; words: string }
   /** It could not connect, and tries again by itself. */
@@ -112,7 +118,8 @@ export interface ConversationPorts {
 }
 
 /** The words for a folder the host asks about, as the connection's failure. */
-export const FOLDER_QUESTION_WORDS = 'This folder waits for your answer before the conversation opens.';
+export const FOLDER_QUESTION_WORDS =
+  'This folder waits for your answer before the conversation opens.';
 
 /** What main answered the last ask with, beyond a port. */
 type LastAnswer =
@@ -155,14 +162,19 @@ export function portProviderOf(
           case 'refused':
             onAnswer({ kind: 'refused', words: answer.reason });
             resume(
-              Effect.fail(new ConnectionBlockedError({ reason: 'configuration', detail: answer.reason })),
+              Effect.fail(
+                new ConnectionBlockedError({ reason: 'configuration', detail: answer.reason }),
+              ),
             );
             return;
           case 'unavailable':
             onAnswer({ kind: 'none' });
             resume(
               Effect.fail(
-                new ConnectionTransientError({ reason: 'remote-unavailable', detail: answer.reason }),
+                new ConnectionTransientError({
+                  reason: 'remote-unavailable',
+                  detail: answer.reason,
+                }),
               ),
             );
         }
@@ -200,7 +212,8 @@ export function accessOf(
   }
   if (last.kind === 'refused') return { kind: 'refused', words: last.words };
   if (state === null) return { kind: 'connecting' };
-  const words = () => errorDisplayMessage(state.lastFailure) ?? 'The conversation could not be reached.';
+  const words = () =>
+    errorDisplayMessage(state.lastFailure) ?? 'The conversation could not be reached.';
   switch (state.phase) {
     case 'connected':
       return { kind: 'connected' };
@@ -209,7 +222,9 @@ export function accessOf(
     case 'backoff':
       return { kind: 'retrying', words: words() };
     default:
-      return state.lastFailure === null ? { kind: 'connecting' } : { kind: 'retrying', words: words() };
+      return state.lastFailure === null
+        ? { kind: 'connecting' }
+        : { kind: 'retrying', words: words() };
   }
 }
 
@@ -219,7 +234,9 @@ export function accessOf(
  */
 const NO_RECORD = {
   read: Effect.fail(
-    new ConversationRecordReadError({ message: 'A conversation on this Mac keeps no other record.' }),
+    new ConversationRecordReadError({
+      message: 'A conversation on this Mac keeps no other record.',
+    }),
   ),
 };
 
@@ -236,8 +253,8 @@ export function sessionConversationFor(
   session: Pick<Session, 'id' | 'claudeSessionId'>,
 ): SessionConversation {
   const key = conversationKey(session);
-  const kept = heldConversation<SessionConversation>(key);
-  if (kept) return kept;
+  const kept = heldConversation(key);
+  if (kept && isSessionConversation(kept)) return kept;
   const opened = openSessionConversation(session);
   holdConversation(key, opened);
   return opened;
@@ -335,7 +352,9 @@ export function openSessionConversation(
     },
     runCommand(command) {
       if (closed) return Promise.reject(new Error('The conversation was closed.'));
-      return conversation.then((open) => runtime.runPromise(open.command(composerCommand(command))));
+      return conversation.then((open) =>
+        runtime.runPromise(open.command(composerCommand(command))),
+      );
     },
     async answerFolder(answer) {
       if (closed || last.kind !== 'question' || answering.busy) return;
@@ -376,6 +395,10 @@ export function openSessionConversation(
       void runtime.dispose();
     },
   };
+}
+
+function isSessionConversation(held: HeldConversation): held is SessionConversation {
+  return 'runCommand' in held && 'view' in held;
 }
 
 function sameAccess(a: ConversationAccess, b: ConversationAccess): boolean {

@@ -13,7 +13,7 @@ const conversation = (sessionId: string) => ({ sessionId, close: vi.fn() });
 
 afterEach(() => keepConversationsOf(new Set()));
 
-describe("the conversations a window holds while their panes are away", () => {
+describe('the conversations a window holds while their panes are away', () => {
   it('keeps a conversation past its view, so a remount finds the same one', () => {
     const one = conversation('s-1');
     holdConversation('s-1:c', one);

@@ -717,6 +717,9 @@ with it.
 A PTY belongs to the main process and is keyed by `instanceId`. Unmounting a
 session pane (switching tabs) tears down only the xterm view — the terminal
 keeps running so background work continues. Only closing a session destroys it.
+A conversation on the machine host outlives its pane the same way: the window
+keeps its client connected, and the conversation runs on in the host ("Conversations
+Run on the Machine Host").
 
 Remounting repaints from `ScreenModel.snapshot()`, escape sequences that
 reconstruct the current screen exactly. Do not try to reason about a TUI from
@@ -759,11 +762,29 @@ upstream fixed.
 
 A session's conversation can run on the machine host (`@consola/host`'s
 `consola-machine-host`, many sessions in one process) rather than in a
-terminal; the session pane draws one from 42.39 (CON-207) on. Main starts
-the host as Consola starts and stops it at quit (`main/machineHost/`);
-the renderer reaches a session's conversation only through a `MessagePort`
-main relays to the host's Unix socket. Reaching that socket is running any
-binary as the person, so:
+terminal, and since 42.39 (CON-207) every new session a window asks for does,
+where it can. Main starts the host as Consola starts and stops it at quit
+(`main/machineHost/`); the renderer reaches a session's conversation only
+through a `MessagePort` main relays to the host's Unix socket. Reaching that
+socket is running any binary as the person, so:
+
+- **Main decides which sessions are conversations.** A session a window asks
+  for (`WORKSPACE_SESSION_CREATE`) is made one (`Session.onMachineHost`) when
+  it is interactive, has no tool policy, runs on a harness the host runs
+  (`MACHINE_DRIVERS`: Claude and Codex) and the app has a host to run it on
+  (`startsAsConversation`: packaged, staged in development, or the one a
+  test run names; a test run that names none keeps every new session a
+  terminal). A window's own `onMachineHost` is dropped. The field is fixed
+  for the session's life (absent from `allowedSessionUpdates`); sessions main
+  launches itself (work items, `consola_start_session`, conductors, steps)
+  stay terminals for now. Only such a session is opened on the host.
+- **A conversation never gets a terminal.** `TerminalManager.refuseLaunch`
+  refuses one for it, from a pane (`TERMINAL_CREATE`) or from main
+  (`startHeadless`), `WorkspaceService.updateSession` never marks it
+  `hasStarted` (which would make it a terminal session), and a harness switch
+  or a launcher's prompt into it (`SessionLauncher`) is refused in words.
+  The pane draws it in the terminal's place (`ContentView`'s first panel, by
+  the same rule) and never sets `hasStarted`.
 
 - **The renderer names a session, nothing else.** `conversation:open-port`
   takes a session id and a request id. Main finds the session in its own
@@ -798,9 +819,11 @@ binary as the person, so:
   in that folder that loads its settings (`harness-<id>`), since the host
   judges an answer only as a session opens. A refusal without a question is
   final.
-- **Terminal sessions stay terminals (CON-204).** A session that has run in a
-  terminal (`hasStarted`), or has one running now, is never opened on the
-  host: its conversation is the CLI's transcript.
+- **Terminal sessions stay terminals (CON-204).** Only a session main made a
+  conversation (`onMachineHost`) is opened on the host. Every other, each one
+  made before 42.39 included, is a terminal session until it is closed, and so
+  is one that has run in a terminal (`hasStarted`) or has one running now: its
+  conversation is the CLI's transcript.
 - **The host's process.** `process.execPath` with `ELECTRON_RUN_AS_NODE=1`,
   over the login environment, from the packaged app's
   `Resources/machine-host/` or, in development, `dev-resources/machine-host/`
@@ -814,6 +837,39 @@ binary as the person, so:
   after a growing pause, and each window's client asks for a new port and
   follows its thread on from its last sequence. A test run starts only the
   program `CONSOLA_TEST_MACHINE_HOST` names.
+- **The pane** (`components/Conversation/`, loaded only when a conversation is
+  shown, `React.lazy`, so a window of terminals and the website's demo never
+  load its client) draws it with `@consola/conversation-ui`'s timeline and
+  composer, inside the renderer's Radix `<Theme>`, from the client
+  `services/sessionConversation.ts` holds (`@consola/conversation-client`'s
+  `MessagePortConnection` over `conversationBridge.openPort`, a target that
+  is the session's thread on the host, its `claudeSessionId`, and `local`).
+  Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
+  `img-src`, which adds only `blob:` for the composer's previews of the
+  person's own files); attachments are on (the host stores uploads); MCP
+  apps draw as plain tool rows until main serves their documents (42.43).
+  Mounting it takes the keyboard into the composer, as a terminal's pane
+  does; `keyboardToConversation` finds it there too.
+- **A conversation outlives its pane**, as a terminal does ("Terminals
+  Outlive Their Views"): the window holds each session's client
+  (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
+  the conversation runs on in the host, and a remount draws what it holds and
+  follows on from its last sequence. The window lets one go when its session
+  leaves the window's workspace (`useConversationHousekeeping`, in
+  `MainContent`), and past `MAX_HELD_CONVERSATIONS` the one shown least
+  recently that no pane shows; one let go opens again, from a snapshot, when
+  it is shown. Each session's composer draft is held the same way
+  (`components/Conversation/composerDrafts.ts`), in memory only.
+- **The folder question is the person's alone.** A `question` from main
+  blocks the client (no attempt of its own) and takes the pane
+  (`FolderQuestion`): the folder and what it would load, each on one line
+  with anything invisible written out (`oneLine`), and two answers that take
+  no keyboard as they are drawn, stay unarmed for `FOLDER_ANSWER_ARMING_MS`,
+  and count only from a trusted press that began on them or a key. No
+  default, no timer, no message answers it. The answer goes to main
+  (`answerFolder`), which keeps it by the folder, and only then is the port
+  asked for again. A `refused` is final, in main's words; `unavailable` is
+  tried again with backoff.
 - **Tests.** The machine host's tests in main read the host's and the
   conversation packages' TypeScript source (the host's open-request reader,
   the frame cap, a conversation run through `conversation-client` in a test
@@ -821,7 +877,12 @@ binary as the person, so:
   cannot, so `tsconfig.main.json` leaves them out and
   `tsconfig.machine-tests.json` checks them. The desktop E2E
   `machine-host.spec.ts` runs the port's whole way in the real app, over a
-  stand-in host (`tests/fixtures/machine-host.cjs`).
+  stand-in host (`tests/fixtures/machine-host.cjs`). `conversation.spec.ts`
+  runs a conversation in the real app on the real host over a replay
+  (`tests/fixtures/machine-host-replay.cjs`, `@consola/host`'s
+  `replayMachine.ts` under the test runner's Node, `CONSOLA_E2E_NODE`): the
+  folder question answered, a message answered, and a switch away and back
+  that ends nothing and starts no terminal.
 
 ### Pages Live in One Place
 
@@ -1035,7 +1096,9 @@ record.
   `ContentView`'s `Group`**, with the same key and no wrapper that differs
   between layouts. Opening, closing, splitting, maximizing or dragging in the
   side panel then only resizes the conversation; a remount would reattach
-  its terminal at a captured size (see "Terminals Outlive Their Views").
+  its terminal at a captured size (see "Terminals Outlive Their Views"). A
+  conversation on the machine host is drawn in that panel in the terminal's
+  place, by the same rule.
   Each group's panel is keyed by its group's id, so a group that survives a
   split or unsplit is not remounted either.
 - **A shell mounts only through `bodyFor`**: in front, in a visible group
