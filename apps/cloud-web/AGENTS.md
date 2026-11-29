@@ -1082,7 +1082,7 @@ the workspace, their roles and the invites waiting, which live in the API
 page never reads a role to decide what to show: `canInvite` shows Invite
 people and the pending invites, each member's `actions` (`roles`, `remove`,
 `leave`) show the role menu, Remove and Leave, and an invite's `canManage`
-shows Send again, New link and Revoke. `domain/members.ts` holds the types and
+shows Resend, Copy new link and Revoke. `domain/members.ts` holds the types and
 `domain/memberMessages.ts` says every answer; every call goes through
 `membersService` (`services/members.ts`) and `workspaceCalls`, so a page another
 tab has switched away from changes nothing. Its classes are `members-*`, in

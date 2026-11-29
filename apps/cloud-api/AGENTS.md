@@ -618,7 +618,7 @@ that throws undoes the whole change.
 
 - `onCreated` (`WorkspaceStore.create`): `openWorkspace`, the workspace is
   born whole (above).
-- `onLeft` (`MembershipWrites`, a removal or someone leaving): `leaveWorkspace`
+- `onLeft` (`MembershipWrites`, a removal or someone leaving; the same transaction also cancels the pending invites to their address in that workspace, calling `onInvitationClosed` for each, so an invite made in the gap before they joined cannot bring them back): `leaveWorkspace`
   takes the person out of every team there and drops their Slack links there.
 - `onInvited` (`InvitationStore.create`): `holdInvitationTeams` holds the
   teams the invite joins them to (`invitation_team`, company's table, with its
@@ -691,9 +691,12 @@ The use cases are `accounts/application/invitations.ts`, the store
 - **Accepting**, by link or by id (`POST /api/invitations/{token}/accept`,
   `POST /api/me/invitations/{invitationId}/accept`), judges in this order
   (`judgeAcceptance`): the person's address is verified and is the invited one,
-  whatever its case (403 `invitation_for_another_email`); they are not a
-  member already (the same answer as a first accept, 200); the invite is
-  pending (410 `invitation_closed`, with its state); then they join, with the
+  whatever its case (403 `invitation_for_another_email`); they are a member
+  already and the invite is pending or accepted (the same answer as a first
+  accept, 200: a pending one is used up); any other state is 410
+  `invitation_closed`, with its state, as it is for a person who is not a member
+  and whose invite is not pending (one who accepted and was removed since stays
+  out on the same link); then they join, with the
   invite's role, and their session opens the workspace. The sender's standing
   is the fourth check, inside the state. Declining takes the first and third.
   `GET /api/me/invitations` lists the pending invites to the person's
