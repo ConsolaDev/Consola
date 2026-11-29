@@ -109,8 +109,13 @@ harness only reads.
 - a source file imports only those, `effect`, `proper-lockfile` (the ChatGPT
   sign-in's lease), Node's builtins by their `node:` names and its own source
   files, never test code;
-- `client.ts` imports harness-core's contract side (its root, `client`,
-  `modelShortName`, `shared/…`), the wire and `effect` alone;
+- the client side, `client.ts` and `settings.ts` (both reach a browser),
+  imports harness-core's contract side (its root, `client`, `modelShortName`,
+  `shared/…`), the wire, the modules of `effect` listed in
+  `CLIENT_EFFECT_MODULES` (none today; never one that does I/O, such as
+  `effect/http` or `effect/process`) and the other client-side file alone, and
+  uses no global that reaches the machine (`MACHINE_GLOBALS`), as every
+  harness's client side;
 - test code is the tests, `src/testing/`, the test kits (`*.testkit.ts`) and
   `testing.ts`; it may import the package's `devDependencies`;
 - every Effect key it declares starts with `@consola/harness-codex/`;

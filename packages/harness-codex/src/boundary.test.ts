@@ -15,9 +15,11 @@ import { describe, expect, it } from 'vite-plus/test';
  * `src/`, no SDK. Its source files may also import `effect`, `proper-lockfile` (the ChatGPT
  * sign-in's lease) and Node's builtins by their `node:` names, and never test code.
  *
- * `client.ts` (the `./client` entry) is what a browser reads: Codex's provider client entry. It
- * imports harness-core's contract side (its root, `client`, `modelShortName`, `shared/…`) and the
- * wire alone, no Node builtin, nothing of `server/`.
+ * The client side (`client.ts` and `settings.ts`, the `./client` and `./settings` entries) is
+ * what a browser reads: Codex's provider client entry and its settings schema. It imports
+ * harness-core's contract side (its root, `client`, `modelShortName`, `shared/…`), the wire,
+ * listed modules of `effect` (`CLIENT_EFFECT_MODULES`) and the other client-side file alone: no
+ * Node builtin, nothing of `server/`, not Codex's protocol, and no global that reaches the machine.
  *
  * Test code is the tests, `testing/` (their setup), the test kits (`*.testkit.ts`) and the
  * `./testing` entry (`testing.ts`) that exports them: it may also import the package's
@@ -27,12 +29,71 @@ import { describe, expect, it } from 'vite-plus/test';
 
 const SRC = import.meta.dirname;
 const PACKAGE = '@consola/harness-codex';
-const CLIENT = 'client.ts';
+const HARNESS_CORE = '@consola/harness-core';
+const CONVERSATION = '@consola/conversation';
+
+/** The files a browser reads: the `client` and `settings` entry points. */
+const CLIENT_FILES = ['client.ts', 'settings.ts'];
+/**
+ * The modules of `effect` the client side may import. Not "any module of `effect`": some do I/O
+ * themselves (`effect/http/FetchHttpClient` calls `fetch`, `effect/process/ChildProcess`
+ * spawns). Add a module only after reading what it reaches; the test fails on one the side no
+ * longer uses. Codex's client side imports none today.
+ */
+const CLIENT_EFFECT_MODULES: string[] = [];
+
+/**
+ * Globals that reach the machine or the network without an import, as harness-core's boundary
+ * test lists them for its contract side.
+ */
+const MACHINE_GLOBALS = [
+  'process',
+  'require',
+  'module',
+  'exports',
+  '__dirname',
+  '__filename',
+  'Buffer',
+  'Deno',
+  'Bun',
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'Worker',
+  'SharedWorker',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+  'navigator',
+  'document',
+  'location',
+  'crypto',
+  'console',
+  'setTimeout',
+  'setInterval',
+  'setImmediate',
+  'clearTimeout',
+  'clearInterval',
+  'clearImmediate',
+  'queueMicrotask',
+  'requestAnimationFrame',
+  'AbortSignal',
+  'Date',
+  'performance',
+  'eval',
+  'Function',
+  'globalThis',
+  'global',
+  'window',
+  'self',
+];
+
 
 /** The workspace packages any file may import, by their names or their entry points. */
 const WORKSPACE_ALLOWED = [
-  '@consola/harness-core',
-  '@consola/conversation',
+  HARNESS_CORE,
+  CONVERSATION,
   '@consola/codex-protocol',
 ];
 /** The workspace packages only test code may import (its `devDependencies`). */
@@ -40,8 +101,12 @@ const WORKSPACE_TEST_ONLY = ['@consola/harness-testing'];
 /** The other packages a source file may import, by their names or any module of theirs. */
 const PACKAGES_ALLOWED = ['effect', 'proper-lockfile'];
 const WORKSPACE_PACKAGES = /^@(consola|t3tools)\//;
-/** harness-core's Node side and its test kit, which a browser never reads. */
-const HARNESS_CORE_NODE_SIDE = /^@consola\/harness-core\/(server|testing)(\/|$)/;
+/** harness-core's contract side: its root, `client`, `modelShortName` and `shared/` entries. */
+const isHarnessCoreContract = (specifier: string): boolean =>
+  specifier === HARNESS_CORE ||
+  specifier === `${HARNESS_CORE}/client` ||
+  specifier === `${HARNESS_CORE}/modelShortName` ||
+  specifier.startsWith(`${HARNESS_CORE}/shared/`);
 
 const packageJson = JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8')) as {
   name: string;
@@ -61,6 +126,7 @@ const isTestCode = (file: string): boolean =>
   file.startsWith('testing/') ||
   /\.testkit\.(?:[cm]?[jt]s|tsx)$/.test(file) ||
   file === 'testing.ts';
+const isClientFile = (file: string): boolean => CLIENT_FILES.includes(file);
 
 /** Stand-in for an import whose specifier is not a plain string, which nothing can check. */
 const NON_LITERAL = '<non-literal specifier>';
@@ -108,6 +174,55 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
   };
   visit(tree);
   return specifiers;
+}
+
+/** Objects whose members are globals, so `globalThis.fetch` refers to `fetch`. */
+const GLOBAL_OBJECTS = new Set(['globalThis', 'global', 'window', 'self']);
+
+/**
+ * Every name a source file refers to as a value or a type, but a property's or member's own name
+ * and a name being declared; a member of `globalThis` (or `global`, `window`, `self`) refers to
+ * the global it names. It does not follow scopes. (A shorter form of harness-core's: the client
+ * side declares no classes or functions of its own.)
+ */
+function referencesOf(source: string, fileName = 'x.ts'): string[] {
+  const tree = parse(source, fileName);
+  const found: string[] = [];
+  const isOwnName = (node: ts.Identifier): boolean => {
+    const parent = node.parent;
+    if (ts.isPropertyAccessExpression(parent)) return parent.name === node;
+    if (ts.isQualifiedName(parent)) return parent.right === node;
+    if (ts.isImportSpecifier(parent) || ts.isBindingElement(parent)) {
+      return parent.name === node || parent.propertyName === node;
+    }
+    if (
+      ts.isPropertyAssignment(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isTypeAliasDeclaration(parent) ||
+      ts.isImportClause(parent) ||
+      ts.isNamespaceImport(parent)
+    ) {
+      return parent.name === node;
+    }
+    return false;
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent;
+      const globalMember =
+        ts.isPropertyAccessExpression(parent) &&
+        parent.name === node &&
+        ts.isIdentifier(parent.expression) &&
+        GLOBAL_OBJECTS.has(parent.expression.text);
+      if (globalMember || !isOwnName(node)) found.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return found;
 }
 
 /**
@@ -159,13 +274,13 @@ const targetOf = (file: string, specifier: string): string =>
   posix.join(posix.dirname(file), specifier).replace(SOURCE_EXTENSION, '');
 
 /**
- * Every way one file breaks the rule: `<file> imports <specifier>` or `<file> declares the key
- * <key>`. `file` is relative to `src/`; nothing is read from disk, so a test can feed it any
+ * Every way one file breaks the rule: `<file> imports <specifier>`, `<file> uses <global>` or
+ * `<file> declares the key <key>`. `file` is relative to `src/`; nothing is read from disk, so a test can feed it any
  * source.
  */
 function violationsOf(file: string, source: string): string[] {
   const test = isTestCode(file);
-  const client = file === CLIENT;
+  const client = isClientFile(file);
 
   const broken = (specifier: string): boolean => {
     if (specifier === NON_LITERAL) return true;
@@ -174,21 +289,18 @@ function violationsOf(file: string, source: string): string[] {
     if (specifier.startsWith('.')) {
       const target = targetOf(file, specifier);
       if (target === '..' || target.startsWith('../')) return true; // leaves src/
-      if (client) return true; // the client entry stands alone
       if (test) return false;
-      return isTestCode(`${target}.ts`); // test code would load with what ships
+      if (isTestCode(`${target}.ts`)) return true; // test code would load with what ships
+      return client && !isClientFile(`${target}.ts`); // a browser reaches no Node code
     }
     if (WORKSPACE_PACKAGES.test(specifier)) {
       if (!isAllowedWorkspaceImport(specifier, test)) return true;
-      if (client) {
-        return (
-          packageName(specifier) === '@consola/codex-protocol' ||
-          HARNESS_CORE_NODE_SIDE.test(specifier)
-        );
-      }
-      return false;
+      if (!client) return false;
+      const name = packageName(specifier);
+      if (name === HARNESS_CORE) return !isHarnessCoreContract(specifier);
+      return name !== CONVERSATION; // not Codex's protocol
     }
-    if (client) return specifier !== 'effect' && !specifier.startsWith('effect/');
+    if (client) return !CLIENT_EFFECT_MODULES.includes(specifier); // no builtin, no other package
     if (PACKAGES_ALLOWED.includes(packageName(specifier))) return false;
     if (specifier.startsWith('node:') && isBuiltin(specifier)) return false;
     if (test) return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(packageName(specifier));
@@ -198,10 +310,13 @@ function violationsOf(file: string, source: string): string[] {
   const imports = importsOf(source, file)
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
+  const globals = client
+    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))]
+    : [];
   const keys = effectKeysOf(source, file)
     .filter((key) => !key.startsWith(`${PACKAGE}/`))
     .map((key) => `${file} declares the key ${key}`);
-  return [...imports, ...keys];
+  return [...imports, ...globals.map((name) => `${file} uses ${name}`), ...keys];
 }
 
 /** Every source file under `src/`, relative to it. */
@@ -211,6 +326,22 @@ function sourceFiles(dir = ''): string[] {
     if (entry.isDirectory()) return sourceFiles(relative);
     return SOURCE_EXTENSION.test(entry.name) && !entry.name.endsWith('.d.ts') ? [relative] : [];
   });
+}
+
+/** The source files an entry point loads through relative imports, and every module outside. */
+function reachedFrom(entry: string): { files: Set<string>; packages: Set<string> } {
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const walk = (file: string): void => {
+    if (files.has(file)) return;
+    files.add(file);
+    for (const specifier of importsOf(readFileSync(join(SRC, file), 'utf8'), file)) {
+      if (specifier.startsWith('.')) walk(`${targetOf(file, specifier)}.ts`);
+      else packages.add(specifier);
+    }
+  };
+  walk(entry);
+  return { files, packages };
 }
 
 describe('the package is the Codex harness, over harness-core, the wire and its protocol', () => {
@@ -244,6 +375,29 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
     ]);
   });
 
+  it('the client entry points load only the client side, the wire and harness-core’s contract side', () => {
+    for (const entry of CLIENT_FILES) {
+      const { files, packages } = reachedFrom(entry);
+      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...packages].filter(
+          (specifier) =>
+            !CLIENT_EFFECT_MODULES.includes(specifier) &&
+            packageName(specifier) !== CONVERSATION &&
+            !isHarnessCoreContract(specifier),
+        ),
+        entry,
+      ).toEqual([]);
+    }
+  });
+
+  it("the list of effect's modules holds what the client side uses, and no more", () => {
+    const imported = new Set(
+      CLIENT_FILES.flatMap((file) => importsOf(readFileSync(join(SRC, file), 'utf8'), file)),
+    );
+    expect(CLIENT_EFFECT_MODULES.filter((module) => !imported.has(module))).toEqual([]);
+  });
+
   it('is private, MIT, and depends on harness-core, the wire, its protocol, effect and the lease alone', () => {
     expect(packageJson.name).toBe(PACKAGE);
     expect(packageJson.private).toBe(true);
@@ -268,6 +422,7 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
       expect(existsSync(join(SRC, file)), entry).toBe(true);
       expect(entry, entry).toBe(`./${file.replace(SOURCE_EXTENSION, '')}`);
       expect(isTestCode(file), entry).toBe(entry === './testing');
+      expect(isClientFile(file), entry).toBe(entry === './client' || entry === './settings');
     }
   });
 
@@ -321,15 +476,28 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
     ['server/CodexDriver.ts', './CodexDriver.test.ts', false],
     ['server/CodexDriver.ts', './CodexAdapterV2.testkit.ts', false],
     ['server.ts', './testing/providerEnv.ts', false],
-    // The client entry: harness-core's contract side and the wire, nothing of the Node side.
+    // The client side: harness-core's contract side, the wire and the other client-side file,
+    // nothing of the Node side, and only the listed modules of effect.
     ['client.ts', '@consola/harness-core', true],
     ['client.ts', '@consola/harness-core/client', true],
+    ['client.ts', '@consola/harness-core/modelShortName', true],
+    ['client.ts', '@consola/harness-core/shared/model', true],
     ['client.ts', '@consola/conversation', true],
+    ['client.ts', './settings.ts', true],
+    ['settings.ts', '@consola/harness-core', true],
     ['client.ts', '@consola/harness-core/server/ProviderHost', false],
+    ['client.ts', '@consola/harness-core/testing/gitEnv', false],
+    ['settings.ts', '@consola/harness-core/server/driver', false],
     ['client.ts', '@consola/codex-protocol/schema', false],
+    ['settings.ts', '@consola/codex-protocol', false],
     ['client.ts', './server/CodexDriver.ts', false],
+    ['settings.ts', './server.ts', false],
     ['client.ts', 'node:path', false],
+    ['settings.ts', 'node:fs', false],
     ['client.ts', 'proper-lockfile', false],
+    ['client.ts', 'effect/http/FetchHttpClient', false],
+    ['settings.ts', 'effect/process/ChildProcess', false],
+    ['client.ts', 'effect', false],
     // Test code: the package's devDependencies too, harness-testing among them.
     ['server/CodexAdapterV2.test.ts', '@consola/harness-testing/TestProviderHost', true],
     ['server/CodexAdapterV2.testkit.ts', '@consola/harness-testing/replayGate', true],
@@ -344,6 +512,15 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],
     );
+  });
+
+  it('the client side reaches no global that touches the machine', () => {
+    expect(violationsOf('client.ts', 'const x = globalThis.fetch;')).toEqual([
+      'client.ts uses globalThis',
+      'client.ts uses fetch',
+    ]);
+    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual(['settings.ts uses Date']);
+    expect(violationsOf('server/CodexDriver.ts', 'const at = Date.now();')).toEqual([]);
   });
 
   it('the checker refuses a key outside the package, and one it cannot read', () => {
