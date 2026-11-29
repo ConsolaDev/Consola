@@ -14,7 +14,10 @@
  * recording is left unplayed fails as it stops. With `CONSOLA_TEST_OUTBOUND_FILE=<file>`, every
  * frame an instance's adapter sends the SDK is appended to that file as a JSON line, so a test
  * reads the prompt a harness built (an image block read from the stored file) even when it is
- * not the recording's.
+ * not the recording's. With `CONSOLA_TEST_MCP_APP=<file>`, every instance's CLI answers its MCP
+ * connection for the stand-in server that file holds (`mcpAppReplay.ts`), as `replaySession.ts`'
+ * does, so a tool of that server that names a `ui://` document is drawn as an app; the MCP app
+ * fixture (`MCP_APP_REPLAY_FIXTURE`) with no file replays `replayScrapeApp()`.
  */
 import { appendFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -25,6 +28,13 @@ import {
   makeMachineSessionsForTests,
 } from '../machine/runtime/machineSessions.ts';
 import { layerComposition, layerCompositionForTests } from '../runtime/orchestration.ts';
+import {
+  MCP_APP_REPLAY_FIXTURE,
+  readReplayMcpApp,
+  replayMcpAnswers,
+  replayScrapeApp,
+  withMcpAppCapabilities,
+} from './mcpAppReplay.ts';
 import { loadReplay, replayClaudeDriverPerInstance, transcriptPart } from './replay.ts';
 
 const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
@@ -34,6 +44,13 @@ const recordOutbound =
     ? undefined
     : (frame: unknown) => appendFileSync(outboundFile, `${JSON.stringify(frame)}\n`);
 const [fixture = '', part] = asked.split(':');
+const mcpAppFile = process.env.CONSOLA_TEST_MCP_APP;
+const mcpApp =
+  mcpAppFile !== undefined && mcpAppFile !== ''
+    ? readReplayMcpApp(mcpAppFile)
+    : fixture === MCP_APP_REPLAY_FIXTURE
+      ? replayScrapeApp()
+      : undefined;
 
 runMachineProcess(
   fixture === 'none'
@@ -41,11 +58,17 @@ runMachineProcess(
     : Effect.scoped(
         Effect.gen(function* () {
           const { transcript } = yield* loadReplay(fixture);
-          const played = part === undefined ? transcript : transcriptPart(transcript, Number(part));
+          const recorded =
+            part === undefined ? transcript : transcriptPart(transcript, Number(part));
+          const played = mcpApp === undefined ? recorded : withMcpAppCapabilities(recorded);
           return yield* machineCommand(argv, (options) =>
             makeMachineSessionsForTests(
               layerCompositionForTests(options, [
-                replayClaudeDriverPerInstance(played, recordOutbound),
+                replayClaudeDriverPerInstance(
+                  played,
+                  recordOutbound,
+                  mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
+                ),
               ]),
               mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
             ),
