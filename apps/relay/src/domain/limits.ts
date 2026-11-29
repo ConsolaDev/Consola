@@ -49,6 +49,12 @@ export const LIMITS = {
   serverRequests: 8,
   /** The most calls one run may have open at once. */
   callsPerRun: 8,
+  /**
+   * The most MCP sessions one run may hold open, every server's together, each with its own
+   * session with its server: past it, the run's least recently used idle one is ended (an agent's
+   * CLI opens a few at a time as it recovers, and leaves them to the idle limit).
+   */
+  sessionsPerRun: 32,
   /** The longest the relay keeps the API's answer for a run's token. */
   resolveCacheMs: 60_000,
   /** How often the relay sends the API the calls it made, and how many at most each time. */

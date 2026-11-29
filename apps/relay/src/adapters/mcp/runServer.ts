@@ -1,0 +1,415 @@
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import {
+  CallToolRequestSchema,
+  CallToolResultSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  ListToolsResultSchema,
+  isInitializeRequest,
+} from '@modelcontextprotocol/sdk/types.js';
+import type { Clock, Hasher, Log, Progress } from '../../application/ports.js';
+import { Refusal } from '../../application/runDoor.js';
+import type { RunDoor, RunSession } from '../../application/runDoor.js';
+import { SERVER_NAME_PATTERN } from '../../domain/calls.js';
+import { LIMITS } from '../../domain/limits.js';
+
+/**
+ * The run door as an MCP server to an agent's CLI (`AGENTS.md`, "The run door"): Streamable HTTP
+ * on `/mcp/{server}`, one SDK `Server` and transport per MCP session, each session the door's
+ * (`application/runDoor.ts`), which is its client to the server. It speaks web-standard
+ * `Request` and `Response` (the SDK's `WebStandardStreamableHTTPServerTransport`, which its Node
+ * transport wraps), so the listener (`adapters/node/server.ts`) only carries bytes. What it holds
+ * to, before the SDK sees a request:
+ *
+ * - **Only `/mcp/{server}`**, a name files give a server; anything else is a 404.
+ * - **The run's token** (`Authorization: Bearer <token>`): none is a 401, and so is a token the
+ *   API does not know, or a run that ended, each with no body and no `WWW-Authenticate`, so the
+ *   CLI marks the server failed and tries no OAuth.
+ * - **A session is its token's and its server's.** It is kept by its id with the token's hash and
+ *   the server's name, and a request under its id with another token or on another server is a
+ *   404, as an id that never was: the SDK itself checks the id alone.
+ * - **A request before `initialize`** (the CLI's `server/discover`, which it sends first at a
+ *   protocol newer than the SDK's) is a 400 at once, and the CLI falls back to `initialize`.
+ * - **`initialize` connects to the server first.** The door resolves the token and opens its
+ *   session with the server before the SDK answers, so a server that cannot be reached is a 502
+ *   with the door's words (503 while the API does not answer), and the CLI marks the server
+ *   failed in seconds rather than listing nothing.
+ * - **Only tools.** The SDK's `Server` declares `tools` (with `listChanged`) and nothing else, and
+ *   answers every other method (`resources/*`, `prompts/*`, `completion/*`, `logging/setLevel`)
+ *   "method not found" itself. A refusal is a JSON-RPC error whose message is the door's words
+ *   alone (a plain `Error` with a `code`; an `McpError` would put "MCP error -32602:" before them).
+ * - **A session the door ended closes** once the answer that found it out is sent, so the CLI's
+ *   next request is a 404 and it opens another.
+ * - **Sessions end**, since the CLI never sends `DELETE`: one with no request open (its standing
+ *   GET aside) for `LIMITS.idleSessionMs` is ended by `sweep`, which also has the door ask the API
+ *   again for the rest, so a run's access taken away ends an idle session too. A run holds at most
+ *   `LIMITS.sessionsPerRun`: past them its least recently used idle session is ended.
+ *
+ * Nothing here logs a token, a header, an argument or a result: a session's id, its server's
+ * name, and a refusal's code.
+ */
+
+export type RunServer = {
+  /** Answers one request to the run door. */
+  handle(request: Request): Promise<Response>;
+  /** Ends every idle session, and has the door ask again for the others. */
+  sweep(): Promise<void>;
+  /** Ends every session and its server's, and opens none after. */
+  close(): Promise<void>;
+  /** How many sessions are open. */
+  readonly size: number;
+};
+
+/** One agent's MCP session: the SDK's server and transport, and the door's session. */
+type Held = {
+  id: string | undefined;
+  tokenHash: string;
+  server: string;
+  transport: WebStandardStreamableHTTPServerTransport;
+  mcp: Server;
+  session: RunSession;
+  /** Requests whose answer is still open, the standing GET aside. */
+  open: number;
+  lastSeen: number;
+  /** The door ended it: it closes once its open answers are out. */
+  ending: boolean;
+  closing: Promise<void> | undefined;
+};
+
+const PATH = /^\/mcp\/([^/]+)$/;
+/** A bearer token as a header carries one: visible ASCII, no space. */
+const BEARER = /^Bearer ([\x21-\x7e]{1,512})$/i;
+const SERVER_INFO = { name: 'consola-relay', version: '0.0.0' };
+
+/** How a refusal reaches the agent: its words alone, with a JSON-RPC code. */
+function refusalError(refusal: Refusal): Error {
+  const code = refusal.code === 'not_granted' ? ErrorCode.InvalidParams : -32_000;
+  return Object.assign(new Error(refusal.words), { code });
+}
+
+const json = (status: number, value: unknown): Response =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+const rpcError = (
+  status: number,
+  id: string | number | null,
+  code: number,
+  message: string,
+): Response => json(status, { jsonrpc: '2.0', id, error: { code, message } });
+
+/** No detail, no `WWW-Authenticate`: the CLI marks the server failed and tries no OAuth. */
+const unauthorized = (): Response => new Response(null, { status: 401 });
+const notFound = (): Response =>
+  new Response('Not found.', { status: 404, headers: { 'content-type': 'text/plain' } });
+/** As the SDK answers an id it does not have, so the CLI opens another session. */
+const noSession = (): Response => rpcError(404, null, -32_001, 'Session not found');
+
+/** A JSON-RPC message's id, when it has one. */
+const idOf = (body: unknown): string | number | null =>
+  typeof body === 'object' &&
+  body !== null &&
+  'id' in body &&
+  (typeof body.id === 'string' || typeof body.id === 'number')
+    ? body.id
+    : null;
+
+/** The first characters of a session's id, for a log line. */
+const short = (id: string | undefined): string => (id ?? '-').slice(0, 8);
+
+/**
+ * `response`, with `done` called once its body has ended or been let go (at once with no body):
+ * how an answer's end is heard.
+ */
+function heardEnding(response: Response, done: () => void): Response {
+  let called = false;
+  const once = (): void => {
+    if (called) return;
+    called = true;
+    done();
+  };
+  if (response.body === null) {
+    once();
+    return response;
+  }
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        let step: ReadableStreamReadResult<Uint8Array>;
+        try {
+          step = await reader.read();
+        } catch (error) {
+          controller.error(error);
+          once();
+          return;
+        }
+        if (step.done) {
+          controller.close();
+          once();
+          return;
+        }
+        controller.enqueue(step.value);
+      },
+      async cancel(reason) {
+        once();
+        await reader.cancel(reason).catch(() => undefined);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return new Response(body, { status: response.status, headers: response.headers });
+}
+
+export function createRunServer(options: {
+  door: RunDoor;
+  hash: Hasher;
+  clock: Clock;
+  log: Log;
+}): RunServer {
+  const { door, hash, clock, log } = options;
+  const sessions = new Map<string, Held>();
+  let closed = false;
+
+  const closeHeld = (held: Held): Promise<void> => {
+    if (held.closing !== undefined) return held.closing;
+    held.ending = true;
+    if (held.id !== undefined) sessions.delete(held.id);
+    held.closing = (async () => {
+      // Its streams first, then its session with the server (a `DELETE`, within its time).
+      await held.transport.close().catch(() => undefined);
+      await held.session.close();
+    })();
+    return held.closing;
+  };
+
+  /** The door ended the session: it closes once no answer of it is open. */
+  const endHeld = (held: Held): void => {
+    held.ending = true;
+    if (held.open === 0) void closeHeld(held);
+  };
+
+  /** Ends a run's least recently used idle session, when it holds its most: whether there is room. */
+  const roomFor = async (tokenHash: string): Promise<boolean> => {
+    const own = [...sessions.values()].filter((held) => held.tokenHash === tokenHash);
+    if (own.length < LIMITS.sessionsPerRun) return true;
+    const idle = own.filter((held) => held.open === 0).sort((a, b) => a.lastSeen - b.lastSeen)[0];
+    if (idle === undefined) return false;
+    log(`ended session ${short(idle.id)} on ${idle.server}: its run opened more`);
+    await closeHeld(idle);
+    return true;
+  };
+
+  /** The SDK's server for one session, answering tools through the door's session. */
+  const serverFor = (session: RunSession): Server => {
+    const mcp = new Server(SERVER_INFO, { capabilities: { tools: { listChanged: true } } });
+    mcp.setRequestHandler(ListToolsRequestSchema, async (_request, extra) => {
+      const tools = await session.listTools(extra.signal);
+      if (tools instanceof Refusal) throw refusalError(tools);
+      return ListToolsResultSchema.parse({ tools });
+    });
+    mcp.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+      const { name, arguments: args, _meta } = request.params;
+      const progressToken = _meta?.progressToken;
+      // The SDK's client upstream sets a token of its own; the agent hears its own back.
+      const onProgress =
+        progressToken === undefined
+          ? undefined
+          : (progress: Progress): void => {
+              void extra
+                .sendNotification({
+                  method: 'notifications/progress',
+                  params: { ...progress, progressToken },
+                })
+                .catch(() => undefined);
+            };
+      const result = await session.callTool(name, args, extra.signal, onProgress);
+      if (result instanceof Refusal) throw refusalError(result);
+      return CallToolResultSchema.parse(result);
+    });
+    return mcp;
+  };
+
+  /** Hands a request of a session to its transport, counting it while its answer is open. */
+  const serve = async (held: Held, request: Request, body: unknown): Promise<Response> => {
+    const counted = request.method !== 'GET';
+    held.lastSeen = clock.now();
+    if (counted) held.open += 1;
+    const ended = (): void => {
+      if (counted) held.open -= 1;
+      held.lastSeen = clock.now();
+      if (held.ending && held.open === 0) void closeHeld(held);
+    };
+    let response: Response;
+    try {
+      response = await held.transport.handleRequest(
+        request,
+        body === undefined ? undefined : { parsedBody: body },
+      );
+    } catch {
+      ended();
+      return rpcError(500, idOf(body), ErrorCode.InternalError, 'The relay failed to answer.');
+    }
+    return heardEnding(response, ended);
+  };
+
+  const initialize = async (
+    token: string,
+    server: string,
+    request: Request,
+    body: unknown,
+  ): Promise<Response> => {
+    const tokenHash = hash(token);
+    if (!(await roomFor(tokenHash))) {
+      return rpcError(
+        503,
+        idOf(body),
+        -32_000,
+        `This run has ${LIMITS.sessionsPerRun} sessions open, each busy. Try again shortly.`,
+      );
+    }
+    // The door's events can come before the session's own parts are made: they wait for them.
+    let held: Held | undefined;
+    let endedEarly = false;
+    let opened: RunSession | Refusal;
+    try {
+      opened = await door.open(
+        token,
+        server,
+        {
+          toolsChanged: () => {
+            if (held !== undefined && !held.ending) {
+              void held.mcp.sendToolListChanged().catch(() => undefined);
+            }
+          },
+          ended: () => {
+            if (held === undefined) endedEarly = true;
+            else endHeld(held);
+          },
+        },
+        request.signal,
+      );
+    } catch (error) {
+      // The agent hung up as the door connected, or the door failed: never the error's words.
+      log(
+        `a session on ${server} failed to open: ${error instanceof Error ? error.name : 'unknown'}`,
+      );
+      return rpcError(502, idOf(body), -32_000, 'The relay could not open the session.');
+    }
+    if (opened instanceof Refusal) {
+      log(`refused a session on ${server}: ${opened.code}`);
+      if (opened.code === 'access_ended') return unauthorized();
+      const status = opened.code === 'api_unavailable' ? 503 : 502;
+      return rpcError(status, idOf(body), -32_000, opened.words);
+    }
+    if (closed || endedEarly || opened.ended) {
+      await opened.close();
+      return rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
+    }
+    const mcp = serverFor(opened);
+    const made: Held = {
+      id: undefined,
+      tokenHash,
+      server,
+      mcp,
+      session: opened,
+      transport: new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: () => crypto.randomUUID(),
+        onsessioninitialized: (id) => {
+          made.id = id;
+          sessions.set(id, made);
+        },
+      }),
+      open: 0,
+      lastSeen: clock.now(),
+      ending: false,
+      closing: undefined,
+    };
+    held = made;
+    // The agent's `DELETE`, or the transport closing for any reason, ends the session.
+    mcp.onclose = () => {
+      void closeHeld(made);
+    };
+    await mcp.connect(made.transport);
+    const answer = await serve(made, request, body);
+    // An initialize the SDK refused (no session given) leaves nothing open.
+    if (made.id === undefined) await closeHeld(made);
+    return answer;
+  };
+
+  return {
+    async handle(request) {
+      const server = PATH.exec(new URL(request.url).pathname)?.[1];
+      if (server === undefined || !SERVER_NAME_PATTERN.test(server)) return notFound();
+      const token = BEARER.exec(request.headers.get('authorization') ?? '')?.[1];
+      if (token === undefined) return unauthorized();
+      if (request.method !== 'POST' && request.method !== 'GET' && request.method !== 'DELETE') {
+        return new Response(null, { status: 405, headers: { allow: 'GET, POST, DELETE' } });
+      }
+      // The JSON a POST carries (no more than the relay reads), read here so the SDK is handed
+      // it parsed, after the relay has seen what it asks.
+      let body: unknown;
+      if (request.method === 'POST') {
+        const text = await request.text().catch(() => '');
+        try {
+          if (text.length > LIMITS.messageBytes) throw new RangeError('too large');
+          body = JSON.parse(text);
+        } catch {
+          return rpcError(400, null, ErrorCode.ParseError, 'Parse error: Invalid JSON');
+        }
+      }
+
+      const id = request.headers.get('mcp-session-id');
+      if (id !== null) {
+        const held = sessions.get(id);
+        if (
+          held === undefined ||
+          held.ending ||
+          held.server !== server ||
+          held.tokenHash !== hash(token)
+        ) {
+          return noSession();
+        }
+        return serve(held, request, body);
+      }
+      if (closed) {
+        return rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
+      }
+      if (request.method !== 'POST' || !isInitializeRequest(body)) {
+        return rpcError(
+          400,
+          idOf(body),
+          -32_000,
+          'Bad Request: no session; send initialize first.',
+        );
+      }
+      return initialize(token, server, request, body);
+    },
+
+    async sweep() {
+      const now = clock.now();
+      await Promise.all(
+        [...sessions.values()].map(async (held) => {
+          if (held.open === 0 && now - held.lastSeen >= LIMITS.idleSessionMs) {
+            log(`ended session ${short(held.id)} on ${held.server}: idle`);
+            await closeHeld(held);
+          } else {
+            await held.session.recheck();
+          }
+        }),
+      );
+    },
+
+    async close() {
+      closed = true;
+      await Promise.all([...sessions.values()].map((held) => closeHeld(held)));
+    },
+
+    get size() {
+      return sessions.size;
+    },
+  };
+}
