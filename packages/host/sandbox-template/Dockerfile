@@ -78,6 +78,7 @@ RUN mkdir -p /opt/consola \
  && npm cache clean --force
 COPY consola-host.mjs claude-history-worker.mjs /opt/consola/
 COPY --chmod=0755 consola-session-start /usr/local/bin/consola-session-start
+COPY --chmod=0755 consola-session-finish /usr/local/bin/consola-session-finish
 
 # The session's folder: its repository is cloned into /workspace/repo.
 RUN mkdir -p /workspace && chown user:user /workspace

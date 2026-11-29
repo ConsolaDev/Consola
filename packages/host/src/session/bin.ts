@@ -9,8 +9,8 @@
  *     [--agent-run <JSON file>]
  *
  * It prints JSON lines on stdout and nothing else (`HostLine`,
- * `adapters/stdoutEvents.ts`): the runner (`@consola/runner`) starts it in a sandbox and
- * reads them. t3's logs and every error go to stderr. It exits 0 after
+ * `adapters/stdoutEvents.ts`, and the session's record, `adapters/stdoutRecord.ts`): the runner
+ * (`@consola/runner`) starts it in a sandbox and reads them. t3's logs and every error go to stderr. It exits 0 after
  * `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the session has stopped; 1, with
  * a message on stderr and nothing on stdout, when it cannot start.
  *
@@ -49,7 +49,9 @@ import {
   reportAgentRun,
   reportSession,
   writeHostLine,
+  writeHostText,
 } from './adapters/stdoutEvents.ts';
+import { printRecord } from './adapters/stdoutRecord.ts';
 import { isLoopback } from './core/bind.ts';
 import { isIdle } from './core/idle.ts';
 import type { SessionHostSpec } from './core/sessionHostSpec.ts';
@@ -361,9 +363,10 @@ export type RuntimeFor = (
 
 /**
  * Runs one session until it is idle: opens its thread on `runtimeFor`'s runtime, serves it, prints
- * `ready` (and, with `--dev`, the pass), then `title` and `status` lines as they change, and
- * `exit` when it is idle. Everything it starts (the server, the thread, the provider session and
- * the CLI it runs) stops when it returns or is interrupted, `HostStopping` first.
+ * `ready` (and, with `--dev`, the pass), then the session's record and `title` and `status` lines
+ * as they change, and `record-done` then `exit` when it is idle. Everything it starts (the server,
+ * the thread, the provider session and the CLI it runs) stops when it returns or is interrupted,
+ * `HostStopping` first, and the record's `record-done` before the rest.
  */
 export const runSession = (
   args: SessionArgs,
@@ -415,6 +418,13 @@ export const runSession = (
         expiresInSeconds: access.devPass.expiresInSeconds,
       });
     }
+    // The session's record, for the runner to copy out: its `record-done` is printed as the
+    // session stops, however it stops (this scope's close does it, before the thread closes).
+    const record = yield* printRecord({
+      handle,
+      sessionId: args.spec.sessionId,
+      write: writeHostText,
+    });
     const reporting = yield* reportSession(handle, writeHostLine, said).pipe(Effect.forkScoped);
     // An agent run: its report as it changes, and its prompt, which the host sends itself (past
     // the client command policy, `src/core/commandPolicy.ts`, which governs RPC clients alone).
@@ -434,6 +444,7 @@ export const runSession = (
     yield* Effect.raceFirst(untilIdle(handle, listening, args.idleMinutes), handle.ended);
     yield* Fiber.interrupt(reporting);
     if (reportingRun !== null) yield* Fiber.interrupt(reportingRun);
+    yield* record.done;
     yield* writeHostLine({ type: 'exit', reason: 'idle' });
   }).pipe(
     // However the session ends (idle, a failure, a signal), the forced exit is armed before
