@@ -1,0 +1,150 @@
+/**
+ * Each of the wire's 26 kinds draws from its fixture (`testing/items.ts`), a kind the view does
+ * not know draws as a plain row, a tool with an MCP app draws its placeholder, and the whole
+ * timeline reads in both of Radix Themes' appearances.
+ */
+import type { OrchestrationV2TurnItem } from '@consola/conversation';
+import { describe, expect, it } from 'vite-plus/test';
+
+import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
+import { itemBase, ITEM_FIXTURES, MCP_APP_TOOL, projectionOf } from '../testing/items.ts';
+import { frames, render } from '../testing/render.tsx';
+import type { Appearance } from '../testing/render.tsx';
+import { DRAWN_KINDS, TurnItemView } from './TurnItemView.tsx';
+
+/** A phrase each kind's row shows for its fixture. */
+const SHOWN: Record<keyof typeof ITEM_FIXTURES, string> = {
+  notification: 'The catalog-portal build finished',
+  user_message: 'failing-run.png',
+  assistant_message: 'The test waits on a timer.',
+  reasoning: 'Thought',
+  proposed_plan: 'Replace the real timer with the test clock.',
+  todo_list: '1 of 3 done',
+  user_input_request: 'Should I change only',
+  file_change: 'src/catalog/search.test.ts',
+  command_execution: '$ pnpm --filter catalog-portal test',
+  file_search: 'sleep(',
+  web_search: 'vitest fake timers advance',
+  approval_request: 'git push origin fix/flaky-search',
+  checkpoint: '1 file changed',
+  run_interrupt_request: 'Stopping the turn',
+  run_interrupt_result: 'The turn stopped',
+  system_notice: 'The session will stop after ten idle minutes.',
+  error: 'You have reached your usage limit.',
+  compaction: 'Context compacted',
+  handoff: 'Handed over to gpt-5.4',
+  fork: 'Forked into another conversation',
+  thread_created: 'Started a conversation on claude-sonnet-4-6',
+  secret_request: 'SPROCKET_NPM_TOKEN',
+  link_request: 'Runs the benchmark on the build machine.',
+  feedback_request: 'The search tool skips test files',
+  subagent: 'Read 12 files',
+  dynamic_tool: 'sprocket.lookup_ticket',
+};
+
+describe('every item kind', () => {
+  it('has a view and a fixture for each of the 26 kinds', () => {
+    expect(DRAWN_KINDS).toHaveLength(26);
+    expect(Object.keys(ITEM_FIXTURES).sort()).toEqual([...DRAWN_KINDS].sort());
+  });
+
+  for (const kind of DRAWN_KINDS) {
+    it(`draws a ${kind}`, async () => {
+      const { container } = await render(<TurnItemView item={ITEM_FIXTURES[kind]} />);
+      const row = container.querySelector(`[data-item-kind="${kind}"]`);
+      expect(row, kind).not.toBeNull();
+      expect(row?.textContent).toContain(SHOWN[kind]);
+      expect(container.querySelector('[data-unknown-item]')).toBeNull();
+    });
+  }
+
+  it('draws a kind it does not know as a plain row, never as nothing', async () => {
+    const childRun = {
+      ...itemBase('child-run', 0),
+      type: 'child_run',
+      title: 'Review the pull request',
+    } as unknown as OrchestrationV2TurnItem;
+    const { container } = await render(<TurnItemView item={childRun} />);
+    const row = container.querySelector('[data-unknown-item]');
+    expect(row?.textContent).toContain('Review the pull request');
+    expect(row?.textContent).toContain('child run');
+  });
+
+  it("draws a tool's MCP app as a placeholder row, with no frame", async () => {
+    const { container } = await render(<TurnItemView item={MCP_APP_TOOL} />);
+    expect(container.querySelector('[data-mcp-app="sprocket.show_dashboard"]')).not.toBeNull();
+    expect(container.querySelector('iframe')).toBeNull();
+  });
+
+  it('opens a link in a row apart from the page, naming its host', async () => {
+    const { container } = await render(<TurnItemView item={ITEM_FIXTURES.assistant_message} />);
+    const link = container.querySelector('a') as HTMLAnchorElement;
+    expect(link.rel.split(' ').sort()).toEqual(['noopener', 'noreferrer']);
+    expect(link.target).toBe('_blank');
+    expect(link.textContent).toContain('ci.sprocket.test');
+  });
+
+  it("draws an attachment's preview only from a data or blob URL the app made", async () => {
+    const pixel =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const first = await render(
+      <ConversationTimeline
+        attachmentPreviewUrl={() => pixel}
+        projection={projectionOf([ITEM_FIXTURES.user_message])}
+      />,
+    );
+    await frames();
+    expect(first.container.querySelector('.cui-attachment-preview')?.getAttribute('src')).toBe(
+      pixel,
+    );
+    const second = await render(
+      <ConversationTimeline
+        attachmentPreviewUrl={() => 'https://evil.sprocket.test/preview.png'}
+        projection={projectionOf([ITEM_FIXTURES.user_message])}
+      />,
+    );
+    await frames();
+    expect(second.container.querySelector('.cui-attachment-preview')).toBeNull();
+    expect(second.container.textContent).toContain('failing-run.png');
+  });
+});
+
+/** The relative luminance of a computed `rgb()`/`rgba()` colour. */
+function luminance(color: string): number {
+  const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map(Number);
+  const channel = (value: number) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+async function drawnIn(appearance: Appearance) {
+  const { container } = await render(
+    <ConversationTimeline projection={projectionOf(Object.values(ITEM_FIXTURES))} />,
+    { appearance, height: 4000 },
+  );
+  await frames();
+  const conversation = container.querySelector('.consola-conversation') as HTMLElement;
+  const theme = container.querySelector('.radix-themes') as HTMLElement;
+  const userBubble = container.querySelector('.cui-user-message') as HTMLElement;
+  return {
+    text: getComputedStyle(conversation).color,
+    background: getComputedStyle(theme).backgroundColor,
+    bubble: getComputedStyle(userBubble).backgroundColor,
+  };
+}
+
+describe('light and dark', () => {
+  it("reads in both appearances, from the page's theme", async () => {
+    const light = await drawnIn('light');
+    const dark = await drawnIn('dark');
+    expect(light.text).not.toBe(dark.text);
+    expect(light.bubble).not.toBe(dark.bubble);
+    // Dark text on a light page, light text on a dark one.
+    expect(luminance(light.text)).toBeLessThan(0.2);
+    expect(luminance(light.background)).toBeGreaterThan(0.8);
+    expect(luminance(dark.text)).toBeGreaterThan(0.6);
+    expect(luminance(dark.background)).toBeLessThan(0.1);
+  });
+});

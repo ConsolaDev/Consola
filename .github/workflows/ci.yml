@@ -291,6 +291,11 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Typecheck
         run: pnpm exec turbo run typecheck --filter="$PACKAGE" --env-mode=loose
+      # A package whose tests run in a browser (packages/conversation-ui)
+      # installs that browser first with its `setup:browser` script.
+      # Packages without the script skip it.
+      - name: Browser for the tests
+        run: pnpm --filter "$PACKAGE" run --if-present setup:browser
       - name: Test
         run: pnpm exec turbo run test --filter="$PACKAGE" --env-mode=loose
       # A package generated from a protocol's release (packages/acp-protocol,

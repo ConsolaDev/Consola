@@ -12,10 +12,13 @@
  * names it, or its first frame would not match the recording. With
  * `CONSOLA_TEST_SESSION_STOP=hangs`, the session's thread never finishes closing, as a provider
  * session whose stop hangs; with `CONSOLA_TEST_EVENT_STREAM=ends`, the stream that keeps the
- * thread's snapshot current ends at once (`endEventsAfter`); with `CONSOLA_TEST_RECORD_FILE=<file>`,
- * the session's thread is kept as an ended session's whole record in that file as it closes (every
- * event it stored, as `conversationRecord.ts`' `keptRecord` keeps them), for a client's test to read
- * back once the host has stopped.
+ * thread's snapshot current ends at once (`endEventsAfter`); with
+ * `CONSOLA_TEST_REPLAY_PACE_MS=<n>`, each recorded frame waits n ms before it is emitted
+ * (`afterMs`), so a turn streams for a while (`@consola/conversation-client`'s `gateway.test.ts`
+ * swaps its socket mid-turn); with `CONSOLA_TEST_RECORD_FILE=<file>`, the session's thread is
+ * kept as an ended session's whole record in that file as it closes (every event it stored, as
+ * `conversationRecord.ts`' `keptRecord` keeps them), for a client's test to read back once the
+ * host has stopped.
  */
 import { writeFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -29,6 +32,21 @@ import { loadReplay, replayClaudeDriver, withState } from './replay.ts';
 const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
 const stopHangsForTests = process.env.CONSOLA_TEST_SESSION_STOP === 'hangs';
 const eventStreamEnds = process.env.CONSOLA_TEST_EVENT_STREAM === 'ends';
+const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
+
+/** `transcript` with every recorded frame waiting `paceMs` before it is emitted. */
+const paced = (
+  transcript: Parameters<typeof replayClaudeDriver>[0],
+): Parameters<typeof replayClaudeDriver>[0] =>
+  paceMs > 0
+    ? {
+        ...transcript,
+        entries: transcript.entries.map((entry) =>
+          entry.type === 'emit_inbound' ? { ...entry, afterMs: paceMs } : entry,
+        ),
+      }
+    : transcript;
+
 const recordFile = process.env.CONSOLA_TEST_RECORD_FILE;
 
 /**
@@ -80,7 +98,7 @@ runHostProcess(
     return yield* withState((stateDir) =>
       sessionCommand([...argv, '--cwd', cwd, '--state-dir', stateDir], (options) => {
         const runtime = ThreadRuntime.layerForTests(options, {
-          drivers: [replayClaudeDriver(transcript)],
+          drivers: [replayClaudeDriver(paced(transcript))],
           ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }),
           ...(eventStreamEnds ? { endEventsAfter: 0 } : {}),
         });
