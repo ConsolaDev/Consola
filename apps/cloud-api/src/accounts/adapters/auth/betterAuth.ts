@@ -34,6 +34,15 @@ function workspaceTables() {
       organization: {
         additionalFields: { region: { type: 'string', required: true, input: false } },
       },
+      // What an invitation holds beyond Better Auth's: only the token's hash (the token is in the
+      // email's link alone), how its email went, and when. None comes from a request.
+      invitation: {
+        additionalFields: {
+          tokenHash: { type: 'string', required: true, input: false, unique: true },
+          emailStatus: { type: 'string', required: true, input: false, defaultValue: 'off' },
+          emailSentAt: { type: 'date', required: false, input: false },
+        },
+      },
     },
   });
 }

@@ -4,7 +4,7 @@ import { FIRST_TEAM_NAME } from '../../domain/team.js';
 import type { Team } from '../../domain/team.js';
 import type { Database, Transaction } from './database.js';
 import { FOREIGN_KEY_VIOLATION, failedWith, UNIQUE_VIOLATION } from './sqlState.js';
-import { teamMembers, teams } from './tables.js';
+import { invitationTeams, teamMembers, teams } from './tables.js';
 
 type Executor = Database | Transaction;
 
@@ -14,8 +14,9 @@ const inTeam = (workspaceId: string, teamId: string) =>
   and(eq(teams.workspaceId, workspaceId), eq(teams.teamId, teamId));
 
 /**
- * The workspace's teams with their members, or just the one `teamId` names: the first team first,
- * then the others by name whatever its case, and each team's members in the order they joined.
+ * The workspace's teams with their members and the invitations they hold, or just the one
+ * `teamId` names: the first team first, then the others by name whatever its case, each team's
+ * members in the order they joined, and its invitations in the order they were made.
  */
 async function readTeams(db: Executor, workspaceId: string, teamId?: string): Promise<Team[]> {
   const rows = await db
@@ -25,23 +26,29 @@ async function readTeams(db: Executor, workspaceId: string, teamId?: string): Pr
     .orderBy(sql`${teams.isFirst} desc`, sql`lower(${teams.name})`, asc(teams.teamId));
   if (rows.length === 0) return [];
 
+  const teamIds = rows.map((row) => row.id);
   const places = await db
     .select({ teamId: teamMembers.teamId, personId: teamMembers.personId })
     .from(teamMembers)
-    .where(
-      and(
-        eq(teamMembers.workspaceId, workspaceId),
-        inArray(
-          teamMembers.teamId,
-          rows.map((row) => row.id),
-        ),
-      ),
-    )
+    .where(and(eq(teamMembers.workspaceId, workspaceId), inArray(teamMembers.teamId, teamIds)))
     .orderBy(asc(teamMembers.addedAt), asc(teamMembers.personId));
+  const holds = await db
+    .select({ teamId: invitationTeams.teamId, invitationId: invitationTeams.invitationId })
+    .from(invitationTeams)
+    .where(
+      and(eq(invitationTeams.workspaceId, workspaceId), inArray(invitationTeams.teamId, teamIds)),
+    )
+    .orderBy(asc(invitationTeams.heldAt), asc(invitationTeams.invitationId));
 
   const memberIds = new Map(rows.map((row) => [row.id, [] as string[]]));
   for (const place of places) memberIds.get(place.teamId)?.push(place.personId);
-  return rows.map((row) => ({ ...row, memberIds: memberIds.get(row.id) ?? [] }));
+  const invitationIds = new Map(rows.map((row) => [row.id, [] as string[]]));
+  for (const hold of holds) invitationIds.get(hold.teamId)?.push(hold.invitationId);
+  return rows.map((row) => ({
+    ...row,
+    memberIds: memberIds.get(row.id) ?? [],
+    invitationIds: invitationIds.get(row.id) ?? [],
+  }));
 }
 
 /** One team with its members, or `not-found`. */
@@ -103,7 +110,7 @@ export function createTeamStore(db: Database): TeamStore {
           .values({ workspaceId, name })
           .returning({ id: teams.teamId });
         if (!row) throw new Error('the new team was not returned');
-        return { id: row.id, name, first: false, memberIds: [] };
+        return { id: row.id, name, first: false, memberIds: [], invitationIds: [] };
       } catch (error) {
         if (isUniqueViolation(error)) return 'name-taken';
         throw error;

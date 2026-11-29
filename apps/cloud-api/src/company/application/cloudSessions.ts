@@ -174,15 +174,28 @@ export async function stopSession(
   // Another change ended it first (a runner's failure): that end stands, and nobody is told.
   if (!won) return { kind: 'ok', session: current };
 
-  const { runnerId } = session;
-  if (runnerId !== null && ports.runners.connected(caller.workspaceId)?.runnerId === runnerId) {
-    try {
-      await ports.runners.stopSession(runnerId, session.id);
-    } catch {
-      // The row is ended; `hello` will have the runner stop what it still holds.
-    }
-  }
+  await tellRunnerToStop(ports, session);
   return { kind: 'ok', session: current };
+}
+
+/**
+ * Tells a session's runner to stop it, once its row has ended: only when it is the session's own
+ * runner and connected. A runner that cannot be told still holds the sandbox, but the row is
+ * ended, so its `hello` will have it stop what it still holds.
+ */
+async function tellRunnerToStop(
+  ports: Pick<CloudSessionPorts, 'runners'>,
+  session: CloudSession,
+): Promise<void> {
+  const { runnerId } = session;
+  if (runnerId === null || ports.runners.connected(session.workspaceId)?.runnerId !== runnerId) {
+    return;
+  }
+  try {
+    await ports.runners.stopSession(runnerId, session.id);
+  } catch {
+    // The row is ended; `hello` will have the runner stop what it still holds.
+  }
 }
 
 /**
@@ -191,6 +204,35 @@ export async function stopSession(
  * third look, either a row it can change or one that has ended.
  */
 const UPDATE_ATTEMPTS = 3;
+
+/**
+ * Ends every session of someone who is no longer in a workspace (removed, or left), there: each
+ * one that has not ended becomes `stopped`, and its runner is told as a person's stop tells it
+ * (`stopSession`), a runner that cannot be told changing nothing. A session whose status moves
+ * as it is stopped is read again and stopped, up to `UPDATE_ATTEMPTS` looks, so none they started
+ * runs on; one that ended meanwhile keeps its end. The workspace's agent runs are no person's,
+ * and are left alone.
+ */
+export async function endSessionsOfFormerMember(
+  ports: Pick<CloudSessionPorts, 'sessions' | 'runners' | 'clock'>,
+  left: { workspaceId: string; personId: string },
+): Promise<void> {
+  const sessions = await ports.sessions.listOwn(left.workspaceId, left.personId);
+  for (const listed of sessions) {
+    let session: CloudSession | null = listed;
+    for (let look = 0; look < UPDATE_ATTEMPTS && session && !isEnded(session.status); look++) {
+      const won = await ports.sessions.update(session.id, session.status, {
+        status: 'stopped',
+        endedAt: ports.clock.nowSeconds(),
+      });
+      if (won) {
+        await tellRunnerToStop(ports, session);
+        break;
+      }
+      session = await ports.sessions.find(session.id);
+    }
+  }
+}
 
 /**
  * What an update changes on a live row: its status, as `nextStatus` allows, and what it says. An

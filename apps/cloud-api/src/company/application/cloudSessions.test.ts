@@ -12,6 +12,7 @@ import { openHostHeaders } from './hostHeaders.js';
 import { callerAs } from './membership.test-helpers.js';
 import {
   applyRunnerUpdate,
+  endSessionsOfFormerMember,
   getSession,
   issuePass,
   listSessions,
@@ -288,6 +289,121 @@ describe('stopSession', () => {
     const again = await stopSession(ports, caller(), 'session-1');
     expect(again).toMatchObject({ kind: 'ok', session: { status: 'stopped', endedAt: 1000 } });
     expect(channel.stopSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('endSessionsOfFormerMember', () => {
+  const lee = { workspaceId: 'acme', personId: 'person-1' };
+
+  it('stops their running and starting sessions and tells the runner of each', async () => {
+    const { ports, channel, now } = setup();
+    await startSession(ports, caller(), request);
+    await applyRunnerUpdate(ports, RUNNER, {
+      type: 'session.update',
+      sessionId: 'session-1',
+      status: 'running',
+    });
+    await startSession(ports, caller(), request);
+    now.value = 2000;
+
+    await endSessionsOfFormerMember(ports, lee);
+
+    expect(await ports.sessions.find('session-1')).toMatchObject({
+      status: 'stopped',
+      endedAt: 2000,
+    });
+    expect(await ports.sessions.find('session-2')).toMatchObject({
+      status: 'stopped',
+      endedAt: 2000,
+    });
+    const told = vi.mocked(channel.stopSession).mock.calls;
+    expect(told.sort(([, a], [, b]) => a.localeCompare(b))).toEqual([
+      ['runner-1', 'session-1'],
+      ['runner-1', 'session-2'],
+    ]);
+  });
+
+  it('leaves an ended session as it ended, and tells nobody of it', async () => {
+    const { ports, channel, now } = setup();
+    await startSession(ports, caller(), request);
+    await applyRunnerUpdate(ports, RUNNER, {
+      type: 'session.update',
+      sessionId: 'session-1',
+      status: 'failed',
+      error: 'the sandbox ran out of memory',
+    });
+    now.value = 2000;
+
+    await endSessionsOfFormerMember(ports, lee);
+
+    expect(await ports.sessions.find('session-1')).toMatchObject({
+      status: 'failed',
+      endedAt: 1000,
+    });
+    expect(channel.stopSession).not.toHaveBeenCalled();
+  });
+
+  it("ends only that person's sessions in that workspace", async () => {
+    const { ports } = setup();
+    await startSession(ports, caller('person-1', 'acme'), request);
+    await startSession(ports, caller('person-2', 'acme'), request);
+    await startSession(ports, caller('person-1', 'globex'), request);
+
+    await endSessionsOfFormerMember(ports, lee);
+
+    expect((await ports.sessions.find('session-1'))?.status).toBe('stopped');
+    expect((await ports.sessions.find('session-2'))?.status).toBe('starting');
+    expect((await ports.sessions.find('session-3'))?.status).toBe('starting');
+  });
+
+  it('keeps every end when the runner cannot be told', async () => {
+    const { ports, channel } = setup();
+    await startSession(ports, caller(), request);
+    await startSession(ports, caller(), request);
+    vi.mocked(channel.stopSession).mockRejectedValue(new Error('socket closed'));
+
+    await expect(endSessionsOfFormerMember(ports, lee)).resolves.toBeUndefined();
+    expect(channel.stopSession).toHaveBeenCalledTimes(2);
+    expect((await ports.sessions.find('session-1'))?.status).toBe('stopped');
+    expect((await ports.sessions.find('session-2'))?.status).toBe('stopped');
+  });
+
+  it('ends a session another runner holds, and tells only the session’s own runner', async () => {
+    const { ports, channel } = setup();
+    await startSession(ports, caller(), request);
+    const other = {
+      ...ports,
+      runners: { ...channel, connected: () => ({ ...offer, runnerId: 'runner-3' }) },
+    };
+
+    await endSessionsOfFormerMember(other, lee);
+
+    expect((await ports.sessions.find('session-1'))?.status).toBe('stopped');
+    expect(channel.stopSession).not.toHaveBeenCalled();
+  });
+
+  it('still ends a session whose status moved on as it was being stopped', async () => {
+    const { ports, channel } = setup();
+    await startSession(ports, caller(), request);
+    // The runner's `running` lands between the read and the stop, so the first compare-and-set
+    // misses: the stop reads the row again and ends it.
+    const update = ports.sessions.update.bind(ports.sessions);
+    let raced = false;
+    const racing: CloudSessionStore = {
+      ...ports.sessions,
+      update: async (sessionId, expected, changes) => {
+        if (!raced) {
+          raced = true;
+          await update(sessionId, 'starting', { status: 'running' });
+        }
+        return update(sessionId, expected, changes);
+      },
+    };
+
+    await endSessionsOfFormerMember({ ...ports, sessions: racing }, lee);
+
+    expect((await ports.sessions.find('session-1'))?.status).toBe('stopped');
+    expect(channel.stopSession).toHaveBeenCalledWith('runner-1', 'session-1');
   });
 });
 

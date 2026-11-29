@@ -17,7 +17,13 @@ const bo: WorkspaceMember = {
   email: 'bo@acme.test',
   role: 'member',
 };
-const general: Team = { id: 't-1', name: 'General', first: true, memberIds: ['p-ada', 'p-gone'] };
+const general: Team = {
+  id: 't-1',
+  name: 'General',
+  first: true,
+  memberIds: ['p-ada', 'p-gone'],
+  invitationIds: [],
+};
 
 describe('checkTeamName', () => {
   it('takes a name, trimmed', () => {

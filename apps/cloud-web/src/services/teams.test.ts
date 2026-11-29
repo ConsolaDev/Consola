@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createTeamsService } from './teams';
 
 const ACME = { id: 'ws-acme' };
-const general = { id: 't-1', name: 'General', first: true, memberIds: ['p-ada'] };
+const general = {
+  id: 't-1',
+  name: 'General',
+  first: true,
+  memberIds: ['p-ada'],
+  invitationIds: [],
+};
 const ada = { id: 'p-ada', name: 'Ada', email: 'ada@acme.test', image: null, role: 'owner' };
 
 type Answer = { status: number; body?: unknown };

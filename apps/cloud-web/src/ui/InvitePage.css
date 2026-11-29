@@ -1,0 +1,18 @@
+/* The invite page (`InvitePage`): a card in the narrow column, as sign-in's is, headed by the
+   workspace's icon. Every class here is `invite-`. */
+
+.invite-icon {
+  display: inline-flex;
+}
+
+.invite-detail {
+  color: var(--text-3);
+}
+
+.invite-title {
+  overflow-wrap: anywhere;
+}
+
+.invite-actions {
+  flex-wrap: wrap;
+}
