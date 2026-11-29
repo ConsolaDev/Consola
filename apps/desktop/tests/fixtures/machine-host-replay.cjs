@@ -4,7 +4,8 @@
 // `src/testing/replayMachine.ts` (the machine host's command, every Claude instance replaying t3's
 // recorded fixture in place of a CLI's turns) with the test runner's own Node, which the test
 // names in `CONSOLA_E2E_NODE` (Node 26 reads the host's TypeScript source), and the fixture
-// `CONSOLA_E2E_REPLAY` names (default `simple`). Its stdout and stderr are the host's; its stdin
+// `CONSOLA_E2E_REPLAY` names (default `simple`), paced when `CONSOLA_TEST_REPLAY_PACE_MS` names
+// a pause before each recorded frame. Its stdout and stderr are the host's; its stdin
 // goes on to the host, so the host ends when main's pipe ends; SIGTERM and SIGINT go on to it
 // too, and it exits as the host does.
 'use strict';

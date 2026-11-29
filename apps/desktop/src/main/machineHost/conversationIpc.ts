@@ -177,6 +177,9 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     });
   };
 
+  // How many ports main handed a window per session, for a test that a conversation stayed
+  // connected while its pane was away, rather than opened again.
+  const portsGiven = new Map<string, number>();
   guardedIpc.handle(
     IPC_CHANNELS.CONVERSATION_OPEN_PORT,
     async (event, sessionId: unknown, requestId: unknown): Promise<ConversationPortAnswer> => {
@@ -193,7 +196,11 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       }
       const window = windowOf(event.sender, event.senderFrame);
       watch(event.sender, window.id);
-      return service.openPort(window, sessionId, requestId);
+      const answer = await service.openPort(window, sessionId, requestId);
+      if (isTest && answer.status === 'port') {
+        portsGiven.set(sessionId, (portsGiven.get(sessionId) ?? 0) + 1);
+      }
+      return answer;
     },
   );
   guardedIpc.handle(
@@ -211,6 +218,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   const stopHost = () => void host.stop();
   app.on('will-quit', stopHost);
   if (isTest) exposeToTests('machineHost', { pid: () => host.pid, status: () => host.status });
+  if (isTest) exposeToTests('conversations', { portsGiven: (id: string) => portsGiven.get(id) ?? 0 });
 
   return {
     service,

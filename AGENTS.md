@@ -930,8 +930,10 @@ socket is running any binary as the person, so:
   runs a conversation in the real app on the real host over a replay
   (`tests/fixtures/machine-host-replay.cjs`, `@consola/host`'s
   `replayMachine.ts` under the test runner's Node, `CONSOLA_E2E_NODE`): the
-  folder question answered, a message answered, a switch away and back
-  that ends nothing and starts no terminal, and a settle that shelves the
+  folder question answered, a message answered, a switch away while the
+  turn runs (the replay paced, `CONSOLA_TEST_REPLAY_PACE_MS`) and back that
+  ends nothing, starts no terminal and opens no second port (main counts
+  the ports it hands out in a test run), and a settle that shelves the
   conversation, still called New Session, rather than delete it as empty;
   then a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.

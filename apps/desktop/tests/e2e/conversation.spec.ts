@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,8 +11,10 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * replay of t3's `simple` fixture (`tests/fixtures/machine-host-replay.cjs`, its harness record's
  * binary a fake `claude` that only says its version), the host asks about the folder first and
  * the person says yes, a message typed into the composer is answered, and switching to another
- * session and back neither ends the conversation nor starts a terminal: the pane draws it again
- * as it was, and the other session's draft is where it was left. Settled by hand, the conversation
+ * session while the turn runs (the replay paced, `CONSOLA_TEST_REPLAY_PACE_MS`) and back neither
+ * ends the conversation nor starts a terminal: the turn ran on, the window's client stayed
+ * connected (main handed out one port), and the other session's draft is where it was left.
+ * Settled by hand, the conversation
  * is shelved, never deleted as empty: it is still called New Session, since nothing names a
  * conversation yet, and the CLI wrote no transcript under its id.
  */
@@ -30,6 +32,20 @@ const FAKE_CLAUDE = [
   '',
 ].join('\n');
 
+/** How long each recorded frame of the first test's replay waits before it is emitted. */
+const PACE_MS = 1500;
+/** The `simple` recording's six frames, paced, and some room for a loaded machine. */
+const TURN_MS = 6 * PACE_MS + 4000;
+
+/** How many ports main handed a window for a session (`conversationIpc.ts`, in a test run). */
+const portsGiven = (app: ElectronApplication, sessionId: string) =>
+  app.evaluate((_electron, sessionId) => {
+    const main = globalThis as unknown as {
+      __consolaTest: { conversations: { portsGiven(sessionId: string): number } };
+    };
+    return main.__consolaTest.conversations.portsGiven(sessionId);
+  }, sessionId);
+
 const sessionRow = (page: Page, name: string) =>
   page.locator('.session-nav-item').filter({ hasText: name });
 const pane = (page: Page) => page.locator('[data-conversation-pane]');
@@ -44,7 +60,11 @@ test('a new session is a conversation on the machine host, which runs on while i
   const userDataDir = createProfileDir();
   const { app, page } = await launchElectron({
     userDataDir,
-    env: { CONSOLA_TEST_MACHINE_HOST: REPLAY, CONSOLA_E2E_NODE: process.execPath },
+    env: {
+      CONSOLA_TEST_MACHINE_HOST: REPLAY,
+      CONSOLA_E2E_NODE: process.execPath,
+      CONSOLA_TEST_REPLAY_PACE_MS: String(PACE_MS),
+    },
   });
   try {
     const made = await page.evaluate(
@@ -101,26 +121,36 @@ test('a new session is a conversation on the machine host, which runs on while i
     const composer = pane(page).locator('.cui-composer textarea');
     await expect(composer).toBeVisible({ timeout: 90_000 });
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
+    expect(await portsGiven(app, made.first.id)).toBe(1);
     await composer.fill(MESSAGE);
     await composer.press('Enter');
     const answer = pane(page).locator('.cui-assistant-message');
     await expect(pane(page).locator('.cui-user-message')).toContainText(MESSAGE);
-    await expect(answer).toHaveText(ANSWER, { timeout: 90_000 });
-    await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+    // The turn is running, and its answer has not come: the replay paces each recorded frame.
+    await expect(pane(page).getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 30_000 });
+    const sent = Date.now();
+    expect(await answer.count()).toBe(0);
 
-    // Away to the other session, in the same folder: its answer is kept, so it opens at once.
+    // Away to the other session, in the same folder, while the turn runs: its answer is kept, so
+    // it opens at once.
     await sessionRow(page, 'Catalog follow-up').click();
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
     await expect(answer).toHaveCount(0);
     await pane(page).locator('.cui-composer textarea').fill('A draft for later');
+    // Away until the turn has played to its end in the host.
+    await page.waitForTimeout(Math.max(0, sent + TURN_MS - Date.now()));
 
-    // And back: the conversation is as it was, drawn at once from what the window held, and
-    // still takes messages.
+    // And back: the turn ran on while the pane was away, its answer is drawn from what the window
+    // held, and the window's client stayed connected all along: main handed out no second port.
     await sessionRow(page, 'New Session').click();
-    await expect(answer).toHaveText(ANSWER, { timeout: 5000 });
+    await expect(answer).toHaveText(ANSWER, { timeout: 10_000 });
+    await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 });
+    await expect(pane(page).getByRole('button', { name: 'Stop' })).toHaveCount(0);
     await expect(pane(page).locator('.cui-composer textarea')).toBeVisible();
+    expect(await portsGiven(app, made.first.id)).toBe(1);
     await sessionRow(page, 'Catalog follow-up').click();
     await expect(pane(page).locator('.cui-composer textarea')).toHaveValue('A draft for later');
+    expect(await portsGiven(app, made.second.id)).toBe(1);
 
     // No terminal ever started for either, and neither is marked started.
     await expect(page.locator('[data-conversation-terminal]')).toHaveCount(0);
