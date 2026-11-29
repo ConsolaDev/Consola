@@ -28,6 +28,7 @@ import {
   SWEEP_EVERY_MS,
   UNSENT_KEEP_MS,
   UPLOAD_IDLE_MS,
+  UPLOAD_MAX_MS,
 } from '../core/attachmentUpload.ts';
 import type { UploadFacts } from '../core/attachmentUpload.ts';
 
@@ -73,6 +74,7 @@ type Receiving = {
   readonly head: Uint8Array;
   readonly partPath: string;
   readonly file: FileHandle;
+  readonly startedMs: number;
   touchedMs: number;
 };
 
@@ -118,7 +120,8 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
   });
 
   /**
-   * Drops what went quiet: an upload with no chunk for ten minutes, an unsent one for an hour.
+   * Drops what went quiet: an upload with no chunk for ten minutes or not whole after half an
+   * hour, an unsent one after an hour.
    * Run under the lock, on a timer and before every chunk and every message.
    */
   const sweep = Effect.gen(function* () {
@@ -126,7 +129,7 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
     for (const [uploadId, upload] of [...uploads]) {
       const stale =
         upload.phase === 'receiving'
-          ? now - upload.touchedMs > UPLOAD_IDLE_MS
+          ? now - upload.touchedMs > UPLOAD_IDLE_MS || now - upload.startedMs > UPLOAD_MAX_MS
           : !upload.sent && now - upload.storedMs > UNSENT_KEEP_MS;
       if (stale) yield* drop(uploadId, upload);
     }
@@ -149,6 +152,7 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
     });
     if (partPath === null) return yield* failed('The host could not place the upload.');
     const file = yield* fsTry('start the upload', () => open(partPath, 'wx', 0o600));
+    const now = yield* Clock.currentTimeMillis;
     const receiving: Receiving = {
       phase: 'receiving',
       facts: factsOf(chunk),
@@ -156,7 +160,8 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
       head: new Uint8Array(IMAGE_SIGNATURE_BYTES),
       partPath,
       file,
-      touchedMs: yield* Clock.currentTimeMillis,
+      startedMs: now,
+      touchedMs: now,
     };
     uploads.set(chunk.uploadId, receiving);
     return receiving;

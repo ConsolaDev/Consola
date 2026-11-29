@@ -768,8 +768,11 @@ The bytes are the person's and untrusted:
   carry in all, `ATTACHMENT_MESSAGE_MAX_BYTES`) of uploads no message has
   named yet; past either a new upload is `busy`. So a whole message uploads
   while no more than one other message's worth is held unsent (a send that
-  failed part-way); nothing deletes an unsent upload but its hour. An upload with no chunk for
-  `UPLOAD_IDLE_MS` (10 minutes), and a stored one no message names within
+  failed part-way); nothing deletes an unsent upload but its hour. An upload
+  with no chunk for `UPLOAD_IDLE_MS` (10 minutes), or not whole within
+  `UPLOAD_MAX_MS` (half an hour, however often its chunks come: a drip of a
+  byte every few minutes would otherwise hold its place for good), and a
+  stored one no message names within
   `UNSENT_KEEP_MS` (an hour), are dropped and their bytes deleted: by a timer
   every `SWEEP_EVERY_MS` (a minute), so a quiet session keeps nothing past its
   time, and before every chunk and every message, so a message never names
@@ -811,7 +814,8 @@ what the host stored, an attachment named twice or a thousand times),
 resend answered, an SVG refused as an image with nothing left and stored as
 unchecked bytes as a file, a link at the part's place
 never written through, an answer's attachments judged across its questions,
-the sweeps on the test clock, on their timer and before a message, nothing
+the sweeps on the test clock, on their timer and before a message, a slow
+drip dropped at its half hour, nothing
 unsent once the session closes and no chunk after),
 `threadRuntime.test.ts` a message naming an uploaded image, which reaches the
 thread as the host stored it and is kept so by the ended session's record,

@@ -36,6 +36,13 @@ export const UNSENT_UPLOADS_MAX_BYTES = 2 * ATTACHMENT_MESSAGE_MAX_BYTES;
 /** An upload that gets no chunk for this long is dropped, and its bytes deleted. */
 export const UPLOAD_IDLE_MS = 10 * 60 * 1000;
 
+/**
+ * An upload not whole this long after it started is dropped, however its chunks come: half an
+ * hour, in which a 50 MiB file needs under 30 KiB a second. A drip of a byte every few minutes
+ * would otherwise keep it under way for good, and eight of them would keep the session `busy`.
+ */
+export const UPLOAD_MAX_MS = 30 * 60 * 1000;
+
 /** A stored attachment that no message names within this long is dropped, and its file deleted. */
 export const UNSENT_KEEP_MS = 60 * 60 * 1000;
 

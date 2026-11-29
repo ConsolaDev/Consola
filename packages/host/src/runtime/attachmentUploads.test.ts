@@ -12,7 +12,12 @@ import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as TestClock from 'effect/testing/TestClock';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { SWEEP_EVERY_MS, UNSENT_KEEP_MS, UPLOAD_IDLE_MS } from '../core/attachmentUpload.ts';
+import {
+  SWEEP_EVERY_MS,
+  UNSENT_KEEP_MS,
+  UPLOAD_IDLE_MS,
+  UPLOAD_MAX_MS,
+} from '../core/attachmentUpload.ts';
 import { makeAttachmentUploads, withStoredAttachments } from './attachmentUploads.ts';
 
 const THREAD = ThreadId.make('sprocket-session');
@@ -286,6 +291,27 @@ describe('AttachmentUploads', () => {
         yield* filesBecome(dir, []);
         expect(yield* withStoredAttachments(uploads, message([stored.attachment]))).toMatchObject({
           ok: false,
+        });
+      }).pipe(Effect.provide(TestClock.layer())),
+    ));
+
+  it('drops an upload not whole within its half hour, however often a chunk comes', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const uploads = yield* makeAttachmentUploads(dir, Duration.infinity);
+        const bytes = png(100);
+        // A byte every nine minutes: never idle for ten, never whole.
+        let offset = 0;
+        for (; offset * 9 * 60 * 1000 < UPLOAD_MAX_MS; offset += 1) {
+          const progress = yield* uploads.receive(chunkOf(bytes, offset, 1));
+          expect(progress).toEqual({ status: 'receiving', receivedBytes: offset + 1 });
+          yield* TestClock.adjust(Duration.minutes(9));
+        }
+        // Past its half hour the next chunk finds it gone, and starts it over from nothing.
+        expect(yield* uploads.receive(chunkOf(bytes, offset, 1))).toEqual({
+          status: 'receiving',
+          receivedBytes: 0,
         });
       }).pipe(Effect.provide(TestClock.layer())),
     ));
