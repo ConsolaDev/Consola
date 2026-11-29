@@ -150,3 +150,74 @@ test('a new session is a conversation on the machine host, which runs on while i
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a refusal waits for Try again, and the pane shown again asks again', async () => {
+  test.setTimeout(180_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));
+  const folder = path.join(root, 'catalog-portal');
+  fs.mkdirSync(folder);
+  const stub = path.join(root, 'claude');
+  fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
+  const userDataDir = createProfileDir();
+  const { app, page } = await launchElectron({
+    userDataDir,
+    env: { CONSOLA_TEST_MACHINE_HOST: REPLAY, CONSOLA_E2E_NODE: process.execPath },
+  });
+  try {
+    await page.evaluate(
+      async ({ folder, stub }) => {
+        await window.harnessStateAPI.addHarness({
+          id: 'sprocket',
+          driverId: 'claude',
+          name: 'Sprocket',
+          binaryPath: stub,
+          configDir: `${folder}-claude-config`,
+          accentColor: '#555555',
+        });
+        const workspace = await window.workspaceAPI.createWorkspace(
+          'Sprocket',
+          folder,
+          false,
+          'sprocket',
+        );
+        for (const [index, name] of ['Catalog conversation', 'Catalog notes'].entries()) {
+          await window.workspaceAPI.createSession(workspace.id, {
+            name,
+            nameIsUserSet: true,
+            workspaceId: workspace.id,
+            instanceId: `refused-${index}`,
+            harnessId: 'sprocket',
+            scopeId: workspace.scopes[0].id,
+          });
+        }
+      },
+      { folder, stub },
+    );
+    // The folder goes before the conversation opens: main refuses it, in words.
+    fs.rmSync(folder, { recursive: true, force: true });
+    await page
+      .getByRole('navigation', { name: 'Workspaces', exact: true })
+      .getByRole('button', { name: /Sprocket/ })
+      .click();
+    const refusal = pane(page).getByRole('alert').filter({ hasText: 'folder is not there' });
+    const question = pane(page).getByRole('region', { name: /Load this folder/ });
+    await sessionRow(page, 'Catalog conversation').click();
+    await expect(refusal).toBeVisible({ timeout: 60_000 });
+    await sessionRow(page, 'Catalog notes').click();
+    await expect(refusal).toBeVisible({ timeout: 60_000 });
+
+    // The folder is back. Try again asks main again, and the host asks about the folder.
+    fs.mkdirSync(folder);
+    await refusal.getByRole('button', { name: 'Try again' }).click();
+    await expect(question).toBeVisible({ timeout: 90_000 });
+
+    // The other conversation, refused while its pane was away, asks again as it is shown.
+    await sessionRow(page, 'Catalog conversation').click();
+    await expect(question).toBeVisible({ timeout: 90_000 });
+    await expect(refusal).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeProfile(userDataDir);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

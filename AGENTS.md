@@ -868,8 +868,10 @@ socket is running any binary as the person, so:
   and count only from a trusted press that began on them or a key. No
   default, no timer, no message answers it. The answer goes to main
   (`answerFolder`), which keeps it by the folder, and only then is the port
-  asked for again. A `refused` is final, in main's words; `unavailable` is
-  tried again with backoff.
+  asked for again. A `refused` waits, in main's words, for the person's Try
+  again, or for the pane to be shown again, which asks again (a worktree
+  that could not be rebuilt or a folder not there yet may not last);
+  `unavailable` is tried again with backoff.
 - **Tests.** The machine host's tests in main read the host's and the
   conversation packages' TypeScript source (the host's open-request reader,
   the frame cap, a conversation run through `conversation-client` in a test
