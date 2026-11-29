@@ -299,7 +299,8 @@ left unsealed only for that runner's id ("Copying a session's record out",
   script (`SESSION_FINISH_ARGV`, `consola-session-finish`), which sends the host
   SIGTERM, on which the host prints its record's `record-done` as it stops. It
   then waits for that line, the command's end or `HOST_FINISH_GRACE` (10 s,
-  over the host's 5 s catch-up and under its 15 s shutdown grace), whichever
+  over the host's 8 s for its thread's stop and the catch-up, and under its
+  15 s shutdown grace), whichever
   comes first, and stops the sandbox. A finish script that is not there (a
   template built before it: exit 127) or finds no host (exit 1) is logged and
   waited for not at all, and a finish under way when the runner begins to stop

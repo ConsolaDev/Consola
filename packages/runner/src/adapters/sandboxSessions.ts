@@ -72,8 +72,8 @@ const STOPPED_COMMAND_WAIT = Duration.seconds(10);
 /**
  * How long the runner waits, once it has asked a ready session's host to finish
  * (`SESSION_FINISH_ARGV`), for the host's `record-done` or its command's end before it stops the
- * sandbox: over the host's own catch-up (5 s, `@consola/host`'s `RECORD_CATCH_UP`), under its
- * shutdown grace (15 s). A provider's stop may end the host at once (E2B destroys the sandbox),
+ * sandbox: over the host's own end of its record (8 s, `@consola/host`'s `RECORD_CATCH_UP`: its
+ * thread's stop and the catch-up), under its shutdown grace (15 s). A provider's stop may end the host at once (E2B destroys the sandbox),
  * and a host that never printed `record-done` leaves its record sealed `unfinished`.
  */
 export const HOST_FINISH_GRACE = Duration.seconds(10);

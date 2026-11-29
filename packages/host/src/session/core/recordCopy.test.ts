@@ -30,6 +30,8 @@ describe('the record copy', () => {
     expect(copyDone(copy, 5)).toEqual({ copy: 'whole', events: 3, appDocuments: 0 });
     // A stored event not printed yet: the copy is behind.
     expect(copyDone(copy, 6)).toEqual({ copy: 'fell-behind', events: 3, appDocuments: 0 });
+    // The thread's end not known (its stop did not answer in time): never whole.
+    expect(copyDone(copy, null)).toEqual({ copy: 'fell-behind', events: 3, appDocuments: 0 });
   });
 
   it('stops for good at a line over the line’s cap, or one that takes the record past its cap', () => {

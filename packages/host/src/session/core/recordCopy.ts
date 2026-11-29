@@ -88,9 +88,12 @@ export const fellBehind = (copy: RecordCopy): RecordCopy =>
 /**
  * What `record-done` says of a copy as the session stops: why it stopped early, if it did; else
  * `whole` when it printed every event the session's thread stored (`storedThrough`, the last
- * stored sequence), and `fell-behind` when some were still to print.
+ * sequence it stored once stopped), and `fell-behind` when some were still to print, or when the
+ * thread's end is not known (`null`: its stop did not answer in time).
  */
-export function copyDone(copy: RecordCopy, storedThrough: number): HostRecordDone {
-  const outcome = copy.stopped ?? (copy.lastSequence >= storedThrough ? 'whole' : 'fell-behind');
+export function copyDone(copy: RecordCopy, storedThrough: number | null): HostRecordDone {
+  const outcome =
+    copy.stopped ??
+    (storedThrough !== null && copy.lastSequence >= storedThrough ? 'whole' : 'fell-behind');
   return { copy: outcome, events: copy.events, appDocuments: copy.appDocuments };
 }

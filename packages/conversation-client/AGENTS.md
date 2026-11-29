@@ -499,8 +499,10 @@ sees the supervisor let the host go and ask for no pass in the seconds after,
 sees a message refused, and reads the
 record through a played route (`copying` until the host has kept it, then
 `sealed`): once the conversation has switched, its projection is the one seen
-live, in the wire's JSON and at the same sequence, and so is a conversation
-opened from the record alone. With no runner here to copy what the session
+live, in the wire's JSON, with the thread's end past it that the host stored
+as it stopped (its provider session, stopped: the host stops its thread before
+it keeps the record), and a conversation opened from the record alone is the
+same. With no runner here to copy what the session
 host prints (42.23, CON-191), that record is the host's stored events sealed by
 the test, as the host's own record tests make it; `@consola/cloud-session-e2e`
 reads the one the host printed, through a runner and the app. `gateway.test.ts` is a

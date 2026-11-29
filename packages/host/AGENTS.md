@@ -304,10 +304,11 @@ program; a program builds on it at three seams:
   starts a composition (`runtime/orchestration.ts`: `layerOrchestration`, one
   session's, or `layerComposition(options)`: its instances and its record, below)
   in the caller's scope, and `openSessionIn(composition, spec, addition, policy)`
-  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode and
+  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode,
   whether it points the composition's text model at the session's instance,
-  "Titles" below). `ThreadRuntime.open` does both per session; the machine
-  host builds one composition and opens many sessions on it.
+  "Titles" below, and what its handle's `stop` ends). `ThreadRuntime.open` does
+  both per session; the machine host builds one composition and opens many
+  sessions on it.
 
 What the core runs is Consola's packages, forked out of t3 (`conversation`,
 `harness-core`, the harnesses, `orchestration`), and the host's own code over
@@ -412,6 +413,7 @@ type ThreadHandle = {
   lastActivityMs(): number;
   ended: Effect<never, ThreadStreamEnded>; // fails once snapshot() would stop following the thread
   closed: Effect<void>; // completes once the session's scope closes; dispatch is refused from then on
+  stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
 };
 
@@ -449,10 +451,23 @@ type ThreadServerView = {
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
 - `closed` completes once the scope the session was opened in closes, before
-  anything the session opened stops (its finalizer runs first): from then on
-  `dispatch` refuses every command, and a dispatch already under way is waited
-  for (up to 5 seconds). The machine host closes a session's sockets on it
-  ("The machine host").
+  anything the session opened stops (its finalizer runs first), or once `stop`
+  runs: from then on `dispatch` refuses every command, and a dispatch already
+  under way is waited for (up to 5 seconds). The machine host closes a
+  session's sockets on it ("The machine host").
+- `stop` stops the session ahead of its scope's close and answers the last
+  sequence its thread stored once stopped, read from the record
+  (`snapshotSequence()` follows it a moment late): it closes the session
+  (`closed`), then, where the composition is the session's alone
+  (`OpenPolicy.stop` `composition`, the session host's), shuts the
+  orchestration down as the composition's close would (`orchestration.ts`'
+  `shutdownOrchestration`: its provider sessions released `server_shutdown`,
+  then reconciled), so what t3 stores as it ends a run (the run cancelled, a
+  request left open) is stored while the thread is still followed; the close
+  runs it again and finds nothing left. The machine host's sessions take
+  `commands` (closing alone), since it lets a session's provider sessions go
+  itself. Uninterruptible, and run once. The session host's record prints
+  through its answer ("The record").
 - `commandOutput(itemId)` is t3's `CommandOutputHub.subscribe` for one of the
   thread's command rows: the hub its provider sessions write to.
 - `mcpApps` is the orchestration's `McpAppRequests` (`mcpApps/McpAppRequests.ts`):
@@ -1156,11 +1171,17 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   line up to its cap only when it starts `{"type":"record-`. As the session
   stops, however it stops (`record.done` before the `exit` line of an idle
   exit, the printer's scope finalizer for a signal or a failure, which runs
-  before the thread closes), it prints what the thread stored up to
-  `snapshotSequence()` then, within `RECORD_CATCH_UP` (5 s), then `record-done`
-  with the copy and how many event lines it printed (`appDocuments` 0 until
-  42.46, CON-214), and nothing of the record after it. A head is printed with
-  the first event, so a host that stops before one prints no record at all.
+  before the thread closes), it stops the thread first (`ThreadHandle.stop`:
+  no command a client sends reaches it from then on, and t3's shutdown stores
+  what it stores as it ends a run), prints what the thread stored to its end,
+  the last sequence the stop read, and then `record-done` with the copy and how
+  many event lines it printed (`appDocuments` 0 until 42.46, CON-214), the stop
+  and the printing within `RECORD_CATCH_UP` (8 s, under the runner's 10 s wait
+  for it), and nothing of the record after it. So whole means to the thread's
+  end, not to a moment: a message or an approval's answer a client sent as the
+  host stopped is in the record, or was refused (`SessionClosed`). A head is
+  printed with the first event, so a host that stops before one prints no
+  record at all.
   - **It never holds up a turn.** The events come from t3's bounded
     subscription (`streamStoredEventsFrom`): t3 publishes to an unbounded hub
     and buffers what a subscriber has not taken, up to 1,000 events or 8 MiB,
@@ -1168,7 +1189,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     stdout once the one before it is written, so a pipe the runner reads slowly
     slows the copy alone. A subscription that fails stops the copy there, and
     `record-done` says `fell-behind`; so does one that has not printed what was
-    stored when the catch-up runs out.
+    stored when `RECORD_CATCH_UP` runs out, or whose stop did not answer by
+    then (a stop under way is let finish, since t3's shutdown is not cut
+    short).
   - **The caps.** An event whose line would pass
     `CONVERSATION_RECORD_LINE_MAX_BYTES` (bytes of UTF-8, without the newline),
     or that would take the record's lines past `CONVERSATION_RECORD_MAX_BYTES`,
@@ -1262,12 +1285,17 @@ with no process left (a fake `claude` that stays running, as the capabilities
 probe's would), the cell's key, the idle exit, and the start failures. Each
 asserts that every stdout line is a `HostLine`; the record's lines are read
 apart (`printedRecord`), and the replay's record, done on SIGTERM or before an
-idle exit's `exit` line, seals whole to the turn the session showed.
+idle exit's `exit` line, seals whole to the turn the session showed. Stopped
+mid-turn (each recorded frame paced, `CONSOLA_TEST_REPLAY_PACE_MS`, the replay
+`CONSOLA_TEST_REPLAY_CUT_SHORT`, so its close does not fail on the frames left
+unplayed), the record still seals whole, to the run as t3's shutdown ended it
+(`cancelled`), never as it was running when the host was asked to stop.
 `session/adapters/stdoutRecord.test.ts` holds the record's own cases over the
 `tool_call_denied_write` replay: sealed, it folds to what a client watching from
-the start folded; what is stored when it starts; `too-large` at either cap;
-`fell-behind` for a subscription that fails and for a catch-up that runs out;
-and no record for a thread with no event.
+the start folded, through the thread's end, with a command after the stop
+refused (`SessionClosed`); what is stored when it starts; `too-large` at either
+cap; `fell-behind` for a subscription that fails and for a catch-up that runs
+out; and no record for a thread with no event.
 
 ## Agent runs
 

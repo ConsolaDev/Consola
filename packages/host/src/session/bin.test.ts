@@ -370,6 +370,61 @@ describe('consola-host session', () => {
   );
 
   it(
+    'stopped mid-turn, its record is whole to the thread’s end: the run t3 stopped as it shut down',
+    () =>
+      Effect.gen(function* () {
+        const { variant, text } = yield* loadReplay('simple');
+        const sessionId = 'session-sprocket-stopped-mid-turn';
+        // Each recorded frame waits, so the turn is still running when the host is stopped.
+        const host = yield* startHost(
+          REPLAY_ENTRY,
+          [
+            'simple',
+            'full-access',
+            'session',
+            '--dev',
+            '--session-id',
+            sessionId,
+            '--harness',
+            'claude',
+            '--port',
+            '0',
+          ],
+          { CONSOLA_TEST_REPLAY_PACE_MS: '700', CONSOLA_TEST_REPLAY_CUT_SHORT: '1' },
+        );
+        const ready = yield* host.next;
+        const devPass = yield* host.next;
+        const { client } = yield* connectHost(ready.port as number, devPass.pass as string);
+        const spec = { sessionId, harness: 'claude', cwd: '' } as const;
+        yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+          sendMessage(spec, text, variant.modelSelection),
+        );
+        // The run is under way once the record says so: the CLI took the turn and its answer is
+        // streaming.
+        yield* waitFor(
+          () =>
+            host.printed.some(
+              (each) =>
+                each.startsWith('{"type":"record-event"') &&
+                each.includes('"type":"assistant_message"'),
+            ),
+          'the answer to stream',
+        );
+
+        host.signal('SIGTERM');
+        expect(yield* host.exited).toEqual({ code: 0, signal: null });
+        expectOnlyHostLines(host.printed);
+        // What t3 stored as it stopped the run, before the thread closed, is in the record: the
+        // run as it ended, never as it was running when the host was asked to stop.
+        const stored = expectWholeRecord(host.printed, sessionId);
+        const runs = stored?.runs.map((run) => run.status) ?? [];
+        expect(runs).toEqual(['cancelled']);
+        expect(stored?.runs[0]?.completedAt).not.toBeNull();
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'stays up while a turn runs with no client connected, past its idle minutes',
     () =>
       Effect.gen(function* () {

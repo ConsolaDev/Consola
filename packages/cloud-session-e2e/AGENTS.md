@@ -79,7 +79,9 @@ app's record route (`GET /api/cloud-sessions/{sessionId}/record`, the
 when the runner asked, before the sandbox's stop (42.23, CON-191), so once the
 runner has sealed it the conversation switches to it (`stored`, from the
 `record`, `sealed` by the `runner` and whole), and what it shows is what was
-seen live. The second case
+seen live, and the thread's end past it: the host stops its thread before it
+prints `record-done`, so the record also holds what it stored then, after the
+page let the host go (the provider session, stopped). The second case
 stops the runner with SIGTERM while a session runs, and the app must hold that
 session `stopped`, the end the runner said before it closed its socket.
 
