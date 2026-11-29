@@ -1775,6 +1775,10 @@ call out for MCP is the relay's internal door.
   `RUNNER_SECRET` (the app refuses to start), or the internet-facing gateway
   could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
   be https or on a private network: the probe's body carries a customer's key.
+  `RELAY_SECRET` is also the root of every run token's tag (below, "A run's
+  token"), so changing it makes the relay refuse every live run's token: this
+  app and the relay change it together, and live sessions lose their
+  servers.
 - **The probe** (`adapters/relay/relayProbe.ts`, `createRelayProbe`, the
   `RelayProbe` port): `POST <RELAY_INTERNAL_URL>/internal/probe` with
   `Authorization: Bearer <RELAY_SECRET>` and `{ url, headers }` (the server's

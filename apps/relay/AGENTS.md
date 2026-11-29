@@ -313,12 +313,10 @@ session, a 401 marking the server failed):
   grant taken away stops a run's calls within a minute, and never from a
   stale answer after a 404. A 404 is kept `LIMITS.unknownKeptMs` (5 s, by the
   token's hash and the server, at most `LIMITS.unknownKept`): it only
-  refuses. At most `LIMITS.resolvesInFlight` (32) asks are open at once for
-  keys the API has not resolved lately; past them such a key is
-  `unavailable` at once. A key it resolved within `LIMITS.idleSessionMs` (a
-  live run renewing its answer) is never held back, remembered by the token's
-  hash with no credential. With the token's tag checked first, only tokens
-  the API made reach that cap: it is a backstop. A 404 or 410 ends the session; so does a
+  refuses. There is no cap on asks across runs: a made-up token never reaches
+  the cache (its tag is checked first), and one run's asks are bounded by its
+  sessions (`LIMITS.sessionsPerRun`), so no run's asks hold back another's
+  first open. A 404 or 410 ends the session; so does a
   connection whose address or credential changed, so the CLI's next session
   uses the new one.
 - **At most `LIMITS.callsPerRun` requests to the server at once** for a
@@ -429,7 +427,9 @@ the API (`ci-scope.mjs`).
 `src/config.ts`, every problem named at once, never quoting the secret:
 
 - `RELAY_SECRET`: the API's `RELAY_SECRET`, at least 32 printable characters
-  with no space.
+  with no space. It is the root of every run token's tag (`runTokenCheck`), so
+  changing it refuses every live run's token at once: the relay and the API
+  change it together, and live sessions lose their servers.
 - `API_URL`: the API's origin (`http://127.0.0.1:3100` in development).
 - `HOST` (`127.0.0.1`), `RUN_PORT` (3300) and `INTERNAL_PORT` (3301, never the
   run door's): where the doors listen.
@@ -484,8 +484,8 @@ answer is open, and events split anywhere (1, 3 and 7 bytes at a time).
 `application/application.test.ts` holds the use cases with fakes for every
 port: the cache (a minute at most, its own `until`, a 404 for one server, a
 410 for every server, the API down, one ask at a time, an ask from before a
-410, at most 32 asks for strangers with a known key past the cap, a 404 kept
-5 s and at most 1024, letting go at the sweep), the reporter (every five seconds, a full batch at once, kept while the
+410, one run's open asks holding back no other run's, a 404 kept 5 s and at
+most 1024, letting go at the sweep), the reporter (every five seconds, a full batch at once, kept while the
 API takes none and at most 1000, a refused report dropped, closing), and
 the run door (the granted tools only, a refusal in words, a call reported,
 a grant removed stopping calls once the cache runs out and never served
