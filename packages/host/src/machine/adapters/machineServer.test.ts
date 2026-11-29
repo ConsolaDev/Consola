@@ -297,7 +297,9 @@ describe('the machine host', () => {
       if (titled === undefined || seeded === undefined) throw new Error('two sessions expected');
       await withSession(socketPath, titled.spec.sessionId, (client) =>
         Effect.gen(function* () {
-          while ((yield* projectionOf(client, titled.spec.sessionId)).thread.title !== REPLAY_TITLE) {
+          while (
+            (yield* projectionOf(client, titled.spec.sessionId)).thread.title !== REPLAY_TITLE
+          ) {
             yield* Effect.sleep(Duration.millis(100));
           }
         }),
@@ -426,9 +428,9 @@ describe('the machine host', () => {
       // A socket open on the session when main closes it is closed with it (`4401`), and a new
       // one is refused.
       const socket = await openRawSocket(socketPath, sessionId);
-      expect((await call(socketPath, 'DELETE', `${MACHINE_SESSIONS_PATH}/${sessionId}`)).status).toBe(
-        204,
-      );
+      expect(
+        (await call(socketPath, 'DELETE', `${MACHINE_SESSIONS_PATH}/${sessionId}`)).status,
+      ).toBe(204);
       expect(await socket.closed).toEqual({ code: 4401, reason: sessionClosedReason(sessionId) });
       const refused = await openRawSocket(socketPath, sessionId);
       expect(await refused.closed).toEqual({
@@ -481,7 +483,7 @@ describe('the machine host', () => {
       // Another host on the same folder, even on another socket, would open the same record.
       const second = await startMachine(stateDir, join(folder('mh-'), 's', 'host.sock')).then(
         () => 'started',
-        (error: unknown) => String(error),
+        String,
       );
       expect(second).toMatch(/Another machine host has the state folder .* open/);
       expect(await stopMachine(started)).toBe(0);
@@ -493,7 +495,7 @@ describe('the machine host', () => {
       chmodSync(open, 0o755);
       const refused = await startMachine(open, join(folder('mh-'), 's', 'host.sock')).then(
         () => 'started',
-        (error: unknown) => String(error),
+        String,
       );
       expect(refused).toMatch(/may be opened by other users/);
       expect(modeOf(open)).toBe(0o755);

@@ -160,9 +160,10 @@ const makeSessions = (
       const providerThreads = yield* orchestrator.getThreadSnapshot(threadId).pipe(
         Effect.map((snapshot) => snapshot.projection.providerThreads),
         Effect.catchCause((cause) =>
-          Effect.logWarning(`Session ${sessionId}'s provider sessions could not be read.`, cause).pipe(
-            Effect.as(entry.session.handle.snapshot().providerThreads),
-          ),
+          Effect.logWarning(
+            `Session ${sessionId}'s provider sessions could not be read.`,
+            cause,
+          ).pipe(Effect.as(entry.session.handle.snapshot().providerThreads)),
         ),
       );
       const sessionIds = new Set(
