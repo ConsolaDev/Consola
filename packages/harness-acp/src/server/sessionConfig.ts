@@ -1,12 +1,12 @@
-import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@consola/harness-core";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import type { ProviderOptionChoice, ProviderOptionDescriptor } from '@consola/harness-core';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
-import type { AcpSessionModeState } from "./runtimeModel.ts";
+import type { AcpSessionModeState } from './runtimeModel.ts';
 
-export const ACP_SESSION_MODE_OPTION_ID = "_t3/session-mode";
+export const ACP_SESSION_MODE_OPTION_ID = '_t3/session-mode';
 
 /** Encodes a valid empty ACP choice as a non-empty Consola ID; map back before applying. */
-export const ACP_EMPTY_OPTION_VALUE = "_t3/empty";
+export const ACP_EMPTY_OPTION_VALUE = '_t3/empty';
 
 const MAX_OPTION_DESCRIPTORS = 16;
 const MAX_OPTION_CHOICES = 64;
@@ -14,23 +14,23 @@ const MAX_TEXT_LENGTH = 256;
 const MAX_DESCRIPTION_LENGTH = 1_024;
 
 const boundedText = (value: string | null | undefined, maximumLength: number): string =>
-  (value ?? "").trim().slice(0, maximumLength);
+  (value ?? '').trim().slice(0, maximumLength);
 
 const boundedOpaqueValue = (value: string, maximumLength: number): string | undefined =>
   value.length > 0 && value === value.trim() && value.length <= maximumLength ? value : undefined;
 
 const choiceId = (value: string): string | undefined =>
-  value === "" ? ACP_EMPTY_OPTION_VALUE : boundedOpaqueValue(value, MAX_TEXT_LENGTH);
+  value === '' ? ACP_EMPTY_OPTION_VALUE : boundedOpaqueValue(value, MAX_TEXT_LENGTH);
 
 /** Mistral Vibe 3.1 sends its reasoning level under `thinking`, a category ACP reserves but never defined. */
 export const isAcpThoughtLevelOption = (option: EffectAcpSchema.SessionConfigOption): boolean =>
-  option.category === "thought_level" ||
-  (option.category === "thinking" && option.type === "select");
+  option.category === 'thought_level' ||
+  (option.category === 'thinking' && option.type === 'select');
 
 export function flattenSelectChoices(
   options: EffectAcpSchema.SessionConfigSelectOptions,
 ): ReadonlyArray<EffectAcpSchema.SessionConfigSelectOption> {
-  return options.flatMap((candidate) => ("value" in candidate ? [candidate] : candidate.options));
+  return options.flatMap((candidate) => ('value' in candidate ? [candidate] : candidate.options));
 }
 
 function selectChoices(
@@ -68,7 +68,7 @@ export function acpProviderOptionDescriptors(input: {
 
   for (const option of input.configOptions ?? []) {
     // Model and collaboration_mode choices use Consola model and interaction controls.
-    if (option.category === "model" || option.category === "collaboration_mode") {
+    if (option.category === 'model' || option.category === 'collaboration_mode') {
       continue;
     }
     const id = boundedOpaqueValue(option.id, MAX_TEXT_LENGTH);
@@ -80,13 +80,13 @@ export function acpProviderOptionDescriptors(input: {
       label: boundedText(option.name, MAX_TEXT_LENGTH) || id,
       ...(description ? { description } : {}),
     } as const;
-    if (option.type === "boolean") {
-      if (option.category === "mode") hasModeCategory = true;
+    if (option.type === 'boolean') {
+      if (option.category === 'mode') hasModeCategory = true;
       descriptors.push({
         ...base,
-        type: "boolean",
+        type: 'boolean',
         currentValue: option.currentValue,
-        ...(option.category === "mode" ? { role: "mode" as const } : {}),
+        ...(option.category === 'mode' ? { role: 'mode' as const } : {}),
       });
       if (descriptors.length === MAX_OPTION_DESCRIPTORS) return descriptors;
       continue;
@@ -96,7 +96,7 @@ export function acpProviderOptionDescriptors(input: {
       seen.delete(id);
       continue;
     }
-    if (option.category === "mode") hasModeCategory = true;
+    if (option.category === 'mode') hasModeCategory = true;
     const isThoughtLevel = isAcpThoughtLevelOption(option);
     if (isThoughtLevel) {
       mirroredModeChoiceSets.push(new Set(choices.map((choice) => choice.id)));
@@ -104,15 +104,15 @@ export function acpProviderOptionDescriptors(input: {
     const currentValue = choiceId(option.currentValue);
     descriptors.push({
       ...base,
-      type: "select",
+      type: 'select',
       options: choices,
       ...(currentValue && choices.some((choice) => choice.id === currentValue)
         ? { currentValue }
         : {}),
       ...(isThoughtLevel
-        ? { role: "reasoning" as const }
-        : option.category === "mode"
-          ? { role: "mode" as const }
+        ? { role: 'reasoning' as const }
+        : option.category === 'mode'
+          ? { role: 'mode' as const }
           : {}),
     });
     if (descriptors.length === MAX_OPTION_DESCRIPTORS) return descriptors;
@@ -140,14 +140,14 @@ export function acpProviderOptionDescriptors(input: {
     ) {
       descriptors.push({
         id: ACP_SESSION_MODE_OPTION_ID,
-        label: "Mode",
-        description: "Session mode advertised by the ACP agent.",
-        type: "select",
+        label: 'Mode',
+        description: 'Session mode advertised by the ACP agent.',
+        type: 'select',
         options: choices,
         ...(currentValue && choices.some((choice) => choice.id === currentValue)
           ? { currentValue }
           : {}),
-        role: "mode",
+        role: 'mode',
       });
     }
   }

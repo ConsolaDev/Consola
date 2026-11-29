@@ -1,7 +1,10 @@
-import { type OrchestrationV2UserInputQuestion, TrimmedNonEmptyString } from "@consola/conversation";
-import type { AcpAdapterV2Flavor } from "@consola/harness-acp/server/adapter";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
+import {
+  type OrchestrationV2UserInputQuestion,
+  TrimmedNonEmptyString,
+} from '@consola/conversation';
+import type { AcpAdapterV2Flavor } from '@consola/harness-acp/server/adapter';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 
 const isForm = Schema.is(
   Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
@@ -13,7 +16,7 @@ const choice = Schema.Struct({
 });
 const isChoiceQuestion = Schema.is(
   Schema.Struct({
-    type: Schema.Literal("string"),
+    type: Schema.Literal('string'),
     title: TrimmedNonEmptyString,
     description: Schema.optional(Schema.String),
     oneOf: Schema.Array(choice),
@@ -21,7 +24,7 @@ const isChoiceQuestion = Schema.is(
 );
 const isTextQuestion = Schema.is(
   Schema.Struct({
-    type: Schema.Literal("string"),
+    type: Schema.Literal('string'),
     title: TrimmedNonEmptyString,
     description: Schema.optional(Schema.String),
   }),
@@ -29,24 +32,24 @@ const isTextQuestion = Schema.is(
 // The companion only carries a free-form answer, never a title we can show.
 const isCustomCompanion = Schema.is(
   Schema.Struct({
-    type: Schema.Literal("string"),
-    description: Schema.Literals(["Type your own answer", "Add your own answer"]),
+    type: Schema.Literal('string'),
+    description: Schema.Literals(['Type your own answer', 'Add your own answer']),
   }),
 );
 
 const questionId = /^q\d+$/;
-const companionSuffix = "_custom";
+const companionSuffix = '_custom';
 
 // Intake appends file references to a user's answer; keep them with the custom text.
 const splitAttachments = (value: string) => {
-  const marker = value.indexOf("\n\n");
+  const marker = value.indexOf('\n\n');
   if (marker < 0) return undefined;
   const suffix = value.slice(marker);
   if (!/^\n\nAttached (?:image|file) "(?:\\.|[^"\\\r\n])*": "/.test(suffix)) return undefined;
   return { prefix: value.slice(0, marker), suffix };
 };
 
-type Option = OrchestrationV2UserInputQuestion["options"][number];
+type Option = OrchestrationV2UserInputQuestion['options'][number];
 
 const findChoice = (options: ReadonlyArray<Option>, value: string) =>
   options.find((option) => option.value === value);
@@ -55,9 +58,9 @@ const findChoice = (options: ReadonlyArray<Option>, value: string) =>
 // Multi-select forms stay with the generic mapping: it keeps the companion as its own
 // question, and clients cannot yet send selected choices and custom text as one answer.
 export const extractOpenCodeElicitationForm: NonNullable<
-  AcpAdapterV2Flavor["extractElicitationForm"]
+  AcpAdapterV2Flavor['extractElicitationForm']
 > = (request) => {
-  if (request.mode !== "form" || !isForm(request.requestedSchema)) return undefined;
+  if (request.mode !== 'form' || !isForm(request.requestedSchema)) return undefined;
   const { properties } = request.requestedSchema;
   const questions: Array<OrchestrationV2UserInputQuestion> = [];
   const withCompanion = new Set<string>();
@@ -78,7 +81,7 @@ export const extractOpenCodeElicitationForm: NonNullable<
     // Unsupported choice schemas belong to the generic mapping.
     if (
       fieldChoices === undefined &&
-      ("enum" in field || "oneOf" in field || "anyOf" in field || "items" in field)
+      ('enum' in field || 'oneOf' in field || 'anyOf' in field || 'items' in field)
     ) {
       return undefined;
     }
@@ -106,14 +109,14 @@ export const extractOpenCodeElicitationForm: NonNullable<
       for (const question of questions) {
         const answer = Object.hasOwn(answers, question.id) ? answers[question.id] : undefined;
         if (answer === undefined) continue;
-        if (!Predicate.isString(answer)) return { action: "cancel" };
+        if (!Predicate.isString(answer)) return { action: 'cancel' };
         const companionId = `${question.id}${companionSuffix}`;
         const exact = findChoice(question.options, answer);
         if (exact !== undefined) {
           content[question.id] = answer;
           continue;
         }
-        if (answer.trim().length === 0) return { action: "cancel" };
+        if (answer.trim().length === 0) return { action: 'cancel' };
         const split = splitAttachments(answer);
         const attached =
           split === undefined ? undefined : findChoice(question.options, split.prefix);
@@ -127,10 +130,10 @@ export const extractOpenCodeElicitationForm: NonNullable<
         } else if (question.options.length === 0) {
           content[question.id] = answer;
         } else {
-          return { action: "cancel" };
+          return { action: 'cancel' };
         }
       }
-      return { action: "accept", content };
+      return { action: 'accept', content };
     },
   };
 };

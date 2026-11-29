@@ -230,7 +230,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -380,7 +381,10 @@ describe("the package is Kiro's harness, over the shared ACP adapter, harness-co
   it('the client entry points load only the client side, effect, the wire and harness-core’s contract side', () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -531,7 +535,9 @@ describe("the package is Kiro's harness, over the shared ACP adapter, harness-co
       'client.ts uses globalThis',
       'client.ts uses fetch',
     ]);
-    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual(['settings.ts uses Date']);
+    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual([
+      'settings.ts uses Date',
+    ]);
     expect(violationsOf('server/driver.ts', 'const at = Date.now();')).toEqual([]);
   });
 

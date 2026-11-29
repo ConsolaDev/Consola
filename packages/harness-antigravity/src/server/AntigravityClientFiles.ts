@@ -1,22 +1,22 @@
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import type * as FileSystem from "effect/FileSystem";
-import type * as Path from "effect/Path";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import type * as FileSystem from 'effect/FileSystem';
+import type * as Path from 'effect/Path';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
 const CLIENT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 function isInsideRoot(path: Path.Path, root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
   );
 }
 
 /** Resolve all symlinks, including the final component, before checking workspace containment. */
-const resolveClientFilePath = Effect.fn("AntigravityClientFiles.resolveClientFilePath")(
+const resolveClientFilePath = Effect.fn('AntigravityClientFiles.resolveClientFilePath')(
   function* (input: {
     readonly fileSystem: FileSystem.FileSystem;
     readonly path: Path.Path;
@@ -67,7 +67,7 @@ const resolveClientFilePath = Effect.fn("AntigravityClientFiles.resolveClientFil
   },
 );
 
-export const readAntigravityClientTextFile = Effect.fn("AntigravityClientFiles.readTextFile")(
+export const readAntigravityClientTextFile = Effect.fn('AntigravityClientFiles.readTextFile')(
   function* (input: {
     readonly fileSystem: FileSystem.FileSystem;
     readonly path: Path.Path;
@@ -85,7 +85,7 @@ export const readAntigravityClientTextFile = Effect.fn("AntigravityClientFiles.r
           ),
         ),
       );
-    if (info.type !== "File" || Number(info.size) > CLIENT_FILE_MAX_BYTES) {
+    if (info.type !== 'File' || Number(info.size) > CLIENT_FILE_MAX_BYTES) {
       return yield* EffectAcpErrors.AcpRequestError.invalidParams(
         `File '${input.request.path}' is not a readable text file under ${CLIENT_FILE_MAX_BYTES} bytes.`,
       );
@@ -98,13 +98,13 @@ export const readAntigravityClientTextFile = Effect.fn("AntigravityClientFiles.r
         ),
       );
     const text = yield* Effect.try({
-      try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      try: () => new TextDecoder('utf-8', { fatal: true }).decode(bytes),
       catch: () =>
         EffectAcpErrors.AcpRequestError.invalidParams(
           `File '${input.request.path}' is not a UTF-8 text file.`,
         ),
     });
-    if (text.includes("\0")) {
+    if (text.includes('\0')) {
       return yield* EffectAcpErrors.AcpRequestError.invalidParams(
         `File '${input.request.path}' contains binary data.`,
       );
@@ -115,9 +115,9 @@ export const readAntigravityClientTextFile = Effect.fn("AntigravityClientFiles.r
       return { content: text };
     }
     // ACP lines are 1-indexed. `limit` is a line count.
-    const lines = text.split("\n");
+    const lines = text.split('\n');
     const start = Math.max(0, (line ?? 1) - 1);
     const end = limit === undefined ? lines.length : Math.min(lines.length, start + limit);
-    return { content: lines.slice(start, end).join("\n") };
+    return { content: lines.slice(start, end).join('\n') };
   },
 );

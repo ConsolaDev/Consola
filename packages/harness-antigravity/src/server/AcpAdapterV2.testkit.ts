@@ -11,9 +11,9 @@ import {
   RunId,
   type OrchestrationV2ProviderThread,
   type ThreadId,
-} from "@consola/conversation";
-import type * as DateTime from "effect/DateTime";
-import type * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
+} from '@consola/conversation';
+import type * as DateTime from 'effect/DateTime';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 
 export function makeTurnInput(input: {
   readonly threadId: ThreadId;
@@ -23,25 +23,25 @@ export function makeTurnInput(input: {
   readonly now: DateTime.Utc;
   readonly ordinal?: number;
   readonly modelSelection?: ModelSelection;
-  readonly messageCreatedBy?: "user" | "agent";
-  readonly messageCreationSource?: "web" | "mobile" | "mcp" | "provider" | "server";
+  readonly messageCreatedBy?: 'user' | 'agent';
+  readonly messageCreationSource?: 'web' | 'mobile' | 'mcp' | 'provider' | 'server';
   readonly messageText?: string;
 }): ProviderAdapter.ProviderAdapterV2TurnInput {
   const ordinal = input.ordinal ?? 1;
   const suffix = `${input.threadId}:${ordinal}`;
   const modelSelection =
-    input.modelSelection ?? ({ instanceId: input.instanceId, model: "default" } as const);
+    input.modelSelection ?? ({ instanceId: input.instanceId, model: 'default' } as const);
   return {
     appThread: {
-      createdBy: "user",
-      creationSource: "web",
+      createdBy: 'user',
+      creationSource: 'web',
       id: input.threadId,
       projectId: ProjectId.make(`project:${input.threadId}`),
-      title: "ACP adapter test",
+      title: 'ACP adapter test',
       providerInstanceId: input.instanceId,
       modelSelection,
-      runtimeMode: "approval-required",
-      interactionMode: "default",
+      runtimeMode: 'approval-required',
+      interactionMode: 'default',
       branch: null,
       worktreePath: null,
       activeProviderThreadId: input.providerThread.id,
@@ -67,10 +67,10 @@ export function makeTurnInput(input: {
     rootNodeId: NodeId.make(`node:${suffix}`),
     providerThread: input.providerThread,
     message: {
-      createdBy: input.messageCreatedBy ?? "user",
-      creationSource: input.messageCreationSource ?? "web",
+      createdBy: input.messageCreatedBy ?? 'user',
+      creationSource: input.messageCreationSource ?? 'web',
       messageId: MessageId.make(`message:${suffix}`),
-      text: input.messageText ?? "test prompt",
+      text: input.messageText ?? 'test prompt',
       attachments: [],
     },
     modelSelection,

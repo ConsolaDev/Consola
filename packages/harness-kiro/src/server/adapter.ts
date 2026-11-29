@@ -1,45 +1,48 @@
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation, type SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import {
+  resolveSelfInvocation,
+  type SelfInvocation,
+} from '@consola/harness-core/server/nodeRuntime';
 import {
   type ModelSelection,
   ProviderDriverKind,
   type OrchestrationV2ProviderCapabilities,
-} from "@consola/conversation";
-import { KiroSettings } from "../settings.ts";
-import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
-import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import type * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
+} from '@consola/conversation';
+import { KiroSettings } from '../settings.ts';
+import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import type * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import type * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
 
-import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import {
   AcpProviderCapabilitiesV2,
   makeAcpAdapterV2,
   type AcpAdapterV2Flavor,
   type AcpAdapterV2RuntimeInput,
   type AcpAdapterV2SubagentUpdate,
-} from "@consola/harness-acp/server/adapter";
-import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
-import { makeAcpNativeLoggerFactory } from "@consola/harness-acp/server/nativeLogging";
+} from '@consola/harness-acp/server/adapter';
+import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
+import { makeAcpNativeLoggerFactory } from '@consola/harness-acp/server/nativeLogging';
 import {
   ProviderAdapterDriverCreateError,
   type ProviderAdapterDriver,
   type ProviderAdapterDriverCreateInput,
-} from "@consola/harness-core/server/adapterDriver";
-import { makeProviderFailure } from "@consola/harness-core/server/failure";
-import type * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import type * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+} from '@consola/harness-core/server/adapterDriver';
+import { makeProviderFailure } from '@consola/harness-core/server/failure';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import type * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import type * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import {
   KIRO_AGENT_CONFIG_ID,
   KIRO_AUTOPILOT_CONFIG_ID,
@@ -49,14 +52,14 @@ import {
   kiroAutopilotValue,
   kiroPermissionDisposition,
   makeKiroAcpRuntime,
-} from "./acpSupport.ts";
+} from './acpSupport.ts';
 
-export const KIRO_PROVIDER = ProviderDriverKind.make("kiro");
+export const KIRO_PROVIDER = ProviderDriverKind.make('kiro');
 /** T3's slug for "Kiro default", and Kiro's documented default model id. */
-const KIRO_DEFAULT_MODEL = "default";
-const KIRO_COMPACT_METHOD = "_kiro/session/compact";
-const KIRO_STEER_METHOD = "_session/steer";
-const KIRO_FALLBACK_DEFAULT_MODEL = "auto";
+const KIRO_DEFAULT_MODEL = 'default';
+const KIRO_COMPACT_METHOD = '_kiro/session/compact';
+const KIRO_STEER_METHOD = '_session/steer';
+const KIRO_FALLBACK_DEFAULT_MODEL = 'auto';
 const DEFAULT_KIRO_SETTINGS = Schema.decodeSync(KiroSettings)({});
 
 const KiroProviderCapabilitiesV2 = {
@@ -103,12 +106,12 @@ const decodeKiroExtensionMethods = Schema.decodeUnknownOption(
  */
 const kiroCompactSession = {
   supported: (
-    initializeResult: AcpSessionRuntime.AcpSessionRuntimeStartResult["initializeResult"],
+    initializeResult: AcpSessionRuntime.AcpSessionRuntimeStartResult['initializeResult'],
   ) =>
     Option.exists(decodeKiroExtensionMethods(initializeResult.agentCapabilities?._meta), (meta) =>
       meta.kiro.extensionMethods.includes(KIRO_COMPACT_METHOD),
     ),
-  compact: (runtime: AcpSessionRuntime.AcpSessionRuntime["Service"], sessionId: string) =>
+  compact: (runtime: AcpSessionRuntime.AcpSessionRuntime['Service'], sessionId: string) =>
     runtime.request(KIRO_COMPACT_METHOD, { sessionId }).pipe(
       Effect.flatMap((result) =>
         Option.exists(decodeKiroCompactResult(result), (decoded) => decoded.success)
@@ -116,7 +119,7 @@ const kiroCompactSession = {
           : Effect.fail(
               new EffectAcpErrors.AcpRequestError({
                 code: -32603,
-                errorMessage: "Kiro could not compact the conversation.",
+                errorMessage: 'Kiro could not compact the conversation.',
                 method: KIRO_COMPACT_METHOD,
                 data: result,
               }),
@@ -128,14 +131,14 @@ const kiroCompactSession = {
 const KiroSteerResult = Schema.Struct({ queued: Schema.Literal(true), messageId: Schema.String });
 const decodeKiroSteerResult = Schema.decodeUnknownOption(KiroSteerResult);
 const KiroSteeringInjected = Schema.Struct({
-  kiro: Schema.Struct({ kind: Schema.Literal("steering_injected"), messageId: Schema.String }),
+  kiro: Schema.Struct({ kind: Schema.Literal('steering_injected'), messageId: Schema.String }),
 });
 const decodeKiroSteeringInjected = Schema.decodeUnknownOption(KiroSteeringInjected);
 
 /** Kiro queues a steer, then reports `steering_injected` with its id once the model reads it. */
 const kiroSteering = {
   send: (
-    runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
+    runtime: AcpSessionRuntime.AcpSessionRuntime['Service'],
     sessionId: string,
     text: string,
   ) =>
@@ -147,7 +150,7 @@ const kiroSteering = {
             Effect.fail(
               new EffectAcpErrors.AcpRequestError({
                 code: -32603,
-                errorMessage: "Kiro did not queue the steering message.",
+                errorMessage: 'Kiro did not queue the steering message.',
                 method: KIRO_STEER_METHOD,
                 data: result,
               }),
@@ -156,7 +159,7 @@ const kiroSteering = {
       ),
     ),
   injectedSteerId: (notification: EffectAcpSchema.SessionNotification) =>
-    notification.update.sessionUpdate === "session_info_update"
+    notification.update.sessionUpdate === 'session_info_update'
       ? Option.getOrUndefined(decodeKiroSteeringInjected(notification.update._meta))?.kiro.messageId
       : undefined,
 };
@@ -167,7 +170,7 @@ const decodeKiroForkCapability = Schema.decodeUnknownOption(
 const decodeKiroUserMessageId = Schema.decodeUnknownOption(
   Schema.Struct({
     kiro: Schema.Struct({
-      kind: Schema.Literal("user_message_id_assigned"),
+      kind: Schema.Literal('user_message_id_assigned'),
       userMessageId: Schema.String,
     }),
   }),
@@ -179,7 +182,7 @@ const decodeKiroUserMessageId = Schema.decodeUnknownOption(
  */
 const kiroForkFromTurn = {
   supported: (
-    initializeResult: AcpSessionRuntime.AcpSessionRuntimeStartResult["initializeResult"],
+    initializeResult: AcpSessionRuntime.AcpSessionRuntimeStartResult['initializeResult'],
   ) =>
     Option.isSome(
       decodeKiroForkCapability(
@@ -187,7 +190,7 @@ const kiroForkFromTurn = {
       ),
     ),
   nativeTurnId: (notification: EffectAcpSchema.SessionNotification) =>
-    notification.update.sessionUpdate === "session_info_update"
+    notification.update.sessionUpdate === 'session_info_update'
       ? Option.getOrUndefined(decodeKiroUserMessageId(notification.update._meta))?.kiro
           .userMessageId
       : undefined,
@@ -195,11 +198,11 @@ const kiroForkFromTurn = {
 };
 
 export interface KiroAdapterV2Options {
-  readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
+  readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]['instanceId'];
   readonly settings: KiroSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly selfInvocation: SelfInvocation;
-  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
+  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]['nativeLogging'];
   /**
    * Kiro's id for "Kiro default" (the provider snapshot's `--list-models`
    * default). Absent, it is `auto`.
@@ -209,36 +212,36 @@ export interface KiroAdapterV2Options {
   readonly makeRuntime?: (
     input: AcpAdapterV2RuntimeInput,
   ) => Effect.Effect<
-    AcpSessionRuntime.AcpSessionRuntime["Service"],
+    AcpSessionRuntime.AcpSessionRuntime['Service'],
     EffectAcpErrors.AcpError,
     ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
   >;
   readonly assertComplete?: Effect.Effect<void, EffectAcpErrors.AcpError>;
-  readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]["testHooks"];
+  readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]['testHooks'];
 }
 
 /** Kiro's `model` option once it advertises one. */
 const findKiroModelOption = (configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>) =>
-  configOptions.find((option) => option.id === KIRO_MODEL_CONFIG_ID || option.category === "model");
+  configOptions.find((option) => option.id === KIRO_MODEL_CONFIG_ID || option.category === 'model');
 
 /**
  * Kiro selects models only through its `model` config option; "default" is
  * Kiro's own default. The write goes to `model` even before Kiro advertises it,
  * and for unlisted ids: Kiro fails the next prompt on a model it can't use.
  */
-const applyKiroModel = Effect.fn("KiroAdapterV2.applyKiroModel")(function* (
-  runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
+const applyKiroModel = Effect.fn('KiroAdapterV2.applyKiroModel')(function* (
+  runtime: AcpSessionRuntime.AcpSessionRuntime['Service'],
   modelSelection: ModelSelection,
   defaultModel: Effect.Effect<string>,
   agentSwitched: boolean,
 ) {
   const modelOption = findKiroModelOption(yield* runtime.getConfigOptions);
-  const current = modelOption?.type === "select" ? modelOption.currentValue : undefined;
+  const current = modelOption?.type === 'select' ? modelOption.currentValue : undefined;
   const selected = modelSelection.model.trim();
   const isDefault = selected.length === 0 || selected === KIRO_DEFAULT_MODEL;
   // Before Kiro advertises `model` the session is new, so it already runs
   // Kiro's default, unless an agent switch just moved it to the agent's model.
-  if (isDefault && modelOption?.type !== "select" && !agentSwitched) {
+  if (isDefault && modelOption?.type !== 'select' && !agentSwitched) {
     return current;
   }
   const requested = isDefault ? yield* defaultModel : selected;
@@ -255,7 +258,7 @@ const applyKiroModel = Effect.fn("KiroAdapterV2.applyKiroModel")(function* (
  * Bound on waiting for Kiro to advertise the model Consola just wrote. Kiro 2.27.0
  * sent it 40-90 ms after the write's result.
  */
-const KIRO_MODEL_ADVERT_BOUND = "2 seconds";
+const KIRO_MODEL_ADVERT_BOUND = '2 seconds';
 
 /**
  * Writes the thread's effort to Kiro's `effortLevel` once Kiro advertises the
@@ -263,19 +266,19 @@ const KIRO_MODEL_ADVERT_BOUND = "2 seconds";
  * model change. Levels the model doesn't offer are not sent. A rejected write
  * or no advert within the bound keeps Kiro's level rather than failing the turn.
  */
-const applyKiroEffort = Effect.fn("KiroAdapterV2.applyKiroEffort")(function* (
-  runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
+const applyKiroEffort = Effect.fn('KiroAdapterV2.applyKiroEffort')(function* (
+  runtime: AcpSessionRuntime.AcpSessionRuntime['Service'],
   modelSelection: ModelSelection,
   appliedModel: string | undefined,
 ) {
-  const requested = getModelSelectionStringOptionValue(modelSelection, "reasoningEffort");
+  const requested = getModelSelectionStringOptionValue(modelSelection, 'reasoningEffort');
   if (requested === undefined) return;
   const advertised = yield* runtime.configOptionChanges.pipe(
     Stream.filter((configOptions) => {
       const modelOption = findKiroModelOption(configOptions);
       return (
         appliedModel === undefined ||
-        (modelOption?.type === "select" && modelOption.currentValue === appliedModel)
+        (modelOption?.type === 'select' && modelOption.currentValue === appliedModel)
       );
     }),
     Stream.runHead,
@@ -288,14 +291,14 @@ const applyKiroEffort = Effect.fn("KiroAdapterV2.applyKiroEffort")(function* (
     });
   }
   const effortOption = advertised.value.find((option) => option.id === KIRO_EFFORT_CONFIG_ID);
-  if (effortOption?.type !== "select" || !selectValues(effortOption).includes(requested)) {
+  if (effortOption?.type !== 'select' || !selectValues(effortOption).includes(requested)) {
     return;
   }
   yield* runtime.setConfigOption(KIRO_EFFORT_CONFIG_ID, requested).pipe(
     Effect.catchTags({
       // `requested` is one of the levels Kiro just advertised, so it is safe to log.
       AcpRequestError: (error) =>
-        Effect.logWarning("Kiro rejected the reasoning effort", {
+        Effect.logWarning('Kiro rejected the reasoning effort', {
           value: requested,
           code: error.code,
         }),
@@ -308,8 +311,8 @@ const applyKiroEffort = Effect.fn("KiroAdapterV2.applyKiroEffort")(function* (
  * before the model write, because switching applies the agent's own model. An
  * agent the session doesn't list is skipped: Kiro would accept it and not switch.
  */
-const applyKiroAgent = Effect.fn("KiroAdapterV2.applyKiroAgent")(function* (
-  runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
+const applyKiroAgent = Effect.fn('KiroAdapterV2.applyKiroAgent')(function* (
+  runtime: AcpSessionRuntime.AcpSessionRuntime['Service'],
   modelSelection: ModelSelection,
 ) {
   const requested = getModelSelectionStringOptionValue(modelSelection, KIRO_AGENT_CONFIG_ID);
@@ -317,7 +320,7 @@ const applyKiroAgent = Effect.fn("KiroAdapterV2.applyKiroAgent")(function* (
   const agentOption = (yield* runtime.getConfigOptions).find(
     (option) => option.id === KIRO_AGENT_CONFIG_ID,
   );
-  if (agentOption?.type !== "select" || agentOption.currentValue === requested) return false;
+  if (agentOption?.type !== 'select' || agentOption.currentValue === requested) return false;
   if (!selectValues(agentOption).includes(requested)) {
     yield* Effect.logWarning("Kiro does not list the thread's agent", {
       listedAgents: selectValues(agentOption).length,
@@ -329,7 +332,7 @@ const applyKiroAgent = Effect.fn("KiroAdapterV2.applyKiroAgent")(function* (
 });
 
 const applyKiroModelSelection =
-  (defaultModel: Effect.Effect<string>): NonNullable<AcpAdapterV2Flavor["applyModelSelection"]> =>
+  (defaultModel: Effect.Effect<string>): NonNullable<AcpAdapterV2Flavor['applyModelSelection']> =>
   ({ runtime, modelSelection }) =>
     applyKiroAgent(runtime, modelSelection).pipe(
       Effect.flatMap((agentSwitched) =>
@@ -339,10 +342,10 @@ const applyKiroModelSelection =
     );
 
 function selectValues(
-  option: Extract<EffectAcpSchema.SessionConfigOption, { readonly type: "select" }>,
+  option: Extract<EffectAcpSchema.SessionConfigOption, { readonly type: 'select' }>,
 ): ReadonlyArray<string> {
   return option.options.flatMap((entry) =>
-    "value" in entry ? [entry.value] : entry.options.map((choice) => choice.value),
+    'value' in entry ? [entry.value] : entry.options.map((choice) => choice.value),
   );
 }
 
@@ -355,19 +358,19 @@ const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
  */
 function isKiroPromptActivity(update: EffectAcpSchema.SessionUpdate): boolean {
   switch (update.sessionUpdate) {
-    case "agent_message_chunk":
-    case "agent_message":
-    case "agent_thought_chunk":
-    case "agent_thought":
-    case "tool_call":
-    case "tool_call_update":
-    case "tool_call_content_chunk":
-    case "plan_update":
+    case 'agent_message_chunk':
+    case 'agent_message':
+    case 'agent_thought_chunk':
+    case 'agent_thought':
+    case 'tool_call':
+    case 'tool_call_update':
+    case 'tool_call_content_chunk':
+    case 'plan_update':
       return true;
-    case "session_info_update": {
+    case 'session_info_update': {
       const kiro = update._meta?.kiro;
       return (
-        typeof kiro === "object" && kiro !== null && "kind" in kiro && kiro.kind === "turn_start"
+        typeof kiro === 'object' && kiro !== null && 'kind' in kiro && kiro.kind === 'turn_start'
       );
     }
     default:
@@ -376,14 +379,14 @@ function isKiroPromptActivity(update: EffectAcpSchema.SessionUpdate): boolean {
 }
 
 /** Past the 0-0.5 s window where TinBane saw cancels dropped, and the 1.5 s cancel they saw honored. */
-const KIRO_CANCEL_HOLD_BOUND = "2 seconds";
+const KIRO_CANCEL_HOLD_BOUND = '2 seconds';
 
 /**
  * Kiro 2.31 fetches an Identity Center account's cloud config as a tool call
  * of its own around session start (reported by @hstern), which can land inside
  * the user's turn. Only the call carries this id; its updates name the call.
  */
-const KIRO_CLOUD_CONFIG_TOOL_ID = "fetch_cloud_config";
+const KIRO_CLOUD_CONFIG_TOOL_ID = 'fetch_cloud_config';
 
 /** Drops Kiro's cloud-config tool call and every update that follows it. */
 function makeKiroCloudConfigFilter() {
@@ -391,26 +394,26 @@ function makeKiroCloudConfigFilter() {
   return (notification: EffectAcpSchema.SessionNotification): boolean => {
     const { update } = notification;
     if (
-      update.sessionUpdate !== "tool_call" &&
-      update.sessionUpdate !== "tool_call_update" &&
-      update.sessionUpdate !== "tool_call_content_chunk"
+      update.sessionUpdate !== 'tool_call' &&
+      update.sessionUpdate !== 'tool_call_update' &&
+      update.sessionUpdate !== 'tool_call_content_chunk'
     ) {
       return false;
     }
     const key = `${notification.sessionId}\n${update.toolCallId}`;
     const kiro = update._meta?.kiro;
     const toolId =
-      typeof kiro === "object" && kiro !== null && "toolId" in kiro ? kiro.toolId : null;
+      typeof kiro === 'object' && kiro !== null && 'toolId' in kiro ? kiro.toolId : null;
     if (toolId === KIRO_CLOUD_CONFIG_TOOL_ID) running.add(key);
     else if (!running.has(key)) return false;
-    if ("status" in update && (update.status === "completed" || update.status === "failed")) {
+    if ('status' in update && (update.status === 'completed' || update.status === 'failed')) {
       running.delete(key);
     }
     return true;
   };
 }
 
-const KIRO_STEERING_NOTE = "[STEERING steer-";
+const KIRO_STEERING_NOTE = '[STEERING steer-';
 const decodeKiroSteeringInfo = Schema.decodeUnknownOption(
   Schema.Struct({ kiro: Schema.Struct({ kind: Schema.String }) }),
 );
@@ -434,27 +437,27 @@ function makeKiroSteeringNoteFilter() {
     notification: EffectAcpSchema.SessionNotification,
   ): EffectAcpSchema.SessionNotification => {
     const { update } = notification;
-    if (update.sessionUpdate === "session_info_update") {
+    if (update.sessionUpdate === 'session_info_update') {
       const kind = Option.getOrUndefined(decodeKiroSteeringInfo(update._meta))?.kiro.kind;
-      if (kind === "steering_injected") {
-        sessions.set(notification.sessionId, { held: "", inNote: false });
-      } else if (kind === "steering_cleared") sessions.delete(notification.sessionId);
+      if (kind === 'steering_injected') {
+        sessions.set(notification.sessionId, { held: '', inNote: false });
+      } else if (kind === 'steering_cleared') sessions.delete(notification.sessionId);
       return notification;
     }
     const state = sessions.get(notification.sessionId);
     if (
       state === undefined ||
-      update.sessionUpdate !== "agent_message_chunk" ||
-      update.content.type !== "text"
+      update.sessionUpdate !== 'agent_message_chunk' ||
+      update.content.type !== 'text'
     ) {
       return notification;
     }
     let pending = state.held + update.content.text;
-    let visible = "";
-    state.held = "";
+    let visible = '';
+    state.held = '';
     while (pending.length > 0) {
       if (state.inNote) {
-        const end = pending.indexOf("]");
+        const end = pending.indexOf(']');
         if (end < 0) break;
         pending = pending.slice(end + 1);
         state.inNote = false;
@@ -497,8 +500,8 @@ function normalizeKiroSessionUpdate(
   notification: EffectAcpSchema.SessionNotification,
 ): EffectAcpSchema.SessionNotification {
   const { update } = notification;
-  const subtask = decodeKiroAgentSubtask("_meta" in update ? update._meta : undefined);
-  return Option.isSome(subtask) && subtask.value.kiro.kind !== "agent-subtask"
+  const subtask = decodeKiroAgentSubtask('_meta' in update ? update._meta : undefined);
+  return Option.isSome(subtask) && subtask.value.kiro.kind !== 'agent-subtask'
     ? { ...notification, sessionId: subtask.value.kiro.agentSubtaskId }
     : notification;
 }
@@ -506,18 +509,18 @@ function normalizeKiroSessionUpdate(
 /** The `invoke_sub_agent` call; it completes with the sub-agent's final response. */
 function extractKiroSubagentUpdate(tool: AcpToolCallState): AcpAdapterV2SubagentUpdate | undefined {
   const subtask = decodeKiroAgentSubtask(tool.data.meta);
-  if (Option.isNone(subtask) || subtask.value.kiro.kind !== "agent-subtask") return undefined;
+  if (Option.isNone(subtask) || subtask.value.kiro.kind !== 'agent-subtask') return undefined;
   const input = decodeKiroSubagentInput(tool.data.rawInput);
   const status =
-    tool.status === "failed" ? "failed" : tool.status === "completed" ? "completed" : "running";
+    tool.status === 'failed' ? 'failed' : tool.status === 'completed' ? 'completed' : 'running';
   return {
     nativeTaskId: tool.toolCallId,
     childSessionId: subtask.value.kiro.agentSubtaskId,
-    prompt: Option.isSome(input) ? input.value.prompt : (tool.title ?? "Kiro sub-agent"),
+    prompt: Option.isSome(input) ? input.value.prompt : (tool.title ?? 'Kiro sub-agent'),
     title: Option.isSome(input) ? input.value.name : null,
     model: null,
     status,
-    result: typeof tool.data.rawOutput === "string" ? tool.data.rawOutput : null,
+    result: typeof tool.data.rawOutput === 'string' ? tool.data.rawOutput : null,
   };
 }
 
@@ -531,7 +534,7 @@ function kiroPromptFailure(cause: unknown) {
   return makeProviderFailure({
     cause,
     ...(isAcpRequestError(cause) ? { message: cause.errorMessage, code: String(cause.code) } : {}),
-    class: "provider_error",
+    class: 'provider_error',
   });
 }
 
@@ -549,7 +552,7 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
   const stripSteeringNote = makeKiroSteeringNoteFilter();
   return {
     driver: KIRO_PROVIDER,
-    runtimeHarness: "Kiro",
+    runtimeHarness: 'Kiro',
     capabilities: KiroProviderCapabilitiesV2,
     // Kiro V3 loads the user's hooks only when the client opts in. `v2` makes
     // Kiro run them itself; `enabled` alone hands them to the client as
@@ -568,7 +571,7 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     ),
     // The generic option loop runs after the model write, and an agent write
     // there would put the agent's own model back.
-    ownedModelOptionIds: ["reasoningEffort", KIRO_AGENT_CONFIG_ID],
+    ownedModelOptionIds: ['reasoningEffort', KIRO_AGENT_CONFIG_ID],
     // With Autopilot off (Supervised) Kiro asks the user to accept a turn's
     // changes before it ends. T3's runtime policy answers its per-tool prompts
     // either way, and a runtime-mode change reopens the session to reapply it.
@@ -588,7 +591,7 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
   };
 }
 
-export const makeKiroAdapterV2 = Effect.fn("makeKiroAdapterV2")(function* (
+export const makeKiroAdapterV2 = Effect.fn('makeKiroAdapterV2')(function* (
   options: KiroAdapterV2Options,
 ) {
   return yield* makeAcpAdapterV2({
@@ -617,7 +620,7 @@ export const makeKiroAdapterV2Driver = (
   driverKind: KIRO_PROVIDER,
   configSchema: KiroSettings,
   defaultConfig: (): KiroSettings => DEFAULT_KIRO_SETTINGS,
-  create: Effect.fn("KiroAdapterV2Driver.create")(
+  create: Effect.fn('KiroAdapterV2Driver.create')(
     function* (input: ProviderAdapterDriverCreateInput<KiroSettings>) {
       const hostEnvironment = yield* HostProcess.Environment;
       const selfInvocation = yield* resolveSelfInvocation();
@@ -644,7 +647,7 @@ export const makeKiroAdapterV2Driver = (
             new ProviderAdapterDriverCreateError({
               driver: KIRO_PROVIDER,
               instanceId: input.instanceId,
-              detail: "Failed to create Kiro ACP adapter.",
+              detail: 'Failed to create Kiro ACP adapter.',
               cause,
             }),
         ),

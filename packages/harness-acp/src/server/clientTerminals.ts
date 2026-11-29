@@ -1,19 +1,19 @@
-import * as Channel from "effect/Channel";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import * as NodeBuffer from "node:buffer";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { gitForWindowsBash, SpawnExecutableResolution } from "@consola/harness-core/server/shell";
+import * as Channel from 'effect/Channel';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
+import * as NodeBuffer from 'node:buffer';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { gitForWindowsBash, SpawnExecutableResolution } from '@consola/harness-core/server/shell';
 
 const MAX_LIVE_TERMINALS = 16;
 const MAX_UNRELEASED_TERMINALS = 64;
@@ -21,7 +21,7 @@ const MAX_RETAINED_TERMINALS = 32;
 const MAX_RETAINED_OUTPUT_BYTES = 16 * 1024 * 1024;
 const DEFAULT_OUTPUT_BYTE_LIMIT = 4 * 1024 * 1024;
 const MAX_OUTPUT_BYTE_LIMIT = 8 * 1024 * 1024;
-const OUTPUT_DRAIN_GRACE = "1 second";
+const OUTPUT_DRAIN_GRACE = '1 second';
 
 const terminalRequestError = (message: string, cause?: unknown) =>
   EffectAcpErrors.AcpRequestError.internalError(
@@ -71,13 +71,13 @@ function readOutput(state: OutputBufferState): string {
     }
     combined = combined.subarray(start);
   }
-  return NodeBuffer.Buffer.from(combined).toString("utf8");
+  return NodeBuffer.Buffer.from(combined).toString('utf8');
 }
 
 function terminalExitSignal(error: unknown): string | null {
   const cause = error instanceof Error ? error.cause : undefined;
   const message =
-    cause instanceof Error ? cause.message : error instanceof Error ? error.message : "";
+    cause instanceof Error ? cause.message : error instanceof Error ? error.message : '';
   return message.match(/signal: '([^']+)'/u)?.[1] ?? null;
 }
 
@@ -154,7 +154,7 @@ function acpTerminalCommand(input: {
     // Native tools write in the console code page and output is decoded as UTF-8. The spawner
     // hides the window, so each terminal has its own console and the change stays inside it.
     const source = `chcp.com 65001 >/dev/null 2>&1\n${input.request.command}`;
-    return ChildProcess.make(input.posixShell, ["-c", source], options);
+    return ChildProcess.make(input.posixShell, ['-c', source], options);
   }
   return ChildProcess.make(input.request.command, input.request.args ?? [], {
     ...options,
@@ -177,11 +177,11 @@ function mergeEnvironments(
   return Object.fromEntries(variables.values());
 }
 
-export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(function* (
+export const makeAcpClientTerminals = Effect.fn('makeAcpClientTerminals')(function* (
   options: AcpClientTerminalsOptions,
 ): Effect.fn.Return<AcpClientTerminals, never, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const forceKillAfter = options.forceKillAfter ?? "5 seconds";
+  const forceKillAfter = options.forceKillAfter ?? '5 seconds';
   const isWindows = yield* HostProcess.isWindows;
   const resolveExecutable = yield* SpawnExecutableResolution;
   const creationPermit = yield* Semaphore.make(1);
@@ -226,7 +226,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
     return Effect.succeed(terminal);
   };
 
-  const create: AcpClientTerminals["create"] = (request) =>
+  const create: AcpClientTerminals['create'] = (request) =>
     creationPermit.withPermit(
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
@@ -250,8 +250,8 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
           const inheritedEnvironment = Object.fromEntries(
             Object.entries(options.environment ?? (yield* HostProcess.Environment)).filter(
               ([name]) =>
-                !name.toUpperCase().startsWith("CONSOLA_ACP_MCP_") &&
-                name.toUpperCase() !== "CONSOLA_THREAD_ID",
+                !name.toUpperCase().startsWith('CONSOLA_ACP_MCP_') &&
+                name.toUpperCase() !== 'CONSOLA_THREAD_ID',
             ),
           );
           const sessionEnvironment = options.environmentForSession?.(request.sessionId);
@@ -263,7 +263,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
           // Agents that send shell source write bash; Node's shell on Windows is cmd.exe.
           const gitExecutable =
             isWindows && options.shellCommands === true
-              ? yield* Effect.promise(async () => resolveExecutable("git", "win32", environment))
+              ? yield* Effect.promise(async () => resolveExecutable('git', 'win32', environment))
               : undefined;
           const posixShell =
             gitExecutable === undefined ? undefined : gitForWindowsBash(gitExecutable);
@@ -300,7 +300,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
           const record: ManagedAcpTerminal = {
             terminalId,
             sessionId: request.sessionId,
-            commandLine: [request.command, ...(request.args ?? [])].join(" "),
+            commandLine: [request.command, ...(request.args ?? [])].join(' '),
             buffer: {
               chunks: [],
               bytes: 0,
@@ -323,7 +323,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
           const pump = (stream: typeof child.stdout) =>
             stream.pipe(
               // Keep each pipe's UTF-8 decoder independent and preserve literal BOMs.
-              Stream.pipeThroughChannel(Channel.decodeText("utf-8", { ignoreBOM: true })),
+              Stream.pipeThroughChannel(Channel.decodeText('utf-8', { ignoreBOM: true })),
               Stream.encodeText,
               Stream.runForEach((chunk) =>
                 Effect.sync(() => {
@@ -362,8 +362,8 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
       ),
     );
 
-  const output: AcpClientTerminals["output"] = (request) =>
-    requireTerminal(request.sessionId, request.terminalId, "terminal/output").pipe(
+  const output: AcpClientTerminals['output'] = (request) =>
+    requireTerminal(request.sessionId, request.terminalId, 'terminal/output').pipe(
       Effect.map((terminal) => ({
         output: readOutput(terminal.buffer),
         truncated: terminal.buffer.truncated,
@@ -371,20 +371,20 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
       })),
     );
 
-  const waitForExit: AcpClientTerminals["waitForExit"] = (request) =>
-    requireTerminal(request.sessionId, request.terminalId, "terminal/wait_for_exit").pipe(
+  const waitForExit: AcpClientTerminals['waitForExit'] = (request) =>
+    requireTerminal(request.sessionId, request.terminalId, 'terminal/wait_for_exit').pipe(
       Effect.flatMap((terminal) => Deferred.await(terminal.exit)),
     );
 
-  const kill: AcpClientTerminals["kill"] = (request) =>
-    requireTerminal(request.sessionId, request.terminalId, "terminal/kill").pipe(
+  const kill: AcpClientTerminals['kill'] = (request) =>
+    requireTerminal(request.sessionId, request.terminalId, 'terminal/kill').pipe(
       Effect.flatMap((terminal) => terminal.kill),
       Effect.as({}),
     );
 
-  const release: AcpClientTerminals["release"] = (request) =>
+  const release: AcpClientTerminals['release'] = (request) =>
     Effect.uninterruptible(
-      requireTerminal(request.sessionId, request.terminalId, "terminal/release").pipe(
+      requireTerminal(request.sessionId, request.terminalId, 'terminal/release').pipe(
         Effect.flatMap((terminal) =>
           Effect.sync(() => {
             terminal.released = true;
@@ -398,7 +398,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
       ),
     );
 
-  const readOutputSnapshot: AcpClientTerminals["readOutputSnapshot"] = (sessionId, terminalId) => {
+  const readOutputSnapshot: AcpClientTerminals['readOutputSnapshot'] = (sessionId, terminalId) => {
     const terminal = terminals.get(terminalId);
     if (terminal === undefined || terminal.sessionId !== sessionId) return undefined;
     return {
@@ -408,10 +408,10 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
     };
   };
 
-  const readCommandLine: AcpClientTerminals["readCommandLine"] = (terminalId) =>
+  const readCommandLine: AcpClientTerminals['readCommandLine'] = (terminalId) =>
     terminals.get(terminalId)?.commandLine;
 
-  const disposeAll: AcpClientTerminals["disposeAll"] = Effect.uninterruptible(
+  const disposeAll: AcpClientTerminals['disposeAll'] = Effect.uninterruptible(
     Effect.suspend(() =>
       Effect.forEach(
         Array.from(terminals.values()),
@@ -419,7 +419,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
           Effect.sync(() => {
             terminal.released = true;
           }).pipe(Effect.andThen(terminal.dispose), Effect.andThen(Deferred.await(terminal.exit))),
-        { concurrency: "unbounded", discard: true },
+        { concurrency: 'unbounded', discard: true },
       ).pipe(Effect.andThen(Effect.sync(pruneReleasedSnapshots))),
     ),
   );
@@ -432,7 +432,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
     (request: Request) =>
       handler(request).pipe(
         Effect.tapError((error) =>
-          Effect.logWarning("ACP client terminal operation failed", {
+          Effect.logWarning('ACP client terminal operation failed', {
             operation,
             detail: error.message,
           }),
@@ -440,11 +440,11 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
       );
 
   return {
-    create: logged("terminal/create", create),
-    output: logged("terminal/output", output),
-    waitForExit: logged("terminal/wait_for_exit", waitForExit),
-    kill: logged("terminal/kill", kill),
-    release: logged("terminal/release", release),
+    create: logged('terminal/create', create),
+    output: logged('terminal/output', output),
+    waitForExit: logged('terminal/wait_for_exit', waitForExit),
+    kill: logged('terminal/kill', kill),
+    release: logged('terminal/release', release),
     readOutputSnapshot,
     readCommandLine,
     disposeAll,
@@ -453,23 +453,23 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
 
 export function resolveEmbeddedTerminalContent(
   notification: EffectAcpSchema.SessionNotification,
-  readOutputSnapshot: AcpClientTerminals["readOutputSnapshot"],
+  readOutputSnapshot: AcpClientTerminals['readOutputSnapshot'],
 ): EffectAcpSchema.SessionNotification {
   const update = notification.update;
-  if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") {
+  if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') {
     return notification;
   }
   const content = update.content;
-  if (!content || !content.some((entry) => entry.type === "terminal")) {
+  if (!content || !content.some((entry) => entry.type === 'terminal')) {
     return notification;
   }
   const mapped = content.map((entry): EffectAcpSchema.ToolCallContent => {
-    if (entry.type !== "terminal") return entry;
+    if (entry.type !== 'terminal') return entry;
     const snapshot = readOutputSnapshot(notification.sessionId, entry.terminalId);
     return {
-      type: "content",
+      type: 'content',
       content: {
-        type: "text",
+        type: 'text',
         text: snapshot === undefined ? `[terminal ${entry.terminalId}]` : snapshot.output,
       },
     };

@@ -1,22 +1,22 @@
-import { CustomModelSetting, makeProviderSettingsSchema } from "@consola/harness-core";
-import { TrimmedString } from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import { CustomModelSetting, makeProviderSettingsSchema } from '@consola/harness-core';
+import { TrimmedString } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-export const AcpRegistryDistributionPreference = Schema.Literals(["auto", "binary", "npx", "uvx"]);
+export const AcpRegistryDistributionPreference = Schema.Literals(['auto', 'binary', 'npx', 'uvx']);
 export type AcpRegistryDistributionPreference = typeof AcpRegistryDistributionPreference.Type;
 
 export const AcpRegistrySettings = makeProviderSettingsSchema(
   {
-    source: Schema.Literals(["registry", "local"]).pipe(
-      Schema.withDecodingDefault(Effect.succeed("registry")),
+    source: Schema.Literals(['registry', 'local']).pipe(
+      Schema.withDecodingDefault(Effect.succeed('registry')),
       Schema.annotateKey({
-        title: "ACP source",
+        title: 'ACP source',
         providerSettingsForm: {
-          control: "select",
+          control: 'select',
           options: [
-            { value: "registry", label: "ACP Registry" },
-            { value: "local", label: "Local command" },
+            { value: 'registry', label: 'ACP Registry' },
+            { value: 'local', label: 'Local command' },
           ],
         },
       }),
@@ -26,20 +26,20 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     agentId: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Registry agent ID",
+        title: 'Registry agent ID',
         description: "Agent identifier from the official ACP Registry, for example 'devin'.",
-        providerSettingsForm: { placeholder: "devin", clearWhenEmpty: "persist" },
+        providerSettingsForm: { placeholder: 'devin', clearWhenEmpty: 'persist' },
       }),
     ),
     commandPath: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Executable override",
+        title: 'Executable override',
         description:
-          "Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.",
-        providerSettingsForm: { placeholder: "Registry default", clearWhenEmpty: "omit" },
+          'Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.',
+        providerSettingsForm: { placeholder: 'Registry default', clearWhenEmpty: 'omit' },
       }),
     ),
     commandArgs: Schema.Array(Schema.String).pipe(
@@ -47,16 +47,16 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     authMethodId: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Authentication method",
+        title: 'Authentication method',
         description:
-          "Optional ACP authentication method ID. By default, the first agent-managed method is selected.",
-        providerSettingsForm: { placeholder: "auto", clearWhenEmpty: "omit" },
+          'Optional ACP authentication method ID. By default, the first agent-managed method is selected.',
+        providerSettingsForm: { placeholder: 'auto', clearWhenEmpty: 'omit' },
       }),
     ),
     distribution: AcpRegistryDistributionPreference.pipe(
-      Schema.withDecodingDefault(Effect.succeed("auto")),
+      Schema.withDecodingDefault(Effect.succeed('auto')),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -65,7 +65,7 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["source", "agentId", "commandPath", "authMethodId"],
+    order: ['source', 'agentId', 'commandPath', 'authMethodId'],
   },
 );
 export type AcpRegistrySettings = typeof AcpRegistrySettings.Type;

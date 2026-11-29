@@ -18,19 +18,19 @@ export function sanitizeAcpStderrExcerpt(
   homeDirectory: string,
   environment: NodeJS.ProcessEnv = process.env,
 ): string {
-  let result = text.replaceAll("\0", "");
+  let result = text.replaceAll('\0', '');
   const homes = [environment.HOME, environment.USERPROFILE, homeDirectory].filter(
-    (value): value is string => typeof value === "string" && value.length > 1,
+    (value): value is string => typeof value === 'string' && value.length > 1,
   );
   for (const home of new Set(homes)) {
-    result = result.split(home).join("~");
+    result = result.split(home).join('~');
   }
   result = result
-    .replace(PAIRING_URL_PATTERN, "[pairing-url]")
-    .replace(SIGN_IN_URL_PATTERN, "[sign-in-url]")
-    .replace(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
-    .replace(BASIC_AUTH_PATTERN, "Authorization: Basic [redacted]")
-    .replace(API_KEY_HEADER_PATTERN, "x-api-key: [redacted]")
-    .replace(SECRET_TOKEN_PATTERN, "[redacted]");
+    .replace(PAIRING_URL_PATTERN, '[pairing-url]')
+    .replace(SIGN_IN_URL_PATTERN, '[sign-in-url]')
+    .replace(BEARER_TOKEN_PATTERN, 'Bearer [redacted]')
+    .replace(BASIC_AUTH_PATTERN, 'Authorization: Basic [redacted]')
+    .replace(API_KEY_HEADER_PATTERN, 'x-api-key: [redacted]')
+    .replace(SECRET_TOKEN_PATTERN, '[redacted]');
   return result.trim();
 }

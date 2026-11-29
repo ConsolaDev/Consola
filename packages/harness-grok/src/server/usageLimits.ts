@@ -1,19 +1,19 @@
-import type { ServerProviderUsageWindow } from "@consola/harness-core";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import type { ServerProviderUsageWindow } from '@consola/harness-core';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import {
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
-} from "@consola/harness-core/server/usageLimits";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+} from '@consola/harness-core/server/usageLimits';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
 const GrokCredentials = Schema.Record(
   Schema.String,
@@ -24,7 +24,7 @@ const GrokCredentials = Schema.Record(
   }),
 );
 const decodeCredentials = Schema.decodeEffect(Schema.fromJsonString(GrokCredentials));
-export const GROK_USAGE_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
+export const GROK_USAGE_URL = 'https://cli-chat-proxy.grok.com/v1/billing?format=credits';
 export const GrokUsageResponse = Schema.Struct({
   config: Schema.optional(
     Schema.Struct({
@@ -52,7 +52,7 @@ function parsePeriodBoundary(value: string | undefined) {
     return Number.NaN;
   }
   // Date parsing can normalize impossible calendar dates instead of rejecting them.
-  const datePart = value.slice(0, value.indexOf("T"));
+  const datePart = value.slice(0, value.indexOf('T'));
   const date = DateTime.make(`${datePart}T00:00:00.000Z`);
   if (Option.isNone(date)) return Number.NaN;
   const parts = DateTime.toPartsUtc(date.value);
@@ -67,13 +67,13 @@ export function grokUsageResponseToLimits(
   checkedAt: string,
 ) {
   const period = response.config?.currentPeriod;
-  const periodType = period?.type?.replace(/^USAGE_PERIOD_TYPE_/, "");
-  const kind = periodType === "WEEKLY" ? "weekly" : periodType === "MONTHLY" ? "monthly" : "other";
-  const start = typeof period?.start === "string" ? parsePeriodBoundary(period.start) : NaN;
+  const periodType = period?.type?.replace(/^USAGE_PERIOD_TYPE_/, '');
+  const kind = periodType === 'WEEKLY' ? 'weekly' : periodType === 'MONTHLY' ? 'monthly' : 'other';
+  const start = typeof period?.start === 'string' ? parsePeriodBoundary(period.start) : NaN;
   const end = parsePeriodBoundary(period?.end);
   const windowDurationMins = Math.round((end - start) / 60_000);
   let usedPercent = response.config?.creditUsagePercent;
-  if (usedPercent === undefined && (kind === "weekly" || kind === "monthly") && start < end) {
+  if (usedPercent === undefined && (kind === 'weekly' || kind === 'monthly') && start < end) {
     // Grok omits a zero percentage while retaining the complete subscription period.
     usedPercent = 0;
   }
@@ -82,9 +82,9 @@ export function grokUsageResponseToLimits(
   }
   const reset = period?.end ? DateTime.make(period.end) : Option.none();
   const window: ServerProviderUsageWindow = {
-    id: "subscription",
+    id: 'subscription',
     kind,
-    label: kind === "weekly" ? "Weekly" : kind === "monthly" ? "Monthly" : "Subscription",
+    label: kind === 'weekly' ? 'Weekly' : kind === 'monthly' ? 'Monthly' : 'Subscription',
     usedPercent: clampPercent(usedPercent),
     ...(Option.isSome(reset) ? { resetsAt: DateTime.formatIso(reset.value) } : {}),
     ...(windowDurationMins > 0 ? { windowDurationMins } : {}),
@@ -92,7 +92,7 @@ export function grokUsageResponseToLimits(
   return makeUsageLimits({ checkedAt, windows: [window] });
 }
 
-const readGrokCredential = Effect.fn("readGrokCredential")(function* (
+const readGrokCredential = Effect.fn('readGrokCredential')(function* (
   environment: NodeJS.ProcessEnv,
 ) {
   // T3's ACP adapter explicitly selects API-key auth when this variable is set.
@@ -100,18 +100,18 @@ const readGrokCredential = Effect.fn("readGrokCredential")(function* (
   // Alternate auth deployments can select another scope or account from the same file.
   if (
     [
-      "GROK_OIDC_ISSUER",
-      "GROK_OIDC_CLIENT_ID",
-      "GROK_OAUTH2_ISSUER",
-      "GROK_OAUTH2_CLIENT_ID",
-      "GROK_OAUTH2_PRINCIPAL_TYPE",
-      "GROK_OAUTH2_PRINCIPAL_ID",
-      "GROK_AUTH_PROVIDER_COMMAND",
-      "GROK_LOCAL_AUTH",
-      "GROK_CLI_CHAT_PROXY_BASE_URL",
-      "GROK_MODELS_BASE_URL",
-      "GROK_CONFIG",
-      "GROK_CONFIG_PATH",
+      'GROK_OIDC_ISSUER',
+      'GROK_OIDC_CLIENT_ID',
+      'GROK_OAUTH2_ISSUER',
+      'GROK_OAUTH2_CLIENT_ID',
+      'GROK_OAUTH2_PRINCIPAL_TYPE',
+      'GROK_OAUTH2_PRINCIPAL_ID',
+      'GROK_AUTH_PROVIDER_COMMAND',
+      'GROK_LOCAL_AUTH',
+      'GROK_CLI_CHAT_PROXY_BASE_URL',
+      'GROK_MODELS_BASE_URL',
+      'GROK_CONFIG',
+      'GROK_CONFIG_PATH',
     ].some((name) => environment[name]?.trim())
   ) {
     return undefined;
@@ -122,19 +122,19 @@ const readGrokCredential = Effect.fn("readGrokCredential")(function* (
     environment.GROK_HOME?.trim() ||
     path.join(
       environment.HOME || environment.USERPROFILE || (yield* HostProcess.HomeDirectory),
-      ".grok",
+      '.grok',
     );
   for (const configPath of [
-    path.join(home, "config.toml"),
-    path.join(home, "managed_config.toml"),
-    path.join(home, "requirements.toml"),
-    "/etc/grok/managed_config.toml",
-    "/etc/grok/requirements.toml",
+    path.join(home, 'config.toml'),
+    path.join(home, 'managed_config.toml'),
+    path.join(home, 'requirements.toml'),
+    '/etc/grok/managed_config.toml',
+    '/etc/grok/requirements.toml',
   ]) {
     const config = yield* fs.readFileString(configPath).pipe(
       Effect.catchTags({
         PlatformError: (error) =>
-          error.reason._tag === "NotFound" ? Effect.succeed("") : Effect.fail(error),
+          error.reason._tag === 'NotFound' ? Effect.succeed('') : Effect.fail(error),
       }),
     );
     // These sections can change the selected account or endpoint. Leave custom deployments to the CLI.
@@ -144,37 +144,37 @@ const readGrokCredential = Effect.fn("readGrokCredential")(function* (
   }
   const contents =
     environment.GROK_AUTH?.trim() ||
-    (yield* fs.readFileString(path.join(home, "auth.json")).pipe(
+    (yield* fs.readFileString(path.join(home, 'auth.json')).pipe(
       Effect.catchTags({
         PlatformError: (error) =>
-          error.reason._tag === "NotFound" ? Effect.succeed("{}") : Effect.fail(error),
+          error.reason._tag === 'NotFound' ? Effect.succeed('{}') : Effect.fail(error),
       }),
     ));
   const credentials = yield* decodeCredentials(contents);
   // Never pick an arbitrary account from other deployments stored in the same file.
   const credential =
-    credentials["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828"] ??
-    credentials["https://accounts.x.ai/sign-in"];
-  return credential?.auth_mode === "api_key" ? undefined : credential;
+    credentials['https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828'] ??
+    credentials['https://accounts.x.ai/sign-in'];
+  return credential?.auth_mode === 'api_key' ? undefined : credential;
 });
 
-export const readGrokAccount = Effect.fn("readGrokAccount")(function* (
+export const readGrokAccount = Effect.fn('readGrokAccount')(function* (
   environment: NodeJS.ProcessEnv = process.env,
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const probeFailed = makeUnavailableUsageLimits({
     checkedAt,
-    reason: "probeFailed",
-    message: "Grok could not read usage limits.",
+    reason: 'probeFailed',
+    message: 'Grok could not read usage limits.',
   });
   const credential = yield* Effect.option(
-    readGrokCredential(environment).pipe(Effect.timeout("10 seconds")),
+    readGrokCredential(environment).pipe(Effect.timeout('10 seconds')),
   );
   if (Option.isNone(credential)) return { email: undefined, usageLimits: probeFailed };
   const email = credential.value?.email?.trim() || undefined;
   const token = credential.value?.key?.trim();
   if (!token) {
-    return { email, usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }) };
+    return { email, usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: 'unsupported' }) };
   }
   const usageLimits = yield* Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
@@ -184,11 +184,11 @@ export const readGrokAccount = Effect.fn("readGrokAccount")(function* (
     if (response.status === 403) {
       const { error } = yield* HttpClientResponse.schemaBodyJson(GrokErrorResponse)(response);
       // xAI refuses Grok Build while the account's privacy setting is a legacy mode.
-      if (error.includes("WKE=privacy-mode:")) {
+      if (error.includes('WKE=privacy-mode:')) {
         return makeUnavailableUsageLimits({
           checkedAt,
-          reason: "probeFailed",
-          message: "Switch your xAI account to Privacy Mode to show Grok usage limits.",
+          reason: 'probeFailed',
+          message: 'Switch your xAI account to Privacy Mode to show Grok usage limits.',
         });
       }
     }
@@ -197,7 +197,7 @@ export const readGrokAccount = Effect.fn("readGrokAccount")(function* (
     );
     return grokUsageResponseToLimits(body, checkedAt);
   }).pipe(
-    Effect.timeout("10 seconds"),
+    Effect.timeout('10 seconds'),
     Effect.orElseSucceed(() => probeFailed),
   );
   return { email, usageLimits };

@@ -1,51 +1,47 @@
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import { type ProviderOptionDescriptor } from "@consola/harness-core";
-import {
-  type ModelSelection,
-  ProviderDriverKind,
-  type RuntimeMode,
-} from "@consola/conversation";
-import type { FxSettings } from "../settings.ts";
-import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
-import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
+import { type ProviderOptionDescriptor } from '@consola/harness-core';
+import { type ModelSelection, ProviderDriverKind, type RuntimeMode } from '@consola/conversation';
+import type { FxSettings } from '../settings.ts';
+import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
 
-import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import { collectSessionConfigOptionValues } from "@consola/harness-acp/server/runtimeModel";
+import * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import { collectSessionConfigOptionValues } from '@consola/harness-acp/server/runtimeModel';
 import {
   acpPermissionDisposition,
   type AcpPermissionDisposition,
-} from "@consola/harness-acp/server/clientPolicy";
-import type * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
+} from '@consola/harness-acp/server/clientPolicy';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 
-export const FX_DRIVER_KIND = ProviderDriverKind.make("fx");
+export const FX_DRIVER_KIND = ProviderDriverKind.make('fx');
 /** T3's slug for "Default": the model `fx status` reports, never an fx model id. */
-export const FX_DEFAULT_MODEL_SLUG = "default";
-const FX_PROVIDER_CONFIG_ID = "provider";
-const FX_MODEL_CONFIG_ID = "model";
-export const FX_MODE_CONFIG_ID = "mode";
-const FX_EFFORT_CONFIG_ID = "effort";
-const FX_DEFAULT_EFFORT = "medium";
+export const FX_DEFAULT_MODEL_SLUG = 'default';
+const FX_PROVIDER_CONFIG_ID = 'provider';
+const FX_MODEL_CONFIG_ID = 'model';
+export const FX_MODE_CONFIG_ID = 'mode';
+const FX_EFFORT_CONFIG_ID = 'effort';
+const FX_DEFAULT_EFFORT = 'medium';
 
 const FX_EFFORT_LABELS = {
-  auto: "Auto",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
+  auto: 'Auto',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra High',
+  max: 'Max',
 } as const;
 
 export const FX_EFFORT_OPTION_DESCRIPTOR: ProviderOptionDescriptor = {
   id: FX_EFFORT_CONFIG_ID,
-  label: "Effort",
-  type: "select",
+  label: 'Effort',
+  type: 'select',
   options: Object.entries(FX_EFFORT_LABELS).map(([id, label]) => ({
     id,
     label,
@@ -55,13 +51,13 @@ export const FX_EFFORT_OPTION_DESCRIPTOR: ProviderOptionDescriptor = {
 
 /** Every fx offers these; the provider snapshot adds Full access where `fx status` lists `full-access`. */
 export const FX_SUPPORTED_RUNTIME_MODES = [
-  "approval-required",
-  "auto",
+  'approval-required',
+  'auto',
 ] as const satisfies ReadonlyArray<RuntimeMode>;
 /** fx 0.0.14+; fx 0.0.13 has no such mode. */
-export const FX_FULL_ACCESS_MODE_ID = "full-access";
+export const FX_FULL_ACCESS_MODE_ID = 'full-access';
 /** fx 0.0.13 answers a cancelled prompt with `stopReason: cancelled`. */
-export const FX_ACP_CANCEL_BEHAVIOR = "wait-for-prompt" as const;
+export const FX_ACP_CANCEL_BEHAVIOR = 'wait-for-prompt' as const;
 /** fx inherits the user's `~/.fx/mcp.json` servers only when session setup asks for them. */
 export const FX_SESSION_META = { fx: { profileMcpServers: true } };
 
@@ -89,8 +85,8 @@ const decodeFxCancelledError = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       error: Schema.Union([
-        Schema.Struct({ details: Schema.Struct({ error: Schema.Literal("Cancelled") }) }),
-        Schema.Struct({ code: Schema.Literal("Cancelled") }),
+        Schema.Struct({ details: Schema.Struct({ error: Schema.Literal('Cancelled') }) }),
+        Schema.Struct({ code: Schema.Literal('Cancelled') }),
       ]),
     }),
   ),
@@ -124,15 +120,15 @@ export function fxToolCallWasCancelled(payload: unknown): boolean {
  */
 export function fxSessionModeForPolicy(
   policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-): "ask" | "auto" | typeof FX_FULL_ACCESS_MODE_ID {
-  if (policy.approvalPolicy !== undefined || policy.sandboxPolicy !== undefined) return "ask";
+): 'ask' | 'auto' | typeof FX_FULL_ACCESS_MODE_ID {
+  if (policy.approvalPolicy !== undefined || policy.sandboxPolicy !== undefined) return 'ask';
   switch (policy.runtimeMode) {
-    case "auto":
-      return "auto";
-    case "full-access":
+    case 'auto':
+      return 'auto';
+    case 'full-access':
       return FX_FULL_ACCESS_MODE_ID;
     default:
-      return "ask";
+      return 'ask';
   }
 }
 
@@ -145,12 +141,12 @@ export function fxPermissionDisposition(
   request: EffectAcpSchema.RequestPermissionRequest,
 ): AcpPermissionDisposition {
   switch (fxSessionModeForPolicy(policy)) {
-    case "auto":
-      return "ask";
+    case 'auto':
+      return 'ask';
     case FX_FULL_ACCESS_MODE_ID:
       return acpPermissionDisposition(policy, request);
-    case "ask":
-      return acpPermissionDisposition({ ...policy, runtimeMode: "approval-required" }, request);
+    case 'ask':
+      return acpPermissionDisposition({ ...policy, runtimeMode: 'approval-required' }, request);
   }
 }
 
@@ -162,10 +158,10 @@ export function fxPermissionDisposition(
  */
 function fxModeId(requested: string, advertised: ReadonlyArray<string>): string | undefined {
   const candidates =
-    requested === "ask" || requested === FX_FULL_ACCESS_MODE_ID
+    requested === 'ask' || requested === FX_FULL_ACCESS_MODE_ID
       ? [requested]
-      : requested === "auto" || requested === "code"
-        ? ["auto", "code"]
+      : requested === 'auto' || requested === 'code'
+        ? ['auto', 'code']
         : [];
   return candidates.find((id) => advertised.includes(id));
 }
@@ -177,8 +173,8 @@ function fxModeId(requested: string, advertised: ReadonlyArray<string>): string 
  * out. A mode fx does not advertise fails before anything is sent.
  */
 export function withFxSessionMode(
-  runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
-): AcpSessionRuntime.AcpSessionRuntime["Service"] {
+  runtime: AcpSessionRuntime.AcpSessionRuntime['Service'],
+): AcpSessionRuntime.AcpSessionRuntime['Service'] {
   let pendingSessionId: string | undefined;
   const activated = <E, R>(
     effect: Effect.Effect<AcpSessionRuntime.AcpSessionRuntimeStartResult, E, R>,
@@ -196,14 +192,14 @@ export function withFxSessionMode(
     loadSession: (sessionId, options) => activated(runtime.loadSession(sessionId, options)),
     resumeSession: (sessionId, options) => activated(runtime.resumeSession(sessionId, options)),
     forkSession: (sessionId, options) => activated(runtime.forkSession(sessionId, options)),
-    setMode: Effect.fn("setFxMode")(function* (requested) {
+    setMode: Effect.fn('setFxMode')(function* (requested) {
       const state = yield* runtime.getModeState;
       const advertised = state?.availableModes.map((mode) => mode.id) ?? [];
       const target = fxModeId(requested, advertised);
       if (target === undefined) {
         return yield* new EffectAcpErrors.AcpRequestError({
           code: -32602,
-          errorMessage: `fx cannot run in mode "${requested}"; it advertises ${advertised.join(", ") || "no modes"}.`,
+          errorMessage: `fx cannot run in mode "${requested}"; it advertises ${advertised.join(', ') || 'no modes'}.`,
           data: {
             configId: FX_MODE_CONFIG_ID,
             allowedValues: advertised,
@@ -217,7 +213,7 @@ export function withFxSessionMode(
         pendingSessionId = undefined;
         return response;
       }
-      yield* runtime.request("session/set_config_option", {
+      yield* runtime.request('session/set_config_option', {
         sessionId,
         configId: FX_MODE_CONFIG_ID,
         value: target,
@@ -240,7 +236,7 @@ export const fxModelSlug = (backend: string, model: string) => `${backend}:${mod
 
 /** A slug without a known backend is a model id for the session's current backend. */
 function parseFxModelSlug(slug: string, backends: ReadonlyArray<string>): FxModelChoice {
-  const separator = slug.indexOf(":");
+  const separator = slug.indexOf(':');
   const backend = separator > 0 ? slug.slice(0, separator) : undefined;
   return backend !== undefined && backends.includes(backend)
     ? { backend, model: slug.slice(separator + 1) }
@@ -250,16 +246,16 @@ function parseFxModelSlug(slug: string, backends: ReadonlyArray<string>): FxMode
 const selectOption = (
   options: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
   id: string,
-): Extract<EffectAcpSchema.SessionConfigOption, { type: "select" }> | undefined => {
+): Extract<EffectAcpSchema.SessionConfigOption, { type: 'select' }> | undefined => {
   const option = options.find((entry) => entry.id === id);
-  return option?.type === "select" ? option : undefined;
+  return option?.type === 'select' ? option : undefined;
 };
 
 /** fx's model catalog changes with its backend, so it must be read after the provider write. */
-export const applyFxModelSelection = Effect.fn("applyFxModelSelection")(function* (
+export const applyFxModelSelection = Effect.fn('applyFxModelSelection')(function* (
   runtime: Pick<
-    AcpSessionRuntime.AcpSessionRuntime["Service"],
-    "getConfigOptions" | "setConfigOption"
+    AcpSessionRuntime.AcpSessionRuntime['Service'],
+    'getConfigOptions' | 'setConfigOption'
   >,
   modelSelection: ModelSelection,
   defaultChoice: Effect.Effect<FxModelChoice | undefined> | undefined,
@@ -301,7 +297,7 @@ export const applyFxModelSelection = Effect.fn("applyFxModelSelection")(function
     ) {
       return yield* new EffectAcpErrors.AcpRequestError({
         code: -32602,
-        errorMessage: "The default fx model is unavailable on its configured backend.",
+        errorMessage: 'The default fx model is unavailable on its configured backend.',
         data: { configId: FX_MODEL_CONFIG_ID },
       });
     }
@@ -324,13 +320,13 @@ export const applyFxModelSelection = Effect.fn("applyFxModelSelection")(function
 });
 
 /** The shared option loop writes a stored effort; a thread without one starts at medium. */
-export const applyFxEffortDefault = Effect.fn("applyFxEffortDefault")(function* (
-  runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
+export const applyFxEffortDefault = Effect.fn('applyFxEffortDefault')(function* (
+  runtime: AcpSessionRuntime.AcpSessionRuntime['Service'],
   modelSelection: ModelSelection,
 ): Effect.fn.Return<void, EffectAcpErrors.AcpError> {
   if (getModelSelectionStringOptionValue(modelSelection, FX_EFFORT_CONFIG_ID)) return;
   const option = (yield* runtime.getConfigOptions).find(
-    (entry) => entry.id === FX_EFFORT_CONFIG_ID && entry.type === "select",
+    (entry) => entry.id === FX_EFFORT_CONFIG_ID && entry.type === 'select',
   );
   if (
     option !== undefined &&
@@ -340,18 +336,19 @@ export const applyFxEffortDefault = Effect.fn("applyFxEffortDefault")(function* 
   }
 });
 
-interface FxAcpRuntimeInput extends Omit<
-  AcpSessionRuntime.AcpSessionRuntimeOptions,
-  "authMethodId" | "spawn" | "cancelBehavior"
-> {
-  readonly fxSettings: Pick<FxSettings, "binaryPath">;
+interface FxAcpRuntimeInput
+  extends Omit<
+    AcpSessionRuntime.AcpSessionRuntimeOptions,
+    'authMethodId' | 'spawn' | 'cancelBehavior'
+  > {
+  readonly fxSettings: Pick<FxSettings, 'binaryPath'>;
   readonly environment?: NodeJS.ProcessEnv;
 }
 
-export const makeFxAcpRuntime = Effect.fn("makeFxAcpRuntime")(function* (
+export const makeFxAcpRuntime = Effect.fn('makeFxAcpRuntime')(function* (
   input: FxAcpRuntimeInput,
 ): Effect.fn.Return<
-  AcpSessionRuntime.AcpSessionRuntime["Service"],
+  AcpSessionRuntime.AcpSessionRuntime['Service'],
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
 > {
@@ -360,8 +357,8 @@ export const makeFxAcpRuntime = Effect.fn("makeFxAcpRuntime")(function* (
     AcpSessionRuntime.layer({
       ...runtimeOptions,
       spawn: {
-        command: fxSettings.binaryPath || "fx",
-        args: ["acp"],
+        command: fxSettings.binaryPath || 'fx',
+        args: ['acp'],
         cwd: input.cwd,
         env: { ...environment },
       },

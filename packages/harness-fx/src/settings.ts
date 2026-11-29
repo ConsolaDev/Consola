@@ -8,9 +8,9 @@ import {
   CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
-} from "@consola/harness-core";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/harness-core';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const FxSettings = makeProviderSettingsSchema(
   {
@@ -18,11 +18,11 @@ export const FxSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("fx").pipe(
+    binaryPath: makeBinaryPathSetting('fx').pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the fx binary. All fx instances on this machine share its fx login.",
-        providerSettingsForm: { placeholder: "fx", clearWhenEmpty: "omit" },
+        title: 'Binary path',
+        description: 'Path to the fx binary. All fx instances on this machine share its fx login.',
+        providerSettingsForm: { placeholder: 'fx', clearWhenEmpty: 'omit' },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -31,7 +31,7 @@ export const FxSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath"],
+    order: ['binaryPath'],
   },
 );
 export type FxSettings = typeof FxSettings.Type;

@@ -1,14 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off -- node:sqlite reads the native session database read-only.
-import * as NodeSqlite from "node:sqlite";
-import * as NodeURL from "node:url";
+import * as NodeSqlite from 'node:sqlite';
+import * as NodeURL from 'node:url';
 
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { protoFields } from "./AntigravityChildWork.ts";
-import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
+import { protoFields } from './AntigravityChildWork.ts';
+import { antigravityManagedPath, antigravityProfileRoot } from './AntigravityProfilePaths.ts';
 
 const isNativeSessionId = Schema.is(Schema.String.check(Schema.isUUID(4)));
 const decodeSessionMetadata = Schema.decodeEffect(
@@ -22,7 +22,7 @@ const TRAJECTORY_SESSION_ID = 6;
 const TRAJECTORY_WORKSPACE_URIS = 7;
 const MAX_METADATA_BLOB_BYTES = 1024 * 1024;
 
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
 function decodeTrajectoryOwnership(blob: Uint8Array):
   | {
@@ -63,8 +63,8 @@ async function readDatabaseWorkspacePaths(
   const databasePath = (
     await antigravityManagedPath(
       profileRoot,
-      ["antigravity-acp", "conversations", `${sessionId}.db`],
-      "file",
+      ['antigravity-acp', 'conversations', `${sessionId}.db`],
+      'file',
     )
   )?.path;
   if (databasePath === undefined) return undefined;
@@ -72,16 +72,16 @@ async function readDatabaseWorkspacePaths(
   let database: NodeSqlite.DatabaseSync | undefined;
   try {
     database = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
-    database.exec("PRAGMA busy_timeout = 100");
+    database.exec('PRAGMA busy_timeout = 100');
     const rows = database
-      .prepare("SELECT data FROM trajectory_metadata_blob WHERE length(data) <= ? LIMIT 2")
+      .prepare('SELECT data FROM trajectory_metadata_blob WHERE length(data) <= ? LIMIT 2')
       .all(MAX_METADATA_BLOB_BYTES);
     if (rows.length !== 1) return undefined;
     const row = rows[0];
     if (
       row === null ||
-      typeof row !== "object" ||
-      !("data" in row) ||
+      typeof row !== 'object' ||
+      !('data' in row) ||
       !(row.data instanceof Uint8Array)
     ) {
       return undefined;
@@ -111,11 +111,11 @@ const pathKey = Effect.fnUntraced(function* (
   const resolved = yield* fs
     .realPath(target)
     .pipe(Effect.orElseSucceed(() => path.resolve(target)));
-  return path.sep === "\\" ? resolved.toLowerCase() : resolved;
+  return path.sep === '\\' ? resolved.toLowerCase() : resolved;
 });
 
 /** Call after the process closes. The unique temporary cwd proves which session we own. */
-export const removeAntigravitySessionFiles = Effect.fn("removeAntigravitySessionFiles")(
+export const removeAntigravitySessionFiles = Effect.fn('removeAntigravitySessionFiles')(
   function* (input: {
     readonly profileDirectory: string;
     readonly sessionId: string | undefined;
@@ -127,8 +127,8 @@ export const removeAntigravitySessionFiles = Effect.fn("removeAntigravitySession
     }
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const acpDirectory = path.join(input.profileDirectory, "antigravity-acp");
-    const base = path.join(acpDirectory, "conversations", sessionId);
+    const acpDirectory = path.join(input.profileDirectory, 'antigravity-acp');
+    const base = path.join(acpDirectory, 'conversations', sessionId);
 
     if (yield* fs.exists(`${base}.meta`)) {
       const metadata = yield* fs
@@ -153,29 +153,29 @@ export const removeAntigravitySessionFiles = Effect.fn("removeAntigravitySession
       }
     }
 
-    for (const suffix of [".db", ".db-wal", ".db-shm", ".db-journal", ".meta"]) {
+    for (const suffix of ['.db', '.db-wal', '.db-shm', '.db-journal', '.meta']) {
       yield* fs.remove(`${base}${suffix}`, { force: true });
     }
-    yield* fs.remove(path.join(acpDirectory, "brain", sessionId), {
+    yield* fs.remove(path.join(acpDirectory, 'brain', sessionId), {
       recursive: true,
       force: true,
     });
-    yield* fs.remove(path.join(acpDirectory, "annotations", `${sessionId}.pbtxt`), {
+    yield* fs.remove(path.join(acpDirectory, 'annotations', `${sessionId}.pbtxt`), {
       force: true,
     });
   },
-  Effect.catch(() => Effect.logWarning("Could not remove temporary Antigravity session files.")),
+  Effect.catch(() => Effect.logWarning('Could not remove temporary Antigravity session files.')),
 );
 
 const warnRuntimeTempLeftovers = Effect.logWarning(
-  "Could not remove leftover Antigravity runtime temp files.",
+  'Could not remove leftover Antigravity runtime temp files.',
 );
 
 /**
  * Sweep only private runtimes before launch; Windows does not protect live extracted data files from deletion.
  * Moves leftovers aside and returns their slow deletion (seconds on Windows) to run off the startup path.
  */
-export const retireAntigravityRuntimeTempDirs = Effect.fn("retireAntigravityRuntimeTempDirs")(
+export const retireAntigravityRuntimeTempDirs = Effect.fn('retireAntigravityRuntimeTempDirs')(
   function* (tempDirectory: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -183,7 +183,7 @@ export const retireAntigravityRuntimeTempDirs = Effect.fn("retireAntigravityRunt
     const prefix = `${path.basename(tempDirectory)}.old-`;
     if (yield* fs.exists(tempDirectory)) {
       yield* fs.makeTempDirectory({ directory: parent, prefix }).pipe(
-        Effect.flatMap((retired) => fs.rename(tempDirectory, path.join(retired, "runtime"))),
+        Effect.flatMap((retired) => fs.rename(tempDirectory, path.join(retired, 'runtime'))),
         Effect.catch(() => fs.remove(tempDirectory, { recursive: true, force: true })),
       );
     }

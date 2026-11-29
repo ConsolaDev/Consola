@@ -1,24 +1,24 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Cause from "effect/Cause";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Scope from "effect/Scope";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, describe, it } from '@effect/vitest';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Cause from 'effect/Cause';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Scope from 'effect/Scope';
 
-import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
+import * as AcpSessionRuntime from './AcpSessionRuntime.ts';
 
 const layerTest = Layer.mergeAll(NodeServices.layer, SecureRandom.layerWebCrypto);
 
-const clientInfo = { name: "acp-session-runtime-test", version: "0.0.0" };
+const clientInfo = { name: 'acp-session-runtime-test', version: '0.0.0' };
 
 /**
  * An agent that dies before it answers, the way Antigravity's linux-arm64 build dies on a kernel
@@ -28,12 +28,12 @@ const clientInfo = { name: "acp-session-runtime-test", version: "0.0.0" };
  * then the exit is known, and acp-protocol's grace (`exitedOr`) has nothing to wait for.
  */
 const dyingAgent = [
-  "read -r request",
-  "sleep 30 </dev/null 2>/dev/null &",
+  'read -r request',
+  'sleep 30 </dev/null 2>/dev/null &',
   'echo "pid $$" >&2',
   "echo 'Check failed: sysconf(_SC_PAGE_SIZE) == kPageSize' >&2",
-  "wait",
-].join("\n");
+  'wait',
+].join('\n');
 
 /**
  * Asks the dying agent to initialize and aborts it once the runtime has read what it said, so its
@@ -44,9 +44,9 @@ const dyingAgent = [
 const initializeAgainstDyingAgent = Effect.scoped(
   Effect.gen(function* () {
     const said = yield* Deferred.make<number>();
-    let stderr = "";
+    let stderr = '';
     const runtime = yield* AcpSessionRuntime.make({
-      spawn: { command: "sh", args: ["-c", dyingAgent], cwd: process.cwd() },
+      spawn: { command: 'sh', args: ['-c', dyingAgent], cwd: process.cwd() },
       cwd: process.cwd(),
       clientInfo,
       // The runtime's end takes the agent's process group with it, the `sleep` included.
@@ -55,14 +55,14 @@ const initializeAgainstDyingAgent = Effect.scoped(
       onStderr: (text) => {
         stderr += text;
         const pid = /pid (\d+)/.exec(stderr)?.[1];
-        return pid !== undefined && stderr.includes("Check failed")
+        return pid !== undefined && stderr.includes('Check failed')
           ? Deferred.succeed(said, Number(pid)).pipe(Effect.asVoid)
           : Effect.void;
       },
     });
     const pending = yield* runtime.initialize().pipe(Effect.exit, Effect.forkChild);
     const pid = yield* Deferred.await(said);
-    yield* Effect.sync(() => process.kill(pid, "SIGABRT"));
+    yield* Effect.sync(() => process.kill(pid, 'SIGABRT'));
     return yield* Fiber.join(pending);
   }),
 );
@@ -81,19 +81,19 @@ const assertDiedOfAbort = (exit: Exit.Exit<unknown, EffectAcpErrors.AcpError>, l
     `${label}: ${Cause.pretty(exit.cause)}`,
   );
   const exited = error.value as EffectAcpErrors.AcpProcessExitedError;
-  assert.equal(exited.signal, "SIGABRT", label);
-  assert.match(exited.stderr ?? "", /Check failed: sysconf/, label);
+  assert.equal(exited.signal, 'SIGABRT', label);
+  assert.match(exited.stderr ?? '', /Check failed: sysconf/, label);
 };
 
-describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-  "a request pending when the agent dies",
+describe.skipIf(HostProcess.Platform.defaultValue() === 'win32')(
+  'a request pending when the agent dies',
   () => {
     // The agent's exit is known when the writer fails, so without acp-protocol's half of the fix
     // this fails every time: the end would be the write's ("Failed to write an outgoing ACP
     // message"), with no exit and no stderr.
     it.live("fails with the agent's exit and stderr, not with the write that found it gone", () =>
       initializeAgainstDyingAgent.pipe(
-        Effect.map((exit) => assertDiedOfAbort(exit, "agent aborted")),
+        Effect.map((exit) => assertDiedOfAbort(exit, 'agent aborted')),
         Effect.provide(layerTest),
       ),
     );
@@ -113,7 +113,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
 );
 
 /** An agent that reads `initialize`, says so on stderr, and never answers. */
-const silentAgent = ["read -r request", "echo 'request read' >&2", "exec sleep 30"].join("\n");
+const silentAgent = ['read -r request', "echo 'request read' >&2", 'exec sleep 30'].join('\n');
 
 /**
  * Starts the silent agent in a scope of the test's own and asks it to initialize. The scope closes
@@ -121,14 +121,14 @@ const silentAgent = ["read -r request", "echo 'request read' >&2", "exec sleep 3
  * is still pending as it closes; returns the request's exit.
  */
 const initializeUntilClosed = (
-  options: Pick<AcpSessionRuntime.AcpSessionRuntimeOptions, "onStderr" | "onTermination">,
+  options: Pick<AcpSessionRuntime.AcpSessionRuntimeOptions, 'onStderr' | 'onTermination'>,
   untilClosed: Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
     return yield* Effect.gen(function* () {
       const runtime = yield* AcpSessionRuntime.make({
-        spawn: { command: "sh", args: ["-c", silentAgent], cwd: process.cwd() },
+        spawn: { command: 'sh', args: ['-c', silentAgent], cwd: process.cwd() },
         cwd: process.cwd(),
         clientInfo,
         ...options,
@@ -140,14 +140,14 @@ const initializeUntilClosed = (
     }).pipe(Effect.ensuring(Scope.close(scope, Exit.void)));
   });
 
-describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+describe.skipIf(HostProcess.Platform.defaultValue() === 'win32')(
   "a request pending when the runtime's scope closes",
   () => {
     // The runtime records an end it reads on stderr, and the test's `onTermination` holds the
     // reader there, after the end is recorded and before the end fails the pending request. The
     // scope then closes, so the RPC client resumes the request as interrupted before the end
     // reaches it, every time: without harness-acp's half of the fix, it ends interrupted.
-    it.live("fails with the end the runtime recorded, not as interrupted", () =>
+    it.live('fails with the end the runtime recorded, not as interrupted', () =>
       Effect.gen(function* () {
         const end = new EffectAcpErrors.AcpTransportError({
           detail: "The agent's stderr ended the session",
@@ -156,13 +156,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         const recorded = yield* Deferred.make<void>();
         const exit = yield* initializeUntilClosed(
           {
-            onStderr: (text) => (text.includes("request read") ? Effect.fail(end) : Effect.void),
+            onStderr: (text) => (text.includes('request read') ? Effect.fail(end) : Effect.void),
             onTermination: () =>
               Deferred.succeed(recorded, undefined).pipe(Effect.andThen(Effect.never)),
           },
           Deferred.await(recorded),
         );
-        assert.isTrue(Exit.isFailure(exit), "initialize succeeded");
+        assert.isTrue(Exit.isFailure(exit), 'initialize succeeded');
         if (!Exit.isFailure(exit)) return;
         const error = Cause.findErrorOption(exit.cause);
         assert.isTrue(Option.isSome(error), Cause.pretty(exit.cause));
@@ -173,19 +173,19 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
 
     // A stop the runtime was asked for (its scope closing) records no end, so its pending requests
     // stay interrupted.
-    it.live("stays interrupted when the runtime is stopped with no end recorded", () =>
+    it.live('stays interrupted when the runtime is stopped with no end recorded', () =>
       Effect.gen(function* () {
         const read = yield* Deferred.make<void>();
         const exit = yield* initializeUntilClosed(
           {
             onStderr: (text) =>
-              text.includes("request read")
+              text.includes('request read')
                 ? Deferred.succeed(read, undefined).pipe(Effect.asVoid)
                 : Effect.void,
           },
           Deferred.await(read),
         );
-        assert.isTrue(Exit.isFailure(exit), "initialize succeeded");
+        assert.isTrue(Exit.isFailure(exit), 'initialize succeeded');
         if (!Exit.isFailure(exit)) return;
         assert.isTrue(Cause.hasInterruptsOnly(exit.cause), Cause.pretty(exit.cause));
       }).pipe(Effect.provide(layerTest)),
@@ -193,19 +193,19 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   },
 );
 
-describe("sweepStaleLinuxCgroupSiblings", () => {
+describe('sweepStaleLinuxCgroupSiblings', () => {
   it.effect("removes a dead host's empty cgroups, made under Consola's prefix or t3's", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const parent = yield* fileSystem.makeTempDirectoryScoped({ prefix: "consola-acp-sweep-" });
+      const parent = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-acp-sweep-' });
       for (const name of [
-        "consola-acp-4001-a", // a dead host's, empty: swept
-        "t3-acp-4002-b", // a dead host's from before the rename, empty: swept
-        "consola-acp-4003-c", // a live host's: kept
-        "t3-acp-4004-d", // a dead host's, still populated: kept
-        "consola-acp-77-e", // this host's own: kept
-        "other-acp-4005-f", // not an ACP runtime's: kept
+        'consola-acp-4001-a', // a dead host's, empty: swept
+        't3-acp-4002-b', // a dead host's from before the rename, empty: swept
+        'consola-acp-4003-c', // a live host's: kept
+        't3-acp-4004-d', // a dead host's, still populated: kept
+        'consola-acp-77-e', // this host's own: kept
+        'other-acp-4005-f', // not an ACP runtime's: kept
       ]) {
         yield* fileSystem.makeDirectory(path.join(parent, name));
       }
@@ -213,10 +213,10 @@ describe("sweepStaleLinuxCgroupSiblings", () => {
       AcpSessionRuntime.sweepStaleLinuxCgroupSiblings(parent, {
         currentPid: 77,
         isProcessAlive: (pid) => pid === 4003,
-        readPopulated: (sibling) => (path.basename(sibling) === "t3-acp-4004-d" ? "1" : "0"),
+        readPopulated: (sibling) => (path.basename(sibling) === 't3-acp-4004-d' ? '1' : '0'),
         remove: (sibling) => removed.push(path.basename(sibling)),
       });
-      assert.deepStrictEqual([...removed].sort(), ["consola-acp-4001-a", "t3-acp-4002-b"]);
+      assert.deepStrictEqual([...removed].sort(), ['consola-acp-4001-a', 't3-acp-4002-b']);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });

@@ -1,24 +1,24 @@
 import type {
   OrchestrationV2UserInputQuestion,
   ProviderUserInputAnswers,
-} from "@consola/conversation";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+} from '@consola/conversation';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
-import { unknownRecord } from "./clientPolicy.ts";
+import { unknownRecord } from './clientPolicy.ts';
 
 type Field =
-  | { readonly kind: "text" }
-  | { readonly kind: "number"; readonly integer: boolean }
-  | { readonly kind: "boolean" }
-  | { readonly kind: "choice"; readonly values: ReadonlySet<string> }
+  | { readonly kind: 'text' }
+  | { readonly kind: 'number'; readonly integer: boolean }
+  | { readonly kind: 'boolean' }
+  | { readonly kind: 'choice'; readonly values: ReadonlySet<string> }
   | {
-      readonly kind: "multiChoice";
+      readonly kind: 'multiChoice';
       readonly values: ReadonlySet<string>;
       readonly minItems: number;
       readonly maxItems: number;
     };
 
-type Option = OrchestrationV2UserInputQuestion["options"][number];
+type Option = OrchestrationV2UserInputQuestion['options'][number];
 
 /** A form as the user answers it, and the elicitation response their answers make. */
 export interface ElicitationQuestionForm {
@@ -41,7 +41,7 @@ export interface ElicitationForm {
 }
 
 function text(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 /** All of `entries` as options, or undefined when any entry cannot be one. */
@@ -58,14 +58,14 @@ function enumOptions(entries: unknown): Option[] | undefined {
   if (
     !Array.isArray(entries) ||
     entries.length === 0 ||
-    !entries.every((value): value is string => typeof value === "string")
+    !entries.every((value): value is string => typeof value === 'string')
   )
     return undefined;
   const counts = new Map<string, number>();
   for (const value of entries) counts.set(value.trim(), (counts.get(value.trim()) ?? 0) + 1);
   const options = entries.map((value) => {
     const plain = value.trim();
-    const label = plain !== "" && counts.get(plain) === 1 ? plain : JSON.stringify(value);
+    const label = plain !== '' && counts.get(plain) === 1 ? plain : JSON.stringify(value);
     return { label, description: label, value };
   });
   // A quoted fallback can collide with a literal label; quote every value in that case.
@@ -81,7 +81,7 @@ function enumOptions(entries: unknown): Option[] | undefined {
 function titledOption(entry: unknown): Option | undefined {
   const option = unknownRecord(entry);
   const label = text(option?.title) ?? text(option?.const);
-  return typeof option?.const === "string" && label !== undefined
+  return typeof option?.const === 'string' && label !== undefined
     ? { label, description: text(option.description) ?? label, value: option.const }
     : undefined;
 }
@@ -90,10 +90,10 @@ function parseField(
   property: Readonly<Record<string, unknown>>,
 ): { readonly field: Field; readonly options: Option[] } | undefined {
   switch (property.type) {
-    case "string": {
+    case 'string': {
       // ACP treats a null `enum` or `oneOf` like an omitted one.
       if ((property.enum ?? property.oneOf ?? undefined) === undefined) {
-        return { field: { kind: "text" }, options: [] };
+        return { field: { kind: 'text' }, options: [] };
       }
       const options = Array.isArray(property.oneOf)
         ? choiceOptions(property.oneOf, titledOption)
@@ -101,15 +101,15 @@ function parseField(
       return options === undefined
         ? undefined
         : {
-            field: { kind: "choice", values: new Set(options.map(optionValue)) },
+            field: { kind: 'choice', values: new Set(options.map(optionValue)) },
             options,
           };
     }
-    case "array": {
+    case 'array': {
       // String items list plain values in `enum`; titled items list `{ const, title }` in `anyOf`.
       const items = unknownRecord(property.items);
       const options =
-        items?.type === "string"
+        items?.type === 'string'
           ? enumOptions(items.enum)
           : items !== undefined && items.type === undefined
             ? choiceOptions(items.anyOf, titledOption)
@@ -117,23 +117,23 @@ function parseField(
       if (options === undefined) return undefined;
       // The schema decode already limits counts to non-negative integers.
       const values = new Set(options.map(optionValue));
-      const minItems = typeof property.minItems === "number" ? property.minItems : 0;
-      const maxItems = typeof property.maxItems === "number" ? property.maxItems : Infinity;
+      const minItems = typeof property.minItems === 'number' ? property.minItems : 0;
+      const maxItems = typeof property.maxItems === 'number' ? property.maxItems : Infinity;
       // Empty-only questions carry no choice worth asking.
       if (maxItems === 0 || minItems > maxItems || minItems > values.size) return undefined;
-      return { field: { kind: "multiChoice", values, minItems, maxItems }, options };
+      return { field: { kind: 'multiChoice', values, minItems, maxItems }, options };
     }
-    case "boolean":
+    case 'boolean':
       return {
-        field: { kind: "boolean" },
+        field: { kind: 'boolean' },
         options: [
-          { label: "true", description: "Yes", value: "true" },
-          { label: "false", description: "No", value: "false" },
+          { label: 'true', description: 'Yes', value: 'true' },
+          { label: 'false', description: 'No', value: 'false' },
         ],
       };
-    case "number":
-    case "integer":
-      return { field: { kind: "number", integer: property.type === "integer" }, options: [] };
+    case 'number':
+    case 'integer':
+      return { field: { kind: 'number', integer: property.type === 'integer' }, options: [] };
     default:
       return undefined;
   }
@@ -148,29 +148,29 @@ function typedAnswer(
   answer: unknown,
 ): EffectAcpSchema.ElicitationContentValue | undefined {
   switch (field.kind) {
-    case "text":
-      return typeof answer === "string" ? answer : undefined;
-    case "boolean":
-      if (typeof answer === "boolean") return answer;
-      return answer === "true" ? true : answer === "false" ? false : undefined;
-    case "number": {
+    case 'text':
+      return typeof answer === 'string' ? answer : undefined;
+    case 'boolean':
+      if (typeof answer === 'boolean') return answer;
+      return answer === 'true' ? true : answer === 'false' ? false : undefined;
+    case 'number': {
       const parsed =
-        typeof answer === "number"
+        typeof answer === 'number'
           ? answer
-          : typeof answer === "string" && answer.trim().length > 0
+          : typeof answer === 'string' && answer.trim().length > 0
             ? Number(answer.trim())
             : Number.NaN;
       if (!Number.isFinite(parsed)) return undefined;
       return field.integer && !Number.isInteger(parsed) ? undefined : parsed;
     }
-    case "choice":
-      return typeof answer === "string" && field.values.has(answer) ? answer : undefined;
-    case "multiChoice": {
+    case 'choice':
+      return typeof answer === 'string' && field.values.has(answer) ? answer : undefined;
+    case 'multiChoice': {
       if (!Array.isArray(answer)) return undefined;
       const selected = [
         ...new Set(
           answer.filter(
-            (entry): entry is string => typeof entry === "string" && field.values.has(entry),
+            (entry): entry is string => typeof entry === 'string' && field.values.has(entry),
           ),
         ),
       ];
@@ -187,7 +187,7 @@ function typedAnswer(
 function requiredIds(schema: Readonly<Record<string, unknown>> | undefined): ReadonlySet<string> {
   return new Set(
     Array.isArray(schema?.required)
-      ? schema.required.filter((key): key is string => typeof key === "string")
+      ? schema.required.filter((key): key is string => typeof key === 'string')
       : [],
   );
 }
@@ -217,7 +217,7 @@ export function withOptionalChoices(
       form.questions.some(
         (question) => required.has(question.id) && !Object.hasOwn(answers, question.id),
       )
-        ? { action: "cancel" }
+        ? { action: 'cancel' }
         : form.respond(answers),
   };
 }
@@ -250,9 +250,9 @@ export function parseElicitationForm(
   // Multi-select keeps both fields, since it can answer with options and text.
   const companions = new Map<string, string>();
   for (const [id, field] of fields) {
-    if (field.kind !== "choice" || required.has(id)) continue;
+    if (field.kind !== 'choice' || required.has(id)) continue;
     const companionId = [`${id}__other`, `${id}_other`].find(
-      (candidate) => fields.get(candidate)?.kind === "text" && !required.has(candidate),
+      (candidate) => fields.get(candidate)?.kind === 'text' && !required.has(candidate),
     );
     if (companionId !== undefined) {
       companions.set(id, companionId);
@@ -269,18 +269,18 @@ export function parseElicitationForm(
       header: text(property.title) ?? `Question ${questions.length + 1}`,
       question: text(property.description) ?? message,
       options,
-      ...(kind === "text" ||
-      kind === "number" ||
+      ...(kind === 'text' ||
+      kind === 'number' ||
       companions.has(id) ||
-      (allowOther && kind === "choice")
+      (allowOther && kind === 'choice')
         ? {}
         : { allowCustomAnswer: false }),
-      ...(kind === "multiChoice" ? { multiSelect: true } : {}),
+      ...(kind === 'multiChoice' ? { multiSelect: true } : {}),
       // An empty selection answers "none" unless the schema demands a choice.
-      ...(field?.kind === "multiChoice" && field.minItems > 0 && required.has(id)
+      ...(field?.kind === 'multiChoice' && field.minItems > 0 && required.has(id)
         ? { required: true }
         : {}),
-      ...(kind !== "multiChoice" && !required.has(id) ? { required: false } : {}),
+      ...(kind !== 'multiChoice' && !required.has(id) ? { required: false } : {}),
     });
   }
   return {
@@ -295,12 +295,12 @@ export function parseElicitationForm(
         if (typed !== undefined) entries.push([id, typed]);
         else if (
           allowOther &&
-          field.kind === "choice" &&
-          typeof answer === "string" &&
-          answer.trim() !== ""
+          field.kind === 'choice' &&
+          typeof answer === 'string' &&
+          answer.trim() !== ''
         ) {
           entries.push([id, answer]);
-        } else if (companionId !== undefined && typeof answer === "string") {
+        } else if (companionId !== undefined && typeof answer === 'string') {
           entries.push([companionId, answer]);
         } else if (required.has(id)) return undefined;
       }

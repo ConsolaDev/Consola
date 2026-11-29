@@ -2,9 +2,9 @@ import {
   CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
-} from "@consola/harness-core";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/harness-core';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const KiroSettings = makeProviderSettingsSchema(
   {
@@ -13,11 +13,11 @@ export const KiroSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("kiro-cli").pipe(
+    binaryPath: makeBinaryPathSetting('kiro-cli').pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Kiro CLI binary.",
-        providerSettingsForm: { placeholder: "kiro-cli", clearWhenEmpty: "omit" },
+        title: 'Binary path',
+        description: 'Path to the Kiro CLI binary.',
+        providerSettingsForm: { placeholder: 'kiro-cli', clearWhenEmpty: 'omit' },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -26,7 +26,7 @@ export const KiroSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath"],
+    order: ['binaryPath'],
   },
 );
 export type KiroSettings = typeof KiroSettings.Type;

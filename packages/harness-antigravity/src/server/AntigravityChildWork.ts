@@ -1,27 +1,27 @@
 // @effect-diagnostics nodeBuiltinImport:off -- node:sqlite reads the native session database read-only.
-import * as NodeFS from "node:fs";
-import * as NodeFSP from "node:fs/promises";
-import * as NodeSqlite from "node:sqlite";
-import * as NodeURL from "node:url";
+import * as NodeFS from 'node:fs';
+import * as NodeFSP from 'node:fs/promises';
+import * as NodeSqlite from 'node:sqlite';
+import * as NodeURL from 'node:url';
 
 import type {
   OrchestrationV2NativeChildStep,
   OrchestrationV2NativeChildWork,
-} from "@consola/conversation";
-import type { AcpSubagentTranscriptEntry } from "@consola/harness-acp/server/adapter";
-import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import type { AcpSubagentTranscriptEntry } from '@consola/harness-acp/server/adapter';
+import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 
-import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
+import { antigravityManagedPath, antigravityProfileRoot } from './AntigravityProfilePaths.ts';
 import {
   boundAntigravityToolText,
   isCutAntigravityToolText,
   sanitizeAntigravityToolPayload,
-} from "./AntigravityProtocol.ts";
+} from './AntigravityProtocol.ts';
 
 // Field numbers from the runtime's trajectory protos (exa.cortex_pb).
 const STEP_METADATA = 5;
@@ -46,7 +46,7 @@ const MAX_MESSAGE_FILES = 256;
 const MAX_DETACHED_CHILDREN = 64;
 
 /** T3's title for a batch whose launch text it never saw. */
-export const ANTIGRAVITY_SUBAGENT_BATCH_TITLE = "Antigravity subagent batch";
+export const ANTIGRAVITY_SUBAGENT_BATCH_TITLE = 'Antigravity subagent batch';
 
 interface AntigravityChildLaunch {
   readonly role: string;
@@ -73,20 +73,20 @@ const MAX_SWARM_ADD_LAUNCHES = 64;
 
 function swarmAddLaunches(input: unknown): ReadonlyArray<AntigravityChildLaunch> | undefined {
   const decoded = Option.getOrUndefined(decodeSwarmAddInput(input));
-  if (decoded === undefined || decoded.action.trim().toLowerCase() !== "add") return undefined;
-  const baseName = decoded.name?.trim().replace(/^@/, "") ?? "";
-  const brief = decoded.brief?.trim() ?? "";
+  if (decoded === undefined || decoded.action.trim().toLowerCase() !== 'add') return undefined;
+  const baseName = decoded.name?.trim().replace(/^@/, '') ?? '';
+  const brief = decoded.brief?.trim() ?? '';
   const tasks = decoded.tasks ?? [];
   const requestedCount =
     decoded.n !== undefined && Number.isFinite(decoded.n) ? Math.trunc(decoded.n) : 0;
   const count = Math.min(Math.max(tasks.length, requestedCount, 1), MAX_SWARM_ADD_LAUNCHES);
   const roleSuffix =
-    decoded.role !== undefined && decoded.role.trim().length > 0 && decoded.role !== "worker"
+    decoded.role !== undefined && decoded.role.trim().length > 0 && decoded.role !== 'worker'
       ? ` (${decoded.role.trim()})`
-      : "";
+      : '';
 
   if (count === 1) {
-    const task = tasks[0]?.trim() ?? "";
+    const task = tasks[0]?.trim() ?? '';
     const prompt = brief.length > 0 && task.length > 0 ? `${brief}\n\n${task}` : brief || task;
     return [
       {
@@ -97,7 +97,7 @@ function swarmAddLaunches(input: unknown): ReadonlyArray<AntigravityChildLaunch>
   }
 
   return Array.from({ length: count }, (_, index) => {
-    const task = tasks[index]?.trim() ?? "";
+    const task = tasks[index]?.trim() ?? '';
     const prompt = brief.length > 0 && task.length > 0 ? `${brief}\n\n${task}` : task || brief;
     const role =
       baseName.length > 0
@@ -113,7 +113,7 @@ export function antigravitySubagentLaunches(
 ): ReadonlyArray<AntigravityChildLaunch> | undefined {
   const classic = Option.getOrUndefined(
     Option.map(decodeLaunchInput(input), (decoded) =>
-      ("Subagents" in decoded ? decoded.Subagents : [decoded]).map((entry) => ({
+      ('Subagents' in decoded ? decoded.Subagents : [decoded]).map((entry) => ({
         role: entry.Role,
         prompt: entry.Prompt,
       })),
@@ -130,8 +130,8 @@ export function describeAntigravitySubagentLaunches(
   return launches.length === 1 && only !== undefined
     ? { title: only.role, prompt: only.prompt }
     : {
-        title: launches.map((launch) => launch.role).join(", "),
-        prompt: launches.map((launch) => `${launch.role}\n${launch.prompt}`).join("\n\n"),
+        title: launches.map((launch) => launch.role).join(', '),
+        prompt: launches.map((launch) => `${launch.role}\n${launch.prompt}`).join('\n\n'),
       };
 }
 
@@ -143,11 +143,11 @@ export function protoFields(bytes: Uint8Array): ReadonlyArray<readonly [number, 
     let value = 0;
     for (let shift = 0; shift < 64; shift += 7) {
       const byte = bytes[offset++];
-      if (byte === undefined) throw new Error("Truncated varint");
+      if (byte === undefined) throw new Error('Truncated varint');
       value += (byte & 0x7f) * 2 ** shift;
       if (byte < 0x80) return value;
     }
-    throw new Error("Overlong varint");
+    throw new Error('Overlong varint');
   };
   while (offset < bytes.length) {
     const key = varint();
@@ -158,17 +158,17 @@ export function protoFields(bytes: Uint8Array): ReadonlyArray<readonly [number, 
     else if (wire === 5) offset += 4;
     else if (wire === 2) {
       const length = varint();
-      if (offset + length > bytes.length) throw new Error("Truncated field");
+      if (offset + length > bytes.length) throw new Error('Truncated field');
       fields.push([field, bytes.subarray(offset, offset + length)]);
       offset += length;
-    } else throw new Error("Unsupported wire type");
+    } else throw new Error('Unsupported wire type');
   }
-  if (offset > bytes.length) throw new Error("Truncated field");
+  if (offset > bytes.length) throw new Error('Truncated field');
   return fields;
 }
 
 // Keep a leading byte order mark: Consola stores launch text with it.
-const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const textDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const messages = (bytes: Uint8Array, field: number) =>
   protoFields(bytes).flatMap(([number, value]) => (number === field ? [value] : []));
 const message = (bytes: Uint8Array | undefined, field: number) =>
@@ -204,15 +204,15 @@ const decodeInvokeRecord = safely((payload): InvokeRecord | undefined => {
   const invoke = message(payload, STEP_INVOKE_SUBAGENT);
   if (invoke === undefined) return undefined;
   const children = messages(invoke, INVOKE_RESULTS).map((result) => ({
-    conversationId: text(result, 1) ?? "",
-    logUri: text(result, 2) ?? "",
+    conversationId: text(result, 1) ?? '',
+    logUri: text(result, 2) ?? '',
   }));
   if (!children.every((child) => NATIVE_ID.test(child.conversationId))) return undefined;
   return {
     toolCallId: text(message(message(payload, STEP_METADATA), METADATA_TOOL_CALL), 1),
     launches: messages(invoke, INVOKE_SPECS).map((spec) => ({
-      role: text(spec, 2) ?? "",
-      prompt: text(spec, 3) ?? "",
+      role: text(spec, 2) ?? '',
+      prompt: text(spec, 3) ?? '',
     })),
     children,
   };
@@ -223,14 +223,14 @@ const plannerInvokeCallIds = safely((payload): ReadonlyArray<string> => {
   if (planner === undefined) return [];
   return messages(planner, PLANNER_TOOL_CALLS).flatMap((call) => {
     const id = text(call, 1);
-    return text(call, 2) === "invoke_subagent" && id !== undefined ? [id] : [];
+    return text(call, 2) === 'invoke_subagent' && id !== undefined ? [id] : [];
   });
 });
 
 const payloadOf = (row: unknown) =>
   row !== null &&
-  typeof row === "object" &&
-  "step_payload" in row &&
+  typeof row === 'object' &&
+  'step_payload' in row &&
   row.step_payload instanceof Uint8Array
     ? row.step_payload
     : undefined;
@@ -244,7 +244,7 @@ const plannerCallIdsAt = (database: NodeSqlite.DatabaseSync, plannerIdx: number)
   const planner = payloadOf(
     database
       .prepare(
-        "SELECT step_payload FROM steps WHERE idx = ? AND step_format = 0 AND length(step_payload) <= ?",
+        'SELECT step_payload FROM steps WHERE idx = ? AND step_format = 0 AND length(step_payload) <= ?',
       )
       .get(plannerIdx, MAX_STEP_BYTES),
   );
@@ -281,10 +281,10 @@ function findInvokeRecord(
     for (const row of database
       .prepare(
         // SQLite returns only in-bound payloads, so an oversized row never reaches this process.
-        "SELECT length(step_payload) AS size, CASE WHEN length(step_payload) <= ? THEN step_payload END AS step_payload FROM steps WHERE step_type = ? AND step_format = 0 AND idx > ? ORDER BY idx",
+        'SELECT length(step_payload) AS size, CASE WHEN length(step_payload) <= ? THEN step_payload END AS step_payload FROM steps WHERE step_type = ? AND step_format = 0 AND idx > ? ORDER BY idx',
       )
       .iterate(MAX_STEP_BYTES, INVOKE_SUBAGENT_STEP_TYPE, plannerIdx)) {
-      const size = row !== null && typeof row === "object" && "size" in row ? Number(row.size) : 0;
+      const size = row !== null && typeof row === 'object' && 'size' in row ? Number(row.size) : 0;
       rows += 1;
       bytes += size;
       if (rows > MAX_INVOKE_ROWS || size > MAX_STEP_BYTES || bytes > MAX_SCAN_BYTES)
@@ -297,7 +297,7 @@ function findInvokeRecord(
   }
   const totals = database
     .prepare(
-      "SELECT count(*) AS rows, coalesce(sum(length(step_payload)), 0) AS bytes, coalesce(max(length(step_payload)), 0) AS largest, sum(step_format != 0) AS other FROM steps WHERE step_type = ?",
+      'SELECT count(*) AS rows, coalesce(sum(length(step_payload)), 0) AS bytes, coalesce(max(length(step_payload)), 0) AS largest, sum(step_format != 0) AS other FROM steps WHERE step_type = ?',
     )
     .get(INVOKE_SUBAGENT_STEP_TYPE);
   const total = (key: string) =>
@@ -306,10 +306,10 @@ function findInvokeRecord(
     launch.title === input.launch.title && launch.prompt === input.launch.prompt;
   if (
     input.siblings.some(sameText) ||
-    total("rows") > MAX_INVOKE_ROWS ||
-    total("bytes") > MAX_SCAN_BYTES ||
-    total("largest") > MAX_STEP_BYTES ||
-    total("other") > 0
+    total('rows') > MAX_INVOKE_ROWS ||
+    total('bytes') > MAX_SCAN_BYTES ||
+    total('largest') > MAX_STEP_BYTES ||
+    total('other') > 0
   ) {
     return undefined;
   }
@@ -335,7 +335,7 @@ function findInvokeRecord(
   }
   const matches: Array<InvokeRecord> = [];
   for (const row of database
-    .prepare("SELECT step_payload FROM steps WHERE step_type = ? ORDER BY idx")
+    .prepare('SELECT step_payload FROM steps WHERE step_type = ? ORDER BY idx')
     .iterate(INVOKE_SUBAGENT_STEP_TYPE)) {
     const payload = payloadOf(row);
     const record = payload === undefined ? undefined : decodeInvokeRecord(payload);
@@ -384,30 +384,30 @@ const ASSISTANT_TEXT_CAP = 32_000;
 const TOOL_OUTPUT_CAP = 8_000;
 
 const READ_TOOL_NAMES = new Set([
-  "read_file",
-  "view_file",
-  "view_file_outline",
-  "view_code_item",
-  "list_dir",
+  'read_file',
+  'view_file',
+  'view_file_outline',
+  'view_code_item',
+  'list_dir',
 ]);
 const EDIT_TOOL_NAMES = new Set([
-  "edit_file",
-  "write_file",
-  "write_to_file",
-  "replace_file_content",
-  "multi_replace_file_content",
+  'edit_file',
+  'write_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
 ]);
-const EXECUTE_TOOL_NAMES = new Set(["run_command", "bash", "shell"]);
-const FILE_SEARCH_TOOL_NAMES = new Set(["grep_search", "find_by_name", "glob", "ripgrep"]);
-const WEB_SEARCH_TOOL_NAMES = new Set(["search_web", "web_search"]);
-const WEB_FETCH_TOOL_NAMES = new Set(["read_url_content", "fetch_url"]);
+const EXECUTE_TOOL_NAMES = new Set(['run_command', 'bash', 'shell']);
+const FILE_SEARCH_TOOL_NAMES = new Set(['grep_search', 'find_by_name', 'glob', 'ripgrep']);
+const WEB_SEARCH_TOOL_NAMES = new Set(['search_web', 'web_search']);
+const WEB_FETCH_TOOL_NAMES = new Set(['read_url_content', 'fetch_url']);
 
 const NON_TOOL_RESULT_STEP_TYPES = new Set([
-  "PLANNER_RESPONSE",
-  "SYSTEM_MESSAGE",
-  "USER_INPUT",
-  "CHECKPOINT",
-  "ERROR_MESSAGE",
+  'PLANNER_RESPONSE',
+  'SYSTEM_MESSAGE',
+  'USER_INPUT',
+  'CHECKPOINT',
+  'ERROR_MESSAGE',
 ]);
 
 function parseTranscriptTimestamp(value: string | undefined): DateTime.Utc | undefined {
@@ -421,7 +421,7 @@ function stringField(
   if (record === undefined) return undefined;
   for (const key of keys) {
     const value = record[key];
-    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim();
   }
   return undefined;
 }
@@ -433,14 +433,14 @@ function rawStringField(
   if (record === undefined) return undefined;
   for (const key of keys) {
     const value = record[key];
-    if (typeof value === "string") return value;
+    if (typeof value === 'string') return value;
   }
   return undefined;
 }
 
 // Linear scan: transcript content is untrusted and can be hundreds of KiB, so no backtracking regex.
 function deliveredSystemMessageBody(content: string): string | undefined {
-  const openTag = "<SYSTEM_MESSAGE>";
+  const openTag = '<SYSTEM_MESSAGE>';
   for (
     let open = content.indexOf(openTag);
     open !== -1;
@@ -449,11 +449,11 @@ function deliveredSystemMessageBody(content: string): string | undefined {
     let start = open + openTag.length;
     let sawNewline = false;
     while (start < content.length && /\s/u.test(content[start]!)) {
-      if (content[start] === "\n") sawNewline = true;
+      if (content[start] === '\n') sawNewline = true;
       start += 1;
     }
-    if (!sawNewline || !content.startsWith("[Message]", start)) continue;
-    const close = content.indexOf("</SYSTEM_MESSAGE>", start);
+    if (!sawNewline || !content.startsWith('[Message]', start)) continue;
+    const close = content.indexOf('</SYSTEM_MESSAGE>', start);
     return content.slice(start, close === -1 ? undefined : close).trim();
   }
   return undefined;
@@ -464,9 +464,9 @@ function extractDeliveredSystemMessage(content: string | undefined): string | un
   if (content === undefined) return undefined;
   const inner =
     deliveredSystemMessageBody(content) ??
-    (content.trimStart().startsWith("[Message]") ? content.trim() : undefined);
+    (content.trimStart().startsWith('[Message]') ? content.trim() : undefined);
   if (inner === undefined) return undefined;
-  const contentMarker = " content=";
+  const contentMarker = ' content=';
   const contentIndex = inner.indexOf(contentMarker);
   if (contentIndex === -1) return undefined;
   const text = inner.slice(contentIndex + contentMarker.length).trim();
@@ -478,10 +478,10 @@ function cleanToolResultContent(content: string | undefined): string | undefined
   if (content === undefined) return undefined;
   const lines = content.split(/\r?\n/u);
   let index = 0;
-  while (index < lines.length && /^(?:Created At|Completed At):\s+/u.test(lines[index] ?? "")) {
+  while (index < lines.length && /^(?:Created At|Completed At):\s+/u.test(lines[index] ?? '')) {
     index += 1;
   }
-  const cleaned = lines.slice(index).join("\n").trim();
+  const cleaned = lines.slice(index).join('\n').trim();
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
@@ -489,39 +489,39 @@ function transcriptStepToolStatus(
   resultStep: TranscriptStep | undefined,
   finalize: boolean,
 ): {
-  readonly status: NonNullable<AcpToolCallState["status"]>;
-  readonly projectedStatus?: "interrupted" | undefined;
+  readonly status: NonNullable<AcpToolCallState['status']>;
+  readonly projectedStatus?: 'interrupted' | undefined;
 } {
   if (resultStep === undefined) {
     return finalize
-      ? { status: "failed", projectedStatus: "interrupted" }
-      : { status: "inProgress" };
+      ? { status: 'failed', projectedStatus: 'interrupted' }
+      : { status: 'inProgress' };
   }
   const normalized = resultStep.status?.trim().toUpperCase();
   if (
-    normalized === "ERROR" ||
-    normalized === "FAILED" ||
-    normalized === "CANCELED" ||
-    normalized === "CANCELLED"
+    normalized === 'ERROR' ||
+    normalized === 'FAILED' ||
+    normalized === 'CANCELED' ||
+    normalized === 'CANCELLED'
   ) {
-    return { status: "failed" };
+    return { status: 'failed' };
   }
-  if (normalized === "RUNNING" || normalized === "PENDING" || normalized === "IN_PROGRESS") {
+  if (normalized === 'RUNNING' || normalized === 'PENDING' || normalized === 'IN_PROGRESS') {
     return finalize
-      ? { status: "failed", projectedStatus: "interrupted" }
-      : { status: "inProgress" };
+      ? { status: 'failed', projectedStatus: 'interrupted' }
+      : { status: 'inProgress' };
   }
-  return { status: "completed" };
+  return { status: 'completed' };
 }
 
 function transcriptToolCallToAcpState(input: {
   readonly toolCallId: string;
-  readonly call: NonNullable<TranscriptStep["tool_calls"]>[number];
+  readonly call: NonNullable<TranscriptStep['tool_calls']>[number];
   readonly resultStep: TranscriptStep | undefined;
   readonly finalize: boolean;
 }): {
   readonly toolCall: AcpToolCallState;
-  readonly projectedStatus?: "interrupted" | undefined;
+  readonly projectedStatus?: 'interrupted' | undefined;
 } {
   const decodedArgs = toolArguments(input.call.args);
   const rawInput = Predicate.isObject(decodedArgs)
@@ -531,32 +531,32 @@ function transcriptToolCallToAcpState(input: {
   const errorText = input.resultStep?.error?.trim();
   const contentText = cleanToolResultContent(input.resultStep?.content);
   const outputText =
-    status === "failed" ? errorText || contentText : (contentText ?? (errorText || undefined));
+    status === 'failed' ? errorText || contentText : (contentText ?? (errorText || undefined));
   const boundedOutput =
     outputText === undefined ? undefined : boundAntigravityToolText(outputText, TOOL_OUTPUT_CAP);
   const sanitizedInput = sanitizeAntigravityToolPayload(rawInput ?? decodedArgs);
   const sanitizedInputRecord = Predicate.isObject(sanitizedInput)
     ? (sanitizedInput as Record<string, unknown>)
     : undefined;
-  const toolSummary = stringField(rawInput, ["toolSummary"]);
+  const toolSummary = stringField(rawInput, ['toolSummary']);
   const name = input.call.name.trim();
   const lower = name.toLowerCase();
 
   if (READ_TOOL_NAMES.has(lower)) {
     const targetPath = stringField(rawInput, [
-      "Path",
-      "AbsolutePath",
-      "File",
-      "DirectoryPath",
-      "path",
-      "file_path",
-      "filePath",
+      'Path',
+      'AbsolutePath',
+      'File',
+      'DirectoryPath',
+      'path',
+      'file_path',
+      'filePath',
     ]);
     return {
       projectedStatus,
       toolCall: {
         toolCallId: input.toolCallId,
-        kind: "read",
+        kind: 'read',
         status,
         ...(targetPath === undefined ? { title: toolSummary ?? name } : {}),
         data: {
@@ -570,27 +570,27 @@ function transcriptToolCallToAcpState(input: {
 
   if (EDIT_TOOL_NAMES.has(lower)) {
     const targetPath = stringField(rawInput, [
-      "Path",
-      "TargetFile",
-      "AbsolutePath",
-      "path",
-      "file_path",
-      "filePath",
+      'Path',
+      'TargetFile',
+      'AbsolutePath',
+      'path',
+      'file_path',
+      'filePath',
     ]);
-    const oldText = rawStringField(rawInput, ["Target", "TargetContent", "old_str", "oldText"]);
+    const oldText = rawStringField(rawInput, ['Target', 'TargetContent', 'old_str', 'oldText']);
     const newText = rawStringField(rawInput, [
-      "Replacement",
-      "ReplacementContent",
-      "Content",
-      "CodeContent",
-      "new_str",
-      "newText",
+      'Replacement',
+      'ReplacementContent',
+      'Content',
+      'CodeContent',
+      'new_str',
+      'newText',
     ]);
     const diffContent =
       targetPath !== undefined && newText !== undefined
         ? [
             {
-              type: "diff",
+              type: 'diff',
               path: targetPath,
               ...(oldText === undefined
                 ? {}
@@ -603,7 +603,7 @@ function transcriptToolCallToAcpState(input: {
       projectedStatus,
       toolCall: {
         toolCallId: input.toolCallId,
-        kind: "edit",
+        kind: 'edit',
         status,
         ...(targetPath === undefined ? { title: toolSummary ?? name } : {}),
         data: {
@@ -618,23 +618,23 @@ function transcriptToolCallToAcpState(input: {
 
   if (EXECUTE_TOOL_NAMES.has(lower)) {
     const command = stringField(rawInput, [
-      "CommandLine",
-      "command_line",
-      "commandLine",
-      "command",
+      'CommandLine',
+      'command_line',
+      'commandLine',
+      'command',
     ]);
     const cwd = stringField(rawInput, [
-      "Cwd",
-      "WorkingDirectory",
-      "working_dir",
-      "workingDir",
-      "cwd",
+      'Cwd',
+      'WorkingDirectory',
+      'working_dir',
+      'workingDir',
+      'cwd',
     ]);
     return {
       projectedStatus,
       toolCall: {
         toolCallId: input.toolCallId,
-        kind: "execute",
+        kind: 'execute',
         status,
         title: toolSummary ?? command ?? name,
         ...(command === undefined ? {} : { command }),
@@ -649,13 +649,13 @@ function transcriptToolCallToAcpState(input: {
   }
 
   if (FILE_SEARCH_TOOL_NAMES.has(lower)) {
-    const query = stringField(rawInput, ["Query", "Pattern", "query", "pattern"]);
+    const query = stringField(rawInput, ['Query', 'Pattern', 'query', 'pattern']);
     const searchPath = stringField(rawInput, [
-      "SearchPath",
-      "SearchDirectory",
-      "DirectoryPath",
-      "path",
-      "Path",
+      'SearchPath',
+      'SearchDirectory',
+      'DirectoryPath',
+      'path',
+      'Path',
     ]);
     const normalizedInput = {
       ...sanitizedInputRecord,
@@ -666,7 +666,7 @@ function transcriptToolCallToAcpState(input: {
       projectedStatus,
       toolCall: {
         toolCallId: input.toolCallId,
-        kind: "search",
+        kind: 'search',
         status,
         ...(toolSummary === undefined ? {} : { title: toolSummary }),
         data: {
@@ -679,16 +679,16 @@ function transcriptToolCallToAcpState(input: {
   }
 
   if (WEB_SEARCH_TOOL_NAMES.has(lower)) {
-    const query = stringField(rawInput, ["query", "Query", "search_query", "q"]);
+    const query = stringField(rawInput, ['query', 'Query', 'search_query', 'q']);
     return {
       projectedStatus,
       toolCall: {
         toolCallId: input.toolCallId,
-        kind: "search",
+        kind: 'search',
         status,
-        title: "Web search",
+        title: 'Web search',
         data: {
-          title: "Web search",
+          title: 'Web search',
           rawInput: {
             ...sanitizedInputRecord,
             ...(query === undefined ? {} : { query }),
@@ -700,12 +700,12 @@ function transcriptToolCallToAcpState(input: {
   }
 
   if (WEB_FETCH_TOOL_NAMES.has(lower)) {
-    const url = stringField(rawInput, ["Url", "url", "URL"]);
+    const url = stringField(rawInput, ['Url', 'url', 'URL']);
     return {
       projectedStatus,
       toolCall: {
         toolCallId: input.toolCallId,
-        kind: "fetch",
+        kind: 'fetch',
         status,
         title: toolSummary ?? name,
         data: {
@@ -717,12 +717,12 @@ function transcriptToolCallToAcpState(input: {
     };
   }
 
-  const title = name.startsWith("mcp_") ? `Run ${name}` : (toolSummary ?? name);
+  const title = name.startsWith('mcp_') ? `Run ${name}` : (toolSummary ?? name);
   return {
     projectedStatus,
     toolCall: {
       toolCallId: input.toolCallId,
-      kind: "other",
+      kind: 'other',
       status,
       title,
       data: {
@@ -747,11 +747,11 @@ export function transcriptToSubagentEntries(
     readonly finalize?: boolean | undefined;
   },
 ): ReadonlyArray<AcpSubagentTranscriptEntry> {
-  const steps = contents.split("\n").flatMap((line) => {
+  const steps = contents.split('\n').flatMap((line) => {
     const decoded = decodeTranscriptLine(line);
     return Option.isSome(decoded) ? [decoded.value] : [];
   });
-  const prefix = options.childPrefix ?? "";
+  const prefix = options.childPrefix ?? '';
   const label = options.childLabel?.trim() || undefined;
   const finalize = options.finalize === true;
   const launchPrompt = options.prompt.trim();
@@ -761,19 +761,19 @@ export function transcriptToSubagentEntries(
     const step = steps[index]!;
     const createdAt = parseTranscriptTimestamp(step.created_at);
 
-    if (step.type === "CHECKPOINT") continue;
+    if (step.type === 'CHECKPOINT') continue;
 
-    if (step.type === "SYSTEM_MESSAGE") {
+    if (step.type === 'SYSTEM_MESSAGE') {
       if (
         step.step_index === 0 &&
-        (launchPrompt === "" || step.content?.includes(launchPrompt) === true)
+        (launchPrompt === '' || step.content?.includes(launchPrompt) === true)
       ) {
         continue;
       }
       const delivered = extractDeliveredSystemMessage(step.content);
       if (delivered !== undefined) {
         entries.push({
-          kind: "user_message",
+          kind: 'user_message',
           itemId: `${prefix}step:${step.step_index}:user`,
           text: capText(delivered, ASSISTANT_TEXT_CAP),
           createdAt,
@@ -782,11 +782,11 @@ export function transcriptToSubagentEntries(
       continue;
     }
 
-    if (step.type === "USER_INPUT") {
+    if (step.type === 'USER_INPUT') {
       const text = step.content?.trim();
       if (text) {
         entries.push({
-          kind: "user_message",
+          kind: 'user_message',
           itemId: `${prefix}step:${step.step_index}:user`,
           text: capText(text, ASSISTANT_TEXT_CAP),
           createdAt,
@@ -795,11 +795,11 @@ export function transcriptToSubagentEntries(
       continue;
     }
 
-    if (step.type === "ERROR_MESSAGE") {
-      const message = (step.error ?? step.content ?? "").trim();
+    if (step.type === 'ERROR_MESSAGE') {
+      const message = (step.error ?? step.content ?? '').trim();
       if (message) {
         entries.push({
-          kind: "error",
+          kind: 'error',
           itemId: `${prefix}step:${step.step_index}:error`,
           message: capText(message, STEP_TEXT_CAP),
           createdAt,
@@ -808,19 +808,19 @@ export function transcriptToSubagentEntries(
       continue;
     }
 
-    if (step.type === "PLANNER_RESPONSE") {
+    if (step.type === 'PLANNER_RESPONSE') {
       const thinking = step.thinking?.trim();
       if (thinking) {
         const stepStatus = step.status?.trim().toUpperCase();
         const running =
           !finalize &&
-          (stepStatus === "RUNNING" || stepStatus === "PENDING" || stepStatus === "IN_PROGRESS");
+          (stepStatus === 'RUNNING' || stepStatus === 'PENDING' || stepStatus === 'IN_PROGRESS');
         entries.push({
-          kind: "reasoning",
+          kind: 'reasoning',
           itemId: `${prefix}step:${step.step_index}:thinking`,
-          title: label ? `${label} · Thinking` : "Thinking",
+          title: label ? `${label} · Thinking` : 'Thinking',
           text: capText(thinking, REASONING_TEXT_CAP),
-          status: running ? "running" : "completed",
+          status: running ? 'running' : 'completed',
           createdAt,
         });
       }
@@ -829,7 +829,7 @@ export function transcriptToSubagentEntries(
       if (content) {
         const capped = capText(content, ASSISTANT_TEXT_CAP);
         entries.push({
-          kind: "assistant_message",
+          kind: 'assistant_message',
           itemId: `${prefix}step:${step.step_index}:assistant`,
           text: label ? `**${label}**\n\n${capped}` : capped,
           createdAt,
@@ -843,7 +843,7 @@ export function transcriptToSubagentEntries(
         let cursor = index + 1;
         while (cursor < steps.length && resultSteps.length < calls.length) {
           const candidate = steps[cursor]!;
-          if (candidate.type === "CHECKPOINT") {
+          if (candidate.type === 'CHECKPOINT') {
             cursor += 1;
             continue;
           }
@@ -864,7 +864,7 @@ export function transcriptToSubagentEntries(
             finalize,
           });
           entries.push({
-            kind: "tool",
+            kind: 'tool',
             itemId,
             toolCall,
             ...(projectedStatus === undefined ? {} : { projectedStatus }),
@@ -876,11 +876,11 @@ export function transcriptToSubagentEntries(
     }
 
     // Any standalone error step outside a planner response still surfaces visibly.
-    if (step.status?.trim().toUpperCase() === "ERROR") {
-      const message = (step.error ?? cleanToolResultContent(step.content) ?? "").trim();
+    if (step.status?.trim().toUpperCase() === 'ERROR') {
+      const message = (step.error ?? cleanToolResultContent(step.content) ?? '').trim();
       if (message) {
         entries.push({
-          kind: "error",
+          kind: 'error',
           itemId: `${prefix}step:${step.step_index}:error`,
           message: capText(message, STEP_TEXT_CAP),
           createdAt,
@@ -899,7 +899,7 @@ const toolArguments = (args: unknown) =>
     ? Object.fromEntries(
         Object.entries(args).map(([key, value]) => [
           key,
-          typeof value === "string" ? Option.getOrElse(decodeArgument(value), () => value) : value,
+          typeof value === 'string' ? Option.getOrElse(decodeArgument(value), () => value) : value,
         ]),
       )
     : (args ?? {});
@@ -913,13 +913,13 @@ function transcriptSteps(
   prompt: string,
 ): ReadonlyArray<OrchestrationV2NativeChildStep> {
   const launchPrompt = prompt.trim();
-  return contents.split("\n").flatMap((line) =>
+  return contents.split('\n').flatMap((line) =>
     Option.match(decodeTranscriptLine(line), {
       onNone: () => [],
       onSome: (step) =>
         step.step_index === 0 &&
-        step.type === "SYSTEM_MESSAGE" &&
-        launchPrompt !== "" &&
+        step.type === 'SYSTEM_MESSAGE' &&
+        launchPrompt !== '' &&
         step.content?.includes(launchPrompt) === true
           ? []
           : [
@@ -929,7 +929,7 @@ function transcriptSteps(
                 status: step.status ?? null,
                 text:
                   step.content !== undefined || step.error !== undefined
-                    ? capText(step.content ?? step.error ?? "", STEP_TEXT_CAP)
+                    ? capText(step.content ?? step.error ?? '', STEP_TEXT_CAP)
                     : null,
                 toolCalls: (step.tool_calls ?? []).map((call) => ({
                   name: call.name,
@@ -944,21 +944,21 @@ function transcriptSteps(
 /** Reads the tail of the transcript at the named child's own unlinked profile path. */
 async function readChildTranscriptRaw(
   profileRoot: string,
-  child: InvokeRecord["children"][number],
+  child: InvokeRecord['children'][number],
   byteCap: number,
 ) {
   const expected = (
     await antigravityManagedPath(
       profileRoot,
       [
-        "antigravity-acp",
-        "brain",
+        'antigravity-acp',
+        'brain',
         child.conversationId,
-        ".system_generated",
-        "logs",
-        "transcript.jsonl",
+        '.system_generated',
+        'logs',
+        'transcript.jsonl',
       ],
-      "file",
+      'file',
     )
   )?.path;
   if (expected === undefined) return undefined;
@@ -987,10 +987,10 @@ async function readChildTranscriptRaw(
     let lineStart = 0;
     if (tailStart > 0) {
       const newline = bytes.indexOf(0x0a);
-      if (newline === -1) return { contents: "", truncated: true };
+      if (newline === -1) return { contents: '', truncated: true };
       lineStart = newline + 1;
     }
-    const contents = bytes.toString("utf8", lineStart);
+    const contents = bytes.toString('utf8', lineStart);
     return { contents, truncated: tailStart > 0 };
   } finally {
     await handle.close();
@@ -999,7 +999,7 @@ async function readChildTranscriptRaw(
 
 async function readChildTranscript(
   profileRoot: string,
-  child: InvokeRecord["children"][number],
+  child: InvokeRecord['children'][number],
   prompt: string,
   byteCap: number,
 ) {
@@ -1012,11 +1012,11 @@ async function readChildTranscript(
 }
 
 class AntigravityChildWorkReadError extends Schema.TaggedError<AntigravityChildWorkReadError>()(
-  "AntigravityChildWorkReadError",
+  'AntigravityChildWorkReadError',
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not read Antigravity subagent records.";
+    return 'Could not read Antigravity subagent records.';
   }
 }
 
@@ -1039,15 +1039,15 @@ async function resolveAntigravityInvokeRecord(
   if (input.childSessionId != null && NATIVE_ID.test(input.childSessionId)) {
     return {
       toolCallId: input.nativeTaskId,
-      launches: [{ role: input.launch.title ?? "", prompt: input.launch.prompt }],
+      launches: [{ role: input.launch.title ?? '', prompt: input.launch.prompt }],
       children: [{ conversationId: input.childSessionId }],
     };
   }
   const databasePath = (
     await antigravityManagedPath(
       profileRoot,
-      ["antigravity-acp", "conversations", `${input.rootSessionId}.db`],
-      "file",
+      ['antigravity-acp', 'conversations', `${input.rootSessionId}.db`],
+      'file',
     )
   )?.path;
   if (databasePath === undefined) return undefined;
@@ -1063,7 +1063,7 @@ async function resolveAntigravityInvokeRecord(
  * Reads standard timeline entries (thinking, typed tool calls, messages, errors) from the native
  * Antigravity child transcript(s) launched by a subagent call. Fails closed to an empty array.
  */
-export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubagentTranscript")(
+export const readAntigravitySubagentTranscript = Effect.fn('readAntigravitySubagentTranscript')(
   function* (input: {
     readonly profileDirectory: string;
     readonly rootSessionId: string;
@@ -1124,7 +1124,7 @@ export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubag
 );
 
 /** Children a subagent tool call launched, proven by the parent's own session record. */
-export const readAntigravityChildWork = Effect.fn("readAntigravityChildWork")(function* (input: {
+export const readAntigravityChildWork = Effect.fn('readAntigravityChildWork')(function* (input: {
   readonly profileDirectory: string;
   readonly rootSessionId: string;
   readonly nativeTaskId: string;
@@ -1150,13 +1150,13 @@ export const readAntigravityChildWork = Effect.fn("readAntigravityChildWork")(fu
           const transcript = await readChildTranscript(
             profileRoot,
             child,
-            launches[index]?.prompt ?? "",
+            launches[index]?.prompt ?? '',
             byteCap,
           ).catch(() => undefined);
           return {
             conversationId: child.conversationId,
-            role: launches[index]?.role ?? "",
-            prompt: launches[index]?.prompt ?? "",
+            role: launches[index]?.role ?? '',
+            prompt: launches[index]?.prompt ?? '',
             steps: transcript?.steps ?? null,
             truncated: transcript?.truncated ?? false,
           };
@@ -1208,19 +1208,19 @@ const decodeDetachedSubagent = Schema.decodeUnknownOption(
 
 /** A conversation's inbox. Throws past a bound or on a file it cannot read, so nothing is proven. */
 async function readInbox(profileRoot: string, conversationId: string) {
-  const directory = ["antigravity-acp", "brain", conversationId, ".system_generated", "messages"];
-  const inbox = await antigravityManagedPath(profileRoot, directory, "directory");
+  const directory = ['antigravity-acp', 'brain', conversationId, '.system_generated', 'messages'];
+  const inbox = await antigravityManagedPath(profileRoot, directory, 'directory');
   if (inbox === undefined) return [];
   // `read.json` is the runtime's read receipts, not a message.
   const names = (await NodeFSP.readdir(inbox.path)).filter(
-    (name) => name.endsWith(".json") && name !== "read.json",
+    (name) => name.endsWith('.json') && name !== 'read.json',
   );
-  if (names.length > MAX_MESSAGE_FILES) throw new Error("Too many messages");
+  if (names.length > MAX_MESSAGE_FILES) throw new Error('Too many messages');
   return Promise.all(
     names.map(async (name) => {
-      const file = await antigravityManagedPath(profileRoot, [...directory, name], "file");
-      if (file === undefined || file.info.size > MAX_STEP_BYTES) throw new Error("Unreadable");
-      return Option.getOrThrow(decodeChildMessage(await NodeFSP.readFile(file.path, "utf8")));
+      const file = await antigravityManagedPath(profileRoot, [...directory, name], 'file');
+      if (file === undefined || file.info.size > MAX_STEP_BYTES) throw new Error('Unreadable');
+      return Option.getOrThrow(decodeChildMessage(await NodeFSP.readFile(file.path, 'utf8')));
     }),
   );
 }
@@ -1233,14 +1233,14 @@ async function listDetachedChildIds(
 ): Promise<ReadonlyArray<string> | undefined> {
   const children = await antigravityManagedPath(
     profileRoot,
-    ["antigravity-acp", "brain", rootSessionId, ".system_generated", "subagents"],
-    "directory",
+    ['antigravity-acp', 'brain', rootSessionId, '.system_generated', 'subagents'],
+    'directory',
   );
   if (children === undefined) return undefined;
   const entries = await NodeFSP.readdir(children.path).catch(() => undefined);
   if (entries === undefined) return undefined;
   const childIds = entries.flatMap((name) =>
-    name.endsWith(".json") && NATIVE_ID.test(name.slice(0, -5)) ? [name.slice(0, -5)] : [],
+    name.endsWith('.json') && NATIVE_ID.test(name.slice(0, -5)) ? [name.slice(0, -5)] : [],
   );
   return childIds.length > MAX_DETACHED_CHILDREN ? undefined : childIds;
 }
@@ -1250,13 +1250,13 @@ function detachedLaunchCall(message: ChildMessage, rootSessionId: string) {
   const call = tool?.toolCall;
   return message.sender === rootSessionId &&
     (tool?.conversationId === undefined || tool.conversationId === rootSessionId) &&
-    (call?.name === "invoke_subagent" || call?.name === "swarm")
+    (call?.name === 'invoke_subagent' || call?.name === 'swarm')
     ? call
     : undefined;
 }
 
 function swarmRoleLabel(descriptorRole: string | undefined): string | undefined {
-  const trimmed = descriptorRole?.trim() ?? "";
+  const trimmed = descriptorRole?.trim() ?? '';
   const match = /^Swarm Worker \((.+)\)$/.exec(trimmed);
   return match?.[1] !== undefined ? `@${match[1].trim()}` : undefined;
 }
@@ -1293,11 +1293,11 @@ async function readDiskSwarmMembersByConversationId(
 ): Promise<ReadonlyMap<string, DiskSwarmMember>> {
   const file = await antigravityManagedPath(
     profileRoot,
-    ["antigravity-acp", "brain", rootSessionId, ".system_generated", "swarm", "members.json"],
-    "file",
+    ['antigravity-acp', 'brain', rootSessionId, '.system_generated', 'swarm', 'members.json'],
+    'file',
   );
   if (file === undefined || file.info.size > MAX_STEP_BYTES) return new Map();
-  const raw = await NodeFSP.readFile(file.path, "utf8").catch(() => undefined);
+  const raw = await NodeFSP.readFile(file.path, 'utf8').catch(() => undefined);
   if (raw === undefined) return new Map();
   const decoded = Option.getOrUndefined(decodeSwarmRoster(raw));
   const members = decoded?.members;
@@ -1306,10 +1306,10 @@ async function readDiskSwarmMembersByConversationId(
   for (const [name, member] of Object.entries(members)) {
     const convId = member.conversation_id;
     if (convId === undefined || !NATIVE_ID.test(convId)) continue;
-    const role = member.role ?? "worker";
-    if (role === "coordinator") continue;
-    const killed = member.desired_state === "KILLED" || member.phase === "KILLED";
-    const parked = member.wake_mode === "mentions" || member.wake_mode === "anything";
+    const role = member.role ?? 'worker';
+    if (role === 'coordinator') continue;
+    const killed = member.desired_state === 'KILLED' || member.phase === 'KILLED';
+    const parked = member.wake_mode === 'mentions' || member.wake_mode === 'anything';
     byConversation.set(convId, { name, role, killed, parked });
   }
   return byConversation;
@@ -1319,17 +1319,17 @@ async function readDetachedSubagent(profileRoot: string, rootSessionId: string, 
   const file = await antigravityManagedPath(
     profileRoot,
     [
-      "antigravity-acp",
-      "brain",
+      'antigravity-acp',
+      'brain',
       rootSessionId,
-      ".system_generated",
-      "subagents",
+      '.system_generated',
+      'subagents',
       `${childId}.json`,
     ],
-    "file",
+    'file',
   );
   if (file === undefined || file.info.size > MAX_STEP_BYTES) return undefined;
-  const contents = await NodeFSP.readFile(file.path, "utf8").catch(() => undefined);
+  const contents = await NodeFSP.readFile(file.path, 'utf8').catch(() => undefined);
   if (contents === undefined) return undefined;
   const record = Option.getOrUndefined(decodeDetachedSubagent(contents));
   return record !== undefined &&
@@ -1361,7 +1361,7 @@ async function findDetachedInvokeRecord(
     const subagent = await readDetachedSubagent(profileRoot, rootSessionId, childId);
     if (subagent === undefined) return undefined;
     const call = launchMessage.sourceMetadata?.tool?.toolCall;
-    const isSwarm = call?.name === "swarm";
+    const isSwarm = call?.name === 'swarm';
     const argumentsJson = call?.argumentsJson;
     const parsedArgs =
       argumentsJson === undefined
@@ -1373,7 +1373,7 @@ async function findDetachedInvokeRecord(
       isSwarm && descriptorLabel !== undefined
         ? (argLaunches?.find((entry) => entry.role.startsWith(descriptorLabel)) ?? {
             role: descriptorLabel,
-            prompt: launchMessage.content ?? argLaunches?.[0]?.prompt ?? "",
+            prompt: launchMessage.content ?? argLaunches?.[0]?.prompt ?? '',
           })
         : argLaunches?.[0];
     matches.push({
@@ -1381,8 +1381,8 @@ async function findDetachedInvokeRecord(
       toolCallId: nativeTaskId,
       launches: [
         matchedLaunch ?? {
-          role: descriptorLabel ?? subagent.subagentDescriptor?.role ?? "",
-          prompt: launchMessage.content ?? "",
+          role: descriptorLabel ?? subagent.subagentDescriptor?.role ?? '',
+          prompt: launchMessage.content ?? '',
         },
       ],
       children: [{ conversationId: childId }],
@@ -1393,7 +1393,7 @@ async function findDetachedInvokeRecord(
   }
   if (matches.length > 1 && matches.every((entry) => entry.isSwarm)) {
     const ordered = [...matches].sort((left, right) =>
-      (left.launches[0]?.role ?? "").localeCompare(right.launches[0]?.role ?? "", undefined, {
+      (left.launches[0]?.role ?? '').localeCompare(right.launches[0]?.role ?? '', undefined, {
         numeric: true,
       }),
     );
@@ -1407,8 +1407,8 @@ async function findDetachedInvokeRecord(
 }
 
 const PENDING_REPLY_TAIL_BYTES = 64 * 1024;
-const HIGH_PRIORITY_MESSAGE = "MESSAGE_PRIORITY_HIGH";
-const LOW_PRIORITY_MESSAGE = "MESSAGE_PRIORITY_LOW";
+const HIGH_PRIORITY_MESSAGE = 'MESSAGE_PRIORITY_HIGH';
+const LOW_PRIORITY_MESSAGE = 'MESSAGE_PRIORITY_LOW';
 
 const decodeReadReceipts = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Boolean)),
@@ -1427,22 +1427,22 @@ async function hasUnreadWakingInboxMessage(
   profileRoot: string,
   sessionId: string,
 ): Promise<boolean> {
-  const directory = ["antigravity-acp", "brain", sessionId, ".system_generated", "messages"];
-  const inbox = await antigravityManagedPath(profileRoot, directory, "directory");
+  const directory = ['antigravity-acp', 'brain', sessionId, '.system_generated', 'messages'];
+  const inbox = await antigravityManagedPath(profileRoot, directory, 'directory');
   if (inbox === undefined) return false;
   const entries = await NodeFSP.readdir(inbox.path).catch(() => undefined);
   if (entries === undefined) return false;
-  const messageNames = entries.filter((name) => name.endsWith(".json") && name !== "read.json");
+  const messageNames = entries.filter((name) => name.endsWith('.json') && name !== 'read.json');
   if (messageNames.length === 0 || messageNames.length > MAX_MESSAGE_FILES) return false;
   let readReceipts: Readonly<Record<string, boolean>> = {};
-  if (entries.includes("read.json")) {
+  if (entries.includes('read.json')) {
     const receiptFile = await antigravityManagedPath(
       profileRoot,
-      [...directory, "read.json"],
-      "file",
+      [...directory, 'read.json'],
+      'file',
     );
     if (receiptFile === undefined || receiptFile.info.size > MAX_STEP_BYTES) return false;
-    const rawReceipts = await NodeFSP.readFile(receiptFile.path, "utf8").catch(() => undefined);
+    const rawReceipts = await NodeFSP.readFile(receiptFile.path, 'utf8').catch(() => undefined);
     if (rawReceipts === undefined) return false;
     const decodedReceipts = decodeReadReceipts(rawReceipts);
     if (Option.isNone(decodedReceipts)) return false;
@@ -1451,9 +1451,9 @@ async function hasUnreadWakingInboxMessage(
   for (const name of messageNames) {
     const fileId = name.slice(0, -5);
     if (readReceipts[fileId] === true) continue;
-    const file = await antigravityManagedPath(profileRoot, [...directory, name], "file");
+    const file = await antigravityManagedPath(profileRoot, [...directory, name], 'file');
     if (file === undefined || file.info.size > MAX_STEP_BYTES) continue;
-    const raw = await NodeFSP.readFile(file.path, "utf8").catch(() => undefined);
+    const raw = await NodeFSP.readFile(file.path, 'utf8').catch(() => undefined);
     if (raw === undefined) continue;
     const decoded = decodeInboxPriorityMessage(raw);
     if (Option.isNone(decoded)) continue;
@@ -1469,8 +1469,8 @@ async function readLastTranscriptLine(
 ): Promise<Schema.Schema.Type<typeof TranscriptLine> | undefined> {
   const transcript = await antigravityManagedPath(
     profileRoot,
-    ["antigravity-acp", "brain", sessionId, ".system_generated", "logs", "transcript.jsonl"],
-    "file",
+    ['antigravity-acp', 'brain', sessionId, '.system_generated', 'logs', 'transcript.jsonl'],
+    'file',
   );
   if (transcript === undefined) return undefined;
   const handle = await NodeFSP.open(
@@ -1495,7 +1495,7 @@ async function readLastTranscriptLine(
       const trimmed = buffer.subarray(0, end);
       const lastNewline = trimmed.lastIndexOf(0x0a);
       if (lastNewline === -1 && start > 0) continue;
-      const line = trimmed.toString("utf8", lastNewline + 1);
+      const line = trimmed.toString('utf8', lastNewline + 1);
       return Option.getOrUndefined(decodeTranscriptLine(line));
     }
     return undefined;
@@ -1508,7 +1508,7 @@ async function readLastTranscriptLine(
  * The model named on the latest `PLANNER_RESPONSE` since the last user prompt in the session's
  * `transcript.jsonl` tail. agy reports the model it ran only there, not over ACP.
  */
-export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedModel")(
+export const readAntigravityExecutedModel = Effect.fn('readAntigravityExecutedModel')(
   function* (input: { readonly profileDirectory: string; readonly sessionId: string }) {
     if (!NATIVE_ID.test(input.sessionId)) return undefined;
     const read = async (): Promise<string | undefined> => {
@@ -1517,14 +1517,14 @@ export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedMo
       const transcript = await antigravityManagedPath(
         profileRoot,
         [
-          "antigravity-acp",
-          "brain",
+          'antigravity-acp',
+          'brain',
           input.sessionId,
-          ".system_generated",
-          "logs",
-          "transcript.jsonl",
+          '.system_generated',
+          'logs',
+          'transcript.jsonl',
         ],
-        "file",
+        'file',
       );
       if (transcript === undefined) return undefined;
       const handle = await NodeFSP.open(
@@ -1537,12 +1537,12 @@ export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedMo
         const start = Math.max(0, stat.size - TRANSCRIPT_BYTE_CAP);
         const buffer = Buffer.alloc(stat.size - start);
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-        const lines = buffer.toString("utf8", 0, bytesRead).split("\n");
+        const lines = buffer.toString('utf8', 0, bytesRead).split('\n');
         for (let index = lines.length - 1; index >= 0; index -= 1) {
           const step = Option.getOrUndefined(decodeTranscriptLine(lines[index]!));
           if (step === undefined) continue;
-          if (step.type === "USER_INPUT") return undefined;
-          const model = step.type === "PLANNER_RESPONSE" ? step.model?.trim() : undefined;
+          if (step.type === 'USER_INPUT') return undefined;
+          const model = step.type === 'PLANNER_RESPONSE' ? step.model?.trim() : undefined;
           if (model) return model;
         }
         return undefined;
@@ -1562,7 +1562,7 @@ export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedMo
  * the trailing `SYSTEM_MESSAGE` step in `transcript.jsonl` with no `PLANNER_RESPONSE` yet.
  * Fails closed when records are missing, linked, or unreadable.
  */
-export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingReply")(
+export const readAntigravityPendingReply = Effect.fn('readAntigravityPendingReply')(
   function* (input: { readonly profileDirectory: string; readonly sessionId: string }) {
     if (!NATIVE_ID.test(input.sessionId)) return false;
     const read = async (): Promise<boolean> => {
@@ -1570,7 +1570,7 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
       if (profileRoot === undefined) return false;
       if (await hasUnreadWakingInboxMessage(profileRoot, input.sessionId)) return true;
       const lastStep = await readLastTranscriptLine(profileRoot, input.sessionId);
-      if (lastStep === undefined || lastStep.type !== "SYSTEM_MESSAGE") return false;
+      if (lastStep === undefined || lastStep.type !== 'SYSTEM_MESSAGE') return false;
       return (
         lastStep.content === undefined ||
         lastStep.content.includes(`priority=${HIGH_PRIORITY_MESSAGE}`) ||
@@ -1590,7 +1590,7 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
  * says it was killed. Returns the launching tool call ids of children with neither; none when the
  * records prove nothing.
  */
-export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenAtWork")(
+export const readAntigravityChildrenAtWork = Effect.fn('readAntigravityChildrenAtWork')(
   function* (input: {
     readonly profileDirectory: string;
     readonly rootSessionId: string;
@@ -1618,7 +1618,7 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
         if (swarmMember?.killed === true || swarmMember?.parked === true) continue;
         // `manage_subagents` kill only marks the record; a killed child never reports.
         const subagent = await readDetachedSubagent(profileRoot, input.rootSessionId, childId);
-        if (subagent?.state === "SUBAGENT_STATE_KILLED") continue;
+        if (subagent?.state === 'SUBAGENT_STATE_KILLED') continue;
         const directTaskId = `swarm:${childId}`;
         if (input.toolCallIds.includes(directTaskId)) {
           atWork.add(directTaskId);

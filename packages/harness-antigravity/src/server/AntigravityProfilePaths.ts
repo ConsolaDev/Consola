@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- lstat proves no managed component is a link.
-import type * as NodeFS from "node:fs";
-import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
+import type * as NodeFS from 'node:fs';
+import * as NodeFSP from 'node:fs/promises';
+import * as NodePath from 'node:path';
 
 /**
  * Proves a native runtime entry is at its literal path below the canonical profile: every
@@ -11,14 +11,14 @@ import * as NodePath from "node:path";
 export async function antigravityManagedPath(
   profileRoot: string,
   segments: ReadonlyArray<string>,
-  kind: "file" | "directory",
+  kind: 'file' | 'directory',
 ): Promise<{ readonly path: string; readonly info: NodeFS.Stats } | undefined> {
   let current = profileRoot;
   let info: NodeFS.Stats | undefined;
   for (const [index, segment] of segments.entries()) {
     current = NodePath.join(current, segment);
     info = await NodeFSP.lstat(current).catch(() => undefined);
-    const expectFile = kind === "file" && index === segments.length - 1;
+    const expectFile = kind === 'file' && index === segments.length - 1;
     if (
       info === undefined ||
       info.isSymbolicLink() ||

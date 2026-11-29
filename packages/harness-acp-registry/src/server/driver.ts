@@ -6,47 +6,47 @@ import {
   type CustomModelSetting,
   type ServerProvider,
   type ServerProviderModel,
-} from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { AcpRegistrySettings } from "../settings.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import * as Clock from "effect/Clock";
-import * as Digest from "effect/crypto/Digest";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Ref from "effect/Ref";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+} from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import { AcpRegistrySettings } from '../settings.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { createModelCapabilities } from '@consola/harness-core/shared/model';
+import * as Clock from 'effect/Clock';
+import * as Digest from 'effect/crypto/Digest';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Equal from 'effect/Equal';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Ref from 'effect/Ref';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { AcpRegistryAdapterV2Driver, type AcpRegistryAdapterV2DriverEnv } from "./adapter.ts";
-import { makeAcpRegistryTextGeneration } from "./textGeneration.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { AcpRegistryAdapterV2Driver, type AcpRegistryAdapterV2DriverEnv } from './adapter.ts';
+import { makeAcpRegistryTextGeneration } from './textGeneration.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
-} from "@consola/harness-core/server/driver";
+} from '@consola/harness-core/server/driver';
 import {
   providerModelsFromSettings,
   providerProbeEnvironment,
-} from "@consola/harness-core/server/snapshotProbe";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/snapshotProbe';
+import { makeManualOnlyProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
+} from '@consola/harness-core/server/snapshotSettings';
 import {
   type AcpRegistryAvailableCommands,
   type AcpRegistryConfigurationProbe,
@@ -60,19 +60,19 @@ import {
   logoutAcpRegistry,
   probeAcpRegistryConfiguration,
   setAcpRegistryProvider,
-} from "./probe.ts";
-import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
-import * as AcpRegistryAuth from "./auth.ts";
-import * as AcpRegistryAuthenticationState from "./authenticationState.ts";
+} from './probe.ts';
+import * as AcpRegistrySupport from './AcpRegistrySupport.ts';
+import * as AcpRegistryRuntimeCoordinator from './AcpRegistryRuntimeCoordinator.ts';
+import * as AcpRegistryAuth from './auth.ts';
+import * as AcpRegistryAuthenticationState from './authenticationState.ts';
 import {
   acpRegistryCurrentModelOptions,
   acpRegistryModelsToDiscover,
   makeAcpRegistryLearnedModelOptionsStore,
   withAcpRegistryLearnedModelOptions,
-} from "./learnedModelOptions.ts";
+} from './learnedModelOptions.ts';
 
-const DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+const DRIVER_KIND = ProviderDriverKind.make('acpRegistry');
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 // Cache only successful authenticated probes so sign-in changes remain visible.
 const PROBE_SUCCESS_TTL_MS = 15 * 60 * 1_000;
@@ -94,7 +94,7 @@ interface AcpRegistryEnrichmentCache {
 }
 
 export function isAcpRegistryCacheValid(
-  entry: NonNullable<AcpRegistryEnrichmentCache["entry"]>,
+  entry: NonNullable<AcpRegistryEnrichmentCache['entry']>,
   inspectedVersion: string | null,
   local: boolean,
   now: number,
@@ -149,7 +149,7 @@ function modelsFromDiscovery(
   discovery:
     | Pick<
         AcpRegistryLiveConfiguration,
-        "models" | "currentModelId" | "configOptions" | "modelOptionIds"
+        'models' | 'currentModelId' | 'configOptions' | 'modelOptionIds'
       >
     | undefined,
   customModels: ReadonlyArray<CustomModelSetting>,
@@ -176,8 +176,8 @@ function modelsFromDiscovery(
       (descriptor) =>
         !sharedIds.has(descriptor.id) &&
         (reasoningEffort === undefined ||
-          descriptor.type !== "select" ||
-          descriptor.role !== "reasoning"),
+          descriptor.type !== 'select' ||
+          descriptor.role !== 'reasoning'),
     );
     const optionDescriptors = [...shared, ...own, ...(reasoningEffort ? [reasoningEffort] : [])];
     return optionDescriptors.length === 0
@@ -188,8 +188,8 @@ function modelsFromDiscovery(
     discovered.length === 0
       ? [
           {
-            slug: "default",
-            name: "Default",
+            slug: 'default',
+            name: 'Default',
             isCustom: false,
             isDefault: true,
             capabilities,
@@ -208,62 +208,62 @@ function modelsFromDiscovery(
 function acpRegistrySnapshotReadiness(
   inspection:
     | AcpRegistrySupport.AcpRegistryInspection
-    | { readonly status: "failed"; readonly message: string },
-): Pick<ServerProvider, "installed" | "version" | "status" | "message"> {
+    | { readonly status: 'failed'; readonly message: string },
+): Pick<ServerProvider, 'installed' | 'version' | 'status' | 'message'> {
   switch (inspection.status) {
-    case "ready":
-      return { installed: true, version: inspection.version, status: "ready" };
-    case "unconfigured":
+    case 'ready':
+      return { installed: true, version: inspection.version, status: 'ready' };
+    case 'unconfigured':
       return {
         installed: false,
         version: null,
-        status: "warning",
+        status: 'warning',
         message:
-          "Select an ACP Registry agent or configure a local ACP executable before starting a thread.",
+          'Select an ACP Registry agent or configure a local ACP executable before starting a thread.',
       };
-    case "not_found":
+    case 'not_found':
       return {
         installed: false,
         version: null,
-        status: "error",
+        status: 'error',
         message: `ACP Registry does not contain agent '${inspection.agentId}'.`,
       };
-    case "unsupported":
+    case 'unsupported':
       return {
         installed: false,
         version: inspection.version,
-        status: "error",
+        status: 'error',
         message: `ACP Registry agent '${inspection.agentId}' has no compatible distribution for this environment.`,
       };
-    case "missing_runner":
+    case 'missing_runner':
       return {
         installed: false,
         version: inspection.version,
-        status: "error",
+        status: 'error',
         message:
-          inspection.distribution === "local"
+          inspection.distribution === 'local'
             ? "Local ACP executable is not available on this environment's PATH."
             : `ACP executable '${inspection.runner}' is not available on this environment's PATH.`,
       };
-    case "unprepared":
+    case 'unprepared':
       return {
         installed: false,
         version: inspection.version,
-        status: "warning",
+        status: 'warning',
         message: `ACP Registry agent '${inspection.agentId}' has not been prepared on this environment.`,
       };
-    case "failed":
+    case 'failed':
       return {
         installed: false,
         version: null,
-        status: "error",
+        status: 'error',
         message: inspection.message,
       };
   }
 }
 
 interface SnapshotIdentity {
-  readonly instanceId: ProviderInstance["instanceId"];
+  readonly instanceId: ProviderInstance['instanceId'];
   readonly displayName: string | undefined;
   readonly accentColor: string | undefined;
   readonly continuationKey: string;
@@ -275,8 +275,8 @@ function baseSnapshot(
     readonly checkedAt: string;
     readonly installed: boolean;
     readonly version: string | null;
-    readonly status: ServerProvider["status"];
-    readonly auth: ServerProvider["auth"];
+    readonly status: ServerProvider['status'];
+    readonly auth: ServerProvider['auth'];
     readonly documentationUrl?: string;
     readonly message?: string;
     readonly probe?: AcpRegistryConfigurationProbeResult;
@@ -284,7 +284,7 @@ function baseSnapshot(
   },
 ): ServerProvider {
   const iconUrl =
-    input.settings.source === "local"
+    input.settings.source === 'local'
       ? null
       : (resolveOfficialAcpRegistryIconUrl(input.probe?.probe.icon) ??
         officialAcpRegistryIconUrlForAgentId(input.settings.agentId));
@@ -298,7 +298,7 @@ function baseSnapshot(
     enabled: input.settings.enabled,
     installed: input.installed,
     version: input.version,
-    status: input.settings.enabled ? input.status : "disabled",
+    status: input.settings.enabled ? input.status : 'disabled',
     auth: { ...input.auth, canLogout: input.auth.canLogout ?? false },
     checkedAt: input.checkedAt,
     setup: {
@@ -308,7 +308,7 @@ function baseSnapshot(
         input.installed &&
         (input.probe
           ? input.probe.probe.authMethods.length > 0
-          : input.settings.source === "local"
+          : input.settings.source === 'local'
             ? (input.probeError?.authMethods?.length ?? 0) > 0
             : input.settings.agentId.length > 0),
     },
@@ -379,7 +379,7 @@ export function applyAcpRegistryLiveConfiguration(
       };
   return {
     ...snapshot,
-    status: provider.enabled ? "ready" : provider.status,
+    status: provider.enabled ? 'ready' : provider.status,
     models:
       !useLiveCatalog && configuration.configOptions.length === 0
         ? withAcpRegistryDefaultModel(provider.models, selectedProbedModelId)
@@ -410,7 +410,7 @@ function withAcpRegistryDefaultModel(
 
 function applyAcpRegistryUrlAuthAction(
   provider: ServerProvider,
-  action: Option.Option<NonNullable<ServerProvider["auth"]["action"]>>,
+  action: Option.Option<NonNullable<ServerProvider['auth']['action']>>,
 ): ServerProvider {
   const { action: _previousAction, ...auth } = provider.auth;
   return {
@@ -422,7 +422,7 @@ function applyAcpRegistryUrlAuthAction(
   };
 }
 
-const buildInitialAcpRegistrySnapshot = Effect.fn("AcpRegistryDriver.buildInitialSnapshot")(
+const buildInitialAcpRegistrySnapshot = Effect.fn('AcpRegistryDriver.buildInitialSnapshot')(
   function* (input: SnapshotIdentity & { readonly settings: AcpRegistrySettings }) {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     return baseSnapshot({
@@ -430,11 +430,11 @@ const buildInitialAcpRegistrySnapshot = Effect.fn("AcpRegistryDriver.buildInitia
       checkedAt,
       installed: false,
       version: null,
-      status: "warning",
-      auth: { status: "unknown" },
+      status: 'warning',
+      auth: { status: 'unknown' },
       message: input.settings.enabled
-        ? "Checking ACP Registry agent readiness..."
-        : "ACP Registry is disabled in Consola settings.",
+        ? 'Checking ACP Registry agent readiness...'
+        : 'ACP Registry is disabled in Consola settings.',
     });
   },
 );
@@ -445,7 +445,7 @@ export function buildCheckedAcpRegistrySnapshot(
     readonly checkedAt: string;
     readonly inspection:
       | AcpRegistrySupport.AcpRegistryInspection
-      | { readonly status: "failed"; readonly message: string };
+      | { readonly status: 'failed'; readonly message: string };
     readonly probe?: AcpRegistryConfigurationProbeResult;
     readonly probeError?: AcpRegistryOperationError;
   },
@@ -453,40 +453,40 @@ export function buildCheckedAcpRegistrySnapshot(
   const readiness = acpRegistrySnapshotReadiness(input.inspection);
   const probeFailed = input.probeError !== undefined;
   const advertisedAuthMethod =
-    input.probeError?.reason === "authentication_failed"
+    input.probeError?.reason === 'authentication_failed'
       ? (input.probeError.authMethods?.find(
           (method) => method.id === input.settings.authMethodId,
         ) ?? input.probeError.authMethods?.[0])
       : undefined;
   const authenticationMessage = advertisedAuthMethod
-    ? advertisedAuthMethod.type === "terminal" && advertisedAuthMethod.command
+    ? advertisedAuthMethod.type === 'terminal' && advertisedAuthMethod.command
       ? `Sign in in provider settings using "${advertisedAuthMethod.name}". The login terminal runs on this environment.`
-      : advertisedAuthMethod.type === "env_var" &&
+      : advertisedAuthMethod.type === 'env_var' &&
           (advertisedAuthMethod.envVarNames?.length ?? 0) > 0
-        ? `Set ${advertisedAuthMethod.envVarNames!.join(", ")} under this instance's environment variables in provider settings. Consola will detect it on the next provider refresh.`
+        ? `Set ${advertisedAuthMethod.envVarNames!.join(', ')} under this instance's environment variables in provider settings. Consola will detect it on the next provider refresh.`
         : `Sign in in provider settings using "${advertisedAuthMethod.name}".`
     : undefined;
   return baseSnapshot({
     ...input,
-    ...(input.inspection.status === "ready" && input.inspection.documentationUrl
+    ...(input.inspection.status === 'ready' && input.inspection.documentationUrl
       ? { documentationUrl: input.inspection.documentationUrl }
       : {}),
     installed: readiness.installed,
     version:
-      input.settings.source === "local"
+      input.settings.source === 'local'
         ? (input.probe?.probe.agentVersion ?? readiness.version)
         : readiness.version,
     // Failed discovery is a warning: an installed agent may still run real turns.
-    status: probeFailed ? "warning" : readiness.status,
+    status: probeFailed ? 'warning' : readiness.status,
     auth: input.probe
       ? {
           // Discovery sessions and an empty auth-method list do not prove sign-in.
-          status: "unknown",
+          status: 'unknown',
           canLogout: input.probe.probe.sessionManagement.canLogout,
         }
-      : input.probeError?.reason === "authentication_failed"
+      : input.probeError?.reason === 'authentication_failed'
         ? {
-            status: "unauthenticated",
+            status: 'unauthenticated',
             ...(advertisedAuthMethod
               ? { type: advertisedAuthMethod.type, label: advertisedAuthMethod.name }
               : {}),
@@ -494,7 +494,7 @@ export function buildCheckedAcpRegistrySnapshot(
               ? {}
               : { action: input.probeError.authAction }),
           }
-        : { status: "unknown" },
+        : { status: 'unknown' },
     ...(input.probeError
       ? { message: authenticationMessage ?? input.probeError.message }
       : readiness.message
@@ -503,13 +503,13 @@ export function buildCheckedAcpRegistrySnapshot(
   });
 }
 
-export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProviderStatus")(
+export const checkAcpRegistryProviderStatus = Effect.fn('AcpRegistryDriver.checkProviderStatus')(
   function* <Requirements>(
     input: SnapshotIdentity & {
       readonly settings: AcpRegistrySettings;
       readonly cwd: string;
       readonly environment: NodeJS.ProcessEnv;
-      readonly modelDiscovery?: Omit<AcpRegistryModelDiscovery, "onProbed"> & {
+      readonly modelDiscovery?: Omit<AcpRegistryModelDiscovery, 'onProbed'> & {
         readonly onProbed: (provider: ServerProvider) => Effect.Effect<ReadonlyArray<string>>;
       };
     },
@@ -526,12 +526,12 @@ export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.check
         ...input,
         checkedAt,
         inspection: {
-          status: "failed",
+          status: 'failed',
           message: `Could not inspect ACP Registry agent: ${inspected.failure.message}`,
         },
       });
     }
-    if (inspected.success.status !== "ready") {
+    if (inspected.success.status !== 'ready') {
       return buildCheckedAcpRegistrySnapshot({
         ...input,
         checkedAt,
@@ -576,7 +576,7 @@ export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.check
 );
 
 export const checkAcpRegistryProviderReadiness = Effect.fn(
-  "AcpRegistryDriver.checkProviderReadiness",
+  'AcpRegistryDriver.checkProviderReadiness',
 )(function* (
   input: SnapshotIdentity & {
     readonly settings: AcpRegistrySettings;
@@ -594,15 +594,15 @@ export const checkAcpRegistryProviderReadiness = Effect.fn(
     checkedAt,
     inspection: Result.isFailure(inspected)
       ? {
-          status: "failed",
+          status: 'failed',
           message: `Could not inspect ACP Registry agent: ${inspected.failure.message}`,
         }
       : inspected.success,
   });
-  return inspected._tag === "Success" && inspected.success.status === "ready"
+  return inspected._tag === 'Success' && inspected.success.status === 'ready'
     ? {
         ...snapshot,
-        message: "Checking ACP authentication, models, and commands in the background...",
+        message: 'Checking ACP authentication, models, and commands in the background...',
       }
     : snapshot;
 });
@@ -615,14 +615,14 @@ export type AcpRegistryDriverEnv =
 export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "ACP Registry",
+    displayName: 'ACP Registry',
     snapshotOmitsDisplayName: true,
     supportsMultipleInstances: true,
     hasDefaultInstance: false,
   },
   configSchema: AcpRegistrySettings,
   defaultConfig: () => decodeSettings({}),
-  create: Effect.fn("AcpRegistryDriver.create")(function* ({
+  create: Effect.fn('AcpRegistryDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -677,7 +677,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build ACP Registry orchestration adapter.",
+            detail: 'Failed to build ACP Registry orchestration adapter.',
             cause,
           }),
       ),
@@ -702,13 +702,13 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       instanceId,
       settings: effectiveConfig,
     });
-    const applyLiveConfiguration = Effect.fn("AcpRegistryDriver.applyLiveConfiguration")(function* (
+    const applyLiveConfiguration = Effect.fn('AcpRegistryDriver.applyLiveConfiguration')(function* (
       provider: ServerProvider,
       configuration: AcpRegistryLiveConfiguration,
     ) {
       const reported = acpRegistryCurrentModelOptions(configuration);
       if (reported !== undefined) {
-        yield* learnedModelOptions.learn(reported.modelId, reported.options, "live");
+        yield* learnedModelOptions.learn(reported.modelId, reported.options, 'live');
       }
       return withAcpRegistryLearnedModelOptions(
         applyAcpRegistryLiveConfiguration(provider, configuration, effectiveConfig.customModels),
@@ -723,13 +723,13 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       Ref.update(lastObservedLiveRevision, (current) => Math.max(current, revision));
     const isSyntheticDefaultOnly = (models: ReadonlyArray<ServerProviderModel>) => {
       const builtIn = models.filter((model) => !model.isCustom);
-      return builtIn.length === 0 || (builtIn.length === 1 && builtIn[0]?.slug === "default");
+      return builtIn.length === 0 || (builtIn.length === 1 && builtIn[0]?.slug === 'default');
     };
     const clearLearnedModels = learnedModelOptions.clear;
-    const withLiveRuntimeState = Effect.fn("AcpRegistryDriver.withLiveRuntimeState")(function* (
+    const withLiveRuntimeState = Effect.fn('AcpRegistryDriver.withLiveRuntimeState')(function* (
       input: ServerProvider,
     ) {
-      if (input.auth.status === "unauthenticated") {
+      if (input.auth.status === 'unauthenticated') {
         yield* confirmedAuthentication.set(false);
         yield* Ref.set(lastAcceptedCatalog, null);
       }
@@ -737,9 +737,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       const provider =
         input.enabled &&
         input.installed &&
-        input.auth.status === "unknown" &&
+        input.auth.status === 'unknown' &&
         (yield* confirmedAuthentication.get)
-          ? { ...input, auth: { ...input.auth, status: "authenticated" as const } }
+          ? { ...input, auth: { ...input.auth, status: 'authenticated' as const } }
           : input;
       const withAcceptedFallback = Effect.fnUntraced(function* (candidate: ServerProvider) {
         const learned = yield* learnedModelOptions.get;
@@ -748,7 +748,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           accepted !== null &&
           candidate.enabled &&
           candidate.installed &&
-          candidate.auth.status !== "unauthenticated" &&
+          candidate.auth.status !== 'unauthenticated' &&
           isSyntheticDefaultOnly(candidate.models)
         ) {
           const custom = candidate.models.filter((model) => model.isCustom);
@@ -793,7 +793,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       ),
       Effect.flatMap(withLiveRuntimeState),
     );
-    const modelsToDiscover = Effect.fn("AcpRegistryDriver.modelsToDiscover")(function* (
+    const modelsToDiscover = Effect.fn('AcpRegistryDriver.modelsToDiscover')(function* (
       provider: ServerProvider,
     ) {
       yield* learnedModelOptions.setVersion(provider.version);
@@ -806,7 +806,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         learned: yield* learnedModelOptions.get,
       });
     });
-    const enrichProvider = Effect.fn("AcpRegistryDriver.enrichProvider")(function* (
+    const enrichProvider = Effect.fn('AcpRegistryDriver.enrichProvider')(function* (
       publishProbed: (
         provider: ServerProvider,
         modelsFromModelSelect: boolean,
@@ -833,7 +833,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               const discovered = acpRegistryCurrentModelOptions(configuration);
               return discovered === undefined
                 ? Effect.void
-                : learnedModelOptions.learn(discovered.modelId, discovered.options, "discovered");
+                : learnedModelOptions.learn(discovered.modelId, discovered.options, 'discovered');
             },
           },
         },
@@ -854,7 +854,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     });
     const hasRegistryAgent =
       effectiveConfig.enabled &&
-      effectiveConfig.source !== "local" &&
+      effectiveConfig.source !== 'local' &&
       effectiveConfig.agentId.trim().length > 0;
     const clearLiveState = (
       Option.isSome(runtimeCoordinator)
@@ -872,7 +872,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       generation: current.generation + 1,
       entry: null,
     }));
-    const enrichProviderCached = Effect.fn("AcpRegistryDriver.enrichProviderCached")(function* (
+    const enrichProviderCached = Effect.fn('AcpRegistryDriver.enrichProviderCached')(function* (
       baseSnapshot: ServerProvider,
       publish: (enriched: {
         readonly provider: ServerProvider;
@@ -895,11 +895,11 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         ? yield* catalog.inspect(effectiveConfig, processEnvironment).pipe(Effect.option)
         : Option.none();
       const inspectedVersion =
-        Option.isSome(currentInspection) && currentInspection.value.status === "ready"
+        Option.isSome(currentInspection) && currentInspection.value.status === 'ready'
           ? currentInspection.value.version
           : baseSnapshot.version;
       const inspectedLaunchIdentity =
-        Option.isSome(currentInspection) && currentInspection.value.status === "ready"
+        Option.isSome(currentInspection) && currentInspection.value.status === 'ready'
           ? currentInspection.value.launchIdentity
           : undefined;
       const now = yield* Clock.currentTimeMillis;
@@ -910,7 +910,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         isAcpRegistryCacheValid(
           cached,
           inspectedVersion,
-          effectiveConfig.source === "local",
+          effectiveConfig.source === 'local',
           now,
           inspectedLaunchIdentity,
         )
@@ -935,13 +935,13 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         (inspectedVersion !== null &&
           baseSnapshot.version !== null &&
           inspectedVersion !== baseSnapshot.version);
-      const remember = Effect.fn("AcpRegistryDriver.rememberEnrichment")(function* (
+      const remember = Effect.fn('AcpRegistryDriver.rememberEnrichment')(function* (
         enriched: ServerProvider,
       ) {
-        if (effectiveConfig.source === "local" && enriched.status === "ready") {
+        if (effectiveConfig.source === 'local' && enriched.status === 'ready') {
           yield* Ref.set(reportedLocalVersion, enriched.version);
         }
-        if (enriched.status === "ready") {
+        if (enriched.status === 'ready') {
           const completedAt = yield* Clock.currentTimeMillis;
           yield* Ref.update(enrichmentCache, (current) =>
             current.generation === cacheState.generation
@@ -995,7 +995,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       // Inspection may fetch the registry when its disk cache is missing; creation must not wait on that.
       initialSnapshot: () => buildInitialAcpRegistrySnapshot(readinessInput),
       checkProvider,
-      enrichSnapshot: Effect.fn("enrichSnapshot")(function* ({
+      enrichSnapshot: Effect.fn('enrichSnapshot')(function* ({
         snapshot,
         getSnapshot,
         publishSnapshot,
@@ -1041,7 +1041,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             Effect.gen(function* () {
               const current = yield* Ref.get(enrichmentCache);
               if (current.generation !== generation) return;
-              if (fresh && provider.status === "ready") {
+              if (fresh && provider.status === 'ready') {
                 const probedBuiltIn = provider.models.filter((model) => !model.isCustom);
                 const authoritativeProbe =
                   probedBuiltIn.length > 1 || (probedBuiltIn.length === 1 && modelsFromModelSelect);
@@ -1069,7 +1069,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         const publishEnrichment = (
           Option.isSome(runtimeCoordinator)
             ? runtimeCoordinator.value.runBackgroundProbe(
-                effectiveConfig.source === "local"
+                effectiveConfig.source === 'local'
                   ? `local:${instanceId}`
                   : effectiveConfig.agentId,
                 enrichment,
@@ -1155,7 +1155,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         yield* Effect.all(
           [publishEnrichment, publishLiveCommands, publishLiveConfiguration, publishUrlAuthAction],
           {
-            concurrency: "unbounded",
+            concurrency: 'unbounded',
             discard: true,
           },
         );
@@ -1166,7 +1166,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build the ACP Registry provider snapshot.",
+            detail: 'Failed to build the ACP Registry provider snapshot.',
             cause,
           }),
       ),
@@ -1356,7 +1356,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                             runtimeCoordinator.value.clearAvailableCommands(instanceId),
                             runtimeCoordinator.value.clearLiveConfiguration(instanceId),
                           ],
-                          { concurrency: "unbounded", discard: true },
+                          { concurrency: 'unbounded', discard: true },
                         )
                       : Effect.void,
                   ),

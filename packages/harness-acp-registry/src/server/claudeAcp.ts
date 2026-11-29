@@ -1,12 +1,12 @@
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import type * as AcpSchema from "@consola/acp-protocol/compat";
-import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import type * as AcpSchema from '@consola/acp-protocol/compat';
+import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 import {
   acpUnfinishedStopMessage,
   type AcpAdapterV2SubagentUpdate,
   type AcpSubagentSessionEvent,
-} from "@consola/harness-acp/server/adapter";
+} from '@consola/harness-acp/server/adapter';
 
 const decodeAgentInput = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -24,9 +24,9 @@ const decodeAsyncResponse = Schema.decodeUnknownOption(
 
 export function isClaudeProvisionalSubagentTool(tool: AcpToolCallState): boolean {
   return (
-    (tool.data.name === "Agent" || tool.data.name === "Task") &&
-    tool.status !== "failed" &&
-    tool.status !== "completed" &&
+    (tool.data.name === 'Agent' || tool.data.name === 'Task') &&
+    tool.status !== 'failed' &&
+    tool.status !== 'completed' &&
     Option.isNone(decodeAgentInput(tool.data.rawInput))
   );
 }
@@ -34,7 +34,7 @@ export function isClaudeProvisionalSubagentTool(tool: AcpToolCallState): boolean
 export function extractClaudeSubagentUpdate(
   tool: AcpToolCallState,
 ): AcpAdapterV2SubagentUpdate | undefined {
-  if (tool.data.name !== "Agent" && tool.data.name !== "Task") return;
+  if (tool.data.name !== 'Agent' && tool.data.name !== 'Task') return;
   const input = decodeAgentInput(tool.data.rawInput);
   if (Option.isNone(input)) return;
   const response = decodeAsyncResponse(tool.data.meta);
@@ -48,11 +48,11 @@ export function extractClaudeSubagentUpdate(
     title: input.value.description ?? null,
     model: input.value.model ?? null,
     status:
-      tool.status === "failed"
-        ? "failed"
-        : tool.status === "completed" && !background
-          ? "completed"
-          : "running",
+      tool.status === 'failed'
+        ? 'failed'
+        : tool.status === 'completed' && !background
+          ? 'completed'
+          : 'running',
     result: null,
   };
 }
@@ -82,38 +82,38 @@ export function extractClaudeSubagentSessionEvent(
   notification: AcpSchema.SessionNotification,
 ): AcpSubagentSessionEvent | undefined {
   const update = notification.update;
-  if (update.sessionUpdate !== "_t3_unknown") return;
-  if (update.originalSessionUpdate === "subagent_update") {
+  if (update.sessionUpdate !== '_t3_unknown') return;
+  if (update.originalSessionUpdate === 'subagent_update') {
     const child = decodeChildState(update.raw);
     if (Option.isNone(child)) return;
     const { sessionId, state } = child.value;
     const unfinishedMessage = acpUnfinishedStopMessage(state.stopReason);
     return {
-      type: "state",
+      type: 'state',
       childSessionId: sessionId,
       parentSessionId: notification.sessionId,
       status:
-        state.state === "running" || state.state === "requires_action"
-          ? "running"
-          : state.stopReason === "error" || unfinishedMessage !== undefined
-            ? "failed"
-            : state.stopReason === "cancelled" || state.state === "unknown"
-              ? "cancelled"
-              : "completed",
+        state.state === 'running' || state.state === 'requires_action'
+          ? 'running'
+          : state.stopReason === 'error' || unfinishedMessage !== undefined
+            ? 'failed'
+            : state.stopReason === 'cancelled' || state.state === 'unknown'
+              ? 'cancelled'
+              : 'completed',
       result: state.error?.message ?? unfinishedMessage ?? null,
     };
   }
-  if (update.originalSessionUpdate === "session_message") {
+  if (update.originalSessionUpdate === 'session_message') {
     const delegation = decodeDelegation(update.raw);
     if (Option.isNone(delegation)) return;
     return {
-      type: "delegation",
+      type: 'delegation',
       childSessionId: notification.sessionId,
       parentSessionId: delegation.value.senderSessionId ?? null,
       delegationId: delegation.value.messageId,
       prompt: delegation.value.content
-        .flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : []))
-        .join("\n"),
+        .flatMap((block) => (block.type === 'text' && block.text !== undefined ? [block.text] : []))
+        .join('\n'),
     };
   }
 }

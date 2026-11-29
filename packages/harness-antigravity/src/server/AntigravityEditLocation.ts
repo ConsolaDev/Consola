@@ -1,10 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - the tool-call normalizer is synchronous
-import * as NodeFS from "node:fs";
+import * as NodeFS from 'node:fs';
 
-import { PositiveInt } from "@consola/conversation";
-import { FILE_HEADERS_ONLY, formatPatch, structuredPatch, type StructuredPatchHunk } from "diff";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { PositiveInt } from '@consola/conversation';
+import { FILE_HEADERS_ONLY, formatPatch, structuredPatch, type StructuredPatchHunk } from 'diff';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
 const PRE_EDIT_FILE_LIMIT = 1024 * 1024;
 // The live preview runs synchronously. One budget covers every chunk in a call: the generic
@@ -13,8 +13,8 @@ const EDIT_DIFF_BUDGET = 1_000;
 const EDIT_TEXT_BUDGET = 256 * 1024;
 
 /** The edit is too large to preview cheaply; the turn's checkpoint diff still shows it. */
-export const ANTIGRAVITY_EDIT_DIFF_OMITTED = Symbol("AntigravityEditDiffOmitted");
-const SNIPPET_LABEL = " snippet, line unknown";
+export const ANTIGRAVITY_EDIT_DIFF_OMITTED = Symbol('AntigravityEditDiffOmitted');
+const SNIPPET_LABEL = ' snippet, line unknown';
 
 /** True when no chunk could be placed; a patch never mixes placed and unplaced chunks. */
 export function isAntigravitySnippetPatch(patch: string): boolean {
@@ -41,15 +41,15 @@ const decodeEditInput = Schema.decodeUnknownOption(
 const decodeLocations = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ line: Line })));
 // The runtime accepts edit arguments in either casing.
 const PASCAL_KEYS: Readonly<Record<string, string>> = {
-  replacement_chunks: "ReplacementChunks",
-  target_content: "TargetContent",
-  replacement_content: "ReplacementContent",
-  start_line: "StartLine",
-  end_line: "EndLine",
+  replacement_chunks: 'ReplacementChunks',
+  target_content: 'TargetContent',
+  replacement_content: 'ReplacementContent',
+  start_line: 'StartLine',
+  end_line: 'EndLine',
 };
 const pascalKeys = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(pascalKeys);
-  if (typeof value !== "object" || value === null) return value;
+  if (typeof value !== 'object' || value === null) return value;
   const fields: Record<string, unknown> = value as Record<string, unknown>;
   const result: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(fields)) {
@@ -66,7 +66,7 @@ export function readAntigravityPreEditFile(path: string): string | undefined {
   try {
     const stat = NodeFS.statSync(path);
     return stat.isFile() && stat.size <= PRE_EDIT_FILE_LIMIT
-      ? NodeFS.readFileSync(path, "utf8")
+      ? NodeFS.readFileSync(path, 'utf8')
       : undefined;
   } catch {
     return undefined;
@@ -80,16 +80,16 @@ function uniqueStartLine(
   from = 1,
   to = Number.POSITIVE_INFINITY,
 ): number | undefined {
-  if (text === undefined || snippet === "") return undefined;
+  if (text === undefined || snippet === '') return undefined;
   let found: { readonly line: number; readonly whole: boolean } | undefined;
   let line = 1;
   let lineStart = 0;
-  let nextBreak = text.indexOf("\n");
+  let nextBreak = text.indexOf('\n');
   for (let index = text.indexOf(snippet); index !== -1; index = text.indexOf(snippet, index + 1)) {
     while (nextBreak !== -1 && nextBreak < index) {
       line++;
       lineStart = nextBreak + 1;
-      nextBreak = text.indexOf("\n", lineStart);
+      nextBreak = text.indexOf('\n', lineStart);
     }
     if (line > to) break;
     if (line < from) continue;
@@ -97,7 +97,7 @@ function uniqueStartLine(
     const end = index + snippet.length;
     // A hunk replaces whole lines.
     const whole =
-      index === lineStart && (end === text.length || snippet.endsWith("\n") || text[end] === "\n");
+      index === lineStart && (end === text.length || snippet.endsWith('\n') || text[end] === '\n');
     found = { line, whole };
   }
   return found?.whole === true ? found.line : undefined;
@@ -108,11 +108,11 @@ function snippetHunks(
   newText: string,
   maxEditLength: number,
 ): StructuredPatchHunk[] | undefined {
-  const before = oldText.replaceAll("\r\n", "\n");
-  const after = newText.replaceAll("\r\n", "\n");
+  const before = oldText.replaceAll('\r\n', '\n');
+  const after = newText.replaceAll('\r\n', '\n');
   // A target without its newline keeps the line's own newline, on both sides.
-  const eol = before.endsWith("\n") ? "" : "\n";
-  return structuredPatch("", "", before + eol, after + eol, undefined, undefined, {
+  const eol = before.endsWith('\n') ? '' : '\n';
+  return structuredPatch('', '', before + eol, after + eol, undefined, undefined, {
     maxEditLength,
   })?.hunks;
 }
@@ -120,7 +120,7 @@ function snippetHunks(
 const changedLines = (hunks: ReadonlyArray<StructuredPatchHunk>) =>
   hunks.reduce(
     (total, hunk) =>
-      total + hunk.lines.filter((line) => line.startsWith("+") || line.startsWith("-")).length,
+      total + hunk.lines.filter((line) => line.startsWith('+') || line.startsWith('-')).length,
     0,
   );
 
@@ -139,7 +139,7 @@ export function antigravityEditPatch(input: {
   const edit = Option.getOrUndefined(decodeEditInput(pascalKeys(input.rawInput)));
   if (edit === undefined) return undefined;
   const announced = lineOf(Option.getOrUndefined(decodeLocations(input.locations))?.[0]?.line);
-  const listed = "ReplacementChunks" in edit ? edit.ReplacementChunks : [edit];
+  const listed = 'ReplacementChunks' in edit ? edit.ReplacementChunks : [edit];
   const chunks = listed.map((chunk) => ({
     ...chunk,
     StartLine: lineOf(chunk.StartLine) ?? (listed.length === 1 ? announced : undefined),
@@ -158,11 +158,11 @@ export function antigravityEditPatch(input: {
   for (const chunk of chunks) {
     // Whether a changed final line break, or a cleared line, splits, joins or removes lines
     // depends on what follows the match. Only a whole-line delete is certain.
-    const targetEndsLine = chunk.TargetContent.endsWith("\n");
+    const targetEndsLine = chunk.TargetContent.endsWith('\n');
     if (
-      chunk.ReplacementContent === ""
+      chunk.ReplacementContent === ''
         ? !targetEndsLine
-        : targetEndsLine !== chunk.ReplacementContent.endsWith("\n")
+        : targetEndsLine !== chunk.ReplacementContent.endsWith('\n')
     )
       return ANTIGRAVITY_EDIT_DIFF_OMITTED;
     const hunks = snippetHunks(chunk.TargetContent, chunk.ReplacementContent, budget);
@@ -177,11 +177,11 @@ export function antigravityEditPatch(input: {
     let start: number | undefined;
     if (input.readPreEditFile !== undefined) {
       // Line numbers do not depend on CRLF, so search with LF on both sides.
-      if (!fileRead) file = input.readPreEditFile(input.path)?.replaceAll("\r\n", "\n");
+      if (!fileRead) file = input.readPreEditFile(input.path)?.replaceAll('\r\n', '\n');
       fileRead = true;
       start = uniqueStartLine(
         file,
-        chunk.TargetContent.replaceAll("\r\n", "\n"),
+        chunk.TargetContent.replaceAll('\r\n', '\n'),
         chunk.StartLine,
         chunk.EndLine,
       );
@@ -205,7 +205,7 @@ export function antigravityEditPatch(input: {
     });
   const section = (hunks: StructuredPatchHunk[]) =>
     hunks.length === 0
-      ? ""
+      ? ''
       : formatPatch(
           {
             oldFileName: input.path,
@@ -221,6 +221,6 @@ export function antigravityEditPatch(input: {
     section(snippets).replace(/^@@ .* @@$/gm, `$&${SNIPPET_LABEL}`),
   ]
     .filter(Boolean)
-    .join("\n");
+    .join('\n');
   return patch || undefined;
 }

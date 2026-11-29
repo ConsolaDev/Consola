@@ -231,7 +231,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -376,10 +377,7 @@ describe("the package is the ACP registry's harness, over the shared ACP adapter
     );
     expect(files.filter((file) => !isClientFile(file)).length).toBeGreaterThan(6);
     const keys = Object.fromEntries(
-      files.map((file) => [
-        file,
-        effectKeysOf(readFileSync(join(SRC, file), 'utf8'), file),
-      ]),
+      files.map((file) => [file, effectKeysOf(readFileSync(join(SRC, file), 'utf8'), file)]),
     );
     expect(
       Object.fromEntries(Object.entries(keys).filter(([, found]) => found.length > 0)),
@@ -396,7 +394,10 @@ describe("the package is the ACP registry's harness, over the shared ACP adapter
   it('the client entry points load only the client side, effect, the wire and harness-core’s contract side', () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -547,7 +548,9 @@ describe("the package is the ACP registry's harness, over the shared ACP adapter
       'client.ts uses globalThis',
       'client.ts uses fetch',
     ]);
-    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual(['settings.ts uses Date']);
+    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual([
+      'settings.ts uses Date',
+    ]);
     expect(violationsOf('server/driver.ts', 'const at = Date.now();')).toEqual([]);
   });
 

@@ -1,46 +1,46 @@
-import { TextGenerationError } from "@consola/harness-core";
-import { FxSettings } from "../settings.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { TextGenerationError } from '@consola/harness-core';
+import { FxSettings } from '../settings.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import { type FxAdapterV2DriverEnv, makeFxAdapterV2Driver } from "./adapter.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import { type FxAdapterV2DriverEnv, makeFxAdapterV2Driver } from './adapter.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import {
   buildInitialFxProviderSnapshot,
   checkFxProviderStatus,
   readFxDefaultChoice,
-} from "./status.ts";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
+} from './status.ts';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import { discoverFxSkills } from "./skills.ts";
+} from '@consola/harness-core/server/driver';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import { discoverFxSkills } from './skills.ts';
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeCachedProviderMaintenanceResolution,
   resolveProviderMaintenanceCapabilitiesEffect,
-} from "@consola/harness-core/server/maintenanceResolver";
-import { fetchLatestFxVersion, makeFxMaintenance } from "./maintenance.ts";
+} from '@consola/harness-core/server/maintenanceResolver';
+import { fetchLatestFxVersion, makeFxMaintenance } from './maintenance.ts';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
-import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
-import { FX_DRIVER_KIND } from "./acpSupport.ts";
+} from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';
+import { FX_DRIVER_KIND } from './acpSupport.ts';
 
 const decodeFxSettings = Schema.decodeSync(FxSettings);
 
@@ -50,16 +50,16 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     Effect.fail(
       new TextGenerationError({
         operation,
-        detail: "fx does not provide application text generation.",
+        detail: 'fx does not provide application text generation.',
       }),
     );
   return {
-    generateCommitMessage: () => unsupported("generateCommitMessage"),
-    generatePrContent: () => unsupported("generatePrContent"),
-    generateBranchName: () => unsupported("generateBranchName"),
-    generateThreadTitle: () => unsupported("generateThreadTitle"),
-    generateReviewGuide: () => unsupported("generateReviewGuide"),
-    generateTranscriptionPostProcessing: () => unsupported("generateTranscriptionPostProcessing"),
+    generateCommitMessage: () => unsupported('generateCommitMessage'),
+    generatePrContent: () => unsupported('generatePrContent'),
+    generateBranchName: () => unsupported('generateBranchName'),
+    generateThreadTitle: () => unsupported('generateThreadTitle'),
+    generateReviewGuide: () => unsupported('generateReviewGuide'),
+    generateTranscriptionPostProcessing: () => unsupported('generateTranscriptionPostProcessing'),
   };
 })();
 
@@ -76,12 +76,12 @@ export type FxDriverEnv =
 export const FxDriver: ProviderDriver<FxSettings, FxDriverEnv> = {
   driverKind: FX_DRIVER_KIND,
   metadata: {
-    displayName: "fx",
+    displayName: 'fx',
     supportsMultipleInstances: true,
   },
   configSchema: FxSettings,
   defaultConfig: (): FxSettings => decodeFxSettings({}),
-  create: Effect.fn("FxDriver.create")(function* ({
+  create: Effect.fn('FxDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -123,7 +123,7 @@ export const FxDriver: ProviderDriver<FxSettings, FxDriverEnv> = {
         {
           binaryPath: effectiveConfig.binaryPath,
           env: processEnv,
-          npmCacheDir: path.join(host.paths.providerStatusCacheDir, "npm"),
+          npmCacheDir: path.join(host.paths.providerStatusCacheDir, 'npm'),
         },
       ).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -162,7 +162,7 @@ export const FxDriver: ProviderDriver<FxSettings, FxDriverEnv> = {
           new ProviderDriverError({
             driver: FX_DRIVER_KIND,
             instanceId,
-            detail: "Failed to build the fx provider snapshot.",
+            detail: 'Failed to build the fx provider snapshot.',
             cause,
           }),
       ),
@@ -187,7 +187,7 @@ export const FxDriver: ProviderDriver<FxSettings, FxDriverEnv> = {
             new ProviderDriverError({
               driver: FX_DRIVER_KIND,
               instanceId,
-              detail: "Failed to build the fx orchestration adapter.",
+              detail: 'Failed to build the fx orchestration adapter.',
               cause,
             }),
         ),

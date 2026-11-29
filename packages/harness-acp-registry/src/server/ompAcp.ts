@@ -1,6 +1,9 @@
-import { type OrchestrationV2UserInputQuestion, TrimmedNonEmptyString } from "@consola/conversation";
-import type { AcpAdapterV2Flavor } from "@consola/harness-acp/server/adapter";
-import * as Schema from "effect/Schema";
+import {
+  type OrchestrationV2UserInputQuestion,
+  TrimmedNonEmptyString,
+} from '@consola/conversation';
+import type { AcpAdapterV2Flavor } from '@consola/harness-acp/server/adapter';
+import * as Schema from 'effect/Schema';
 
 const isForm = Schema.is(
   Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
@@ -14,19 +17,19 @@ const isQuestion = Schema.is(
   Schema.Struct({
     title: TrimmedNonEmptyString,
     description: Schema.optional(Schema.String),
-    type: Schema.Literal("string"),
+    type: Schema.Literal('string'),
     oneOf: Schema.Array(choice),
   }),
 );
 const isCompanion = Schema.is(
-  Schema.Struct({ type: Schema.Literal("string"), title: Schema.Literal("Other (type your own)") }),
+  Schema.Struct({ type: Schema.Literal('string'), title: Schema.Literal('Other (type your own)') }),
 );
 
 /** OMP askDialog pairs qN choices with qN__other and puts the question in title. */
 export const extractOmpElicitationForm: NonNullable<
-  AcpAdapterV2Flavor["extractElicitationForm"]
+  AcpAdapterV2Flavor['extractElicitationForm']
 > = (request) => {
-  if (request.mode !== "form" || !isForm(request.requestedSchema)) return undefined;
+  if (request.mode !== 'form' || !isForm(request.requestedSchema)) return undefined;
   const { properties } = request.requestedSchema;
   const questions: OrchestrationV2UserInputQuestion[] = [];
   for (const [id, field] of Object.entries(properties)) {
@@ -55,12 +58,12 @@ export const extractOmpElicitationForm: NonNullable<
       for (const question of questions) {
         const answer = Object.hasOwn(answers, question.id) ? answers[question.id] : undefined;
         if (answer === undefined) continue;
-        if (typeof answer !== "string" || !answer.trim()) return { action: "cancel" };
+        if (typeof answer !== 'string' || !answer.trim()) return { action: 'cancel' };
         if (question.options.some((option) => option.value === answer))
           content[question.id] = answer;
         else content[`${question.id}__other`] = answer;
       }
-      return { action: "accept", content };
+      return { action: 'accept', content };
     },
   };
 };

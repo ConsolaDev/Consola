@@ -1,4 +1,4 @@
-import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
+import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
 import {
   type CustomModelSetting,
   type ModelCapabilities,
@@ -6,24 +6,24 @@ import {
   type ServerProviderAuth,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
-} from "@consola/harness-core";
-import type { GrokSettings } from "../settings.ts";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import { causeErrorTag } from "@consola/harness-core/shared/observability";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
+} from '@consola/harness-core';
+import type { GrokSettings } from '../settings.ts';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
+import { causeErrorTag } from '@consola/harness-core/shared/observability';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import { createModelCapabilities } from '@consola/harness-core/shared/model';
+import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
@@ -33,24 +33,24 @@ import {
   providerModelsFromSettings,
   spawnAndCollect,
   type ServerProviderDraft,
-} from "@consola/harness-core/server/snapshotProbe";
+} from '@consola/harness-core/server/snapshotProbe';
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   type ProviderMaintenanceCapabilities,
-} from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/maintenanceResolver';
 import {
   GROK_DEFAULT_MODEL_SLUG,
   GROK_SUPPORTED_RUNTIME_MODES,
   isValidGrokReasoningEffortToken,
   makeGrokAcpRuntime,
   resolveGrokAcpBaseModelId,
-} from "./acpSupport.ts";
-import { sessionModelStateFromInitialize } from "@consola/harness-acp/server/runtimeModel";
-import { discoverGrokSkills } from "./skills.ts";
-import { grokProbeEnvironment } from "./probeEnvironment.ts";
+} from './acpSupport.ts';
+import { sessionModelStateFromInitialize } from '@consola/harness-acp/server/runtimeModel';
+import { discoverGrokSkills } from './skills.ts';
+import { grokProbeEnvironment } from './probeEnvironment.ts';
 
 const GROK_PRESENTATION = {
-  displayName: "Grok",
+  displayName: 'Grok',
   supportsConversationRollback: false,
   showInteractionModeToggle: false,
   supportedRuntimeModes: GROK_SUPPORTED_RUNTIME_MODES,
@@ -64,19 +64,19 @@ const VERSION_PROBE_TIMEOUT_MS = 10_000;
 // skill discovery, file watching). From a home directory that work measured
 // 9-14s on CLI 1.0.52, so an 8s cap records a healthy CLI as a failed probe.
 const GROK_ACP_INITIALIZE_TIMEOUT_MS = 20_000;
-const GROK_API_KEY_ENV = "XAI_API_KEY";
+const GROK_API_KEY_ENV = 'XAI_API_KEY';
 
 const GROK_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
   {
     slug: GROK_DEFAULT_MODEL_SLUG,
-    name: "Grok Build",
+    name: 'Grok Build',
     isCustom: false,
     capabilities: EMPTY_CAPABILITIES,
   },
 ];
 
 export const buildInitialGrokProviderSnapshot = Effect.fn(
-  "GrokProviderStatus.buildInitialGrokProviderSnapshot",
+  'GrokProviderStatus.buildInitialGrokProviderSnapshot',
 )(function* (grokSettings: GrokSettings): Effect.fn.Return<ServerProviderDraft> {
   const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
   const models = grokModelsFromSettings(grokSettings.customModels);
@@ -90,9 +90,9 @@ export const buildInitialGrokProviderSnapshot = Effect.fn(
       probe: {
         installed: false,
         version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Grok is disabled in Consola settings.",
+        status: 'warning',
+        auth: { status: 'unknown' },
+        message: 'Grok is disabled in Consola settings.',
       },
     });
   }
@@ -105,9 +105,9 @@ export const buildInitialGrokProviderSnapshot = Effect.fn(
     probe: {
       installed: true,
       version: null,
-      status: "warning",
-      auth: { status: "unknown" },
-      message: "Checking Grok CLI availability...",
+      status: 'warning',
+      auth: { status: 'unknown' },
+      message: 'Checking Grok CLI availability...',
     },
   });
 });
@@ -120,14 +120,14 @@ function grokModelsFromSettings(
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" ? value.trim() || undefined : undefined;
+  return typeof value === 'string' ? value.trim() || undefined : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const GROK_EFFORT_RANK = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const GROK_EFFORT_RANK = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 export function grokReasoningOptionsFromModel(model: EffectAcpSchema.ModelInfo): {
   readonly options: ReadonlyArray<{
@@ -208,9 +208,9 @@ export function buildGrokModelCapabilities(model: EffectAcpSchema.ModelInfo): Mo
     ? createModelCapabilities({
         optionDescriptors: [
           {
-            id: "reasoningEffort",
-            label: "Reasoning",
-            type: "select",
+            id: 'reasoningEffort',
+            label: 'Reasoning',
+            type: 'select',
             options: reasoning.options.map((option) => ({
               id: option.value,
               label: option.label,
@@ -279,7 +279,7 @@ export function parseGrokModelsCliOutput(output: string): GrokModelsCliOutput {
       slug,
       name: displayNameFromGrokModelSlug(slug),
       isCustom: false,
-      ...(/\(default\)/i.test(bullet[2] ?? "") ? { isDefault: true } : {}),
+      ...(/\(default\)/i.test(bullet[2] ?? '') ? { isDefault: true } : {}),
       capabilities: EMPTY_CAPABILITIES,
     });
   }
@@ -289,16 +289,16 @@ export function parseGrokModelsCliOutput(output: string): GrokModelsCliOutput {
 function displayNameFromGrokModelSlug(slug: string): string {
   return slug
     .split(/[-_]/g)
-    .map((part) => (part.toLowerCase() === "grok" ? "Grok" : part))
-    .join(" ");
+    .map((part) => (part.toLowerCase() === 'grok' ? 'Grok' : part))
+    .join(' ');
 }
 
-const runGrokCliCommand = Effect.fn("GrokProviderStatus.runGrokCliCommand")(function* (
+const runGrokCliCommand = Effect.fn('GrokProviderStatus.runGrokCliCommand')(function* (
   grokSettings: GrokSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
 ) {
-  const command = grokSettings.binaryPath || "grok";
+  const command = grokSettings.binaryPath || 'grok';
   const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
   return yield* spawnAndCollect(
     command,
@@ -309,12 +309,12 @@ const runGrokCliCommand = Effect.fn("GrokProviderStatus.runGrokCliCommand")(func
   );
 });
 
-const probeGrokModels = Effect.fn("GrokProviderStatus.probeGrokModels")(function* (
+const probeGrokModels = Effect.fn('GrokProviderStatus.probeGrokModels')(function* (
   grokSettings: GrokSettings,
   environment: NodeJS.ProcessEnv,
 ) {
-  const modelsResult = yield* runGrokCliCommand(grokSettings, ["models"], environment).pipe(
-    Effect.timeoutOption(resolveProviderProbeTimeoutMs("grok", AUTH_PROBE_TIMEOUT_MS, environment)),
+  const modelsResult = yield* runGrokCliCommand(grokSettings, ['models'], environment).pipe(
+    Effect.timeoutOption(resolveProviderProbeTimeoutMs('grok', AUTH_PROBE_TIMEOUT_MS, environment)),
     Effect.result,
   );
   // Only a clean exit is parsed. Failed invocations print help or error text that
@@ -329,11 +329,11 @@ const probeGrokModels = Effect.fn("GrokProviderStatus.probeGrokModels")(function
     ? parseGrokModelsCliOutput(`${modelsOutput.stdout}\n${modelsOutput.stderr}`)
     : { authenticated: null, models: [] };
   if (!modelsOutput) {
-    yield* Effect.logWarning("Grok CLI model listing failed or timed out.", {
+    yield* Effect.logWarning('Grok CLI model listing failed or timed out.', {
       errorTag: Result.isFailure(modelsResult)
         ? modelsResult.failure._tag
         : Option.isNone(modelsResult.success)
-          ? "Timeout"
+          ? 'Timeout'
           : `ExitCode${modelsResult.success.value.code}`,
     });
   }
@@ -361,9 +361,9 @@ export function grokSlashCommandsFromInitialize(
     if (Option.isNone(decoded)) continue;
     const command = decoded.value;
     const name = command.name.trim();
-    if (!name || name.toLowerCase() === "always-approve") continue;
+    if (!name || name.toLowerCase() === 'always-approve') continue;
     // Grok advertises /context, but its ACP handler completes without emitting output.
-    if (name.toLowerCase() === "context") continue;
+    if (name.toLowerCase() === 'context') continue;
     const description = command.description.trim();
     const hint = command.input?.hint.trim();
     byName.set(name, {
@@ -380,13 +380,13 @@ export function grokSlashCommandsFromInitialize(
  * boot the workspace's MCP servers.
  */
 const discoverGrokMetadataViaAcpInitialize = Effect.fn(
-  "GrokProviderStatus.discoverGrokMetadataViaAcpInitialize",
+  'GrokProviderStatus.discoverGrokMetadataViaAcpInitialize',
 )(function* (grokSettings: GrokSettings, environment: NodeJS.ProcessEnv) {
   const acp = yield* makeGrokAcpRuntime({
     grokSettings,
     environment,
     cwd: process.cwd(),
-    clientInfo: { name: "consola-provider-probe", version: "0.0.0" },
+    clientInfo: { name: 'consola-provider-probe', version: '0.0.0' },
   });
   const initialized = yield* acp.initialize();
   return {
@@ -395,7 +395,7 @@ const discoverGrokMetadataViaAcpInitialize = Effect.fn(
   };
 }, Effect.scoped);
 
-export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(function* (
+export const checkGrokProviderStatus = Effect.fn('checkGrokProviderStatus')(function* (
   grokSettings: GrokSettings,
   environment: NodeJS.ProcessEnv = process.env,
   cwd?: string,
@@ -416,9 +416,9 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
       probe: {
         installed: false,
         version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Grok is disabled in Consola settings.",
+        status: 'warning',
+        auth: { status: 'unknown' },
+        message: 'Grok is disabled in Consola settings.',
       },
     });
   }
@@ -428,18 +428,18 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
 
   const versionResult = yield* runGrokCliCommand(
     grokSettings,
-    ["--version"],
+    ['--version'],
     probeEnvironment,
   ).pipe(
     Effect.timeoutOption(
-      resolveProviderProbeTimeoutMs("grok", VERSION_PROBE_TIMEOUT_MS, environment),
+      resolveProviderProbeTimeoutMs('grok', VERSION_PROBE_TIMEOUT_MS, environment),
     ),
     Effect.result,
   );
 
   if (Result.isFailure(versionResult)) {
     const error = versionResult.failure;
-    yield* Effect.logWarning("Grok CLI health check failed.", {
+    yield* Effect.logWarning('Grok CLI health check failed.', {
       errorTag: error._tag,
     });
     return buildServerProvider({
@@ -450,11 +450,11 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
       probe: {
         installed: !isCommandMissingCause(error),
         version: null,
-        status: "error",
-        auth: { status: "unknown" },
+        status: 'error',
+        auth: { status: 'unknown' },
         message: isCommandMissingCause(error)
-          ? "Grok CLI (`grok`) is not installed or not on PATH."
-          : "Failed to execute Grok CLI health check.",
+          ? 'Grok CLI (`grok`) is not installed or not on PATH.'
+          : 'Failed to execute Grok CLI health check.',
       },
     });
   }
@@ -468,9 +468,9 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
       probe: {
         installed: true,
         version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Grok CLI is installed but timed out while running `grok --version`.",
+        status: 'error',
+        auth: { status: 'unknown' },
+        message: 'Grok CLI is installed but timed out while running `grok --version`.',
       },
     });
   }
@@ -478,7 +478,7 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
   const versionOutput = versionResult.success.value;
   const version = parseCliVersionResult(versionOutput);
   if (versionOutput.code !== 0) {
-    yield* Effect.logWarning("Grok CLI version probe exited with a non-zero status.", {
+    yield* Effect.logWarning('Grok CLI version probe exited with a non-zero status.', {
       exitCode: versionOutput.code,
       stdoutLength: versionOutput.stdout.length,
       stderrLength: versionOutput.stderr.length,
@@ -491,9 +491,9 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
       probe: {
         installed: true,
         version,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Grok CLI is installed but failed to run.",
+        status: 'error',
+        auth: { status: 'unknown' },
+        message: 'Grok CLI is installed but failed to run.',
       },
     });
   }
@@ -510,21 +510,21 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
   }
 
   const auth: ServerProviderAuth = apiKey
-    ? { status: "authenticated", type: "api_key", label: "xAI API key" }
+    ? { status: 'authenticated', type: 'api_key', label: 'xAI API key' }
     : cliModels.authenticated === true
-      ? { status: "authenticated", type: "cached_token", label: "Grok account" }
+      ? { status: 'authenticated', type: 'cached_token', label: 'Grok account' }
       : cliModels.authenticated === false
-        ? { status: "unauthenticated" }
-        : { status: "unknown" };
+        ? { status: 'unauthenticated' }
+        : { status: 'unknown' };
 
   const skills = yield* discoverGrokSkills(grokSettings, environment, cwd).pipe(
-    Effect.tapError((cause) => Effect.logDebug("Grok skill discovery failed.", { cause })),
+    Effect.tapError((cause) => Effect.logDebug('Grok skill discovery failed.', { cause })),
     Effect.orElseSucceed(() => []),
   );
 
   const acpExit = yield* discoverGrokMetadataViaAcpInitialize(grokSettings, probeEnvironment).pipe(
     Effect.timeoutOption(
-      resolveProviderProbeTimeoutMs("grok", GROK_ACP_INITIALIZE_TIMEOUT_MS, environment),
+      resolveProviderProbeTimeoutMs('grok', GROK_ACP_INITIALIZE_TIMEOUT_MS, environment),
     ),
     Effect.exit,
   );
@@ -532,8 +532,8 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
   const acpModels = acpMetadata?.models ?? [];
   const acpFailed = Exit.isFailure(acpExit) || Option.isNone(acpExit.value);
   if (acpFailed) {
-    yield* Effect.logWarning("Grok ACP initialize probe failed or timed out.", {
-      errorTag: Exit.isFailure(acpExit) ? causeErrorTag(acpExit.cause) : "Timeout",
+    yield* Effect.logWarning('Grok ACP initialize probe failed or timed out.', {
+      errorTag: Exit.isFailure(acpExit) ? causeErrorTag(acpExit.cause) : 'Timeout',
     });
   }
 
@@ -544,12 +544,12 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
       : fallbackModels;
   // The registry replaces cached models on a ready probe, so a fallback-only list must not be ready.
   const incompleteMessage = acpFailed
-    ? "Grok CLI is installed but ACP initialize failed. Model options may be incomplete."
+    ? 'Grok CLI is installed but ACP initialize failed. Model options may be incomplete.'
     : discoveredModels.length === 0
-      ? "Grok CLI did not list any models. Model options may be incomplete."
+      ? 'Grok CLI did not list any models. Model options may be incomplete.'
       : undefined;
 
-  if (auth.status === "unauthenticated") {
+  if (auth.status === 'unauthenticated') {
     return buildServerProvider({
       presentation: GROK_PRESENTATION,
       enabled: grokSettings.enabled,
@@ -559,9 +559,9 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
       probe: {
         installed: true,
         version,
-        status: "error",
+        status: 'error',
         auth,
-        message: "Grok CLI is installed but not logged in. Run `grok login`.",
+        message: 'Grok CLI is installed but not logged in. Run `grok login`.',
       },
     });
   }
@@ -576,7 +576,7 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
     probe: {
       installed: true,
       version,
-      status: incompleteMessage ? "warning" : "ready",
+      status: incompleteMessage ? 'warning' : 'ready',
       auth,
       ...(incompleteMessage ? { message: incompleteMessage } : {}),
     },
@@ -600,7 +600,7 @@ export const enrichGrokSnapshot = (input: {
   }).pipe(
     Effect.flatMap((enrichedSnapshot) => publishSnapshot(enrichedSnapshot)),
     Effect.catchCause((cause) =>
-      Effect.logWarning("Grok version advisory enrichment failed", {
+      Effect.logWarning('Grok version advisory enrichment failed', {
         errorTag: causeErrorTag(cause),
       }),
     ),
