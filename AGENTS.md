@@ -80,6 +80,8 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
 copy), `packages/conversation-client` (`@consola/conversation-client`, MIT, a
 conversation's headless client, forked out of t3's `client-runtime`),
+`packages/conversation-ui` (`@consola/conversation-ui`, AGPL, a conversation's
+view in Consola's look, drawn from what that client follows),
 `packages/harness-core` (`@consola/harness-core`, MIT, what every
 harness builds on, forked out of t3's copy), `packages/harness-opencode` and
 `packages/harness-pi` (`@consola/harness-opencode` and `@consola/harness-pi`,
@@ -148,8 +150,10 @@ under `vendor/`: the copied t3code packages are checked together, with their
 own scripts, in the `vendor` job. A package's job runs its typecheck, tests
 and build, and its `generate:check` when it has one (the protocol clients,
 whose code is checked against the release it is generated from, over the
-network, with the run's token). `@consola/agent-ui` has a job of its own,
-like the website, for its browser tests and the checks of its built library.
+network, with the run's token), and first installs Chromium when its package
+has a `setup:browser` script (`@consola/conversation-ui`'s browser tests).
+`@consola/agent-ui` has a job of its own, like the website, for its browser
+tests and the checks of its built library.
 The script also holds five rules the package graph cannot see:
 
 - A change to the desktop checks the website too, because the site's demo
@@ -552,8 +556,12 @@ for the session (42.25), copied rather than moved, since `agent-ui` still runs o
 which goes with it (42.55). It loads in a browser, importing no workspace package but
 `conversation`, `harness-core`'s contract side and each harness's `client` and `settings`,
 and reaching the machine only through the socket and HTTP client the app hands in (its
-`boundary.test.ts`); `conversation-ui` (42.28) draws over it, and `agent-ui` does not move
-onto it. A fork keeps
+`boundary.test.ts`); `packages/conversation-ui` (`@consola/conversation-ui`, AGPL) draws over
+it, and `agent-ui` does not move onto it. That one is no fork but Consola's own view (42.28),
+which Biome and Oxlint check: the timeline, every item kind drawn from the client's projection,
+each as untrusted Markdown (GitHub's allowlist for raw HTML, images only from origins the app
+names), opening no connection itself (its `boundary.test.ts`, and a bundle guard as an
+embedder's bundler builds it); `packages/conversation-ui/AGENTS.md` says more. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
@@ -1848,8 +1856,10 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
   a fork of t3's code that keeps t3's notice), integration manifest
   formats: anything a third party compiles against gets its own MIT `LICENSE`
   and `"license": "MIT"`, so plugin and integration authors choose their own
-  license. Such a package must not import from `apps/*` — that would pull
-  AGPL code into it.
+  license. Such a package's source must not import from `apps/*` — that
+  would pull AGPL code into it. Its tests may, through a devDependency
+  (`@consola/conversation-client`'s `gateway.test.ts` runs
+  `apps/session-gateway`): tests are not part of what the package hands out.
 - **A server people use over the network offers its source** (AGPL §13). The
   cloud web app links to the source of the commit it is running.
 - **Dependencies must be AGPL-compatible**: MIT, ISC, BSD, Apache-2.0,

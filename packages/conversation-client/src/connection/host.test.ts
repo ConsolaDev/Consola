@@ -8,6 +8,7 @@ import { EnvironmentId } from "@consola/conversation";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@consola/conversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -225,6 +226,24 @@ describe("the WebSocket driver's pass", () => {
     }),
   );
 
+  it.effect("replaces a session no more often than every five seconds, however short its passes", () =>
+    Effect.gen(function* () {
+      const host = makeFakeHost();
+      const issued = yield* Ref.make<Array<string>>([]);
+      yield* Effect.gen(function* () {
+        yield* stateWhere((state) => state.phase === "connected");
+        // Passes of one second would be renewed every 750 ms: 80 sessions in a minute.
+        for (let second = 0; second < 60; second++) yield* TestClock.adjust("1 second");
+        yield* stateWhere((state) => state.phase === "connected");
+      }).pipe(
+        Effect.provide(clientLayer(host, { pass: fakePassProvider(issued, 1) })),
+        Effect.scoped,
+      );
+      expect(host.sessions.length).toBeGreaterThanOrEqual(12);
+      expect(host.sessions.length).toBeLessThanOrEqual(13);
+    }),
+  );
+
   it.effect("asks the app once more when the host refuses a ticket, and connects on its answer", () =>
     Effect.gen(function* () {
       const host = makeFakeHost();
@@ -358,12 +377,48 @@ describe("the WebSocket driver's address", () => {
   );
 });
 
+/**
+ * Where in `value` the text `needle` is held: every string reachable through its own properties
+ * (named, symbol and hidden), arrays, maps and sets, so a `Headers` object or a request kept
+ * anywhere is found whatever its rendering redacts. A `Redacted` value keeps its value out of
+ * reach, so it holds nothing.
+ */
+const pathsHolding = (value: unknown, needle: string, path = "", seen = new WeakSet<object>()): Array<string> => {
+  if (typeof value === "string") return value.includes(needle) ? [path] : [];
+  if (typeof value !== "object" || value === null || seen.has(value)) return [];
+  seen.add(value);
+  const children: Array<[string, unknown]> =
+    value instanceof Map
+      ? [...value].flatMap(([key, entry], index) => [
+          [`${path}<key ${index}>`, key],
+          [`${path}.${String(key)}`, entry],
+        ])
+      : value instanceof Set
+        ? [...value].map((entry, index) => [`${path}[${index}]`, entry])
+        : Reflect.ownKeys(value).map((key) => {
+            try {
+              return [`${path}.${String(key)}`, (value as Record<PropertyKey, unknown>)[key]];
+            } catch {
+              return [`${path}.${String(key)}`, undefined];
+            }
+          });
+  return children.flatMap(([childPath, child]) => pathsHolding(child, needle, childPath, seen));
+};
+
+/** The app's provider: a pass of five minutes, but none while cloud-api is away (260 s to 299 s). */
+const providerAwayAtRenewal = (issued: Ref.Ref<Array<string>>) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    now >= 260_000 && now < 300_000
+      ? Effect.fail(new ConnectionTransientError({ reason: "network", detail: "cloud-api did not answer." }))
+      : providerOf(issued),
+  );
+
 describe("where the pass is never written", () => {
   it.effect("no error, log line or span holds a pass, refused, dropped or renewed", () =>
     Effect.gen(function* () {
       const host = makeFakeHost();
       const issued = yield* Ref.make<Array<string>>([]);
-      const written: Array<string> = [];
+      const logged: Array<{ readonly message: unknown; readonly annotations: unknown; readonly cause: unknown }> = [];
       const spans: Array<Tracer.NativeSpan> = [];
       const tracer = Tracer.make({
         span(options) {
@@ -373,84 +428,110 @@ describe("where the pass is never written", () => {
         },
       });
       const failures: Array<ConnectionAttemptError> = [];
-      // The app's provider fails the third time it is asked, at the first renewal.
-      const provider = Effect.gen(function* () {
-        if ((yield* Ref.get(issued)).length === 2) {
-          yield* Ref.update(issued, (passes) => [...passes, "none"]);
-          return yield* new ConnectionTransientError({ reason: "network", detail: "cloud-api did not answer." });
-        }
-        return yield* providerOf(issued);
-      });
       host.refused.add(fakePass({ serial: 1, issuedAtSeconds: 0, lifetimeSeconds: 300 }));
 
-      yield* Effect.gen(function* () {
-        yield* stateWhere((state) => state.phase === "connected");
-        // The renewal fails (logged), so the session lasts until the host closes it.
-        yield* TestClock.adjust("280 seconds");
-        expect(host.sessions).toHaveLength(1);
-        // The host closes it as the pass runs out, and drops the next ticket request.
-        host.dropTickets = true;
-        yield* Deferred.fail(
-          host.sessions[0]!,
-          new ConnectionTransientError({ reason: "transport", detail: "The socket closed (4401)." }),
-        );
-        // The loss of a live session is retried almost at once, and that attempt fails.
-        yield* stateWhere((state) => state.phase === "backoff");
-        yield* TestClock.adjust("1 second");
-        const backoff = yield* stateWhere(
-          (state) => state.phase === "backoff" && state.lastFailure !== null,
-        );
-        failures.push(backoff.lastFailure!);
-      }).pipe(
-        Effect.provide(
-          clientLayer(host, { pass: provider }).pipe(
-            Layer.provide(
-              Logger.layer(
-                [
-                  Logger.make(({ message, cause, fiber }) => {
-                    written.push(
-                      textOf({ message, annotations: fiber.getRef(References.CurrentLogAnnotations) }),
-                      Cause.pretty(cause),
-                    );
-                  }),
-                ],
-                { mergeWithExisting: false },
+      // An app that traces every header and redacts none, here and wherever the test renders.
+      const rendered = yield* Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          yield* stateWhere((state) => state.phase === "connected");
+          // The renewal fails while cloud-api is away (tried again, then logged), so the session
+          // lasts until the host closes it as its pass runs out.
+          yield* TestClock.adjust("300 seconds");
+          expect(host.sessions).toHaveLength(1);
+          // The host closes it, and drops the next ticket request.
+          host.dropTickets = true;
+          yield* Deferred.fail(
+            host.sessions[0]!,
+            new ConnectionTransientError({ reason: "transport", detail: "The socket closed (4401)." }),
+          );
+          // The loss of a live session is retried almost at once, and that attempt fails.
+          yield* stateWhere((state) => state.phase === "backoff");
+          yield* TestClock.adjust("1 second");
+          const backoff = yield* stateWhere(
+            (state) => state.phase === "backoff" && state.lastFailure !== null,
+          );
+          failures.push(backoff.lastFailure!);
+        }).pipe(
+          Effect.provide(
+            clientLayer(host, { pass: providerAwayAtRenewal(issued) }).pipe(
+              Layer.provide(
+                Logger.layer(
+                  [
+                    Logger.make(({ message, cause, fiber }) => {
+                      logged.push({
+                        message,
+                        annotations: fiber.getRef(References.CurrentLogAnnotations),
+                        cause,
+                      });
+                    }),
+                  ],
+                  { mergeWithExisting: false },
+                ),
               ),
             ),
           ),
-        ),
-        // An app that traces every header and redacts none: the pass's is redacted all the same.
+          Effect.scoped,
+        );
+        // Rendered in this fiber, whose list redacts nothing, so a `Headers` object that leaked
+        // into any of them would print its pass.
+        const texts: Array<string> = [];
+        for (const line of logged) texts.push(textOf(line.message), textOf(line.annotations), Cause.pretty(line.cause as Cause.Cause<unknown>));
+        for (const failure of failures) texts.push(failure.message, textOf(failure), String(failure));
+        for (const span of spans) {
+          texts.push(span.name);
+          for (const [key, value] of span.attributes) texts.push(`${key}=${textOf(value)}`);
+          for (const [name, , attributes] of span.events) texts.push(name, textOf(attributes));
+          if (span.status._tag === "Ended" && Exit.isFailure(span.status.exit)) {
+            texts.push(Cause.pretty(span.status.exit.cause));
+          }
+        }
+        return texts.join("\n");
+      }).pipe(
         Effect.provideService(HttpClient.TracerHeaderFilter, () => true),
         Effect.provideService(Headers.CurrentRedactedNames, []),
         Effect.withTracer(tracer),
-        Effect.scoped,
       );
 
-      expect(written.join("\n")).toContain("could not be renewed");
-      for (const failure of failures) {
-        written.push(failure.message, textOf(failure), String(failure));
-      }
-      for (const span of spans) {
-        written.push(span.name);
-        for (const [key, value] of span.attributes) written.push(`${key}=${textOf(value)}`);
-        for (const [name, , attributes] of span.events) written.push(name, textOf(attributes));
-        if (span.status._tag === "Ended" && Exit.isFailure(span.status.exit)) {
-          written.push(Cause.pretty(span.status.exit.cause));
-        }
-      }
+      expect(logged.map((line) => String(line.message))).toEqual([
+        "The session's pass could not be renewed before it runs out; the connection asks again once its host closes the socket.",
+      ]);
       const traced = spans.flatMap((span) => {
         const value = span.attributes.get("http.request.header.authorization");
         return value === undefined ? [] : [value];
       });
       expect(traced.length).toBeGreaterThan(0);
       expect(new Set(traced)).toEqual(new Set(["<redacted>"]));
-      const text = written.join("\n");
-      const passes = (yield* Ref.get(issued)).filter((pass) => pass !== "none");
+
+      const passes = yield* Ref.get(issued);
       // The refused one, the one that connected, and the one the dropped ticket was asked with.
       expect(passes).toHaveLength(3);
+      // Two spans' ends hold a pass as their makers have it: effect's own HTTP client span (the
+      // one with `http.request.method`) ends with the client's error, which keeps its request,
+      // and rendered (above) it prints no header; the app's provider (`fakePassProvider`) ends
+      // with the pass it returns. Every span of the client's, its attributes and events, and
+      // everything the client hands the app, holds no pass at all.
+      const clientsOwn = (span: Tracer.NativeSpan) =>
+        !span.attributes.has("http.request.method") && span.name !== "fakePassProvider";
+      const held = [
+        ...logged.map((line, index) => [`log ${index}`, line] as const),
+        ...failures.map((failure, index) => [`failure ${index}`, failure] as const),
+        ...spans.map(
+          (span) =>
+            [
+              `span ${span.name}`,
+              {
+                attributes: span.attributes,
+                events: span.events,
+                exit: clientsOwn(span) && span.status._tag === "Ended" ? span.status.exit : null,
+              },
+            ] as const,
+        ),
+      ];
+      expect(spans.filter(clientsOwn).length).toBeGreaterThan(spans.length / 2);
       for (const pass of passes) {
-        expect(text).not.toContain(pass);
-        expect(text).not.toContain(pass.split(".")[2]);
+        const signature = pass.split(".")[2]!;
+        expect(rendered).not.toContain(signature);
+        expect(held.flatMap(([where, value]) => pathsHolding(value, signature, where))).toEqual([]);
       }
     }),
   );
