@@ -56,7 +56,19 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   watching the session folded). No other
   ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
-  seams, and reach `bin.ts` to run its command.
+  seams, and reach `bin.ts` to run its command. `mcpAppReplay.ts` (42.42,
+  CON-210) replays an MCP app: t3's `claude_mcp_tool_presentation` fixture
+  (Claude calling a claude.ai connector's tools), its CLI saying it can draw
+  apps and its MCP connection answered by a stand-in server of the test's
+  (`ReplayMcpApp`: tools, `ui://` documents, answers), over
+  `@consola/harness-claude/testing`'s `ClaudeReplayMcp`, with the CLI's
+  session held open after the turn (`holdOpen`), as a live CLI waits, so the
+  app's calls find it running. `replaySession.ts` reads the server from the
+  file `CONSOLA_TEST_MCP_APP` names, and takes the session's state folder from
+  `CONSOLA_TEST_STATE_DIR` (where the orchestration saves the app's document,
+  `userdata/attachments/<id>.html`); `rpcServer.test.ts` and
+  `@consola/conversation-ui`'s browser tests (`src/testing/appSession.ts`)
+  use both.
 
   `@consola/agent-ui`'s browser tests use it too, by path, so a change here can
   break them: their global setup (`packages/agent-ui/src/testing/hostSession.ts`)

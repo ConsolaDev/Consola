@@ -84,6 +84,13 @@ import {
 import type { T3Client } from '../testing/t3Client.ts';
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
 import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
+import {
+  MCP_APP_REPLAY_FIXTURE,
+  replayMcpAnswers,
+  withMcpAppCapabilities,
+} from '../testing/mcpAppReplay.ts';
+import type { ReplayMcpApp } from '../testing/mcpAppReplay.ts';
+import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import { HOST_SCOPES } from './hostHttp.ts';
 import { PassKeyInvalid } from './passVerifier.ts';
 import { TICKET_LIFETIME_MS } from './socketTickets.ts';
@@ -239,14 +246,34 @@ type Served = {
  * `threadRuntime.test.ts` does), serves it on an ephemeral port with a key pair of the test's
  * own, and runs `body`. `simple` was recorded in full access, so it replays in that mode.
  */
+/** The claude.ai connector the MCP fixture's Claude calls, its scrape drawn as an app. */
+const REPLAY_MCP_APP: ReplayMcpApp = {
+  server: 'claude.ai Firecrawl',
+  tools: [
+    { name: 'firecrawl_scrape', _meta: { ui: { resourceUri: 'ui://firecrawl/scrape.html' } } },
+    { name: 'firecrawl_map', annotations: { readOnly: true } },
+    { name: 'firecrawl_crawl' },
+    { name: 'firecrawl_agent_only', _meta: { ui: { visibility: ['model'] } } },
+  ],
+  documents: {
+    'ui://firecrawl/scrape.html': '<!doctype html><html><body>Sprocket scrape</body></html>',
+  },
+  results: { firecrawl_map: { content: [{ type: 'text', text: 'mapped' }] } },
+};
+
 const withServedReplay = <A, E>(
   name: string,
   body: (served: Served) => Effect.Effect<A, E, Scope.Scope>,
   /** A tracer for the server's own work: what it serves runs under it. */
   tracer?: Tracer.Tracer,
+  /** A stand-in for the MCP server the recording reached, whose apps the replay then draws. */
+  mcpApp?: ReplayMcpApp,
 ) =>
   Effect.gen(function* () {
-    const { variant, transcript, text, cwd } = yield* loadReplay(name);
+    const loaded = yield* loadReplay(name);
+    const { variant, text, cwd } = loaded;
+    const transcript =
+      mcpApp === undefined ? loaded.transcript : withMcpAppCapabilities(loaded.transcript);
     return yield* withState((stateDir) =>
       Effect.gen(function* () {
         const spec = sessionSpec(name, cwd, variant.modelSelection);
@@ -282,7 +309,16 @@ const withServedReplay = <A, E>(
         Effect.provide(
           ThreadRuntime.layerForTests(
             { stateDir },
-            { drivers: [replayClaudeDriver(transcript)], runtimeMode: 'full-access' },
+            {
+              drivers: [
+                replayClaudeDriver(
+                  transcript,
+                  [],
+                  mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
+                ),
+              ],
+              runtimeMode: 'full-access',
+            },
           ),
         ),
       ),
@@ -995,6 +1031,66 @@ describe('serveHost', () => {
             expect(reasonOf(exit)).toEqual(['not-an-app']);
           }
         }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    "draws a Claude tool's ui:// document as an app, and its calls reach only its own server's tools",
+    () =>
+      withServedReplay(
+        MCP_APP_REPLAY_FIXTURE,
+        ({ spec, handle, prompt, connect }) =>
+          Effect.gen(function* () {
+            yield* runTheTurn(handle, prompt);
+            const apps = handle
+              .snapshot()
+              .turnItems.flatMap((item) =>
+                item.type === 'dynamic_tool' ? [{ item, app: mcpAppFromToolItem(item) }] : [],
+              );
+            // The scrape names a document and is drawn as an app; the map names none.
+            const drawn = apps.filter(({ app }) => app !== undefined);
+            expect(drawn).toHaveLength(1);
+            const item = drawn[0]?.item;
+            if (item === undefined) throw new Error('The replay drew no app.');
+            expect(drawn[0]?.app).toMatchObject({
+              server: 'claude.ai Firecrawl',
+              tool: 'firecrawl_scrape',
+            });
+            const { client } = yield* connect();
+            const target = { threadId: ThreadId.make(spec.sessionId), itemId: item.id };
+            expect(
+              yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({ ...target, name: 'firecrawl_map' }),
+            ).toMatchObject({ callable: true, readOnly: true });
+            expect(
+              yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({ ...target, name: 'firecrawl_crawl' }),
+            ).toMatchObject({ callable: true, readOnly: false });
+            const answer = yield* client[MCP_APPS_WS_METHODS.mcpAppsCallTool]({
+              ...target,
+              name: 'firecrawl_map',
+              arguments: { url: 'https://catalog-portal.sprocket.test' },
+            });
+            expect(answer.structuredContent).toEqual({
+              called: 'mcp__claude_ai_Firecrawl__firecrawl_map',
+              arguments: { url: 'https://catalog-portal.sprocket.test' },
+            });
+            // A tool the server hides from apps, and one no tool of its server has, are refused.
+            for (const name of ['firecrawl_agent_only', 'mcp__sprocket_other__drop_tables']) {
+              const refused = yield* client[MCP_APPS_WS_METHODS.mcpAppsCallTool]({
+                ...target,
+                name,
+                arguments: {},
+              }).pipe(Effect.exit);
+              const reasons = Exit.isFailure(refused)
+                ? refused.cause.reasons
+                    .filter(Cause.isFailReason)
+                    .map((reason) => (reason.error as { readonly reason?: unknown }).reason)
+                : [];
+              expect(reasons).toEqual(['tool-not-callable']);
+            }
+          }),
+        undefined,
+        REPLAY_MCP_APP,
       ),
     REPLAY_TIMEOUT_MS,
   );

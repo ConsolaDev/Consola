@@ -18,7 +18,11 @@
  * swaps its socket mid-turn); with `CONSOLA_TEST_RECORD_FILE=<file>`, the session's thread is
  * kept as an ended session's whole record in that file as it closes (every event it stored, as
  * `conversationRecord.ts`' `keptRecord` keeps them), for a client's test to read back once the
- * host has stopped.
+ * host has stopped; with `CONSOLA_TEST_MCP_APP=<file>`, the replay's CLI answers its MCP
+ * connection with the stand-in server that JSON file holds, and says it can draw MCP apps
+ * (`mcpAppReplay.ts`), so a tool of that server that names a `ui://` document is drawn as an app;
+ * with `CONSOLA_TEST_STATE_DIR=<dir>`, that folder is the session's state folder (where the
+ * orchestration saves an app's document, under `userdata/attachments`), the caller's to remove.
  */
 import { writeFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -28,6 +32,7 @@ import { runHostProcess, sessionCommand } from '../bin.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { keptRecord } from './conversationRecord.ts';
 import { loadReplay, replayClaudeDriver, withState } from './replay.ts';
+import { readReplayMcpApp, replayMcpAnswers, withMcpAppCapabilities } from './mcpAppReplay.ts';
 
 const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
 const stopHangsForTests = process.env.CONSOLA_TEST_SESSION_STOP === 'hangs';
@@ -48,6 +53,13 @@ const paced = (
     : transcript;
 
 const recordFile = process.env.CONSOLA_TEST_RECORD_FILE;
+const mcpAppFile = process.env.CONSOLA_TEST_MCP_APP;
+const mcpApp = mcpAppFile === undefined ? undefined : readReplayMcpApp(mcpAppFile);
+const givenStateDir = process.env.CONSOLA_TEST_STATE_DIR;
+
+/** The caller's state folder when it names one, else one of the session's own. */
+const withStateDir = <A, E, R>(use: (stateDir: string) => Effect.Effect<A, E, R>) =>
+  givenStateDir === undefined ? withState(use) : use(givenStateDir);
 
 /**
  * `runtime`, each thread it opens kept as a record in `file` as the thread closes: its finalizer
@@ -95,10 +107,17 @@ const withHangingStop = (
 runHostProcess(
   Effect.gen(function* () {
     const { transcript, cwd } = yield* loadReplay(fixture);
-    return yield* withState((stateDir) =>
+    const replayed = mcpApp === undefined ? transcript : withMcpAppCapabilities(transcript);
+    return yield* withStateDir((stateDir) =>
       sessionCommand([...argv, '--cwd', cwd, '--state-dir', stateDir], (options) => {
         const runtime = ThreadRuntime.layerForTests(options, {
-          drivers: [replayClaudeDriver(paced(transcript))],
+          drivers: [
+            replayClaudeDriver(
+              paced(replayed),
+              [],
+              mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
+            ),
+          ],
           ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }),
           ...(eventStreamEnds ? { endEventsAfter: 0 } : {}),
         });
