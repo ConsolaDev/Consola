@@ -406,9 +406,12 @@ host.
   the same reason: `orchestration-v2/testkit/CodexOrchestratorReplayHarness.ts`
   (the orchestration's replay of Codex, over the harness's `./testing`, where
   `CodexAdapterV2.testkit.ts` built it), `CodexReplayRuns.integration.test.ts`
-  beside it (the four cases of the adapter's tests that run the orchestrator)
-  and `textGeneration/TextGeneration.test.ts` (the routing cases of Codex's text
-  generation test, which test t3's text generation service).
+  beside it (the four cases of the adapter's tests that run the orchestrator),
+  `textGeneration/TextGeneration.test.ts` (the routing cases of Codex's text
+  generation test, which test t3's text generation service) and
+  `provider/ModelManifest.test.ts` (the case of Codex's installation test that
+  tested the manifest's fallback to its bundled policy, which is the server's:
+  `ModelManifest.providerCompatibility`).
 - Repointed, in their import lines only: `provider/builtInDrivers.ts`,
   `provider/ProviderOrchestrationAdapterInfrastructure.ts`,
   `orchestration-v2/ProviderTurnStartService.ts`, `project/AgentSessionScanner.ts`,
@@ -418,8 +421,8 @@ host.
   coordinator), and the orchestration's tests that name Codex's capabilities
   (`ProjectionRecovery`, `ProjectionStore`, `ProviderSessionManager`).
 
-So, with Antigravity's 21 gone too (above), the lifted tree holds 836 files
-under `src/` (910 at the last copy): 833 lifted ones and the three new files
+So, with Antigravity's 21 gone too (above), the lifted tree holds 837 files
+under `src/` (910 at the last copy): 833 lifted ones and the four new files
 above. Of the 31 copied packages, the 20 still here hold 1,149 files now that
 Codex's have left `shared` too.
 

@@ -175,7 +175,9 @@ other drivers', with `fixtures/index.ts`), which run Codex's adapter through
 the orchestrator; the four adapter cases that run the orchestrator too
 (`CodexReplayRuns.integration.test.ts`); the text generation routing cases
 (`textGeneration/TextGeneration.test.ts`), which test t3's text generation
-service; and the Codex usage migration. 42.14 (CON-182) takes them with the
+service; the manifest's fallback to its bundled Codex policy
+(`provider/ModelManifest.test.ts`), which the server's `ProviderHostLive`
+answers `ProviderHost.compatibility` from; and the Codex usage migration. 42.14 (CON-182) takes them with the
 orchestration.
 
 Names, file names and temporary folders' prefixes are t3's (`T3 Code` as
