@@ -1,7 +1,7 @@
 import type * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
@@ -757,7 +757,7 @@ describe("openCodeUsageReader", () => {
             environment,
             configured,
           })),
-          settings: DEFAULT_SERVER_SETTINGS,
+          settings: DEFAULT_PROVIDER_HOST_SETTINGS,
           windowStartMs: 0,
           retentionCutoffMs: 0,
           awaitRefresh: true,

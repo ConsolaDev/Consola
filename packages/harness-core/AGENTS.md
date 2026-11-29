@@ -190,8 +190,9 @@ copied provider packages and lifted server under `vendor/t3code` (and
 provider host is this package's `ProviderHost`), the harnesses forked out of the
 copy (`@consola/harness-acp` and the four ACP harnesses on it,
 `@consola/harness-grok`, `harness-kiro`, `harness-fx` and
-`harness-acp-registry`) and `@consola/agent-ui`'s copy of t3's chat. Each
-depends on it (`"@consola/harness-core": "workspace:*"`).
+`harness-acp-registry`, and `@consola/harness-opencode` and `harness-pi`) and
+`@consola/agent-ui`'s copy of t3's chat. Each depends on it
+(`"@consola/harness-core": "workspace:*"`).
 
 A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
 copy of t3's chat, which read its root and `shared/` entry points, and through
@@ -206,8 +207,10 @@ others). Then `harness-acp` (42.7, CON-175, `packages/harness-acp/AGENTS.md`),
 the shared adapter the ACP harnesses build on, importing only this package,
 `conversation` and `acp-protocol`. Then the four ACP harnesses on it (42.8,
 CON-176: `harness-grok`, `harness-kiro`, `harness-fx`, `harness-acp-registry`),
-the ACP registry's `learnedModelOptions` reading `ProviderHostSettings`. Next
-are the other harnesses (CON-177 to CON-181), each importing only this package,
+the ACP registry's `learnedModelOptions` reading `ProviderHostSettings`; and
+OpenCode's and Pi's (42.9, CON-177: `harness-opencode`, `harness-pi`),
+importing only this package and `conversation`. Next are the other harnesses
+(CON-178 to CON-181), each importing only this package,
 `conversation`, its protocol and, for the ACP ones, `harness-acp`, whose tests
 run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness

@@ -25,8 +25,8 @@ import { fxClient } from "@consola/harness-fx/client";
 import { grokClient } from "@consola/harness-grok/client";
 import { kiroClient } from "@consola/harness-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
-import { openCodeClient } from "@t3tools/provider-opencode/client";
-import { piClient } from "@t3tools/provider-pi/client";
+import { openCodeClient } from "@consola/harness-opencode/client";
+import { piClient } from "@consola/harness-pi/client";
 import type { ProviderClientDefinition } from "@consola/harness-core/client";
 
 interface KnownDriver {

@@ -36,7 +36,7 @@ export class OpenCode2Server extends Context.Service<
     /** Each newly verified connection; borrowing a running server publishes nothing. */
     readonly connections: Stream.Stream<OpenCode2Connection>;
   }
->()("@t3tools/provider-opencode/server/v2/OpenCode2Server") {}
+>()("@consola/harness-opencode/server/v2/OpenCode2Server") {}
 
 /**
  * OpenCode 2 always requires one and prints a generated one to stdout

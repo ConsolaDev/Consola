@@ -32,6 +32,8 @@ export default defineConfig({
     'packages/harness-fx/**',
     'packages/harness-grok/**',
     'packages/harness-kiro/**',
+    'packages/harness-opencode/**',
+    'packages/harness-pi/**',
     'packages/harness-testing/**',
     // Generated and compared byte for byte.
     'apps/cloud-web/src/domain/apiContract.ts',

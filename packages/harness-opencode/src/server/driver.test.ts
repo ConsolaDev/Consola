@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from "@consola/harness-core";
 import {
   ProviderInstanceId,
   ProviderSessionId,
@@ -1365,14 +1365,14 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
             runBackgroundWork: scenario.demand,
             settings: scenario.intervalOff
               ? {
-                  ...DEFAULT_SERVER_SETTINGS,
+                  ...DEFAULT_PROVIDER_HOST_SETTINGS,
                   backgroundActivity: {
-                    ...DEFAULT_SERVER_SETTINGS.backgroundActivity,
+                    ...DEFAULT_PROVIDER_HOST_SETTINGS.backgroundActivity,
                     profile: "custom",
                     overrides: { providerHealthRefreshInterval: Duration.zero },
                   },
                 }
-              : DEFAULT_SERVER_SETTINGS,
+              : DEFAULT_PROVIDER_HOST_SETTINGS,
           }),
         ),
         Effect.provideService(HttpClient.HttpClient, server),

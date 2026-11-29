@@ -123,7 +123,9 @@ or `testFixtures/` folder) and `src/testing/` may also import
 `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
 bundle never takes the server side: `client-runtime` reads only the `client`
-entry point.
+entry point, and `@consola/agent-ui`'s build refuses every entry of a harness
+package but `client` and `settings`, and any path to its other files
+(`serverSdkGuard`).
 
 ## Toolchain and checks
 

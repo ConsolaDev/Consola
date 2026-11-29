@@ -33,6 +33,8 @@
       "!packages/harness-fx",
       "!packages/harness-grok",
       "!packages/harness-kiro",
+      "!packages/harness-opencode",
+      "!packages/harness-pi",
       "!packages/harness-testing",
       // The API's contract and the web app's types, generated and compared byte for byte.
       "!apps/cloud-api/openapi.json",

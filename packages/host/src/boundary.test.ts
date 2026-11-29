@@ -26,7 +26,8 @@ const NODE_BUILTINS = 'node:*';
  * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
  * package's `testing` entry (`@t3tools/provider-claude/testing`), and any `testkit` module of the
  * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
- * only.
+ * only. A kit is known by those names alone: a package that exports one under another name (a
+ * harness's `fixtures` entry, say) extends `matches`'s `TEST_KITS` case in the same change.
  * Codex's app-server replay was one too until it left the copy with its package: as
  * `@consola/codex-protocol/replay` it is a Consola package's, which no ring names (`NEVER`).
  */
@@ -125,7 +126,11 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
  * harness-core's Node side, never `core`; an entry named `testing` stays a test kit
  * (`TEST_KITS`), refused outside `testing` and the tests.
  */
-const HARNESSES = ['@consola/harness-acp-registry'];
+const HARNESSES = [
+  '@consola/harness-acp-registry',
+  '@consola/harness-opencode',
+  '@consola/harness-pi',
+];
 const HARNESS_ENTRIES = HARNESSES.flatMap((name) =>
   Object.keys(
     (
@@ -645,6 +650,22 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@consola/harness-core/server', false],
     // The harnesses forked out of the copy: where t3's runtime runs, never in `core`, each entry
     // point by its own name, and a `testing` entry only where a test kit may be.
+    ['runtime/x.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.ts', '@consola/harness-opencode/server/OpenCodeRuntime', true],
+    ['runtime/x.ts', '@consola/harness-pi/server', true],
+    ['adapters/x.ts', '@consola/harness-pi/client', true],
+    ['testing/x.ts', '@consola/harness-opencode/testing', true],
+    ['bin.ts', '@consola/harness-pi/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/testing', true],
+    ['core/x.ts', '@consola/harness-opencode/server', false],
+    ['core/x.ts', '@consola/harness-pi/client', false],
+    ['main.ts', '@consola/harness-pi/server', false],
+    ['x.test.ts', '@consola/harness-opencode/server', false],
+    ['runtime/x.ts', '@consola/harness-opencode/testing', false],
+    ['runtime/x.ts', '@consola/harness-opencode', false],
+    ['runtime/x.ts', '@consola/harness-pi/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-opencode/server/usage', false],
     ['runtime/x.ts', '@consola/harness-acp-registry/server', true],
     ['runtime/x.ts', '@consola/harness-acp-registry/server/AcpRegistrySupport', true],
     ['adapters/x.ts', '@consola/harness-acp-registry/client', true],
