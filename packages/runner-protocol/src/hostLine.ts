@@ -2,10 +2,12 @@ import { readAgentRunReport } from './agentRun.js';
 import type { AgentRunReport } from './agentRun.js';
 import {
   readConversationRecordAppDocument,
+  readConversationRecordAppDocumentChunk,
   readConversationRecordHead,
 } from './conversationRecord.js';
 import type {
   ConversationRecordAppDocument,
+  ConversationRecordAppDocumentChunk,
   ConversationRecordHead,
 } from './conversationRecord.js';
 import { fieldProblem, isRecord, isWholeNumber, read, refused } from './read.js';
@@ -56,7 +58,10 @@ export type HostRecordDone = {
  * - The session's record, which the runner copies out to the cell (`RecordBatch`), in this order:
  *   `record-head` once (`conversationRecordHead`), then `record-event` for each event the session's
  *   own thread stores, what is stored when it starts and each new one after, in order, with none
- *   left out, and `record-app-document` for each MCP app document the session saves; then
+ *   left out, and `record-app-document` for each MCP app document the session saves, followed
+ *   by `record-app-document-chunk` for each piece of its bytes, unless an entry before it named
+ *   the same bytes or they would not fit (the cell then leaves the document out, and names it);
+ *   then
  *   `record-done` once (`HostRecordDone`), saying whether the copy is whole and how many event
  *   and document lines it printed, when the session stops or when the copy stops early, with
  *   nothing of the record after it. So a record's events are always the first of its thread's:
@@ -78,6 +83,8 @@ export type HostLine =
   /** One stored event, a JSON value the line never opens. */
   | { type: 'record-event'; event: unknown }
   | { type: 'record-app-document'; document: ConversationRecordAppDocument }
+  /** A piece of a document's bytes, which go beside the record, never in it. */
+  | { type: 'record-app-document-chunk'; chunk: ConversationRecordAppDocumentChunk }
   | ({ type: 'record-done' } & HostRecordDone);
 
 /** Every `type` a `HostLine` has. A reader refuses any other. */
@@ -91,6 +98,7 @@ export const HOST_LINE_TYPES: ReadonlyArray<HostLine['type']> = [
   'record-head',
   'record-event',
   'record-app-document',
+  'record-app-document-chunk',
   'record-done',
 ];
 
@@ -181,6 +189,14 @@ function readRecordAppDocument(line: Line): ReadResult<HostLine> {
   return read({ type: 'record-app-document', document: document.value });
 }
 
+function readRecordAppDocumentChunk(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'chunk'], 'the `record-app-document-chunk` line');
+  if (fields !== null) return refused(fields);
+  const chunk = readConversationRecordAppDocumentChunk(line.chunk);
+  if (!chunk.ok) return refused(`\`chunk\` is not a chunk of a document's bytes: ${chunk.reason}`);
+  return read({ type: 'record-app-document-chunk', chunk: chunk.value });
+}
+
 const isCount = (value: unknown): value is number => isWholeNumber(value) && value >= 0;
 
 function readRecordDone(line: Line): ReadResult<HostLine> {
@@ -228,6 +244,8 @@ export function readHostLine(json: unknown): ReadResult<HostLine> {
       return readRecordEvent(json);
     case 'record-app-document':
       return readRecordAppDocument(json);
+    case 'record-app-document-chunk':
+      return readRecordAppDocumentChunk(json);
     case 'record-done':
       return readRecordDone(json);
     default:

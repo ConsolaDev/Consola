@@ -1,5 +1,11 @@
-import { sealConversationRecord } from './conversationRecord.js';
+import {
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
+  readConversationRecordAppDocumentChunk,
+  sealConversationRecord,
+} from './conversationRecord.js';
 import type {
+  AppDocumentProblem,
+  ConversationRecordAppDocument,
   ConversationRecordCutOff,
   ConversationRecordEnd,
   SealedConversationRecord,
@@ -14,7 +20,7 @@ import type {
   RecordResend,
   RecordSeal,
 } from './messages.js';
-import { refused, sameJson } from './read.js';
+import { read, refused, sameJson, utf8Length } from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -260,6 +266,8 @@ function repeatProblem(
 export function sealConversationRecordParts(input: {
   readonly parts: readonly ConversationRecordPart[];
   readonly end: ConversationRecordEnd;
+  /** What else leaves a document out, as `sealConversationRecord` takes it. */
+  readonly documentProblem?: AppDocumentProblem;
 }): ReadResult<SealedConversationRecord> {
   const [first, ...rest] = input.parts;
   if (first === undefined) return refused('`parts` is empty: a record starts with its head');
@@ -274,7 +282,91 @@ export function sealConversationRecordParts(input: {
     for (const event of part.events) events.push(event);
     for (const document of part.appDocuments) appDocuments.push(document);
   }
-  return sealConversationRecord({ head: first.head, events, appDocuments, end: input.end });
+  return sealConversationRecord({
+    head: first.head,
+    events,
+    appDocuments,
+    end: input.end,
+    ...(input.documentProblem === undefined ? {} : { documentProblem: input.documentProblem }),
+  });
+}
+
+/**
+ * The MCP app documents' texts a record's parts carry beside its entries, by their hash: each the
+ * text its chunks make, joined in the order the parts carry them, or why it cannot be had. A
+ * document's chunks come numbered from 0, each once and in order, and together hold no more than
+ * `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`; a chunk out of place, or one the reader refuses
+ * that still names a hash, leaves that hash with no text, and a chunk that names none is passed
+ * over. Nothing here says the text is the document its entry names: `appDocumentBytesProblem`
+ * checks that, with the digest the caller has. Never throws.
+ */
+export function gatherAppDocumentTexts(
+  parts: readonly ConversationRecordPart[],
+): ReadonlyMap<string, ReadResult<string>> {
+  const pieces = new Map<string, { texts: string[]; bytes: number } | string>();
+  for (const part of parts) {
+    for (const value of part.appDocumentChunks ?? []) {
+      const chunk = readConversationRecordAppDocumentChunk(value);
+      if (!chunk.ok) {
+        const named =
+          typeof value === 'object' && value !== null && 'sha256' in value ? value.sha256 : null;
+        if (typeof named === 'string' && /^[0-9a-f]{64}$/.test(named)) {
+          pieces.set(named, `a chunk of it is unreadable: ${chunk.reason}`);
+        }
+        continue;
+      }
+      const { sha256, index, text } = chunk.value;
+      const held = pieces.get(sha256) ?? { texts: [], bytes: 0 };
+      if (typeof held === 'string') continue;
+      if (index !== held.texts.length) {
+        pieces.set(
+          sha256,
+          `its chunks do not come once each, in order from 0 (${index} came next)`,
+        );
+        continue;
+      }
+      const bytes = held.bytes + utf8Length(text);
+      if (bytes > CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES) {
+        pieces.set(
+          sha256,
+          `its chunks hold more than ${CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES} bytes`,
+        );
+        continue;
+      }
+      pieces.set(sha256, { texts: [...held.texts, text], bytes });
+    }
+  }
+  const texts = new Map<string, ReadResult<string>>();
+  for (const [sha256, held] of pieces) {
+    texts.set(sha256, typeof held === 'string' ? refused(held) : read(held.texts.join('')));
+  }
+  return texts;
+}
+
+/**
+ * Why the cell leaves out a document whose entry the reader keeps (an `AppDocumentProblem`), from
+ * the texts the parts carry (`gatherAppDocumentTexts`) and the caller's SHA-256 of a text's
+ * UTF-8, in lowercase hex: no text came for its hash, or not whole, or one that is not as long as
+ * the entry says, or whose digest is not its hash. The agent can print any chunk, and the runner
+ * scrubs its secrets out of a chunk as out of anything else a record carries, so a document whose
+ * bytes were changed on the way is left out, never kept as something its hash does not name.
+ * Null keeps it.
+ */
+export function appDocumentBytesProblem(
+  document: ConversationRecordAppDocument,
+  texts: ReadonlyMap<string, ReadResult<string>>,
+  sha256Of: (text: string) => string,
+): string | null {
+  const text = texts.get(document.sha256);
+  if (text === undefined) return 'has no bytes beside the record';
+  if (!text.ok) return `has no whole bytes beside the record: ${text.reason}`;
+  if (utf8Length(text.value) !== document.bytes) {
+    return 'has bytes beside the record of another length than `bytes` says';
+  }
+  if (sha256Of(text.value) !== document.sha256) {
+    return 'has bytes beside the record whose digest is not `sha256`';
+  }
+  return null;
 }
 
 /**
