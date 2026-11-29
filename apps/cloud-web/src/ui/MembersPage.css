@@ -1,0 +1,248 @@
+/*
+ * Settings → Members. The page's title, descriptions and buttons are Settings' shared classes
+ * (SettingsDialog.css: .settings-section, .settings-option-*, .settings-button, .settings-chip);
+ * what is Members' own is here, every class under `members-`.
+ */
+
+.members {
+  gap: 20px;
+}
+
+.members-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.members-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--gray-a6);
+  border-radius: 10px;
+}
+
+.members-notice {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-size-md);
+}
+
+.members-notice p {
+  margin: 0;
+}
+
+.members-list {
+  gap: 0;
+  padding-block: 8px;
+  list-style: none;
+}
+
+.members-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.members-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--gray-a4);
+}
+
+.members-row:first-child {
+  border-top: 0;
+}
+
+.members-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.members-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 160px;
+}
+
+.members-name {
+  overflow: hidden;
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.members-email {
+  overflow: hidden;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.members-role {
+  flex: none;
+  color: var(--gray-a10);
+  font-size: var(--font-size-md);
+}
+
+.members-role-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--gray-a6);
+  /* A literal radius: Radix's --radius-full is 0 inside its theme. */
+  border-radius: 999px;
+  background: none;
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+}
+
+.members-role-button:hover:not(:disabled),
+.members-role-button[data-state="open"] {
+  background: var(--gray-a3);
+}
+
+.members-role-button:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 0;
+}
+
+.members-role-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.members-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.members-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--red-a6);
+  border-radius: 8px;
+  background: var(--red-a2);
+  font-size: var(--font-size-md);
+}
+
+.members-confirm p {
+  margin: 0;
+}
+
+.members-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.members-form {
+  gap: 16px;
+}
+
+.members-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.members-emails {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  font-size: var(--font-size-md);
+}
+
+.members-role-select {
+  align-self: flex-start;
+  min-width: 160px;
+  font-size: var(--font-size-md);
+}
+
+.members-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: var(--font-size-md);
+}
+
+.members-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--gray-a4);
+  list-style: none;
+}
+
+.members-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.members-result-email {
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.members-result-note,
+.members-note {
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+}
+
+.members-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.members-link-input {
+  flex: 1;
+  min-width: 160px;
+  font-size: var(--font-size-sm);
+}
+
+.members-warning {
+  margin: 0;
+  color: var(--amber-11);
+  font-size: var(--font-size-sm);
+}
+
+.members-error {
+  margin: 0;
+  color: var(--red-11);
+  font-size: var(--font-size-sm);
+}

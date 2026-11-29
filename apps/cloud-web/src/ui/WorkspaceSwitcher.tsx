@@ -1,11 +1,14 @@
 import { DropdownMenu } from '@radix-ui/themes';
 import { ChevronDown, Plus, Settings } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { DECLINE, INVITES_LABEL, inviteRowWords, JOIN } from '../domain/inviteMessages';
+import type { MyInvitation } from '../domain/invites';
 import { messageForSwitchFailure, WORKSPACES_UNAVAILABLE } from '../domain/messages';
 import { regionName, roleName } from '../domain/workspace';
 import type { MyWorkspace } from '../domain/workspace';
 import { switchWorkspace } from '../services/api';
 import { openSettingsPage } from '../services/settingsAddress';
+import { useInviteAnswers } from './useInviteAnswers';
 import { WorkspaceIcon } from './WorkspaceIcon';
 
 /** The settings page "Workspace settings…" opens: the workspace's own, General. */
@@ -23,16 +26,20 @@ export function WorkspaceSwitcher({
   workspaces,
   onSwitched,
   onCreate,
+  invites = null,
   withSettings = false,
 }: {
   active: MyWorkspace | null;
   workspaces: MyWorkspace[] | null;
   onSwitched: () => Promise<void>;
   onCreate: () => void;
+  /** The invites the person may accept now; null when they could not be read. */
+  invites?: MyInvitation[] | null;
   withSettings?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const inviteAnswers = useInviteAnswers(onSwitched);
   // Settings takes the keyboard as it opens, so the menu must not hand it back to its trigger.
   const openingSettings = useRef(false);
 
@@ -128,6 +135,39 @@ export function WorkspaceSwitcher({
               </DropdownMenu.RadioGroup>
             </>
           )}
+          {invites && invites.length > 0 && (
+            <>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Label>{INVITES_LABEL}</DropdownMenu.Label>
+              {invites.map((invite) => (
+                <DropdownMenu.Sub key={invite.id}>
+                  <DropdownMenu.SubTrigger disabled={inviteAnswers.pendingId !== null}>
+                    <span className="icon-slot">
+                      <WorkspaceIcon
+                        icon={invite.workspace.icon}
+                        name={invite.workspace.name}
+                        size={16}
+                      />
+                    </span>
+                    <span className="switcher-item-name">{invite.workspace.name}</span>
+                  </DropdownMenu.SubTrigger>
+                  <DropdownMenu.SubContent className="workspace-menu">
+                    <DropdownMenu.Label>
+                      {inviteRowWords(invite.senderName, invite.role)}
+                    </DropdownMenu.Label>
+                    <DropdownMenu.Item onSelect={() => void inviteAnswers.answer(invite, 'join')}>
+                      {JOIN}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      onSelect={() => void inviteAnswers.answer(invite, 'decline')}
+                    >
+                      {DECLINE}
+                    </DropdownMenu.Item>
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Sub>
+              ))}
+            </>
+          )}
           <DropdownMenu.Separator />
           <DropdownMenu.Item onSelect={onCreate}>
             <Plus size={16} aria-hidden="true" />
@@ -135,9 +175,9 @@ export function WorkspaceSwitcher({
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>
-      {failure && (
+      {(failure ?? inviteAnswers.failure) && (
         <p className="error" role="alert">
-          {failure}
+          {failure ?? inviteAnswers.failure}
         </p>
       )}
     </>

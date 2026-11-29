@@ -104,8 +104,8 @@ export function resolveProviderCompatibility(
   };
 }
 
-// Codex's adapter and the adapter registry import it from here; Antigravity, now a package of its
-// own, from harness-core.
+// The adapter registry imports it from here; Codex and Antigravity, now packages of their own,
+// from harness-core.
 export { brokenRuntimeError } from "@consola/harness-core/server/compatibility";
 
 export function applyProviderCompatibility(

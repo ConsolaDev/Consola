@@ -30,3 +30,14 @@ export async function signOut(): Promise<string | null> {
   if (failure === null) window.location.reload();
   return failure;
 }
+
+/**
+ * Signs out without reloading, then signs in with Google, coming back to `returnTo`: for a person
+ * signed in as the wrong account (Google asks which one). Resolves to the sentence to show when
+ * either step failed.
+ */
+export async function signInWithAnotherAccount(returnTo: string): Promise<string | null> {
+  const failure = await attempt(() => client.signOut());
+  if (failure !== null) return failure;
+  return signInWithGoogle(returnTo);
+}

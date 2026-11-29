@@ -26,7 +26,13 @@ describe('the harness', () => {
       body: {
         canManage: true,
         teams: [
-          { id: expect.any(String), name: 'General', first: true, memberIds: [admin.personId] },
+          {
+            id: expect.any(String),
+            name: 'General',
+            first: true,
+            memberIds: [admin.personId],
+            invitationIds: [],
+          },
         ],
       },
     });

@@ -5,7 +5,7 @@ import * as Predicate from "effect/Predicate";
 
 import type { ProviderReplayTranscript } from "@consola/conversation";
 import { materializeReplayTranscriptWorkspace } from "@consola/harness-testing/replayTranscript";
-import { CodexOrchestratorReplayHarness } from "../Adapters/CodexAdapterV2.testkit.ts";
+import { CodexOrchestratorReplayHarness } from "./CodexOrchestratorReplayHarness.ts";
 import {
   findReplayFixture,
   itRunsReplayFixtures,

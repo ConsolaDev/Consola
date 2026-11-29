@@ -73,6 +73,8 @@ const ACCOUNTS_ADAPTERS = [
   'accounts/adapters/persistence',
   'accounts/adapters/auth',
   'accounts/adapters/http',
+  'accounts/adapters/tokens',
+  'accounts/adapters/email',
 ];
 const COMPANY_ADAPTERS = [
   'company/adapters/persistence',
@@ -150,6 +152,20 @@ const LAYERS: Layer[] = [
     [...HTTP_LIBRARIES, ...DATABASE_LIBRARIES, ...TOKEN_LIBRARIES],
     ['accounts/adapters/persistence'],
   ),
+  // An invitation's token, with `node:crypto`.
+  adapter('accounts', 'accounts/adapters/tokens', [
+    ...HTTP_LIBRARIES,
+    ...DATABASE_LIBRARIES,
+    ...AUTH_LIBRARIES,
+    ...TOKEN_LIBRARIES,
+  ]),
+  // Resend's HTTP API, with `fetch`: no HTTP framework, no database, no token library.
+  adapter('accounts', 'accounts/adapters/email', [
+    ...HTTP_LIBRARIES,
+    ...DATABASE_LIBRARIES,
+    ...AUTH_LIBRARIES,
+    ...TOKEN_LIBRARIES,
+  ]),
   // Not `adapters/auth` either: that would bring Better Auth in through the side door.
   adapter('accounts', 'accounts/adapters/http', [
     ...AUTH_LIBRARIES,

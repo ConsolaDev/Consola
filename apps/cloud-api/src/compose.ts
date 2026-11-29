@@ -6,10 +6,13 @@ import {
   whoIsAskingOf,
 } from './accounts/adapters/auth/betterAuth.js';
 import type { CloudAuth } from './accounts/adapters/auth/betterAuth.js';
+import { createResendMailer } from './accounts/adapters/email/resendMailer.js';
 import { ACCOUNT_ROUTES, registerAccountRoutes } from './accounts/adapters/http/app.js';
 import { createMembershipReader } from './accounts/adapters/persistence/membershipReader.js';
 import { createDrizzleStores as createAccountStores } from './accounts/adapters/persistence/stores.js';
+import { inviteTokens } from './accounts/adapters/tokens/inviteTokens.js';
 import { checkHealth as checkAccountsHealth } from './accounts/application/health.js';
+import type { Clock, Departures, InvitationMailer } from './accounts/application/ports.js';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/gitHubApp.js';
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
@@ -49,6 +52,7 @@ import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
+import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
 import { answeringInSlack } from './company/application/slackAnswers.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
@@ -57,7 +61,7 @@ import type { CloudSessionPorts } from './company/application/ports.js';
 import type { CloudConfig } from './config.js';
 import { createFrontDoor } from './http/frontDoor.js';
 import { RING_ROUTES, registerHealthRoute } from './http/health.js';
-import { workspaceOpening } from './persistence/database.js';
+import { membershipChanges, workspaceOpening } from './persistence/database.js';
 import type { AppDatabase } from './persistence/database.js';
 
 /**
@@ -106,6 +110,9 @@ const afterTheAnswer =
     });
   };
 
+/** The machine's clock, as accounts reads it. */
+const accountsClock: Clock = { now: () => new Date() };
+
 /** The app, assembled. */
 export type Api = {
   app: OpenAPIHono;
@@ -127,7 +134,13 @@ export type Api = {
  * built on its own view of the database; company's routes and GitHub's learn who is asking from
  * accounts' sessions (`whoIsAskingOf`) and their role from accounts' `member`
  * (`createMembershipReader`). A workspace is made with its first team in the same transaction
- * (`workspaceOpening`).
+ * (`workspaceOpening`), and a person who leaves one is taken out of its teams and Slack links in
+ * the transaction that takes them out of it (`membershipChanges`), then their cloud sessions
+ * there end (`departures`). The ring's hooks are taken as the app is built.
+ *
+ * Invite emails go through `mailer` when one is handed in (the HTTP suites' recording fake, or
+ * null for none), else through Resend when email is configured (`RESEND_API_KEY`, `EMAIL_FROM`),
+ * else nowhere: with no mailer, an invite is made and its link handed back, and nothing is sent.
  *
  * A GitHub App key that cannot be read or is not an RSA private key, and a pass key that is not
  * an Ed25519 private key, fail here, as a `ConfigError`. With a runner configured, the pass key's
@@ -135,13 +148,21 @@ export type Api = {
  * socket refuses every runner and no session starts.
  */
 export async function composeApi(
-  deps: { db: AppDatabase; config: CloudConfig },
+  deps: { db: AppDatabase; config: CloudConfig; mailer?: InvitationMailer | null },
   extraAuthPlugins: BetterAuthPlugin[] = [],
 ): Promise<Api> {
   const { db, config } = deps;
   const report = (line: string) => console.error(line);
 
-  const accounts = createAccountStores(db.accounts, workspaceOpening);
+  // Company's side of a workspace's making, of a person's leaving it, and of an invite's making
+  // and revoking, each run inside accounts' own transaction (`src/persistence/database.ts`).
+  const accounts = createAccountStores(db.accounts, { ...workspaceOpening, ...membershipChanges });
+  const mailer =
+    deps.mailer !== undefined
+      ? deps.mailer
+      : config.email
+        ? createResendMailer({ apiKey: config.email.resendApiKey, from: config.email.from })
+        : null;
   const membership = createMembershipReader(db.accounts);
   const company = createCompanyStores(db.company);
   const gitHubStores = createGitHubStores(db.company);
@@ -224,6 +245,15 @@ export async function composeApi(
     gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
   };
 
+  // Once someone is out of a workspace (removed, or left), their cloud sessions there end. The
+  // removal is written by then, so a failure here is logged and changes nothing of it.
+  const departures: Departures = {
+    left: (left) =>
+      endSessionsOfFormerMember(cloudSessions, left).catch(() => {
+        report('Ending the cloud sessions of someone who left a workspace failed.');
+      }),
+  };
+
   // MCP connections: the routes manage them, and the runs of agent teams read what resolves.
   const mcpConnections = createMcpConnections({
     store: createConnectionStore(db.company),
@@ -244,8 +274,16 @@ export async function composeApi(
     currentSession: currentSessionOf(auth),
     workspaces: accounts.workspaces,
     memberships: accounts.memberships,
+    membershipWrites: accounts.membershipWrites,
     sessions: accounts.sessions,
+    people: accounts.people,
+    departures,
     region: config.region,
+    invitations: accounts.invitations,
+    tokens: inviteTokens,
+    mailer,
+    clock: accountsClock,
+    publicUrl: config.publicUrl,
   });
 
   registerCompanyRoutes(app, {

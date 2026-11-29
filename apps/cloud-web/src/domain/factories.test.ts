@@ -27,8 +27,20 @@ import type { Team } from './teams';
 
 type Schemas = components['schemas'];
 
-const general: Team = { id: 't-1', name: 'General', first: true, memberIds: ['p-ada'] };
-const platform: Team = { id: 't-2', name: 'Platform', first: false, memberIds: ['p-ada'] };
+const general: Team = {
+  id: 't-1',
+  name: 'General',
+  first: true,
+  memberIds: ['p-ada'],
+  invitationIds: [],
+};
+const platform: Team = {
+  id: 't-2',
+  name: 'Platform',
+  first: false,
+  memberIds: ['p-ada'],
+  invitationIds: [],
+};
 const releases: Factory = {
   id: 'f-1',
   name: 'Releases',

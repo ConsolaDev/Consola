@@ -370,7 +370,7 @@ run (`scripts/acp-mock-agent.ts`), not into this folder. What else changed here:
 - `mcp/McpToolExposure.ts` is gone: it was lifted only because
   `AntigravityAcpSupport.ts` read its two tool names (`TOOL_SEARCH`,
   `TOOL_CALL`), which are now `@consola/harness-core/server/mcpSession`'s. The
-  lifted tree loses 21 files in all: 897 are left under `src/`, `scripts/` and
+  lifted tree loses 21 files in all: 891 are left under `src/`, `scripts/` and
   `schema/` (`git ls-files`).
 - `provider/builtInDrivers.ts` imports `AntigravityDriver` from
   `@consola/harness-antigravity/server`; `policy/managedProviders.ts` and
@@ -381,15 +381,95 @@ run (`scripts/acp-mock-agent.ts`), not into this folder. What else changed here:
   of its inline Antigravity entry. The server's and `client-runtime`'s
   `package.json` depend on it (`"@consola/harness-antigravity": "workspace:*"`).
 - `provider/providerCompatibility.ts` re-exports `brokenRuntimeError`, which
-  moved to `@consola/harness-core/server/compatibility` (Codex's adapter and
-  the adapter registry still import it from here), and drops the imports only
-  it used.
+  moved to `@consola/harness-core/server/compatibility` (the adapter registry
+  still imports it from here, and Codex's adapter did until it left, below),
+  and drops the imports only it used.
 
 The package imports `@consola/harness-acp`, `@consola/acp-protocol`,
 `@consola/harness-core` and `@consola/conversation` alone among workspace
 packages. Its two Effect keys are `@consola/harness-antigravity/server/AntigravityInstallation`
 and `.../AntigravityUsage` (t3's `t3/provider/AntigravityInstallation` and
 `t3/provider/Drivers/AntigravityUsage`). No host registers it.
+
+### The Codex harness: `@consola/harness-codex` (42.12, CON-180)
+
+Codex left t3's lifted server for `packages/harness-codex`
+(`@consola/harness-codex`, `packages/harness-codex/AGENTS.md`), MIT with t3's
+`LICENSE`, and `provider-codex`, the thin entry package that re-exported it, is
+gone (its six files). Every importer imports it by its new name, with a
+`workspace:*` dependency: t3's server (`apps/server/package.json`),
+`client-runtime` (`providerClients.ts` lists `codexClient` from
+`@consola/harness-codex/client` in place of its unnamed Codex entry) and the
+host.
+
+- Gone from `apps/server/src`, moved whole (`git mv`) and flattened into
+  `packages/harness-codex/src/server/`: every file of the Codex lift but the
+  orchestration's (below), 50 in all: `codexModelOptions.ts`;
+  `orchestration-v2/Adapters/CodexAdapterV2.ts` and its test and test kit;
+  `provider/Codex*.ts` (`CodexMcpElicitation.ts` less the answer, below), `provider/codex*.ts`,
+  `provider/Drivers/Codex*.ts` and `codexUsage.ts`, with their tests;
+  `provider/managedRelease.ts`, which only Codex's installation reads;
+  `textGeneration/CodexTextGeneration.ts` and its test;
+  `usage/CodexUsageHistory.ts`; and `testUtils/processProbe.ts` (to
+  `src/testing/`), which only Codex's test read. Deleted, as nothing read
+  them: `provider/testFixtures/codexCollabMockPeer.mjs`, `.sh` and
+  `codexMultiAgentWire.json`.
+- Gone from `packages/shared/src`, moved whole, and from its `exports`:
+  `codexAuthHandoff.ts` and `providerAuthReturnUrl.ts`, with their tests; and
+  deleted, `codexAuthCallback.ts` (the desktop's loopback helper, which nothing
+  imported). `generatedImageMarkdown.ts` stayed: it reads the
+  chat's Markdown pipeline, so the adapter asks the host for it
+  (`ProviderHost.appendGeneratedImageEmbeds`, which `ProviderHostLive.ts` fills
+  from it).
+- Gone to `@consola/harness-core`, which Claude's harness reads too: moved whole
+  from `apps/server/src`, `orchestration-v2/Adapters/ProviderTextDeltaCoalescer.ts`,
+  `provider/resetCreditCoordinator.ts` and `provider/ProviderCredentialStore.ts`;
+  split, the part a harness names moved and the rest kept (here, or with Codex),
+  re-exporting it: `auth/ServerSecretStore.ts` (the store's contract and
+  errors), `environment/ServerEnvironment.ts` (`ServerEnvironmentIdentity`),
+  `provider/EventNdjsonLogger.ts` (which events a log keeps and how large one
+  record may be, as `server/providerEventLogging.ts`),
+  `provider/CodexMcpElicitation.ts` (the answer to an MCP elicitation, as
+  `shared/mcpElicitation.ts`) and `preview/PortScanner.ts` (`AGENT_THREAD_ENV`,
+  `AgentCommandStopWatcher`, now in harness-core's `ProviderHost.ts`); from
+  `packages/shared/src/preview.ts`, `isLoopbackHost` and `LOOPBACK_HOSTS`.
+  Codex's adapter takes `brokenRuntimeError` from
+  `@consola/harness-core/server/compatibility`, where Antigravity's fork moved
+  it (above).
+  `ProviderHost` gains what the adapter took from the server
+  (`snapshotMcpApp` and `discardMcpApp`, `watchAgentCommandStops`,
+  `appendGeneratedImageEmbeds`, `webAppUrl`), which `provider/ProviderHostLive.ts`
+  fills, and harness-core a narrow analytics port (`ProviderAnalytics`). Where
+  Claude's fork (42.11, CON-179) needs the same piece, the two take one copy,
+  under the same names.
+- Left here, as the orchestration's (42.14, CON-182): the Codex replay fixtures
+  (each scenario's `codex_transcript.ndjson` and `codex_output.ts`, beside the
+  other drivers', and `fixtures/index.ts`), with
+  `orchestration-v2/testkit/CodexReplayFixtures.integration.test.ts`, which
+  runs them through the orchestrator, and the Codex usage migration
+  (`persistence/Migrations/065_CodexUsageNativeTurnIndex.ts`). New here, for
+  the same reason: `orchestration-v2/testkit/CodexOrchestratorReplayHarness.ts`
+  (the orchestration's replay of Codex, over the harness's `./testing`, where
+  `CodexAdapterV2.testkit.ts` built it), `CodexReplayRuns.integration.test.ts`
+  beside it (the four cases of the adapter's tests that run the orchestrator),
+  `textGeneration/TextGeneration.test.ts` (the routing cases of Codex's text
+  generation test, which test t3's text generation service) and
+  `provider/ModelManifest.test.ts` (the case of Codex's installation test that
+  tested the manifest's fallback to its bundled policy, which is the server's:
+  `ModelManifest.providerCompatibility`).
+- Repointed, in their import lines only: `provider/builtInDrivers.ts`,
+  `provider/ProviderOrchestrationAdapterInfrastructure.ts`,
+  `orchestration-v2/ProviderTurnStartService.ts`, `project/AgentSessionScanner.ts`,
+  `terminal/Manager.ts` and `usage/cliproxyApi.ts` (to
+  `@consola/harness-codex/server`), Claude's `ClaudeAdapterV2.ts` and
+  `ClaudeDriver.ts` (to harness-core's coalescer, elicitation and reset
+  coordinator), and the orchestration's tests that name Codex's capabilities
+  (`ProjectionRecovery`, `ProjectionStore`, `ProviderSessionManager`).
+
+So, with Antigravity's 21 gone too (above), the lifted tree holds 837 files
+under `src/` (910 at the last copy): 833 lifted ones and the four new files
+above. Of the 31 copied packages, the 18 still here (Muse's and Cursor's gone
+too, above) hold 1,074 files now that Codex's have left `shared` too.
 
 ## Copied packages
 
@@ -443,7 +523,7 @@ Pulled in by those (`workspace:` dependencies, transitively):
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
 `provider-testing`, `provider-acp`, the four ACP providers, `provider-opencode`, `provider-pi`,
-`provider-muse` and `provider-cursor`), 18 of them are still here, holding 1,079 files now that
+`provider-muse` and `provider-cursor`), 18 of them are still here, holding 1,074 files now that
 the wire's and the harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
@@ -504,8 +584,8 @@ was here before it was forked out, above). The rules:
   (below). It exposes its source as `t3/<path under src/>`. It stays
   `private`, so it is never published, and no Consola package depends on
   npm's `t3`.
-- An entry package (`packages/provider-claude`, `provider-codex`,
-  `server-orchestration`) holds only Consola's `package.json`, `tsconfig.json`,
+- An entry package (`packages/provider-claude`, `provider-codex`, which is
+  gone since Codex was forked out (above), `server-orchestration`) holds only Consola's `package.json`, `tsconfig.json`,
   test selection (`vitest.config.ts`) and entry files, which re-export from `t3/…` under t3's names.
 
 ### `t3` (`apps/server`)
@@ -533,10 +613,11 @@ was here before it was forked out, above). The rules:
   effect-tsgo's `deterministicKeys` rule expects (`<package name>/<path under
   src>`), as in t3. Under another name the same tsconfig fails with 135
   `deterministicKeys` errors.
-- `vitest.config.ts` is Consola's: the shared `../../vite.config.ts` plus
-  one `testNamePattern` that skips the tests listed in `NOT_RUN_HERE` (today
-  one, see "The lifted server's tests"). The entry packages' test configs
-  spread it.
+- `vitest.config.ts` is Consola's: the shared `../../vite.config.ts`. It
+  had one `testNamePattern` that skipped the tests listed in `NOT_RUN_HERE`
+  (one Codex case, see "The lifted server's tests"), which left with Codex
+  (42.12): `@consola/harness-codex`'s `vite.config.ts` skips it now. The entry
+  packages' test configs spread it.
 - t3's `apps/server/vite.config.ts` is not copied: it does not load here. It
   imports `../../scripts/lib/public-config.ts`, `tagged-source-version.ts`,
   `cli-external-packages.ts` and `./src/testUtils/weightedShardSequencer.ts`,
@@ -589,6 +670,9 @@ the whole Claude closure below, `@t3tools/provider-cursor/server` (and with it
 reaches", lists every entry of the three entry packages.
 
 ### `@t3tools/provider-codex` (`packages/provider-codex`)
+
+Gone: Codex was forked out into `@consola/harness-codex` ("The Codex harness",
+above). What follows is what the entry package was at the last copy.
 
 Codex's adapter, driver and replay testkit, re-exported. A thin entry package
 like `provider-claude`: `package.json`, `tsconfig.json`, `vitest.config.ts`
@@ -3598,6 +3682,8 @@ The test file is not edited; `apps/server/vitest.config.ts`
 (`NOT_RUN_HERE`) skips that one test by name, in `t3`'s test and in
 `provider-codex`'s, and the file's other three run. The skip shows as one
 skipped test. Without it, the test fails with `Cannot find module …/bin.ts`.
+Since 42.12 the file runs with Codex's other tests in `@consola/harness-codex`,
+whose `vite.config.ts` holds `NOT_RUN_HERE`; the server's config skips nothing.
 
 **Ingestion and projection.** 15 test files, 373 tests, all passing on macOS
 and on Linux, upstream's own counts (the files are byte-identical):

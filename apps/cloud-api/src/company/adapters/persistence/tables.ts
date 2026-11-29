@@ -90,6 +90,30 @@ export const teamMembers = pgTable(
 );
 
 /**
+ * The teams an invitation holds a place in for its invitee, by id: a row becomes a `team_member`
+ * row when the invitation is accepted. `invitation_id` is accounts' invitation, so no foreign key
+ * reaches it (rule 2); the team is pointed at through both ids, so a held place is always in a
+ * team of its own workspace, and deleting the team takes the hold too.
+ */
+export const invitationTeams = pgTable(
+  'invitation_team',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    invitationId: text('invitation_id').notNull(),
+    teamId: text('team_id').notNull(),
+    heldAt: timestamp('held_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.invitationId, table.teamId] }),
+    foreignKey({
+      name: 'invitation_team_team_fk',
+      columns: [table.workspaceId, table.teamId],
+      foreignColumns: [teams.workspaceId, teams.teamId],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
  * A workspace's factories (`domain/factory.ts`), each owned by one of its teams: the team is
  * pointed at through both ids, so it is always a team of the factory's own workspace, and a team
  * that owns a factory cannot be deleted. Names are unique in a workspace whatever their case.

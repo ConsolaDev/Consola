@@ -29,7 +29,11 @@ The app is built in layers, and imports point inward only.
   `readGitHubReturn`, the choice of an installation and its answers, the
   services that come after GitHub and Slack) and their sentences
   (`connectionMessages.ts`); why what a workspace holds could not be read,
-  and its sentence (`refusal.ts`: `Refusal`, `messageForRefusal`); teams (`teams.ts`:
+  and its sentence (`refusal.ts`: `Refusal`, `messageForRefusal`); members and their invites (`members.ts`: `MembersState`,
+  `MemberChange`, `InviteOutcome`, `splitAddresses`, `teamNamesOf`, with
+  `memberMessages.ts`); an invite's link
+  (`invites.ts`: `inviteTokenOfHash`, `hashOfInvite`, `invitePageView`) and its answers, with
+  `inviteMessages.ts`; teams (`teams.ts`:
   `Team`, `WorkspaceMember`, `checkTeamName`, `memberOf`, `addableTo`,
   `TeamsState`, `TeamChange`) and their sentences (`teamMessages.ts`);
   factories (`factories.ts`: `Factory`, `checkFactoryName`, `checkNewFactory`,
@@ -68,7 +72,13 @@ The app is built in layers, and imports point inward only.
   "Sessions"); Slack as a connection (`slack.ts`: a factory's app, its states
   and setup steps, `checkSlackCredentials`, `isSlackAddress`, the callback's
   results, the link page's hash and `linkPageView`, and the answers) and its
-  sentences (`slackMessages.ts`; see "Slack"); where the
+  sentences (`slackMessages.ts`; see "Slack"); MCP connections
+  (`mcpConnections.ts`: the contract's types, `checkMcpDraft`, `changesOf`
+  and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
+  `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
+  dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
+  `mcpDialogClosed`) and their
+  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); where the
   running source is (`source.ts`); and how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
   and a settings page
@@ -86,15 +96,19 @@ The app is built in layers, and imports point inward only.
   workspace's calls the API, naming the workspace and reading the caller's
   refusals; `teams.ts`: `teamsService`;
   `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
-  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`), Better
-  Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`), the
+  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
+  `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
+  `mcpConnections.ts`: `mcpConnectionsService`), Better
+  Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`,
+  `signInWithAnotherAccount`), the
   clipboard (`clipboard.ts`: `copyText`) and the address bar
   (`signInRedirect.ts`: `takeSignInErrorCode`; `address.ts`: `currentHash`,
   `openHash`, `replaceHash`, `onHashChange`; `settingsAddress.ts`:
   `currentSettingsPageId`, `openSettingsPage`, `onSettingsPageChange`;
   `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`; `runsAddress.ts`:
   `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
-  `showRunPlace`; `slackAddress.ts`: `currentSlackLinkToken`,
+  `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
+  `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`), whether the
   page is in view (`pageVisibility.ts`), and the browser's storage, for a
   convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
@@ -103,7 +117,7 @@ The app is built in layers, and imports point inward only.
   answers in domain types and sentences, never in a library's own.
 - `src/ui/` holds the React screens (`App.tsx` and the cards beside it:
   `SignInCard`, `ProfileCard`, `CreateWorkspaceCard`, the one-time link from
-  Slack's `SlackLinkPage`, and the narrow page's topbar with
+  Slack's `SlackLinkPage`, an invite's `InvitePage` and `InvitesCard`, and the narrow page's topbar with
   `SignOutButton`), the dashboard (`Dashboard.tsx` with its
   sidebar's workspace menu, `WorkspaceSwitcher`, and `AccountMenu`, its list
   of sections `sections.tsx` with each section's page, such as
@@ -119,9 +133,11 @@ The app is built in layers, and imports point inward only.
   and a factory's pages, `FactoryView.tsx` with `FactoryDefinitionPage` (its
   `FactoryFileTree`, `EditorTabs`, `CodeEditor`, `ProblemsPanel` and the
   edits it keeps while the person is away, `factoryDrafts.ts`),
-  `FactorySettingsPage` with `FactorySlackSection`, and `SourceChoice`), Settings
+  `FactorySettingsPage` with `FactorySlackSection` and `FactoryMcpSection`, and
+  `SourceChoice`), Settings
   (`SettingsDialog.tsx`, its pages in `settingsPages.tsx`: `GeneralPage.tsx`
-  with `WorkspaceIconPicker`, `ConnectionsPage.tsx`, and `TeamsPage.tsx` with
+  with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with `McpConnections.tsx`
+  and `McpConnectionDialog.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in card) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`). A screen asks a
@@ -231,7 +247,11 @@ another tab can switch the session's to another one.
   else a service does not expect, a 400 `invalid_request` (the header
   missing) or a proxy's error page included, and a call that never arrives,
   is `unavailable`. These are `domain/refusal.ts`'s `Refusal`, said by
-  `messageForRefusal`, which every page of a workspace's uses.
+  `messageForRefusal`, which every page of a workspace's uses. A 403
+  `not_a_member` is also reported (`services/removal.ts`: `reportRemoved`, from
+  `workspaceCalls` and `loadConnections`), and `App` answers it with
+  `domain/removal.ts`'s `removalOf`: "You’re no longer in <workspace>.", then a
+  switch to another workspace the person is in, or the create page.
 - **A workspace is whole from the moment it is made.** The API makes its
   first team with it, so no page waits for a workspace being set up, and no
   answer means "not yet".
@@ -426,6 +446,9 @@ lists its factories, drawn as the desktop app draws its sidebar.
   `PATCH /api/factories/{factoryId}` with its one field. There is no delete.
 - **Slack** (`FactorySlackSection`, under Settings; see "Slack") is the
   factory's own Slack app.
+- **MCP servers** (`FactoryMcpSection`, under Slack; see "MCP connections")
+  are the servers the factory's agents may use and what their files ask of
+  them.
 - **New factory** is a dialog over the dashboard (`NewFactoryDialog`, a
   native modal `<dialog>` drawn as the desktop's dialogs): a name
   (`checkFactoryName`, the API's rule), the team that owns it (chosen for
@@ -837,10 +860,11 @@ under a topbar of their own.
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
   (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
-  `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`,
+  `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
+  `ui/McpConnections.css`,
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
-  `ui/TeamsPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
+  `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
   `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/Sessions.css`),
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
@@ -1061,6 +1085,122 @@ plainly (`not-configured`).
   function of who is signed in, their workspaces, the link and the confirm.
   Leaving it replaces its entry with the dashboard (`leaveSlackLink`), so back
   does not return to a link that has done its work.
+
+## MCP connections
+
+Remote MCP servers an owner or admin connects by address and API key, for
+the workspace or one factory (CON-228, the Linear design "Cloud · Design: MCP
+connections for agents in sandboxes", §5.5). The API is the authority on
+everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
+`mcpConnectionsService`, which names the workspace as every service does. No
+answer holds a key, and the page never keeps one.
+
+- **On Settings › Connections** (`ui/McpConnections.tsx`) each connection the
+  person sees is a row in Connected: its name and the name files use, whose it
+  is and its tools (`connectionMeta`, `toolsSummary`), its address, who it is
+  granted to (`grantsWords`), its health in words, "The server’s tools changed
+  since they were checked" when they did, and the tools folded under it; for
+  owners and admins (`canManage`), Check, Edit and Remove, which asks first,
+  in place. The MCP server row sits in Available whatever is connected, with
+  Add for owners and admins and `MCP_ASK_HINT` for anyone else. Check is off,
+  saying why once, on a server with no relay (`relayConfigured`). The page
+  reads the factories beside the connections (`factoriesService`), to name
+  them and to offer them as owners and grants; the API already left out what
+  a member may not see, and the page guesses nothing.
+- **The dialog** (`ui/McpConnectionDialog.tsx`, a native modal `<dialog>`
+  drawn as New factory's, at the page's root so a reload behind it never
+  closes it): the name, the name in files (suggested, `suggestMcpName`), the
+  address, the API key (a password field, write-only: empty in an edit keeps
+  it), how the key is sent (`Authorization: Bearer`, or another header), the
+  owner, and who may use it (each factory None, Read or Read and write, none
+  by default; a factory's own Read or Read and write, Read by default). An
+  edit sends only what changed (`changesOf`), then the grants when they did,
+  so the API reads the server again only when its address, header or key
+  changed. Once saved it shows the tools the relay read, which are read-only,
+  or the health that says why not. Escape closes it alone, never Settings.
+  The page's state follows the dialog's `close` event only while the dialog
+  is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
+  event, so the one its own effect's cleanup sends under StrictMode arrives
+  after the effect opened it again, and must not unmount it.
+- **A factory's section** (`ui/FactoryMcpSection.tsx`, under its Slack): the
+  connections it may use, with the access its grant gives, a workspace one its
+  own of the same name overrides listed as not used (`shadowed`); then each
+  agent that names a server, what each server gives it and its problems in
+  the API's words. Add there makes the factory's own; the rest is done in
+  Settings › Connections, and the section reads itself again as Settings
+  closes.
+
+## Members and invites
+
+Settings → Members (`#/settings/members`, an entry of `SETTINGS_PAGES` before
+Teams: `ui/MembersPage.tsx`, the form in `ui/InviteForm.tsx`) shows who is in
+the workspace, their roles and the invites waiting, which live in the API
+(`apps/cloud-api/AGENTS.md`). The API is the authority on every rule, so the
+page never reads a role to decide what to show: `canInvite` shows Invite
+people and the pending invites, each member's `actions` (`roles`, `remove`,
+`leave`) show the role menu, Remove and Leave, and an invite's `canManage`
+shows Resend, Copy new link and Revoke. `domain/members.ts` holds the types and
+`domain/memberMessages.ts` says every answer; every call goes through
+`membersService` (`services/members.ts`) and `workspaceCalls`, so a page another
+tab has switched away from changes nothing. Its classes are `members-*`, in
+`ui/MembersPage.css`.
+
+- **Confirmations are in place.** Remove, Leave and a new link ask on the
+  member's or invite's own row (`members-confirm`), not in a dialog, so the
+  page keeps one layer; nothing is sent before the person confirms.
+- **The invite form sends one request per address.** It splits what was typed
+  or pasted (`splitAddresses`: commas, semicolons and whitespace, repeats
+  ignored case-insensitively) and sends each address on its own, so every
+  address has its own answer and link, listed after the send. It stops at the
+  first refusal that is about the person and not the address (`limit`,
+  `not-allowed`, a switch, signed out, unavailable), since the rest would say
+  the same, and leaves what did not go through in the field to fix and send
+  again. An email that did not go is said, with the link to copy by hand.
+- **Every change loads the page again**, so it shows what the API holds.
+
+### The invite page
+
+An invite's link is the hash `#/invite/<token>`
+(`inviteAddress.ts`: `currentInviteToken`, `onInviteChange`, `leaveInvite`;
+`inviteTokenOfHash` and `hashOfInvite` in `domain/invites.ts`). `App.tsx` shows
+`ui/InvitePage.tsx` in the narrow column whoever is signed in, and before the
+Slack link and the dashboard: a person who follows an invite is mid-way
+through joining, so nothing else may take the page, and a signed-out one must
+not meet the sign-in card without knowing why. What it shows is
+`invitePageView`'s, a pure function of who is signed in and the preview
+(`previewInvitation`, which masks the address and says whether the invite is
+`forYou`).
+
+- **Signed out, it signs in back to the invite** (`signInWithGoogle(returnTo)`),
+  as the Slack link does.
+- **An invite for another account** says which account is signed in and offers
+  "Sign in with another account" (`signInWithAnotherAccount`: it signs out,
+  then back in to the same link). Join is not offered, since the API would
+  refuse it.
+- **Join loads the page's data before leaving the invite** (`onJoined`, then
+  `leaveInvite`), so the dashboard opens on the joined workspace and a new
+  account never sees the create form in between. Leaving replaces the entry,
+  so back does not return to a finished invite.
+- **Invites in the person's own list** (`loadMyInvitations`) show in the
+  workspace switcher (`WorkspaceSwitcher`, each with Join and Decline) and, on
+  the narrow page, in `InvitesCard`, which shows even when the person is in no
+  workspace. Both answer through `useInviteAnswers`, which loads the page
+  again, because a join made the joined workspace the session's active one.
+
+### Removal
+
+A person removed from the workspace they are looking at learns it from the
+API: a call answers 403 `not_a_member`. `workspaceCalls` and `loadConnections`
+report it (`services/removal.ts`: `reportRemoved`, `onRemoved`) as well as
+answering `switched`, and `App` decides what to do with `removalOf`
+(`domain/removal.ts`): say "You’re no longer in <workspace>.", then move to
+another workspace the person is in, or to the create page. It is an event the
+services report, not something each page checks, so any page's call can end
+in it. Only 403 `not_a_member` counts: a 409 `workspace_switched` means
+another tab changed the session's workspace, which says nothing about
+membership, and a report for a workspace that is no longer the active one is
+stale and decides nothing. The server does not move a removed person's
+session, so the page does.
 
 ## Adding a feature
 

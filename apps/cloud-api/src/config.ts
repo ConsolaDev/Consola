@@ -91,6 +91,11 @@ export type CloudConfig = {
    */
   gateway: GatewayConfig | null;
   /**
+   * Null when neither of `RESEND_API_KEY` and `EMAIL_FROM` is set: then no invitation email is
+   * sent. The key is never logged.
+   */
+  email: { resendApiKey: string; from: string } | null;
+  /**
    * `CONNECTION_SECRETS_KEY`: 32 bytes in base64, the AES-256-GCM key that seals the secrets
    * Consola keeps for its connections (Slack's). Null when unset: then Slack is off. It is never
    * logged.
@@ -167,6 +172,10 @@ type RunnerSetting = (typeof RUNNER_SETTINGS)[number];
 const GATEWAY_SETTINGS = ['GATEWAY_SECRET', 'SESSION_GATEWAY_URL'] as const;
 type GatewaySetting = (typeof GATEWAY_SETTINGS)[number];
 
+/** The email settings, which go together. */
+const EMAIL_SETTINGS = ['RESEND_API_KEY', 'EMAIL_FROM'] as const;
+type EmailSetting = (typeof EMAIL_SETTINGS)[number];
+
 /** What stands for a session's id in `SESSION_GATEWAY_URL`. */
 export const SESSION_PLACEHOLDER = '{session}';
 
@@ -215,6 +224,11 @@ function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>
 /** One problem for each gateway setting missing beside the other; none when both or none are. */
 function gatewaySettingProblems(values: Record<GatewaySetting, string | undefined>): string[] {
   return togetherProblems(GATEWAY_SETTINGS, values, 'a gateway needs both, or neither');
+}
+
+/** One problem for each email setting missing beside the other; none when both or none are. */
+function emailSettingProblems(values: Record<EmailSetting, string | undefined>): string[] {
+  return togetherProblems(EMAIL_SETTINGS, values, 'sending email needs both, or neither');
 }
 
 /**
@@ -320,6 +334,9 @@ const rawEnv = z.object({
       return z.NEVER;
     })
     .optional(),
+  // No message quotes the value: it is a key.
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
 });
 
 /** An optional variable set to nothing is unset, as `.env.example` leaves one. */
@@ -331,6 +348,7 @@ const OPTIONAL = [
   'PORT',
   ...RUNNER_SETTINGS,
   ...GATEWAY_SETTINGS,
+  ...EMAIL_SETTINGS,
   'CONNECTION_SECRETS_KEY',
   'SLACK_PUBLIC_URL',
   'RELAY_ALLOW_LOOPBACK',
@@ -459,6 +477,10 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     GATEWAY_SECRET: input.GATEWAY_SECRET,
     SESSION_GATEWAY_URL: input.SESSION_GATEWAY_URL,
   });
+  const emailMissing = emailSettingProblems({
+    RESEND_API_KEY: input.RESEND_API_KEY,
+    EMAIL_FROM: input.EMAIL_FROM,
+  });
   const github = readGitHubApp(env);
   const webhookSecret = readWebhookSecret(env.GITHUB_WEBHOOK_SECRET);
   const sandboxHosts = readSandboxHosts(env);
@@ -466,6 +488,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     !result.success ||
     runnerMissing.length > 0 ||
     gatewayMissing.length > 0 ||
+    emailMissing.length > 0 ||
     !github.ok ||
     !webhookSecret.ok ||
     !sandboxHosts.ok
@@ -475,6 +498,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...issues.map((issue) => `${String(issue.path[0])}: ${issue.message}`),
       ...runnerMissing,
       ...gatewayMissing,
+      ...emailMissing,
       ...(github.ok ? [] : github.problems),
       ...(webhookSecret.ok ? [] : [webhookSecret.problem]),
       ...(sandboxHosts.ok ? [] : sandboxHosts.problems),
@@ -488,6 +512,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     SESSION_SECRETS_KEY: sessionSecretsKey,
     GATEWAY_SECRET: gatewaySecret,
     SESSION_GATEWAY_URL: addressTemplate,
+    RESEND_API_KEY: resendApiKey,
+    EMAIL_FROM: emailFrom,
   } = parsed;
   return {
     databaseUrl: parsed.DATABASE_URL,
@@ -508,6 +534,10 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     gateway:
       gatewaySecret !== undefined && addressTemplate !== undefined
         ? { secret: gatewaySecret, addressTemplate }
+        : null,
+    email:
+      resendApiKey !== undefined && emailFrom !== undefined
+        ? { resendApiKey, from: emailFrom }
         : null,
     connectionSecretsKey: parsed.CONNECTION_SECRETS_KEY ?? null,
     slackPublicUrl: parsed.SLACK_PUBLIC_URL ?? parsed.PUBLIC_URL,

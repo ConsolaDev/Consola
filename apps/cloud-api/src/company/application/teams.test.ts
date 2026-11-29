@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
+import { holdInvitationTeams } from '../adapters/persistence/invitationTeams.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import {
   makeTestWorkspace,
@@ -82,8 +83,35 @@ describe('listTeams', () => {
         name: FIRST_TEAM_NAME,
         first: true,
         memberIds: ['person-dana', 'person-eli', 'person-fay'],
+        invitationIds: [],
       },
     ]);
+  });
+
+  it('shows owners and admins the invitations each team holds, and a member none', async () => {
+    await acme();
+    const made = await platform();
+    const first = await firstTeam();
+    await db.transaction((tx) =>
+      holdInvitationTeams(tx, {
+        workspaceId: 'acme',
+        invitationId: 'inv-cleo',
+        teamIds: [first.id, made.id],
+      }),
+    );
+    for (const who of [dana(), eli()]) {
+      const answer = await listTeams(teams, membership, who);
+      expect(answer.teams.map((team) => team.invitationIds)).toEqual([['inv-cleo'], ['inv-cleo']]);
+    }
+    const asFay = await listTeams(teams, membership, fay());
+    expect(asFay.teams.map((team) => [team.name, team.invitationIds])).toEqual([
+      [FIRST_TEAM_NAME, []],
+    ]);
+    // Every answer that holds a team shows them to those who manage teams.
+    expect(await renameTeam(teams, membership, eli(), made.id, { name: 'Apps' })).toMatchObject({
+      kind: 'renamed',
+      team: { invitationIds: ['inv-cleo'] },
+    });
   });
 
   it('acts with the role the caller was admitted with this request', async () => {

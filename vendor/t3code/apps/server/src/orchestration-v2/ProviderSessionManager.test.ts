@@ -47,10 +47,8 @@ import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSe
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import {
-  CodexProviderCapabilitiesV2,
-  normalizeCodexThreadLoadModelSelection,
-} from "./Adapters/CodexAdapterV2.ts";
+import { normalizeCodexThreadLoadModelSelection } from "@consola/harness-codex/server";
+import { CodexProviderCapabilitiesV2 } from "@consola/harness-codex/testing";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";

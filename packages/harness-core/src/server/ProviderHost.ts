@@ -1,7 +1,9 @@
-import type { ChatAttachment } from "@consola/conversation";
+import type { ChatAttachment, ThreadId } from "@consola/conversation";
+import type { McpAppReference } from "@consola/conversation/mcpApp";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
+import type * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 import type { ProviderCompatibilityLookup } from "./compatibility.ts";
@@ -16,6 +18,32 @@ export interface ProviderHostPaths {
   readonly providerStatusCacheDir: string;
   /** Where chat attachments are stored; agents that sandbox file reads must be granted it. */
   readonly attachmentsDir: string;
+}
+
+/**
+ * Agents launch with this set to their thread, and every job they start inherits it, so a server
+ * one of them starts stays attributed to its thread (`trackAgent`) after the shell that launched
+ * it exits or the agent settles.
+ */
+export const AGENT_THREAD_ENV = "T3CODE_THREAD_ID";
+
+/** An MCP tool's `ui://` document, as a harness read it through the CLI's own MCP connection. */
+export interface McpAppSnapshotInput {
+  readonly threadId: ThreadId;
+  readonly server: string;
+  readonly tool: string;
+  readonly resourceUri: string;
+  /** The `contents` of the server's `resources/read` answer, as the CLI returned them. */
+  readonly contents: ReadonlyArray<unknown>;
+}
+
+/** Which of an agent CLI's commands a user stop is about to signal (`watchAgentCommandStops`). */
+export interface AgentCommandStopWatcher {
+  /** The variable the CLI sets on each command it starts, naming that command. */
+  readonly variable: string;
+  readonly onStop: (command: string) => Effect.Effect<void>;
+  /** The signal never reached the command, so it is still running or ended by itself. */
+  readonly onStopAbandoned: (command: string) => Effect.Effect<void>;
 }
 
 export interface ProviderCredentials {
@@ -52,6 +80,41 @@ export class ProviderHost extends Context.Service<
      * T3CODE_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
+    /**
+     * Saves an MCP app's document where the conversation can draw it, with the content security
+     * policy the tool declared, and returns its reference for the tool's output; undefined when
+     * the contents hold no app document (or one too large). Absent, a host draws no MCP app, and
+     * a harness shows the tool as a plain tool row.
+     */
+    readonly snapshotMcpApp?: (
+      input: McpAppSnapshotInput,
+    ) => Effect.Effect<McpAppReference | undefined, PlatformError.PlatformError>;
+    /**
+     * Removes a document `snapshotMcpApp` saved, by its attachment id, when the tool row it was
+     * saved for settled before the harness could attach it (Codex's capture). Nothing to remove is
+     * not an error. Absent, the document stays until its thread is deleted.
+     */
+    readonly discardMcpApp?: (attachmentId: string) => Effect.Effect<void>;
+    /**
+     * Tells an agent CLI's adapter which of its commands a user stop is about to signal, so the
+     * exit is not reported to the agent as the command finishing by itself. Absent, a command
+     * the user stopped reads as one that finished.
+     */
+    readonly watchAgentCommandStops?: (
+      watcher: AgentCommandStopWatcher,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /**
+     * Appends a Markdown image embed for each saved image a reply does not already show, read
+     * as the chat's Markdown renderer reads the reply (Codex saves the images it generates to
+     * files). The renderer's pipeline is the chat's, which no harness carries, so the host
+     * answers it; absent, a reply is left as the CLI wrote it.
+     */
+    readonly appendGeneratedImageEmbeds?: (text: string, savedPaths: Iterable<string>) => string;
+    /**
+     * Where this server's web app answers (its dev server, else its own origin): the page a
+     * sign-in that leaves the app (Codex's managed ChatGPT sign-in) returns to by default.
+     */
+    readonly webAppUrl?: string;
     readonly credentials: (
       namespace: string,
       bindingId: string,
