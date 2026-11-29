@@ -25,6 +25,23 @@ asarUnpack:
   - '**/node_modules/node-pty/**'
   - dist/main/main/conductor/conductorShim.js
 
+# The machine host (42.34, CON-202): its bundle and the packages it loads from
+# beside it, the Claude Agent SDK's JavaScript among them, as ordinary
+# production dependencies. beforePack stages them for the architecture being
+# packed (scripts/machine-host-pack.mjs, after `pnpm run build:machine-host`),
+# and they go outside the asar archive, where Node loads the bundle, its native
+# modules and Claude's history worker from real paths. afterPack fails the
+# build on any of the SDK's own Claude Code executables in the app.
+# electron-builder never copies a `node_modules` at the top of a `from` folder,
+# so the stage's goes as a set of its own, copied from inside it.
+extraResources:
+  - from: prod-resources/machine-host/${arch}
+    to: machine-host
+  - from: prod-resources/machine-host/${arch}/node_modules
+    to: machine-host/node_modules
+beforePack: ./scripts/machine-host-pack.mjs
+afterPack: ./scripts/machine-host-pack.mjs
+
 mac:
   category: public.app-category.developer-tools
   icon: build/icon.icns
