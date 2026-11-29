@@ -13,9 +13,7 @@ API alone, which a firewall keeps closed to the internet.
 
 ## Run it locally
 
-The doors and the entry point (`src/main.ts`) come with the rest of Linear CON-227; until then
-there is nothing to start. Once they are in, copy `.env.example` to `.env`, set `RELAY_SECRET` to
-the API's (`apps/cloud-api/.env`), then:
+Copy `.env.example` to `.env`, set `RELAY_SECRET` to the API's (`apps/cloud-api/.env`), then:
 
 ```bash
 pnpm --filter @consola/relay dev     # tsx watch, restarting on every edit

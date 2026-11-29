@@ -41,19 +41,20 @@ relay"): `POST /api/relay/resolve` (what a run's token reaches on one server,
 with which credential, until when) and `POST /api/relay/calls` (the calls it
 made, in batches).
 
-Built so far: the configuration, the rings, the guard, the MCP client to a
-server (`adapters/mcp/upstream.ts`) and the probe the internal door answers
-with (`application/probe.ts`). The doors themselves, the client of the API's
-routes and the entry point come with the rest of Linear CON-227; until then
-there is nothing to start.
+`src/compose.ts` builds it and `src/main.ts` starts it (`README.md`); in
+development `pnpm dev:cloud:all` is to start it beside the API (Linear
+CON-227's last step).
 
 ## The rules
 
 - **No database, no keys at rest.** The relay keeps nothing it is told: a
   credential lives in memory only as long as the answer that carried it (at
-  most a minute, the answer's `until`), and is dropped on the API's first
-  404 or 410 for its token. It signs nothing and holds no key of its own; its
-  one secret is `RELAY_SECRET`, compared, never stored elsewhere.
+  most a minute, the answer's `until`) and the agent's session that was
+  opened with it, which asks the API again on every list and call, and at
+  every sweep (`SWEEP_EVERY_MS`, 30 s) once its answer is past keeping; the
+  API's first 404 or 410 for its token drops the answer and ends the session.
+  It signs nothing and holds no key of its own; its one secret is
+  `RELAY_SECRET`, compared, never stored elsewhere.
 - **Every connection out goes through the guard** (`adapters/net/guardedFetch.ts`,
   below), from both doors, but one: `adapters/api` calls the API, Consola's
   own, at `API_URL`, with the global `fetch` that `openapi-fetch` uses. What
@@ -63,7 +64,9 @@ there is nothing to start.
     its client (`request`, `get`, `Agent`, `globalAgent`, `ClientRequest`),
     so for listeners; `node:https`, `node:http2`, `node:tls`, `node:dgram`
     and `node:child_process` nowhere (`NETWORK_BUILTINS`: `node:*` in a
-    layer's list allows none of them).
+    layer's list allows none of them). `node:crypto` only in
+    `adapters/node`, and there only `createHash` and `timingSafeEqual`
+    (`onlyNames`): the relay hashes and compares, and makes no key or token.
   - No layer refers to a global that connects (`fetch`, `WebSocket`,
     `EventSource`, `XMLHttpRequest`), except `fetch` in `adapters/api`.
     `adapters/net` itself uses undici's own `fetch`, never the global one.
@@ -200,6 +203,21 @@ back on the global one. It gives the use cases an `Upstream`
   each answer's request by its JSON-RPC id and hands the SDK that request's
   error: at once when the answer fails, and one task after it ends or is let
   go (once the SDK has read its last event), as closed.
+- **A broken event fails its own request alone.** The SDK says only that an
+  event it could not read arrived, not on which stream, so the relay reads
+  each event stream's events as the SDK will (`eventChecker`: lines ended by
+  CR, LF or both, `data` joined, the SDK's own `JSONRPCMessageSchema`), and
+  fails the one request whose answer carried it; the other calls open in the
+  session go on. A JSON answer that is not JSON-RPC fails its own send.
+- **For the run door**, `call` passes a server's progress on (`onProgress`,
+  asked for only when the caller hears it: the SDK puts its own token on the
+  call), and the opener hears two events (`UpstreamEvents`): the server
+  saying its tools changed (on a request's answer, best-effort), and the
+  session ending by itself. A 404 to a request under the session's id is the
+  server having ended it: that request, and every one the ending cut off,
+  fail `unreachable` ("The server ended the session"), the session is never
+  asked again (no `DELETE` either), and the run door ends the agent's session
+  too, so its CLI opens another.
 - **Its own times.** Connecting (the handshake) takes at most
   `LIMITS.connectMs`, a whole list as long again, a call `LIMITS.callMs`,
   and ending a session (`DELETE`) `LIMITS.closeMs`; a caller's `signal`
@@ -228,7 +246,103 @@ It ends the server's session before it answers. Its `signal` is required:
 the API waits for an answer only 15 s (`RELAY_PROBE_TIMEOUT_MS`), while
 connecting and listing each take up to `LIMITS.connectMs`, so the internal
 door bounds the whole probe by `LIMITS.connectMs`. The `Hasher` it takes
-(SHA-256, hex) is a port: its adapter comes with the doors.
+(SHA-256, hex) is a port: its adapter is `adapters/node/hasher.ts`.
+
+## The run door
+
+`application/runDoor.ts` is the use case, `adapters/mcp/runServer.ts` the MCP
+server an agent's CLI talks to. Per MCP session the relay is a server to the
+CLI and a client to the server (`openUpstream`), never a byte pipe. What it
+holds to, as Claude's CLI was seen to behave against it (Linear CON-227's
+spike: `server/discover` first, never a `DELETE`, a 404 answered by a new
+session, a 401 marking the server failed):
+
+- **`/mcp/{server}` only**, a name files give a server
+  (`SERVER_NAME_PATTERN`); anything else is a 404. The server speaks
+  web-standard `Request` and `Response` (the SDK's
+  `WebStandardStreamableHTTPServerTransport`, which its Node transport only
+  wraps), so the listener carries bytes and nothing more.
+- **The run's token first.** `Authorization: Bearer <token>` with a token of
+  the shape the API makes (`RUN_TOKEN_PATTERN`: 32 bytes in base64url, 43
+  letters), or a bare 401, before anything of the body is read or the API
+  asked. A token the API does not know (404) or a run that ended (410) is a
+  401 too. Every 401 is bare: no body, no `WWW-Authenticate`, so the CLI marks
+  the server failed and tries no OAuth.
+- **A body is read up to `LIMITS.messageBytes`**, counted in bytes as it
+  arrives: a `Content-Length` past it is a 413 with nothing read, and a body
+  with none stops being read the moment it passes it (the listener holds its
+  own cap behind it).
+- **A session is its token's and its server's.** It is kept by its id, with
+  the token's hash and the server's name, and a request under its id with
+  another token or on another server is a 404, as an id that never was (the
+  SDK checks the id alone). A request before `initialize` (the CLI's
+  `server/discover`, which it sends first at a protocol newer than the SDK's)
+  is a 400 at once, and the CLI sends `initialize`.
+- **`initialize` connects to the server first.** The door resolves the
+  token and opens its session with the server before the SDK answers, so a
+  server that cannot be reached is a 502 with the door's words (503 while the
+  API does not answer), and the CLI marks the server failed in seconds rather
+  than seeing it connected with no tools.
+- **The tools are the API's.** A list is the server's live list (every page,
+  held to the limits), cut to the names the API's resolve gave
+  (`onlyGranted`): the relay applies no hint itself. A call to any other tool
+  is refused with a JSON-RPC error whose message is `refusalWords(tool)`
+  alone (a plain `Error` with a `code`: an `McpError` would put "MCP error
+  -32602:" before it), and never sent. Every other method (`resources/*`,
+  `prompts/*`, `completion/*`, `logging/setLevel`) is the SDK's "method not
+  found": the server declares `tools` alone.
+- **Every list and call asks the API again**, through the resolve cache
+  (`application/resolveCache.ts`): an answer is kept until
+  `min(until, now + LIMITS.resolveCacheMs)`, a 404 drops it (for that
+  server), a 410 drops every server of the token, an ask that started before
+  its token's latest 410 settles as ended and keeps nothing, and while the API
+  does not answer a kept answer is served only until its own `until`. So a
+  grant taken away stops a run's calls within a minute, and never from a
+  stale answer after a 404. A 404 or 410 ends the session; so does a
+  connection whose address or credential changed, so the CLI's next session
+  uses the new one.
+- **At most `LIMITS.callsPerRun` calls at once** for a token, every session
+  of it together, and **`LIMITS.sessionsPerRun` sessions**: an `initialize`
+  holds its run's slot from its first step, so initializes that come together
+  cannot each find room; past the most, the run's least recently used idle
+  session is ended, and with none idle the new one is refused in words.
+- **The credential never reaches the agent.** In everything passed on
+  (definitions, results, progress, a server's own words), every value of the
+  credential's headers, whole or as its token after a scheme, is
+  `[redacted]`, in every string, keys included (`redactedEverywhere`). The
+  live hash is of the list as the server gave it.
+- **A server's progress** on a call goes to the CLI with the CLI's own
+  progress token, on that call's stream; **its "tools changed"** sends the
+  CLI `notifications/tools/list_changed` on its standing stream, and the CLI
+  lists again. A server's own requests (sampling, elicitation, roots) are the
+  upstream's to refuse: its client declares no capabilities.
+- **Sessions end**, since the CLI never sends `DELETE`: one with no request
+  open (its standing GET aside) for `LIMITS.idleSessionMs` is ended by the
+  sweep (`compose.ts`, every 30 s), which also has the door ask the API again
+  for the others once their answer is past keeping. A session the door ended
+  closes once the answer that found it out is sent, so the CLI's next request
+  is a 404 and it opens another. Closing a session ends its server's
+  (`DELETE`, within `LIMITS.closeMs`); stopping the relay closes them all, and
+  waits for it.
+- **Every list and call is reported** (`application/reporter.ts`, to
+  `POST /api/relay/calls`): its outcome (an upstream failure's by
+  `OUTCOME_OF`; a refusal's code; a call the agent stopped is `refused`,
+  `cancelled`), duration, size and the session's latest live hash, a list
+  with `tool: null`, a tool named as MCP allows or null. Every
+  `LIMITS.reportEveryMs` or `LIMITS.reportBatch`; a report the API did not
+  take is kept and sent again (at most 1000 kept, the oldest dropped by
+  count), one it refused as a whole (400) dropped by count.
+
+## The internal door
+
+`adapters/node/internalDoor.ts`, on its own listener, for the API alone:
+`POST /internal/probe` with `Authorization: Bearer <RELAY_SECRET>`, compared
+as two SHA-256 digests in constant time (`bearerCheck`) before the body is
+read, and exactly `{ url, headers }` (an address of at most 2048 characters,
+a credential's headers: `isCredentialHeaders`). It answers 200 with `probe`'s
+answer, which the API's `readProbeAnswer` reads strictly, within
+`LIMITS.connectMs` whatever the server does, never cached. Only the run door
+is routed by the development tunnel.
 
 ## The rings
 
@@ -237,32 +351,38 @@ not. Each adapter holds one thing the relay speaks to, with the one library
 that speaks it:
 
 - `src/domain/` holds the rules and the values they speak of (`refused.ts`:
-  why the guard refuses a connection; `limits.ts`, `tools.ts` and
-  `words.ts`: the numbers, a server's tools and what the relay says), and
-  `src/application/` the use cases and their ports (`ports.ts`,
-  `probe.ts`). Both are pure: no package, no `node:` builtin, and no
+  why the guard refuses a connection; `limits.ts`, `tools.ts`, `words.ts`
+  and `calls.ts`: the numbers, a server's tools, what the relay says and how
+  a run's calls are held and recorded), and `src/application/` the use cases
+  and their ports (`ports.ts`, `probe.ts`, `runDoor.ts`, `resolveCache.ts`,
+  `reporter.ts`). Both are pure: no package, no `node:` builtin, and no
   global that reaches the machine, the network or the clock
   (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
-  `process`…).
-- `src/adapters/api` is the API, over `openapi-fetch` alone, which calls it
-  with the global `fetch`: the one connection out that is not the guard's.
+  `process`…); the time and the timers are a port (`Clock`).
+- `src/adapters/api` is the API (`relayApi.ts`), over `openapi-fetch` alone,
+  which calls it with the global `fetch`: the one connection out that is not
+  the guard's.
 - `src/adapters/net` is every connection out: `node:dns`, `node:net` and
   `undici`, and only there.
 - `src/adapters/mcp` is MCP, both ways, over `@modelcontextprotocol/sdk`
-  alone: it is handed the guard's `fetch`, never builds one.
-- `src/adapters/node` is the listeners, over `node:http`'s server alone.
+  alone (`upstream.ts`, `runServer.ts`): it is handed the guard's `fetch`,
+  never builds one.
+- `src/adapters/node` is the listeners and the internal door (`server.ts`,
+  `internalDoor.ts`), over `node:http`'s server alone, and the hash and the
+  comparison of the secret (`hasher.ts`), over `node:crypto`'s `createHash`
+  and `timingSafeEqual` alone.
 - No adapter reads the environment: `src/config.ts` is a pure parser of it,
   `src/compose.ts` the one place adapters are built, and `src/main.ts` the
   Node entry, the one file that reads `process.env`.
 - `src/testing/` is the tests' own (stub servers on loopback, over
   `node:http` and `node:net`: `stubMcpServer.ts`, the SDK's `McpServer` with
-  a fixed set of tools, set by its options alone); only a test reaches it,
-  and the build leaves it out.
+  a fixed set of tools, set by its options alone; `fakeApi.ts`, the API's
+  relay routes, holding a report to the API's reader; `fakeClock.ts`, a
+  clock a test moves); only a test reaches it, and the build leaves it out.
 - AGPL-3.0-only, Consola's own; the MCP SDK, undici and openapi-fetch are MIT.
 
-A layer with no file yet is listed in `TO_COME`, and the test fails once its
-folder exists until its name leaves the list. To add a layer, add a row to
-`LAYERS` in `src/boundary.test.ts` first.
+Every layer has its files, and the test fails for a layer with none. To add
+a layer, add a row to `LAYERS` in `src/boundary.test.ts` first.
 
 ## The API's contract
 
@@ -325,6 +445,38 @@ address, a redirect within the server's origin, no standing GET); that a
 probe without a signal does not typecheck; the session ended, and a call's
 result, its tool's error, the server's MCP error (the credential redacted)
 and the caller's own abort. `domain/domain.test.ts` holds the canonical JSON,
-the limits (the API's, read from its reader), the depth, the words and the
-cleaning of a server's. `config.test.ts` and `boundary.test.ts` hold
-the rest.
+the limits (the API's, read from its reader), the depth, the words, the
+cleaning of a server's, the credential masked everywhere (keys,
+`__proto__`, 100 000 levels), the run token's shape and a credential's
+headers. `upstream.test.ts` also holds the run door's part: progress passed
+on, a changed list heard, a session the server ended (and no `DELETE` for
+it), and a broken event failing only its own request while another call's
+answer is open, and events split anywhere (1, 3 and 7 bytes at a time).
+
+`application/application.test.ts` holds the use cases with fakes for every
+port: the cache (a minute at most, its own `until`, a 404 for one server, a
+410 for every server, the API down, one ask at a time, an ask from before a
+410), the reporter (every five seconds, a full batch at once, kept while the
+API takes none and at most 1000, a refused report dropped, closing), and
+the run door (the granted tools only, a refusal in words, a call reported,
+a grant removed stopping calls once the cache runs out and never served
+after the 404, each live list's hash, a grant lowered to read, eight calls
+at once, the credential masked in a result, a definition and a progress
+line, the server's own words, a call stopped, a session its server ended or
+whose connection changed, a recheck). `adapters/mcp/runServer.test.ts`
+drives the run server in process with the SDK's own client: the path, a bare
+401, a token of another shape before its body, a body past the cap by its
+length and in chunks, the 400 before `initialize`, 502 and 503, refusals in
+words alone, method not found, progress and a changed list, a session under
+another token or server, a session the door ended, the idle sweep, the
+sessions of a run (initializes that come together included) and closing.
+`adapters/node/node.test.ts` holds the hash, the secret compared as two
+32-byte digests (`timingSafeEqual` spied), the internal door and the
+listeners; `adapters/api/relayApi.test.ts` the API's routes against
+`fakeApi.ts`. `relay.test.ts` holds the whole: the relay `startRelay`
+builds, on port 0, asking `fakeApi.ts`, reaching `stubMcpServer.ts`, driven
+by the SDK's client as an agent's CLI: only its tools, a wrong token, a
+session under another token, `server/discover`, a redirect, the internal
+door, a report for every call, the credential masked and progress passed
+on, and a grant removed. `config.test.ts` and `boundary.test.ts` hold the
+rest.
