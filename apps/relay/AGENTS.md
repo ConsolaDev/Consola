@@ -113,6 +113,8 @@ connects:
   (`placeOf`). With `allowLoopback`, loopback passes over
   https too; nothing else private ever does. Over `http`, every answer must be
   loopback.
+- **HTTP/1.1 only.** The agents offer no HTTP/2 (undici's `allowH2` is off),
+  so no HTTP/2 frame parser faces a server that may be hostile.
 - **No redirect is followed.** Every 3xx is `Refused('redirect')`, its body
   discarded.
 - **An answer is read up to `maxBytes`**, counted as it is read (after

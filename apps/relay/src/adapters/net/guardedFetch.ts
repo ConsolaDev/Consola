@@ -294,7 +294,10 @@ function capped(
 /** Statuses whose answer has no body. */
 const NO_BODY = new Set([204, 205, 304]);
 
-/** The `fetch` every connection out of the relay goes through. */
+/**
+ * The `fetch` every connection out of the relay goes through. Its two agents are never closed:
+ * a process makes one guard and hands it to everything that connects.
+ */
 export function guardedFetch(options: GuardOptions): typeof fetch {
   const lookup = options.lookup ?? systemLookup;
   const overHttps: Rule = {
@@ -303,8 +306,13 @@ export function guardedFetch(options: GuardOptions): typeof fetch {
   };
   const overHttp: Rule = { allows: (place) => place === 'loopback', refusal: 'not_https' };
   // A connection not made within undici's connect timeout (10 s) is a failure to reach the server.
-  const https = new Agent({ connect: { lookup: connectLookup(lookup, overHttps) } });
-  const http = new Agent({ connect: { lookup: connectLookup(lookup, overHttp) } });
+  // HTTP/1.1 alone (undici offers HTTP/2 unless told not to), so no HTTP/2 frame parser faces a
+  // server that may be hostile.
+  const https = new Agent({
+    allowH2: false,
+    connect: { lookup: connectLookup(lookup, overHttps) },
+  });
+  const http = new Agent({ allowH2: false, connect: { lookup: connectLookup(lookup, overHttp) } });
 
   /** The agent a URL goes through, or the refusal. A socket to an address skips the lookup. */
   const agentFor = (url: URL): Agent => {

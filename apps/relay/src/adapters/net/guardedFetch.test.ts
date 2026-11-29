@@ -104,6 +104,33 @@ const failureOf = async (work: Promise<unknown>): Promise<Error> => {
   throw new Error('expected a failure');
 };
 
+/** Whether `hello` holds a whole TLS record. */
+const wholeRecord = (hello: Buffer): boolean =>
+  hello.length >= 5 && hello.length >= 5 + hello.readUInt16BE(3);
+
+/** The protocols a TLS ClientHello offers by ALPN (RFC 7301), read from its bytes. */
+function alpnOffered(hello: Buffer): string[] {
+  let at = 5 + 4 + 2 + 32; // record header, handshake header, version, random
+  at += 1 + hello.readUInt8(at); // session id
+  at += 2 + hello.readUInt16BE(at); // cipher suites
+  at += 1 + hello.readUInt8(at); // compression methods
+  const end = at + 2 + hello.readUInt16BE(at);
+  at += 2;
+  while (at + 4 <= end) {
+    const type = hello.readUInt16BE(at);
+    const length = hello.readUInt16BE(at + 2);
+    if (type === 16) {
+      const offered: string[] = [];
+      for (let entry = at + 6; entry < at + 4 + length; entry += 1 + hello.readUInt8(entry)) {
+        offered.push(hello.toString('latin1', entry + 1, entry + 1 + hello.readUInt8(entry)));
+      }
+      return offered;
+    }
+    at += 4 + length;
+  }
+  return [];
+}
+
 describe('placeOf', () => {
   it.each([
     // Public, and loopback.
@@ -400,6 +427,20 @@ describe('guardedFetch', () => {
     await failureOf(tls(`https://${NAME}:${listener.port}/first`));
     expect(await refusalOf(tls(`https://${NAME}:${listener.port}/second`))).toBe('private_address');
     expect(listener.connections()).toBe(1);
+  });
+
+  it('offers a server only HTTP/1.1, so no HTTP/2 parser faces it', async () => {
+    let hello = Buffer.alloc(0);
+    const listener = await startListener((socket) => {
+      socket.on('data', (chunk: Buffer) => {
+        hello = Buffer.concat([hello, chunk]);
+        if (wholeRecord(hello)) socket.destroy();
+      });
+    });
+    const lookup = answering([{ address: '127.0.0.1', family: 4 }]);
+    await failureOf(guard({ allowLoopback: true, lookup })(`https://${NAME}:${listener.port}/mcp`));
+    expect(wholeRecord(hello)).toBe(true);
+    expect(alpnOffered(hello)).toEqual(['http/1.1']);
   });
 
   it('resolves names with the system when it is given no lookup', async () => {
