@@ -29,6 +29,13 @@
       "when": 1795858189784,
       "tag": "0003_session_host_headers",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795915202965,
+      "tag": "0004_conversation_records",
+      "breakpoints": true
     }
   ]
 }

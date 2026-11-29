@@ -8,12 +8,14 @@ import {
   startSession,
   stopSession,
 } from '../../application/cloudSessions.js';
-import type { CloudSessionPorts } from '../../application/ports.js';
+import type { CloudSessionPorts, ConversationRecordStore } from '../../application/ports.js';
+import { getSessionRecord } from '../../application/sessionRecords.js';
 import { behindCaller } from './caller.js';
 import type { CallerCheck } from './caller.js';
 import {
   getCloudSession,
   getCloudSessionOptions,
+  getCloudSessionRecord,
   listCloudSessions,
   postCloudSession,
   postCloudSessionPass,
@@ -30,13 +32,14 @@ const NOT_FOUND = { error: 'not_found' } as const;
  * credential, so no answer of its route is kept by a cache (`no-store`), and nothing here logs it.
  *
  * The options are registered before the session by id, so `/api/cloud-sessions/options` is never
- * read as a session's id.
+ * read as a session's id. A session's record is served as the app holds it, the record itself
+ * as its sealer wrote it, never opened.
  */
 export function cloudSessionRoutes(
   app: OpenAPIHono,
-  deps: { caller: CallerCheck; ports: CloudSessionPorts },
+  deps: { caller: CallerCheck; ports: CloudSessionPorts; records: ConversationRecordStore },
 ): void {
-  const { caller, ports } = deps;
+  const { caller, ports, records } = deps;
   app.openapi(behindCaller(caller, getCloudSessionOptions), (c) => {
     const answer = sessionOptions(ports, c.var.caller);
     if (answer.kind === 'no_runner') return c.json(NO_RUNNER, 503);
@@ -66,6 +69,16 @@ export function cloudSessionRoutes(
     const answer = await getSession(ports, c.var.caller, c.req.valid('param').sessionId);
     if (answer.kind === 'not_found') return c.json(NOT_FOUND, 404);
     return c.json(answer.session, 200);
+  });
+
+  app.openapi(behindCaller(caller, getCloudSessionRecord), async (c) => {
+    const answer = await getSessionRecord(
+      { sessions: ports.sessions, records },
+      c.var.caller,
+      c.req.valid('param').sessionId,
+    );
+    if (answer.kind === 'not_found') return c.json(NOT_FOUND, 404);
+    return c.json(answer.record, 200);
   });
 
   app.openapi(behindCaller(caller, postCloudSessionStop), async (c) => {
