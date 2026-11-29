@@ -1,0 +1,146 @@
+/**
+ * The machine host's server: the core's `listenHost` on a Unix socket in Consola's state folder,
+ * which only the person's own user may open (`0600`, in a `0700` folder: `adapters/socketPath.ts`),
+ * so desktop main, its one client, needs no port and no credential. Its access (`HostAccess`):
+ *
+ * - its own routes (`MACHINE_SESSIONS_PATH`): `GET` lists the open sessions, `POST` opens one on
+ *   the harness record it names, `DELETE …/<id>` closes one;
+ * - `GET /ws?session=<id>` opens a socket served that open session, with no end (`until: null`):
+ *   it stays open until it closes; a socket naming no open session is refused (`4401`);
+ * - none of t3's calls before the socket (no descriptor, ticket or session reads): main relays
+ *   sockets alone, so each is the `404` of an unknown path;
+ * - every frame a client sends is held to `SOCKET_FRAME_MAX_BYTES`, the cap main's relay keeps.
+ */
+import { SOCKET_FRAME_MAX_BYTES } from '@consola/conversation/socketFrameParts';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import * as HttpServerRequest from 'effect/http/HttpServerRequest';
+import * as HttpServerResponse from 'effect/http/HttpServerResponse';
+import { hostEnvironment, listenHost } from '../../adapters/rpcServer.ts';
+import type {
+  HostAccess,
+  HostListenError,
+  HostListening,
+  ServedSession,
+} from '../../adapters/rpcServer.ts';
+import {
+  MACHINE_REQUEST_MAX_BYTES,
+  MACHINE_SESSIONS_PATH,
+  readOpenRequest,
+  SESSION_QUERY_PARAM,
+  sessionIdOfPath,
+} from '../core/requests.ts';
+import type { OpenSessionView } from '../core/requests.ts';
+import type { MachineSession, MachineSessions } from '../runtime/machineSessions.ts';
+
+export interface MachineServerOptions {
+  /** The socket's path, in Consola's state folder. */
+  readonly socketPath: string;
+  readonly sessions: MachineSessions;
+}
+
+/** t3's auth descriptor for a host only its owner's user can reach: no credential at all. */
+const MACHINE_HOST_AUTH: HostAccess['auth'] = {
+  policy: 'desktop-managed-local',
+  bootstrapMethods: [],
+  sessionMethods: [],
+  sessionCookieName: 't3_session',
+};
+
+const view = (session: MachineSession): OpenSessionView => ({
+  sessionId: session.sessionId,
+  harnessId: session.harnessId,
+  cwd: session.cwd,
+});
+
+const served = (session: MachineSession): ServedSession => ({
+  sessionId: session.sessionId,
+  // On the Mac the host names the machine: nothing reaches it but the person's own user.
+  environment: hostEnvironment({ sessionId: session.sessionId, namesMachine: true }),
+  runtime: session.handle,
+});
+
+const refused = (status: number, reason: string) =>
+  HttpServerResponse.jsonUnsafe({ error: reason }, { status });
+
+/** A request body, read whole up to the machine host's cap, as JSON. */
+const jsonBody = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const declared = Number(request.headers['content-length'] ?? '0');
+  if (declared > MACHINE_REQUEST_MAX_BYTES) return { tooLarge: true } as const;
+  const text = yield* request.text;
+  if (new TextEncoder().encode(text).length > MACHINE_REQUEST_MAX_BYTES) {
+    return { tooLarge: true } as const;
+  }
+  // Not JSON reads as no body, which the reader refuses.
+  return { json: Option.getOrUndefined(decodeJson(text)) } as const;
+});
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+/** The machine host's own routes, answered before the core looks at anything. */
+const machineRoute = (sessions: MachineSessions) => (url: URL) => {
+  const closing = sessionIdOfPath(url.pathname);
+  if (url.pathname !== MACHINE_SESSIONS_PATH && closing === null) return null;
+  return Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    if (closing !== null) {
+      if (request.method !== 'DELETE') return HttpServerResponse.empty({ status: 405 });
+      return (yield* sessions.close(closing))
+        ? HttpServerResponse.empty({ status: 204 })
+        : refused(404, `No session ${closing} is open.`);
+    }
+    if (request.method === 'GET') {
+      return HttpServerResponse.jsonUnsafe({ sessions: sessions.list().map(view) });
+    }
+    if (request.method !== 'POST') return HttpServerResponse.empty({ status: 405 });
+    const body = yield* jsonBody;
+    if ('tooLarge' in body) return refused(413, 'The request is too large.');
+    const asked = readOpenRequest(body.json);
+    if ('problem' in asked) return refused(400, asked.problem);
+    return yield* sessions.open(asked).pipe(
+      Effect.map((session) => HttpServerResponse.jsonUnsafe(view(session), { status: 201 })),
+      Effect.catchTag('MachineRefused', (refusal) => Effect.succeed(refused(409, refusal.reason))),
+    );
+  }).pipe(
+    // A failure of the host's own: logged, answered `500`.
+    Effect.catchCause((cause) =>
+      Effect.logError(
+        `Machine host ${url.pathname} failed; answered 500.`,
+        Cause.pretty(cause),
+      ).pipe(Effect.as(HttpServerResponse.empty({ status: 500 }))),
+    ),
+  );
+};
+
+/** Listens on the machine host's socket in the caller's scope; closing it stops the server. */
+export const listenMachineHost = (
+  options: MachineServerOptions,
+): Effect.Effect<HostListening, HostListenError, Scope.Scope> => {
+  const { sessions } = options;
+  const access: HostAccess = {
+    auth: MACHINE_HOST_AUTH,
+    // No call before the socket is served (`httpSession: null`), so nothing asks these.
+    verify: () => Effect.fail({ missing: true }),
+    issueTicket: () => Effect.die(new Error('The machine host issues no tickets.')),
+    admitSocket: (url) =>
+      Effect.sync(() => {
+        const sessionId = url.searchParams.get(SESSION_QUERY_PARAM) ?? '';
+        const session = sessions.get(sessionId);
+        return session === undefined
+          ? { admitted: false, reason: `No session ${sessionId} is open.` }
+          : { admitted: true, session: served(session), until: null };
+      }),
+    redactedUrlParams: [],
+    route: machineRoute(sessions),
+  };
+  return listenHost({
+    address: { socketPath: options.socketPath },
+    access,
+    httpSession: null,
+    incomingFrameMaxBytes: SOCKET_FRAME_MAX_BYTES,
+  });
+};

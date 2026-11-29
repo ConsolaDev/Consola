@@ -83,8 +83,7 @@ export const prepareSocketPath = (path: string): Effect.Effect<void, SocketPathR
     }
     const folder = dirname(path);
     const forFolder = decideSocketFolder(folder, yield* look(folder), uid);
-    if ('refused' in forFolder)
-      return yield* new SocketPathRefused({ reason: forFolder.refused });
+    if ('refused' in forFolder) return yield* new SocketPathRefused({ reason: forFolder.refused });
     if (forFolder.folder !== 'use') {
       yield* Effect.try({
         try: () => {
@@ -104,11 +103,9 @@ export const prepareSocketPath = (path: string): Effect.Effect<void, SocketPathR
       }
     }
     const forPath = decideSocketPath(path, yield* look(path), uid);
-    if ('refused' in forPath)
-      return yield* new SocketPathRefused({ reason: forPath.refused });
+    if ('refused' in forPath) return yield* new SocketPathRefused({ reason: forPath.refused });
     if (forPath.path === 'probe') {
-      if (yield* answers(path))
-        return yield* new SocketPathRefused({ reason: socketInUse(path) });
+      if (yield* answers(path)) return yield* new SocketPathRefused({ reason: socketInUse(path) });
       yield* Effect.try({ try: () => unlinkSync(path), catch: refusal });
     }
   });

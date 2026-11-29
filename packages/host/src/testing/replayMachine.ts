@@ -1,0 +1,40 @@
+// @effect-diagnostics nodeBuiltinImport:off - A test's program: it reads its own arguments.
+/**
+ * The machine host's command over a replay, which a test starts with node:
+ *
+ *   node src/testing/replayMachine.ts <fixture | none> <runtime mode | default> --state-dir <dir> [--socket <path>]
+ *
+ * As `machine/bin.ts` runs it, but every harness instance's Claude driver replays the fixture's
+ * recording (`replayClaudeDriverPerInstance`) in place of a CLI's turns, and its threads open in
+ * the mode the fixture was recorded in. Each instance is still made from its harness record, so its
+ * probes run its own binary with its own config folder. `none` runs the production composition and
+ * mode (`machine/bin.ts` `main`'s), for a start that only reads the record back: a replay whose
+ * recording is left unplayed fails as it stops.
+ */
+import type { RuntimeMode } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import { machineCommand, runMachineProcess } from '../machine/bin.ts';
+import {
+  makeMachineSessions,
+  makeMachineSessionsForTests,
+} from '../machine/runtime/machineSessions.ts';
+import { layerComposition, layerCompositionForTests } from '../runtime/orchestration.ts';
+import { loadReplay, replayClaudeDriverPerInstance } from './replay.ts';
+
+const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
+
+runMachineProcess(
+  fixture === 'none'
+    ? machineCommand(argv, (options) => makeMachineSessions(layerComposition(options)))
+    : Effect.scoped(
+        Effect.gen(function* () {
+          const { transcript } = yield* loadReplay(fixture);
+          return yield* machineCommand(argv, (options) =>
+            makeMachineSessionsForTests(
+              layerCompositionForTests(options, [replayClaudeDriverPerInstance(transcript)]),
+              mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
+            ),
+          );
+        }),
+      ),
+);

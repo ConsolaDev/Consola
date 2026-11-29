@@ -229,6 +229,11 @@ export interface HostServerOptions {
    * serves none of them: each is then the `404` of an unknown path.
    */
   readonly httpSession: ServedSession | null;
+  /**
+   * The largest frame a client may send, in bytes: `ws` closes a socket that sends a larger one
+   * (`1009`) before buffering past it. Absent, `ws`'s own default (100 MiB).
+   */
+  readonly incomingFrameMaxBytes?: number;
 }
 
 /** The path t3's client connects to (`connection/resolver.ts`, t3's `ws.ts` route). */
@@ -899,7 +904,12 @@ export const listenHost = (
       // scope; with client tracking (ws's default) that close waits for every socket to end,
       // and it runs before the server's own finalizer closes them, so closing a scope with a
       // connected client would hang. The server tracks its sockets itself (`upgradedWebSockets`).
-      websocket: { clientTracking: false },
+      websocket: {
+        clientTracking: false,
+        ...(options.incomingFrameMaxBytes === undefined
+          ? {}
+          : { maxPayload: options.incomingFrameMaxBytes }),
+      },
     }).pipe(Effect.mapError((cause) => new HostListenError({ cause })));
     // Bound in its `0700` folder, the socket is then made `0600` before a request is served.
     if (socketPath !== null) {

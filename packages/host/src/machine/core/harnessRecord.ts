@@ -1,0 +1,139 @@
+/**
+ * Consola's harness records, as desktop main hands them to the machine host, and the harness
+ * instance each one becomes. A record is a launch description (root `AGENTS.md`, "Harnesses Are
+ * Launch Descriptions"): which CLI, which binary, which config folder, which extra arguments.
+ * The machine host writes each as a provider instance into the orchestration's settings
+ * (`providerInstances`), where t3's hydration makes it a harness instance; so a harness that pins
+ * its own `CLAUDE_CONFIG_DIR` keeps its own login and history, and one that pins nothing resolves
+ * as the ambient environment does (an empty `homePath` inherits `CLAUDE_CONFIG_DIR` or
+ * `CODEX_HOME` from the machine host's environment, an empty `binaryPath` finds the CLI on the
+ * `PATH`).
+ */
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
+import { DEFAULT_MODEL_BY_PROVIDER } from '@consola/harness-core';
+import type { ProviderInstanceConfig } from '@consola/harness-core';
+import * as Schema from 'effect/Schema';
+import type { SessionSpec } from '../../core/sessionSpec.ts';
+
+/** A harness record: the fields of the desktop's `Harness` that say how it launches. */
+export type HarnessRecord = {
+  /** The record's id, which the person chose (`HARNESS_ID_PATTERN`). */
+  readonly id: string;
+  /** Which CLI: the desktop's `HarnessDriverId`. */
+  readonly driverId: string;
+  /** Absent: the CLI is found on the `PATH`. */
+  readonly binaryPath?: string;
+  /** Absent: the ambient config folder. */
+  readonly configDir?: string;
+  readonly extraArgs: readonly string[];
+};
+
+/** The desktop's drivers the machine host runs, and the harness and t3 driver each one is. */
+export const MACHINE_HARNESSES: Readonly<
+  Record<string, { readonly harness: SessionSpec['harness']; readonly driver: string }>
+> = {
+  claude: { harness: 'claude', driver: 'claudeAgent' },
+  codex: { harness: 'codex', driver: 'codex' },
+};
+
+/** The desktop's harness ids (`HARNESS_ID_PATTERN`). */
+const HARNESS_ID = /^[A-Za-z0-9_-]+$/;
+
+/** What a record becomes on the machine host: its harness and its instance. */
+export type HarnessInstance = {
+  readonly harness: SessionSpec['harness'];
+  readonly instanceId: ProviderInstanceId;
+  readonly config: ProviderInstanceConfig;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const optionalPath = (value: unknown, field: string): string | undefined | { problem: string } => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || !value.startsWith('/')) {
+    return { problem: `A harness's ${field} must be an absolute path.` };
+  }
+  return value;
+};
+
+/** Reads a harness record from JSON, or says what is wrong with it. */
+export function readHarnessRecord(value: unknown): HarnessRecord | { readonly problem: string } {
+  if (!isRecord(value)) return { problem: 'A harness must be an object.' };
+  const { id, driverId, extraArgs = [] } = value;
+  if (typeof id !== 'string' || !HARNESS_ID.test(id)) {
+    return { problem: 'A harness needs an id of letters, digits, "-" and "_".' };
+  }
+  if (typeof driverId !== 'string' || driverId === '') {
+    return { problem: `Harness ${id} needs a driverId.` };
+  }
+  if (!Array.isArray(extraArgs) || !extraArgs.every((arg) => typeof arg === 'string')) {
+    return { problem: `Harness ${id}'s extraArgs must be a list of strings.` };
+  }
+  const binaryPath = optionalPath(value.binaryPath, 'binaryPath');
+  if (typeof binaryPath === 'object') return binaryPath;
+  const configDir = optionalPath(value.configDir, 'configDir');
+  if (typeof configDir === 'object') return configDir;
+  return {
+    id,
+    driverId,
+    extraArgs: extraArgs as string[],
+    ...(binaryPath === undefined ? {} : { binaryPath }),
+    ...(configDir === undefined ? {} : { configDir }),
+  };
+}
+
+/**
+ * The extra arguments as t3's `launchArgs` text, which t3 splits as a shell would
+ * (`tokenizeCliArgs`): an argument with a space, a quote or a backslash in it is double-quoted,
+ * its `"` and `\` escaped, so each reads back as the one argument it was.
+ */
+export function launchArgsOf(args: readonly string[]): string {
+  return args
+    .map((arg) => (/^[^\s'"\\]+$/.test(arg) ? arg : `"${arg.replace(/["\\]/g, '\\$&')}"`))
+    .join(' ');
+}
+
+/**
+ * The instance a record becomes: `harness-<id>` (an instance id never one of t3's default ones,
+ * which are driver kinds), on the record's CLI, with its binary, config folder and arguments.
+ * A record of a CLI the machine host does not run (Antigravity's, whose harness the host does
+ * not register) is refused, in words.
+ */
+export function harnessInstanceOf(
+  record: HarnessRecord,
+): HarnessInstance | { readonly refused: string } {
+  const known = MACHINE_HARNESSES[record.driverId];
+  if (known === undefined) {
+    return {
+      refused: `Harness ${record.id} runs ${record.driverId}, which the machine host does not run (it runs ${Object.keys(MACHINE_HARNESSES).join(' and ')}).`,
+    };
+  }
+  const instanceId = `harness-${record.id}`;
+  if (!Schema.is(ProviderInstanceId)(instanceId)) {
+    return { refused: `Harness ${record.id}'s id is too long for an instance id.` };
+  }
+  return {
+    harness: known.harness,
+    instanceId: ProviderInstanceId.make(instanceId),
+    config: {
+      driver: ProviderDriverKind.make(known.driver),
+      displayName: record.id,
+      enabled: true,
+      config: {
+        binaryPath: record.binaryPath ?? '',
+        homePath: record.configDir ?? '',
+        launchArgs: launchArgsOf(record.extraArgs),
+      },
+    },
+  };
+}
+
+/** The session's model on its instance: the one asked for, else the driver's default. */
+export function modelSelectionOn(instance: HarnessInstance, model?: string): ModelSelection {
+  return {
+    instanceId: instance.instanceId,
+    model: model ?? DEFAULT_MODEL_BY_PROVIDER[instance.config.driver] ?? 'default',
+  };
+}

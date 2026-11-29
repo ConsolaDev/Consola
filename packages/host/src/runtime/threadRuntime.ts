@@ -180,7 +180,7 @@ export type OpenedSession<A extends ChildThreads | null> = {
 };
 
 /** `open`'s addition: nothing, so the session has no children. */
-const NOTHING_ADDED: SessionAddition<null> = { open: () => Effect.succeed(null) };
+export const NOTHING_ADDED: SessionAddition<null> = { open: () => Effect.succeed(null) };
 
 /** What a client may read of a thread: the session's own, or one of its children. */
 export type ReadableThread = Pick<
@@ -413,11 +413,30 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   const settings = Context.get(context, ServerSettings.ServerSettingsService);
   const config = Context.get(context, ServerConfig.ServerConfig);
 
+  const modelSelection = spec.modelSelection ?? defaultModelSelection(spec.harness);
+  // A record on disk may hold the thread already (the session opened before a restart): it is
+  // followed as it is, in its own project, never filed again. A new thread goes in its folder's
+  // project: one the record already holds for the folder (t3 keeps one project per folder, so
+  // another session there filed it), else one of the session's own.
+  const recorded = yield* orchestrator
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError(failed('open')));
+  const folderProject =
+    recorded === null
+      ? yield* projects.getByWorkspaceRoot(spec.cwd).pipe(Effect.mapError(failed('open')))
+      : Option.none();
+  const projectId =
+    recorded?.projectId ??
+    Option.match(folderProject, {
+      onNone: () => ProjectId.make(`project:${sessionId}`),
+      onSome: (project) => project.id,
+    });
+
   // t3 titles a thread with `textGenerationModelSelection`, Codex by default, whatever the
-  // thread runs on. The session's provider is the only one hydrated, so titles go there:
-  // a selection already on the session's instance (the state folder's own) is kept.
+  // thread runs on, so titles go to the session's own instance (`OpenPolicy.titles`): for the
+  // composition (a selection already on that instance, the state folder's own, is kept), or for
+  // its project, unless the project titles on an instance already (the folder's first session's).
   const titles = titleModelSelection(spec);
-  const projectId = ProjectId.make(`project:${sessionId}`);
   const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
   if (policy.titles === 'settings') {
     if (settingsNow.textGenerationModelSelection.instanceId !== titles.instanceId) {
@@ -428,7 +447,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   } else {
     const overrides = settingsNow.projectSettingsOverrides;
     const own = overrides[projectId];
-    if (own?.textGenerationModelSelection?.instanceId !== titles.instanceId) {
+    if (own?.textGenerationModelSelection === undefined) {
       yield* settings
         .updateSettings({
           projectSettingsOverrides: {
@@ -440,21 +459,17 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     }
   }
 
-  const modelSelection = spec.modelSelection ?? defaultModelSelection(spec.harness);
-  // A record on disk may hold the thread already (the session opened before a restart): it is
-  // followed as it is, never filed again.
-  const recorded = yield* orchestrator
-    .getThreadShell(threadId)
-    .pipe(Effect.mapError(failed('open')));
   if (recorded === null) {
-    yield* projects
-      .create({
-        commandId: CommandId.make(`command:${sessionId}:project.create`),
-        projectId,
-        title: basename(spec.cwd) || spec.cwd,
-        workspaceRoot: spec.cwd,
-      })
-      .pipe(Effect.mapError(failed('open')), toStderr);
+    if (Option.isNone(folderProject)) {
+      yield* projects
+        .create({
+          commandId: CommandId.make(`command:${sessionId}:project.create`),
+          projectId,
+          title: basename(spec.cwd) || spec.cwd,
+          workspaceRoot: spec.cwd,
+        })
+        .pipe(Effect.mapError(failed('open')), toStderr);
+    }
     yield* orchestrator
       .dispatch({
         type: 'thread.create',

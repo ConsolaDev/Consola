@@ -89,6 +89,35 @@ export const replayClaudeDriver = (
   create: (input) => replayInstance(hostClaudeDriver.create(input), transcript, titleRequests),
 });
 
+/**
+ * `replayClaudeDriver` for a composition with many instances (the machine host's): each instance
+ * replays its own copy of the recording, every UUID in it moved by the instance's place in the
+ * order the instances were made (the first plays it as recorded). t3 keys a provider's turn items
+ * by the native ids the CLI gave them, so one recording played in two threads of one record would
+ * write both answers under one id, which no real CLI does.
+ */
+export const replayClaudeDriverPerInstance = (
+  transcript: ReplayTranscript,
+): AnyProviderDriver<HostDriversEnv> => {
+  const order: string[] = [];
+  const shifted = (instanceId: string): ReplayTranscript => {
+    if (!order.includes(instanceId)) order.push(instanceId);
+    const place = order.indexOf(instanceId);
+    if (place === 0) return transcript;
+    const text = JSON.stringify(transcript).replace(
+      /\b([0-9a-f]{8})(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/g,
+      (_uuid, head: string, rest: string) =>
+        `${((Number.parseInt(head, 16) + place) % 2 ** 32).toString(16).padStart(8, '0')}${rest}`,
+    );
+    return JSON.parse(text) as ReplayTranscript;
+  };
+  return {
+    ...hostClaudeDriver,
+    create: (input) =>
+      replayInstance(hostClaudeDriver.create(input), shifted(input.instanceId), []),
+  };
+};
+
 const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   created: Effect.Effect<ProviderInstance, E, R>,
   transcript: ReplayTranscript,
