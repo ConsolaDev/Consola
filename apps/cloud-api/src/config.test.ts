@@ -469,6 +469,23 @@ describe('loadConfig, the relay', () => {
     ).toEqual([expect.stringMatching(/^RELAY_SECRET: is required/)]);
   });
 
+  it('refuses a secret it shares with the gateway or the runner, never quoting it', () => {
+    const gateway = failureOf({
+      ...valid,
+      ...relay,
+      GATEWAY_SECRET: RELAY_SECRET,
+      SESSION_GATEWAY_URL: 'https://{session}.sessions.sprocket.example',
+    });
+    expect(gateway.problems).toEqual([
+      expect.stringMatching(/^RELAY_SECRET: must not be the same value as GATEWAY_SECRET/),
+    ]);
+    const shared = failureOf({ ...valid, ...relay, ...runner, RUNNER_SECRET: RELAY_SECRET });
+    expect(shared.problems).toEqual([
+      expect.stringMatching(/^RELAY_SECRET: must not be the same value as RUNNER_SECRET/),
+    ]);
+    expect(gateway.message + shared.message).not.toContain(RELAY_SECRET);
+  });
+
   it.each([
     ['RELAY_SECRET', 'short-secret'],
     ['RELAY_SECRET', 'sprocket relay secret 0123456789abcdef'],

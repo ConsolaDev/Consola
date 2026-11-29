@@ -1771,7 +1771,10 @@ call out for MCP is the relay's internal door.
   go together: all three, or none, or the app refuses to start. With none, no
   relay is admitted, there is no probe, and an MCP connection is saved
   `unchecked`, its check 503 `relay_not_configured`. `describeStartupFailure`
-  hides the secret.
+  hides the secret. `RELAY_SECRET` must not equal `GATEWAY_SECRET` or
+  `RUNNER_SECRET` (the app refuses to start), or the internet-facing gateway
+  could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
+  be https or on a private network: the probe's body carries a customer's key.
 - **The probe** (`adapters/relay/relayProbe.ts`, `createRelayProbe`, the
   `RelayProbe` port): `POST <RELAY_INTERNAL_URL>/internal/probe` with
   `Authorization: Bearer <RELAY_SECRET>` and `{ url, headers }` (the server's
@@ -1826,10 +1829,17 @@ call out for MCP is the relay's internal door.
     whose session has no token in its workspace, whose connection the run was
     not given, or whose connection is gone is dropped and counted in one
     report line, never refused. A call's `tool` is null when the request named
-    none. Of the calls kept, the latest live tool list per connection is noted
-    when its hash differs from the checked one (`noteLiveHash`), so the
-    connection's page says its server's tools changed. A database that does
-    not answer is 503, and the relay reports them again.
+    none. Of the calls kept, the newest live tool list per connection is noted
+    (`noteLiveHash`, equal hashes too) as one conditional update, only when its
+    call started after both the last Check (`read_at`) and the live note kept
+    (`live_seen_at`), in the same transaction as the calls: the connection's
+    page says its server's tools changed while the two hashes differ, and a
+    batch reported late never overwrites a newer note. A call's `startedAt` is
+    ISO 8601 UTC with milliseconds, from 2020 to five minutes ahead. Bodies are
+    strict objects, and a 400 or 415 is `no-store` on every route
+    (`frontDoor.ts`). A database that does not answer is 503 (the report line
+    names the error's class and SQLSTATE, nothing else), and the relay reports
+    them again.
 - **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,
   with the internal door stood in for by a `node:http` server on loopback;
   `application/relayRuns.test.ts` the use cases on the real stores;

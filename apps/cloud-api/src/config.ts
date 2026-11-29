@@ -247,6 +247,19 @@ function relaySettingProblems(values: Record<RelaySetting, string | undefined>):
 }
 
 /**
+ * One problem when `RELAY_SECRET` is the very value of another caller's secret: the gateway faces
+ * the internet and the runner a sandbox, and a shared value would let either use the relay's
+ * routes. Never quotes a value.
+ */
+function relaySecretProblems(input: Record<string, string | undefined>): string[] {
+  const relay = input.RELAY_SECRET;
+  if (relay === undefined) return [];
+  return (['GATEWAY_SECRET', 'RUNNER_SECRET'] as const)
+    .filter((name) => input[name] === relay)
+    .map((name) => `RELAY_SECRET: must not be the same value as ${name}: make one for each`);
+}
+
+/**
  * `SESSION_GATEWAY_URL` as a template, or null when it is not one: an http or https origin, with
  * no path, query or fragment, whose host starts with `{session}.` and names it once. So every
  * session's address is the same origin but for its first label.
@@ -519,6 +532,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_URL: input.RELAY_URL,
     RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
   });
+  const relayShared = relaySecretProblems(input);
   const github = readGitHubApp(env);
   const webhookSecret = readWebhookSecret(env.GITHUB_WEBHOOK_SECRET);
   const sandboxHosts = readSandboxHosts(env);
@@ -527,6 +541,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     runnerMissing.length > 0 ||
     gatewayMissing.length > 0 ||
     relayMissing.length > 0 ||
+    relayShared.length > 0 ||
     !github.ok ||
     !webhookSecret.ok ||
     !sandboxHosts.ok
@@ -537,6 +552,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...runnerMissing,
       ...gatewayMissing,
       ...relayMissing,
+      ...relayShared,
       ...(github.ok ? [] : github.problems),
       ...(webhookSecret.ok ? [] : [webhookSecret.problem]),
       ...(sandboxHosts.ok ? [] : sandboxHosts.problems),
