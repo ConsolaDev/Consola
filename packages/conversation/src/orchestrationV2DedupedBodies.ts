@@ -4,13 +4,9 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "./orchestrationV2.ts";
-import {
-  type CheckpointId,
-  type MessageId,
-  type NodeId,
-} from "./baseSchemas.ts";
-import * as Schema from "effect/Schema";
+} from './orchestrationV2.ts';
+import { type CheckpointId, type MessageId, type NodeId } from './baseSchemas.ts';
+import * as Schema from 'effect/Schema';
 
 /**
  * For clients that opt in, the server blanks a turn item's body that its record already carries
@@ -20,11 +16,11 @@ import * as Schema from "effect/Schema";
  */
 export interface DedupedBodySource {
   readonly messageText: (id: MessageId) => string | undefined;
-  readonly checkpointFiles: (id: CheckpointId) => OrchestrationV2Checkpoint["files"] | undefined;
+  readonly checkpointFiles: (id: CheckpointId) => OrchestrationV2Checkpoint['files'] | undefined;
   readonly subagent: (id: NodeId) => WithSubagentBodies | undefined;
 }
 
-type SubagentBodies = Pick<OrchestrationV2Subagent, "prompt" | "result">;
+type SubagentBodies = Pick<OrchestrationV2Subagent, 'prompt' | 'result'>;
 type WithSubagentBodies = SubagentBodies & {
   readonly promptOmitted?: true;
   readonly resultOmitted?: true;
@@ -39,12 +35,12 @@ export function dedupeSubagentBodies<T extends WithSubagentBodies>(
   value: T,
   previous: SubagentBodies | undefined,
 ): T {
-  const prompt = value.prompt !== "" && previous?.prompt === value.prompt;
+  const prompt = value.prompt !== '' && previous?.prompt === value.prompt;
   const result = value.result !== null && previous?.result === value.result;
   if (!prompt && !result) return value;
   return {
     ...value,
-    ...(prompt ? { prompt: "", promptOmitted: true as const } : {}),
+    ...(prompt ? { prompt: '', promptOmitted: true as const } : {}),
     ...(result ? { result: null, resultOmitted: true as const } : {}),
   };
 }
@@ -75,18 +71,18 @@ export function dedupeTurnItemBodies(
   source: DedupedBodySource,
 ): OrchestrationV2TurnItem {
   switch (item.type) {
-    case "user_message":
-    case "assistant_message":
-      return item.text !== "" && source.messageText(item.messageId) === item.text
-        ? { ...item, text: "", textOmitted: true }
+    case 'user_message':
+    case 'assistant_message':
+      return item.text !== '' && source.messageText(item.messageId) === item.text
+        ? { ...item, text: '', textOmitted: true }
         : item;
-    case "checkpoint": {
+    case 'checkpoint': {
       const files = source.checkpointFiles(item.checkpointId);
       return item.files.length > 0 && files !== undefined && sameCheckpointFiles(files, item.files)
         ? { ...item, files: [], filesOmitted: true }
         : item;
     }
-    case "subagent":
+    case 'subagent':
       return dedupeSubagentBodies(item, source.subagent(item.subagentId));
     default:
       return item;
@@ -98,21 +94,21 @@ export function restoreTurnItemBodies(
   source: DedupedBodySource,
 ): OrchestrationV2TurnItem {
   switch (item.type) {
-    case "user_message":
-    case "assistant_message": {
+    case 'user_message':
+    case 'assistant_message': {
       const text = item.textOmitted === true ? source.messageText(item.messageId) : undefined;
       if (text === undefined) return item;
       const { textOmitted: _textOmitted, ...rest } = item;
       return { ...rest, text };
     }
-    case "checkpoint": {
+    case 'checkpoint': {
       const files =
         item.filesOmitted === true ? source.checkpointFiles(item.checkpointId) : undefined;
       if (files === undefined) return item;
       const { filesOmitted: _filesOmitted, ...rest } = item;
       return { ...rest, files };
     }
-    case "subagent":
+    case 'subagent':
       return item.promptOmitted === true || item.resultOmitted === true
         ? restoreSubagentBodies(item, source.subagent(item.subagentId))
         : item;
@@ -124,7 +120,7 @@ export function restoreTurnItemBodies(
 /** Builds each index on first lookup, so a snapshot without marked items builds none. */
 function snapshotBodySource(projection: OrchestrationV2ThreadProjection): DedupedBodySource {
   let messages: Map<MessageId, string> | undefined;
-  let checkpoints: Map<CheckpointId, OrchestrationV2Checkpoint["files"]> | undefined;
+  let checkpoints: Map<CheckpointId, OrchestrationV2Checkpoint['files']> | undefined;
   let subagents: Map<NodeId, OrchestrationV2Subagent> | undefined;
   return {
     messageText: (id) =>
@@ -162,7 +158,7 @@ function mapLocalTurnItems(
     return next;
   };
   const visibleTurnItems = projection.visibleTurnItems.map((row) => {
-    if (row.visibility !== "local" && row.sourceThreadId !== projection.thread.id) return row;
+    if (row.visibility !== 'local' && row.sourceThreadId !== projection.thread.id) return row;
     const item = once(row.item);
     return item === row.item ? row : { ...row, item };
   });

@@ -2,14 +2,14 @@ import type {
   OrchestrationV2ProviderFailure,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-} from "./orchestrationV2.ts";
-import * as DateTime from "effect/DateTime";
+} from './orchestrationV2.ts';
+import * as DateTime from 'effect/DateTime';
 
-type ErrorTurnItem = Extract<OrchestrationV2TurnItem, { type: "error" }>;
+type ErrorTurnItem = Extract<OrchestrationV2TurnItem, { type: 'error' }>;
 /** Only error items are read, so callers may pass items stripped of other fields. */
 type FailureScanTurnItem =
   | ErrorTurnItem
-  | { readonly type: Exclude<OrchestrationV2TurnItem["type"], "error"> };
+  | { readonly type: Exclude<OrchestrationV2TurnItem['type'], 'error'> };
 
 export function latestRootProviderFailure(
   run: OrchestrationV2Run | null,
@@ -22,12 +22,12 @@ export function latestRootProviderFailureItem(
   run: OrchestrationV2Run | null,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
 ): ErrorTurnItem | null {
-  if (run?.status !== "failed") return null;
+  if (run?.status !== 'failed') return null;
   let latest: ErrorTurnItem | null = null;
   for (const item of turnItems) {
     if (
-      item.type !== "error" ||
-      item.status !== "failed" ||
+      item.type !== 'error' ||
+      item.status !== 'failed' ||
       item.runId !== run.id ||
       item.nodeId !== run.rootNodeId
     )
@@ -52,7 +52,7 @@ export function threadErrorSummary(
     sessionError !== null && sessionError !== failure?.message ? null : failure;
   return {
     usageLimitResetAt:
-      currentFailure?.class === "usage_limit" ? (currentFailure.resetAt ?? null) : null,
+      currentFailure?.class === 'usage_limit' ? (currentFailure.resetAt ?? null) : null,
     lastError: sessionError ?? failure?.message ?? null,
     lastErrorClass: currentFailure?.class ?? null,
     lastErrorCode: currentFailure?.code ?? null,
@@ -64,8 +64,8 @@ export function latestExecutedRun(
 ): OrchestrationV2Run | null {
   let latest: OrchestrationV2Run | null = null;
   for (const run of runs) {
-    if (run.status === "queued") continue;
-    if (run.status === "cancelled" && run.startedAt === null) continue;
+    if (run.status === 'queued') continue;
+    if (run.status === 'cancelled' && run.startedAt === null) continue;
     if (latest === null || runRanAfter(run, latest)) latest = run;
   }
   return latest;
@@ -83,18 +83,18 @@ export function orchestrationV2WorktreePending(
   const latest = latestExecutedRun(runs);
   return (
     worktreePath === null &&
-    (latest?.status === "preparing" ||
-      latest?.status === "failed" ||
-      latest?.status === "interrupted") &&
+    (latest?.status === 'preparing' ||
+      latest?.status === 'failed' ||
+      latest?.status === 'interrupted') &&
     latest.startedAt === null &&
-    latest.workspacePreparation?.type === "worktree"
+    latest.workspacePreparation?.type === 'worktree'
   );
 }
 
 /** Held queues can execute out of ordinal order; unfinished runs count as latest. */
 export function runRanAfter(
-  run: Pick<OrchestrationV2Run, "ordinal" | "completedAt">,
-  other: Pick<OrchestrationV2Run, "ordinal" | "completedAt">,
+  run: Pick<OrchestrationV2Run, 'ordinal' | 'completedAt'>,
+  other: Pick<OrchestrationV2Run, 'ordinal' | 'completedAt'>,
 ): boolean {
   const end = (candidate: typeof run) =>
     !candidate.completedAt
@@ -109,9 +109,9 @@ export function usageLimitBlockedRun(
   sessionError: string | null,
 ): OrchestrationV2Run | null {
   const executed = latestExecutedRun(runs);
-  if (executed?.status !== "failed") return null;
+  if (executed?.status !== 'failed') return null;
   const summary = threadErrorSummary(latestRootProviderFailure(executed, turnItems), sessionError);
-  return summary.lastErrorClass === "usage_limit" ? executed : null;
+  return summary.lastErrorClass === 'usage_limit' ? executed : null;
 }
 
 /** Retains a limited run's outcome when higher-ordinal runs never started. */
@@ -129,7 +129,7 @@ export function latestUnheldRun(
 ): OrchestrationV2Run | null {
   let latest: OrchestrationV2Run | null = null;
   for (const run of runs) {
-    if (run.status === "queued" && run.queueHeld === true) continue;
+    if (run.status === 'queued' && run.queueHeld === true) continue;
     if (outlivedBeforeStart(run, runs)) continue;
     if (latest === null || run.ordinal > latest.ordinal) latest = run;
   }
@@ -142,12 +142,12 @@ function outlivedBeforeStart(
   run: OrchestrationV2Run,
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): boolean {
-  if (run.status !== "cancelled" || run.startedAt !== null || !run.completedAt) return false;
+  if (run.status !== 'cancelled' || run.startedAt !== null || !run.completedAt) return false;
   const cancelledAt = DateTime.toEpochMillis(run.completedAt);
   return runs.some(
     (earlier) =>
       earlier.ordinal < run.ordinal &&
-      earlier.status !== "queued" &&
+      earlier.status !== 'queued' &&
       (!earlier.completedAt || DateTime.toEpochMillis(earlier.completedAt) >= cancelledAt),
   );
 }

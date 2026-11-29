@@ -1,19 +1,19 @@
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
 import {
   ForwardCompatibleUnion,
   isUnknownUnionMember,
   TrimmedNonEmptyString,
   type UnknownUnionMember,
-} from "./baseSchemas.ts";
+} from './baseSchemas.ts';
 
 export const ProjectScriptIcon = Schema.Literals([
-  "play",
-  "test",
-  "lint",
-  "configure",
-  "build",
-  "debug",
+  'play',
+  'test',
+  'lint',
+  'configure',
+  'build',
+  'debug',
 ]);
 export type ProjectScriptIcon = typeof ProjectScriptIcon.Type;
 
@@ -53,24 +53,24 @@ export const ProjectTrackedFolders = Schema.Array(ProjectTrackedFolder).check(
 );
 
 export const ProjectIconColor = Schema.Literals([
-  "gray",
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "lime",
-  "green",
-  "emerald",
-  "teal",
-  "cyan",
-  "sky",
-  "blue",
-  "indigo",
-  "violet",
-  "purple",
-  "fuchsia",
-  "pink",
-  "rose",
+  'gray',
+  'red',
+  'orange',
+  'amber',
+  'yellow',
+  'lime',
+  'green',
+  'emerald',
+  'teal',
+  'cyan',
+  'sky',
+  'blue',
+  'indigo',
+  'violet',
+  'purple',
+  'fuchsia',
+  'pink',
+  'rose',
 ]);
 export type ProjectIconColor = typeof ProjectIconColor.Type;
 
@@ -88,16 +88,16 @@ export const ProjectMonogramText = TrimmedNonEmptyString.check(
 );
 
 const ProjectLucideIcon = Schema.Struct({
-  kind: Schema.Literal("lucide"),
+  kind: Schema.Literal('lucide'),
   name: ProjectLucideIconName,
   color: ProjectIconColor,
 });
 const ProjectEmojiIcon = Schema.Struct({
-  kind: Schema.Literal("emoji"),
+  kind: Schema.Literal('emoji'),
   emoji: ProjectEmoji,
 });
 const ProjectMonogramIcon = Schema.Struct({
-  kind: Schema.Literal("monogram"),
+  kind: Schema.Literal('monogram'),
   text: ProjectMonogramText,
   color: ProjectIconColor,
 });
@@ -119,14 +119,14 @@ const projectIconMembers = [
   ProjectEmojiIcon,
   ProjectMonogramIcon,
 ] as const;
-type ProjectIconMember = (typeof projectIconMembers)[number]["Type"];
+type ProjectIconMember = (typeof projectIconMembers)[number]['Type'];
 
 const fromLegacyMonogram = (icon: ProjectIconMember): ProjectIconOverride => {
-  if (icon.kind !== "lucide") return icon;
+  if (icon.kind !== 'lucide') return icon;
   const text = icon.monogramText ?? icon.monogram;
   return text === undefined
-    ? { kind: "lucide", name: icon.name, color: icon.color }
-    : { kind: "monogram", text, color: icon.color };
+    ? { kind: 'lucide', name: icon.name, color: icon.color }
+    : { kind: 'monogram', text, color: icon.color };
 };
 
 export const StoredProjectIcon = Schema.Union(projectIconMembers).pipe(
@@ -139,12 +139,12 @@ export const StoredProjectIcon = Schema.Union(projectIconMembers).pipe(
   ),
 );
 
-export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, "kind").pipe(
+export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, 'kind').pipe(
   Schema.decodeTo(
     Schema.NullOr(Schema.toType(ProjectIconOverride)),
     SchemaTransformation.transform<
       ProjectIconOverride | null,
-      ProjectIconMember | UnknownUnionMember<"kind">
+      ProjectIconMember | UnknownUnionMember<'kind'>
     >({
       decode: (icon) => (isUnknownUnionMember(icon) ? null : fromLegacyMonogram(icon)),
       encode: (icon) => icon as ProjectIconMember,

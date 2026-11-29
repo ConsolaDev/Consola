@@ -1,11 +1,11 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
 export const AgentFeedbackKind = Schema.Literals([
-  "bug",
-  "confusing",
-  "missing_capability",
-  "wrong_docs",
-  "other",
+  'bug',
+  'confusing',
+  'missing_capability',
+  'wrong_docs',
+  'other',
 ]);
 
 /** Built by the server from the thread's stored items; the agent never writes it. */
@@ -17,9 +17,9 @@ export const AgentFeedbackTrace = Schema.Struct({
   entries: Schema.Array(
     Schema.Struct({
       turn: Schema.Int,
-      type: Schema.Literals(["user", "assistant", "tool"]),
+      type: Schema.Literals(['user', 'assistant', 'tool']),
       tool: Schema.optionalKey(Schema.String),
-      outcome: Schema.optionalKey(Schema.Literals(["ok", "error", "unfinished"])),
+      outcome: Schema.optionalKey(Schema.Literals(['ok', 'error', 'unfinished'])),
       durationMs: Schema.optionalKey(Schema.Int),
       /** A message's length in characters. */
       length: Schema.optionalKey(Schema.Int),
@@ -41,9 +41,9 @@ export const AgentFeedbackPreview = Schema.Struct({
 export type AgentFeedbackPreview = typeof AgentFeedbackPreview.Type;
 
 export const AgentFeedbackRequestStatus = Schema.Literals([
-  "pending",
-  "sent",
-  "declined",
-  "cancelled",
+  'pending',
+  'sent',
+  'declined',
+  'cancelled',
 ]);
 export type AgentFeedbackRequestStatus = typeof AgentFeedbackRequestStatus.Type;

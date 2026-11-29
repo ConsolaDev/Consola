@@ -1,12 +1,12 @@
-import * as Predicate from "effect/Predicate";
+import * as Predicate from 'effect/Predicate';
 
-export const MCP_APP_PROTOCOL_VERSION = "2026-01-26";
-export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
-export const MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui";
-export const MCP_APP_RESOURCE_SCHEME = "ui://";
-export const MCP_APP_OUTPUT_KEY = "t3McpApp";
+export const MCP_APP_PROTOCOL_VERSION = '2026-01-26';
+export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
+export const MCP_APP_EXTENSION_ID = 'io.modelcontextprotocol/ui';
+export const MCP_APP_RESOURCE_SCHEME = 'ui://';
+export const MCP_APP_OUTPUT_KEY = 't3McpApp';
 /** Frame URL query parameter carrying the host's color scheme before `ui/initialize`. */
-export const MCP_APP_COLOR_SCHEME_PARAM = "t3-color-scheme";
+export const MCP_APP_COLOR_SCHEME_PARAM = 't3-color-scheme';
 
 const MCP_APP_MIN_HEIGHT = 80;
 export const MCP_APP_DEFAULT_HEIGHT = 320;
@@ -49,7 +49,7 @@ function readDomains(value: unknown): ReadonlyArray<string> | undefined {
   const domains = value
     .filter(
       (domain): domain is string =>
-        typeof domain === "string" &&
+        typeof domain === 'string' &&
         domain.length <= MAX_DOMAIN_LENGTH &&
         DOMAIN_PATTERN.test(domain),
     )
@@ -66,10 +66,10 @@ export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
     baseUriDomains?: ReadonlyArray<string>;
   } = {};
   for (const key of [
-    "connectDomains",
-    "resourceDomains",
-    "frameDomains",
-    "baseUriDomains",
+    'connectDomains',
+    'resourceDomains',
+    'frameDomains',
+    'baseUriDomains',
   ] as const) {
     const domains = readDomains(value[key]);
     if (domains !== undefined) csp[key] = domains;
@@ -77,7 +77,7 @@ export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
   return Object.keys(csp).length === 0 ? undefined : csp;
 }
 
-const PERMISSION_KEYS = ["camera", "microphone", "geolocation", "clipboardWrite"] as const;
+const PERMISSION_KEYS = ['camera', 'microphone', 'geolocation', 'clipboardWrite'] as const;
 
 export function readMcpAppPermissions(value: unknown): McpAppPermissions | undefined {
   if (!Predicate.isObject(value)) return undefined;
@@ -89,7 +89,7 @@ export function readMcpAppPermissions(value: unknown): McpAppPermissions | undef
 }
 
 const boundedName = (value: unknown) =>
-  typeof value === "string" && value.trim() !== "" && value.length <= MAX_NAME_LENGTH
+  typeof value === 'string' && value.trim() !== '' && value.length <= MAX_NAME_LENGTH
     ? value
     : undefined;
 
@@ -99,7 +99,7 @@ export function readMcpAppReference(value: unknown): McpAppReference | undefined
   const server = boundedName(value.server);
   const tool = boundedName(value.tool);
   const resourceUri =
-    typeof value.resourceUri === "string" && value.resourceUri.length <= MAX_RESOURCE_URI_LENGTH
+    typeof value.resourceUri === 'string' && value.resourceUri.length <= MAX_RESOURCE_URI_LENGTH
       ? value.resourceUri
       : undefined;
   if (
@@ -120,7 +120,7 @@ export function readMcpAppReference(value: unknown): McpAppReference | undefined
     resourceUri,
     ...(csp === undefined ? {} : { csp }),
     ...(permissions === undefined ? {} : { permissions }),
-    ...(typeof value.prefersBorder === "boolean" ? { prefersBorder: value.prefersBorder } : {}),
+    ...(typeof value.prefersBorder === 'boolean' ? { prefersBorder: value.prefersBorder } : {}),
   };
 }
 
@@ -137,20 +137,20 @@ export function mcpAppReferencesEqual(left: McpAppReference, right: McpAppRefere
 export function mcpAppToolResourceUri(meta: unknown): string | undefined {
   if (!Predicate.isObject(meta)) return undefined;
   const uri =
-    (Predicate.isObject(meta.ui) ? meta.ui.resourceUri : undefined) ?? meta["ui/resourceUri"];
-  return typeof uri === "string" &&
+    (Predicate.isObject(meta.ui) ? meta.ui.resourceUri : undefined) ?? meta['ui/resourceUri'];
+  return typeof uri === 'string' &&
     uri.length <= MAX_RESOURCE_URI_LENGTH &&
     uri.startsWith(MCP_APP_RESOURCE_SCHEME)
     ? uri
     : undefined;
 }
 
-export const claudeMcpToolNamePart = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, "_");
+export const claudeMcpToolNamePart = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
 
 /** Claude Code's `mcp__<server>__` prefix; it also collapses and trims `_` in `claude.ai ` connector names. */
 export function claudeMcpToolPrefix(server: string): string {
   const part = claudeMcpToolNamePart(server);
-  return `mcp__${server.startsWith("claude.ai ") ? part.replace(/_+/g, "_").replace(/^_|_$/g, "") : part}__`;
+  return `mcp__${server.startsWith('claude.ai ') ? part.replace(/_+/g, '_').replace(/^_|_$/g, '') : part}__`;
 }
 
 /** Claude Code names MCP tools `mcp__<server>__<tool>`, replacing characters outside `[a-zA-Z0-9_-]`. */
@@ -161,14 +161,14 @@ export function claudeMcpToolName(server: string, tool: string): string {
 export function mcpAppToolCallableByApp(meta: unknown): boolean {
   const visibility =
     Predicate.isObject(meta) && Predicate.isObject(meta.ui) ? meta.ui.visibility : undefined;
-  return !Array.isArray(visibility) || visibility.includes("app");
+  return !Array.isArray(visibility) || visibility.includes('app');
 }
 
 /** Block undeclared origins, including self, which would expose T3's API. */
 export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string {
-  const resources = csp?.resourceDomains?.join(" ") ?? "";
+  const resources = csp?.resourceDomains?.join(' ') ?? '';
   const list = (domains: ReadonlyArray<string> | undefined, fallback: string) =>
-    domains === undefined || domains.length === 0 ? fallback : domains.join(" ");
+    domains === undefined || domains.length === 0 ? fallback : domains.join(' ');
   return [
     "default-src 'none'",
     `script-src 'unsafe-inline' ${resources}`.trim(),
@@ -180,15 +180,15 @@ export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string 
     // A blob: frame holds HTML the app already has and inherits its opaque
     // origin, sandbox and policy. Apps whose own embed can't load from an
     // opaque origin fall back to one.
-    `frame-src blob: ${csp?.frameDomains?.join(" ") ?? ""}`.trim(),
+    `frame-src blob: ${csp?.frameDomains?.join(' ') ?? ''}`.trim(),
     "object-src 'none'",
     `base-uri ${list(csp?.baseUriDomains, "'none'")}`,
     "form-action 'none'",
-  ].join("; ");
+  ].join('; ');
 }
 
 const escapeAttribute = (value: string) =>
-  value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /** The route's sandbox header keeps origins opaque; the document CSP can only tighten it. */
 export function injectMcpAppCsp(html: string, csp: McpAppCsp | undefined): string {
@@ -252,7 +252,7 @@ export function injectMcpAppCookieBootstrap(html: string): string {
 }
 
 /** The tag an MCP app's message is fenced in for the model (`withMessageSenderNote`). */
-export const MCP_APP_MESSAGE_TAG = "mcp_app_message";
+export const MCP_APP_MESSAGE_TAG = 'mcp_app_message';
 
 /** A line that opens as one of the notes Consola (or t3) writes for the model. */
 const SENDER_NOTE_LINE = /^([^\S\n]*)\[(?=(?:consola|t3 code)[^\S\n]*:)/gimu;
@@ -261,7 +261,7 @@ const SENDER_NOTE_LINE = /^([^\S\n]*)\[(?=(?:consola|t3 code)[^\S\n]*:)/gimu;
  * Text with every `<` written `&lt;`, so inside a tag Consola wraps it in it can neither close
  * that tag nor open another. Escaping escaped text changes nothing.
  */
-export const escapeMcpAppTags = (text: string): string => text.replace(/</g, "&lt;");
+export const escapeMcpAppTags = (text: string): string => text.replace(/</g, '&lt;');
 
 /**
  * An MCP app's own words, made safe to put inside the block Consola wraps them in for the model
@@ -271,7 +271,7 @@ export const escapeMcpAppTags = (text: string): string => text.replace(/</g, "&l
  * backslash, so it cannot pose as one. Quoting quoted words changes nothing.
  */
 export function quoteMcpAppText(text: string): string {
-  return escapeMcpAppTags(text).replace(SENDER_NOTE_LINE, "$1\\[");
+  return escapeMcpAppTags(text).replace(SENDER_NOTE_LINE, '$1\\[');
 }
 
 /** A server's or tool's name as a note names it: quoted, and unable to open a tag. */
@@ -290,7 +290,7 @@ export function mcpAppModelContextText(
   return `[Consola: the ${mcpAppNoteName(app.server)} MCP app, drawn by its ${mcpAppNoteName(app.tool)} tool, keeps the context below for you. The app wrote it, not the person.]\n${quoteMcpAppText(text)}`;
 }
 
-export const MCP_APP_DOCUMENT_MESSAGE = "t3-mcp-app-document";
+export const MCP_APP_DOCUMENT_MESSAGE = 't3-mcp-app-document';
 
 /**
  * Binds the host bridge to this document rather than to the frame's window, which outlives it.
@@ -318,7 +318,7 @@ export function injectMcpAppDocumentBootstrap(html: string): string {
  * navigation, popups, modals or downloads: a link or a file is asked of the host, which asks the
  * person.
  */
-export const MCP_APP_FRAME_SANDBOX = "allow-scripts allow-forms";
+export const MCP_APP_FRAME_SANDBOX = 'allow-scripts allow-forms';
 
 /** The most origins a document may name as the pages allowed to frame it. */
 const MAX_FRAME_ANCESTORS = 8;
@@ -353,27 +353,27 @@ export function mcpAppDocumentResponse(input: {
   const policy = [`sandbox ${MCP_APP_FRAME_SANDBOX}`, mcpAppContentSecurityPolicy(input.csp)];
   if (input.frameAncestors !== undefined) {
     const ancestors = (readDomains(input.frameAncestors) ?? []).slice(0, MAX_FRAME_ANCESTORS);
-    policy.push(`frame-ancestors ${ancestors.length === 0 ? "'none'" : ancestors.join(" ")}`);
+    policy.push(`frame-ancestors ${ancestors.length === 0 ? "'none'" : ancestors.join(' ')}`);
   }
   return {
     body,
     headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": policy.join("; "),
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-      "Cache-Control": "no-store",
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': policy.join('; '),
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
     },
   };
 }
 
 export function mcpAppAllowAttribute(permissions: McpAppPermissions | undefined): string {
   const features: Array<string> = [];
-  if (permissions?.camera) features.push("camera");
-  if (permissions?.microphone) features.push("microphone");
-  if (permissions?.geolocation) features.push("geolocation");
-  if (permissions?.clipboardWrite) features.push("clipboard-write");
-  return features.join("; ");
+  if (permissions?.camera) features.push('camera');
+  if (permissions?.microphone) features.push('microphone');
+  if (permissions?.geolocation) features.push('geolocation');
+  if (permissions?.clipboardWrite) features.push('clipboard-write');
+  return features.join('; ');
 }
 
 export function clampMcpAppHeight(height: number): number {
@@ -382,6 +382,6 @@ export function clampMcpAppHeight(height: number): number {
 }
 
 export function mcpAppFileName(reference: McpAppReference): string {
-  const name = reference.tool.replace(/[^\w.-]+/g, "-").slice(0, 80) || "app";
+  const name = reference.tool.replace(/[^\w.-]+/g, '-').slice(0, 80) || 'app';
   return `${name}.html`;
 }

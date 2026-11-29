@@ -294,7 +294,8 @@ function entryStatementsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -447,7 +448,8 @@ function violationsOf(file: string, source: string): string[] {
     if (specifier === RUNNER_PROTOCOL) return false;
     if (specifier.startsWith(WORKSPACE_PACKAGES)) return true;
     // Tests may reach the machine, through any module of effect; the wire, only through its list.
-    if (packageName(specifier) === EFFECT) return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
+    if (packageName(specifier) === EFFECT)
+      return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
     if (!test) return true; // the wire itself imports no other package and no builtin
     return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(packageName(specifier));
   };
@@ -647,9 +649,14 @@ describe('the package is a contract: it does no I/O and imports only effect and 
       "import * as DateTime from 'effect/DateTime';\nconst now = DateTime.nowUnsafe();",
       'effect/DateTime#nowUnsafe',
     ],
-  ])('the checker refuses a member of a listed module the list leaves out: %s', (_name, source, use) => {
-    expect(violationsOf('socketFrameParts.ts', source)).toEqual([`socketFrameParts.ts uses ${use}`]);
-  });
+  ])(
+    'the checker refuses a member of a listed module the list leaves out: %s',
+    (_name, source, use) => {
+      expect(violationsOf('socketFrameParts.ts', source)).toEqual([
+        `socketFrameParts.ts uses ${use}`,
+      ]);
+    },
+  );
 
   it('the checker allows the members a listed module is listed with, and every member of the rest', () => {
     const source = [

@@ -1,11 +1,11 @@
-import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
-import * as Struct from "effect/Struct";
+import * as Schema from 'effect/Schema';
+import * as SchemaIssue from 'effect/SchemaIssue';
+import * as Struct from 'effect/Struct';
 
-import { NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, ThreadId, TrimmedNonEmptyString } from './baseSchemas.ts';
 
 /** Ends a checkpoint diff the server cut off at its output size limit. */
-export const CHECKPOINT_DIFF_TRUNCATED_MARKER = "\n\n[truncated]";
+export const CHECKPOINT_DIFF_TRUNCATED_MARKER = '\n\n[truncated]';
 
 export const TurnCountRange = Schema.Struct({
   fromTurnCount: NonNegativeInt,
@@ -15,9 +15,9 @@ export const TurnCountRange = Schema.Struct({
     (input) =>
       input.fromTurnCount <= input.toTurnCount ||
       new SchemaIssue.InvalidValue({
-        message: "fromTurnCount must be less than or equal to toTurnCount",
+        message: 'fromTurnCount must be less than or equal to toTurnCount',
       }),
-    { identifier: "OrchestrationTurnDiffRange" },
+    { identifier: 'OrchestrationTurnDiffRange' },
   ),
 );
 
@@ -67,7 +67,7 @@ export const OrchestrationGetFullThreadDiffResult = ThreadTurnDiff;
 export type OrchestrationGetFullThreadDiffResult = typeof OrchestrationGetFullThreadDiffResult.Type;
 
 export class OrchestrationGetTurnDiffError extends Schema.TaggedError<OrchestrationGetTurnDiffError>()(
-  "OrchestrationGetTurnDiffError",
+  'OrchestrationGetTurnDiffError',
   {
     message: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),
@@ -75,7 +75,7 @@ export class OrchestrationGetTurnDiffError extends Schema.TaggedError<Orchestrat
 ) {}
 
 export class OrchestrationGetFullThreadDiffError extends Schema.TaggedError<OrchestrationGetFullThreadDiffError>()(
-  "OrchestrationGetFullThreadDiffError",
+  'OrchestrationGetFullThreadDiffError',
   {
     message: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),

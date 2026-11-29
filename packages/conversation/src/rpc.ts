@@ -4,7 +4,7 @@ import {
   OrchestrationV2SearchThreadResult,
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
-} from "./orchestrationV2.ts";
+} from './orchestrationV2.ts';
 import {
   McpAppCallToolInput,
   McpAppCallToolResult,
@@ -14,17 +14,17 @@ import {
   McpAppToolInfo,
   McpAppToolInfoInput,
   McpAppUpdateModelContextInput,
-} from "./mcpApps.ts";
-import * as Schema from "effect/Schema";
-import * as Rpc from "effect/rpc/Rpc";
-import * as RpcGroup from "effect/rpc/RpcGroup";
-import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
-import { EnvironmentAuthorizationError } from "./auth.ts";
+} from './mcpApps.ts';
+import * as Schema from 'effect/Schema';
+import * as Rpc from 'effect/rpc/Rpc';
+import * as RpcGroup from 'effect/rpc/RpcGroup';
+import * as RpcMiddleware from 'effect/rpc/RpcMiddleware';
+import { EnvironmentAuthorizationError } from './auth.ts';
 import {
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetTurnDiffError,
-} from "./checkpointDiff.ts";
-import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
+} from './checkpointDiff.ts';
+import { OrchestrationSearchThreadsError } from './threadSearch.ts';
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetWorkflowScriptError,
@@ -37,14 +37,14 @@ import {
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2RpcSchemas,
   OrchestrationV2ThreadLaunchError,
-} from "./orchestrationV2.ts";
+} from './orchestrationV2.ts';
 
 /** The MCP app methods: an app's frame calls tools and reads resources through its thread. */
 export const MCP_APPS_WS_METHODS = {
-  mcpAppsCallTool: "mcpApps.callTool",
-  mcpAppsToolInfo: "mcpApps.toolInfo",
-  mcpAppsReadResource: "mcpApps.readResource",
-  mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
+  mcpAppsCallTool: 'mcpApps.callTool',
+  mcpAppsToolInfo: 'mcpApps.toolInfo',
+  mcpAppsReadResource: 'mcpApps.readResource',
+  mcpAppsUpdateModelContext: 'mcpApps.updateModelContext',
 } as const;
 
 const WsMcpAppsCallToolRpc = Rpc.make(MCP_APPS_WS_METHODS.mcpAppsCallTool, {
@@ -247,7 +247,7 @@ const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
 );
 
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
-  "@consola/conversation/rpc/RpcScopeAuthorization",
+  '@consola/conversation/rpc/RpcScopeAuthorization',
   { error: EnvironmentAuthorizationError },
 ) {}
 

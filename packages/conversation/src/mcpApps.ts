@@ -1,6 +1,6 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
-import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { ThreadId, TrimmedNonEmptyString, TurnItemId } from './baseSchemas.ts';
 
 // The producing tool call restricts each app to its source server.
 const McpAppTarget = {
@@ -58,17 +58,17 @@ export const McpAppUpdateModelContextInput = Schema.Struct({
 export type McpAppUpdateModelContextInput = typeof McpAppUpdateModelContextInput.Type;
 
 export const McpAppRequestErrorReason = Schema.Literals([
-  "not-an-app",
-  "provider-unsupported",
-  "session-stopped",
-  "tool-not-callable",
-  "unsupported-content",
-  "request-failed",
+  'not-an-app',
+  'provider-unsupported',
+  'session-stopped',
+  'tool-not-callable',
+  'unsupported-content',
+  'request-failed',
 ]);
 export type McpAppRequestErrorReason = typeof McpAppRequestErrorReason.Type;
 
 export class McpAppRequestError extends Schema.TaggedError<McpAppRequestError>()(
-  "McpAppRequestError",
+  'McpAppRequestError',
   {
     threadId: ThreadId,
     reason: McpAppRequestErrorReason,
@@ -77,17 +77,17 @@ export class McpAppRequestError extends Schema.TaggedError<McpAppRequestError>()
 ) {
   override get message(): string {
     switch (this.reason) {
-      case "not-an-app":
-        return "This tool call has no MCP app.";
-      case "provider-unsupported":
+      case 'not-an-app':
+        return 'This tool call has no MCP app.';
+      case 'provider-unsupported':
         return "This thread's provider cannot run MCP app requests.";
-      case "session-stopped":
+      case 'session-stopped':
         return "The app's thread is not running. Send a message in the thread that created it to use the app again.";
-      case "tool-not-callable":
-        return "This app cannot call that tool.";
-      case "unsupported-content":
-        return "Only text and structured content are supported.";
-      case "request-failed":
+      case 'tool-not-callable':
+        return 'This app cannot call that tool.';
+      case 'unsupported-content':
+        return 'Only text and structured content are supported.';
+      case 'request-failed':
         return "The app's MCP server request failed.";
     }
   }

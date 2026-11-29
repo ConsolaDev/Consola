@@ -18,12 +18,12 @@
  * attachment it stored (`stored`), which it answers again for the same id, so a message sent
  * again uploads nothing twice. It does no I/O, and loads anywhere.
  */
-import * as Schema from "effect/Schema";
-import * as Rpc from "effect/rpc/Rpc";
-import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as Schema from 'effect/Schema';
+import * as Rpc from 'effect/rpc/Rpc';
+import * as RpcGroup from 'effect/rpc/RpcGroup';
 
-import { EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentAuthorizationError } from './auth.ts';
+import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from './baseSchemas.ts';
 import {
   ChatFileAttachment,
   ChatImageAttachment,
@@ -33,11 +33,11 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
-} from "./chatAttachment.ts";
-import { RpcScopeAuthorization } from "./rpc.ts";
+} from './chatAttachment.ts';
+import { RpcScopeAuthorization } from './rpc.ts';
 
 export const ATTACHMENT_UPLOAD_WS_METHODS = {
-  upload: "attachments.upload",
+  upload: 'attachments.upload',
 } as const;
 
 /** The most one chunk carries: 512 KiB, about 700 KB as base64 in its frame. */
@@ -83,7 +83,7 @@ const describedBy = {
 /** One of the image types every provider reads natively, at most 10 MiB. No SVG. */
 export const AttachmentUploadImageChunk = Schema.Struct({
   ...describedBy,
-  type: Schema.Literal("image"),
+  type: Schema.Literal('image'),
   mimeType: Schema.Literals(PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES),
   sizeBytes: PositiveInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)),
 });
@@ -91,11 +91,8 @@ export const AttachmentUploadImageChunk = Schema.Struct({
 /** Any other file, at most 50 MiB: the agent is told where the host saved it. */
 export const AttachmentUploadFileChunk = Schema.Struct({
   ...describedBy,
-  type: Schema.Literal("file"),
-  mimeType: TrimmedNonEmptyString.check(
-    Schema.isMaxLength(100),
-    Schema.isPattern(PLAIN_ONE_LINE),
-  ),
+  type: Schema.Literal('file'),
+  mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(PLAIN_ONE_LINE)),
   sizeBytes: PositiveInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_FILE_BYTES)),
 });
 
@@ -112,8 +109,8 @@ export type StoredChatAttachment = typeof StoredChatAttachment.Type;
 
 /** How far the upload is: the bytes the host holds, or the attachment it stored once it held all. */
 export const AttachmentUploadProgress = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("receiving"), receivedBytes: NonNegativeInt }),
-  Schema.Struct({ status: Schema.Literal("stored"), attachment: StoredChatAttachment }),
+  Schema.Struct({ status: Schema.Literal('receiving'), receivedBytes: NonNegativeInt }),
+  Schema.Struct({ status: Schema.Literal('stored'), attachment: StoredChatAttachment }),
 ]);
 export type AttachmentUploadProgress = typeof AttachmentUploadProgress.Type;
 
@@ -124,17 +121,17 @@ export type AttachmentUploadProgress = typeof AttachmentUploadProgress.Type;
  * than the host takes at once (`busy`), or a failure of the host's own (`failed`).
  */
 export const AttachmentUploadRefusalReason = Schema.Literals([
-  "too-large",
-  "not-an-image",
-  "not-this-thread",
-  "conflict",
-  "busy",
-  "failed",
+  'too-large',
+  'not-an-image',
+  'not-this-thread',
+  'conflict',
+  'busy',
+  'failed',
 ]);
 export type AttachmentUploadRefusalReason = typeof AttachmentUploadRefusalReason.Type;
 
 export class AttachmentUploadError extends Schema.TaggedError<AttachmentUploadError>()(
-  "AttachmentUploadError",
+  'AttachmentUploadError',
   {
     reason: AttachmentUploadRefusalReason,
     message: Schema.String,
@@ -148,13 +145,12 @@ export const WsAttachmentsUploadRpc = Rpc.make(ATTACHMENT_UPLOAD_WS_METHODS.uplo
 });
 
 /** The upload's one method, beside the thread's (`WsThreadRpcGroup`). */
-export const AttachmentUploadRpcGroup = RpcGroup.make(WsAttachmentsUploadRpc).middleware(
-  RpcScopeAuthorization,
-);
+export const AttachmentUploadRpcGroup =
+  RpcGroup.make(WsAttachmentsUploadRpc).middleware(RpcScopeAuthorization);
 
 /** What an attachment is said to be before its bytes go anywhere. */
 export interface AttachmentFacts {
-  readonly type: "image" | "file";
+  readonly type: 'image' | 'file';
   readonly name: string;
   readonly mimeType: string;
   readonly sizeBytes: number;
@@ -164,8 +160,8 @@ export interface AttachmentFacts {
  * How a file the person picked is sent: as an image when it is one of the types every provider
  * reads natively (`PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES`), else as a file.
  */
-export function attachmentTypeOf(mimeType: string): "image" | "file" {
-  return isProviderSendTurnSupportedImageMimeType(mimeType) ? "image" : "file";
+export function attachmentTypeOf(mimeType: string): 'image' | 'file' {
+  return isProviderSendTurnSupportedImageMimeType(mimeType) ? 'image' : 'file';
 }
 
 const MIB = 1024 * 1024;
@@ -174,7 +170,7 @@ const MIB = 1024 * 1024;
 export function attachmentSizeText(bytes: number): string {
   if (bytes >= MIB) return `${(Math.round((bytes / MIB) * 10) / 10).toString()} MiB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024).toString()} KiB`;
-  return `${bytes.toString()} ${bytes === 1 ? "byte" : "bytes"}`;
+  return `${bytes.toString()} ${bytes === 1 ? 'byte' : 'bytes'}`;
 }
 
 /**
@@ -187,7 +183,7 @@ export function attachmentRefusal(attachment: AttachmentFacts): string | undefin
     return `${name} cannot be attached: its name is empty, longer than 255 characters, or holds a line break or an invisible character.`;
   }
   if (attachment.sizeBytes < 1) return `${name} is empty, so there is nothing to attach.`;
-  if (attachment.type === "image") {
+  if (attachment.type === 'image') {
     if (!isProviderSendTurnSupportedImageMimeType(attachment.mimeType)) {
       return `${name} cannot be attached as an image: only PNG, JPEG, GIF and WebP images can.`;
     }
@@ -215,7 +211,7 @@ export function attachmentRefusal(attachment: AttachmentFacts): string | undefin
 export const ATTACHMENT_MESSAGE_MAX_BYTES = 128 * 1024 * 1024;
 
 /** What a message's attachments are said to be, for the rules on them together. */
-export type MessageAttachmentFacts = Pick<AttachmentFacts, "type" | "mimeType" | "sizeBytes">;
+export type MessageAttachmentFacts = Pick<AttachmentFacts, 'type' | 'mimeType' | 'sizeBytes'>;
 
 /**
  * Why `attachments` cannot go together with one message (or one answer to a question), or
@@ -245,7 +241,9 @@ export function messageAttachmentLimitRefusal(
  * be attached (`attachmentRefusal`), then what may not go together
  * (`messageAttachmentLimitRefusal`).
  */
-export function attachmentsRefusal(attachments: ReadonlyArray<AttachmentFacts>): string | undefined {
+export function attachmentsRefusal(
+  attachments: ReadonlyArray<AttachmentFacts>,
+): string | undefined {
   for (const attachment of attachments) {
     const refusal = attachmentRefusal(attachment);
     if (refusal !== undefined) return refusal;
