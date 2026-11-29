@@ -96,8 +96,9 @@ providers), `@consola/agent-ui`'s copy of t3's chat,
 `@consola/harness-testing` (the replay transcript's shapes, which its reader
 decodes), `@consola/harness-acp` (the shared ACP adapter), the ACP harnesses
 on it (`@consola/harness-grok`, `harness-kiro`, `harness-fx`,
-`harness-acp-registry`), and `@consola/harness-opencode` and `harness-pi`. Later, `conversation-client` (42.24, CON-192), which reads a stored
-record back (42.27, CON-195).
+`harness-acp-registry`), `@consola/harness-opencode` and `harness-pi`, and
+`conversation-client` (42.24, CON-192), which reads a stored record back
+(`state/conversation.ts`, 42.27, CON-195).
 
 ## An ended session's record
 
@@ -136,7 +137,9 @@ out, and an ended conversation cannot fetch them on demand, as a live one
 can.
 
 **Reading it** (`readConversationRecord`) is for the packages that read
-items: the host's tests now, `conversation-client` later. It reads the frame
+items: the host's tests, and `conversation-client`, which shows an ended
+session from its record (its `AGENTS.md`, "A live session, then its
+record"). It reads the frame
 with runner-protocol's `readConversationRecordFrame`, then each event, and
 returns `{ ok: true, value }` or `{ ok: false, reason }`. It never throws.
 
