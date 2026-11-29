@@ -6,8 +6,8 @@ import {
   probeSourceControlProvider,
   refineUnknownRemoteProvider,
 } from "@t3tools/source-control-core/server/discovery";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
 import { processOutput } from "@t3tools/source-control-testing/TestSourceControlHost";
 import { VcsProcessSpawnError } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";

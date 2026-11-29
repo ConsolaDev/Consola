@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 
 import type { ProviderReplayTranscript } from "@consola/conversation";
-import { materializeReplayTranscriptWorkspace } from "@t3tools/provider-testing/replayTranscript";
-import { CodexOrchestratorReplayHarness } from "../Adapters/CodexAdapterV2.testkit.ts";
+import { materializeReplayTranscriptWorkspace } from "@consola/harness-testing/replayTranscript";
+import { CodexOrchestratorReplayHarness } from "./CodexOrchestratorReplayHarness.ts";
 import {
   findReplayFixture,
   itRunsReplayFixtures,

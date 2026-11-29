@@ -20,6 +20,8 @@ import type {
   WorkspacesState,
 } from '../domain/workspace';
 
+import { reportRemoved } from './removal';
+
 /*
  * Every call here answers in domain types, and in each only a 401 means signed out: a failed
  * fetch, a status or a body the call does not expect, or a body that is not JSON is
@@ -154,12 +156,14 @@ export async function switchWorkspace(
 }
 
 /**
- * Sets the icon of the session's active workspace, or takes it off (null). Only an owner or an
+ * Sets the icon of `workspace`, the one the page shows, or takes it off (null). The request names
+ * it (`WORKSPACE_HEADER`), so a session another tab switched changes nothing. Only an owner or an
  * admin may; anyone else is `not-allowed`, whatever the page showed them.
  */
 export async function setWorkspaceIcon(
   icon: WorkspaceIcon | null,
-  client: Api = api,
+  workspace: { id: string },
+  client: Api = createApi({ workspaceId: workspace.id }),
 ): Promise<SetIconAnswer> {
   try {
     const { data, error, response } = await client.PUT('/api/me/workspace/icon', {
@@ -168,6 +172,17 @@ export async function setWorkspaceIcon(
     if (response.status === 401) return { kind: 'signed-out' };
     if (response.status === 200 && data) return { kind: 'changed', workspace: data };
     if (response.status === 403 && error?.error === 'not_allowed') return { kind: 'not-allowed' };
+    // The caller's refusals, as `callerRefusalOf` reads them on a workspace's routes.
+    if (
+      response.status === 409 &&
+      (error?.error === 'workspace_switched' || error?.error === 'no_active_workspace')
+    ) {
+      return { kind: 'switched' };
+    }
+    if (response.status === 403 && error?.error === 'not_a_member') {
+      reportRemoved(workspace.id);
+      return { kind: 'switched' };
+    }
     return UNAVAILABLE;
   } catch {
     return UNAVAILABLE;
@@ -196,6 +211,7 @@ export async function loadConnections(
         (code === 'no_active_workspace' || code === 'workspace_switched')) ||
       (response.status === 403 && code === 'not_a_member')
     ) {
+      if (response.status === 403) reportRemoved(workspace.id);
       return { kind: 'switched' };
     }
     if (response.status !== 200 || !isConnections(data)) return UNAVAILABLE;
@@ -279,6 +295,7 @@ export async function loadGitHubChoice(
         (code === 'no_active_workspace' || code === 'workspace_switched')) ||
       (response.status === 403 && code === 'not_a_member')
     ) {
+      if (response.status === 403) reportRemoved(workspace.id);
       return { kind: 'switched' };
     }
     const candidates = data?.candidates;

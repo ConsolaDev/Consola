@@ -56,7 +56,7 @@ export function WorkspaceIconPicker({
     if (saving) return;
     setSaving(true);
     setFailure(null);
-    const answer = await setWorkspaceIcon(icon);
+    const answer = await setWorkspaceIcon(icon, workspace);
     if (answer.kind === 'changed' || answer.kind === 'signed-out') {
       // Signed out shows the sign-in card once the page loads again.
       await onChanged();

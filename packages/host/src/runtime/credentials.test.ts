@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { ProviderInstanceId } from '@consola/conversation';
-import * as HostProcess from '@t3tools/shared/HostProcess';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
@@ -16,11 +16,11 @@ import * as Result from 'effect/Result';
 import * as ClaudeResetCredits from 't3/provider/claudeResetCredits.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { withoutCliCredentials, withoutCliCredentialsDriver } from './credentials.ts';
-import { AcpRegistryDriver } from '@t3tools/provider-acp-registry/server';
+import { AcpRegistryDriver } from '@consola/harness-acp-registry/server';
 import { ClaudeDriver } from '@t3tools/provider-claude/server';
-import { CodexDriver } from '@t3tools/provider-codex/server';
-import { OpenCodeDriver } from '@t3tools/provider-opencode/server';
-import { PiDriver } from '@t3tools/provider-pi/server';
+import { CodexDriver } from '@consola/harness-codex/server';
+import { OpenCodeDriver } from '@consola/harness-opencode/server';
+import { PiDriver } from '@consola/harness-pi/server';
 import { HOST_DRIVERS } from './drivers.ts';
 
 /** t3's own drivers, unguarded, in t3's order. */
@@ -179,12 +179,7 @@ describe('HOST_DRIVERS', () => {
   it('include an OpenCode driver that reads OpenCode Go usage only with usage access', () => {
     // So the guard's answer is what keeps OpenCode's credential database closed.
     const driver = readFileSync(
-      fileURLToPath(
-        new URL(
-          '../../../../vendor/t3code/packages/provider-opencode/src/server/driver.ts',
-          import.meta.url,
-        ),
-      ),
+      fileURLToPath(new URL('../../../harness-opencode/src/server/driver.ts', import.meta.url)),
       'utf8',
     );
     expect(driver).toMatch(/withUsageAccess\(\s*usageAccess,\s*readOpenCodeGoUsageLimits\(/);

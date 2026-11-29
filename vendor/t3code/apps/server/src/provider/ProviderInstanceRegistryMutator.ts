@@ -2,7 +2,7 @@
 import type {
   ProviderInstanceConfigMap,
   SecretReference,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import type { ProviderInstanceId } from "@consola/conversation";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";

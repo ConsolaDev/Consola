@@ -3,6 +3,8 @@ import { RUNNER_SOCKET_FRAME_LIMIT_BYTES, readRunnerMessage } from '@consola/run
 import type {
   CellMessage,
   ReadResult,
+  RecordBatch,
+  RecordSeal,
   RunnerHello,
   RunnerMessage,
   SessionUpdate,
@@ -15,12 +17,15 @@ import type { WSContext, WSEvents } from 'hono/ws';
 import { belongsToRunner, isEnded } from '../../domain/cloudSession.js';
 import { applyRunnerUpdate } from '../../application/cloudSessions.js';
 import type {
+  ConversationRecordStore,
   Offer,
+  RecordCopyPorts,
   RunnerChannel,
   RunnerUpdatePorts,
   SessionStartRequest,
 } from '../../application/ports.js';
 import { runnerConnected } from '../../application/runners.js';
+import { receiveRecordMessage, sealUnclaimedRecords } from '../../application/sessionRecords.js';
 import { noRunner } from './noRunner.js';
 
 /** Where a workspace's runner opens its socket, with `Authorization: Bearer <RUNNER_SECRET>`. */
@@ -121,17 +126,29 @@ function readFrame(data: unknown): ReadResult<RunnerMessage> {
  *   everything an earlier socket sent is applied or dropped.
  * - **Updates** reach `applyRunnerUpdate`, those of a socket that has since closed included,
  *   unless another socket's `hello` came first. What cannot be read is logged with its reason
- *   alone, never the frame, and dropped; the socket stays open.
+ *   alone, never the frame, and dropped, unanswered; the socket stays open.
+ * - **A record's batches and seal** reach `receiveRecordMessage` under the same rule, and its
+ *   answer (an ack, a resend or a refusal) goes back on the socket they came on, once what it
+ *   answers is kept. A store that fails answers nothing: the runner sends them again. As a
+ *   `hello` is judged, the records no runner will seal are sealed (`sealUnclaimedRecords`).
  *
  * With `settings` null (no runner configured), every request is 401 and no runner connects.
  */
 export function createRunnerSocket(deps: {
   settings: RunnerSocketSettings | null;
   ports: RunnerUpdatePorts;
+  /** Where each session's record is kept as its runner copies it out. */
+  records: ConversationRecordStore;
   report?: (line: string) => void;
 }): RunnerSocket {
   const { settings, ports } = deps;
   const report = deps.report ?? ((line: string) => console.error(line));
+  const recordPorts: RecordCopyPorts = {
+    sessions: ports.sessions,
+    clock: ports.clock,
+    records: deps.records,
+    report,
+  };
   const routes = new Hono();
   const nodeWebSocket = createNodeWebSocket({ app: routes });
   // `@hono/node-ws` makes its server with ws's own limit, 100 MiB; ws reads this at each upgrade.
@@ -199,6 +216,8 @@ export function createRunnerSocket(deps: {
     let stop: string[];
     try {
       ({ stop } = await runnerConnected(ports, workspaceId, message));
+      // Only now, as the hello is judged: the records of its sessions no runner will seal.
+      await sealUnclaimedRecords(recordPorts, { workspaceId, runnerId: message.runnerId }, message);
     } catch (error) {
       report(`The cell could not judge a runner's hello: ${describe(error)}`);
       close(connection, RUNNER_SOCKET_CLOSE.helloFailed, 'the cell could not judge the hello');
@@ -258,6 +277,43 @@ export function createRunnerSocket(deps: {
     }
   }
 
+  /**
+   * A record's numbered message, under the rule an update is: dropped, unanswered, before the
+   * socket's `hello`, or once another socket's took its place, since that `hello` was judged
+   * instead and its runner sends the message again. The answer goes back on this socket, and only
+   * once what it answers is kept; one that cannot be sent (the socket closed) is answered again
+   * when the runner sends it again.
+   */
+  async function record(
+    connection: Connection,
+    message: RecordBatch | RecordSeal,
+    { workspaceId }: RunnerSocketSettings,
+  ) {
+    if (!connection.offer) {
+      report(`The cell dropped a runner's ${message.type} sent before its hello.`);
+      return;
+    }
+    if (connection.replaced || !connection.ready) {
+      report(`The cell dropped a ${message.type} from a runner's socket that no longer serves it.`);
+      return;
+    }
+    let answer: CellMessage | null;
+    try {
+      const runner = { workspaceId, runnerId: connection.offer.runnerId };
+      answer = await receiveRecordMessage(recordPorts, runner, message);
+    } catch (error) {
+      // Kept nothing, or nothing it can answer for: the runner sends it again.
+      report(`The cell could not keep a runner's ${message.type}: ${describe(error)}`);
+      return;
+    }
+    if (answer === null) return;
+    try {
+      send(connection, answer);
+    } catch {
+      // Closed meanwhile: the runner sends the message again, and is answered then.
+    }
+  }
+
   function events(settings: RunnerSocketSettings): WSEvents {
     const connection: Connection = {
       socket: null,
@@ -282,11 +338,11 @@ export function createRunnerSocket(deps: {
         // A handler that throws must neither stop the later messages nor leave an unhandled
         // rejection (which ends the process): log the reason alone, never a body.
         queue = queue
-          .then(() =>
-            message.type === 'hello'
-              ? hello(connection, message, settings)
-              : update(connection, message, settings),
-          )
+          .then(() => {
+            if (message.type === 'hello') return hello(connection, message, settings);
+            if (message.type === 'session.update') return update(connection, message, settings);
+            return record(connection, message, settings);
+          })
           .catch((error: unknown) => {
             try {
               report(`The cell could not handle a runner's message: ${describe(error)}`);

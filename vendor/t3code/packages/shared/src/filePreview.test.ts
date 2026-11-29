@@ -8,11 +8,13 @@ import {
   FILE_TEXT_PREVIEW_MAX_BYTES,
   hostPreviewMimeTypeFromExtension,
   isWorkspaceFontPreviewPath,
-  isWorkspaceImagePreviewPath,
   isWorkspacePreviewEntryPath,
-  mediaKindFromPath,
   officePreviewKind,
 } from "./filePreview.ts";
+import {
+  isWorkspaceImagePreviewPath,
+  mediaKindFromPath,
+} from "@consola/harness-core/shared/mediaPreview";
 
 describe("workspace file previews", () => {
   it("passes only a same-origin signed file to the EPUB reader", () => {

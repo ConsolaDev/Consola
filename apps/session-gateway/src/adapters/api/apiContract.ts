@@ -162,7 +162,7 @@ export interface paths {
         get?: never;
         /**
          * Set or clear my active workspace's icon
-         * @description Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region.
+         * @description Only an owner or an admin of the workspace may. It changes the icon alone, never the workspace’s name, slug or region. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
          */
         put: {
             parameters: {
@@ -186,7 +186,7 @@ export interface paths {
                         "application/json": components["schemas"]["MyWorkspace"];
                     };
                 };
-                /** @description The icon is not one of the set, or the body is not what the route takes. */
+                /** @description The icon is not one of the set, the body is not what the route takes, or there is no `x-consola-workspace` header. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -231,7 +231,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The session has no active workspace. */
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -240,6 +240,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
                         };
                     };
                 };
@@ -284,15 +287,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The members, with their roles. */
+                /** @description The members, and what the person may do with each. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            members: components["schemas"]["WorkspaceMember"][];
-                        };
+                        "application/json": components["schemas"]["MembersList"];
                     };
                 };
                 /** @description Nobody is signed in. */
@@ -335,6 +336,1335 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/members/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member from my active workspace
+         * @description An owner may remove anyone else, an admin anyone else but an owner, and a member no one; nobody removes themselves (they leave instead), and the last owner stays. The member is taken out of every team of the workspace and their Slack links there go, and their cloud sessions there end. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The member's id. */
+                    personId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The members left. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MembersList"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), may not remove that member, themselves included (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no member with that id, whether or not they are in another. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "member_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the change would leave the workspace with no owner (`last_owner`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "last_owner";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Give a member of my active workspace another role
+         * @description An owner may give anyone any role; an admin may give anyone but an owner the admin or member role; a member may change no role. The last owner keeps theirs. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The member's id. */
+                    personId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberRoleChange"];
+                };
+            };
+            responses: {
+                /** @description The members, with the change made. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MembersList"];
+                    };
+                };
+                /** @description The body is not what the route takes, or there is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), may not give the member that role (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no member with that id, whether or not they are in another. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "member_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the change would leave the workspace with no owner (`last_owner`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "last_owner";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/me/workspace/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave my active workspace
+         * @description Anyone may leave but the last owner. The person is taken out of every team of the workspace and their Slack links there go, and their cloud sessions there end. Their session then opens the workspace a new session would, or none. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The person is out of the workspace. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LeftWorkspace"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the person is the workspace’s last owner (`last_owner`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "last_owner";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My active workspace's pending invites, newest first
+         * @description Owners and admins may list them; expired ones are listed too. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The pending invites, each with where it stands and what the person may do with it. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationsList"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not see them (a member) (`not_allowed`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Invite someone to my active workspace
+         * @description An owner may invite as any role, an admin as an admin or a member, and a member not at all. The invite lasts a week, and its email is sent when email is configured. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InviteRequest"];
+                };
+            };
+            responses: {
+                /** @description The invite, with its link and how its email went. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InviteSent"];
+                    };
+                };
+                /** @description The address is not one (`email_invalid`), a team is not one of the workspace’s (`team_unknown`), or the body is not what the route takes or there is no `x-consola-workspace` header (`invalid_request`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        } | {
+                            /** @enum {string} */
+                            error: "email_invalid";
+                        } | {
+                            /** @enum {string} */
+                            error: "team_unknown";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not invite as that role (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), someone with that address is a member (`already_member`), or the address has a pending invite (`already_invited`, with it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "already_member";
+                        } | components["schemas"]["AlreadyInvited"];
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 to one address in a workspace, revoked invites included), or the workspace has 200 pending invites. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invite_limit";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/invitations/{invitationId}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a pending invite again
+         * @description A new link (the earlier one stops working), a new week, and the person as its sender, then its email when email is configured. An expired invite is pending again once resent, so the workspace’s pending limit counts for it. An owner may resend any invite, an admin any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite, with its new link and how its email went. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InviteSent"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not resend it (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no pending invite with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 to one address in a workspace, revoked invites included), or the workspace has 200 pending invites. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invite_limit";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/invitations/{invitationId}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new link for a pending invite
+         * @description For the person to hand on themselves: the earlier link stops working and they are its sender, but its expiry stays and no email is sent, so its `emailStatus` is `off` from then on. An expired invite gets none: it is resent instead. An owner may for any invite, an admin for any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite, with its new link. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InviteLinked"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not make a link for it (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no pending invite with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), or the invite has expired (`invitation_expired`: resend it instead), and nothing changed. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "invitation_expired";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a pending invite
+         * @description Its link stops working, and the teams it held let go of it. An owner may revoke any invite, an admin any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite is revoked. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not revoke it (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no pending invite with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an invite link is
+         * @description Needs no session, so the link’s holder sees what it is before signing in: the token is the secret. With a session, `forYou` says whether it is for the person signed in.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The token the invite’s link holds. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite, wherever it stands. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationPreview"];
+                    };
+                };
+                /** @description No invite has that token: none ever did, or a new link replaced it. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invite, by its link
+         * @description The person joins its workspace with its role, in its first team and the teams it holds, and their session opens it. Accepting again answers the same. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The token the invite’s link holds. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The person is in the workspace. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationAccepted"];
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that token: none ever did, or a new link replaced it. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/{token}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline an invite, by its link
+         * @description The invite is closed, and the teams it held let go of it. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The token the invite’s link holds. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite is declined. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that token: none ever did, or a new link replaced it. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invites I may accept, newest first
+         * @description The pending invites to the person’s address, in every workspace; none while it is not verified. An expired invite, and one whose sender may no longer grant its role, are left out.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invites. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyInvitationsList"];
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/invitations/{invitationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept one of my invites
+         * @description As accepting by the link does. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The person is in the workspace. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationAccepted"];
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that id, in any workspace. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/invitations/{invitationId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline one of my invites
+         * @description As declining by the link does. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite is declined. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that id, in any workspace. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2575,6 +3905,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cloud-sessions/{sessionId}/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The record of one of the caller's own cloud sessions, or of one of the workspace's agent runs
+         * @description What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. A `sealed` or `unreadable` record never changes. `none` and `copying` may: read again while the session runs, and for a grace period after it ends (a few minutes), then stop, since either can stay so for good (a runner that never connects again). A `sealed` answer has an `ETag` and is `Cache-Control: private, immutable`, so a read that names it (`If-None-Match`) is 304, with no body.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The session's record, as Consola holds it. */
+                200: {
+                    headers: {
+                        /** @description A sealed record's tag, which a later read names in `If-None-Match`. */
+                        ETag?: string;
+                        /** @description A sealed record never changes; it is kept by the browser alone. */
+                        "Cache-Control"?: "private, immutable";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CloudSessionRecord"];
+                    };
+                };
+                /** @description The sealed record the request names by its tag (`If-None-Match`) is unchanged, as a sealed record always is: no body. */
+                304: {
+                    headers: {
+                        /** @description A sealed record's tag, which a later read names in `If-None-Match`. */
+                        ETag?: string;
+                        /** @description A sealed record never changes; it is kept by the browser alone. */
+                        "Cache-Control"?: "private, immutable";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The caller sees no such session: none, another person's or another workspace's, as if it did not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cloud-sessions/{sessionId}/stop": {
         parameters: {
             query?: never;
@@ -4619,6 +6068,810 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The workspace’s MCP connections
+         * @description Every member sees what is connected: the workspace’s connections, and the connections of the factories they see, with only the grants to factories they see. No answer holds a key.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The connections. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnections"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Connect an MCP server
+         * @description Seals the key, saves the connection and its grants and, when a relay is configured, has it read the server’s tools. A server the relay cannot read is kept, its health saying why; with no relay, or one that does not answer, it stays `unchecked`. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpConnectionDraft"];
+                };
+            };
+            responses: {
+                /** @description The connection, added. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description A field is not acceptable (`invalid_connection`, each named). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidMcpConnection"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "factory_not_found";
+                        };
+                    };
+                };
+                /** @description The workspace, or the owning factory, has a connection of the name (`name_taken`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "name_taken";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description MCP connections are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal an API key with. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connections_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an MCP connection
+         * @description Forgets the connection, its key and its grants. Only an owner or admin may.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no connection with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Change an MCP connection
+         * @description Changes the name shown, the address, the header, the scheme or the key. An edit that names the address, header, scheme or a new key is checked again. Only an owner or admin may.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpConnectionChange"];
+                };
+            };
+            responses: {
+                /** @description The connection, changed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description A field is not acceptable (`invalid_connection`, each named). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidMcpConnection"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no connection with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description MCP connections are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal an API key with. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connections_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/mcp-connections/{connectionId}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set which factories may use an MCP connection
+         * @description Replaces the grants as a whole. Only an owner or admin may.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpGrantsChange"];
+                };
+            };
+            responses: {
+                /** @description The connection, with its grants now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no such connection (`connection_not_found`), or a factory named is not one the caller sees (`factory_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        } | {
+                            /** @enum {string} */
+                            error: "factory_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-connections/{connectionId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check an MCP connection
+         * @description Has the relay read the server’s tools again with the connection’s key, and saves what it read, or the health that says why it could not. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The connection, as the check left it. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no connection with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description No relay is configured (`relay_not_configured`), the relay did not answer and nothing changed (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` to open the key with (`connections_not_configured`). */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "relay_not_configured";
+                        } | {
+                            /** @enum {string} */
+                            error: "relay_unavailable";
+                        } | {
+                            /** @enum {string} */
+                            error: "connections_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/factories/{factoryId}/mcp-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A factory’s MCP connections
+         * @description The connections the factory may use (its own, and the workspace’s granted to it), and, for each agent of its latest files, the servers it names and what keeps it from them. Any member who sees the factory may read it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    factoryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The factory’s connections and agents. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FactoryMcpConnections"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "factory_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gateway/sessions/{sessionId}/route": {
         parameters: {
             query?: never;
@@ -4919,14 +7172,144 @@ export interface components {
         WorkspaceIconChange: {
             icon: string | null;
         };
-        /** @description A member of a workspace, as its other members see them. */
-        WorkspaceMember: {
+        /** @description The members, with their roles and what the person may do with each, and whether and as which roles they may invite. */
+        MembersList: {
+            members: components["schemas"]["ListedMember"][];
+            canInvite: boolean;
+            inviteRoles: ("owner" | "admin" | "member")[];
+        };
+        /** @description A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave. */
+        ListedMember: {
             id: string;
             name: string;
             email: string;
             image: string | null;
             /** @enum {string} */
             role: "owner" | "admin" | "member";
+            actions: {
+                roles: ("owner" | "admin" | "member")[];
+                remove: boolean;
+                leave: boolean;
+            };
+        };
+        /** @description The role the member is to have. */
+        MemberRoleChange: {
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+        };
+        /** @description The workspace the person’s session opens now, or null when they are in none. */
+        LeftWorkspace: {
+            workspace: components["schemas"]["MyWorkspace"] | null;
+        };
+        InvitationsList: {
+            invitations: components["schemas"]["ListedInvitation"][];
+        };
+        /** @description A pending invite, as an owner or admin sees it. */
+        ListedInvitation: {
+            id: string;
+            /** @description The address invited, trimmed and lowercase. */
+            email: string;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /**
+             * @description Where the invite stands: `expired` past its expiry, `sender_cannot_grant` once its sender is out of the workspace or no longer holds a role that may invite as `role` (a resend makes the presser its sender).
+             * @enum {string}
+             */
+            state: "pending" | "accepted" | "declined" | "revoked" | "expired" | "sender_cannot_grant";
+            /** @description Who sent it last: who made it, or who last resent it or made a new link. */
+            senderName: string | null;
+            /** @description When it expires, as an ISO time. */
+            expiresAt: string;
+            /**
+             * @description How the email with its current link went: `sent`, `failed`, or `off` when no email carries it (no email is configured, a resend went without one, or a new link was made).
+             * @enum {string}
+             */
+            emailStatus: "sent" | "failed" | "off";
+            /** @description Whether the person may resend it, make a new link for it, or revoke it: an owner any, an admin any but an owner’s. */
+            canManage: boolean;
+        };
+        /** @description An invite made or sent again, with its link. */
+        InviteSent: {
+            invitation: components["schemas"]["ListedInvitation"];
+            /** @description The link that opens the invite, holding its token: the only place the token is. A new one stops the earlier link working. */
+            link: string;
+            /**
+             * @description How its email went: `sent`, `failed` (the invite stands; hand the link on), or `off` when no email is configured.
+             * @enum {string}
+             */
+            email: "sent" | "failed" | "off";
+        };
+        /** @description The address has a pending invite already (expired or not): it is this one. */
+        AlreadyInvited: {
+            /** @enum {string} */
+            error: "already_invited";
+            invitation: components["schemas"]["ListedInvitation"];
+        };
+        /** @description An address (at most 254 characters once trimmed), the role to join as (at most the inviter’s own; an admin never invites an owner), and the teams of the workspace to join, each held once however often it is named. */
+        InviteRequest: {
+            email: string;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /** @default [] */
+            teamIds: string[];
+        };
+        /** @description An invite with a new link, which no email carried. */
+        InviteLinked: {
+            invitation: components["schemas"]["ListedInvitation"];
+            /** @description The link that opens the invite, holding its token: the only place the token is. A new one stops the earlier link working. */
+            link: string;
+        };
+        /** @description What an invite link is, to whoever holds it. */
+        InvitationPreview: {
+            /**
+             * @description Where the invite stands: only a `pending` one can be accepted. `sender_cannot_grant` once its sender is out of the workspace or no longer holds a role that may invite as `role`, until someone resends it.
+             * @enum {string}
+             */
+            state: "pending" | "accepted" | "declined" | "revoked" | "expired" | "sender_cannot_grant";
+            workspace: components["schemas"]["InvitedWorkspace"];
+            senderName: string | null;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /** @description The address invited, masked: its first character, then `…@` and its domain. */
+            invitedEmail: string;
+            /** @description Whether the invite is for the person signed in (their address, verified, whatever its case); null with nobody signed in. */
+            forYou: boolean | null;
+        };
+        /** @description The workspace an invite is to, as the person invited sees it before joining. */
+        InvitedWorkspace: {
+            name: string;
+            icon: ("layout" | "briefcase" | "home" | "code" | "terminal" | "rocket" | "flask" | "lightbulb" | "palette" | "book" | "graduation-cap" | "globe" | "heart" | "star" | "zap" | "coffee" | "music" | "gamepad" | "camera" | "compass" | "mountain" | "leaf" | "sun" | "moon" | "emoji-rocket" | "emoji-sparkles" | "emoji-lightning" | "emoji-fire" | "emoji-target" | "emoji-brain" | "emoji-bulb" | "emoji-tools" | "emoji-laptop" | "emoji-robot" | "emoji-flask" | "emoji-palette" | "emoji-books" | "emoji-note" | "emoji-briefcase" | "emoji-house" | "emoji-coffee" | "emoji-seedling" | "emoji-tree" | "emoji-mountain" | "emoji-ocean" | "emoji-sun" | "emoji-moon" | "emoji-globe" | "emoji-star" | "emoji-heart" | "emoji-music" | "emoji-gamepad" | "emoji-cat" | "emoji-dog" | "emoji-fox" | "emoji-unicorn") | null;
+        };
+        /** @description The workspace the person joined, now their session’s active one. */
+        InvitationAccepted: {
+            workspace: components["schemas"]["MyWorkspace"];
+        };
+        /** @description The invite is for another address than the person’s, or their address is not verified. */
+        InvitationForAnotherEmail: {
+            /** @enum {string} */
+            error: "invitation_for_another_email";
+            /** @description The address invited, masked. */
+            invitedEmail: string;
+        };
+        /** @description The invite can no longer be answered, and this is where it stands. */
+        InvitationClosed: {
+            /** @enum {string} */
+            error: "invitation_closed";
+            /** @enum {string} */
+            state: "accepted" | "declined" | "revoked" | "expired" | "sender_cannot_grant";
+        };
+        MyInvitationsList: {
+            invitations: components["schemas"]["MyInvitation"][];
+        };
+        /** @description An invite the person may accept now. */
+        MyInvitation: {
+            id: string;
+            workspace: components["schemas"]["InvitedWorkspace"];
+            senderName: string | null;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /** @description When it expires, as an ISO time. */
+            expiresAt: string;
         };
         /** @description Every problem, in the order the rules name them. */
         InvalidWorkspace: {
@@ -4952,6 +7335,8 @@ export interface components {
             first: boolean;
             /** @description Its members’ ids, in the order they joined it: only people who are members of the workspace now. */
             memberIds: string[];
+            /** @description The pending invites that put the person they invite in it, by id, in the order they were made: for owners and admins; empty for a member. */
+            invitationIds: string[];
         };
         /** @description Every problem with the name, at once. */
         InvalidTeam: {
@@ -5449,7 +7834,7 @@ export interface components {
              * @description A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`).
              * @enum {string|null}
              */
-            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | null;
+            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | null;
             /** @description The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded. */
             runnerId: string | null;
             /** @description When it was started, in epoch seconds. */
@@ -5539,6 +7924,41 @@ export interface components {
              * @enum {string}
              */
             harness: "claude" | "codex";
+        };
+        /** @description An ended session's record, as its runner copied it out of the sandbox: none, being copied, sealed, or unreadable. */
+        CloudSessionRecord: {
+            /** @enum {string} */
+            state: "none";
+        } | {
+            /** @enum {string} */
+            state: "copying";
+        } | {
+            /** @enum {string} */
+            state: "sealed";
+            /**
+             * @description `runner`: its runner sealed it. `consola`: Consola sealed it itself, for a copy it refused (`refusal`) or one no runner will seal (its runner restarted, or gave the copy up), with what it held.
+             * @enum {string}
+             */
+            sealedBy: "runner" | "consola";
+            /** @description Why Consola refused the copy and sealed it, such as the size cap; null when it refused nothing. */
+            refusal: string | null;
+            /** @description The record, as its sealer wrote it: `@consola/runner-protocol`'s frame (`format`, `version`, `threadId`, `startedAt`, `events`, `appDocuments`, `endedAt`, `cutOff`), whose `events` only a reader of a conversation's items opens (`@consola/conversation`'s envelope). Its `cutOff` says whether it is whole. Consola never opens it. */
+            record: {
+                [key: string]: unknown;
+            };
+            droppedAppDocuments: components["schemas"]["DroppedAppDocument"][];
+        } | {
+            /** @enum {string} */
+            state: "unreadable";
+            /** @description Why: names the field, never what it held. */
+            reason: string;
+        };
+        /** @description An MCP app document the record leaves out, as its reader would: its tool shows as a plain row. */
+        DroppedAppDocument: {
+            /** @description Its place among the documents the record's batches named, from 0. */
+            index: number;
+            /** @description Why: names the field, never what it held. */
+            reason: string;
         };
         CloudSessionPass: {
             /** @description The session pass, a compact JWS signed with Consola's own pass key, which the session's host checks. */
@@ -5759,6 +8179,174 @@ export interface components {
              * @enum {string}
              */
             result: "accepted" | "duplicate" | "ignored";
+        };
+        /** @description The workspace’s connections as the caller sees them. */
+        McpConnections: {
+            /** @description Whether the person may add, change, grant, check and remove: an owner or admin. */
+            canManage: boolean;
+            /** @description Whether a relay is configured on this server, so a connection can be checked. */
+            relayConfigured: boolean;
+            connections: components["schemas"]["McpConnection"][];
+        };
+        /** @description A connected MCP server. Never its key: no answer holds one. */
+        McpConnection: {
+            connectionId: string;
+            /** @description The name agents’ files use for the server. */
+            name: string;
+            displayName: string;
+            url: string;
+            /** @description The header the key travels in, lowercase. */
+            header: string;
+            /** @enum {string} */
+            scheme: "bearer" | "raw";
+            owner: components["schemas"]["McpOwner"];
+            /** @enum {string} */
+            health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
+            /** @description What the last check read, or null before any check read tools. */
+            tools: {
+                names: {
+                    name: string;
+                    readOnly: boolean;
+                }[];
+                /** Format: date-time */
+                checkedAt: string;
+                /** @description The relay has since seen the server list other tools than these. */
+                changed: boolean;
+            } | null;
+            /** @description The factories it is granted to that the caller sees. */
+            grants: components["schemas"]["McpGrant"][];
+        };
+        /** @description Whom a connection belongs to: the whole workspace, or one factory. */
+        McpOwner: {
+            /** @enum {string} */
+            kind: "workspace";
+        } | {
+            /** @enum {string} */
+            kind: "factory";
+            factoryId: string;
+        };
+        /** @description A factory that may use a connection, and how. */
+        McpGrant: {
+            factoryId: string;
+            /**
+             * @description `read`: only the tools that read; `write`: every tool the server lists.
+             * @enum {string}
+             */
+            access: "read" | "write";
+        };
+        InvalidMcpConnection: {
+            /** @enum {string} */
+            error: "invalid_connection";
+            problems: components["schemas"]["McpDraftProblem"][];
+        };
+        /** @description What is wrong with one field of a connection. */
+        McpDraftProblem: {
+            /** @enum {string} */
+            field: "name" | "displayName" | "url" | "header" | "apiKey";
+            message: string;
+        };
+        /** @description A server to connect. `name` is what agents’ files call it (a lowercase name of at most 64 characters); `header` defaults to `authorization` and `scheme` to `bearer`. The key is sealed before it is stored and never answered. */
+        McpConnectionDraft: {
+            name: string;
+            displayName: string;
+            url: string;
+            header?: string;
+            /** @enum {string} */
+            scheme?: "bearer" | "raw";
+            apiKey: string;
+            /**
+             * @default {
+             *       "kind": "workspace"
+             *     }
+             */
+            owner: {
+                /** @enum {string} */
+                kind: "workspace";
+            } | {
+                /** @enum {string} */
+                kind: "factory";
+                factoryId: string;
+            };
+            /** @default [] */
+            grants: {
+                factoryId: string;
+                /** @enum {string} */
+                access: "read" | "write";
+            }[];
+        };
+        /** @description What to change. The `name` and the owner stay. Naming the address, header, scheme or a new key checks the connection again. */
+        McpConnectionChange: {
+            displayName?: string;
+            url?: string;
+            header?: string;
+            /** @enum {string} */
+            scheme?: "bearer" | "raw";
+            /** @description A new key. Left out or empty, the key it has is kept. */
+            apiKey?: string;
+        };
+        /** @description The factories that may use the connection, as a whole. A factory’s own connection keeps its one grant, for its factory. */
+        McpGrantsChange: {
+            grants: {
+                factoryId: string;
+                /** @enum {string} */
+                access: "read" | "write";
+            }[];
+        };
+        /** @description The Connections section of a factory’s page. */
+        FactoryMcpConnections: {
+            canManage: boolean;
+            connections: components["schemas"]["McpFactoryConnection"][];
+            agents: components["schemas"]["McpAgentServers"][];
+        };
+        /** @description A connection a factory may use, with the access its grant gives and whether the factory’s own connection of the same name shadows it. */
+        McpFactoryConnection: {
+            connectionId: string;
+            /** @description The name agents’ files use for the server. */
+            name: string;
+            displayName: string;
+            url: string;
+            /** @description The header the key travels in, lowercase. */
+            header: string;
+            /** @enum {string} */
+            scheme: "bearer" | "raw";
+            owner: components["schemas"]["McpOwner"];
+            /** @enum {string} */
+            health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
+            /** @description What the last check read, or null before any check read tools. */
+            tools: {
+                names: {
+                    name: string;
+                    readOnly: boolean;
+                }[];
+                /** Format: date-time */
+                checkedAt: string;
+                /** @description The relay has since seen the server list other tools than these. */
+                changed: boolean;
+            } | null;
+            /** @description The factories it is granted to that the caller sees. */
+            grants: components["schemas"]["McpGrant"][];
+            /** @enum {string} */
+            access: "read" | "write";
+            /** @description True for a workspace connection whose name the factory’s own connection also uses: agents use the own one, so this one is listed but not used. */
+            shadowed: boolean;
+        };
+        /** @description An agent of the factory’s latest files, the servers it names and what stops them. */
+        McpAgentServers: {
+            agent: string;
+            servers: {
+                name: string;
+                /** @description The connection it resolves to, or null when it does not (see `problems`). */
+                connectionId: string | null;
+                tools: string[];
+            }[];
+            problems: components["schemas"]["McpServerProblem"][];
+        };
+        /** @description What keeps an agent from a server it names. */
+        McpServerProblem: {
+            server: string | null;
+            /** @enum {string} */
+            code: "not_connected" | "tools_unread" | "unknown_tool" | "write_needs_grant" | "no_read_only_tools" | "not_in_cloud_runs_yet";
+            message: string;
         };
         /** @description Where the gateway forwards a running session's traffic. */
         GatewayRoute: {

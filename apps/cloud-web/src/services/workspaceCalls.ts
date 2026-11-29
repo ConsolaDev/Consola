@@ -1,5 +1,6 @@
 import type { Refusal } from '../domain/refusal';
 import { createApi } from './api';
+import { reportRemoved } from './removal';
 import type { Api, ApiOptions } from './api';
 
 /*
@@ -52,6 +53,11 @@ export type OnWorkspace = <Answer extends { error?: unknown; response: Response 
 export function workspaceCalls(options: ApiOptions = {}): OnWorkspace {
   return async (workspaceId, call) => {
     const answer = await call(createApi({ ...options, workspaceId }));
-    return callerRefusalOf(answer) ?? answer;
+    const refusal = callerRefusalOf(answer);
+    // The same refusal as a switch, but the app also says the person was removed.
+    if (refusal && refusal.kind === 'switched' && codeOf(answer.error) === 'not_a_member') {
+      reportRemoved(workspaceId);
+    }
+    return refusal ?? answer;
   };
 }

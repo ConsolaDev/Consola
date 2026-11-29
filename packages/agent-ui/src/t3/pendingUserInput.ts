@@ -1,7 +1,5 @@
-import type {
-  PreviewAnnotationPayload,
-  UserInputQuestion,
-} from "@t3tools/contracts";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts";
+import type { UserInputQuestion } from "@consola/harness-core";
 import type {
   PreviewAnnotationContextRecord,
   ReviewCommentContextRecord,

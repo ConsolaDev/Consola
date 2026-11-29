@@ -60,7 +60,6 @@ import {
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
-import { SecretReference } from "./secretReference.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
   PullRequestDiffInput,
@@ -92,6 +91,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "@consola/conversation";
+import { SecretReference } from "@consola/harness-core";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),

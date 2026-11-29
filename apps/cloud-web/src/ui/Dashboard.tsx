@@ -4,6 +4,7 @@ import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
 import { factoryLanding, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
 import { SETTINGS_SECTION_ID } from '../domain/settings';
+import type { MyInvitation } from '../domain/invites';
 import type { MyWorkspace } from '../domain/workspace';
 import { currentHash, onHashChange, openHash, replaceHash } from '../services/address';
 import { AccountMenu } from './AccountMenu';
@@ -49,10 +50,12 @@ export function Dashboard({
   workspaces,
   onSwitched,
   onCreate,
+  invites,
 }: Omit<SectionProps, 'onWorkspaceChanged'> & {
   workspaces: MyWorkspace[] | null;
   onSwitched: () => Promise<void>;
   onCreate: () => void;
+  invites: MyInvitation[] | null;
 }) {
   const hash = useHash();
   const settingsOpen = sectionIdOfHash(hash) === SETTINGS_SECTION_ID;
@@ -93,6 +96,7 @@ export function Dashboard({
             workspaces={workspaces}
             onSwitched={onSwitched}
             onCreate={onCreate}
+            invites={invites}
             withSettings
           />
         </div>

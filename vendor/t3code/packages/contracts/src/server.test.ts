@@ -8,10 +8,10 @@ import {
   resolveEnvironmentMachineKind,
   ServerConfigProviderStatusDeltasPayload,
   ServerObservability,
-  ServerProvider,
   serverProviderDeltas,
   ServerProviders,
 } from "./server.ts";
+import { ServerProvider } from "@consola/harness-core";
 import { ServerSettings } from "./settings.ts";
 
 const decodeServerProvider = Schema.decodeUnknownSync(ServerProvider);

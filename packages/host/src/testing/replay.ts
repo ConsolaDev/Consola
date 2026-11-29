@@ -3,16 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandId, MessageId, ThreadId } from '@consola/conversation';
-import type { ServerProvider } from '@t3tools/contracts';
+import type { ServerProvider } from '@consola/harness-core';
 import type {
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 import { ClaudeOrchestratorReplayHarness } from '@t3tools/provider-claude/testing';
-import type { AnyProviderDriver, ProviderInstance } from '@t3tools/provider-core/server/driver';
-import type { ThreadTitleGenerationInput } from '@t3tools/provider-core/server/textGeneration';
-import { checkpointWorkspace } from '@t3tools/provider-testing/replayWorkspace';
+import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
+import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
+import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
 import {
   ORCHESTRATOR_REPLAY_FIXTURES,
   ProviderReplayFixtures,

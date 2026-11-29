@@ -12,7 +12,7 @@ import type {
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
-import type { AnyProviderDriver } from '@t3tools/provider-core/server/driver';
+import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';

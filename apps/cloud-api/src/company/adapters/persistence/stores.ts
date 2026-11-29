@@ -1,11 +1,13 @@
 import type {
   CloudSessionStore,
+  ConversationRecordStore,
   FactoryStore,
   HealthProbe,
   RunStore,
   TeamStore,
 } from '../../application/ports.js';
 import { createCloudSessionStore } from './cloudSessions.js';
+import { createConversationRecordStore } from './conversationRecords.js';
 import type { Database } from './database.js';
 import { createFactoryStore } from './factories.js';
 import { createHealthProbe } from './healthProbe.js';
@@ -19,6 +21,7 @@ export function createDrizzleStores(db: Database): {
   factories: FactoryStore;
   runs: RunStore;
   cloudSessions: CloudSessionStore;
+  conversationRecords: ConversationRecordStore;
 } {
   return {
     health: createHealthProbe(db),
@@ -26,5 +29,6 @@ export function createDrizzleStores(db: Database): {
     factories: createFactoryStore(db),
     runs: createRunStore(db),
     cloudSessions: createCloudSessionStore(db),
+    conversationRecords: createConversationRecordStore(db),
   };
 }

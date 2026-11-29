@@ -3,15 +3,12 @@ import type { RouteConfig } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
 import { every } from 'hono/combine';
 import { createMiddleware } from 'hono/factory';
+import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
 import type { MembershipReader } from '../../application/ports.js';
 import { admitCaller } from '../../domain/caller.js';
 import type { Caller, SignedInPerson } from '../../domain/caller.js';
 
-/**
- * The header every company request carries: the id of the workspace its page shows. It is only
- * a guard against a session another tab switched; the workspace acted on is the session's.
- */
-export const WORKSPACE_HEADER = 'x-consola-workspace';
+export { WORKSPACE_HEADER };
 
 /**
  * What a route behind `requireCaller` has on its context: the caller, admitted from the

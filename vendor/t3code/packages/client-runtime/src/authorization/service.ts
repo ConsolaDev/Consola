@@ -10,7 +10,7 @@ import {
   EnvironmentId,
 } from "@consola/conversation";
 import { RelayEnvironmentConnectScope } from "@t3tools/contracts/relay";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import {
   exchangeRemoteDpopAccessToken,

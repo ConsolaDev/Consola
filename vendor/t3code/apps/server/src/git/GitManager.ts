@@ -35,12 +35,12 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   VcsStatusResult,
-  PROVIDER_DISPLAY_NAMES,
   SourceControlProviderError,
   type SourceControlWritingStyleSettings,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
 } from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@consola/harness-core";
 import {
   ModelSelection,
   type OrchestrationV2TurnItem,
@@ -56,9 +56,11 @@ import {
 import {
   mergeGitStatusParts,
   resolveAutoFeatureBranchName,
+} from "@t3tools/shared/git";
+import {
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
-} from "@t3tools/shared/git";
+} from "@consola/harness-core/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
   type ChangeRequestTerminology,
@@ -79,7 +81,7 @@ import {
   historicalMessage,
   renderHistory,
   selectHistory,
-} from "@t3tools/provider-core/server/handoffBudget";
+} from "@consola/harness-core/server/handoffBudget";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
   conventionalCommitsTextGenerationPolicy,

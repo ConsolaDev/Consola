@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
 import type { ServerType } from '@hono/node-server';
 import {
+  conversationRecordHead,
   PASS_MAX_LIFETIME_SECONDS,
   passClaims,
   readCellMessage,
@@ -13,11 +14,13 @@ import { Hono } from 'hono';
 import { compactVerify, importSPKI } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import type { CloudSessionStore } from '../../application/ports.js';
+import type { CloudSessionStore, ConversationRecordStore } from '../../application/ports.js';
 import type { CloudSession, CloudSessionStatus } from '../../domain/cloudSession.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
+import { createConversationRecordStore } from '../persistence/conversationRecords.js';
+import { answeredRecord } from '../persistence/conversationRecords.test-helpers.js';
 import { createPassSigner } from '../token/passSigner.js';
 import type { PassKey } from '../token/passSigner.js';
 import {
@@ -38,6 +41,7 @@ const SECRET = 'sprocket-runner-secret-0123456789abcdef';
 let db: Database;
 let closeDatabase: () => Promise<void>;
 let sessions: CloudSessionStore;
+let records: ConversationRecordStore;
 let passKey: PassKey;
 let privateD: string;
 let runner: RunnerSocket;
@@ -59,6 +63,9 @@ async function listen(socket: RunnerSocket): Promise<void> {
   url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}${RUNNER_SOCKET_PATH}`;
 }
 
+/** The session's record, in Acme, as the route answers it. */
+const answered = (id: string) => answeredRecord(records, 'acme', id);
+
 function build(settings: 'set' | 'unset' = 'set'): RunnerSocket {
   return createRunnerSocket({
     settings:
@@ -77,6 +84,7 @@ function build(settings: 'set' | 'unset' = 'set'): RunnerSocket {
       },
       clock: { nowSeconds: () => 2000 },
     },
+    records,
     report: (line) => {
       reportHook?.(line);
       lines.push(line);
@@ -87,6 +95,7 @@ function build(settings: 'set' | 'unset' = 'set'): RunnerSocket {
 beforeEach(async () => {
   ({ db, close: closeDatabase } = await openTestDatabase());
   sessions = createCloudSessionStore(db);
+  records = createConversationRecordStore(db);
   const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
   privateD = String(jwk.d);
   passKey = await createPassSigner(jwk);
@@ -593,6 +602,183 @@ describe('the runner socket', () => {
         status: 'running',
         title: 'Fix the cart total',
       });
+    });
+  });
+
+  describe("a record's batches and seal", () => {
+    const head = (threadId: string) =>
+      conversationRecordHead({ threadId, startedAt: '2026-11-28T10:00:00.000Z' });
+    const batch = (sessionId: string, sequence: number, events: unknown[] = []) => ({
+      type: 'record.batch',
+      sessionId,
+      sequence,
+      part:
+        sequence === 0
+          ? { head: head(sessionId), events, appDocuments: [] }
+          : { events, appDocuments: [] },
+    });
+    const seal = (sessionId: string, sequence: number) => ({
+      type: 'record.seal',
+      sessionId,
+      sequence,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+    /** What the cell answered of records, in order. */
+    const answers = (received: CellMessage[]) =>
+      received.filter((message) => message.type.startsWith('record.'));
+    /** Settles once the app has read every frame `runner` sent so far: a ping's pong follows them. */
+    const readByCell = ({ socket }: Runner) =>
+      new Promise<void>((resolve) => {
+        socket.once('pong', () => resolve());
+        socket.ping();
+      });
+
+    it('are acknowledged once kept, and make the record the runner sealed', async () => {
+      await holds('s-1', 'running');
+      const connected = await connect({ runningSessionIds: ['s-1'] });
+      connected.send(batch('s-1', 0, [{ said: 'the-record-held' }]));
+      connected.send(batch('s-1', 1, [{ said: 'more' }]));
+      connected.send(seal('s-1', 2));
+      await waitFor(() =>
+        expect(answers(connected.received)).toEqual([
+          { type: 'record.ack', sessionId: 's-1', sequence: 0 },
+          { type: 'record.ack', sessionId: 's-1', sequence: 1 },
+          { type: 'record.ack', sessionId: 's-1', sequence: 2 },
+        ]),
+      );
+      expect(await answered('s-1')).toMatchObject({
+        state: 'sealed',
+        sealedBy: 'runner',
+        record: { events: [{ said: 'the-record-held' }, { said: 'more' }], cutOff: null },
+      });
+      // Nothing the record holds is logged.
+      expect(lines.join('\n')).not.toContain('the-record-held');
+    });
+
+    it('answer a repeat with the ack of the last held, and a gap with a resend from the next', async () => {
+      await holds('s-1', 'running');
+      const connected = await connect({ runningSessionIds: ['s-1'] });
+      connected.send(batch('s-1', 0));
+      connected.send(batch('s-1', 2, [{ later: true }]));
+      connected.send(batch('s-1', 0));
+      await waitFor(() =>
+        expect(answers(connected.received)).toEqual([
+          { type: 'record.ack', sessionId: 's-1', sequence: 0 },
+          { type: 'record.resend', sessionId: 's-1', sequence: 1 },
+          { type: 'record.ack', sessionId: 's-1', sequence: 0 },
+        ]),
+      );
+      expect(await records.copyOf('s-1')).toMatchObject({ copy: { held: 1, sealed: false } });
+    });
+
+    it("are refused for a session that is not the runner's, touching no copy", async () => {
+      await holds('s-1', 'running', { runnerId: 'runner-2' });
+      await holds('s-2', 'running', { workspaceId: 'globex' });
+      const connected = await connect();
+      for (const id of ['s-1', 's-2', 's-3']) connected.send(batch(id, 0));
+      await waitFor(() => expect(answers(connected.received)).toHaveLength(3));
+      for (const [index, sessionId] of ['s-1', 's-2', 's-3'].entries()) {
+        expect(answers(connected.received)[index]).toMatchObject({
+          type: 'record.refused',
+          sessionId,
+          sequence: 0,
+        });
+        expect(await records.copyOf(sessionId)).toBeNull();
+      }
+    });
+
+    it('are refused after the seal, and a repeat below it acknowledged without being compared', async () => {
+      await holds('s-1', 'running');
+      const connected = await connect({ runningSessionIds: ['s-1'] });
+      connected.send(batch('s-1', 0));
+      connected.send(seal('s-1', 1));
+      connected.send(batch('s-1', 2, [{ later: true }]));
+      connected.send(batch('s-1', 0, [{ other: 'content' }]));
+      await waitFor(() => expect(answers(connected.received)).toHaveLength(4));
+      expect(answers(connected.received)).toEqual([
+        { type: 'record.ack', sessionId: 's-1', sequence: 0 },
+        { type: 'record.ack', sessionId: 's-1', sequence: 1 },
+        expect.objectContaining({ type: 'record.refused', sessionId: 's-1', sequence: 2 }),
+        { type: 'record.ack', sessionId: 's-1', sequence: 1 },
+      ]);
+      expect(await answered('s-1')).toMatchObject({
+        state: 'sealed',
+        sealedBy: 'runner',
+        refusal: null,
+      });
+    });
+
+    it('before hello are dropped unanswered, and logged by their type', async () => {
+      await holds('s-1', 'running');
+      const opened = await open();
+      opened.send(batch('s-1', 0, [{ said: 'the-record-held' }]));
+      await waitFor(() => expect(lines.join('\n')).toMatch(/record\.batch sent before its hello/));
+      opened.send(hello({ runningSessionIds: ['s-1'] }));
+      await waitFor(() => expect(runner.channel.connected('acme')).not.toBeNull());
+      await readByCell(opened);
+      expect(answers(opened.received)).toEqual([]);
+      expect(await records.copyOf('s-1')).toBeNull();
+      expect(lines.join('\n')).not.toContain('the-record-held');
+    });
+
+    it('of a session a hello lists in neither list are sealed unfinished, as it is judged', async () => {
+      for (const id of ['s-1', 's-2', 's-3']) await holds(id, 'running');
+      const first = await connect({ runningSessionIds: ['s-1', 's-2', 's-3'] });
+      for (const id of ['s-1', 's-2', 's-3']) first.send(batch(id, 0, [{ of: id }]));
+      await waitFor(() => expect(answers(first.received)).toHaveLength(3));
+      first.socket.close();
+      await waitFor(() => expect(runner.channel.connected('acme')).toBeNull());
+
+      // The runner again: still running s-1, copying s-2's record out, and holding nothing of s-3.
+      await connect({ runningSessionIds: ['s-1'], copyingSessionIds: ['s-2'] });
+      expect(await records.copyOf('s-1')).toMatchObject({ copy: { sealed: false } });
+      expect(await records.copyOf('s-2')).toMatchObject({ copy: { sealed: false } });
+      expect(await answered('s-3')).toEqual({
+        state: 'sealed',
+        sealedBy: 'consola',
+        refusal: null,
+        record: expect.objectContaining({ events: [{ of: 's-3' }], cutOff: 'unfinished' }),
+        droppedAppDocuments: [],
+      });
+    });
+
+    it("received on a replaced socket after the new socket's hello are dropped unanswered", async () => {
+      await holds('s-1', 'running');
+      const first = await connect({ runningSessionIds: ['s-1'] });
+      // The first socket's update holds the queue, so what follows waits behind it, in order.
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let markHeld = () => {};
+      const held = new Promise<void>((resolve) => {
+        markHeld = resolve;
+      });
+      afterFind = async (id) => {
+        if (id !== 's-1') return;
+        afterFind = null;
+        markHeld();
+        await gate;
+      };
+      first.send({ type: 'session.update', sessionId: 's-1', title: 'Before' });
+      await held;
+      const second = await open();
+      second.send(hello({ runningSessionIds: ['s-1'] }));
+      await readByCell(second);
+      // Read after the second socket's hello: by its turn, the second socket serves the runner.
+      first.send(batch('s-1', 0));
+      await readByCell(first);
+      release();
+      expect(await first.closed).toBe(RUNNER_SOCKET_CLOSE.replaced);
+      await waitFor(() => expect(lines.join('\n')).toMatch(/record\.batch from a runner's socket/));
+      expect(await records.copyOf('s-1')).toBeNull();
+      // The runner sends it again on the socket that serves it, and it is kept.
+      second.send(batch('s-1', 0));
+      await waitFor(() =>
+        expect(answers(second.received)).toEqual([
+          { type: 'record.ack', sessionId: 's-1', sequence: 0 },
+        ]),
+      );
     });
   });
 

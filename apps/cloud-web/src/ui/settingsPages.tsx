@@ -1,8 +1,9 @@
-import { Info, Plug, Users } from 'lucide-react';
+import { Info, Plug, UserPlus, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ConnectionsPage } from './ConnectionsPage';
 import { GeneralPage } from './GeneralPage';
+import { MembersPage } from './MembersPage';
 import type { SectionProps } from './sections';
 import { TeamsPage } from './TeamsPage';
 
@@ -26,5 +27,6 @@ export type SettingsPage = {
 export const SETTINGS_PAGES: readonly [SettingsPage, ...SettingsPage[]] = [
   { id: 'general', label: 'General', icon: Info, View: GeneralPage },
   { id: 'connections', label: 'Connections', icon: Plug, View: ConnectionsPage },
+  { id: 'members', label: 'Members', icon: UserPlus, View: MembersPage },
   { id: 'teams', label: 'Teams', icon: Users, View: TeamsPage },
 ];

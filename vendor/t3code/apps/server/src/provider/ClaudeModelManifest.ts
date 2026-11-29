@@ -1,5 +1,5 @@
 import { TrimmedNonEmptyString } from "@consola/conversation";
-import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

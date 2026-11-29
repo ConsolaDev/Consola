@@ -2,21 +2,23 @@ import {
   DEFAULT_SERVER_SETTINGS,
   keepUnknownOverrideKeys,
   ProjectSettingsOverrides,
-  type ProviderInstanceConfig,
-  type ProviderInstanceMutation,
-  defaultInstanceIdForDriver,
-  isProviderDriverKind,
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
   ServerSettings,
-  ServerSettingsError,
   type ServerSettingsPatch,
   type ManagedPolicySummary,
   globalIdleCompaction,
   isSecretReference,
-  type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import {
+  type ProviderInstanceConfig,
+  type ProviderInstanceMutation,
+  defaultInstanceIdForDriver,
+  isProviderDriverKind,
+  ServerSettingsError,
+  type SecretReference,
+} from "@consola/harness-core";
 import {
   ModelSelection,
   ProjectId,
@@ -31,7 +33,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -45,11 +47,11 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
+import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
+import { resolveSymlinkTarget } from "@consola/harness-core/server/symlink";
 import * as ServerConfig from "./config.ts";
-import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
-import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
+import { type DeepPartial, deepMerge } from "@consola/harness-core/shared/Struct";
+import { fromJsonStringPretty, fromLenientJson } from "@consola/harness-core/shared/schemaJson";
 import {
   applyServerSettingsPatch,
   deriveLegacyProjectOverrides,

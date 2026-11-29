@@ -13,7 +13,6 @@ import {
   type ServerFeatureFlags,
   type ServerLifecycleWelcomePayload,
   type ServerLifecycleStreamReadyEvent,
-  type ServerProviderWorkspaceSnapshot,
   ServerSelfUpdateError,
   applyWorkflowRunsUpdate,
   type ServerSelfUpdateProgressEvent,
@@ -24,6 +23,7 @@ import {
   type WorkflowRunsSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { type ServerProviderWorkspaceSnapshot } from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ProviderInstanceId,

@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { TrimmedNonEmptyString } from "@consola/conversation";
 
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import {

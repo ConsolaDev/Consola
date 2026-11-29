@@ -87,3 +87,19 @@ export function defaultActiveWorkspace(facts: {
   }
   return facts.memberOf[0] ?? null;
 }
+
+/**
+ * What is wrong with the workspace a page says it shows (`WORKSPACE_HEADER`) against the one its
+ * session has active, in the order a request is refused: no workspace named (400
+ * `invalid_request`), none active, or another one active, which is a page another tab switched
+ * away from. Null when the two agree.
+ */
+export function shownWorkspaceProblem(
+  shown: string | null,
+  active: string | null,
+): 'invalid_request' | 'no_active_workspace' | 'workspace_switched' | null {
+  if (shown === null) return 'invalid_request';
+  if (active === null) return 'no_active_workspace';
+  if (shown !== active) return 'workspace_switched';
+  return null;
+}

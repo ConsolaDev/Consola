@@ -5,11 +5,11 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForServerSettingsPatch,
-  type ProviderInstanceMutation,
   ServerSettings,
   type ServerSettingsPatch,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import { type ProviderInstanceMutation } from "@consola/harness-core";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,

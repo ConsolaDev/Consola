@@ -1,7 +1,5 @@
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import { type ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@consola/harness-core";
 import {
   type ProviderInstanceId,
   type EnvironmentId,

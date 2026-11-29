@@ -2,9 +2,9 @@
 // what it recorded, so it stays answerable after its turn ends and after a restart.
 import {
   type AgentFeedbackAnswerInput,
-  type AgentFeedbackMode,
   AgentFeedbackRequestError,
 } from "@t3tools/contracts";
+import { type AgentFeedbackMode } from "@consola/harness-core";
 import {
   type AgentFeedbackPreview,
   type AgentFeedbackRequestStatus,

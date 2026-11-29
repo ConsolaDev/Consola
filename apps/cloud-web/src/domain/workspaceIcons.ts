@@ -104,5 +104,7 @@ export function workspaceInitial(name: string): string {
 export type SetIconAnswer =
   | { kind: 'changed'; workspace: components['schemas']['MyWorkspace'] }
   | { kind: 'not-allowed' }
+  /** The session's workspace is not the one the page shows, or the person left it. */
+  | { kind: 'switched' }
   | { kind: 'signed-out' }
   | { kind: 'unavailable' };

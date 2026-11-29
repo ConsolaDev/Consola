@@ -1,16 +1,10 @@
 import {
-  ProviderSetupError,
   ServerProviderCompatibilityStatus,
   type ServerProvider,
   type ServerProviderCompatibilityAdvisory,
-} from "@t3tools/contracts";
-import {
-  TrimmedNonEmptyString,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@consola/conversation";
-import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
-import { satisfiesSemverRange } from "@t3tools/shared/semver";
+} from "@consola/harness-core";
+import { TrimmedNonEmptyString, type ProviderDriverKind } from "@consola/conversation";
+import { satisfiesSemverRange } from "@consola/harness-core/shared/semver";
 import * as Schema from "effect/Schema";
 import packageJson from "../../package.json" with { type: "json" };
 
@@ -110,19 +104,9 @@ export function resolveProviderCompatibility(
   };
 }
 
-/** The one refusal for a runtime the policy rates `broken`; `action` names how this runtime is updated. */
-export function brokenRuntimeError(input: {
-  readonly instanceId: ProviderInstanceId;
-  readonly name: string;
-  readonly version: string;
-  readonly advisory: ServerProviderCompatibilityAdvisory | undefined;
-  readonly action?: string;
-}): ProviderSetupError | undefined {
-  const detail = brokenVersionDetail(input);
-  return detail === undefined
-    ? undefined
-    : new ProviderSetupError({ instanceId: input.instanceId, operation: "runtime", detail });
-}
+// The adapter registry imports it from here; Codex and Antigravity, now packages of their own,
+// from harness-core.
+export { brokenRuntimeError } from "@consola/harness-core/server/compatibility";
 
 export function applyProviderCompatibility(
   snapshot: ServerProvider,

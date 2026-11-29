@@ -9,6 +9,7 @@ import type { TestHelpers } from 'better-auth/plugins';
 import { and, eq } from 'drizzle-orm';
 import type { CloudAuth } from '../accounts/adapters/auth/betterAuth.js';
 import { schema } from '../accounts/adapters/persistence/schema.js';
+import type { InvitationMailer } from '../accounts/application/ports.js';
 import { WORKSPACE_HEADER } from '../company/adapters/http/caller.js';
 import { composeApi } from '../compose.js';
 import type { Api } from '../compose.js';
@@ -26,6 +27,36 @@ const TEST_ENVIRONMENT = {
   GOOGLE_CLIENT_ID: 'sprocket-test-client-id',
   GOOGLE_CLIENT_SECRET: 'sprocket-test-client-secret',
 };
+
+/** What an invitation's mailer is handed to send. */
+export type MailMessage = Parameters<InvitationMailer['send']>[0];
+
+/** A mailer that sends nothing: it keeps each message it is handed and answers `answer`. */
+export type RecordingMailer = InvitationMailer & {
+  sent: MailMessage[];
+  /** What every send answers from now on. */
+  answer: 'sent' | 'failed';
+  /**
+   * When set, every send waits on it before answering, as a slow mailer would: so requests made
+   * at once are all in flight together.
+   */
+  gate: Promise<void> | null;
+};
+
+/** A recording mailer, answering `answer` (`sent` unless told) until a test changes it. */
+export function recordingMailer(answer: 'sent' | 'failed' = 'sent'): RecordingMailer {
+  const mailer: RecordingMailer = {
+    sent: [],
+    answer,
+    gate: null,
+    async send(message) {
+      mailer.sent.push(message);
+      if (mailer.gate) await mailer.gate;
+      return mailer.answer;
+    },
+  };
+  return mailer;
+}
 
 /** A person signed in: their id, and the session cookie a browser would send. */
 export type SignedInAs = { personId: string; cookie: string };
@@ -85,15 +116,21 @@ export type Harness = {
 
 /**
  * The app, built through `composeApi` with Better Auth's `testUtils`, on a fresh in-memory
- * database migrated with the one chain. `environment` overrides the stand-in configuration.
+ * database migrated with the one chain. `environment` overrides the stand-in configuration, and
+ * `mailer` is the invitations' mailer (`recordingMailer`), here and after every `restart`: with
+ * none, the app has none, as with no email configured, so no test ever reaches Resend.
  */
 export async function startApi(
-  options: { environment?: Record<string, string | undefined> } = {},
+  options: {
+    environment?: Record<string, string | undefined>;
+    mailer?: InvitationMailer | null;
+  } = {},
 ): Promise<Harness> {
   const config = loadConfig({ ...TEST_ENVIRONMENT, ...options.environment });
+  const mailer = options.mailer ?? null;
   const db = openDatabase(config.databaseUrl);
   await migrateDatabase(db);
-  const api = await composeApi({ db, config }, [testUtils()]);
+  const api = await composeApi({ db, config, mailer }, [testUtils()]);
   const { app, auth } = api;
   /** Every app composed on `db`, whose runner sockets `close` closes. */
   const composed: Api[] = [api];
@@ -189,7 +226,7 @@ export async function startApi(
       ...options.environment,
       ...environment,
     });
-    const restarted = await composeApi({ db, config: restartedConfig }, [testUtils()]);
+    const restarted = await composeApi({ db, config: restartedConfig, mailer }, [testUtils()]);
     composed.push(restarted);
     return { app: restarted.app, api: restarted, config: restartedConfig };
   }

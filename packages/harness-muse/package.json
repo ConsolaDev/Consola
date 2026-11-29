@@ -1,0 +1,48 @@
+{
+  "name": "@consola/harness-muse",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Muse Code as a harness: its driver and adapter over the Muse SDK (MIT), its model catalog, status, usage, usage limits and text generation, and a client subpath for its label, icon and settings form. A fork of t3code's provider-muse.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    },
+    "./server/usage": {
+      "types": "./src/server/usage.ts",
+      "import": "./src/server/usage.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "@muse-code/sdk": "1.4.6",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}

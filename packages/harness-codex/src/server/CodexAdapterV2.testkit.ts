@@ -1,0 +1,289 @@
+// Codex's replay test kit (the package's `./testing` entry): its adapter over an app-server that
+// replays a recorded transcript, with a provider host for tests. The orchestration's replay
+// harness registers it (`CodexOrchestratorReplayHarness`, in t3's server tree), so nothing here
+// names the orchestration.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { CodexSettings } from "@consola/harness-core";
+import { type ProviderReplayTranscript } from "@consola/conversation";
+import {
+  injectMcpAppCsp,
+  MCP_APP_MIME_TYPE,
+  MCP_APP_RESOURCE_SCHEME,
+  type McpAppReference,
+  readMcpAppCsp,
+  readMcpAppPermissions,
+} from "@consola/conversation/mcpApp";
+import * as CodexClient from "@consola/codex-protocol/client";
+import type * as CodexError from "@consola/codex-protocol/errors";
+import * as CodexReplay from "@consola/codex-protocol/replay";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
+import { ProviderAdapterDriverCreateError } from "@consola/harness-core/server/adapterDriver";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import type { ProviderReplayGate } from "@consola/harness-testing/replayGate";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
+import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
+
+const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
+
+export class CodexReplayTranscriptDecodeError extends Schema.TaggedError<CodexReplayTranscriptDecodeError>()(
+  "CodexReplayTranscriptDecodeError",
+  {
+    driver: Schema.optional(Schema.String),
+    protocol: Schema.optional(Schema.String),
+    scenario: Schema.optional(Schema.String),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to decode Codex app-server replay transcript for scenario ${this.scenario ?? "<unknown>"}.`;
+  }
+}
+
+export const CodexOrchestratorReplayHarnessError = Schema.Union([
+  CodexReplayTranscriptDecodeError,
+  CodexReplay.CodexAppServerReplayError,
+  ProviderAdapterDriverCreateError,
+]);
+export type CodexOrchestratorReplayHarnessError = typeof CodexOrchestratorReplayHarnessError.Type;
+
+export function withCodexReplayChildMetadata(
+  client: CodexClient.CodexAppServerClient["Service"],
+  transcript: CodexReplay.CodexAppServerReplayTranscript,
+  readMetadata: (
+    threadId: string,
+    method: "thread/read" | "thread/resume",
+  ) => Effect.Effect<unknown, CodexError.CodexAppServerError> = (threadId) =>
+    Effect.succeed({ thread: { id: threadId }, model: null }),
+): CodexClient.CodexAppServerClient["Service"] {
+  const childThreadIds = new Set(
+    transcript.entries.flatMap((entry) => {
+      if (entry.type !== "emit_inbound" || !Predicate.isObject(entry.frame)) return [];
+      const params = entry.frame.params;
+      if (!Predicate.isObject(params) || !Predicate.isObject(params.item)) return [];
+      const item = params.item;
+      if (item.type === "subAgentActivity" && typeof item.agentThreadId === "string") {
+        return [item.agentThreadId];
+      }
+      return item.type === "collabAgentToolCall" && Array.isArray(item.receiverThreadIds)
+        ? item.receiverThreadIds.filter(Predicate.isString)
+        : [];
+    }),
+  );
+  return {
+    ...client,
+    raw: {
+      ...client.raw,
+      request: (method, params) =>
+        (method === "thread/read" || method === "thread/resume") &&
+        Predicate.isObject(params) &&
+        (method === "thread/read" ? params.includeTurns === false : params.excludeTurns === true) &&
+        typeof params.threadId === "string" &&
+        childThreadIds.has(params.threadId)
+          ? readMetadata(params.threadId, method)
+          : client.raw.request(method, params),
+    },
+  };
+}
+
+function metadataFromTranscript(transcript: ProviderReplayTranscript): {
+  readonly provider?: string;
+  readonly protocol?: string;
+  readonly scenario?: string;
+} {
+  return {
+    provider: transcript.provider,
+    protocol: transcript.protocol,
+    scenario: transcript.scenario,
+  };
+}
+
+/** The document an MCP app's `resources/read` answer holds: the first HTML app document for `uri`. */
+function readReplayMcpAppDocument(
+  contents: ReadonlyArray<unknown>,
+  uri: string,
+): { readonly html: string; readonly ui: Record<string, unknown> } | undefined {
+  for (const content of contents) {
+    if (!Predicate.isObject(content)) continue;
+    if (content.uri !== undefined && content.uri !== uri) continue;
+    const mimeType = typeof content.mimeType === "string" ? content.mimeType : "";
+    if (mimeType.replace(/\s+/g, "").toLowerCase() !== MCP_APP_MIME_TYPE) continue;
+    if (typeof content.text !== "string" || content.text.trim() === "") continue;
+    const meta = Predicate.isObject(content._meta) ? content._meta.ui : undefined;
+    return { html: content.text, ui: Predicate.isObject(meta) ? meta : {} };
+  }
+  return undefined;
+}
+
+/** Where the replay host keeps a saved MCP app's document. */
+export const replayMcpAppPath = (
+  host: Pick<ProviderHost.ProviderHost["Service"], "paths">,
+  attachmentId: string,
+): string => `${host.paths.attachmentsDir}/${attachmentId}.html`;
+
+/**
+ * The image embeds the replay host appends: one per saved path the reply does not already embed
+ * by that path. The chat's own rule reads the reply with its Markdown renderer
+ * (`generatedImageMarkdown.ts` in t3's `shared`, which a host fills `ProviderHost` with); a test
+ * only needs a reply with one image embed per saved image.
+ */
+export function appendReplayImageEmbeds(text: string, savedPaths: Iterable<string>): string {
+  const shown = new Set(Array.from(text.matchAll(/!\[[^\]]*\]\(<([^>]*)>\)/g), (match) => match[1]));
+  let result = text;
+  for (const path of savedPaths) {
+    if (shown.has(path)) continue;
+    shown.add(path);
+    result += `${result.length > 0 ? "\n\n" : ""}![](<${path}>)`;
+  }
+  return result;
+}
+
+/**
+ * A `ProviderHost` for a replay: harness-testing's test host (its folders in a temporary
+ * directory), with an MCP app store that keeps each saved document, its content security policy
+ * injected, under the attachments folder (`replayMcpAppPath`), and the replay's image embeds.
+ * The server's own store is the orchestration's (`mcpApps/McpAppSnapshot.ts` in t3's server).
+ */
+export const makeReplayProviderHost = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const context = yield* Layer.build(TestProviderHost.layer());
+  const base = Context.get(context, ProviderHost.ProviderHost);
+  const saved = yield* Ref.make(0);
+  const snapshotMcpApp: NonNullable<ProviderHost.ProviderHost["Service"]["snapshotMcpApp"]> = (
+    input,
+  ) =>
+    Effect.gen(function* () {
+        if (!input.resourceUri.startsWith(MCP_APP_RESOURCE_SCHEME)) return undefined;
+        const document = readReplayMcpAppDocument(input.contents, input.resourceUri);
+        if (document === undefined) return undefined;
+        const attachmentId = `replay-mcp-app-${yield* Ref.getAndUpdate(saved, (n) => n + 1)}-html`;
+        const csp = readMcpAppCsp(document.ui.csp);
+        yield* fileSystem.writeFileString(
+          replayMcpAppPath(base, attachmentId),
+          injectMcpAppCsp(document.html, csp),
+        );
+        const permissions = readMcpAppPermissions(document.ui.permissions);
+        return {
+          attachmentId,
+          server: input.server,
+          tool: input.tool,
+          resourceUri: input.resourceUri,
+          ...(csp === undefined ? {} : { csp }),
+          ...(permissions === undefined ? {} : { permissions }),
+          ...(typeof document.ui.prefersBorder === "boolean"
+            ? { prefersBorder: document.ui.prefersBorder }
+            : {}),
+        } satisfies McpAppReference;
+      });
+  return ProviderHost.ProviderHost.of({
+    ...base,
+    snapshotMcpApp,
+    discardMcpApp: (attachmentId) =>
+      fileSystem.remove(replayMcpAppPath(base, attachmentId), { force: true }).pipe(Effect.ignore),
+    appendGeneratedImageEmbeds: appendReplayImageEmbeds,
+  });
+});
+
+/** `makeReplayProviderHost` as a layer. */
+export const layerReplayProviderHost = Layer.effect(ProviderHost.ProviderHost, makeReplayProviderHost);
+
+const decodeCodexAppServerReplayTranscript = Schema.decodeUnknownEffect(
+  CodexReplay.CodexAppServerReplayTranscript,
+);
+
+/** Reads a recorded transcript as a Codex app-server replay. */
+export const decodeCodexReplayTranscript = (transcript: ProviderReplayTranscript) =>
+  decodeCodexAppServerReplayTranscript(transcript).pipe(
+    Effect.mapError(
+      (cause) =>
+        new CodexReplayTranscriptDecodeError({
+          ...metadataFromTranscript(transcript),
+          cause,
+        }),
+    ),
+  );
+
+/**
+ * Replays a transcript's app-server frames, gated by `replayGate` if a test gives one: the replay
+ * driver `replayAdapter` takes.
+ */
+export const makeReplayDriver = (
+  transcript: CodexReplay.CodexAppServerReplayTranscript,
+  replayGate?: ProviderReplayGate,
+) =>
+  Effect.gen(function* () {
+    if (replayGate !== undefined) {
+      yield* Effect.addFinalizer(() => Effect.sync(() => replayGate.releaseAll()));
+    }
+    return yield* CodexReplay.makeReplayDriver(
+      transcript,
+      replayGate === undefined
+        ? {}
+        : {
+            beforeEmitInbound: (entry) =>
+              Effect.promise((signal) => replayGate.beforeEmit(entry.label, signal)),
+          },
+    );
+  });
+
+/**
+ * Codex's adapter on its default instance, over an app-server that replays `transcript` (through
+ * `driver`, when a test drives it), on `host` (the replay host, `layerReplayProviderHost`, when
+ * absent): what a replay through the orchestration registers as the Codex adapter, on a host with
+ * the orchestration's own MCP app store. Its services live in the caller's scope; the
+ * orchestration's MCP provider sessions are the caller's to give.
+ */
+export const replayAdapter = (input: {
+  readonly transcript: CodexReplay.CodexAppServerReplayTranscript;
+  readonly driver?: CodexReplay.CodexAppServerReplayDriver;
+  readonly host?: typeof layerReplayProviderHost;
+}) =>
+  Effect.gen(function* () {
+    const layerReplay =
+      input.driver === undefined
+        ? CodexReplay.layerReplay(input.transcript)
+        : CodexReplay.layerReplayWithDriver(input.driver);
+    const layerReplayClientFactory = Layer.succeed(CodexAdapterV2.CodexAppServerClientFactory, {
+      open: (openInput) =>
+        Effect.gen(function* () {
+          const context = yield* Layer.build(layerReplay).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+                  providerSessionId: openInput.providerSessionId,
+                  cause,
+                }),
+            ),
+          );
+          return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+            Effect.map((client) => withCodexReplayChildMetadata(client, input.transcript)),
+            Effect.provide(context),
+          );
+        }),
+    });
+    const services = yield* Layer.build(
+      Layer.mergeAll(
+        layerReplayClientFactory,
+        input.host ?? layerReplayProviderHost,
+        IdAllocator.layer,
+        NodeCrypto.layer,
+      ).pipe(Layer.provideMerge(NodeServices.layer)),
+    );
+    return yield* CodexAdapterV2.createCodexAdapterV2({
+      instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+      displayName: undefined,
+      environment: [],
+      enabled: true,
+      config: DEFAULT_CODEX_SETTINGS,
+    }).pipe(Effect.provide(services));
+  });

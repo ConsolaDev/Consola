@@ -4,7 +4,7 @@ import {
   audioMimeTypeFromExtension,
   mediaMimeType,
   mediaMimeTypeFromExtension,
-} from "@t3tools/shared/mediaPreview";
+} from "@consola/harness-core/shared/mediaPreview";
 
 import {
   classifyMarkdownImageSource,

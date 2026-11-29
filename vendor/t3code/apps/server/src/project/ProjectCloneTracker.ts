@@ -14,7 +14,7 @@ import {
   SourceControlRepositoryError,
 } from "@t3tools/contracts";
 import { OrchestrationDispatchCommandError } from "@consola/conversation";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

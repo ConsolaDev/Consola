@@ -1,4 +1,4 @@
-import type { ProviderRuntimeModeLimit } from "@t3tools/contracts";
+import type { ProviderRuntimeModeLimit } from "@consola/harness-core";
 import type {
   EnvironmentId,
   ProviderInstanceId,

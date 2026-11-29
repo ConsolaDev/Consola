@@ -20,13 +20,9 @@ import {
   resolveMarkdownFileLink,
   shouldRenderMarkdownImageAsFileLink,
 } from "./markdownLinks.ts";
-import { mediaKindFromPath } from "./mediaPreview.ts";
+import { mediaKindFromPath } from "@consola/harness-core/shared/mediaPreview";
 import { upgradeLegacyContextMessage } from "./composerContextLegacy.ts";
-import {
-  isAttachmentOnlyBootstrapPrompt,
-  parseComposerContextHref,
-} from "./composerContextReferences.ts";
-import { parseAssistantCitationHref } from "./assistantCitations.ts";
+import { parseComposerContextHref } from "./composerContextReferences.ts";
 import type { OrchestrationV2ConversationMessage } from "@consola/conversation";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "./proposedPlanText.ts";
 import { unified } from "unified";
@@ -42,6 +38,10 @@ import {
   decodeMarkdownLinkEscapes,
   type ChatMarkdownImageProperties,
 } from "./markdownPipeline.ts";
+import {
+  isAttachmentOnlyBootstrapPrompt,
+} from "@consola/harness-core/shared/composerContextReferences";
+import { parseAssistantCitationHref } from "@consola/harness-core/shared/assistantCitations";
 
 // Inline wrappers (including Shiki token spans) must not split a search phrase.
 

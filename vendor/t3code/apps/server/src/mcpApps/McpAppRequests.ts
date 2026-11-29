@@ -12,7 +12,7 @@ import {
   type TurnItemId,
 } from "@consola/conversation";
 import { mcpAppToolCallableByApp, type McpAppReference } from "@consola/conversation/mcpApp";
-import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
+import { mcpAppFromToolItem } from "@consola/harness-core/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,7 +21,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpAppModelContext from "./McpAppModelContext.ts";
