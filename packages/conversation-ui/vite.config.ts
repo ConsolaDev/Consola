@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Vite loads its config in Node, before any Effect runtime.
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
@@ -31,7 +31,11 @@ const startImageServer = (): Promise<number> => {
       response.end(PIXEL);
     });
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address !== null && typeof address === 'object') resolve(address.port);
+      else reject(new Error('The image server has no port.'));
+    });
     server.unref();
   });
   return imageServer;

@@ -15,10 +15,10 @@ import {
   Wakeups,
 } from '@consola/conversation-client/connection';
 import {
-  type ConversationThreadState,
   followThread,
   initialConversationThreadState,
 } from '@consola/conversation-client/state/thread';
+import type { ConversationThreadState } from '@consola/conversation-client/state/thread';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
@@ -29,7 +29,8 @@ import * as Socket from 'effect/socket/Socket';
 import { useEffect, useState } from 'react';
 import { expect, inject, it } from 'vite-plus/test';
 
-import { HOST_SESSION_KEY, type ProvidedHost } from './testing/hostSessionKey.ts';
+import { HOST_SESSION_KEY } from './testing/hostSessionKey.ts';
+import type { ProvidedHost } from './testing/hostSessionKey.ts';
 import { render } from './testing/render.tsx';
 import { ConversationTimeline } from './timeline/ConversationTimeline.tsx';
 
@@ -91,9 +92,12 @@ function FollowedConversation({ provided }: { readonly provided: ProvidedHost })
 it("draws a replayed fixture's conversation, followed from its host", async () => {
   const { container } = await render(<FollowedConversation provided={host} />);
   await expect
-    .poll(() => container.querySelector('[data-item-kind="assistant_message"]')?.textContent ?? '', {
-      timeout: 30_000,
-    })
+    .poll(
+      () => container.querySelector('[data-item-kind="assistant_message"]')?.textContent ?? '',
+      {
+        timeout: 30_000,
+      },
+    )
     .toContain(ASSISTANT_TEXT);
   expect(container.querySelector('[data-item-kind="user_message"]')).not.toBeNull();
   // Live: no status line once the thread has caught up.

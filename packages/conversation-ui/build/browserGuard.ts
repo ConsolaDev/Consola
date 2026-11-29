@@ -71,7 +71,9 @@ export const browserBundleGuard = (): Plugin => ({
   resolveId(source, importer) {
     const why = refusedImport(source);
     if (why !== null) {
-      this.error(`${importer ?? 'the entry'} imports ${source}, ${why}, which no browser bundle may hold.`);
+      this.error(
+        `${importer ?? 'the entry'} imports ${source}, ${why}, which no browser bundle may hold.`,
+      );
     }
     return null;
   },

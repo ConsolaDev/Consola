@@ -37,7 +37,9 @@ const bundle = (entry: string) =>
 const textOf = (output: Awaited<ReturnType<typeof build>>): string =>
   (Array.isArray(output) ? output : [output])
     .flatMap((result) => ('output' in result ? result.output : []))
-    .map((file) => ('code' in file ? file.code : typeof file.source === 'string' ? file.source : ''))
+    .map((file) =>
+      'code' in file ? file.code : typeof file.source === 'string' ? file.source : '',
+    )
     .join('\n');
 
 const fixture = (name: string, text: string): string => {

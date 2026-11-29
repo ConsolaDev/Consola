@@ -18,7 +18,8 @@
  * `<source srcset>` passes it with any URL, and so does an `<img src>` on any http address. The
  * image policy (`rehypeImagePolicy.ts`) runs after it for that.
  */
-import { defaultSchema, type Options as SanitizeSchema } from 'rehype-sanitize';
+import { defaultSchema } from 'rehype-sanitize';
+import type { Options as SanitizeSchema } from 'rehype-sanitize';
 
 export const CONVERSATION_SANITIZE_SCHEMA: SanitizeSchema = {
   ...defaultSchema,

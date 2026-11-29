@@ -14,7 +14,8 @@
  * run unless every call saw this machine's home and no config folder, so no CLI of the
  * developer's can run.
  */
-import { type ChildProcess, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -29,7 +30,8 @@ import {
 } from '@consola/host/src/testing/machine.ts';
 import type { TestProject } from 'vite-plus/test/node';
 
-import { HOST_SESSION_KEY, type ProvidedHost } from './hostSessionKey.ts';
+import { HOST_SESSION_KEY } from './hostSessionKey.ts';
+import type { ProvidedHost } from './hostSessionKey.ts';
 
 const HOST_SRC = join(
   dirname(createRequire(import.meta.url).resolve('@consola/host/package.json')),
@@ -41,6 +43,27 @@ const SESSION_ID = 'session-sprocket-conversation-ui';
 const START_TIMEOUT_MS = 60_000;
 
 let host: ChildProcess | undefined;
+
+/** What the host prints on a line: its kind, and the port or pass it names. */
+interface PrintedLine {
+  readonly type: unknown;
+  readonly port: unknown;
+  readonly pass: unknown;
+}
+
+/** One line the host printed (all unknown, when it is not a JSON object). */
+const readLine = (line: string): PrintedLine => {
+  const parsed: unknown = JSON.parse(line);
+  if (typeof parsed !== 'object' || parsed === null) {
+    return { type: undefined, port: undefined, pass: undefined };
+  }
+  return {
+    type: 'type' in parsed ? parsed.type : undefined,
+    port: 'port' in parsed ? parsed.port : undefined,
+    pass: 'pass' in parsed ? parsed.pass : undefined,
+  };
+};
+
 let cleanUp: (() => void) | undefined;
 
 const waitFor = <A>(promise: Promise<A>, what: string, output: () => string): Promise<A> =>
@@ -106,9 +129,9 @@ export default async function setup(project: TestProject): Promise<() => Promise
       for (let newline = buffered.indexOf('\n'); newline !== -1; newline = buffered.indexOf('\n')) {
         const line = buffered.slice(0, newline);
         buffered = buffered.slice(newline + 1);
-        const printed = JSON.parse(line) as { type?: string; port?: number; pass?: string };
-        if (printed.type === 'ready') port = printed.port;
-        if (printed.type === 'dev-pass' && port !== undefined && printed.pass !== undefined) {
+        const printed = readLine(line);
+        if (printed.type === 'ready' && typeof printed.port === 'number') port = printed.port;
+        if (printed.type === 'dev-pass' && port !== undefined && typeof printed.pass === 'string') {
           resolve({ port, pass: printed.pass });
         }
       }
@@ -129,7 +152,9 @@ export default async function setup(project: TestProject): Promise<() => Promise
   });
   const sent = new Promise<void>((resolve, reject) =>
     sender.once('exit', (code) =>
-      code === 0 ? resolve() : reject(new Error(`Sending the fixture's message failed (${code}).\n${senderOutput}`)),
+      code === 0
+        ? resolve()
+        : reject(new Error(`Sending the fixture's message failed (${code}).\n${senderOutput}`)),
     ),
   );
   await waitFor(sent, "Sending the fixture's message", () => senderOutput);

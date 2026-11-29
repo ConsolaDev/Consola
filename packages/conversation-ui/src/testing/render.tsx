@@ -6,8 +6,10 @@ import '@radix-ui/themes/styles.css';
 import '../styles.css';
 
 import { Theme } from '@radix-ui/themes';
-import { act, type ReactNode } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { act } from 'react';
+import type { ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach } from 'vite-plus/test';
 
 declare global {

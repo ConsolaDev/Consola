@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
 import { itemBase, ITEM_FIXTURES, MCP_APP_TOOL, projectionOf } from '../testing/items.ts';
-import { type Appearance, frames, render } from '../testing/render.tsx';
+import { frames, render } from '../testing/render.tsx';
+import type { Appearance } from '../testing/render.tsx';
 import { DRAWN_KINDS, TurnItemView } from './TurnItemView.tsx';
 
 /** A phrase each kind's row shows for its fixture. */
@@ -93,7 +94,9 @@ describe('every item kind', () => {
       />,
     );
     await frames();
-    expect(first.container.querySelector('.cui-attachment-preview')?.getAttribute('src')).toBe(pixel);
+    expect(first.container.querySelector('.cui-attachment-preview')?.getAttribute('src')).toBe(
+      pixel,
+    );
     const second = await render(
       <ConversationTimeline
         attachmentPreviewUrl={() => 'https://evil.sprocket.test/preview.png'}

@@ -13,9 +13,11 @@
 import type { ChatAttachment, OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type UIEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { UIEvent } from 'react';
 
-import { ConversationViewContext, type ConversationViewSettings } from '../context.ts';
+import { ConversationViewContext } from '../context.ts';
+import type { ConversationViewSettings } from '../context.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { timelineRows } from './rows.ts';
@@ -38,7 +40,7 @@ export interface ConversationTimelineProps {
    * The origins images may load from (`https://assets.sprocket.test`). By default none: an image
    * on any other origin is not fetched, and is drawn as a link naming its host.
    */
-  readonly imageOrigins?: ReadonlyArray<string> | undefined;
+  readonly imageOrigins?: readonly string[] | undefined;
   /** A `data:` or `blob:` URL the app made for an attachment's preview (`ConversationViewSettings`). */
   readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
   readonly 'aria-label'?: string | undefined;
@@ -78,6 +80,7 @@ export function ConversationTimeline({
   const following = useRef(true);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
 
+  // oxlint-disable-next-line react/incompatible-library -- the virtualizer's own functions change with every measure, which the React Compiler cannot memoize, so this component stays uncompiled
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -103,6 +106,7 @@ export function ConversationTimeline({
 
   // After every change of what is drawn (a row added, a row measured taller), keep the end in
   // sight if the view was following it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rows and their measured size are what it runs after, not what it reads
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null || !following.current) return;
@@ -125,7 +129,13 @@ export function ConversationTimeline({
             {line}
           </div>
         )}
-        <div aria-label={ariaLabel} className="cui-timeline" onScroll={onScroll} ref={scroller} role="log">
+        <div
+          aria-label={ariaLabel}
+          className="cui-timeline"
+          onScroll={onScroll}
+          ref={scroller}
+          role="log"
+        >
           {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
           <div className="cui-timeline-rows" style={{ height: totalSize }}>
             {virtualizer.getVirtualItems().map((virtualRow) => {

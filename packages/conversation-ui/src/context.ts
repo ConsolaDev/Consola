@@ -1,7 +1,8 @@
 import type { ChatAttachment } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
-import { type ImagePolicy, NO_IMAGES } from './markdown/imagePolicy.ts';
+import { NO_IMAGES } from './markdown/imagePolicy.ts';
+import type { ImagePolicy } from './markdown/imagePolicy.ts';
 
 /** What the embedding app decides for every item the view draws. */
 export interface ConversationViewSettings {

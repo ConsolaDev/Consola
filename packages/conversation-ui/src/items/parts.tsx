@@ -19,11 +19,7 @@ export interface ItemRowProps {
 /** One row of the timeline: what each item's view draws inside. */
 export function ItemRow({ kind, status, tone = 'plain', children }: ItemRowProps) {
   return (
-    <div
-      className={`cui-item cui-tone-${tone}`}
-      data-item-kind={kind}
-      data-item-status={status}
-    >
+    <div className={`cui-item cui-tone-${tone}`} data-item-kind={kind} data-item-status={status}>
       {children}
     </div>
   );
@@ -52,7 +48,13 @@ export function StatusBadge({ status }: { readonly status: ItemStatus }) {
 }
 
 /** A label of the app's own, with a colour: `Approved`, `Waiting for you`. */
-export function Tag({ color, children }: { readonly color: BadgeColor; readonly children: ReactNode }) {
+export function Tag({
+  color,
+  children,
+}: {
+  readonly color: BadgeColor;
+  readonly children: ReactNode;
+}) {
   return (
     <Badge className="cui-status" color={color} size="1" variant="soft">
       {children}

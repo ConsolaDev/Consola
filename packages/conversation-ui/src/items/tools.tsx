@@ -15,15 +15,19 @@ import { Markdown } from '../markdown/Markdown.tsx';
 import type { ItemOf } from './messages.tsx';
 import { count, Disclosure, ItemHeader, ItemRow, Preformatted, Tag } from './parts.tsx';
 
-/** An address an agent or a page named, as a link that says where it goes. */
-function ExternalLink({ href, children }: { readonly href: string; readonly children: string }) {
-  let host: string | null = null;
+/** The host of a web address, or null for any other. */
+function webHost(href: string): string | null {
   try {
     const url = new URL(href);
-    host = url.protocol === 'http:' || url.protocol === 'https:' ? url.host : null;
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.host : null;
   } catch {
-    host = null;
+    return null;
   }
+}
+
+/** An address an agent or a page named, as a link that says where it goes. */
+function ExternalLink({ href, children }: { readonly href: string; readonly children: string }) {
+  const host = webHost(href);
   if (host === null) return <span>{children}</span>;
   return (
     <a className="cui-link" href={href} rel="noopener noreferrer" target="_blank" title={href}>
@@ -70,6 +74,7 @@ function Diff({ text }: { readonly text: string }) {
   return (
     <pre className="cui-pre cui-diff">
       {lines.map((line, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines never reorder; a line's place is its identity
         <span className={diffLineClass(line)} key={index}>
           {line}
           {'\n'}
@@ -179,18 +184,25 @@ export function WebSearchView({ item }: { readonly item: ItemOf<'web_search'> })
     <ItemRow kind={item.type} status={item.status} tone="work">
       <ItemHeader
         detail={item.results === undefined ? undefined : count(results.length, 'result', 'results')}
-        label={queries.length === 0 ? (item.title ?? 'Searched the web') : `Searched the web for ${queries.map((query) => `“${query}”`).join(', ')}`}
+        label={
+          queries.length === 0
+            ? (item.title ?? 'Searched the web')
+            : `Searched the web for ${queries.map((query) => `“${query}”`).join(', ')}`
+        }
         status={item.status}
       />
       {results.length === 0 ? null : (
         <Disclosure summary="Results">
           <ul className="cui-list">
             {results.map((result, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: results never reorder, and two may name one address
               <li key={index}>
                 {result.url === undefined ? (
                   <span>{result.title ?? 'Untitled'}</span>
                 ) : (
-                  <ExternalLink href={result.url}>{result.title?.trim() || result.url}</ExternalLink>
+                  <ExternalLink href={result.url}>
+                    {result.title?.trim() || result.url}
+                  </ExternalLink>
                 )}
                 {result.snippet?.trim() ? (
                   <div className="cui-muted cui-snippet">{result.snippet}</div>
@@ -215,7 +227,9 @@ export function DynamicToolView({ item }: { readonly item: ItemOf<'dynamic_tool'
           <ItemHeader label={`${app.server} · ${app.tool}`} status={item.status}>
             <Tag color="gray">App</Tag>
           </ItemHeader>
-          <div className="cui-item-detail">This tool has an app of its own, which this view does not draw yet.</div>
+          <div className="cui-item-detail">
+            This tool has an app of its own, which this view does not draw yet.
+          </div>
         </div>
       </ItemRow>
     );

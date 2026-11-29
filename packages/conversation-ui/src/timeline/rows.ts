@@ -26,7 +26,7 @@ const isQueuedMessage = (item: OrchestrationV2TurnItem): boolean =>
 
 export function timelineRows(
   projection: OrchestrationV2ThreadProjection | null,
-): ReadonlyArray<TimelineRow> {
+): readonly TimelineRow[] {
   if (projection === null) return [];
   const rows = projection.visibleTurnItems;
   const visible = createOrchestrationV2TurnItemVisibility({

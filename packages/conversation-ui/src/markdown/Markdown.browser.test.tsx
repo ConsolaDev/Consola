@@ -95,7 +95,9 @@ describe('what the allowlist keeps', () => {
     );
     const drawn = container.querySelector('.cui-markdown');
     expect(drawn?.querySelectorAll('td')).toHaveLength(2);
-    const boxes = [...(drawn?.querySelectorAll('input[type="checkbox"]') ?? [])] as HTMLInputElement[];
+    const boxes = [
+      ...(drawn?.querySelectorAll('input[type="checkbox"]') ?? []),
+    ] as HTMLInputElement[];
     expect(boxes.map((box) => [box.checked, box.disabled])).toEqual([
       [true, true],
       [false, true],
@@ -148,15 +150,25 @@ describe('images', () => {
     );
     await imagesSettled(container);
     await expect
-      .poll(async () => (await commands.imageServerRequests()).filter((line) => line.includes('/allowed/')).length, {
-        timeout: 10_000,
-      })
+      .poll(
+        async () =>
+          (await commands.imageServerRequests()).filter((line) => line.includes('/allowed/'))
+            .length,
+        {
+          timeout: 10_000,
+        },
+      )
       .toBeGreaterThanOrEqual(5);
     // Give a late request time to show.
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    const drawnSources = [...container.querySelectorAll('img')].map((image) => image.currentSrc || image.src);
-    expect(drawnSources.every((src) => src.startsWith(`${allowed}/allowed/`)), drawnSources.join('\n')).toBe(true);
+    const drawnSources = [...container.querySelectorAll('img')].map(
+      (image) => image.currentSrc || image.src,
+    );
+    expect(
+      drawnSources.every((src) => src.startsWith(`${allowed}/allowed/`)),
+      drawnSources.join('\n'),
+    ).toBe(true);
     expect(container.querySelector('img[srcset]')).toBeNull();
     // The picture whose source is allowed draws that source, as the browser chooses it.
     expect(drawnSources).toContain(`${allowed}/allowed/picture-source.png`);
@@ -165,16 +177,20 @@ describe('images', () => {
 
     const requested = await commands.pageRequests();
     expect(requested.filter((url) => url.includes('/blocked/'))).toEqual([]);
-    expect((await commands.imageServerRequests()).filter((line) => line.includes('/blocked/'))).toEqual([]);
+    expect(
+      (await commands.imageServerRequests()).filter((line) => line.includes('/blocked/')),
+    ).toEqual([]);
 
-    const refused = [...container.querySelectorAll('[data-blocked-image]')].map((element) => element.textContent);
+    const refused = [...container.querySelectorAll('[data-blocked-image]')].map(
+      (element) => element.textContent,
+    );
     expect(refused).toEqual([
       `Image not loaded: blocked mdlocalhost:${port}`,
       `Image not loaded: blocked htmllocalhost:${port}`,
       'Image not loaded: data',
       'Image not loaded: relative',
     ]);
-    for (const link of container.querySelectorAll('a[data-blocked-image]') as NodeListOf<HTMLAnchorElement>) {
+    for (const link of container.querySelectorAll<HTMLAnchorElement>('a[data-blocked-image]')) {
       expect(link.rel.split(' ').sort()).toEqual(['noopener', 'noreferrer']);
     }
   });
@@ -182,7 +198,9 @@ describe('images', () => {
   it('load from nowhere by default', async () => {
     const before = (await commands.pageRequests()).length;
     const { container } = await render(
-      <Markdown text={`![a](http://127.0.0.1:${port}/blocked/default.png) <img src="http://127.0.0.1:${port}/blocked/default-html.png">`} />,
+      <Markdown
+        text={`![a](http://127.0.0.1:${port}/blocked/default.png) <img src="http://127.0.0.1:${port}/blocked/default-html.png">`}
+      />,
     );
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(container.querySelector('img')).toBeNull();

@@ -9,7 +9,11 @@ import { Markdown } from '../markdown/Markdown.tsx';
 import type { ItemOf } from './messages.tsx';
 import { Disclosure, ItemHeader, ItemRow, Tag } from './parts.tsx';
 
-export function RunInterruptRequestView({ item }: { readonly item: ItemOf<'run_interrupt_request'> }) {
+export function RunInterruptRequestView({
+  item,
+}: {
+  readonly item: ItemOf<'run_interrupt_request'>;
+}) {
   return (
     <ItemRow kind={item.type} status={item.status}>
       <ItemHeader label={item.message.trim() || 'Stopping the turn'} status={item.status} />
@@ -20,7 +24,11 @@ export function RunInterruptRequestView({ item }: { readonly item: ItemOf<'run_i
   );
 }
 
-export function RunInterruptResultView({ item }: { readonly item: ItemOf<'run_interrupt_result'> }) {
+export function RunInterruptResultView({
+  item,
+}: {
+  readonly item: ItemOf<'run_interrupt_result'>;
+}) {
   return (
     <ItemRow kind={item.type} status={item.status}>
       <ItemHeader label={item.message.trim() || 'The turn stopped'} />
@@ -102,7 +110,10 @@ export function HandoffView({ item }: { readonly item: ItemOf<'handoff'> }) {
   const target = item.toModel ?? item.toProviderInstanceId;
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader label={`Handed over to ${target}`} detail={`with ${HANDOFF_STRATEGIES[item.strategy]}`} />
+      <ItemHeader
+        label={`Handed over to ${target}`}
+        detail={`with ${HANDOFF_STRATEGIES[item.strategy]}`}
+      />
       {item.summary?.trim() ? (
         <Disclosure summary="What was handed over">
           <Markdown className="cui-muted" text={item.summary} />

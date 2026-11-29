@@ -110,9 +110,9 @@ const sourceFiles = walk(SRC)
   .filter((file) => !isTest(file));
 
 interface Reading {
-  readonly specifiers: ReadonlyArray<string>;
-  readonly globals: ReadonlyArray<string>;
-  readonly sinks: ReadonlyArray<string>;
+  readonly specifiers: readonly string[];
+  readonly globals: readonly string[];
+  readonly sinks: readonly string[];
   readonly unsafeLinks: number;
 }
 
@@ -137,7 +137,9 @@ function read(file: string): Reading {
         (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
     ) {
       const [argument] = node.arguments;
-      specifiers.push(argument !== undefined && ts.isStringLiteral(argument) ? argument.text : '<dynamic>');
+      specifiers.push(
+        argument !== undefined && ts.isStringLiteral(argument) ? argument.text : '<dynamic>',
+      );
     }
     if (ts.isIdentifier(node)) {
       const { parent } = node;

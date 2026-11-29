@@ -14,12 +14,8 @@
  */
 import type { Element, ElementContent, Root, RootContent } from 'hast';
 
-import {
-  type ImagePolicy,
-  imageHost,
-  imageSourceAllowed,
-  srcsetAllowed,
-} from './imagePolicy.ts';
+import { imageHost, imageSourceAllowed, srcsetAllowed } from './imagePolicy.ts';
+import type { ImagePolicy } from './imagePolicy.ts';
 
 const text = (value: string): ElementContent => ({ type: 'text', value });
 

@@ -96,7 +96,7 @@ describe('a long conversation', () => {
     );
     await frames();
     expect(scroller.scrollTop).toBeLessThan(200);
-    const back = view.container.querySelector('.cui-to-end') as HTMLButtonElement | null;
+    const back = view.container.querySelector<HTMLButtonElement>('.cui-to-end');
     expect(back?.textContent).toBe('Jump to the latest');
     // Offered, never focused by itself.
     expect(document.activeElement).not.toBe(back);
@@ -131,7 +131,9 @@ describe('where the thread stands', () => {
     expect(failed.container.querySelector('[role="status"]')?.textContent).toBe(
       'This session does not serve that thread.',
     );
-    const empty = await render(<ConversationTimeline projection={projectionOf([])} status="live" />);
+    const empty = await render(
+      <ConversationTimeline projection={projectionOf([])} status="live" />,
+    );
     expect(empty.container.textContent).toContain('Nothing has been said yet.');
   });
 });

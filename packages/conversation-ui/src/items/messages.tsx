@@ -11,7 +11,7 @@ export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
   { type: K }
 >;
 
-function Attachments({ attachments }: { readonly attachments: ReadonlyArray<ChatAttachment> }) {
+function Attachments({ attachments }: { readonly attachments: readonly ChatAttachment[] }) {
   const { attachmentPreviewUrl } = useConversationView();
   if (attachments.length === 0) return null;
   return (
@@ -23,7 +23,10 @@ function Attachments({ attachments }: { readonly attachments: ReadonlyArray<Chat
           'sizeBytes' in attachment && typeof attachment.sizeBytes === 'number'
             ? formatBytes(attachment.sizeBytes)
             : null;
-        const name = 'name' in attachment && typeof attachment.name === 'string' ? attachment.name : 'Attachment';
+        const name =
+          'name' in attachment && typeof attachment.name === 'string'
+            ? attachment.name
+            : 'Attachment';
         return (
           <li className="cui-attachment" key={attachment.id}>
             {preview !== undefined && attachmentPreviewAllowed(preview) ? (
@@ -69,7 +72,9 @@ export function AssistantMessageView({ item }: { readonly item: ItemOf<'assistan
       <div className="cui-assistant-message" aria-busy={item.streaming}>
         <Markdown text={item.text} />
         <Attachments attachments={item.attachments ?? []} />
-        {item.streaming ? <span aria-label="Writing" className="cui-streaming" role="status" /> : null}
+        {item.streaming ? (
+          <span aria-label="Writing" className="cui-streaming" role="status" />
+        ) : null}
       </div>
     </ItemRow>
   );

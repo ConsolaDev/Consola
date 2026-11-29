@@ -19,7 +19,7 @@ export const NO_IMAGES: ImagePolicy = { origins: new Set() };
  * Anything that is not an http or https URL is left out, so a typo allows nothing rather than
  * everything.
  */
-export function makeImagePolicy(origins: ReadonlyArray<string> = []): ImagePolicy {
+export function makeImagePolicy(origins: readonly string[] = []): ImagePolicy {
   const allowed = new Set<string>();
   for (const origin of origins) {
     const url = parseAbsolute(origin);
@@ -53,7 +53,7 @@ export function imageSourceAllowed(policy: ImagePolicy, src: string): boolean {
  * The image URLs of a `srcset`, read as HTML reads one: candidates separated by commas, each a
  * URL then optional descriptors, where a URL may itself hold commas and ends at whitespace.
  */
-export function srcsetUrls(srcset: string): ReadonlyArray<string> {
+export function srcsetUrls(srcset: string): readonly string[] {
   const urls: string[] = [];
   let position = 0;
   const length = srcset.length;

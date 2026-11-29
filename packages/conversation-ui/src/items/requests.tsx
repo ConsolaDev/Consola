@@ -58,7 +58,8 @@ export function ApprovalRequestView({ item }: { readonly item: ItemOf<'approval_
 }
 
 export function UserInputRequestView({ item }: { readonly item: ItemOf<'user_input_request'> }) {
-  const answer = item.questionAnswer === undefined ? null : getQuestionAnswerPreview(item.questionAnswer);
+  const answer =
+    item.questionAnswer === undefined ? null : getQuestionAnswerPreview(item.questionAnswer);
   const waiting = answer === null && (item.status === 'pending' || item.status === 'waiting');
   return (
     <ItemRow kind={item.type} status={item.status} tone="request">

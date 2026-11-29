@@ -87,10 +87,16 @@ describe('srcsetUrls', () => {
 describe('srcsetAllowed', () => {
   it('allows a srcset only when every image in it is allowed', () => {
     expect(
-      srcsetAllowed(policy, 'https://assets.sprocket.test/a.png 1x, https://assets.sprocket.test/b.png 2x'),
+      srcsetAllowed(
+        policy,
+        'https://assets.sprocket.test/a.png 1x, https://assets.sprocket.test/b.png 2x',
+      ),
     ).toBe(true);
     expect(
-      srcsetAllowed(policy, 'https://assets.sprocket.test/a.png 1x, https://evil.sprocket.test/b.png 2x'),
+      srcsetAllowed(
+        policy,
+        'https://assets.sprocket.test/a.png 1x, https://evil.sprocket.test/b.png 2x',
+      ),
     ).toBe(false);
     expect(srcsetAllowed(policy, '')).toBe(false);
   });

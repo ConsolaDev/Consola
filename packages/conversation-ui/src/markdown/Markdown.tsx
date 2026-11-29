@@ -6,8 +6,10 @@
  * React elements (`react-markdown`), never an HTML string set on the page.
  */
 import type { Element, ElementContent } from 'hast';
-import { memo, type ComponentProps, type ReactNode, useMemo } from 'react';
-import ReactMarkdown, { type Components, type ExtraProps, type Options } from 'react-markdown';
+import { memo, useMemo } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import type { Components, ExtraProps, Options } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
@@ -104,7 +106,14 @@ export function BlockedImage({ src, alt }: { readonly src?: unknown; readonly al
   );
 }
 
-function MarkdownImage({ node: _node, src, srcSet, alt, width, height }: ComponentProps<'img'> & ExtraProps) {
+function MarkdownImage({
+  node: _node,
+  src,
+  srcSet,
+  alt,
+  width,
+  height,
+}: ComponentProps<'img'> & ExtraProps) {
   const { imagePolicy } = useConversationView();
   if (
     typeof src !== 'string' ||
@@ -127,7 +136,12 @@ function MarkdownImage({ node: _node, src, srcSet, alt, width, height }: Compone
   );
 }
 
-function MarkdownSource({ node: _node, srcSet, media, type }: ComponentProps<'source'> & ExtraProps) {
+function MarkdownSource({
+  node: _node,
+  srcSet,
+  media,
+  type,
+}: ComponentProps<'source'> & ExtraProps) {
   const { imagePolicy } = useConversationView();
   if (srcSet === undefined || !srcsetAllowed(imagePolicy, srcSet)) return null;
   return <source media={media} srcSet={srcSet} type={type} />;
@@ -157,7 +171,11 @@ export interface MarkdownProps {
 function MarkdownView({ text, className }: MarkdownProps): ReactNode {
   const { imagePolicy } = useConversationView();
   const rehypePlugins = useMemo<NonNullable<Options['rehypePlugins']>>(
-    () => [rehypeRaw, [rehypeSanitize, CONVERSATION_SANITIZE_SCHEMA], [rehypeImagePolicy, imagePolicy]],
+    () => [
+      rehypeRaw,
+      [rehypeSanitize, CONVERSATION_SANITIZE_SCHEMA],
+      [rehypeImagePolicy, imagePolicy],
+    ],
     [imagePolicy],
   );
   return (

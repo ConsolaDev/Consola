@@ -10,9 +10,6 @@ import {
   ContextHandoffId,
   MessageId,
   NodeId,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
   PlanId,
   ProjectId,
   ProviderDriverKind,
@@ -22,6 +19,11 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+} from '@consola/conversation';
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 
@@ -88,7 +90,7 @@ export const assistantMessage = (
 });
 
 /** One item of every kind the wire has, each with what a host fills in. */
-export const ITEM_FIXTURES: { readonly [K in TurnItemKind]: ItemOf<K> } = {
+export const ITEM_FIXTURES = {
   notification: {
     ...itemBase('notification', 0),
     type: 'notification',
@@ -159,7 +161,8 @@ export const ITEM_FIXTURES: { readonly [K in TurnItemKind]: ItemOf<K> } = {
     fileName: 'src/catalog/search.test.ts',
     additions: 2,
     deletions: 1,
-    diffStr: '@@ -10,3 +10,4 @@\n-  await sleep(1000);\n+  await clock.advance(1000);\n+  expect(results).toHaveLength(3);\n   done();',
+    diffStr:
+      '@@ -10,3 +10,4 @@\n-  await sleep(1000);\n+  await clock.advance(1000);\n+  expect(results).toHaveLength(3);\n   done();',
   },
   command_execution: {
     ...itemBase('command-execution', 8),
@@ -173,7 +176,12 @@ export const ITEM_FIXTURES: { readonly [K in TurnItemKind]: ItemOf<K> } = {
     type: 'file_search',
     pattern: 'sleep(',
     results: [
-      { fileName: 'src/catalog/search.test.ts', line: 10, column: 9, preview: 'await sleep(1000);' },
+      {
+        fileName: 'src/catalog/search.test.ts',
+        line: 10,
+        column: 9,
+        preview: 'await sleep(1000);',
+      },
       { fileName: 'src/catalog/index.test.ts', line: 4, preview: 'await sleep(50);' },
     ],
   },
@@ -202,9 +210,7 @@ export const ITEM_FIXTURES: { readonly [K in TurnItemKind]: ItemOf<K> } = {
     type: 'checkpoint',
     checkpointId: CheckpointId.make('checkpoint-sprocket-1'),
     scopeId: CheckpointScopeId.make('scope-sprocket-1'),
-    files: [
-      { path: 'src/catalog/search.test.ts', kind: 'modified', additions: 2, deletions: 1 },
-    ],
+    files: [{ path: 'src/catalog/search.test.ts', kind: 'modified', additions: 2, deletions: 1 }],
   },
   run_interrupt_request: {
     ...itemBase('run-interrupt-request', 13, 'running'),
@@ -312,7 +318,7 @@ export const ITEM_FIXTURES: { readonly [K in TurnItemKind]: ItemOf<K> } = {
     input: { ticket: 'CAT-42' },
     output: 'CAT-42: The search test is flaky.',
   },
-};
+} satisfies { readonly [K in TurnItemKind]: ItemOf<K> };
 
 /** A tool whose output names an MCP app of its own (drawn as a placeholder until 42.42). */
 export const MCP_APP_TOOL: ItemOf<'dynamic_tool'> = {
@@ -334,7 +340,7 @@ export const MCP_APP_TOOL: ItemOf<'dynamic_tool'> = {
 
 /** The thread every fixture belongs to, holding `items` in order. */
 export function projectionOf(
-  items: ReadonlyArray<OrchestrationV2TurnItem>,
+  items: readonly OrchestrationV2TurnItem[],
 ): OrchestrationV2ThreadProjection {
   const projectId = ProjectId.make('project-sprocket');
   const rows: OrchestrationV2ProjectedTurnItem[] = items.map((item, position) => ({

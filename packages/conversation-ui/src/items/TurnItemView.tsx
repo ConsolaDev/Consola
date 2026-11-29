@@ -5,17 +5,18 @@
  * before its view lands) is drawn as a plain row that says so, never as nothing.
  */
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
-import { type ComponentType, memo } from 'react';
+import { memo } from 'react';
+import type { ComponentType } from 'react';
 
 import {
   AssistantMessageView,
-  type ItemOf,
   NotificationView,
   ProposedPlanView,
   ReasoningView,
   TodoListView,
   UserMessageView,
 } from './messages.tsx';
+import type { ItemOf } from './messages.tsx';
 import {
   CompactionView,
   ErrorView,
@@ -77,24 +78,31 @@ export const ITEM_VIEWS: ItemViews = {
   dynamic_tool: DynamicToolView,
 };
 
+function hasView(type: unknown): type is TurnItemKind {
+  return typeof type === 'string' && Object.hasOwn(ITEM_VIEWS, type);
+}
+
 /** Every kind the view draws, in the wire's order. */
-export const DRAWN_KINDS: ReadonlyArray<TurnItemKind> = Object.keys(ITEM_VIEWS) as TurnItemKind[];
+export const DRAWN_KINDS: readonly TurnItemKind[] = Object.keys(ITEM_VIEWS).filter(hasView);
 
 /** An item whose kind no view draws: its kind and title, as plain text. */
-export function UnknownItemView({ item }: { readonly item: { readonly type?: unknown; readonly title?: unknown } }) {
+export function UnknownItemView({
+  item,
+}: {
+  readonly item: { readonly type?: unknown; readonly title?: unknown };
+}) {
   const kind = typeof item.type === 'string' && item.type !== '' ? item.type : 'unknown';
   const title = typeof item.title === 'string' && item.title.trim() !== '' ? item.title : null;
   return (
     <ItemRow kind={kind}>
       <div className="cui-unknown" data-unknown-item="">
-        <ItemHeader label={title ?? 'An item this view does not draw yet'} detail={kind.replaceAll('_', ' ')} />
+        <ItemHeader
+          label={title ?? 'An item this view does not draw yet'}
+          detail={kind.replaceAll('_', ' ')}
+        />
       </div>
     </ItemRow>
   );
-}
-
-function hasView(type: unknown): type is TurnItemKind {
-  return typeof type === 'string' && Object.hasOwn(ITEM_VIEWS, type);
 }
 
 function TurnItem({ item }: { readonly item: OrchestrationV2TurnItem }) {
