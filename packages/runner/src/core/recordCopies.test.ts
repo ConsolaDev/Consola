@@ -82,7 +82,7 @@ const refused = (sequence: number): RecordRefusal => ({
 
 /** Copies already greeted by a connection, so what they build goes at once. */
 const connected = (limits: Partial<RecordCopyLimits> = {}, atMs = 0): RecordCopies => {
-  const copies = new RecordCopies(limits);
+  const copies = new RecordCopies({ limits });
   copies.greeted(atMs);
   return copies;
 };
@@ -502,7 +502,7 @@ describe('RecordCopies', () => {
   });
 
   it('gives a copy up once its oldest message has gone unacknowledged for an hour of time connected, and only connected', () => {
-    const copies = new RecordCopies({ giveUpMs: 1000, overdueMs: 1_000_000 });
+    const copies = new RecordCopies({ limits: { giveUpMs: 1000, overdueMs: 1_000_000 } });
     copies.greeted(0);
     copies.take(SESSION, headLine(), 0);
     copies.tick(WAIT);
@@ -521,7 +521,7 @@ describe('RecordCopies', () => {
 
   it('gives a copy up rather than send its oldest message more than sixty times', () => {
     expect(RECORD_COPY_LIMITS.sendsMax).toBe(60);
-    const copies = new RecordCopies({ sendsMax: 3 });
+    const copies = new RecordCopies({ limits: { sendsMax: 3 } });
     copies.take(SESSION, headLine(), 0);
     copies.tick(WAIT);
     // A socket that drops and comes back: each hello sends it again.
@@ -540,7 +540,7 @@ describe('RecordCopies', () => {
   });
 
   it('drops its oldest copies past what the runner may hold, each logged, and keeps the rest', () => {
-    const copies = new RecordCopies({ holdsMaxBytes: 2500 });
+    const copies = new RecordCopies({ limits: { holdsMaxBytes: 2500 } });
     const big = (n: number) => eventLine(event(n, 'z'.repeat(1000)));
     // No connection: nothing is acknowledged, so everything is held.
     copies.take(SESSION, headLine(SESSION), 0);
@@ -571,5 +571,94 @@ describe('RecordCopies', () => {
     ]);
     expect(copies.answer(resend(5), WAIT).send).toEqual([]);
     expect(numbersIn(copies.greeted(WAIT))).toEqual([0]);
+  });
+});
+
+describe("RecordCopies and the runner's secrets", () => {
+  const GIT_TOKEN = 'ghp_sprocketGitToken0123';
+  const API_KEY = 'sk-ant-sprocket-0123';
+  // One JSON has to escape, and one a URL encodes.
+  const ODD = 'odd"secret\\sprocket/0123';
+  const SECRETS = [GIT_TOKEN, API_KEY, ODD];
+
+  it('takes them out of every string and key of what a record line carries, before anything is held, and keeps the JSON whole', () => {
+    const copies = new RecordCopies({ secrets: SECRETS });
+    copies.greeted(0);
+    const fields = JSON.stringify({
+      sequence: 1,
+      type: 'thread.message',
+      text: `cloned with https://x-access-token:${GIT_TOKEN}@github.com/sprocket/catalog-portal`,
+      tool: { output: [`ANTHROPIC_API_KEY=${API_KEY}`, 42, true, null], [`by-${API_KEY}`]: 'key' },
+      quoted: `it said ${ODD}, and ${encodeURIComponent(ODD)}`,
+    });
+    // As a line's JSON reads it: `__proto__` an own key, as `JSON.parse` makes one.
+    const leaky: unknown = JSON.parse(`{"__proto__":"kept as its own key",${fields.slice(1)}`);
+    const clean = event(2);
+    const sent: string[] = [];
+    const say = (step: RecordStep) => sent.push(...step.send);
+    say(copies.take(SESSION, headLine(), 0));
+    say(copies.take(SESSION, eventLine(leaky), 0));
+    say(copies.take(SESSION, eventLine(clean), 0));
+    say(
+      copies.take(
+        SESSION,
+        documentLine({ ...DOCUMENT, attachmentId: `attachment-${GIT_TOKEN}` }),
+        0,
+      ),
+    );
+    say(copies.take(SESSION, doneLine('whole', 2, 1), 0));
+    say(copies.end(SESSION, ENDED_AT, 1));
+    const text = sent.join('\n');
+    for (const secret of SECRETS) {
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(JSON.stringify(secret).slice(1, -1));
+      expect(text).not.toContain(encodeURIComponent(secret));
+    }
+    const [batch, seal] = sentIn({ send: sent, log: [] });
+    expect(batch).toMatchObject({
+      part: {
+        events: [
+          {
+            sequence: 1,
+            type: 'thread.message',
+            text: 'cloned with https://x-access-token:[redacted]@github.com/sprocket/catalog-portal',
+            tool: {
+              output: ['ANTHROPIC_API_KEY=[redacted]', 42, true, null],
+              'by-[redacted]': 'key',
+            },
+            quoted: 'it said [redacted], and [redacted]',
+          },
+          clean,
+        ],
+        appDocuments: [{ ...DOCUMENT, attachmentId: 'attachment-[redacted]' }],
+      },
+    });
+    const [first] = batch?.type === 'record.batch' ? batch.part.events : [];
+    expect(Object.hasOwn(first as object, '__proto__')).toBe(true);
+    // The counts are the lines', which the scrub leaves alone: the record is whole.
+    expect(seal).toMatchObject({ type: 'record.seal', end: { cutOff: null } });
+  });
+
+  it('measures what it holds after the scrub', () => {
+    const long = 'S'.repeat(900);
+    const copies = new RecordCopies({ limits: { batchMaxBytes: 1000 }, secrets: [long] });
+    copies.greeted(0);
+    copies.take(SESSION, headLine(), 0);
+    // As printed it fits in no batch; scrubbed, beside the head.
+    copies.take(SESSION, eventLine({ text: long }), 0);
+    copies.take(SESSION, doneLine('whole', 1), 0);
+    const [batch, seal] = sentIn(copies.end(SESSION, ENDED_AT, 1));
+    expect(batch).toMatchObject({ sequence: 0, part: { events: [{ text: '[redacted]' }] } });
+    expect(seal).toMatchObject({ sequence: 1, end: { cutOff: null } });
+  });
+
+  it("ends the copy of a head whose thread held a secret, which then names no session's", () => {
+    const copies = new RecordCopies({ secrets: [SESSION] });
+    copies.greeted(0);
+    copies.take(SESSION, headLine(), 0);
+    const step = copies.tick(WAIT);
+    expect(step.send).toEqual([]);
+    expect(step.log.join('\n')).toContain('threadId');
+    expect(copies.copyingSessionIds()).toEqual([]);
   });
 });

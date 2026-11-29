@@ -30,6 +30,8 @@ export type RecordCopierOptions = {
   readonly send: (text: string) => boolean;
   /** A line for the runner's log: ids, numbers and reasons, never what a record holds. */
   readonly log: (message: string) => Effect.Effect<void>;
+  /** Every secret the runner holds, taken out of what a record line carries before it is held. */
+  readonly secretValues: readonly string[];
   /** The protocol's bounds and the runner's timing, unless a test shortens them. */
   readonly limits?: Partial<RecordCopyLimits>;
   /** `RECORD_TICK` unless a test shortens it. */
@@ -62,7 +64,10 @@ export type RecordCopier = {
 
 export const makeRecordCopier = (options: RecordCopierOptions): Effect.Effect<RecordCopier> =>
   Effect.sync(() => {
-    const copies = new RecordCopies(options.limits);
+    const copies = new RecordCopies({
+      ...(options.limits === undefined ? {} : { limits: options.limits }),
+      secrets: options.secretValues,
+    });
     const tick = options.tick ?? RECORD_TICK;
 
     /** The copies moved once, at the clock's now, their messages sent in the same move. */

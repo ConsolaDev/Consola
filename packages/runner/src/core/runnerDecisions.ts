@@ -374,6 +374,54 @@ export function scrubSecrets(text: string, secrets: readonly string[]): string {
   return replaceForms(text, secretForms(secrets));
 }
 
+/**
+ * Takes the secrets out of a JSON value a sandbox printed (a record's head, an event, an app
+ * document's entry): out of every string in it, and every key, as `scrubSecrets` takes them out of
+ * text, each made `REDACTED`. It works on the value, never on its JSON text, so what it gives back
+ * is the same JSON with `REDACTED` where a secret was, however a string escaped the secret. Its
+ * forms are worked out once, for every value it scrubs.
+ */
+export class JsonScrubber {
+  private readonly forms: readonly string[];
+  /** Each form as `JSON.stringify` writes it inside a string, escaped. */
+  private readonly inJson: readonly string[];
+
+  constructor(secrets: readonly string[]) {
+    this.forms = secretForms(secrets);
+    this.inJson = this.forms.map((form) => JSON.stringify(form).slice(1, -1));
+  }
+
+  /**
+   * Whether `json`, a value's JSON as `JSON.stringify` writes it, may hold a secret: a form, as it
+   * is or escaped, occurs in it. One that holds none needs no scrubbing.
+   */
+  mayHold(json: string): boolean {
+    return (
+      this.forms.some((form) => json.includes(form)) ||
+      this.inJson.some((form) => json.includes(form))
+    );
+  }
+
+  /**
+   * `value` with every secret taken out of its strings and keys; numbers, booleans and null as
+   * they are. Throws on a value nested too deep to walk, as `JSON.stringify` does.
+   */
+  scrub(value: unknown): unknown {
+    if (typeof value === 'string') return replaceForms(value, this.forms);
+    if (Array.isArray(value)) return value.map((item) => this.scrub(item));
+    if (value !== null && typeof value === 'object') {
+      // `Object.fromEntries` makes each key an own property, `__proto__` included.
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [
+          replaceForms(key, this.forms),
+          this.scrub(item),
+        ]),
+      );
+    }
+    return value;
+  }
+}
+
 /** `text` with the start of a secret it ends in (`SECRET_FRAGMENT_MIN` or more) redacted. */
 const withoutTrailingSecretStart = (text: string, forms: readonly string[]): string => {
   let longest = 0;

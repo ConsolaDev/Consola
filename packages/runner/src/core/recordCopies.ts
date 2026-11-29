@@ -9,8 +9,11 @@
  * (`record.resend`), and when an answer is overdue, until it is acknowledged (`record.ack`), the
  * cell refuses the record (`record.refused`), or the copy is given up.
  *
- * It never opens an event, never assembles the record and never seals it whole: the cell does,
- * from the batches and the seal. A copy is keyed by the session whose sandbox printed the lines,
+ * It never reads an event for what it means, never assembles the record and never seals it whole:
+ * the cell does, from the batches and the seal. What a line carries (the head, each event, each
+ * app document's entry) is scrubbed of the runner's secrets before it is held, in every string and
+ * key, as everything else a sandbox prints is before the cell hears it: the agent can print a
+ * token into its conversation. A copy is keyed by the session whose sandbox printed the lines,
  * never by anything a line says, so a line can only ever add to its own session's record; and
  * every message is read back as the cell will read it before it goes, so a head naming another
  * session's thread ends the copy here instead of costing the cell anything.
@@ -41,7 +44,7 @@ import type {
   RecordResend,
   RecordSeal,
 } from '@consola/runner-protocol';
-import { utf8Length } from './runnerDecisions.ts';
+import { JsonScrubber, utf8Length } from './runnerDecisions.ts';
 
 /**
  * How long the first line of a batch waits for others before its batch is built and sent: a
@@ -177,16 +180,6 @@ const emptyPending = (): Copy['pending'] => ({
   documentsBytes: 0,
 });
 
-/** `value`'s JSON in bytes, or Infinity for one JSON cannot write. */
-const jsonBytes = (value: unknown): number => {
-  try {
-    const text = JSON.stringify(value);
-    return text === undefined ? Number.POSITIVE_INFINITY : utf8Length(text);
-  } catch {
-    return Number.POSITIVE_INFINITY;
-  }
-};
-
 /** A list of items in JSON, given their bytes and how many: their commas between. */
 const listBytes = (bytes: number, count: number): number => bytes + Math.max(0, count - 1);
 
@@ -205,12 +198,42 @@ class Steps {
  */
 export class RecordCopies {
   private readonly limits: RecordCopyLimits;
+  private readonly scrubber: JsonScrubber;
   private readonly copies = new Map<string, Copy>();
   /** When the socket's current connection was greeted, or null while there is none. */
   private connectedSince: number | null = null;
 
-  constructor(limits: Partial<RecordCopyLimits> = {}) {
-    this.limits = { ...RECORD_COPY_LIMITS, ...limits };
+  /**
+   * `secrets` are every secret the runner holds (`secretValuesOf`): what a record line carries is
+   * scrubbed of them before it is held, as everything else a sandbox prints is before the cell
+   * hears it.
+   */
+  constructor(
+    options: {
+      readonly limits?: Partial<RecordCopyLimits>;
+      readonly secrets?: readonly string[];
+    } = {},
+  ) {
+    this.limits = { ...RECORD_COPY_LIMITS, ...options.limits };
+    this.scrubber = new JsonScrubber(options.secrets ?? []);
+  }
+
+  /**
+   * What a line carries of the record (its head, an event, a document), with every secret the
+   * runner holds taken out of its strings and keys (`JsonScrubber`), and its JSON's bytes, as a
+   * batch holds it: measured after the scrub, which can make it longer or shorter. Null for a
+   * value JSON cannot write, or one nested too deep to walk.
+   */
+  private prepared(value: unknown): { readonly value: unknown; readonly bytes: number } | null {
+    try {
+      const text = JSON.stringify(value);
+      if (text === undefined) return null;
+      if (!this.scrubber.mayHold(text)) return { value, bytes: utf8Length(text) };
+      const scrubbed = this.scrubber.scrub(value);
+      return { value: scrubbed, bytes: utf8Length(JSON.stringify(scrubbed)) };
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -257,7 +280,16 @@ export class RecordCopies {
           steps.log.push(`session ${sessionId}: a second record head, left out`);
           break;
         }
-        copy.head = line.head;
+        {
+          // Scrubbed like the rest: a head whose thread held a secret then names no session's,
+          // and its own reader refuses the first batch.
+          const head = this.prepared(line.head);
+          if (head === null) {
+            this.drop(copy, 'its head could not be written', steps);
+            break;
+          }
+          copy.head = head.value as ConversationRecordHead;
+        }
         copy.pendingSince = nowMs;
         break;
       case 'record-event':
@@ -496,11 +528,14 @@ export class RecordCopies {
   /**
    * Takes an event or a document into the next batch. One that does not fit beside what is
    * pending goes in a batch of its own, after the pending one is built; one that fits in no batch
-   * (over the frame limit, or past the record's cap) cuts the copy: nothing more is taken, and
-   * the seal says `too-large`.
+   * (over the frame limit, or past the record's cap), or that JSON cannot write, cuts the copy:
+   * nothing more is taken, and the seal says `too-large`. It is held scrubbed of the runner's
+   * secrets, and measured as it is held.
    */
-  private takeItem(copy: Copy, kind: ItemKind, item: unknown, nowMs: number, steps: Steps): void {
-    const itemBytes = jsonBytes(item);
+  private takeItem(copy: Copy, kind: ItemKind, raw: unknown, nowMs: number, steps: Steps): void {
+    const prepared = this.prepared(raw);
+    const item = prepared?.value;
+    const itemBytes = prepared?.bytes ?? Number.POSITIVE_INFINITY;
     if (!this.fits(copy, this.bytesWith(copy, kind, itemBytes))) {
       if (this.hasPending(copy)) this.flush(copy, nowMs, steps);
       if (copy.dropped) return;

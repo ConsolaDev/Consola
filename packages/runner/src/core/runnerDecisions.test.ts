@@ -1,6 +1,7 @@
 import {
   AGENT_RUN_SUMMARY_MAX,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
+  REDACTED,
   readAgentRunReport,
   SESSION_TEMPLATE,
 } from '@consola/runner-protocol';
@@ -13,6 +14,7 @@ import {
   EndedSessions,
   HostLineBuffer,
   harnessesFromEnv,
+  JsonScrubber,
   lifetimeStopAfterMs,
   MAX_ENDED_SESSIONS,
   MAX_ERROR_LENGTH,
@@ -433,6 +435,42 @@ describe('scrubSecrets', () => {
 
   it('ignores empty secrets', () => {
     expect(scrubSecrets('Repository not found', ['', 'zzz'])).toBe('Repository not found');
+  });
+});
+
+describe('JsonScrubber', () => {
+  const TOKEN = 'ghp_sprocketToken0123';
+  const QUOTED = 'a"b\\c0123';
+
+  it("takes secrets out of a value's strings and keys, and leaves the rest as it was", () => {
+    const scrubber = new JsonScrubber([TOKEN, QUOTED, '']);
+    const value: unknown = JSON.parse(
+      JSON.stringify({
+        [`${TOKEN}-key`]: [`git ${TOKEN}`, encodeURIComponent(QUOTED), 7, false, null],
+        nested: { deeper: { text: `say ${QUOTED}` } },
+      }),
+    );
+    expect(scrubber.scrub(value)).toEqual({
+      [`${REDACTED}-key`]: [`git ${REDACTED}`, REDACTED, 7, false, null],
+      nested: { deeper: { text: `say ${REDACTED}` } },
+    });
+    expect(scrubber.scrub(3)).toBe(3);
+    expect(scrubber.scrub(null)).toBe(null);
+  });
+
+  it('keeps `__proto__` an own key, as `JSON.parse` made it', () => {
+    const scrubbed = new JsonScrubber([TOKEN]).scrub(JSON.parse(`{"__proto__":"${TOKEN}"}`));
+    expect(Object.hasOwn(scrubbed as object, '__proto__')).toBe(true);
+    expect(JSON.stringify(scrubbed)).toBe(`{"__proto__":"${REDACTED}"}`);
+  });
+
+  it("says whether a value's JSON may hold a secret, as it is, URL-encoded or escaped", () => {
+    const scrubber = new JsonScrubber([TOKEN, QUOTED]);
+    expect(scrubber.mayHold(JSON.stringify({ text: 'nothing here' }))).toBe(false);
+    expect(scrubber.mayHold(JSON.stringify({ text: `x${TOKEN}y` }))).toBe(true);
+    expect(scrubber.mayHold(JSON.stringify({ text: `x${QUOTED}y` }))).toBe(true);
+    expect(scrubber.mayHold(JSON.stringify([encodeURIComponent(QUOTED)]))).toBe(true);
+    expect(new JsonScrubber([]).mayHold(JSON.stringify({ text: TOKEN }))).toBe(false);
   });
 });
 

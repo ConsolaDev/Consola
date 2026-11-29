@@ -263,7 +263,11 @@ export const runRunner = (
           offer: args.offer,
           log,
         });
-        const records = yield* makeRecordCopier({ send: socket.sendRecord, log });
+        const records = yield* makeRecordCopier({
+          send: socket.sendRecord,
+          log,
+          secretValues: args.secretValues,
+        });
         const sessions = yield* makeSandboxSessions({
           sandboxes: sandboxesFrom(provider),
           template: args.template,
