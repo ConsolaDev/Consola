@@ -444,8 +444,9 @@ trusted.
 
 ### Vendored t3code
 
-`vendor/t3code/` is t3code's packages and server files, copied byte for byte (MIT, its own
-`LICENSE`). The copy at t3's `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3
+`vendor/t3code/` is what is left of t3code's packages, copied byte for byte (MIT, its own
+`LICENSE`); the server files Track 0 lifted there left it for `@consola/orchestration` and the
+harnesses (42.14, below). The copy at t3's `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3
 again. From the next issue of project 42 ("The t3 fork: Consola's own agent packages") on, the
 port forks each package out of `vendor/t3code/` into Consola's own and edits copied files as it
 forks them, and a change is no longer recorded file by file in `vendor/t3code/UPSTREAM.md`.

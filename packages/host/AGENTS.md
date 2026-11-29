@@ -524,12 +524,14 @@ port does not close an idle chat.
   waits for every socket to end, so a scope closed with a client connected
   would hang. `listenHost` turns it off (`websocket: { clientTracking: false }`).
 
-Nothing under `adapters/` reaches the Cursor SDK beyond the runtime: of the
-lifted modules `rpcServer.ts` imports, only `serverSettings.ts` and
-`orchestration-v2/ThreadManagementService.ts` reach `@consola/harness-cursor`
-at all, through modules the runtime already imports (`serverSettings.ts` →
-`settingsSecrets.ts` → `@consola/harness-cursor/client`, the harness's client
-side, which does not name `@cursor/sdk`; `ThreadManagementService.ts` → the orchestrator's graph, below).
+Nothing under `adapters/` reaches the Cursor SDK, or any harness the host does
+not register: the orchestration's modules `rpcServer.ts` imports
+(`serverSettings.ts`, `orchestration-v2/ThreadManagementService.ts`,
+`provider/ProviderSettingsCatalog.ts`, …) name no harness, which the
+orchestration's `boundary.test.ts` checks along every chain ("No harness the
+host does not register is in its graph", below), and the settings it redacts
+for a client take their secret fields from the forms the host registers
+(`HOST_SETTINGS_FORMS`, through `providerSecretFieldsOf`).
 
 ### The host never starts a CLI in full access
 

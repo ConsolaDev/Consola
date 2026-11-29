@@ -95,13 +95,18 @@ host's boundary test lets only its tests and `testing` ring name them.
 
 Gone with the move (42.14): t3's production composition (`runtimeLayer.ts`'s
 `layerProduction`, which only t3's server ran) and every file only it reached
-(agent session scan and import, workflows, scheduled tasks' service, guest
-shares, worktree branch sync, usage-limit recovery, feedback, issue trackers'
-services, peer links, the MCP toolkits no host serves, the preview browser,
-HTML render, scratch thread promotion, …); agent MCP sign-in
+(agent session scan and import, workflows, scheduled tasks' webhook URL
+tokens, guest shares, worktree branch sync, usage-limit recovery, feedback,
+issue trackers' services, peer links, the MCP toolkits no host serves, the
+preview browser, HTML render, scratch thread promotion, …); agent MCP sign-in
 (`mcpApps/McpSignIn.ts`), left behind as 42.50 (CON-218) decided; the dev
 replay agent; and then every file nothing reached from the host's imports,
-`./testing` and the tests. What is here is that closure.
+`./testing` and the tests. What is here is that closure, so it holds files no
+host runs but a kept file names: the scheduled tasks' service
+(`scheduledTasks/ScheduledTaskService.ts`, with `scheduling/` and its webhook
+helpers) stays because `orchestration-v2/ResourceCleanupService.ts`'s `layer`
+reads it, though the session host composes no such layer and takes
+`ResourceCleanupService`'s default, which cleans nothing up.
 
 What it still imports of t3's copy (`vendor/t3code`), which 42.54 (CON-222)
 cuts (the boundary test's `LEFT_BEHIND`):
