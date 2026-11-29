@@ -630,9 +630,11 @@ it.layer(layerCodexTextGenerationTest)('CodexTextGeneration', (it) => {
             .pipe(
               Effect.tap(() =>
                 fs.stat(imagePath).pipe(
-                  Effect.map((fileInfo) => {
-                    expect(fileInfo.type).toBe('File');
-                  }),
+                  Effect.flatMap((fileInfo) =>
+                    Effect.sync(() => {
+                      expect(fileInfo.type).toBe('File');
+                    }),
+                  ),
                 ),
               ),
               Effect.ensuring(fs.remove(imagePath).pipe(Effect.ignore)),

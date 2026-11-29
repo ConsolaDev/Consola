@@ -100,7 +100,7 @@ function clampPiThinkingLevel(
   availableLevels: readonly PiThinkingLevel[],
 ): PiThinkingLevel | undefined {
   if (typeof input !== 'string') return undefined;
-  const requestedIndex = PI_THINKING_LEVELS.findIndex((level) => level === input);
+  const requestedIndex = (PI_THINKING_LEVELS as readonly string[]).indexOf(input);
   if (requestedIndex === -1) return undefined;
   const exact = availableLevels.find((level) => level === input);
   if (exact !== undefined) return exact;

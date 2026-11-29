@@ -774,7 +774,7 @@ function permissionsResponseFromDecision(input: {
 
 function answerValueToStrings(value: unknown): readonly string[] {
   if (Array.isArray(value)) {
-    return value.map((item) => String(item));
+    return value.map(String);
   }
   if (typeof value === 'string') {
     return [value];
@@ -5839,6 +5839,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             if (payload.review.status !== 'denied' || !payload.targetItemId || !rationale) return;
             const resolved = yield* resolveItemEventContext(payload.turnId);
             if (resolved === undefined) return;
+            // biome-ignore lint/suspicious/noAssignInExpressions: creates the map on first use
             (resolved.context.autoReviewDenials ??= new Map()).set(
               payload.targetItemId,
               `Auto-review denied this command: ${rationale}`,

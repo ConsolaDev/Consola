@@ -46,7 +46,7 @@ const SDK_LOADS = ['@cursor/sdk', '@cursor/sdk/sqlite'];
  * (`requiredThrough`), and its test, which stands in for `node:module`'s `createRequire` to see
  * what the loader asks for.
  */
-const CREATE_REQUIRE_FILES = [SDK_LOADER, 'server/sdk.test.ts'];
+const CREATE_REQUIRE_FILES = new Set([SDK_LOADER, 'server/sdk.test.ts']);
 /** The client side's files: what `./client` and `./settings` load. */
 const CLIENT_FILES = ['client.ts', 'settings.ts', 'usageWindows.ts'];
 
@@ -429,7 +429,7 @@ function violationsOf(file: string, source: string): string[] {
   const loader = file === SDK_LOADER;
 
   const broken = (specifier: string): boolean => {
-    if (specifier === CREATE_REQUIRE) return !CREATE_REQUIRE_FILES.includes(file); // read below
+    if (specifier === CREATE_REQUIRE) return !CREATE_REQUIRE_FILES.has(file); // read below
     if (specifier === NON_LITERAL) return true;
     if (specifier.startsWith('.')) {
       const target = targetOf(file, specifier);

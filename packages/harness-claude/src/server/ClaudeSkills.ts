@@ -643,6 +643,7 @@ const discoverPluginSkillRoots = Effect.fn('discoverPluginSkillRoots')(function*
     return typeof entry.skills === 'string' ? [entry.skills] : entry.skills;
   });
 
+  // oxlint-disable-next-line typescript/require-array-sort-compare -- the registry's entries in the order of their string form, as the CLI reads them
   for (const [key, entries] of Object.entries(installed?.plugins ?? {}).sort()) {
     if (enabledPlugins.get(key) !== true) continue;
     const applicable = yield* Effect.filter(

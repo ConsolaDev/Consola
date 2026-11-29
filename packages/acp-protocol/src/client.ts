@@ -886,7 +886,7 @@ export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* 
   };
 
   const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
-    stdio: stdio,
+    stdio,
     ...(terminationError ? { terminationError } : {}),
     serverRequestMethods: new Set(AcpRpcs.CompatClientRpcs.requests.keys()),
     ...(options.logIncoming !== undefined ? { logIncoming: options.logIncoming } : {}),

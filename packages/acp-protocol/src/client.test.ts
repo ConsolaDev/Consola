@@ -1198,6 +1198,7 @@ it.layer(NodeServices.layer)('@consola/acp-protocol client', (it) => {
         Queue.take(output).pipe(Effect.flatMap(decodeResponse)),
         Queue.take(output).pipe(Effect.flatMap(decodeResponse)),
       ]);
+      // oxlint-disable-next-line typescript/require-array-sort-compare -- strings in code-unit order; only the types allow undefined
       assert.deepEqual(responses.map((response) => response.id).toSorted(), [
         'permission-a',
         'permission-b',

@@ -376,7 +376,7 @@ function splitNullSeparatedPaths(input: string, truncated: boolean): string[] {
   const parts = input.split('\0');
   if (parts.length === 0) return [];
 
-  if (truncated && parts[parts.length - 1]?.length) {
+  if (truncated && parts.at(-1)?.length) {
     parts.pop();
   }
 
@@ -3066,9 +3066,11 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
     if (refreshUpstream) {
       // A detached HEAD prints `HEAD`, which has no upstream to refresh.
       yield* refreshStatusUpstreamIfStale(cwd, headRef.startsWith('refs/') ? headRef : '').pipe(
-        Effect.map((remoteName) => {
-          upstreamRemoteName = remoteName;
-        }),
+        Effect.flatMap((remoteName) =>
+          Effect.sync(() => {
+            upstreamRemoteName = remoteName;
+          }),
+        ),
         Effect.catchTags({
           GitCommandError: (error) =>
             isMissingGitCwdError(error) ? Effect.void : Effect.fail(error),
@@ -3527,6 +3529,7 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
           Effect.mapError(
             (cause) =>
               new GitCommandError({
+                // oxlint-disable-next-line typescript/no-misused-spread -- the new error takes the lock error's fields
                 ...lockError,
                 detail: 'Failed to check the Git index lock.',
                 cause,
@@ -6945,10 +6948,10 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
             }).pipe(
               Effect.andThen(
                 checkOutClonedSubmodules.pipe(
-                  Effect.catch((retryCause) =>
+                  Effect.catch((failure) =>
                     Effect.logWarning('could not check out the submodules that did clone', {
                       worktreePath,
-                      cause: retryCause,
+                      cause: failure,
                     }),
                   ),
                 ),

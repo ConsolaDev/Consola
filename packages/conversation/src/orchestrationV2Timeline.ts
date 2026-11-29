@@ -93,6 +93,7 @@ export function createOrchestrationV2TurnItemVisibility(input: {
   for (const attempt of input.attempts) {
     if (attempt.status !== 'superseded') continue;
     let roots = supersededRoots.get(attempt.runId);
+    // biome-ignore lint/suspicious/noAssignInExpressions: creates the entry on first use
     if (roots === undefined) supersededRoots.set(attempt.runId, (roots = new Set()));
     roots.add(attempt.rootNodeId);
   }

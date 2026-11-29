@@ -152,6 +152,7 @@ function countingFrames(socket: Socket.Socket, onFrames: (count: number) => void
 }
 
 /** @public */
+// oxlint-disable-next-line require-yield -- an Effect.fn body with nothing to wait for
 export const make = Effect.fn('RpcSessionFactory.make')(function* (
   options: RpcSessionOptions = {},
 ) {

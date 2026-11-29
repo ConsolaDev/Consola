@@ -80,6 +80,10 @@ export function decideProviderSessionTransition(input: {
         return { type: 'switch_model_in_session' };
       case 'restart_session':
         return { type: 'restart_and_resume' };
+      case 'create_with_handoff':
+      case 'reject':
+      case undefined:
+        break;
     }
   }
 

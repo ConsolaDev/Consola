@@ -83,6 +83,7 @@ export function withOutputWindow(
     const connected = yield* protocol.clientIds;
     for (const id of clients.keys()) if (!connected.has(id)) clients.delete(id);
     let windows = clients.get(clientId);
+    // biome-ignore lint/suspicious/noAssignInExpressions: creates the entry on first use
     if (!windows) clients.set(clientId, (windows = new Map()));
     if (!windows.has(requestId)) windows.set(requestId, { bytes, sizes: [] });
   });

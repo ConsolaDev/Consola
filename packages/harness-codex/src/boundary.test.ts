@@ -46,7 +46,7 @@ const CLIENT_EFFECT_MODULES: string[] = [];
  * Globals that reach the machine or the network without an import, as harness-core's boundary
  * test lists them for its contract side.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -87,7 +87,7 @@ const MACHINE_GLOBALS = [
   'global',
   'window',
   'self',
-];
+]);
 
 /** The workspace packages any file may import, by their names or their entry points. */
 const WORKSPACE_ALLOWED = [HARNESS_CORE, CONVERSATION, '@consola/codex-protocol'];
@@ -307,7 +307,7 @@ function violationsOf(file: string, source: string): string[] {
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
   const globals = client
-    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))]
+    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.has(name)))]
     : [];
   const keys = effectKeysOf(source, file)
     .filter((key) => !key.startsWith(`${PACKAGE}/`))

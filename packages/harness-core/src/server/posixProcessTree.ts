@@ -83,6 +83,7 @@ export function posixProcessIsZombie(process: PosixProcessIdentity): boolean {
 
 function readLinuxChildPids(pid: number): readonly number[] {
   const childPids = new Set<number>();
+  // oxlint-disable-next-line no-useless-assignment -- TypeScript wants a value before the try that sets it
   let taskIds: readonly string[] = [];
   try {
     taskIds = NodeFS.readdirSync(`/proc/${pid}/task`).filter((entry) =>

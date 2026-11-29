@@ -294,9 +294,11 @@ it.layer(
           Effect.die('installer-reported latest should not make an HTTP request'),
         ),
       ),
-      Effect.map((version) => {
-        expect(version).toBe('1.2.0');
-      }),
+      Effect.flatMap((version) =>
+        Effect.sync(() => {
+          expect(version).toBe('1.2.0');
+        }),
+      ),
     ),
   );
 
@@ -309,9 +311,11 @@ it.layer(
           Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ version: '1.2.3' }))),
         ),
       ),
-      Effect.map((version) => {
-        expect(version).toBe('1.2.3');
-      }),
+      Effect.flatMap((version) =>
+        Effect.sync(() => {
+          expect(version).toBe('1.2.3');
+        }),
+      ),
     ),
   );
 
@@ -346,14 +350,16 @@ it.layer(
           Effect.die('disabled provider update checks should not make an HTTP request'),
         ),
       ),
-      Effect.map((provider) => {
-        expect(provider.versionAdvisory).toMatchObject({
-          status: 'unknown',
-          currentVersion: '1.1.0',
-          latestVersion: null,
-          checkedAt: '2026-04-10T00:00:00.000Z',
-        });
-      }),
+      Effect.flatMap((provider) =>
+        Effect.sync(() => {
+          expect(provider.versionAdvisory).toMatchObject({
+            status: 'unknown',
+            currentVersion: '1.1.0',
+            latestVersion: null,
+            checkedAt: '2026-04-10T00:00:00.000Z',
+          });
+        }),
+      ),
     ),
   );
 
@@ -812,9 +818,11 @@ it.layer(
       env: { PATH: '' },
     }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
-      Effect.map((capabilities) => {
-        expect(capabilities).toEqual(manualPackageTool);
-      }),
+      Effect.flatMap((capabilities) =>
+        Effect.sync(() => {
+          expect(capabilities).toEqual(manualPackageTool);
+        }),
+      ),
     ),
   );
 

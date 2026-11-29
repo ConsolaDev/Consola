@@ -802,7 +802,7 @@ export const makeCursorAgentSdkRunner = Effect.fn('makeCursorAgentSdkRunner')(fu
                   }).pipe(Effect.andThen(sendInput.onDelta?.(update) ?? Effect.void)),
                 );
               })
-              .catch((cause) => {
+              .catch((cause: unknown) => {
                 callbackFailure ??= { cause };
               });
             return callbackChain;

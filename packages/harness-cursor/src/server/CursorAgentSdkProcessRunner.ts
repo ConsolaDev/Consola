@@ -476,7 +476,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn('makeCursorAgentSdkProc
                 Effect.suspend(() => {
                   if (terminated !== undefined) return Effect.void;
                   return handle.exitCode.pipe(
-                    Effect.map((code) => Number(code)),
+                    Effect.map(Number),
                     Effect.timeoutOption(Duration.millis(250)),
                     Effect.orElseSucceed(() => Option.none<number>()),
                     Effect.flatMap((exitCode) =>
@@ -494,7 +494,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn('makeCursorAgentSdkProc
         );
 
         yield* handle.exitCode.pipe(
-          Effect.map((code) => Number(code)),
+          Effect.map(Number),
           Effect.orElseSucceed(() => undefined),
           Effect.flatMap((exitCode) =>
             // Drain buffered stdout replies and stderr tail before failing remaining requests.

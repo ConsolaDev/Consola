@@ -299,9 +299,11 @@ export const make = (
           directories,
           (directory) =>
             fileSystem.exists(path.join(input.topLevel, directory, '.git')).pipe(
-              Effect.map((exists) => {
-                if (exists) repositories.add(directory);
-              }),
+              Effect.flatMap((exists) =>
+                Effect.sync(() => {
+                  if (exists) repositories.add(directory);
+                }),
+              ),
             ),
           { concurrency: 64, discard: true },
         );

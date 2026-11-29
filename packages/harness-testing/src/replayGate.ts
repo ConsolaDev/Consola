@@ -57,7 +57,7 @@ export function makeProviderReplayGate(labels: readonly string[]): ProviderRepla
     waitForFinishArmed: (seen) =>
       new Promise((resolve) => {
         const check = () => {
-          if (finishArmed.length > seen) resolve(finishArmed[finishArmed.length - 1]!);
+          if (finishArmed.length > seen) resolve(finishArmed.at(-1)!);
           else finishArmedWaiters.push(check);
         };
         check();

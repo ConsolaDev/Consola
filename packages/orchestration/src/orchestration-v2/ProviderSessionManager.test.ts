@@ -5185,7 +5185,7 @@ it.effect.each([
           runtimePolicy,
         });
         yield* resumeSecondThread;
-        assert.equal((yield* Ref.get(state)).resumeCount, ++resumeCount);
+        assert.equal((yield* Ref.get(state)).resumeCount, resumeCount + 1);
 
         assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ['native-thread-second']);
 

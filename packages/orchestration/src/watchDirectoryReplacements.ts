@@ -175,6 +175,7 @@ export const watchDirectoryPath = (
                 }),
               ),
               Stream.tap(() => Deferred.succeed(ready, undefined)),
+              // oxlint-disable-next-line unicorn/prefer-native-coercion-functions -- keeps the stream's boolean type
               Stream.filter((rebuild) => rebuild),
             );
           },

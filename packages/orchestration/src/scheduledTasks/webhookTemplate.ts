@@ -120,6 +120,7 @@ export function webhookExpressionResolver(
   request: WebhookRequest,
 ): (expression: string) => unknown {
   let body: { parsed: unknown } | undefined;
+  // biome-ignore lint/suspicious/noAssignInExpressions: parses the body on first use
   const parsedBody = () => (body ??= { parsed: parseBody(request) }).parsed;
 
   return (expression) => {

@@ -1503,7 +1503,7 @@ export const make = Effect.gen(function* () {
       }));
     if (readable.length === 0) {
       const listResult: PullRequestListResult = {
-        viewers: viewers,
+        viewers,
         providers,
         entries: [],
         errors: unreadable,
@@ -1520,8 +1520,10 @@ export const make = Effect.gen(function* () {
         // Preserve failure/retry semantics while letting clients try another server for these hosts.
         const error = toPullRequestError('list')(blocking);
         return yield* error._tag === 'PullRequestUnavailableError'
-          ? new PullRequestUnavailableError({ ...error, listResult })
-          : new PullRequestOperationError({ ...error, listResult });
+          ? // oxlint-disable-next-line typescript/no-misused-spread -- the new error takes the old one's fields
+            new PullRequestUnavailableError({ ...error, listResult })
+          : // oxlint-disable-next-line typescript/no-misused-spread -- the new error takes the old one's fields
+            new PullRequestOperationError({ ...error, listResult });
       }
       return listResult;
     }
@@ -1770,7 +1772,7 @@ export const make = Effect.gen(function* () {
     }
 
     return {
-      viewers: viewers,
+      viewers,
       providers,
       entries,
       errors: [...unreadable, ...batches.flatMap((batch) => batch.errors)],
@@ -3759,9 +3761,11 @@ export const make = Effect.gen(function* () {
     Effect.flatMap((stale) =>
       Effect.map(Cache.keys(diffCache), (keys) => stale + Array.from(keys).length),
     ),
-    Effect.map((held) => {
-      if (held > 0) armDiffSweep();
-    }),
+    Effect.flatMap((held) =>
+      Effect.sync(() => {
+        if (held > 0) armDiffSweep();
+      }),
+    ),
   );
   const readDiff = (input: PullRequestDiffInput) => {
     const key = JSON.stringify([

@@ -596,6 +596,7 @@ export const make = Effect.gen(function* () {
         }
         const readKey = quietReadKey(reference);
         const shellClosed =
+          // oxlint-disable-next-line unicorn/prefer-array-some -- deletes every member from the set, which .some would stop doing at the first
           group.filter((member) => shellClosedThreads.delete(member.id)).length > 0;
         if (shellClosed) quietOpenReadAt.delete(readKey);
         else if (!matchesMerge && quietOpenReadAt.has(readKey)) {
@@ -651,6 +652,7 @@ export const make = Effect.gen(function* () {
       if (cwd === undefined) {
         return yield* Effect.die(new Error('thread project not found'));
       }
+      // oxlint-disable-next-line unicorn/prefer-array-some -- deletes every member from the set, which .some would stop doing at the first
       const refresh = group.filter((member) => shellClosedThreads.delete(member.id)).length > 0;
       const key = lookupKey(thread);
       const hasDeferred = group.some((member) => deferred.has(member.id));

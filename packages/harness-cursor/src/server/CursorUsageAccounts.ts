@@ -71,9 +71,11 @@ const make = Effect.gen(function* () {
     fileSystem.readFileString(cachePath).pipe(
       Effect.flatMap((raw) => decodeCacheFile(raw)),
       Effect.catchCause(() => Effect.succeed(null)),
-      Effect.map((document) => {
-        for (const [key, cache] of decodeCursorAccountCaches(document)) caches.set(key, cache);
-      }),
+      Effect.flatMap((document) =>
+        Effect.sync(() => {
+          for (const [key, cache] of decodeCursorAccountCaches(document)) caches.set(key, cache);
+        }),
+      ),
     ),
   );
 
@@ -96,10 +98,12 @@ const make = Effect.gen(function* () {
 
   const pendingPersists = new Set<Fiber.Fiber<void>>();
   const schedulePersist = Effect.forkDetach(persist).pipe(
-    Effect.map((fiber) => {
-      pendingPersists.add(fiber);
-      fiber.addObserver(() => pendingPersists.delete(fiber));
-    }),
+    Effect.flatMap((fiber) =>
+      Effect.sync(() => {
+        pendingPersists.add(fiber);
+        fiber.addObserver(() => pendingPersists.delete(fiber));
+      }),
+    ),
   );
   const awaitPersisted = Effect.suspend(() => Fiber.awaitAll([...pendingPersists])).pipe(
     Effect.asVoid,

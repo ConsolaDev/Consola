@@ -123,6 +123,14 @@ const schemaIssueDiagnostics = (root: SchemaIssue.Issue): AcpSchemaIssueDiagnost
       case 'AnyOf':
         for (const child of issue.issues) visit(child, pathDepth);
         break;
+      case 'Forbidden':
+      case 'InvalidType':
+      case 'InvalidValue':
+      case 'MissingKey':
+      case 'OneOf':
+      case 'UnexpectedKey':
+        // A leaf: nothing under it.
+        break;
     }
   };
 

@@ -25,6 +25,7 @@ export class RuntimeRequestResponseExecutionError extends Schema.TaggedError<Run
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.reason) {
       case 'request-missing':

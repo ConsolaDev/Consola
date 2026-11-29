@@ -281,6 +281,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
       ];
     }
     state.requestLedgerActive = false;
+    // biome-ignore lint/suspicious/noAssignInExpressions: creates the list on first use
     (state.unreportedRequests ??= []).push({ ...codexAttribution(state, timestampMs), usage });
     return [];
   }
@@ -428,6 +429,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
 
 function noteMalformedRecord(state: CodexScanState, timestampMs: number, count = 1) {
   state.malformedRecords += count;
+  // biome-ignore lint/suspicious/noAssignInExpressions: creates the list on first use
   const timestamps = (state.malformedRecordTimestamps ??= []);
   for (let index = 0; index < count; index++) timestamps.push(timestampMs);
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* oxlint-disable typescript/no-misused-spread -- every spread copies a JSON schema node, which Schema.Json types as the rule takes for a class instance */
 
 import { pipe } from 'effect/Function';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
@@ -470,6 +471,7 @@ function parseRequestEntries(fileContents: string): readonly MethodEntry[] {
   const entryPattern = /\{\s*"method":\s*"([^"]+)",\s*id:\s*RequestId,\s*params(\??):\s*([^,}|]+)/g;
   const entries: MethodEntry[] = [];
   let match: RegExpExecArray | null;
+  // biome-ignore lint/suspicious/noAssignInExpressions: walks each match of the global pattern in turn
   while ((match = entryPattern.exec(fileContents)) !== null) {
     entries.push({
       method: match[1]!,
@@ -483,6 +485,7 @@ function parseNotificationEntries(fileContents: string): readonly MethodEntry[] 
   const entryPattern = /\{\s*"method":\s*"([^"]+)"(?:,\s*"params":\s*([^ }]+))?\s*\}/g;
   const entries: MethodEntry[] = [];
   let match: RegExpExecArray | null;
+  // biome-ignore lint/suspicious/noAssignInExpressions: walks each match of the global pattern in turn
   while ((match = entryPattern.exec(fileContents)) !== null) {
     entries.push({
       method: match[1]!,

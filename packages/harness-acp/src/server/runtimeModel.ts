@@ -390,7 +390,8 @@ function sanitizeAcpToolCallContent(
         };
       case 'terminal':
         return { type: 'terminal', terminalId: entry.terminalId };
-      case '_t3_unknown':
+      default:
+        // '_t3_unknown', the one kind left.
         return {
           type: '_t3_unknown',
           originalType: boundedContentMetadata(entry.originalType, 128) || 'unknown',
@@ -402,9 +403,7 @@ function sanitizeAcpToolCallContent(
 
 type AcpSessionSetupResponse =
   | EffectAcpSchema.ForkSessionResponse
-  | EffectAcpSchema.LoadSessionResponse
-  | EffectAcpSchema.NewSessionResponse
-  | EffectAcpSchema.ResumeSessionResponse;
+  | EffectAcpSchema.LoadSessionResponse;
 
 type AcpToolCallUpdate = Extract<
   EffectAcpSchema.SessionNotification['update'],

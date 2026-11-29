@@ -33,6 +33,7 @@ export function scoreSubsequenceMatch(
   let previousMatchIndex = -1;
   let gapPenalty = 0;
 
+  // oxlint-disable-next-line no-useless-assignment -- the step is set from each code point before it is read; the loop's header names it
   for (let valueIndex = 0, valueStep = 1; valueIndex < value.length; valueIndex += valueStep) {
     const valueCodePoint = value.codePointAt(valueIndex)!;
     valueStep = valueCodePoint > 0xff_ff ? 2 : 1;

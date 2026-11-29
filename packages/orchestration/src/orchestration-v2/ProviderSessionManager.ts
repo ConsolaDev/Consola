@@ -383,6 +383,7 @@ function releasedRuntimeRequestStatusFor(
   return reason === 'manual_shutdown' || reason === 'server_shutdown' ? 'cancelled' : 'expired';
 }
 
+// oxlint-disable-next-line unicorn/prefer-native-coercion-functions -- names the key a session is stored under
 function sessionKey(providerSessionId: ProviderSessionId): string {
   return String(providerSessionId);
 }

@@ -39,6 +39,7 @@ function makeModelRuntime(
     if (failure) return yield* failure;
     selections.push(model);
   });
+  // oxlint-disable-next-line require-yield -- an Effect.fn body with nothing to wait for
   const setConfigOption = Effect.fn('AntigravityAcpSupportTest.setConfigOption')(function* (
     configId: string,
     value: string | boolean,

@@ -4782,6 +4782,7 @@ describe('OpenCodeAdapterV2', () => {
       const releaseEofClockRead = yield* Deferred.make<void>();
       let blockNextClockRead = false;
       const blockingClock: Clock.Clock = {
+        // oxlint-disable-next-line typescript/no-misused-spread -- the test clock's own fields, with the reads under test replaced
         ...baseClock,
         currentTimeMillis: Effect.suspend(() => {
           if (!blockNextClockRead) return baseClock.currentTimeMillis;
@@ -4866,6 +4867,7 @@ describe('OpenCodeAdapterV2', () => {
       const releaseStartClockRead = yield* Deferred.make<void>();
       let blockNextClockRead = true;
       const blockingClock: Clock.Clock = {
+        // oxlint-disable-next-line typescript/no-misused-spread -- the test clock's own fields, with the reads under test replaced
         ...baseClock,
         currentTimeMillis: Effect.suspend(() => {
           if (!blockNextClockRead) return baseClock.currentTimeMillis;

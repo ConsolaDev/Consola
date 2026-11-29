@@ -77,6 +77,7 @@ const driverOf = (
           session: outcome,
         };
       }),
+      // oxlint-disable-next-line require-yield -- an Effect.fn body with nothing to wait for
       checkHost: Effect.fn('ConnectionDriver.checkHost')(function* () {
         return 'unchecked' as const;
       }),

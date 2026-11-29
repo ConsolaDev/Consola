@@ -1231,7 +1231,8 @@ function normalizeAnswerForXAi(
   const preview =
     question.multiSelect === true
       ? undefined
-      : resolvedValues.map(({ option }) => trimmed(option?.preview)).find((value) => value);
+      : // oxlint-disable-next-line unicorn/prefer-native-coercion-functions -- keeps the string type, which Boolean would widen
+        resolvedValues.map(({ option }) => trimmed(option?.preview)).find((value) => value);
 
   const annotation =
     preview || notes.length > 0

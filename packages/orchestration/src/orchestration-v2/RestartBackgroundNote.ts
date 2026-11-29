@@ -587,6 +587,7 @@ export function pendingRestartCancelledBackgroundWork(input: {
       (candidate.restartContinuationOfRunId === undefined ||
         isNoteContinuation(
           candidate,
+          // biome-ignore lint/suspicious/noAssignInExpressions: builds the lookup on first use
           (lookup ??= continuationLookup(input.runs, input.providerTurns, input.attempts)),
         )) &&
       (latestPrompted === undefined || runRanAfter(candidate, latestPrompted))

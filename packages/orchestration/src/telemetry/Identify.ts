@@ -139,6 +139,7 @@ const upsertAnonymousId = Effect.gen(function* () {
  */
 export const getTelemetryIdentity = upsertAnonymousId.pipe(
   Effect.map(hashTelemetryId),
+  // oxlint-disable-next-line unicorn/prefer-top-level-await -- Effect.catch, not a promise's catch
   Effect.catch((error) => logTelemetryIdentityError(error).pipe(Effect.as(null))),
   Effect.map((installId) => ({ distinctId: installId, installId })),
   Effect.withSpan('getTelemetryIdentity'),

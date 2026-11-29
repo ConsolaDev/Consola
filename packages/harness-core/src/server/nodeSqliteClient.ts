@@ -482,7 +482,6 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
             received,
             savepoints: [...pendingSavepoints],
           };
-          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
           worker.postMessage(message);
           // An unsent savepoint must stay queued, or its rollback would target an older sibling's.
           pendingSavepoints.length = 0;
@@ -549,7 +548,6 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
         await new Promise<void>((resolve) => {
           open.worker.once('exit', () => resolve());
           open.worker.ref();
-          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
           open.worker.postMessage({ type: 'close' });
         });
       }
@@ -777,7 +775,6 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
     // One check per event-loop turn is enough, however many statements finished in it.
     setImmediate(() => {
       scheduled = false;
-      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
       if (!stopped) worker.postMessage(0);
     });
   };

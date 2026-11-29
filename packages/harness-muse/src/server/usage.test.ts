@@ -151,7 +151,13 @@ it('includes native version 3 automated review inferences', () => {
 it('handles malformed and partial data and rejects unsupported timestamps or schemas', () => {
   expect(museUsageFormat.parseLine('not json', undefined)).toEqual([]);
   expect(museUsageFormat.parseLine(JSON.stringify(entry()).slice(0, -1), undefined)).toEqual([]);
-  for (const recorded_at of [NaN, Infinity, -1, '1785578400123456', Number.MAX_SAFE_INTEGER + 1]) {
+  for (const recorded_at of [
+    Number.NaN,
+    Infinity,
+    -1,
+    '1785578400123456',
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
     expect(museUsageFormat.parseProjected({ ...entry(), recorded_at }, undefined)).toEqual([]);
   }
   expect(parse({ ...entry(), schema_version: 2 })).toEqual([]);

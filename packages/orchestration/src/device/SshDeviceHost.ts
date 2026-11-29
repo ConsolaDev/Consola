@@ -48,6 +48,7 @@ export class SshConnectError extends Schema.TaggedError<SshConnectError>()('SshC
   detail: Schema.String,
   cause: Schema.Defect(),
 }) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     const here = 'the machine running this T3 Code server';
     const detail = this.detail.replace(/\.$/u, '');

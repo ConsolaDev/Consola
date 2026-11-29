@@ -69,7 +69,7 @@ export function grokUsageResponseToLimits(
   const period = response.config?.currentPeriod;
   const periodType = period?.type?.replace(/^USAGE_PERIOD_TYPE_/, '');
   const kind = periodType === 'WEEKLY' ? 'weekly' : periodType === 'MONTHLY' ? 'monthly' : 'other';
-  const start = typeof period?.start === 'string' ? parsePeriodBoundary(period.start) : NaN;
+  const start = typeof period?.start === 'string' ? parsePeriodBoundary(period.start) : Number.NaN;
   const end = parsePeriodBoundary(period?.end);
   const windowDurationMins = Math.round((end - start) / 60_000);
   let usedPercent = response.config?.creditUsagePercent;

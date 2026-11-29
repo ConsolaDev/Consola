@@ -280,6 +280,7 @@ export const layerThreadWorktreeRestore = Layer.effect(
           : withWorkspaceLease(path.resolve(thread.worktreePath), restore(thread));
         if (result !== undefined) recreated.set(thread.id, result);
       }),
+      // oxlint-disable-next-line require-yield -- an Effect.fn body with nothing to wait for
       takeRecreated: Effect.fn('ThreadWorktreeRestore.takeRecreated')(function* (
         threadId: ThreadId,
       ) {

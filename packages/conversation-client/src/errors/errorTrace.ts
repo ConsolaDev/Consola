@@ -38,6 +38,9 @@ export function findErrorTraceId(error: unknown): string | null {
           case 'Die':
             pending.push(reason.defect);
             break;
+          case 'Interrupt':
+          case undefined:
+            break;
         }
       }
     }

@@ -8,7 +8,6 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,

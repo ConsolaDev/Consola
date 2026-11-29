@@ -54,7 +54,6 @@ import type {
   ModelSelection,
   OrchestrationV2AppThread,
   OrchestrationV2PendingBackgroundTask,
-  ProviderReplayTranscript,
   ProviderApprovalDecision,
 } from '@consola/conversation';
 import { mcpAppModelContextText } from '@consola/conversation/mcpApp';
@@ -6069,7 +6068,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       assert.equal(harness.getOpenedOptions()?.permissionMode, 'plan');
       const canUseTool = harness.getOpenedOptions()?.canUseTool;
       assert.isDefined(canUseTool);
-      return { ...harness, canUseTool: canUseTool };
+      return { ...harness, canUseTool };
     });
 
     const requestWrite = Effect.fn('requestPlanWrite')(function* (

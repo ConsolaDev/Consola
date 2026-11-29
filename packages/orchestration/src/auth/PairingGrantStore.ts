@@ -497,7 +497,7 @@ const make = Effect.gen(function* () {
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
         createdAt: now,
-        expiresAt: expiresAt,
+        expiresAt,
       })
       .pipe(
         Effect.mapError(

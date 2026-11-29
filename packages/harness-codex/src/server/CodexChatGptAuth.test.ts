@@ -119,6 +119,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     Effect.promise(
       () =>
         new Promise<NodeHttp.Server>((resolve) => {
+          // oxlint-disable-next-line typescript/no-misused-promises -- a test server whose handler answers every request before its promise settles
           const server = NodeHttp.createServer(async (request, response) => {
             response.setHeader('content-type', 'application/json');
             if (request.url === '/discovery') {

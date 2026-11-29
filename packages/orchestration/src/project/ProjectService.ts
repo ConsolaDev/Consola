@@ -67,7 +67,7 @@ export interface ProjectUpdateInput extends ProjectUpdatePayload {
   readonly untrackFolders?: readonly string[] | undefined;
 }
 
-export interface ProjectBootstrapInput extends ProjectCreateInput {}
+export type ProjectBootstrapInput = ProjectCreateInput;
 
 export interface ProjectDeleteInput {
   readonly commandId: CommandId;

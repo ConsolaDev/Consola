@@ -611,23 +611,31 @@ class Terminal {
     const count = Math.max(1, numbers[0] || 1);
     switch (final) {
       case 'A':
-        return this.moveTo(this.row - count, this.col);
+        this.moveTo(this.row - count, this.col);
+        return;
       case 'B':
-        return this.moveTo(this.row + count, this.col);
+        this.moveTo(this.row + count, this.col);
+        return;
       case 'C':
-        return this.moveTo(this.row, this.col + count);
+        this.moveTo(this.row, this.col + count);
+        return;
       case 'D':
-        return this.moveTo(this.row, this.col - count);
+        this.moveTo(this.row, this.col - count);
+        return;
       case 'E':
-        return this.moveTo(this.row + count, 0);
+        this.moveTo(this.row + count, 0);
+        return;
       case 'F':
-        return this.moveTo(this.row - count, 0);
+        this.moveTo(this.row - count, 0);
+        return;
       case 'G':
-        return this.moveTo(this.row, count - 1);
+        this.moveTo(this.row, count - 1);
+        return;
       case 'H':
       case 'f':
         // Rows count from the top of the window: there is no fixed screen height.
-        return this.moveTo(count - 1, Math.max(1, numbers[1] || 1) - 1);
+        this.moveTo(count - 1, Math.max(1, numbers[1] || 1) - 1);
+        return;
       case 'K':
         this.lines[this.row] = eraseLine(this.lines[this.row]!, this.col, numbers[0] ?? 0);
         return;

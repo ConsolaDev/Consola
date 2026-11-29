@@ -359,7 +359,9 @@ describe('CursorAgentSdkRunner', () => {
   it.effect("reports the SDK's startup phases only to the send that is starting", () =>
     Effect.gen(function* () {
       const publish = (phase: string) =>
-        (Reflect.get(globalThis, Symbol.for('@cursor/sdk.startupPhase')) as Function)(phase);
+        (
+          Reflect.get(globalThis, Symbol.for('@cursor/sdk.startupPhase')) as (phase: string) => void
+        )(phase);
       const startSend = cursorSdkMock.send.getMockImplementation()!;
       cursorSdkMock.send.mockImplementationOnce(async (message, options) => {
         await Promise.resolve();
@@ -396,7 +398,9 @@ describe('CursorAgentSdkRunner', () => {
         let complete: (completion: object) => void = () => {};
         const abort = vi.fn();
         const kept: unknown = (
-          Reflect.get(globalThis, Symbol.for('@cursor/sdk.backgroundShell')) as Function
+          Reflect.get(globalThis, Symbol.for('@cursor/sdk.backgroundShell')) as (
+            input: object,
+          ) => unknown
         )({
           conversationId,
           command: 'sleep 60',

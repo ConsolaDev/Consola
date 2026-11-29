@@ -159,7 +159,7 @@ function workspaceImportAllowed(specifier: string): boolean {
  * name. It is a list, not every free name: globals that do no I/O (`URL`, `JSON`, `TextEncoder`,
  * `Intl`) stay allowed. `@consola/conversation`'s boundary test keeps the same list.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -208,7 +208,7 @@ const MACHINE_GLOBALS = [
   'Image',
   'RTCPeerConnection',
   'WebTransport',
-];
+]);
 
 /**
  * The files that may use a timer, and only these timers. The MCP app bridge runs in the page,
@@ -565,7 +565,7 @@ function violationsOf(file: string, source: string): string[] {
     : [
         ...new Set(
           referencesOf(source, file).filter(
-            (name) => MACHINE_GLOBALS.includes(name) && !allowedTimers.includes(name),
+            (name) => MACHINE_GLOBALS.has(name) && !allowedTimers.includes(name),
           ),
         ),
       ];

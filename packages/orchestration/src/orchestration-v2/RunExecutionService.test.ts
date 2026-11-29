@@ -5062,6 +5062,7 @@ it.effect.each([
             : Effect.void,
     }).pipe(
       Effect.provideService(Clock.Clock, {
+        // oxlint-disable-next-line typescript/no-misused-spread -- the test clock's own fields, with sleep replaced
         ...clock,
         sleep: (duration) =>
           clock.sleep(wakesEarly ? Duration.subtract(duration, Duration.millis(1)) : duration),

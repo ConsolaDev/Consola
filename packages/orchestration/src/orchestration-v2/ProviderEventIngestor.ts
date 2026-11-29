@@ -685,7 +685,7 @@ export const layer: Layer.Layer<
             case 'prompt_suggestion.updated':
               // The session manager handles these before ingestion.
               return [];
-            case 'turn.terminal':
+            case 'turn.terminal': {
               const dismissed = yield* dismissNativeUserInputs(
                 input,
                 input.event.providerTurnId,
@@ -753,6 +753,7 @@ export const layer: Layer.Layer<
                   }),
                 }),
               ];
+            }
           }
         },
         (effect, input) =>

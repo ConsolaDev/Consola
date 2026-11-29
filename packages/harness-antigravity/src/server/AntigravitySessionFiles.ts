@@ -164,6 +164,7 @@ export const removeAntigravitySessionFiles = Effect.fn('removeAntigravitySession
       force: true,
     });
   },
+  // oxlint-disable-next-line unicorn/prefer-top-level-await -- Effect.catch, not a promise's catch
   Effect.catch(() => Effect.logWarning('Could not remove temporary Antigravity session files.')),
 );
 
@@ -197,5 +198,6 @@ export const retireAntigravityRuntimeTempDirs = Effect.fn('retireAntigravityRunt
       { discard: true },
     );
   },
+  // oxlint-disable-next-line unicorn/prefer-top-level-await -- Effect.catch, not a promise's catch
   Effect.catch(() => warnRuntimeTempLeftovers.pipe(Effect.as(Effect.void))),
 );

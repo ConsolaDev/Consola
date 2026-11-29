@@ -203,7 +203,7 @@ function threadCreatedEvent(
       projectId,
       title: 'Provider event ingestor',
       providerInstanceId: modelSelection.instanceId,
-      modelSelection: modelSelection,
+      modelSelection,
       runtimeMode: 'full-access',
       interactionMode: 'default',
       branch: null,
@@ -1168,7 +1168,7 @@ layer('ProviderEventIngestorV2', (it) => {
           identity: priorIdentity,
           state: makeProviderEventRoutingState({
             identity: priorIdentity,
-            providerTurnId: providerTurnId,
+            providerTurnId,
           }),
         },
         {

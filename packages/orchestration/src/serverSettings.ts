@@ -127,7 +127,7 @@ const foldProviderInstanceEnabledFlags = (settings: ServerSettings): ServerSetti
   }
   return {
     ...settings,
-    providerInstances: providerInstances,
+    providerInstances,
   };
 };
 

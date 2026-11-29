@@ -159,8 +159,7 @@ export function acpChangedPathsOfToolCall(toolCall: {
           case 'add':
           case 'delete':
           case 'modify':
-          // A copy only reads its source.
-          case 'copy':
+          case 'copy': // A copy only reads its source.
             requirePath(change.path);
             break;
           default:

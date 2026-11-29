@@ -124,6 +124,7 @@ describe('Muse SDK host', () => {
         return error;
       });
       fake.startup.resolve({
+        // oxlint-disable-next-line typescript/no-misused-spread -- a new startup result with the ready one's fields
         ...fake.ready,
         initializeResult: {
           ...fake.ready.initializeResult,

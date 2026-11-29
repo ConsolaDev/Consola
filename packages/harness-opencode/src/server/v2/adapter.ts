@@ -3430,6 +3430,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
         const known = shellInfo.get(event.data.id);
         if (known !== undefined) {
           shellInfo.set(event.data.id, {
+            // oxlint-disable-next-line typescript/no-misused-spread -- a new shell record from the known one's fields
             ...known,
             status: event.type === 'shell.deleted' ? 'killed' : event.data.status,
             exit: 'exit' in event.data ? event.data.exit : undefined,

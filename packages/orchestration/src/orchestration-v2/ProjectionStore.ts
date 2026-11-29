@@ -5564,7 +5564,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               }
             }
             if (rows.length < pageSize) break;
-            afterRowId = rows[rows.length - 1]!.row_id;
+            afterRowId = rows.at(-1)!.row_id;
             yield* Effect.yieldNow;
           }
         }

@@ -5364,7 +5364,7 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
           const key = normalizeThreadPullRequestKey(command);
           const links = threadPullRequestsOf(thread);
           const existing = links.find((link) => threadPullRequestKeysEqual(link, key));
-          let pullRequests = links;
+          let pullRequests: typeof links;
           if (command.type === 'thread.pull-request.link') {
             const undismisses =
               existing?.source === 'stack-dismissed' &&

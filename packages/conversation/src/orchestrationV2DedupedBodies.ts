@@ -124,14 +124,17 @@ function snapshotBodySource(projection: OrchestrationV2ThreadProjection): Dedupe
   let subagents: Map<NodeId, OrchestrationV2Subagent> | undefined;
   return {
     messageText: (id) =>
+      // biome-ignore lint/suspicious/noAssignInExpressions: builds the lookup on first use
       (messages ??= new Map(projection.messages.map((message) => [message.id, message.text]))).get(
         id,
       ),
     checkpointFiles: (id) =>
+      // biome-ignore lint/suspicious/noAssignInExpressions: builds the lookup on first use
       (checkpoints ??= new Map(
         projection.checkpoints.map((checkpoint) => [checkpoint.id, checkpoint.files]),
       )).get(id),
     subagent: (id) =>
+      // biome-ignore lint/suspicious/noAssignInExpressions: builds the lookup on first use
       (subagents ??= new Map(projection.subagents.map((subagent) => [subagent.id, subagent]))).get(
         id,
       ),

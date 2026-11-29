@@ -170,19 +170,13 @@ function normalizeGrokReasoningEffort(value: string | undefined): string | undef
 }
 
 export function currentGrokModelIdFromSessionSetup(
-  sessionSetupResult:
-    | EffectAcpSchema.LoadSessionResponse
-    | EffectAcpSchema.NewSessionResponse
-    | EffectAcpSchema.ResumeSessionResponse,
+  sessionSetupResult: EffectAcpSchema.LoadSessionResponse | EffectAcpSchema.NewSessionResponse,
 ): string | undefined {
   return sessionSetupResult.models?.currentModelId?.trim() || undefined;
 }
 
 export function currentGrokReasoningEffortFromSessionSetup(
-  sessionSetupResult:
-    | EffectAcpSchema.LoadSessionResponse
-    | EffectAcpSchema.NewSessionResponse
-    | EffectAcpSchema.ResumeSessionResponse,
+  sessionSetupResult: EffectAcpSchema.LoadSessionResponse | EffectAcpSchema.NewSessionResponse,
 ): string | undefined {
   const modelState = sessionSetupResult.models;
   if (!modelState) {

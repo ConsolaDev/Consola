@@ -575,7 +575,7 @@ export function normalizeClaudeCatalogEffort(
 ): string | undefined {
   if (!effort) return undefined;
   const effortMap = resolveClaudeCatalogModel(catalog, model)?.runtime.effortMap;
-  if (!effortMap || !Object.prototype.hasOwnProperty.call(effortMap, effort)) return effort;
+  if (!effortMap || !Object.hasOwn(effortMap, effort)) return effort;
   return effortMap[effort] ?? undefined;
 }
 

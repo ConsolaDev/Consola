@@ -1566,6 +1566,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                     record.push(Buffer.from(piece));
                     if (
                       collect === 'flagged' &&
+                      // biome-ignore lint/suspicious/noAssignInExpressions: counts the bytes as it checks them
                       (flaggedBytes += piece.length) > FLAGGED_INDEX_ENTRIES_MAX_BYTES
                     ) {
                       fallback = true;
@@ -2818,12 +2819,14 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
           undefined,
           1000,
         ).pipe(
-          Effect.map((lines) => {
-            for (const line of lines) {
-              const entry = parseCheckpointReflogEntry(line);
-              if (isLocalReflogCreation(entry)) unprovenCommits.delete(entry.commit);
-            }
-          }),
+          Effect.flatMap((lines) =>
+            Effect.sync(() => {
+              for (const line of lines) {
+                const entry = parseCheckpointReflogEntry(line);
+                if (isLocalReflogCreation(entry)) unprovenCommits.delete(entry.commit);
+              }
+            }),
+          ),
           Effect.catch((error) =>
             Effect.logDebug('local authorship probe failed; using full reflogs', {
               operation,

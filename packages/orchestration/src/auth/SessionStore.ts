@@ -817,7 +817,7 @@ const make = Effect.gen(function* () {
         token,
         method: claims.method,
         client,
-        expiresAt: expiresAt,
+        expiresAt,
         scopes: claims.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies IssuedSession;

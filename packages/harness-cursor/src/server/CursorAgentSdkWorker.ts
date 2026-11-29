@@ -610,6 +610,7 @@ export async function runCursorSdkWorker(
   process.stdout.on('error', () => {});
   process.stderr.on('error', () => {});
   process.stdout.write = stderrWrite;
+  // oxlint-disable-next-line no-console -- points every console method at stderr, so nothing the SDK prints reaches the protocol on stdout
   console.log = console.info = console.debug = console.warn = console.error;
 
   const rawStdoutSink = Sink.forEach((chunk: string | Uint8Array) =>

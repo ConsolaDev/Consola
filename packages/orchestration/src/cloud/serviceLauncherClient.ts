@@ -44,6 +44,7 @@ export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLaunch
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.operation) {
       case 'decode-context':

@@ -1,33 +1,20 @@
-import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
-import * as NodeServices from '@effect/platform-node/NodeServices';
 import { describe, expect, it } from '@effect/vitest';
 import { ANTIGRAVITY_DEFAULT_MODEL, ProviderSetupError } from '@consola/harness-core';
-import { AntigravitySettings } from '../settings.ts';
-import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import type { RuntimeMode } from '@consola/conversation';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
-import * as Layer from 'effect/Layer';
 import * as Ref from 'effect/Ref';
-import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as TestClock from 'effect/testing/TestClock';
 import * as EffectAcpErrors from '@consola/acp-protocol/errors';
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
-import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
-import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import type { ServerProvider } from '@consola/harness-core';
-import {
-  buildAntigravityModelsFromSession,
-  makeAntigravityProvider,
-} from './AntigravityProvider.ts';
+import { buildAntigravityModelsFromSession } from './AntigravityProvider.ts';
 
 import {
   commands,
-  decodeSettings,
-  driver,
   expectedCommands,
   initializeResult,
   instanceId,
@@ -40,7 +27,6 @@ import {
   sessionSetupResult,
   started,
 } from './AntigravityProvider.testkit.ts';
-import type { ProbeError } from './AntigravityProvider.testkit.ts';
 
 describe('Antigravity model catalog', () => {
   it('uses legacy session models only when model config is absent', () => {

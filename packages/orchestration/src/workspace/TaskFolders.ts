@@ -1000,14 +1000,14 @@ const make = Effect.gen(function* () {
     }
     const projectPath = taskFolder.projectPath;
     const projectHoldsKept = kept.some((entry) => isWithinRoot(path, entry.path, projectPath));
-    let projectGone = false;
+    let projectGone: boolean;
     if (taskFolder.projectIsWorktree) {
       if (projectHoldsKept) {
         if (yield* exists(projectPath)) {
           kept.push({ path: projectPath, reason: 'holds a repository that was kept' });
         }
       } else {
-        projectGone = yield* removeOne({
+        yield* removeOne({
           worktreePath: projectPath,
           repositoryPath: taskFolder.projectRoot,
         });

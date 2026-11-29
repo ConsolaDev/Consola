@@ -119,10 +119,12 @@ export const readClaudeFolderFiles = Effect.fn('readClaudeFolderFiles')(function
   const hold = (file: string) =>
     fileSystem.exists(file).pipe(
       Effect.orElseSucceed(() => false),
-      Effect.map((exists) => {
-        const relative = path.relative(cwd, file);
-        if (exists && !held.includes(relative)) held.push(relative);
-      }),
+      Effect.flatMap((exists) =>
+        Effect.sync(() => {
+          const relative = path.relative(cwd, file);
+          if (exists && !held.includes(relative)) held.push(relative);
+        }),
+      ),
     );
   for (const file of CLAUDE_FOLDER_FILES) yield* hold(path.join(cwd, file));
   const localDirectory = yield* claudeLocalSettingsDirectory(cwd);

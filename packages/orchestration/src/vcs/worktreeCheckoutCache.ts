@@ -281,8 +281,15 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
             paths.slice(start, start + STAT_BATCH).map((entryPath) =>
               NodeFSP.lstat(`${root}/${entryPath}`, { bigint: true }).then(
                 indexEntryStat,
-                (error) => {
-                  if (error?.code === 'ENOENT') return undefined;
+                (error: unknown) => {
+                  if (
+                    typeof error === 'object' &&
+                    error !== null &&
+                    'code' in error &&
+                    error.code === 'ENOENT'
+                  ) {
+                    return undefined;
+                  }
                   throw error;
                 },
               ),

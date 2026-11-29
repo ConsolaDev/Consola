@@ -1359,7 +1359,7 @@ export const make = Effect.gen(function* () {
     localBranch = pullRequest.headBranch,
   ) =>
     materializePullRequestHeadBranchBase(cwd, pullRequest, localBranch).pipe(
-      Effect.catch((primaryCause) =>
+      Effect.catch((failure) =>
         fetchChangeRequestHeadIntoBranch(cwd, pullRequest.number, localBranch).pipe(
           Effect.mapError(
             (fallbackCause) =>
@@ -1370,9 +1370,9 @@ export const make = Effect.gen(function* () {
                 headBranch: pullRequest.headBranch,
                 localBranch,
                 cause: new AggregateError(
-                  [primaryCause, fallbackCause],
+                  [failure, fallbackCause],
                   `Repository-head and pull-request-ref fetches both failed for pull request #${pullRequest.number}.`,
-                  { cause: primaryCause },
+                  { cause: failure },
                 ),
               }),
           ),
@@ -1445,9 +1445,11 @@ export const make = Effect.gen(function* () {
   const prLookupEpoch = (cwd: string) => prLookupEpochByCwd.get(cwd) ?? 0;
   const bumpPrLookupEpoch = (cwd: string) =>
     normalizeStatusCacheKey(cwd).pipe(
-      Effect.map((cacheKey) => {
-        prLookupEpochByCwd.set(cacheKey, prLookupEpoch(cacheKey) + 1);
-      }),
+      Effect.flatMap((cacheKey) =>
+        Effect.sync(() => {
+          prLookupEpochByCwd.set(cacheKey, prLookupEpoch(cacheKey) + 1);
+        }),
+      ),
     );
   const isActivePrLookupGitReads = (
     shared: SharedPrLookupGitReads | null,
@@ -3337,12 +3339,14 @@ export const make = Effect.gen(function* () {
   >();
   const forgetPrLookupGitState = (cwd: string) =>
     normalizeStatusCacheKey(cwd).pipe(
-      Effect.map((cacheCwd) => {
-        const prefix = `${cacheCwd}\u0000`;
-        for (const key of prLookupGitStateByKey.keys()) {
-          if (key.startsWith(prefix)) prLookupGitStateByKey.delete(key);
-        }
-      }),
+      Effect.flatMap((cacheCwd) =>
+        Effect.sync(() => {
+          const prefix = `${cacheCwd}\u0000`;
+          for (const key of prLookupGitStateByKey.keys()) {
+            if (key.startsWith(prefix)) prLookupGitStateByKey.delete(key);
+          }
+        }),
+      ),
     );
   const resolvePrLookupRepositoryIdentity = Effect.fn('resolvePrLookupRepositoryIdentity')(
     function* (

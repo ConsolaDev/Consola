@@ -190,6 +190,7 @@ const readSkillFrontmatter = Effect.fn('readAntigravitySkill')(function* (
     fileSystem
       .stream(skillPath, { bytesToRead: byteLimit + 1, chunkSize: SKILL_READ_CHUNK_BYTES })
       .pipe(
+        // biome-ignore lint/suspicious/noAssignInExpressions: keeps where the frontmatter ends as it looks for it
         Stream.takeUntil((chunk) => (frontmatterEnd = findFrontmatterEnd(chunk)) !== undefined),
         Stream.runCollect,
       ),

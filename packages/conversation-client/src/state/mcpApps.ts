@@ -95,6 +95,7 @@ export class McpAppMessageRefused extends Schema.TaggedError<McpAppMessageRefuse
   'McpAppMessageRefused',
   { reason: Schema.Literals(['command', 'empty', 'too-long']) },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.reason) {
       case 'command':

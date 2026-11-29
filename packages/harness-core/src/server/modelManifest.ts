@@ -86,7 +86,7 @@ export function resolveProviderCatalog(
     const profile = entry.profile ? catalog.profiles[entry.profile] : undefined;
     if (entry.profile && !profile) return null;
 
-    const releasedAtMs = entry.releasedAt === undefined ? NaN : Date.parse(entry.releasedAt);
+    const releasedAtMs = entry.releasedAt === undefined ? Number.NaN : Date.parse(entry.releasedAt);
     const showNewBadge =
       entry.status === 'current' &&
       nowMs >= releasedAtMs &&

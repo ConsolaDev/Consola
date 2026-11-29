@@ -597,6 +597,7 @@ describe('the package is a contract: it does no I/O and imports only effect and 
         if (name === undefined) return [];
         return [...source.matchAll(new RegExp(`\\b${name}\\.(\\w+)`, 'g'))].map((m) => m[1]);
       });
+      // oxlint-disable-next-line typescript/require-array-sort-compare -- strings in code-unit order; only the types allow undefined
       expect([...new Set(used)].sort(), module).toEqual([...members].sort());
     }
   });

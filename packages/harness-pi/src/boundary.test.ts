@@ -58,7 +58,7 @@ const CLIENT_EFFECT_MODULES = ['effect/Effect', 'effect/Schema'];
  * Globals that reach the machine or the network without an import, as harness-core's boundary
  * test lists them for its contract side.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -99,7 +99,7 @@ const MACHINE_GLOBALS = [
   'global',
   'window',
   'self',
-];
+]);
 
 const packageJson = JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8')) as {
   name: string;
@@ -302,7 +302,7 @@ function violationsOf(file: string, source: string): string[] {
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
   const globals = client
-    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))]
+    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.has(name)))]
     : [];
   const keys = effectKeysOf(source, file)
     .filter((key) => !key.startsWith(`${PACKAGE}/`))

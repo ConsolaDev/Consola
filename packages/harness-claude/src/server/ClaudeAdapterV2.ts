@@ -607,11 +607,13 @@ export function makeClaudeDescendantPoll(
               Effect.suspend(() => {
                 const working = [...live];
                 return indexedTable.pipe(
-                  Effect.map((rows) => {
-                    for (const tracker of working) {
-                      if (live.has(tracker)) tracker.record(rows, true);
-                    }
-                  }),
+                  Effect.flatMap((rows) =>
+                    Effect.sync(() => {
+                      for (const tracker of working) {
+                        if (live.has(tracker)) tracker.record(rows, true);
+                      }
+                    }),
+                  ),
                 );
               }),
             )
@@ -1758,9 +1760,11 @@ export const layerQueryRunner: Layer.Layer<
       };
       work();
       const stop = tracker.leftovers.pipe(
-        Effect.map((rows) => {
-          for (const row of rows) killClaudeDescendant(row);
-        }),
+        Effect.flatMap((rows) =>
+          Effect.sync(() => {
+            for (const row of rows) killClaudeDescendant(row);
+          }),
+        ),
       );
       return { refresh: tracker.refresh, work, settle: tracker.settle, stop };
     };
@@ -5360,7 +5364,7 @@ const isClaudeBlockedAssistantRateLimit = Schema.is(
 );
 
 function claudeUsageLimitResetAt(resetsAt: unknown): string | null {
-  const resetMs = typeof resetsAt === 'number' ? resetsAt * 1000 : NaN;
+  const resetMs = typeof resetsAt === 'number' ? resetsAt * 1000 : Number.NaN;
   return Number.isFinite(resetMs) && resetMs > 0 && resetMs < 8.64e15
     ? DateTime.formatIso(DateTime.makeUnsafe(resetMs))
     : null;

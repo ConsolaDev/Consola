@@ -92,10 +92,6 @@ import {
   makeBackgroundStopTranscript,
 } from './CodexReplayTranscripts.testkit.ts';
 
-const replayTranscriptJson = Schema.fromJsonString(CodexReplay.CodexAppServerReplayTranscript);
-const encodeReplayTranscriptJson = Schema.encodeEffect(replayTranscriptJson);
-const decodeReplayTranscriptJson = Schema.decodeUnknownEffect(replayTranscriptJson);
-const encodeStringJson = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 const isProviderAdapterEventStreamError = Schema.is(
   ProviderAdapter.ProviderAdapterEventStreamError,
 );
@@ -8157,7 +8153,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         > => event.type === 'turn_item.updated' && event.turnItem.type === 'command_execution',
       );
       assert.isAtLeast(commandUpdates.length, 2, 'start + interrupt terminalization');
-      assert.equal(commandUpdates[commandUpdates.length - 1]?.turnItem.status, 'interrupted');
+      assert.equal(commandUpdates.at(-1)?.turnItem.status, 'interrupted');
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -11173,7 +11169,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       yield* harness.awaitTerminal(1);
       assert.equal(harness.terminalEvents()[0]?.status, 'completed');
       const settledUpdates = harness.subagentUpdates();
-      const firstCompletion = settledUpdates[settledUpdates.length - 1];
+      const firstCompletion = settledUpdates.at(-1);
       assert.equal(firstCompletion?.subagent.status, 'completed');
       assert.equal(firstCompletion?.subagent.result, 'CODEX_FIRST_DONE');
       assert.isFalse(yield* harness.hasPendingBackgroundWork);
@@ -11190,7 +11186,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       yield* TestClock.adjust('30 seconds');
       yield* harness.until(() => {
         const updates = harness.subagentUpdates();
-        const latest = updates[updates.length - 1];
+        const latest = updates.at(-1);
         return (
           latest !== undefined &&
           latest.subagent.status === 'completed' &&
@@ -13927,7 +13923,6 @@ describe('CodexAdapterV2 app-server process', () => {
         // Scope.close cannot be interrupted, so a regression is ended by this rescue instead of
         // hanging the test; the deadline under test must make it unnecessary.
         let rescued = false;
-        // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- a watchdog for a hung child, not a wait for a milestone; it must never fire.
         const rescue = yield* Effect.sleep('10 seconds').pipe(
           Effect.andThen(
             Effect.sync(() => {

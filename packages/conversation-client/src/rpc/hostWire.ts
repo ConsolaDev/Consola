@@ -22,7 +22,6 @@ import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload
 import { ServerProvider } from '@consola/harness-core';
 import * as Schema from 'effect/Schema';
 import * as Rpc from 'effect/rpc/Rpc';
-import * as RpcGroup from 'effect/rpc/RpcGroup';
 
 /** t3's `WS_METHODS` for the two methods below. */
 export const HOST_WS_METHODS = {

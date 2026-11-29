@@ -178,6 +178,7 @@ export async function createMuseSdkHost(
   let closePromise: Promise<void> | undefined;
   const close = () => {
     options.signal?.removeEventListener('abort', onAbort);
+    // biome-ignore lint/suspicious/noAssignInExpressions: closes once, however often it is asked
     return (closePromise ??= handshake.close().then(() => undefined));
   };
   let rejectStartup: (reason: unknown) => void = () => {};

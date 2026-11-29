@@ -257,6 +257,7 @@ export const makeThreadFind = Effect.fn('makeThreadFind')(function* (
     const byThread = new Map<string, Map<string, (typeof payloads)[number]>>();
     for (const row of payloads) {
       let items = byThread.get(row.thread_id);
+      // biome-ignore lint/suspicious/noAssignInExpressions: creates the entry on first use
       if (!items) byThread.set(row.thread_id, (items = new Map()));
       items.set(row.turn_item_id, row);
     }
@@ -542,7 +543,7 @@ export const makeThreadFind = Effect.fn('makeThreadFind')(function* (
     searchThread: (input: OrchestrationV2SearchThreadInput) =>
       searchThreadStream(input).pipe(
         Stream.runCollect,
-        Effect.map((results) => results[results.length - 1]!),
+        Effect.map((results) => results.at(-1)!),
       ),
   };
 });

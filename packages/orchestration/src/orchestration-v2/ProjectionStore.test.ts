@@ -1359,6 +1359,7 @@ it.effect('a compacted thread reads every run, but records and prompts only for 
         },
       });
     }
+    // oxlint-disable-next-line typescript/require-array-sort-compare -- strings in code-unit order; only the types allow undefined
     const names = (ids: readonly string[]) => ids.map((id) => id.split(':').at(-1)).toSorted();
     const readWithTasks = (filter: ProjectionStore.ProjectionRecordFilter) =>
       store
@@ -2600,6 +2601,7 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
     })
     .pipe(Effect.withTracer(commandTrace.tracer));
   assert.deepEqual(
+    // oxlint-disable-next-line typescript/require-array-sort-compare -- strings in code-unit order; only the types allow undefined
     commandRecords.nodes
       .flatMap((node) => (node.kind === 'subagent' ? [node.id.split(':').at(-1)] : []))
       .toSorted(),
@@ -2607,6 +2609,7 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
     [...kept, 'settled-subagent'],
   );
   assert.deepEqual(
+    // oxlint-disable-next-line typescript/require-array-sort-compare -- strings in code-unit order; only the types allow undefined
     commandRecords.providerThreads.map((thread) => thread.id.split(':').at(-1)).toSorted(),
     ['acknowledged', ...kept],
   );
@@ -7950,6 +7953,7 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         let writes = 0;
         // Passing `rewrite` writes that earlier item again, possibly under another run.
         const applyItem = (threadId: ThreadId, runId: RunId | null, rewrite?: number) => {
+          // biome-ignore lint/suspicious/noAssignInExpressions: numbers an item only when it is new
           const ordinal = rewrite ?? (items += 1);
           writes += 1;
           return projectionStore.apply({
@@ -9562,18 +9566,18 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
       const archivedParentChild = yield* addLimitedChild('archived', 'archived');
       const deletedParentChild = yield* addLimitedChild('deleted', 'deleted');
       const activeParentChild = yield* addLimitedChild('active', null);
-      const children = [
+      const children = new Set([
         settledParentChild,
         archivedParentChild,
         deletedParentChild,
         activeParentChild,
-      ];
+      ]);
       for (const options of [
         { now, autoResume: true, snooze: false },
         { now, autoResume: false, snooze: true },
       ]) {
         const armed = (yield* store.getLimitRecoveryCandidates(options))
-          .filter((row) => children.includes(row.id))
+          .filter((row) => children.has(row.id))
           .filter(
             (row) =>
               limitRecoveryCommand(

@@ -468,6 +468,7 @@ export function makeLinuxCgroupController(): AcpLinuxCgroupController {
   return {
     create: () => {
       let currentRelative: string | undefined;
+      // oxlint-disable-next-line no-useless-assignment -- TypeScript wants a value before the try that sets it
       let mounts: ReadonlyArray<{ readonly mountPoint: string; readonly root: string }> = [];
       try {
         currentRelative = parseUnifiedCgroupPath(NodeFS.readFileSync('/proc/self/cgroup', 'utf8'));
@@ -1034,9 +1035,7 @@ export interface AcpSessionRuntimeStartResult {
   readonly initializeResult: EffectAcpSchema.InitializeResponse;
   readonly sessionSetupResult:
     | EffectAcpSchema.ForkSessionResponse
-    | EffectAcpSchema.LoadSessionResponse
-    | EffectAcpSchema.NewSessionResponse
-    | EffectAcpSchema.ResumeSessionResponse;
+    | EffectAcpSchema.LoadSessionResponse;
   readonly modelConfigId: string | undefined;
 }
 
@@ -1161,7 +1160,7 @@ export class AcpSessionRuntime extends Context.Service<
   }
 >()('@consola/harness-acp/server/AcpSessionRuntime') {}
 
-interface AcpStartedState extends AcpSessionRuntimeStartResult {}
+type AcpStartedState = AcpSessionRuntimeStartResult;
 
 type AcpStartState =
   | { readonly _tag: 'NotStarted' }
@@ -1914,9 +1913,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
     response:
       | EffectAcpSchema.SetSessionConfigOptionResponse
       | EffectAcpSchema.ForkSessionResponse
-      | EffectAcpSchema.LoadSessionResponse
-      | EffectAcpSchema.NewSessionResponse
-      | EffectAcpSchema.ResumeSessionResponse,
+      | EffectAcpSchema.LoadSessionResponse,
   ) {
     const configOptions = sessionConfigOptionsFromSetup(response);
     yield* SubscriptionRef.set(configOptionsRef, configOptions);
@@ -1934,11 +1931,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
 
   const adoptSession = Effect.fn('AcpSessionRuntime.adoptSession')(function* (
     sessionId: string,
-    sessionSetupResult:
-      | EffectAcpSchema.ForkSessionResponse
-      | EffectAcpSchema.LoadSessionResponse
-      | EffectAcpSchema.NewSessionResponse
-      | EffectAcpSchema.ResumeSessionResponse,
+    sessionSetupResult: EffectAcpSchema.ForkSessionResponse | EffectAcpSchema.LoadSessionResponse,
   ): Effect.fn.Return<AcpSessionRuntimeStartResult, EffectAcpErrors.AcpError> {
     const current = yield* getStartedState;
     const meta = sessionSetupResult._meta;
@@ -2394,8 +2387,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
       let sessionId: string;
       let sessionSetupResult:
         | EffectAcpSchema.LoadSessionResponse
-        | EffectAcpSchema.NewSessionResponse
-        | EffectAcpSchema.ResumeSessionResponse;
+        | EffectAcpSchema.NewSessionResponse;
       const additionalDirectories = sessionSetupFields(initializeResult);
       if (options.resumeSessionId) {
         sessionId = options.resumeSessionId;

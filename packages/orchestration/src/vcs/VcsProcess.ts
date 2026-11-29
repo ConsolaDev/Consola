@@ -387,6 +387,7 @@ export const make = Effect.gen(function* () {
         )
       ) {
         return yield* new VcsProcessExitError({
+          // oxlint-disable-next-line typescript/no-misused-spread -- the new error takes the exit error's fields
           ...error,
           detail: GIT_INDEX_LOCKED_DETAIL,
         });

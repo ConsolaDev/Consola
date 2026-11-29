@@ -465,9 +465,7 @@ export function normalizeModelSlug(
   }
 
   const aliases = MODEL_SLUG_ALIASES_BY_PROVIDER[provider] ?? {};
-  const aliased = Object.prototype.hasOwnProperty.call(aliases, trimmed)
-    ? aliases[trimmed]
-    : undefined;
+  const aliased = Object.hasOwn(aliases, trimmed) ? aliases[trimmed] : undefined;
   return typeof aliased === 'string' ? aliased : trimmed;
 }
 

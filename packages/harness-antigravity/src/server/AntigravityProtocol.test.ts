@@ -535,6 +535,7 @@ describe('Antigravity tool results', () => {
   });
 
   it.each([
+    // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- a test's name, not an encoding
     { name: 'ASCII', boundary: 'x', kept: 'x', field: 'combinedOutput' },
     { name: 'split emoji', boundary: '🚀', kept: '', field: 'combinedOutput' },
     { name: 'split emoji (snake case)', boundary: '🚀', kept: '', field: 'combined_output' },

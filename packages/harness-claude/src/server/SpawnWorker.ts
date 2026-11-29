@@ -546,6 +546,7 @@ export const spawnPiped = (
   args: readonly string[],
   options: Omit<NodeChildProcess.SpawnOptions, 'stdio'>,
 ) => {
+  // biome-ignore lint/suspicious/noAssignInExpressions: starts the shared pool on first use
   const child = (sharedPool ??= new SpawnWorkerPool('win32')).spawn(command, args, {
     ...options,
     stdio: ['pipe', 'pipe', 'pipe'],

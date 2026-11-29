@@ -872,6 +872,7 @@ export const probeCodexCliVersion = Effect.fn('probeCodexCliVersion')(
       ),
     ),
   Effect.map(Option.getOrNull),
+  // oxlint-disable-next-line unicorn/prefer-top-level-await -- Effect.catch, not a promise's catch
   Effect.catch((cause) =>
     Effect.logDebug('Codex --version fallback failed.', { cause }).pipe(Effect.as(null)),
   ),

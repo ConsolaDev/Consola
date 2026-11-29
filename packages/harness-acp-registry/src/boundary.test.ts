@@ -47,7 +47,7 @@ const EFFECT = 'effect';
 /** The workspace packages any file may import, by their names or their entry points. */
 const WORKSPACE_ALLOWED = [HARNESS_CORE, CONVERSATION, ACP_PROTOCOL, HARNESS_ACP];
 /** Of those, the ones the client side may import too. */
-const CLIENT_WORKSPACE_ALLOWED = [HARNESS_CORE, CONVERSATION];
+const CLIENT_WORKSPACE_ALLOWED = new Set([HARNESS_CORE, CONVERSATION]);
 /** The other packages the server side may import, by their names or any module of theirs. */
 const SERVER_PACKAGES: string[] = ['@noble/hashes'];
 const WORKSPACE_PACKAGES = /^@(consola|t3tools)\//;
@@ -66,7 +66,7 @@ const CLIENT_EFFECT_MODULES = ['effect/Effect', 'effect/Schema'];
  * Globals that reach the machine or the network without an import, as harness-core's boundary
  * test lists them for its contract side.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -107,7 +107,7 @@ const MACHINE_GLOBALS = [
   'global',
   'window',
   'self',
-];
+]);
 
 const packageJson = JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8')) as {
   name: string;
@@ -304,7 +304,7 @@ function violationsOf(file: string, source: string): string[] {
       if (!isEntryPoint(specifier)) return true;
       if (name === HARNESS_TESTING) return !test;
       if (client) {
-        if (!CLIENT_WORKSPACE_ALLOWED.includes(name)) return true;
+        if (!CLIENT_WORKSPACE_ALLOWED.has(name)) return true;
         return name === HARNESS_CORE && !isHarnessCoreContract(specifier);
       }
       return !WORKSPACE_ALLOWED.includes(name);
@@ -320,7 +320,7 @@ function violationsOf(file: string, source: string): string[] {
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
   const globals = client
-    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))]
+    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.has(name)))]
     : [];
   const keys = effectKeysOf(source, file)
     .filter((key) => !key.startsWith(`${PACKAGE}/`))

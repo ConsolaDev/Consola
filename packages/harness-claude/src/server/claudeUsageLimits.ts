@@ -150,7 +150,7 @@ function isoFromString(value: string | null | undefined): string | undefined {
 }
 
 function makeWindow(
-  id: keyof typeof WINDOWS & string,
+  id: keyof typeof WINDOWS,
   usedPercent: number,
   resetsAt: string | undefined,
 ): ServerProviderUsageWindow {

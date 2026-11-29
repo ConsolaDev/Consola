@@ -1410,6 +1410,7 @@ export const make = Effect.fn('WorkspaceSearchIndex.make')(function* (
     const matches: Array<ProjectSearchContentsResult['matches'][number]> = [];
     let nextCursor: GrepCursor | null = null;
     let regexFallbackError: string | undefined;
+    // oxlint-disable-next-line no-useless-assignment -- TypeScript wants a value before the loop that sets it
     let retryLiterally = false;
 
     do {

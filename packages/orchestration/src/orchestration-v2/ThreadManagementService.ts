@@ -383,6 +383,7 @@ export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<Thre
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.reason) {
       case 'unsupported':
@@ -1366,6 +1367,7 @@ const make = Effect.gen(function* () {
           })
           .pipe(Stream.mapEffect(() => trySettle)),
       ),
+      // oxlint-disable-next-line unicorn/prefer-native-coercion-functions -- keeps the stream's boolean type
       Stream.filter((done) => done),
       Stream.runHead,
       Effect.timeoutOption(Duration.millis(SETTLE_AFTER_RUN_WAIT_MS)),

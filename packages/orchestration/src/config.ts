@@ -26,6 +26,7 @@ import packageJson from '../package.json' with { type: 'json' };
 // Unlike __CONSOLA_BUILD_CHANNEL__, this is not the sign-in page's latest/nightly channel.
 declare const __CONSOLA_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
 export const telemetryChannel: ReleaseChannel =
+  // oxlint-disable-next-line unicorn/no-typeof-undefined -- a build-time constant that may not be defined at all
   typeof __CONSOLA_TELEMETRY_CHANNEL__ === 'undefined' ? 'dev' : __CONSOLA_TELEMETRY_CHANNEL__;
 
 export const DEFAULT_PORT = 3773;

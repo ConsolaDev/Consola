@@ -46,10 +46,10 @@ const PACKAGES_ALLOWED = [
 const WORKSPACE_PACKAGES = /^@(consola|t3tools)\/|^t3(\/|$)/;
 
 /** The browser side: what `./client` and `./settings` reach. */
-const CLIENT_FILES = ['client.ts', 'settings.ts', 'claudeCompaction.ts'];
-const isClientFile = (file: string): boolean => CLIENT_FILES.includes(file);
+const CLIENT_FILES = new Set(['client.ts', 'settings.ts', 'claudeCompaction.ts']);
+const isClientFile = (file: string): boolean => CLIENT_FILES.has(file);
 /** `effect`'s modules the browser side may use: none does I/O of its own. */
-const CLIENT_EFFECT_MODULES = ['effect/Schema'];
+const CLIENT_EFFECT_MODULES = new Set(['effect/Schema']);
 /** harness-core's and the wire's entry points a browser may read: never harness-core's `server/`. */
 const isContractEntry = (specifier: string): boolean =>
   !specifier.startsWith('@consola/harness-core/server');
@@ -197,7 +197,7 @@ function violationsOf(file: string, source: string): string[] {
       return client && !isContractEntry(specifier);
     }
     const name = packageName(specifier);
-    if (client) return !(name === EFFECT && CLIENT_EFFECT_MODULES.includes(specifier));
+    if (client) return !(name === EFFECT && CLIENT_EFFECT_MODULES.has(specifier));
     if (PACKAGES_ALLOWED.includes(name)) return false;
     if (specifier.startsWith('node:') && isBuiltin(specifier)) return false;
     if (test) return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(name);

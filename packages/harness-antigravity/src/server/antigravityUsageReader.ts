@@ -308,7 +308,7 @@ const readDatabase = Effect.fn('readDatabase')(function* (
           entries.push({ idx, entry: yield* decode(() => metadata(blob(row.data), step)) });
         }
         if (rows.length < pageRows) break;
-        after = rows[rows.length - 1]!.row_id;
+        after = rows.at(-1)!.row_id;
         yield* Effect.yieldNow;
       }
       return entries.sort((a, b) => a.idx - b.idx);

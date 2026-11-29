@@ -73,7 +73,7 @@ const TEST_ONLY = [
   'typescript',
 ];
 /** Closed-source agent SDKs: never reached from the orchestration. */
-const SDKS = ['@anthropic-ai/claude-agent-sdk', '@cursor/sdk'];
+const SDKS = new Set(['@anthropic-ai/claude-agent-sdk', '@cursor/sdk']);
 
 const NON_LITERAL = '<non-literal specifier>';
 
@@ -170,7 +170,7 @@ const isHarness = (name: string): boolean =>
 /** Whether `specifier` is one the orchestration's chains must never reach. */
 const isRefusedEverywhere = (specifier: string): boolean => {
   const name = packageName(specifier);
-  return SDKS.includes(name) || isHarness(name);
+  return SDKS.has(name) || isHarness(name);
 };
 
 /** Test code: the tests, the test kits, the setup files and the `testing` entry. */
@@ -199,7 +199,7 @@ function violationsOf(file: string, source: string): string[] {
     }
     if (isBuiltin(specifier)) return !specifier.startsWith('node:');
     const name = packageName(specifier);
-    if (SDKS.includes(name)) return true;
+    if (SDKS.has(name)) return true;
     if (isHarness(name)) {
       // A harness's replay kit, in test code alone; never its Node or client side.
       return !(test && specifier === `${name}/testing`);
@@ -422,11 +422,11 @@ describe('the package', () => {
 
   it('depends on no harness but harness-core and on no agent SDK; replay kits only for tests', () => {
     const runtime = Object.keys(manifest.dependencies);
-    expect(runtime.filter((name) => isHarness(name) || SDKS.includes(name))).toEqual([]);
+    expect(runtime.filter((name) => isHarness(name) || SDKS.has(name))).toEqual([]);
     expect(
       runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES, ...LEFT_BEHIND], name)),
     ).toEqual([]);
-    expect(Object.keys(manifest.devDependencies).filter((name) => SDKS.includes(name))).toEqual([]);
+    expect(Object.keys(manifest.devDependencies).filter((name) => SDKS.has(name))).toEqual([]);
   });
 
   it('declares every Effect key under its own name', () => {

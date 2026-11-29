@@ -6,7 +6,6 @@ import type {
   ToolActivitySurface,
   ToolActivityIcon,
   OrchestrationV2TurnItem,
-  ThreadId,
 } from '@consola/conversation';
 import {
   resolveConsolaMcpSummaryAction,
@@ -394,10 +393,12 @@ function checksFor(entry: WorkLogPresentationEntry) {
 }
 
 export function workEntryIndicatesToolFailure(entry: WorkLogPresentationEntry): boolean {
+  // biome-ignore lint/suspicious/noAssignInExpressions: works the check out on first use and keeps it
   return (checksFor(entry).failure ??= workEntryIndicatesToolFailureFromOutput(entry, true));
 }
 
 export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationEntry): boolean {
+  // biome-ignore lint/suspicious/noAssignInExpressions: works the check out on first use and keeps it
   return (checksFor(entry).displayFailure ??= workEntryIndicatesToolFailureFromOutput(
     entry,
     false,
@@ -430,6 +431,7 @@ function workLogEntryIsLocalCodeSearch(entry: WorkLogPresentationEntry): boolean
 }
 
 export function toolGroupAction(entry: WorkLogPresentationEntry): ToolGroupAction {
+  // biome-ignore lint/suspicious/noAssignInExpressions: works the check out on first use and keeps it
   return (checksFor(entry).action ??= computeToolGroupAction(entry));
 }
 

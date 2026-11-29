@@ -615,7 +615,7 @@ async function loadRequestHook() {
   const setServiceTier = commands.get(PI_CONSOLA_SERVICE_TIER_COMMAND);
   assert.isDefined(hook);
   assert.isDefined(setServiceTier);
-  return Object.assign(hook, { setServiceTier: setServiceTier });
+  return Object.assign(hook, { setServiceTier });
 }
 
 describe('Pi service tier', () => {

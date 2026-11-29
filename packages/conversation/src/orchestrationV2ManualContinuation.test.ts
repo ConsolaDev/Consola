@@ -5,7 +5,7 @@ import type {
   OrchestrationV2RunAttempt,
   OrchestrationV2ThreadProjection,
 } from './orchestrationV2.ts';
-import type { RunAttemptId, RunId } from './baseSchemas.ts';
+import type { RunAttemptId } from './baseSchemas.ts';
 
 import { unsentManualContinuationSource } from './orchestrationV2ManualContinuation.ts';
 

@@ -30,7 +30,7 @@ const unmapIPv4 = (address: string) => {
   }
   const match = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/.exec(canonical);
   if (!match) return address;
-  const [high, low] = [parseInt(match[1]!, 16), parseInt(match[2]!, 16)];
+  const [high, low] = [Number.parseInt(match[1]!, 16), Number.parseInt(match[2]!, 16)];
   return [high >> 8, high & 0xff, low >> 8, low & 0xff].join('.');
 };
 
