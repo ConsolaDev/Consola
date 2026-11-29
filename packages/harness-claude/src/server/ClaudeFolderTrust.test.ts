@@ -146,5 +146,48 @@ it.layer(NodeServices.layer)("ClaudeFolderTrust", (it) => {
         ]);
       }),
     );
+
+    it.effect(
+      "lists what Claude Code reads above the folder: memory up to /, skills up to the repository, a worktree's main local settings",
+      () =>
+        Effect.gen(function* () {
+          const { fileSystem, home, work, repo, folder } = yield* layout;
+          // A worktree of the repository: its `.git` names the main checkout's worktree folder.
+          const main = `${work}/catalog-portal-main`;
+          yield* fileSystem.makeDirectory(`${main}/.git/worktrees/catalog-portal`, {
+            recursive: true,
+          });
+          yield* fileSystem.writeFileString(`${main}/.git/worktrees/catalog-portal/commondir`, "../..\n");
+          yield* fileSystem.writeFileString(
+            `${repo}/.git`,
+            `gitdir: ${main}/.git/worktrees/catalog-portal\n`,
+          );
+          yield* fileSystem.makeDirectory(`${main}/.claude`, { recursive: true });
+          yield* fileSystem.writeFileString(`${main}/.claude/settings.local.json`, "{}");
+          yield* fileSystem.makeDirectory(`${repo}/.claude/skills/review`, { recursive: true });
+          yield* fileSystem.writeFileString(`${repo}/CLAUDE.md`, "# catalog-portal\n");
+          yield* fileSystem.writeFileString(`${repo}/packages/CLAUDE.local.md`, "# packages\n");
+          // Above the repository: its memory counts, its skills do not.
+          yield* fileSystem.writeFileString(`${work}/CLAUDE.md`, "# work\n");
+          yield* fileSystem.makeDirectory(`${work}/.claude/skills/other`, { recursive: true });
+          // The home folder's own `.claude` is the user's, loaded whatever is answered.
+          const inHome = `${home}/catalog-portal`;
+          yield* fileSystem.makeDirectory(`${home}/.claude/skills/mine`, { recursive: true });
+          yield* fileSystem.writeFileString(`${home}/.claude/CLAUDE.md`, "# mine\n");
+          yield* fileSystem.writeFileString(`${home}/CLAUDE.md`, "# home\n");
+          yield* fileSystem.makeDirectory(inHome, { recursive: true });
+
+          const listed = (cwd: string) =>
+            readClaudeFolderFiles(cwd).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+          expect(yield* listed(folder)).toEqual([
+            "../../../catalog-portal-main/.claude/settings.local.json",
+            "../CLAUDE.local.md",
+            "../../CLAUDE.md",
+            "../../.claude/skills",
+            "../../../CLAUDE.md",
+          ]);
+          expect(yield* listed(inHome)).toEqual(["../CLAUDE.md"]);
+        }),
+    );
   });
 });

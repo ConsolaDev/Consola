@@ -29,9 +29,10 @@ const PATH_MAX = 4096;
 
 /**
  * What a refused open asks: whether the folder's own settings may load for sessions in it.
- * `loads` is what the folder holds that the harness's CLI would load, relative to it
- * (`.claude/settings.json`, `.mcp.json`, …), so the person sees what they answer for; it may be
- * empty, and the answer still counts for whatever the folder holds later.
+ * `loads` is what the harness's CLI would load as the folder's own, relative to it: what the
+ * folder holds (`.claude/settings.json`, `.mcp.json`, …) and what the CLI reads of the folders
+ * above it or of a worktree's main checkout (`../CLAUDE.md`), so the person sees what they answer
+ * for; it may be empty, and the answer still counts for whatever is there later.
  */
 export type FolderQuestion = {
   type: typeof FOLDER_QUESTION_TYPE;

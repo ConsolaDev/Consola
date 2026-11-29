@@ -9,6 +9,7 @@
  * writes it.
  */
 import type { ClaudeSettings } from "@consola/harness-core";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -16,7 +17,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { claudeAccountConfigPath } from "./claudeResetCredits.ts";
-import { resolveClaudeHomePath } from "./ClaudeHome.ts";
+import { claudeLocalSettingsDirectory, resolveClaudeHomePath } from "./ClaudeHome.ts";
 
 /** What Claude Code's record says of a folder. */
 export type ClaudeFolderTrust = "trusted" | "untrusted";
@@ -95,16 +96,58 @@ export const readClaudeFolderTrust = Effect.fn("readClaudeFolderTrust")(function
   }
 });
 
-/** Which of `CLAUDE_FOLDER_FILES` the folder holds, in that order. */
+/** What Claude Code reads of each folder above the session's, as project memory. */
+export const CLAUDE_MEMORY_FILES = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"] as const;
+
+/** What Claude Code reads of each folder above the session's, up to its repository's root. */
+export const CLAUDE_ANCESTOR_FOLDER_FILES = [".claude/skills"] as const;
+
+/**
+ * What Claude Code would load of `cwd` when it loads the folder's own sources, each relative to
+ * `cwd` (`..` for a folder above), in this order: `CLAUDE_FOLDER_FILES` in the folder itself; the
+ * main checkout's `.claude/settings.local.json`, which Claude Code reads for a worktree or a
+ * folder inside a repository (`claudeLocalSettingsDirectory`); then, for each folder above, its
+ * project memory (`CLAUDE_MEMORY_FILES`, up to `/`, as Claude Code reads memory) and, up to the
+ * repository's root, its skills (`CLAUDE_ANCESTOR_FOLDER_FILES`). The home folder's own `.claude`
+ * is the user's source, which a session loads whatever is answered, so it is never listed. Only
+ * what is there is listed.
+ */
 export const readClaudeFolderFiles = Effect.fn("readClaudeFolderFiles")(function* (cwd: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const held: string[] = [];
-  for (const file of CLAUDE_FOLDER_FILES) {
-    const exists = yield* fileSystem
-      .exists(path.join(cwd, file))
+  const hold = (file: string) =>
+    fileSystem.exists(file).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.map((exists) => {
+        const relative = path.relative(cwd, file);
+        if (exists && !held.includes(relative)) held.push(relative);
+      }),
+    );
+  for (const file of CLAUDE_FOLDER_FILES) yield* hold(path.join(cwd, file));
+  const localDirectory = yield* claudeLocalSettingsDirectory(cwd);
+  if (localDirectory !== cwd) {
+    yield* hold(path.join(localDirectory, ".claude", "settings.local.json"));
+  }
+  const home = yield* HostProcess.HomeDirectory;
+  let inRepository = true;
+  let folder = cwd;
+  while (true) {
+    const isRoot = yield* fileSystem
+      .exists(path.join(folder, ".git"))
       .pipe(Effect.orElseSucceed(() => false));
-    if (exists) held.push(file);
+    const parent = path.dirname(folder);
+    if (parent === folder) break;
+    if (isRoot) inRepository = false;
+    folder = parent;
+    if (path.dirname(folder) === folder) break;
+    const atHome = folder === home;
+    for (const file of CLAUDE_MEMORY_FILES) {
+      if (!(atHome && file.startsWith(".claude/"))) yield* hold(path.join(folder, file));
+    }
+    if (inRepository && !atHome) {
+      for (const file of CLAUDE_ANCESTOR_FOLDER_FILES) yield* hold(path.join(folder, file));
+    }
   }
   return held;
 });

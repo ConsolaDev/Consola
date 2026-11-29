@@ -35,8 +35,12 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   reads of Claude (`server/ClaudeFolderTrust.ts`, CON-234):
   `readClaudeFolderTrust` (whether Claude Code's own record, the config
   folder's `.claude.json`, trusts a folder, walked as Claude Code walks it and
-  "untrusted" wherever it is not sure) and `readClaudeFolderFiles` with
-  `CLAUDE_FOLDER_FILES` (what of a folder Claude Code would load). Node code,
+  "untrusted" wherever it is not sure) and `readClaudeFolderFiles` (what
+  Claude Code would load as a folder's own, relative to it: `CLAUDE_FOLDER_FILES`
+  in the folder, a worktree's main checkout's `.claude/settings.local.json`,
+  the project memory of the folders above it up to `/`, `CLAUDE_MEMORY_FILES`,
+  and their skills up to the repository's root, never the home folder's own
+  `.claude`, which is the user's). Node code,
   and the SDK with it.
 - `./settings` (`src/settings.ts`): `ClaudeSettings`, which harness-core
   defines with the other built-in harnesses' settings. Its hidden
