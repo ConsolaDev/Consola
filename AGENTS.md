@@ -534,10 +534,11 @@ reconnect, resume from the last sequence, resend by `commandId`, the presentatio
 the MCP app host; since 42.27, an ended session read from its stored record, through a port the
 app hands in), with the pass the app's provider hands in held in memory, renewed before it
 runs out and sent only to an https origin, http on loopback, or the session gateway's address
-for the session (42.25), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
+for the session (42.25), or, with no pass, over a `MessagePort` the app relays to its host, as
+the desktop's main will to the machine host (42.26), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
 which goes with it (42.55). It loads in a browser, importing no workspace package but
 `conversation`, `harness-core`'s contract side and each harness's `client` and `settings`,
-and reaching the machine only through the socket and HTTP client the app hands in (its
+and reaching the machine only through the socket, HTTP client or port the app hands in (its
 `boundary.test.ts`); `packages/conversation-ui` (`@consola/conversation-ui`, AGPL) draws over
 it, and `agent-ui` does not move onto it. That one is no fork but Consola's own view (42.28),
 which Biome and Oxlint check: the timeline, every item kind drawn from the client's projection,

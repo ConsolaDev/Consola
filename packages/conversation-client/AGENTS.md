@@ -9,7 +9,8 @@ Paths below are relative to `packages/conversation-client`.
 
 A conversation's headless client: no React, no socket of its own, nothing a
 browser cannot load. It connects to one session's host over the transport the
-app hands in, signs in with a pass it renews before it runs out, keeps the
+app hands in (a WebSocket, signed in with a pass it renews before it runs out,
+or a `MessagePort` the app relays to its host, with no pass), keeps the
 connection up (reconnects with
 backoff, probes a live socket instead of replacing it), follows the session's
 thread from the last sequence it applied, sends the thread's commands with a
@@ -41,7 +42,9 @@ There is no root export; import the narrowest subpath, as in t3.
   `connect`, `disconnect`, `retryNow`), the driver seam it reaches its host
   through (`ConnectionDriver`: one attempt's lease, which may end when its
   credential is renewed, and a check of a quiet socket's host), the WebSocket
-  driver (`HostConnection.layerWebSocket`, below), the address rules
+  driver (`HostConnection.layerWebSocket`, below), the MessagePort driver
+  (`MessagePortConnection.layer`, its `HostPort` and `PortProvider`, below),
+  the address rules
   (`readHostAddress`, `isLoopbackHost`), the pass's provider type and timing
   (`PassProvider`, `passLifetimeMs`, `renewalTimeMs`,
   `RENEW_BEFORE_EXPIRY_MS`, `RENEW_NO_SOONER_THAN_MS` and the renewal's retry
@@ -91,9 +94,10 @@ There is no root export; import the narrowest subpath, as in t3.
 ## How it connects
 
 The app provides the machine: `Socket.WebSocketConstructor` (a page's
-`WebSocket`; Node's global in the tests), `HttpClient.HttpClient` (a page's
-`fetch`), `SecureRandom` (a command's id), and the runtime's clock. The
-client itself names none of them (the boundary, below).
+`WebSocket`; Node's global in the tests) and `HttpClient.HttpClient` (a page's
+`fetch`) for the WebSocket driver, or the ports for the MessagePort driver,
+and `SecureRandom` (a command's id) and the runtime's clock. The client itself
+names none of them (the boundary, below).
 
 `HostConnection.layerWebSocket({ httpBaseUrl, gateway, pass })` is the driver
 for a host at an address, the session gateway's for the session (cloud-web's
@@ -158,10 +162,52 @@ case, `gateway: true`) or a sandbox's own:
   client, never its error, which holds the request and its headers).
 
 Neither the descriptor's label nor its id reaches Consola's sentences (both
-are the host's to choose): a sentence names the host by the target's label. A
-`MessagePort` transport for the desktop is 42.26 (CON-194), another
-`ConnectionDriver` with no pass, no `renewed`, and a `checkHost` that answers
-`unchecked`.
+are the host's to choose): a sentence names the host by the target's label.
+
+`MessagePortConnection.layer({ port })` (`connection/messagePort.ts`, 42.26,
+CON-194) is the driver for a host the app relays a port to: the desktop's
+renderer, whose main owns the machine host's Unix socket (42.37, CON-205).
+Main decides who may connect, so there is no pass, no ticket and no address:
+
+- **Each attempt** asks `port`, the app's provider, for a new port (its
+  failure is the attempt's, as a pass provider's is). The ask is
+  interruptible, so a provider that never answers (main restarting the host)
+  holds up neither the attempt's setup timeout nor Retry, Disconnect or the
+  supervisor's scope closing; a port that arrives after its ask was
+  interrupted is the provider's to close. Main opens the host's
+  RPC socket for it (with the client's orchestration protocol and
+  `frameParts=1`) and hands over one end of a `MessageChannel`, relaying every
+  frame both ways as one message, a string, unchanged. The host's first config
+  must carry the target's environment id, or the attempt is refused (the
+  session's check, worded for a port: there is no address to name). That
+  catches a port wired to the wrong host and nothing more: on the machine
+  host, which serves many sessions, the id names the host rather than a
+  conversation, and it is no secret, so who answers on the port is main's to
+  decide. The target is `local`, so an offline report never parks it.
+- **A port carries one session.** The attempt's scope closes it, and the
+  session's end does: main closes the host's socket behind it. Main closing
+  its end (the host's socket closed, the host restarted) fires the port's
+  `close` (Electron's renderer and Node fire it on both ends; a page's port
+  without it is left to the session's ping), and `messageerror` or a message
+  that is no frame closes it too; either way the supervisor asks for another
+  port, and the thread follows on from its last sequence and a message lost
+  with the port is resent by its `commandId`, as over a WebSocket.
+- **No credential, no route:** the lease has no `renewed`, and `checkHost`
+  answers `unchecked`, so a quiet port is left to the ping.
+- **Frames:** a port has no cap of its own, so the driver holds the wire's,
+  `SOCKET_FRAME_MAX_BYTES` (`@consola/conversation/socketFrameParts`, 16 MiB,
+  the session gateway's cap, which `connection/messagePort.test.ts` holds
+  equal), measured as UTF-8 (`socketFrameFits`): a frame over it, either way,
+  is refused, never posted or read, the port is closed with `1009` as the
+  gateway closes a socket, and a warning names the direction and the limit
+  (never the frame). A refused message is resent at most twice
+  (`MAX_LOST_TRANSPORT_RESENDS`), as through the gateway. A host's long frame
+  comes as parts, each its own message far under the cap, which the session
+  joins as over a WebSocket, up to the joined frame's bound (below); main
+  relays them as they come and caps what it relays with the same constant.
+- The client names no `MessagePort` and makes no channel: the port is read
+  through `HostPort`, the part of one the driver uses, which a page's port,
+  Electron's renderer's and Node's all are.
 
 The session is t3's (`rpc/session.ts`): ready once the host's config
 subscription sends its first snapshot, ended when that subscription ends,
@@ -170,7 +216,12 @@ answers is replaced). It joins the parts a host sends a long frame in
 (`frameParts=1`: a frame over 48 KiB comes as `\u001e`-marked parts,
 `@consola/conversation/socketFrameParts`) before RpcClient reads it, each
 held-back part counted as a frame, so a large snapshot arriving slowly keeps
-the socket alive. It speaks `ConversationRpcGroup`:
+the socket alive. A joined frame is bounded, whatever the transport, at
+`SOCKET_JOINED_FRAME_MAX_BYTES` (64 MiB, above one frame's 16 MiB, since a long
+thread's snapshot can join larger): parts that would join past it are dropped
+as they come and the socket fails (close `1009`), so a host that keeps sending
+parts cannot fill the page's memory; the session ends and the supervisor
+connects again. It speaks `ConversationRpcGroup`:
 `@consola/conversation`'s `WsThreadRpcGroup` and two of t3's session methods
 (`subscribeServerConfig`, `server.probe`), declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
@@ -295,7 +346,8 @@ fork drops or what a browser bundle may not hold:
 - **New:** `connection/driver.ts` (the seam, from t3's driver's interface),
   `connection/host.ts` (the WebSocket driver, from t3's resolver's bearer
   path), `connection/address.ts` and `connection/pass.ts` (42.25, Consola's:
-  the address rules and the pass's keeper), `connection/errors.ts` (the few
+  the address rules and the pass's keeper), `connection/messagePort.ts`
+  (42.26, Consola's: the MessagePort driver), `connection/errors.ts` (the few
   t3's errors the path names),
   `rpc/hostWire.ts`, `state/thread.ts` (the follower, from t3's
   `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
@@ -303,9 +355,11 @@ fork drops or what a browser bundle may not hold:
   link update keyed without t3's source-control registry),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, the same),
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
-  host's replay session, below), `state/conversation.test.ts` (a stored
-  record's every state, on the test clock), `gateway.test.ts` (through the session
-  gateway, below), `connection/host.test.ts`, `connection/pass.test.ts` and
+  host's replay session, below), `conversationPort.test.ts` (the same over a
+  relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
+  stored record's every state, on the test clock), `gateway.test.ts` (through
+  the session gateway, below), `connection/messagePort.test.ts`,
+  `connection/host.test.ts`, `connection/pass.test.ts` and
   `connection/address.test.ts` (the driver's pass and address, on the test
   clock, with `testing/fakePass.ts`), `rpc/hostWire.test.ts` (the host's own
   answers read with `hostWire.ts`'s schemas), `i18n.test.ts`,
@@ -367,8 +421,9 @@ fork drops or what a browser bundle may not hold:
   Node builtin, no SDK;
 - it names no global that reaches the machine (`MACHINE_GLOBALS`: the list
   `conversation`'s test keeps, and what else reaches the network or another
-  page, `Image`, `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`
-  and `BroadcastChannel`); `mcpApps/host.ts` keeps its one timer
+  page, `Image`, `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`,
+  `BroadcastChannel`, `MessageChannel` and `MessagePort`: the MessagePort
+  driver reads the port it is handed through its own `HostPort`); `mcpApps/host.ts` keeps its one timer
   (`TIMER_FILES`), as it runs in the page beside its frame, and posts only
   through the frame it is handed. A local named like a global reads as that
   global, so name it otherwise;
@@ -430,7 +485,28 @@ eight-second passes. The host paces the fixture's frames 1.5 s apart
 thread is followed across three renewals with no failure or backoff, every
 event once and in order (each state's items begin with the last one's, the
 sequence never goes back), the message and its answer applied once, and no
-pass in either side's logs. `connection/host.test.ts` runs the driver under
+pass in either side's logs.
+`conversationPort.test.ts` is the desktop's path: the replay host
+reached through ports a stand-in for main relays to the host's socket
+(`testing/portRelay.ts`: Node's `MessageChannel`, a socket per port with a
+ticket for the host's own pass, which the machine host will not need); the
+port is dropped mid-turn (the host took the message, the client saw none of
+the turn), and on the next port the message is resent by the same `commandId`,
+the thread's subscription resumes after the last sequence, and the turn ends,
+run once; a second case paces the turn (`paceMs`) and drops the port
+mid-stream, once part of the turn has reached the client, and the next port's
+subscription resumes after the last sequence applied, every item once and no
+message resent. `connection/messagePort.test.ts` plays the host on each channel's
+far end: no pass, a long frame's parts joined, a provider that never answers
+(the setup timeout, Retry and the scope's close each end the ask, on the test
+clock), a new port when one closes or reports `messageerror`, a frame over the
+cap (or a message that is no frame) refused from the host and one refused
+before it is posted, each closing the port, parts that join past the joined
+frame's bound ending the session within seconds, a message over the cap never
+reaching a host and resent twice at most, a port carrying one session, and the
+wire's cap equal to the gateway's. `rpc/session.test.ts` holds the joined
+frame's bound over the WebSocket driver's socket too.
+`connection/host.test.ts` runs the driver under
 the supervisor against a fake host on the test clock: renewal timing, a
 session replaced no more than every five seconds with one-second passes, a
 refused ticket asked again once, parking, every refused address, and no pass
