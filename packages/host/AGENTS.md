@@ -284,7 +284,8 @@ program; a program builds on it at three seams:
   session's, or `layerComposition(options)`: its instances and its record, below)
   in the caller's scope, and `openSessionIn(composition, spec, addition, policy)`
   opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode and
-  where its titles go). `ThreadRuntime.open` does both per session; the machine
+  whether it points the composition's text model at the session's instance,
+  "Titles" below). `ThreadRuntime.open` does both per session; the machine
   host builds one composition and opens many sessions on it.
 
 What the core runs is Consola's packages, forked out of t3 (`conversation`,
@@ -336,7 +337,7 @@ projection of its own.
   in memory or t3's SQLite file in the state folder (`record: 'file'`).
 - `threadRuntime.ts`: `ThreadRuntime.open(spec)` builds that for the session's
   harness in the caller's scope (`buildComposition`) and opens the session on it
-  (`openSessionIn`): points t3's thread titles at the session's provider (below),
+  (`openSessionIn`): points t3's text model at the session's provider (below),
   files the session's folder as its project (t3 takes a turn's cwd from its
   project, and keeps one project per folder, so a session in a folder the
   record already has a project for joins it) and dispatches `thread.create`,
@@ -349,16 +350,19 @@ projection of its own.
 - `drivers.ts`: `HOST_DRIVERS`, t3's drivers for the five harnesses (never
   Cursor; Antigravity's harness is not registered), each wrapped by
   `withoutCliCredentialsDriver`; `hostDriverFor`, the one of them a harness
-  runs; each harness's default model; `titleModelSelection`, where its titles
-  go; and what the orchestration, which names no harness, asks of the
-  harnesses the host registers (`packages/orchestration/AGENTS.md`, "It names
-  no harness"): their settings forms (`HOST_SETTINGS_FORMS`, one per driver,
-  for `ProviderSettingsCatalog`), what they know of their own failures
-  (`HOST_TURN_FAILURES`, for `ProviderTurnFailures`: Claude's refusals before a
-  prompt, Codex's unanswered requests and failure codes, an ACP agent's failed
-  session reload, each a predicate its harness exports) and their manifest
-  rules (`HOST_MANIFEST_CHECKS`: Claude's adapter metadata). `orchestration.ts`
-  provides the three (`layerHarnessKnowledge`). The unguarded list is not
+  runs; each harness's default model; `titleModelSelection`, the text model a
+  session host's open writes ("Titles" below); and what the orchestration,
+  which names no harness, asks of the harnesses the host registers
+  (`packages/orchestration/AGENTS.md`, "It names no harness"): their settings
+  forms (`HOST_SETTINGS_FORMS`, one per driver, for `ProviderSettingsCatalog`),
+  what they know of their own failures (`HOST_TURN_FAILURES`, for
+  `ProviderTurnFailures`: Claude's refusals before a prompt, Codex's unanswered
+  requests and failure codes, an ACP agent's failed session reload, each a
+  predicate its harness exports) and their manifest rules
+  (`HOST_MANIFEST_CHECKS`: Claude's adapter metadata). `orchestration.ts`
+  provides the three (`layerHarnessKnowledge`), with where a thread's title
+  goes (the orchestration's `ThreadTitleModel`, `ON_THREAD_INSTANCE`: "Titles"
+  below). The unguarded list is not
   exported, and `layerOrchestration` takes no drivers: it hydrates
   `hostDriverFor(harness)` alone, through the orchestration's
   `ProviderInstanceRegistryHydration.layer`, handing it the drivers' harness
@@ -862,16 +866,23 @@ configured `binaryPath`), its driver:
 
 It also reads Claude's account metadata (above).
 
-**Titles.** A thread's first message asks t3's title model
-(`textGenerationModelSelection`) for a title. t3 defaults it to Codex whatever
-the thread runs on, so `open` sets it, through t3's own settings service
-(`updateSettings`, which writes `<stateDir>/userdata/settings.json`), to the
-session's own instance (its `modelSelection.instanceId`, or the harness's
-default one) on the model t3 picks for that driver's text generation
-(`titleModelSelection`: t3's per-driver text model, else the driver's default
-model; for Claude `claude-haiku-5-5`). A selection the state folder already
-puts on that instance is kept. The session's driver then generates the title
-as t3 has it do. Claude: `claude -p --output-format json --json-schema …
+**Titles.** A thread's first message asks for a title. t3 asks its title model
+(`textGenerationModelSelection`, its project's, else the server's), Codex by
+default whatever the thread runs on; every composition here hands the
+orchestration a title model per thread instead (`ThreadTitleModel`,
+`ON_THREAD_INSTANCE`, `packages/orchestration/AGENTS.md`), which comes first:
+the thread's own instance, on the configured model when that is on the
+instance, else on the model t3 picks for the driver's text generation (t3's
+per-driver text model, else the driver's default model; for Claude
+`claude-haiku-5-5`). Where that instance cannot title, t3's fallback may try
+the instance's other models, never another instance. The session host's `open`
+also sets t3's own text model, through t3's settings service (`updateSettings`,
+which writes `<stateDir>/userdata/settings.json`), to the session's instance
+(its `modelSelection.instanceId`, or the harness's default one) on that same
+model (`titleModelSelection`; `OpenPolicy.textModel` `settings`), as t3's
+other text generation reads it; a selection the state folder already puts on
+that instance is kept. The machine host's opens leave it alone (`none`). The
+session's driver then generates the title as t3 has it do. Claude: `claude -p --output-format json --json-schema …
 --model <title model> --settings {…,"disableAllHooks":true} --tools ""
 --disable-slash-commands --strict-mcp-config --permission-mode dontAsk` (the
 settings are the instance's launch-argument settings with hooks off, and
@@ -883,8 +894,7 @@ probe), the message on stdin, in the session's folder
 read-only …` (`CodexTextGeneration.ts`). Where t3 has no title
 generation for a harness (the ACP registry's is `makeUnsupportedTextGeneration`),
 or the session's instance cannot run it, t3's title generation fails, logs a
-warning, and the thread keeps the title seeded from the first message. t3's
-fallback to another provider's title model finds no other instance to use.
+warning, and the thread keeps the title seeded from the first message.
 
 ### What a turn does on the person's machine
 
@@ -1482,15 +1492,13 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`layerComposition(machineComposition(stateDir))`, the core's `buildComposition`) in the
   process's scope, and opens each session on it (`openSessionIn`) in a scope of the session's own,
   in `HOST_RUNTIME_MODE`. A new thread goes in its folder's project: t3 keeps one project per
-  folder, so a second session in a folder joins the project the first filed. Titles go to the
-  folder's project (`OpenPolicy.titles` `project`, t3's `projectSettingsOverrides`), on the first
-  session's instance there. **Until the orchestration takes a title model per thread**
-  (CON-235), a session in a folder whose project titles on another instance (another account,
-  maybe another vendor) asks no one for a title: the handle sends its first message without its
-  seed and sets the seed as the thread's title itself (`thread.metadata.update` under the host's
-  own id), so t3 starts no title generation and the thread keeps the title its first message
-  seeds, as where a harness has no title generation. A session whose thread's event stream ends
-  is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
+  folder, so a second session in a folder joins the project the first filed. t3 would title every
+  thread of a project on one model, so the second session's first message would go to the first
+  one's instance (another account, maybe another vendor); each thread titles on its own instance
+  instead (the orchestration's `ThreadTitleModel`, "Titles" above), and one its instance cannot
+  title is asked of no other instance. An open writes no title model into t3's settings
+  (`OpenPolicy.textModel` `none`): the composition's is no one session's. A session whose
+  thread's event stream ends is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
   under way is waited for, its sockets close), then lets its provider sessions go (t3's `detach`,
   which ends a CLI no other thread uses), read from the record; its thread stays in the record.
   Stopping the process closes every session, then the composition.
@@ -1549,7 +1557,9 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`testing/replayMachine.ts`, each instance replaying its own copy,
   `replayClaudeDriverPerInstance`), two sessions on two harness instances with binaries and
   config folders of their own, a message to each over its socket (`testing/t3Client.ts`
-  `connectMachineSession`, `ws`'s `ws+unix:` URL), the second session's title its seed, a restart
+  `connectMachineSession`, `ws`'s `ws+unix:` URL), each session titled on its own instance, which
+  was asked once (each instance names itself and counts its asks in its titles, `replayTitleOn`),
+  a restart
   on the production composition (`replayMachine.ts none`), both conversations read back, a close,
   and each record's binary seen running with its own config folder alone; a session resumed after
   a restart (t3's `multi_turn_restart`, one part of the recording per host process,

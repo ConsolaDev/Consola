@@ -43,6 +43,7 @@ import * as ProviderInstallationGate from '@consola/harness-core/server/Provider
 import * as ProviderInstanceRegistryHydration from '@consola/orchestration/provider/ProviderInstanceRegistryHydration.ts';
 import * as ProviderSettingsCatalog from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
 import * as ProviderTurnFailures from '@consola/orchestration/orchestration-v2/ProviderTurnFailures.ts';
+import * as ThreadTitleModel from '@consola/orchestration/orchestration-v2/ThreadTitleModel.ts';
 import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import * as PullRequestFilesViewed from '@consola/orchestration/persistence/PullRequestFilesViewed.ts';
 import * as ProcessRunner from '@consola/harness-core/server/processRunner';
@@ -182,12 +183,16 @@ const layerProviderInstances = <R>(
 /**
  * What the orchestration asks of the harnesses the host registers (`drivers.ts`), since it names
  * none: their settings forms, what they know of their own failures, and their rules for a fetched
- * model manifest.
+ * model manifest; and where a thread's title goes, its own provider instance
+ * (`ThreadTitleModel.ON_THREAD_INSTANCE`), so no thread's first message is titled on another
+ * session's instance (another account's, maybe another vendor's: the machine host's sessions in
+ * one folder share t3's project, and with it t3's title model).
  */
 const layerHarnessKnowledge = Layer.mergeAll(
   Layer.succeed(ProviderSettingsCatalog.ProviderSettingsCatalog, HOST_SETTINGS_FORMS),
   Layer.succeed(ProviderTurnFailures.ProviderTurnFailures, HOST_TURN_FAILURES),
   Layer.succeed(ModelManifest.ModelManifestChecks, HOST_MANIFEST_CHECKS),
+  Layer.succeed(ThreadTitleModel.ThreadTitleModel, ThreadTitleModel.ON_THREAD_INSTANCE),
 );
 
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));

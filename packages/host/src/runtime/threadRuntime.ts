@@ -35,12 +35,7 @@ import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from '@consola/orchestrati
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
-import {
-  claimsHostId,
-  decideCommand,
-  HOST_ID_PREFIX,
-  hostCommandId,
-} from '../core/commandPolicy.ts';
+import { claimsHostId, decideCommand, HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
@@ -409,21 +404,24 @@ export interface OpenPolicy {
   /** The mode its thread opens in, unless its addition names one (`HOST_RUNTIME_MODE`). */
   readonly runtimeMode: RuntimeMode;
   /**
-   * Where t3 generates its thread's title (`titleModelSelection`): `settings` points the
-   * composition's own title model at the session's instance (one session per composition: the
-   * session host's), `project` the session's project alone (`projectSettingsOverrides`, which t3
-   * reads per project), so many sessions on many instances each title on their own.
+   * Whether the open points the composition's own text model at the session's instance (t3's
+   * `textGenerationModelSelection`, Codex by default whatever a thread runs on, which t3's branch
+   * names and commit messages also read): `settings` for a composition of one session (the session
+   * host's), `none` for one of many sessions on many instances (the machine host's), whose
+   * settings the open leaves alone. Either way the thread titles on its own instance (the
+   * orchestration's `ThreadTitleModel`, which every composition here fills: `orchestration.ts`).
    */
-  readonly titles: 'settings' | 'project';
+  readonly textModel: 'settings' | 'none';
   /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
   readonly endEventsAfter?: number;
 }
 
 /**
- * Opens a session on a built composition in the caller's scope: points its title model at the
- * session's provider (`OpenPolicy.titles`), files the session's folder as its project and creates
- * its thread, unless the record already holds the thread (a session opened again over a record on
- * disk, which is followed as it is), then follows it. Closing that scope stops the stream that
+ * Opens a session on a built composition in the caller's scope: points the composition's text
+ * model at the session's provider where the composition is the session's alone
+ * (`OpenPolicy.textModel`), files the session's folder as its project and creates its thread,
+ * unless the record already holds the thread (a session opened again over a record on disk,
+ * which is followed as it is), then follows it. Closing that scope stops the stream that
  * keeps the snapshot current and what the addition opened; the composition, its provider
  * sessions and its record are the composition's scope's.
  */
@@ -460,29 +458,16 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       onSome: (project) => project.id,
     });
 
-  // t3 titles a thread with `textGenerationModelSelection`, Codex by default, whatever the
-  // thread runs on, so titles go to the session's own instance (`OpenPolicy.titles`): for the
-  // composition (a selection already on that instance, the state folder's own, is kept), or for
-  // its project, unless the project titles on an instance already (the folder's first session's).
-  const titles = titleModelSelection(spec);
-  const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
-  if (policy.titles === 'settings') {
+  // t3's text model, Codex by default whatever the thread runs on, goes to the session's own
+  // instance where the composition is the session's alone (`OpenPolicy.textModel`); a selection
+  // already on that instance, the state folder's own, is kept. Titles go to the thread's own
+  // instance in any composition (`ThreadTitleModel`).
+  if (policy.textModel === 'settings') {
+    const titles = titleModelSelection(spec);
+    const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
     if (settingsNow.textGenerationModelSelection.instanceId !== titles.instanceId) {
       yield* settings
         .updateSettings({ textGenerationModelSelection: titles })
-        .pipe(Effect.mapError(failed('open')), toStderr);
-    }
-  } else {
-    const overrides = settingsNow.projectSettingsOverrides;
-    const own = overrides[projectId];
-    if (own?.textGenerationModelSelection === undefined) {
-      yield* settings
-        .updateSettings({
-          projectSettingsOverrides: {
-            ...overrides,
-            [projectId]: { ...own, textGenerationModelSelection: titles },
-          },
-        })
         .pipe(Effect.mapError(failed('open')), toStderr);
     }
   }
@@ -627,40 +612,6 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     },
   };
 
-  // Titles go to the folder's project (`OpenPolicy.titles` `project`), which titles on the
-  // instance of the first session that filed it: a session there on another instance (another
-  // account, maybe another vendor) would have its first message titled on that one. Until the
-  // orchestration takes a title model per thread (CON-235), such a session asks no one for a
-  // title: its thread keeps the one its first message seeds, as where a harness has no title
-  // generation.
-  const titlesElsewhere = settings.getSettings.pipe(
-    Effect.map((now) => {
-      if (policy.titles !== 'project') return false;
-      const chosen = now.projectSettingsOverrides[projectId]?.textGenerationModelSelection;
-      return chosen !== undefined && chosen.instanceId !== titles.instanceId;
-    }),
-  );
-  // A first message's seed, set as the thread's title by the host (so t3 starts no title
-  // generation), and the message without it.
-  const seedOnly = Effect.fn('ThreadHandle.seedOnly')(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
-  ) {
-    const { titleSeed, ...unseeded } = command;
-    const seed = titleSeed?.trim() ?? '';
-    const untitled =
-      current.projection.thread.title === 'New thread' &&
-      !current.projection.turnItems.some((item) => item.type === 'user_message');
-    if (seed !== '' && untitled) {
-      yield* orchestrator.dispatch({
-        type: 'thread.metadata.update',
-        commandId: CommandId.make(hostCommandId(sessionId, `title:${command.commandId}`)),
-        threadId,
-        title: seed,
-      });
-    }
-    return unseeded;
-  });
-
   // Closing the session refuses every command from then on, and waits for one under way, before
   // anything else the session opened stops (this finalizer, added last, runs first).
   const closed = yield* Deferred.make<void>();
@@ -691,14 +642,8 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       return yield* dispatching.withPermits(1)(
         Effect.gen(function* () {
           if (isClosed) return yield* new SessionClosed({ sessionId });
-          const sent =
-            command.type === 'message.dispatch' &&
-            command.titleSeed !== undefined &&
-            (yield* titlesElsewhere.pipe(Effect.mapError(failed('dispatch'))))
-              ? yield* seedOnly(command).pipe(Effect.mapError(failed('dispatch')), toStderr)
-              : command;
           const result = yield* orchestrator
-            .dispatch(sent)
+            .dispatch(command)
             .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
           return { sequence: result.sequence };
         }),
@@ -726,8 +671,8 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
 /**
  * Each `open` builds t3's production orchestration (`layerOrchestration`) for the session's
  * harness in the caller's scope (the open's, never the layer's: `Layer.succeed` holds no
- * resource), and opens the session on it (`openSessionIn`, its title model on the session's
- * provider). Closing that scope stops the provider session, the stream that keeps the snapshot
+ * resource), and opens the session on it (`openSessionIn`, the composition's text model on the
+ * session's provider). Closing that scope stops the provider session, the stream that keeps the snapshot
  * current and the thread (t3's in-memory store).
  */
 const make = (
@@ -754,7 +699,7 @@ const make = (
     );
     return yield* openSessionIn(context, spec, addition, {
       runtimeMode,
-      titles: 'settings',
+      textModel: 'settings',
       ...(endEventsAfter === undefined ? {} : { endEventsAfter }),
     });
   });
