@@ -45,7 +45,11 @@ export interface AppDocuments {
    * `unknown` too while that person no longer sees the session, which the API reads live. Never
    * throws.
    */
-  appDocument(sessionId: string, attachmentId: string, personId: string): Promise<AppDocumentAnswer>;
+  appDocument(
+    sessionId: string,
+    attachmentId: string,
+    personId: string,
+  ): Promise<AppDocumentAnswer>;
 }
 
 /**

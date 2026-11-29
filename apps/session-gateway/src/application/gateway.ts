@@ -196,6 +196,10 @@ function missing(lookup: Exclude<Lookup, { kind: 'route' }>): Response {
  *    at all is the gateway's own `502`, so nothing of the provider reaches the browser, and the
  *    route is asked again next time. A ticket the host issues is noted with the pass's person.
  *
+ * A request at a session's app origin (`settings.appDocuments`, the same label under the app
+ * documents' host name) is a saved MCP app document's and nothing else's: `appDocumentServer`
+ * answers it, behind a grant, and it never reaches a host (42.45, CON-213).
+ *
  * A socket's upgrade is the host's `/ws`, at a verified address, with a ticket the gateway saw
  * issued (`TICKET_PARAM`), never a pass; it is served from the route held (a ticket was issued
  * through it), never asking the API, relayed for the ticket's person, and held, so the sockets'
@@ -245,8 +249,7 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
     const url = new URL(request.url);
     // A session's app origin serves its saved documents and nothing else, never its host. A label
     // holds no dot, so a host is one origin's or the other's, whichever suffix ends the other.
-    const appOrigin =
-      documents === null ? null : sessionOfHost(url.hostname, documents.hostSuffix);
+    const appOrigin = documents === null ? null : sessionOfHost(url.hostname, documents.hostSuffix);
     if (documents !== null && appOrigin !== null) {
       const tagged = await ports.addresses.verify(appOrigin.sessionId, appOrigin.tag);
       return tagged ? documents.server.serve(request, appOrigin) : documentNotFound();

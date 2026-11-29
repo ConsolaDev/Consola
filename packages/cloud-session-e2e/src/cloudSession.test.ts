@@ -360,6 +360,10 @@ type AppGateway = { readonly port: number };
 const gatewayTemplate = (gateway: AppGateway) =>
   `http://{session}.sessions.localhost:${gateway.port}`;
 
+/** Where the gateway serves saved app documents, each session's on its own origin. */
+const appDocumentsTemplate = (gateway: AppGateway) =>
+  `http://{session}.apps.localhost:${gateway.port}`;
+
 /**
  * Every variable the app reads (`config.ts`), set here: `main.ts` loads `apps/cloud-api/.env`
  * for any left unset, and a worktree's is the developer's own. An empty one is unset to the app,
@@ -396,6 +400,7 @@ const appEnvironment = (
   SANDBOX_HOST_SUFFIXES: '',
   GATEWAY_SECRET: gateway === null ? '' : GATEWAY_SECRET,
   SESSION_GATEWAY_URL: gateway === null ? '' : gatewayTemplate(gateway),
+  APP_DOCUMENTS_URL: gateway === null ? '' : appDocumentsTemplate(gateway),
 });
 
 /** Starts the app on `port` (a free one when not named), once it listens. */
@@ -1097,7 +1102,7 @@ describe("a cloud session's record", () => {
  */
 describe("a cloud session's MCP app", () => {
   it(
-    'is drawn from its stored record once the session ends, its document served from the copy the runner carried out, to the gateway alone',
+    'is drawn from its stored record once the session ends, its document served from the copy the runner carried out, on an origin of its own',
     async () => {
       // This case's sandboxes replay a session whose tool is an MCP app.
       const before = current().runner;
@@ -1178,12 +1183,29 @@ describe("a cloud session's MCP app", () => {
       expect(JSON.stringify(ended.stream.projection?.turnItems)).toContain(document.attachmentId);
       await noneAlive(sandbox, "the sandbox's processes to end");
 
+      // The app gives the person's page the document's address: the session's app origin on the
+      // gateway, the document, and a grant for them and it alone (42.45, CON-213).
+      const gateway: AppGateway = { port: await freePort() };
+      await restartApp(gateway);
+      const address = await askApp<{ url: string; expiresAt: number }>(
+        'POST',
+        `/api/cloud-sessions/${id}/app-documents/${encodeURIComponent(document.attachmentId)}/address`,
+      );
+      expect(address.status).toBe(200);
+      const documentUrl = new URL(address.body.url);
+      expect(documentUrl.origin).toMatch(
+        new RegExp(`^http://${id}-[0-9a-f]{20}\\.apps\\.localhost:${gateway.port}$`),
+      );
+      const grant = documentUrl.searchParams.get('grant') ?? '';
+      const { sub: personId } = JSON.parse(
+        Buffer.from(grant.split('.')[1] ?? '', 'base64url').toString('utf8'),
+      ) as { sub: string };
+
       // The app serves the document it keeps beside the record, the copy the runner carried out,
-      // to the session gateway alone (`GATEWAY_SECRET`, once the app has a gateway).
-      await restartApp({ port: await freePort() });
+      // to the session gateway alone (`GATEWAY_SECRET`), for a person who still sees the session.
       const documentOf = (headers: Record<string, string>) =>
         fetch(
-          `${current().app.url}/api/gateway/sessions/${id}/app-documents/${document.attachmentId}`,
+          `${current().app.url}/api/gateway/sessions/${id}/app-documents/${document.attachmentId}?personId=${encodeURIComponent(personId)}`,
           { headers },
         );
       expect((await documentOf({})).status).toBe(401);
@@ -1206,14 +1228,32 @@ describe("a cloud session's MCP app", () => {
       expect(createHash('sha256').update(saved.text, 'utf8').digest('hex')).toBe(document.sha256);
       expect(Buffer.byteLength(saved.text, 'utf8')).toBe(document.bytes);
       expect(saved.text).toContain('Sprocket scrape');
-      // And what a frame draws: the document answered with the bridge's bootstraps and the tool's
-      // policy (`mcpAppDocumentResponse`, as every server of saved documents answers one).
-      const drawn = mcpAppDocumentResponse({ html: saved.text, csp: saved.csp });
-      expect(drawn.headers['Content-Security-Policy']).toContain(
-        'https://catalog-portal.sprocket.example',
-      );
-      expect(drawn.body).toContain('Sprocket scrape');
-      expectNothingSecretPrinted([issued.body.pass, ...client.passes], client);
+      // And what a frame draws, from the gateway built as it ships, at that address: the document
+      // answered with the bridge's bootstraps and the tool's policy, framed by the web app alone
+      // (`mcpAppDocumentResponse`, as every server of saved documents answers one).
+      if (LOCALHOST_RESOLVES) {
+        await startGatewayProcess(gateway);
+        const drawn = mcpAppDocumentResponse({
+          html: saved.text,
+          csp: saved.csp,
+          frameAncestors: [WEB_ORIGIN],
+        });
+        const framed = await fetch(documentUrl);
+        expect(framed.status).toBe(200);
+        expect(await framed.text()).toBe(drawn.body);
+        for (const [name, value] of Object.entries(drawn.headers)) {
+          expect([name, framed.headers.get(name)]).toEqual([name, value]);
+        }
+        expect(drawn.headers['Content-Security-Policy']).toContain(
+          'https://catalog-portal.sprocket.example',
+        );
+        expect(drawn.headers['Content-Security-Policy']).toContain(`frame-ancestors ${WEB_ORIGIN}`);
+        // Without its grant, the same address serves nothing.
+        const bare = new URL(documentUrl);
+        bare.searchParams.delete('grant');
+        expect((await fetch(bare)).status).toBe(401);
+      }
+      expectNothingSecretPrinted([issued.body.pass, ...client.passes, grant], client);
     },
     TEST_TIMEOUT_MS,
   );
@@ -1258,6 +1298,8 @@ const startGatewayProcess = async (gateway: AppGateway): Promise<Started> => {
     GATEWAY_SECRET,
     API_URL: app.url,
     SESSION_GATEWAY_URL: gatewayTemplate(gateway),
+    APP_DOCUMENTS_URL: appDocumentsTemplate(gateway),
+    WEB_URL: WEB_ORIGIN,
     PASS_PUBLIC_KEY: JSON.stringify({
       kty: passPrivateKey.kty,
       crv: passPrivateKey.crv,

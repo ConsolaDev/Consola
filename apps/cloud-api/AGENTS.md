@@ -278,7 +278,8 @@ Each part is built in rings, and imports point inward only.
     It is the only code that names a cipher (`src/boundary.test.ts`,
     `SEALING`);
   - `token/` is jose: the `PassSigner`, on the app's pass key, with the public
-    half it derives (`passSigner.ts`);
+    half it derives, and the `AppDocumentGrantSigner`, app documents' grants
+    on the same key under a `typ` of their own (`passSigner.ts`);
   - `clock/` is the machine's clock, the `Clock`;
   - `runner/` is the `RunnerChannel`, how the app reaches a workspace's
     runner: the runner's socket, a route of its own on `@hono/node-ws`
@@ -1438,8 +1439,10 @@ runner through the `RunnerChannel` port.
   `GET /api/cloud-sessions/{sessionId}/record` (`getCloudSessionRecord`,
   below, "An ended session's record"),
   `POST /api/cloud-sessions/{sessionId}/stop` (`postCloudSessionStop`, 202)
-  and `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
-  below, "Passes"). They answer codes: `no_runner` (503),
+  `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
+  below, "Passes") and
+  `POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`
+  (`postCloudSessionAppDocumentAddress`, below, "The session gateway"). They answer codes: `no_runner` (503),
   `repository_not_offered`, `harness_not_offered` and `invalid_request`
   (400), `not_found` (404), and a start's body not sent as JSON 415
   `unsupported_media_type`, as every route that takes JSON. The body is
@@ -2117,17 +2120,20 @@ reached at an address of its own, and the browser never sees its sandbox's.
     the headers cannot be opened or the database does not answer. It says
     nothing of who may use the route: the gateway checks every request's pass
     for the session itself, offline, with the pass key's public half.
-  - `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`
-    (`gatewayAppDocument`, 42.46, CON-214): 200 `GatewayAppDocument`
-    (`{ attachmentId, sha256, bytes, csp?, text }`) for a document a sealed
-    record of the session keeps beside it, the copy its runner carried out of
-    the sandbox, read back from its bytes as the text they were made from; 404
-    `not_found` for none (no sealed record, a document left out, another id);
-    503 when the database does not answer. It is the one place a saved
-    document leaves the app, and only to the gateway, which checks the text
-    against `sha256` before it serves it on an origin of its own (42.45,
-    CON-213), never from the sandbox. Like the route, it says nothing of who
-    may see it: the gateway checks the page's pass.
+  - `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}?personId=…`
+    (`gatewayAppDocument`, 42.46, CON-214; 42.45, CON-213): 200
+    `GatewayAppDocument` (`{ attachmentId, sha256, bytes, csp?, text }`) for a
+    document a sealed record of the session keeps beside it, the copy its
+    runner carried out of the sandbox, read back from its bytes as the text
+    they were made from, to serve `personId` (the `sub` of the grant the
+    gateway checked); 404 `not_found` for a person who no longer sees the
+    session or is no longer a member of its workspace, read live as a
+    socket's check reads them (`maySeeAppDocument`: the session need not run),
+    and for none (no sealed record, a document left out, another id); 400
+    with no `personId`; 503 when the database does not answer. It is the one
+    place a saved document leaves the app, and only to the gateway, which
+    checks the text against `sha256` before it serves it on the session's app
+    origin, never from the sandbox.
   - `POST /api/gateway/sockets/check` (`checkGatewaySockets`), outside the
     origin check (`ORIGIN_EXEMPT`): `{ sockets: [{ sessionId, personId }] }`,
     at most `GATEWAY_SOCKET_CHECKS_MAX` (500), read by `readSocketChecks` (400
@@ -2139,11 +2145,38 @@ reached at an address of its own, and the browser never sees its sandbox's.
     workspace. The sessions are read in one query (`findMany`). The gateway
     closes every socket answered `false`, and keeps them all while this does
     not answer (503).
+- **App documents' addresses** (42.45, CON-213). `APP_DOCUMENTS_URL`,
+  optional and only beside both gateway settings (`config.ts` refuses it
+  alone, and on the very host of `SESSION_GATEWAY_URL`), is where the gateway
+  serves saved documents, each session's on an origin of its own
+  (`http://{session}.apps.localhost:3200` in development; in production a
+  registrable domain of its own, as user content is served, so no cookie of
+  the web app's domain reaches it), its label the session's gateway label
+  (`gatewayAddresses` on that template). A person's page asks
+  `POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`
+  (`appDocumentAddress`, `sessionRecords.ts`), behind `requireCaller` and the
+  origin check, since each answer signs a new grant: 200 `{ url, expiresAt }`
+  for a session the caller sees (`findSeen`) whose sealed record keeps the
+  document (`hasAppDocument`, its bytes unread): `appDocumentUrl` of the
+  session's app origin, the attachment id and a grant of
+  `APP_DOCUMENT_GRANT_SECONDS` (60, the protocol's cap) for the caller and
+  that one document (`appDocumentGrantClaims`), signed with the pass key under
+  `APP_DOCUMENT_GRANT_TYPE` (`passSigner.ts`'s `grants`), which no session's
+  host takes for a pass; 404 `not_found` for anything else, a live session
+  included (its documents are in its sandbox alone until its record is
+  sealed); 503 `no_app_origin` with no `APP_DOCUMENTS_URL` or no pass key.
+  Every answer is `Cache-Control: no-store`. A frame loads by address alone,
+  so the grant rides in the URL; it opens only that document, which the frame
+  holds already, for a minute.
 - **Tests.** `src/gatewayApp.test.ts` drives the routes through `composeApi`
   with a runner on a real socket reporting a host and its headers;
   `application/gateway.test.ts`, `application/hostHeaders.test.ts` and
   `domain/sessionGateway.test.ts` the rules; `cloudSessions.test.ts` the seal
-  and the addresses a page is given.
+  and the addresses a page is given; `application/sessionRecords.test.ts` the
+  documents the gateway is served, for whom, and `adapters/http/cloudSessions.test.ts`
+  a document's address. `gatewayApp.test.ts` also drives a document's address
+  and grant through the app to the gateway's route, and a removed person's
+  refusal at both.
 
 ## The relay
 

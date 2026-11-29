@@ -21,10 +21,10 @@ import { describe, expect, it } from 'vitest';
  *   the Node entry.
  * - `testing/` is the tests' own (stand-ins for a host and the API), reached only by a test.
  * - No file imports another app, or a workspace package but `@consola/runner-protocol`, and, in
- *   `application` alone (and tests), `@consola/conversation/mcpApp` by that entry point (`MCP_APP`): the one
- *   answer every server of saved MCP app documents gives (`mcpAppDocumentResponse`, 42.45,
- *   CON-213), whose own imports are held to `MCP_APP_IMPORTS` below, so the core stays
- *   web-standard.
+ *   `application` alone (and tests), `@consola/conversation/mcpApp` by that entry point
+ *   (`MCP_APP`): the one answer every server of saved MCP app documents gives
+ *   (`mcpAppDocumentResponse`, 42.45, CON-213), whose own imports are held to `MCP_APP_IMPORTS`
+ *   below, so the core stays web-standard.
  */
 
 const SRC = import.meta.dirname;

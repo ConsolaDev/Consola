@@ -69,7 +69,10 @@ let webOrigin: string;
 let browser: Browser;
 let context: BrowserContext;
 
-/** A stand-in for the web app: one page, which keeps a secret and frames `?frame=` as conversation-ui does. */
+/**
+ * A stand-in for the web app: one page, which keeps a secret and frames `?frame=` as
+ * conversation-ui's frame does.
+ */
 async function startWebApp(): Promise<Server> {
   const server = createServer((request, response) => {
     const asked = new URL(request.url ?? '/', 'http://localhost');

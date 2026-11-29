@@ -596,7 +596,7 @@ describe("an ended session's saved app document", () => {
       `/${ATTACHMENT}?grant=${encodeURIComponent(grant)}&csp=${encodeURIComponent('connect-src *')}`,
       {
         address: APP_ADDRESS,
-        headers: { 'content-security-policy': "connect-src *; frame-ancestors *" },
+        headers: { 'content-security-policy': 'connect-src *; frame-ancestors *' },
       },
     );
     expect(answer.status).toBe(200);
@@ -659,7 +659,7 @@ describe("an ended session's saved app document", () => {
     expect(host.heard).toEqual([]);
   });
 
-  it("is 404 once the API says its person no longer sees the session, or keeps no such document", async () => {
+  it('is 404 once the API says its person no longer sees the session, or keeps no such document', async () => {
     keep();
     api.sees = ({ personId }) => personId !== 'person-9';
     expect((await load(await grantFor({ personId: 'person-9' }))).status).toBe(404);
@@ -692,9 +692,11 @@ describe("an ended session's saved app document", () => {
     expect((await load(await grantFor({ personId: 'person-5' }))).status).toBe(200);
   });
 
-  it("is refused to a person the API refused a socket to, with a grant they still hold", async () => {
+  it('is refused to a person the API refused a socket to, with a grant they still hold', async () => {
     keep();
-    const socket = await openSocket(await signPass(keys, { sessionId: SESSION, personId: 'person-7' }));
+    const socket = await openSocket(
+      await signPass(keys, { sessionId: SESSION, personId: 'person-7' }),
+    );
     const closing = closeOf(socket);
     api.keep = (check) => check.personId !== 'person-7';
     expect((await closing).code).toBe(4403);

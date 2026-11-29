@@ -1,5 +1,8 @@
 import { APP_DOCUMENT_GRANT_TYPE, readAppDocumentGrantClaims } from '@consola/runner-protocol';
-import type { AppDocumentGrantClaims, ConversationRecordAppDocument } from '@consola/runner-protocol';
+import type {
+  AppDocumentGrantClaims,
+  ConversationRecordAppDocument,
+} from '@consola/runner-protocol';
 import { CLOCK_SKEW_SECONDS } from './pass.js';
 
 export type { AppDocumentGrantClaims } from '@consola/runner-protocol';

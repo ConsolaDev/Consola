@@ -1441,7 +1441,7 @@ export const CloudSessionAppDocumentAddress = z
     }),
     expiresAt: z.number().int().openapi({
       description:
-        "When the grant expires, in epoch seconds: its `exp`, a minute on. A frame that opens again asks for another.",
+        'When the grant expires, in epoch seconds: its `exp`, a minute on. A frame that opens again asks for another.',
     }),
   })
   .openapi('CloudSessionAppDocumentAddress');
@@ -1450,7 +1450,7 @@ export const postCloudSessionAppDocumentAddress = createRoute({
   method: 'post',
   path: '/api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address',
   summary:
-    "Where the page may load an MCP app document of an ended session the caller sees: their own, or an agent run of the workspace",
+    'Where the page may load an MCP app document of an ended session the caller sees: their own, or an agent run of the workspace',
   description:
     "For a document the session's sealed record keeps (the copy its runner carried out of the sandbox), never one fetched from the sandbox. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs: `requireCaller`'s and the origin check's.",
   request: {
@@ -1468,7 +1468,7 @@ export const postCloudSessionAppDocumentAddress = createRoute({
     404: {
       ...json(
         failure('not_found'),
-        "The caller sees no such session, or its record keeps no document under that id: none sealed, one left out of it, another id. The tool shows as a plain row.",
+        'The caller sees no such session, or its record keeps no document under that id: none sealed, one left out of it, another id. The tool shows as a plain row.',
       ),
       headers: noStore,
     },

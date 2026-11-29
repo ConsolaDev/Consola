@@ -70,9 +70,9 @@ describe('loadConfig', () => {
       hostSuffix: '.apps.localhost',
       webOrigin: 'http://localhost:5175',
     });
-    expect(problemsOf({ ...valid, APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200' })).toEqual(
-      [expect.stringMatching(/^WEB_URL: /)],
-    );
+    expect(
+      problemsOf({ ...valid, APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200' }),
+    ).toEqual([expect.stringMatching(/^WEB_URL: /)]);
     expect(problemsOf({ ...valid, WEB_URL: 'http://localhost:5175' })).toEqual([
       expect.stringMatching(/^APP_DOCUMENTS_URL: is required when WEB_URL is set/),
     ]);

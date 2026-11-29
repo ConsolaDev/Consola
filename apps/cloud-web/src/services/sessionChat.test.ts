@@ -374,9 +374,10 @@ describe('a chat opened for real', () => {
     ).rejects.toBeDefined();
     // Nor does an MCP app's command go anywhere once the chat is closed.
     await expect(
-      chat.runAppCommand({ type: 'tool-info', input: { name: 'show_dashboard' } } as unknown as Parameters<
-        SessionChat['runAppCommand']
-      >[0]),
+      chat.runAppCommand({
+        type: 'tool-info',
+        input: { name: 'show_dashboard' },
+      } as unknown as Parameters<SessionChat['runAppCommand']>[0]),
     ).rejects.toThrow('The chat was closed.');
   });
 });

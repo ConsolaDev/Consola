@@ -469,11 +469,12 @@ describe('issuePass', () => {
 
 describe('appDocumentAddress', () => {
   const ADDRESS = 'POST /api/cloud-sessions/cs-1/app-documents/mcp-app%2F1/address';
-  const url =
-    'http://cs-1-0123456789abcdef0123.apps.localhost:3200/mcp-app%2F1?grant=g.h.i';
+  const url = 'http://cs-1-0123456789abcdef0123.apps.localhost:3200/mcp-app%2F1?grant=g.h.i';
 
   it("asks anew for the document's address, in the page's workspace, and answers it", async () => {
-    const { service, seen } = harness({ [ADDRESS]: { status: 200, body: { url, expiresAt: 1060 } } });
+    const { service, seen } = harness({
+      [ADDRESS]: { status: 200, body: { url, expiresAt: 1060 } },
+    });
     expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBe(url);
     expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBe(url);
     expect(seen.map((each) => [each.method, each.workspace])).toEqual([

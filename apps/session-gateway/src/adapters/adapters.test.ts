@@ -59,7 +59,9 @@ describe('the pass verifier', () => {
     expect(await grants.verify(await signPass(keys, { sessionId: 's-1' }))).toBeNull();
     // Another key, another `typ`, and a grant's claims under a pass's `typ`.
     expect(
-      await grants.verify(await signGrant(makePassKeys(), { sessionId: 's-1', attachmentId: 'a-1' })),
+      await grants.verify(
+        await signGrant(makePassKeys(), { sessionId: 's-1', attachmentId: 'a-1' }),
+      ),
     ).toBeNull();
     expect(
       await grants.verify(

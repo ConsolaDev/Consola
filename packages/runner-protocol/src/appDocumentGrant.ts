@@ -6,9 +6,10 @@ import type { ReadResult } from './read.js';
  * An app document's grant (42.45, CON-213): a short-lived JWT the cloud app signs for one person
  * and one MCP app document an ended session's record keeps, and the session gateway checks before
  * it serves that document on its app origin. A frame loads its document by address alone (an
- * `<iframe src>` carries no header), so the grant rides in the address (`APP_DOCUMENT_GRANT_PARAM`),
- * which is why it is not a pass: it names one document, not a session, lives a minute, and reaches
- * nothing but that document, which the frame it is given to holds already. The app signs it with
+ * `<iframe src>` carries no header), so the grant rides in the address
+ * (`APP_DOCUMENT_GRANT_PARAM`), which is why it is not a pass: it names one document, not a
+ * session, lives a minute, and reaches nothing but that document, which the frame it is given to
+ * holds already. The app signs it with
  * its pass key, under a `typ` and an `aud` of its own, so neither is ever taken for the other.
  * Signing is the app's work and checking the signature and the time is the gateway's; this package
  * holds what both agree on.
@@ -56,7 +57,7 @@ export type AppDocumentGrant = {
   lifetimeSeconds: number;
 };
 
-/** An attachment id a grant may name: something in it, and no longer than an id the record keeps. */
+/** An attachment id a grant may name: something in it, no longer than an id the record keeps. */
 const isAttachmentId = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '' && value.length <= CONVERSATION_RECORD_ID_MAX;
 

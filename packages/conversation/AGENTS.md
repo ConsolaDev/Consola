@@ -113,7 +113,12 @@ decodes), `@consola/harness-acp` (the shared ACP adapter), the ACP harnesses
 on it (`@consola/harness-grok`, `harness-kiro`, `harness-fx`,
 `harness-acp-registry`), `@consola/harness-opencode` and `harness-pi`, and
 `conversation-client` (42.24, CON-192), which reads a stored record back
-(`state/conversation.ts`, 42.27, CON-195).
+(`state/conversation.ts`, 42.27, CON-195). The session gateway
+(`apps/session-gateway`) imports `@consola/conversation/mcpApp` alone, for
+`mcpAppDocumentResponse`, with which it answers an ended session's saved app
+documents (42.45, CON-213): its core is web-standard, so it holds that module
+to its one import (`effect/Predicate`), and a change that gives `mcpApp.ts`
+another import fails the gateway's boundary test.
 
 ## An ended session's record
 

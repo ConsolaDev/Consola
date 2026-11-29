@@ -88,7 +88,10 @@ function ChatView({
   workspace: ChatConnect['workspace'];
 }) {
   const view = useSyncExternalStore(chat.subscribe, chat.view);
-  const appHost = useMemo(() => appHostOf(chat, workspace, sessionId), [chat, workspace, sessionId]);
+  const appHost = useMemo(
+    () => appHostOf(chat, workspace, sessionId),
+    [chat, workspace, sessionId],
+  );
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const [picked, setPicked] = useState<string | null>(null);
   const { conversation, models } = view;

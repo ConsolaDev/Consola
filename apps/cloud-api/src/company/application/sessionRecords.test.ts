@@ -456,7 +456,9 @@ describe("a record's MCP app documents", () => {
       });
     }
     for (const id of ['s-1-html-3', 's-1-html-4', 's-1-html-9']) {
-      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({ kind: 'not_found' });
+      expect(await gatewayAppDocument(seeing(), 's-1', id, 'person-1')).toEqual({
+        kind: 'not_found',
+      });
     }
     expect(await gatewayAppDocument(seeing(), 's-2', 's-1-html-1', 'person-1')).toEqual({
       kind: 'not_found',
