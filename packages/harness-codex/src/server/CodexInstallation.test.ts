@@ -79,6 +79,8 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
     runtimeRenameFailures?: number;
     /** Served by URL instead of the pinned package. */
     responses?: Readonly<Record<string, () => Response>>;
+    /** Built on its first use (`makeLazyCodexInstallation`). */
+    lazy?: boolean;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -123,7 +125,10 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
       ),
   };
   const spawner = input.spawner ?? (yield* ChildProcessSpawner.ChildProcessSpawner);
-  const installation = yield* CodexInstallation.makeCodexInstallation({
+  const make = input.lazy
+    ? CodexInstallation.makeLazyCodexInstallation
+    : CodexInstallation.makeCodexInstallation;
+  const installation = yield* make({
     baseDir,
     releaseAsset: { ...asset, sha256 },
     validate: () => Effect.void,
@@ -233,6 +238,36 @@ it.effect.each([
     expect(installed.executablePath).toBe(executable.executablePath);
     expect(h.downloads()).toBe(1);
     expect(yield* h.fs.exists(h.localBinaryPath)).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("probes the local CLI as it is built, unless it is built on its first use", () =>
+  Effect.gen(function* () {
+    const probes = (h: { fs: FileSystem.FileSystem; probeLog: string }) =>
+      h.fs.exists(h.probeLog).pipe(
+        Effect.flatMap((exists) => (exists ? h.fs.readFileString(h.probeLog) : Effect.succeed(""))),
+        Effect.map((log) => log.split("\n").filter((line) => line.length > 0)),
+      );
+    const eager = yield* makeHarness({ local: { version: "0.156.1" } });
+    expect(yield* probes(eager)).toEqual(["--version", "app-server --help"]);
+
+    const lazy = yield* makeHarness({ local: { version: "0.156.1" }, lazy: true });
+    // Its folder and a version's compatibility read nothing of the machine.
+    expect(lazy.installation.managedDirectory).toBe(`${lazy.baseDir}/tools/codex`);
+    expect((yield* lazy.installation.compatibility("0.156.1"))?.status).toBe("supported");
+    expect((yield* lazy.installation.compatibility("0.150.0"))?.status).toBe("unsupported");
+    expect(yield* probes(lazy)).toEqual([]);
+    // The first ask that needs the machine builds it, once, however many ask at once.
+    const [resolved, state] = yield* Effect.all(
+      [lazy.installation.resolve(), lazy.installation.state],
+      { concurrency: "unbounded" },
+    );
+    expect(resolved).toMatchObject({ source: "local", executablePath: lazy.localBinaryPath });
+    expect(state).toMatchObject({ source: "local", phase: "succeeded" });
+    expect(yield* lazy.installation.start).toMatchObject({ phase: "succeeded" });
+    yield* lazy.installation.acquire().pipe(Effect.scoped);
+    expect(yield* probes(lazy)).toEqual(["--version", "app-server --help"]);
+    expect(lazy.downloads()).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
