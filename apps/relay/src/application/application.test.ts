@@ -417,6 +417,43 @@ describe('the reporter', () => {
     expect(lines).toEqual(['the API refused a report of 2 calls as a whole; they are dropped']);
   });
 
+  it('reports at most twenty refused calls of a run in a turn, counting the rest by number alone', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const refused = (sessionId: string, index: number): CallReport => ({
+      ...call(index),
+      sessionId,
+      outcome: 'refused',
+      refusal: 'not_granted',
+      responseBytes: 0,
+    });
+    for (let index = 0; index < 5000; index += 1) reporter.add(refused('session-1', index));
+    // The run's own calls that went, and another run's refusals, are reported whole.
+    reporter.add(call(5000));
+    for (let index = 0; index < 3; index += 1) reporter.add(refused('session-2', index));
+    await clock.advance(LIMITS.reportEveryMs);
+    const sent = api.reported.flat();
+    expect(
+      sent.filter((each) => each.sessionId === 'session-1' && each.outcome === 'refused'),
+    ).toEqual(
+      Array.from({ length: LIMITS.refusedReportsPerRun }, (_, index) =>
+        refused('session-1', index),
+      ),
+    );
+    expect(sent).toContainEqual(call(5000));
+    expect(sent.filter((each) => each.sessionId === 'session-2')).toHaveLength(3);
+    expect(lines).toEqual([
+      `left out 4980 refused calls, past the ${LIMITS.refusedReportsPerRun} a run may report in ${LIMITS.reportEveryMs / 1000} seconds`,
+    ]);
+    // The next turn, the run's refusals are reported again.
+    api.reported.length = 0;
+    reporter.add(refused('session-1', 6000));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual([refused('session-1', 6000)]);
+  });
+
   it('sends what it holds as it closes, and nothing after', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));

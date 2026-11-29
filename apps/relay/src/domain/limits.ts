@@ -71,6 +71,12 @@ export const LIMITS = {
   /** How often the relay sends the API the calls it made, and how many at most each time. */
   reportEveryMs: 5000,
   reportBatch: 100,
+  /**
+   * The most refused calls one run may report in `reportEveryMs`: past it they are counted by
+   * number alone, so one run's refusals, which come at the agent's rate, never push another
+   * run's calls out of the reports every run shares.
+   */
+  refusedReportsPerRun: 20,
   /** How long an agent's MCP session may sit with no request before the relay ends it. */
   idleSessionMs: 600_000,
 } as const;

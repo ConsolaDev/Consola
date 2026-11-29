@@ -288,6 +288,10 @@ session, a 401 marking the server failed):
   `LIMITS.messageBytes` in one: a `Content-Length` past it is a 413 with
   nothing read, and a body with none stops being read the moment it passes it
   (the listener holds its own cap behind it).
+- **One JSON-RPC message a request.** A batch (the SDK would take up to
+  100 in one POST) is a 400 in words (`RUN_WORDS.oneMessage`) before the SDK
+  or the door sees it: MCP dropped batching in 2025-06-18, no CLI sends one,
+  and one would let a single POST make a hundred refusals.
 - **A session is its token's and its server's.** It is kept by its id, with
   the token's hash and the server's name, and a request under its id with
   another token or on another server is a 404, as an id that never was (the
@@ -364,7 +368,11 @@ session, a 401 marking the server failed):
   allows or null and no hash. Every
   `LIMITS.reportEveryMs` or `LIMITS.reportBatch`; a report the API did not
   take is kept and sent again (at most 1000 kept, the oldest dropped by
-  count), one it refused as a whole (400) dropped by count.
+  count), one it refused as a whole (400) dropped by count. Refusals come at
+  the agent's rate, so a run (its session: one token each) reports at most
+  `LIMITS.refusedReportsPerRun` (20) of them in `LIMITS.reportEveryMs`; the
+  rest are left out and said in one log line, by number alone, and never push
+  another run's calls out of the reports every run shares.
 
 ## The internal door
 
@@ -493,7 +501,8 @@ port: the cache (a minute at most, its own `until`, a 404 for one server, a
 410 for every server, the API down, one ask at a time, an ask from before a
 410, one run's open asks holding back no other run's, a 404 kept 5 s and at
 most 1024, letting go at the sweep), the reporter (every five seconds, a full batch at once, kept while the
-API takes none and at most 1000, a refused report dropped, closing), and
+API takes none and at most 1000, a refused report dropped, a run's refusals
+past twenty a turn counted, closing), and
 the run door (the granted tools only, a refusal in words, a call reported,
 a grant removed stopping calls once the cache runs out and never served
 after the 404, each live list's hash, a grant lowered to read, eight calls
@@ -504,7 +513,7 @@ a list counted toward the calls, an open's handshake holding a slot).
 `adapters/mcp/runServer.test.ts` drives
 the run server in process with the SDK's own client: the path, a bare 401, a
 token of another shape or a forged tag before its body, the door or a slot,
-a session checked before its body, an initialize's 64 KiB, a body past the
+a JSON-RPC batch refused, a session checked before its body, an initialize's 64 KiB, a body past the
 cap by its length and in chunks, a session's larger cap, a session its
 server ended as it opened, the 400 before `initialize`, 502 and 503, refusals in
 words alone, method not found, progress and a changed list, a session under

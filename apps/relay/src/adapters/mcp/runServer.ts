@@ -31,6 +31,7 @@ import { RUN_WORDS } from '../../domain/words.js';
  * - **A session is its token's and its server's.** It is kept by its id with the token's hash and
  *   the server's name, and a request under its id with another token or on another server is a
  *   404, as an id that never was: the SDK itself checks the id alone.
+ * - **One JSON-RPC message a POST.** A batch is a 400 in words before the SDK sees it.
  * - **A request before `initialize`** (the CLI's `server/discover`, which it sends first at a
  *   protocol newer than the SDK's) is a 400 at once, and the CLI falls back to `initialize`.
  * - **`initialize` connects to the server first.** The door resolves the token and opens its
@@ -480,6 +481,11 @@ export function createRunServer(options: {
             : rpcError(400, null, ErrorCode.ParseError, 'Parse error: Invalid JSON');
         }
         body = read.value;
+        // One message a request: a batch (the SDK takes 100) would let one POST make a hundred
+        // refusals. MCP has had none since 2025-06-18, and no CLI sends one.
+        if (Array.isArray(body)) {
+          return rpcError(400, null, ErrorCode.InvalidRequest, RUN_WORDS.oneMessage);
+        }
       }
       if (held !== undefined) return serve(held, request, body);
       if (closed) {

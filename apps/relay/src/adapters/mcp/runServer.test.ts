@@ -274,6 +274,45 @@ describe('the run server', () => {
     expect(refused.message).toBe(`MCP error -32602: ${refusalWords('delete_issue')}`);
   });
 
+  it('refuses a JSON-RPC batch, with or without a session, before the SDK or the door sees it', async () => {
+    const { server, state } = setUp();
+    let called = 0;
+    const call = state.call;
+    state.call = async (...args) => {
+      called += 1;
+      return call(...args);
+    };
+    const opening = await ask(server, '/mcp/linear', {
+      headers: bearer(TOKEN),
+      body: [INITIALIZE, { ...INITIALIZE, id: 1 }],
+    });
+    expect(opening.status).toBe(400);
+    expect(await opening.json()).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32_600, message: RUN_WORDS.oneMessage },
+    });
+    expect(state.opens).toBe(0);
+    const { transport } = await agent(server);
+    const batch = Array.from({ length: 100 }, (_, id) => ({
+      jsonrpc: '2.0',
+      id,
+      method: 'tools/call',
+      params: { name: 'delete_issue', arguments: {} },
+    }));
+    const answer = await ask(server, '/mcp/linear', {
+      headers: {
+        ...bearer(TOKEN),
+        'mcp-session-id': transport.sessionId ?? '',
+        'mcp-protocol-version': '2025-11-25',
+      },
+      body: batch,
+    });
+    expect(answer.status).toBe(400);
+    expect((await answer.json()).error).toEqual({ code: -32_600, message: RUN_WORDS.oneMessage });
+    expect(called).toBe(0);
+  });
+
   it('answers what is not a tool as MCP’s method not found', async () => {
     const { server } = setUp();
     const { client } = await agent(server);
