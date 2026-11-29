@@ -13,6 +13,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -32,7 +33,7 @@ import { ASSISTANT_TEXT, type ReplayHost, startReplayHost } from "./testing/repl
 const WAIT = Duration.seconds(60);
 
 /** The client's layers for `host`: the page's WebSocket and fetch, a supervisor for its session. */
-const clientLayer = (host: ReplayHost) =>
+const clientLayer = (host: ReplayHost, pass: Effect.Effect<string> = Effect.succeed(host.pass)) =>
   EnvironmentSupervisor.layer(
     new HostConnectionTarget({
       environmentId: EnvironmentId.make(host.sessionId),
@@ -42,7 +43,7 @@ const clientLayer = (host: ReplayHost) =>
     Layer.provide(
       HostConnection.layerWebSocket({
         httpBaseUrl: host.httpBaseUrl,
-        pass: Effect.succeed(host.pass),
+        pass,
       }),
     ),
     Layer.provide(
@@ -79,6 +80,9 @@ describe("a conversation with a session's host", () => {
           );
           expect(config.environment.environmentId).toBe(sessionId);
           expect(config.providers.map((provider) => provider.driver)).toContain("claudeAgent");
+          // The session's liveness probe (`server.probe`) is answered.
+          const session = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session));
+          yield* session.probe;
           yield* thread.live;
 
           yield* startThreadTurn({
@@ -117,6 +121,16 @@ describe("a conversation with a session's host", () => {
             Stream.filter(Option.isNone),
             Stream.runHead,
           );
+          // With its session gone the thread is no longer live: it says so until the next one.
+          const dropped = yield* SubscriptionRef.changes(thread.state).pipe(
+            Stream.filter((state) => state.status !== "live"),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          expect(dropped.status).toBe("reconnecting");
+          expect(dropped.stream.projection?.turnItems.map((item) => item.id)).toEqual(
+            ended.turnItems.map((item) => item.id),
+          );
           yield* supervisor.connect;
           const resumed = yield* SubscriptionRef.changes(thread.state).pipe(
             Stream.filter(
@@ -136,6 +150,43 @@ describe("a conversation with a session's host", () => {
           );
         }).pipe(Effect.provide(clientLayer(host)), Effect.timeout(WAIT));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+
+  it.live(
+    "parks on a refused pass, and connects once a retry brings a good one",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-refused-pass";
+        const host = yield* startReplayHost(sessionId);
+        const pass = yield* Ref.make("not-the-pass");
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const blocked = yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "blocked"),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          // The host refused the ticket: no socket opened, and the connection waits for the app.
+          expect(blocked.lastFailure).toMatchObject({
+            _tag: "ConnectionBlockedError",
+            reason: "authentication",
+            hop: "server",
+            httpStatus: 401,
+          });
+          expect(Option.isNone(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
+
+          // The pass is read again at every attempt, so a retry with a good one connects.
+          yield* Ref.set(pass, host.pass);
+          yield* supervisor.retryNow;
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "connected"),
+            Stream.runHead,
+          );
+          expect(Option.isSome(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
+        }).pipe(Effect.provide(clientLayer(host, Ref.get(pass))), Effect.timeout(WAIT));
+      }).pipe(Effect.scoped),
     120_000,
   );
 });

@@ -27,7 +27,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import type * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { subscribeDynamicWithInput } from "../rpc/client.ts";
 import {
   applyThreadStreamItem,
@@ -42,10 +42,17 @@ import {
  * - `synchronizing`: a (re)subscription is catching up, the projection shown is what it last had;
  * - `live`: the host said the thread is caught up (its completion marker), and every event since
  *   is applied as it arrives;
+ * - `reconnecting`: the session it was followed on is gone, so nothing arrives until the next
+ *   session subscribes again (then `synchronizing`); the projection shown is what it last had;
  * - `failed`: the host refused the thread (an error the client cannot retry by itself, such as a
  *   thread the session does not serve), named in `error`.
  */
-export type ConversationThreadStatus = "loading" | "synchronizing" | "live" | "failed";
+export type ConversationThreadStatus =
+  | "loading"
+  | "synchronizing"
+  | "live"
+  | "reconnecting"
+  | "failed";
 
 export interface ConversationThreadState {
   readonly threadId: ThreadId;
@@ -109,6 +116,7 @@ export const followThread = Effect.fn("ConversationThread.follow")(function* (
   never,
   EnvironmentSupervisor.EnvironmentSupervisor | Scope.Scope
 > {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const state = yield* SubscriptionRef.make(initialConversationThreadState(threadId));
   // A resume the client could not read (a chunk that failed to decode) asks for a snapshot next.
   const forceSnapshot = yield* Ref.make(false);
@@ -154,6 +162,20 @@ export const followThread = Effect.fn("ConversationThread.follow")(function* (
   }).pipe(
     Stream.runForEach(([_input, item]) =>
       SubscriptionRef.update(state, (current) => applyConversationThreadItem(current, item)),
+    ),
+    Effect.forkScoped,
+  );
+
+  // A thread is live only while the session it caught up on is: once that session is gone (its
+  // socket dropped, or the app disconnected), it is reconnecting until the next one subscribes.
+  yield* SubscriptionRef.changes(supervisor.session).pipe(
+    Stream.filter(Option.isNone),
+    Stream.runForEach(() =>
+      SubscriptionRef.update(state, (previous): ConversationThreadState =>
+        previous.status === "live" || previous.status === "synchronizing"
+          ? { ...previous, status: "reconnecting" }
+          : previous,
+      ),
     ),
     Effect.forkScoped,
   );
