@@ -225,6 +225,29 @@ export function foldConversationRecord(record: ConversationRecord): ThreadStream
   return state;
 }
 
+/**
+ * The state once its sealed record is read (`record`, folded as `stored`): stored, and taking no
+ * command. The record's projection replaces the one shown once it holds at least as much (its
+ * last sequence is at least the shown one's). A record's events are always its thread's first,
+ * so one that holds less (cut off) leaves what was seen live in place.
+ */
+export function withSealedRecord(
+  current: ConversationState,
+  stored: ThreadStreamState,
+  record: Extract<ConversationRecordState, { readonly kind: "sealed" }>,
+): ConversationState {
+  const holdsWhatWasSeen =
+    stored.projection !== null &&
+    (current.stream.projection === null || stored.sequence >= current.stream.sequence);
+  return {
+    ...current,
+    phase: "stored",
+    thread: null,
+    record,
+    ...(holdsWhatWasSeen ? { stream: stored, projectionFrom: "record" as const } : {}),
+  };
+}
+
 /** `foldConversationRecord`, or null when t3's reducer throws on what the host wrote. */
 function foldedOrNull(record: ConversationRecord): ThreadStreamState | null {
   try {
@@ -307,7 +330,7 @@ const make = Effect.fnUntraced(function* (
         reason: "the record's events could not be folded into a thread",
       });
     }
-    const record: ConversationRecordState = {
+    const record: Extract<ConversationRecordState, { readonly kind: "sealed" }> = {
       kind: "sealed",
       sealedBy: answer.sealedBy,
       refusal: answer.refusal,
@@ -320,18 +343,7 @@ const make = Effect.fnUntraced(function* (
         ...read.value.droppedAppDocuments.map((dropped) => ({ ...dropped, by: "reader" as const })),
       ],
     };
-    yield* SubscriptionRef.update(state, (current): ConversationState => {
-      const holdsWhatWasSeen =
-        stored.projection !== null &&
-        (current.stream.projection === null || stored.sequence >= current.stream.sequence);
-      return {
-        ...current,
-        phase: "stored",
-        thread: null,
-        record,
-        ...(holdsWhatWasSeen ? { stream: stored, projectionFrom: "record" as const } : {}),
-      };
-    });
+    yield* SubscriptionRef.update(state, (current) => withSealedRecord(current, stored, record));
   });
 
   const readOnce = Effect.fnUntraced(function* (

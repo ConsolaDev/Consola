@@ -32,7 +32,9 @@ import {
   openStoredConversation,
   RECORD_READ_GRACE,
   RECORD_READ_INTERVAL,
+  withSealedRecord,
 } from "./conversation.ts";
+import { initialThreadStreamState } from "./threadStream.ts";
 
 const THREAD = "thread-sprocket-catalog-portal";
 const threadId = ThreadId.make(THREAD);
@@ -180,6 +182,62 @@ const projectionOf = (value: unknown) => {
 
 /** The session ended at the test clock's start, so its grace runs from now. */
 const endedNow = DateTime.makeUnsafe(0);
+
+describe("switching from what was seen live to the sealed record", () => {
+  const readRecord = (value: unknown) => {
+    const read = readConversationRecord(value);
+    if (!read.ok) throw new Error(read.reason);
+    return read.value;
+  };
+  const sealedState = {
+    kind: "sealed",
+    sealedBy: "runner",
+    refusal: null,
+    cutOff: null,
+    startedAt: time(0),
+    endedAt: time(15),
+    appDocuments: [],
+    droppedAppDocuments: [],
+  } as const;
+  /** A conversation that saw `seen` of the thread live, then ended. */
+  const endedHaving = (seen: ReturnType<typeof foldConversationRecord>): ConversationState => ({
+    threadId,
+    phase: "ended",
+    thread: null,
+    record: { kind: "waiting", answer: "copying", error: null },
+    projectionFrom: seen.projection === null ? null : "host",
+    stream: seen,
+  });
+  const whole = foldConversationRecord(readRecord(record()));
+  const firstTwo = foldConversationRecord(
+    readRecord(record({ events: events().slice(0, 2), cutOff: "copy-fell-behind" })),
+  );
+
+  it("takes a record that holds what was seen, and the projection is the same", () => {
+    const next = withSealedRecord(endedHaving(whole), whole, sealedState);
+    expect(next).toMatchObject({ phase: "stored", projectionFrom: "record", record: sealedState });
+    expect(next.stream.projection).toEqual(whole.projection);
+  });
+
+  it("takes a record that holds more than was seen (the page missed the end)", () => {
+    const next = withSealedRecord(endedHaving(firstTwo), whole, sealedState);
+    expect(next.projectionFrom).toBe("record");
+    expect(next.stream.sequence).toBe(6);
+  });
+
+  it("keeps what was seen when a cut-off record holds less, and says it was cut off", () => {
+    const cutOff = { ...sealedState, cutOff: "copy-fell-behind" } as const;
+    const next = withSealedRecord(endedHaving(whole), firstTwo, cutOff);
+    expect(next).toMatchObject({ phase: "stored", projectionFrom: "host", record: cutOff });
+    expect(next.stream).toBe(whole);
+  });
+
+  it("takes the record when nothing was seen", () => {
+    const next = withSealedRecord(endedHaving(initialThreadStreamState), firstTwo, sealedState);
+    expect(next.projectionFrom).toBe("record");
+    expect(next.stream).toBe(firstTwo);
+  });
+});
 
 describe("a conversation read from its stored record", () => {
   it.effect("draws an ended session from its sealed record, with no host, and takes no command", () =>

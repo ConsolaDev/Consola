@@ -55,7 +55,8 @@ There is no root export; import the narrowest subpath, as in t3.
   stored record (`openLiveConversation`, `openStoredConversation`, below), the
   port it reads the record through (`ConversationRecordSource`, answering
   `ConversationRecordAnswer`), its errors (`ConversationRecordReadError`,
-  `ConversationEndedError`) and `foldConversationRecord`.
+  `ConversationEndedError`), `foldConversationRecord` and the switch's rule
+  (`withSealedRecord`).
 - `./operations`: the thread's commands (`startThreadTurn`,
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
   `resendAfterSocketLoss`.
@@ -167,7 +168,8 @@ the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
   `readConversationRecord` (which never throws), checked to be this thread's,
   and folded as the stream a client joining at the thread's creation would
   have read (`conversationRecordStream`), with the reducer the live stream is
-  folded with (`foldConversationRecord`). It replaces what was seen live once
+  folded with (`foldConversationRecord`). It replaces what was seen live
+  (`withSealedRecord`) once
   it holds at least as much (its last sequence is at least the live one's),
   which a whole record of a session followed to its end always does, with the
   same projection (`conversation.test.ts`). A record's events are always its
@@ -330,7 +332,9 @@ record through a played route (`copying` until the host has kept it, then
 live, in the wire's JSON and at the same sequence, and so is a conversation
 opened from the record alone. Until the session host prints its record
 (42.23, CON-191), that record is the host's stored events sealed by the test,
-as the host's own record tests make it. `state/conversation.test.ts` plays the
+as the host's own record tests make it. `state/conversation.test.ts` holds the
+switch's rule (a record that holds what was seen, or more, replaces it; one
+cut off shorter does not), and plays the
 route on Effect's test clock: the reads while a record is not sealed, the stop
 past the grace, a failed and a dying read, Consola's and the reader's
 refusals, every cut-off reason, a record cut off before any event, and the app
