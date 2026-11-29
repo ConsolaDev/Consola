@@ -924,7 +924,9 @@ socket is running any binary as the person, so:
   cannot, so `tsconfig.main.json` leaves them out and
   `tsconfig.machine-tests.json` checks them. The desktop E2E
   `machine-host.spec.ts` runs the port's whole way in the real app, over a
-  stand-in host (`tests/fixtures/machine-host.cjs`). `conversation.spec.ts`
+  stand-in host (`tests/fixtures/machine-host.cjs`), and refuses an
+  interactive session that ran in a terminal in a run with no host
+  (CON-204). `conversation.spec.ts`
   runs a conversation in the real app on the real host over a replay
   (`tests/fixtures/machine-host-replay.cjs`, `@consola/host`'s
   `replayMachine.ts` under the test runner's Node, `CONSOLA_E2E_NODE`): the
