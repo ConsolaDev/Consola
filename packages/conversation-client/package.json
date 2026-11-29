@@ -90,9 +90,9 @@
       "types": "./src/state/turnItemPresentation.ts",
       "import": "./src/state/turnItemPresentation.ts"
     },
-    "./t3ToolSummary": {
-      "types": "./src/t3ToolSummary.ts",
-      "import": "./src/t3ToolSummary.ts"
+    "./consolaToolSummary": {
+      "types": "./src/consolaToolSummary.ts",
+      "import": "./src/consolaToolSummary.ts"
     },
     "./user-message": {
       "types": "./src/userMessage.ts",

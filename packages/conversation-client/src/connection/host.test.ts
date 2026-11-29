@@ -75,7 +75,7 @@ const httpOf = (host: FakeHost) =>
     Effect.suspend(() => {
       const authorization = request.headers["authorization"];
       host.requests.push({ path: url.pathname, authorization });
-      if (url.pathname === "/.well-known/t3/environment") {
+      if (url.pathname === "/.well-known/consola/environment") {
         return Effect.succeed(
           json(request, 200, {
             environmentId: SESSION,

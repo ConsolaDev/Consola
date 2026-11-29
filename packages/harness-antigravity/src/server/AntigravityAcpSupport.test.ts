@@ -12,7 +12,7 @@ import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import {
   applyAntigravityAcpModelSelection,
   antigravityPermissionDisposition,
-  antigravityServesT3Code,
+  antigravityServesConsola,
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
@@ -54,7 +54,7 @@ function makeModelRuntime(
   };
 }
 
-describe("antigravityServesT3Code", () => {
+describe("antigravityServesConsola", () => {
   // The model manifest accepts the same `v` and `agy_acp_server_` prefixes.
   it.each([
     ["1.5.0", false],
@@ -64,7 +64,7 @@ describe("antigravityServesT3Code", () => {
     ["agy_acp_server_1.5.12", true],
     ["custom", true],
   ] as const)("%s → %s", (version, serves) => {
-    expect(antigravityServesT3Code(version)).toBe(serves);
+    expect(antigravityServesConsola(version)).toBe(serves);
   });
 });
 
@@ -132,7 +132,7 @@ describe("Antigravity Auto", () => {
   );
 
   it.each(["auto", "auto-accept-edits"] as const)(
-    "runs only server-qualified T3 MCP calls unasked in %s",
+    "runs only server-qualified Consola MCP calls unasked in %s",
     (runtimeMode) => {
       const policy = { runtimeMode, cwd: "/workspace" };
       const request = (
@@ -143,7 +143,7 @@ describe("Antigravity Auto", () => {
         toolCall: { toolCallId: "call-1", title, kind: "execute", rawInput },
         options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
       });
-      for (const t3Call of [
+      for (const consolaCall of [
         request("Run mcp_t3-code_t3_thread_list?"),
         request("Run mcp_t3-code_tool_search?"),
         request("Run mcp_t3-code_tool_call?", { name: "preview_status", arguments: {} }),
@@ -154,14 +154,14 @@ describe("Antigravity Auto", () => {
           Arguments: { name: "preview_status", arguments: {} },
         }),
       ]) {
-        expect(antigravityPermissionDisposition(policy, t3Call)).toBe("allow");
+        expect(antigravityPermissionDisposition(policy, consolaCall)).toBe("allow");
         expect(
-          antigravityPermissionDisposition({ ...policy, approvalPolicy: "on-request" }, t3Call),
+          antigravityPermissionDisposition({ ...policy, approvalPolicy: "on-request" }, consolaCall),
         ).toBe("ask");
         expect(
           antigravityPermissionDisposition(
             { ...policy, sandboxPolicy: { type: "readOnly" } },
-            t3Call,
+            consolaCall,
           ),
         ).toBe("deny");
       }
@@ -347,7 +347,7 @@ const makeAttachmentFixture = Effect.fn("AntigravityAcpSupportTest.makeAttachmen
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const attachmentsDir = yield* fs.makeTempDirectoryScoped({
-      prefix: "t3-antigravity-attachments-",
+      prefix: "consola-antigravity-attachments-",
     });
     // The host's attachment store names each upload's file; these tests need one path for each.
     const resolve = (attachment: ChatAttachment) => path.join(attachmentsDir, attachment.id);

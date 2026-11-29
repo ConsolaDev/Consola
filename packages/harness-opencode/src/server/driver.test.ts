@@ -710,7 +710,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
   );
 
   // OpenCode 2.4.2 announces a skill that appears after a location's scan with another
-  // skill.updated: a SKILL.md written while T3 is open, or an MCP server's skills once it connects.
+  // skill.updated: a SKILL.md written while Consola is open, or an MCP server's skills once it connects.
   const makeLateSkillServer = Effect.gen(function* () {
     let skillsRead = yield* Deferred.make<void>();
     let skillAdded = false;
@@ -780,7 +780,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       });
     return {
       skillNames,
-      /** Opens a project OpenCode has not loaded: T3 reads, then OpenCode ends the scan. */
+      /** Opens a project OpenCode has not loaded: Consola reads, then OpenCode ends the scan. */
       open: (cwd: string) =>
         Effect.gen(function* () {
           skillsRead = yield* Deferred.make<void>();
@@ -791,7 +791,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
           yield* TestClock.adjust("10 seconds");
           return (yield* Fiber.join(read)).skills.map((skill) => skill.name);
         }),
-      /** A skill appears in OpenCode; returns the first cwd T3 is asked to rescan, if any. */
+      /** A skill appears in OpenCode; returns the first cwd Consola is asked to rescan, if any. */
       addSkill: (cwd: string) =>
         Effect.gen(function* () {
           const leftover = yield* instance.workspaceRescans!.pipe(
@@ -1550,7 +1550,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   () =>
     Effect.gen(function* () {
       const root = NodeFS.realpathSync(
-        NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-opencode-update-")),
+        NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "consola-opencode-update-")),
       );
       const v2Prefix = NodePath.join(root, "v2");
       const v1Prefix = NodePath.join(root, "v1");
@@ -1705,7 +1705,7 @@ it.layer(layerUpdate)("OpenCodeDriver updates", (it) => {
     () =>
       Effect.gen(function* () {
         const root = NodeFS.realpathSync(
-          NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-opencode-driver-update-")),
+          NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "consola-opencode-driver-update-")),
         );
         const binaryPath = npmGlobalInstall(NodePath.join(root, "v1"), ["opencode-ai"], "opencode");
         const instance = yield* OpenCodeDriver.create({
