@@ -175,6 +175,7 @@ import {
   claudeExecutableIsMissing,
   claudeProgramReader,
   claudeProgramWasReplaced,
+  isClaudeScriptEntry,
   resolveClaudeSdkExecutablePath,
 } from "./ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
@@ -384,7 +385,6 @@ function mergeClaudeStreamUsage(
   };
 }
 export const CLAUDE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_PROVIDER);
-const CLAUDE_SCRIPT_EXTENSIONS = [".js", ".mjs", ".tsx", ".ts", ".jsx"];
 // The SDK has no control-request deadline; the CLI waits up to 30 s per MCP server.
 const CLAUDE_MCP_REGISTRATION_TIMEOUT = "90 seconds";
 const CLAUDE_BOOT_TIMEOUT = "5 minutes";
@@ -1828,7 +1828,7 @@ export const layerQueryRunner: Layer.Layer<
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
       const binaryPath = queryOptions.pathToClaudeCodeExecutable;
       const launch =
-        binaryPath === undefined || CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext))
+        binaryPath === undefined || isClaudeScriptEntry(binaryPath)
           ? undefined
           : yield* agentScope.wrap({
               command: binaryPath,
@@ -2032,6 +2032,7 @@ export const layerQueryRunner: Layer.Layer<
                   (yield* claudeExecutableIsMissing(
                     binaryPath,
                     queryOptions.env ?? (yield* HostProcess.Environment),
+                    queryOptions.cwd,
                   ));
                 if (startupExit !== undefined) {
                   // The turn failure omits this output, so the log is the only place it is kept.

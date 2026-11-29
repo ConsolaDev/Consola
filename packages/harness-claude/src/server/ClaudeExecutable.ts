@@ -41,15 +41,36 @@ function isExistingFile(filePath: string): boolean {
  */
 export const CLAUDE_DEFAULT_BINARY = "claude";
 
+export const ClaudeExecutableFileCheck = Context.Reference<ExecutableFileCheck>(
+  "@consola/harness-claude/server/ClaudeExecutable/ClaudeExecutableFileCheck",
+  {
+    defaultValue: () => isExistingFile,
+  },
+);
+
+/** What the Agent SDK runs through a JavaScript runtime rather than as an executable (its own list). */
+const SCRIPT_ENTRY_EXTENSIONS = [".js", ".mjs", ".tsx", ".ts", ".jsx"] as const;
+
+/** Whether the SDK runs `binaryPath` through node, as a script entry such as Claude Code's `cli.js`. */
+export const isClaudeScriptEntry = (binaryPath: string): boolean =>
+  SCRIPT_ENTRY_EXTENSIONS.some((extension) => binaryPath.endsWith(extension));
+
 /**
  * Whether `binaryPath` names no executable this environment can run: a path that is no executable
- * file, or a name no folder on the PATH holds. Asked only once Claude Code failed to start, so a
- * turn can say the CLI is missing rather than that it exited.
+ * file, or a name no folder on the PATH holds. A script entry (`isClaudeScriptEntry`), which the
+ * SDK hands to node from the session's folder (`cwd`), needs only to be a file there: it is
+ * neither executable nor on `PATHEXT`. Asked only once Claude Code failed to start, so a turn can
+ * say the CLI is missing rather than that it exited.
  */
 export const claudeExecutableIsMissing = Effect.fn("claudeExecutableIsMissing")(function* (
   binaryPath: string,
   environment: NodeJS.ProcessEnv,
+  cwd?: string,
 ): Effect.fn.Return<boolean> {
+  if (isClaudeScriptEntry(binaryPath)) {
+    const isFile = yield* ClaudeExecutableFileCheck;
+    return !isFile(cwd === undefined ? binaryPath : NodePath.resolve(cwd, binaryPath));
+  }
   const platform = yield* HostProcess.Platform;
   const resolveExecutable = yield* SpawnExecutableResolution;
   const resolved = yield* Effect.promise(async () => {
@@ -61,13 +82,6 @@ export const claudeExecutableIsMissing = Effect.fn("claudeExecutableIsMissing")(
   });
   return resolved === undefined;
 });
-
-export const ClaudeExecutableFileCheck = Context.Reference<ExecutableFileCheck>(
-  "@consola/harness-claude/server/ClaudeExecutable/ClaudeExecutableFileCheck",
-  {
-    defaultValue: () => isExistingFile,
-  },
-);
 
 /** On Windows the SDK skips shell and PATH/PATHEXT lookup: bare names and .cmd shims fail. */
 export const resolveClaudeSdkExecutablePath = Effect.fn("resolveClaudeSdkExecutablePath")(

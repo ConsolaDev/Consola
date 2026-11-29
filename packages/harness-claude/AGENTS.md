@@ -119,7 +119,10 @@ build fails on one in the app. A turn whose CLI failed to start because its
 executable is not there (`claudeExecutableIsMissing`, asked only then) fails
 with `ClaudeCodeNotFoundError`, which says Claude Code is not installed on the
 `PATH`, or at the binary path, and what to do (harness-core's `failure.ts`
-shows its message). No browser bundle holds it: a browser reads `./client`
+shows its message). A script entry (`isClaudeScriptEntry`: `.js`, `.mjs` and
+the others the SDK runs through node, such as npm's `cli.js`) is there when it
+is a file, read from the session's folder, since it is neither executable nor
+on `PATHEXT`. No browser bundle holds it: a browser reads `./client`
 alone.
 
 The adapter reads a conversation it resumes in a worker of its own

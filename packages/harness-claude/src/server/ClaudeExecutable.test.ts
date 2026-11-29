@@ -16,6 +16,7 @@ import {
   claudeExecutableIsMissing,
   claudeProgramReader,
   claudeProgramWasReplaced,
+  isClaudeScriptEntry,
   resolveClaudeSdkExecutablePath,
 } from "./ClaudeExecutable.ts";
 
@@ -170,15 +171,51 @@ describe("claudeExecutableIsMissing", () => {
         const { bin, claude } = yield* makeBin;
         expect(yield* claudeExecutableIsMissing(CLAUDE_DEFAULT_BINARY, { PATH: bin })).toBe(false);
         expect(yield* claudeExecutableIsMissing(claude, { PATH: "" })).toBe(false);
-        expect(yield* claudeExecutableIsMissing(CLAUDE_DEFAULT_BINARY, { PATH: "/nonexistent" })).toBe(
+        expect(
+          yield* claudeExecutableIsMissing(CLAUDE_DEFAULT_BINARY, { PATH: "/nonexistent" }),
+        ).toBe(true);
+        expect(yield* claudeExecutableIsMissing(NodePath.join(bin, "nope"), { PATH: bin })).toBe(
           true,
         );
-        expect(yield* claudeExecutableIsMissing(NodePath.join(bin, "nope"), { PATH: bin })).toBe(true);
         // A file that cannot be run is no executable either.
         NodeFS.chmodSync(claude, 0o644);
         expect(yield* claudeExecutableIsMissing(claude, { PATH: "" })).toBe(true);
       }),
-    ).pipe(Effect.provideService(HostProcess.Platform, "darwin"), Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
+
+  it.effect("counts a script entry the SDK runs through node as present when it is a file", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { bin } = yield* makeBin;
+        // npm's Claude Code entry is no executable and has no PATHEXT extension.
+        const cli = NodePath.join(bin, "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+        NodeFS.mkdirSync(NodePath.dirname(cli), { recursive: true });
+        NodeFS.writeFileSync(cli, "#!/usr/bin/env node\n", { mode: 0o644 });
+        for (const platform of ["darwin", "win32"] as const) {
+          const missing = (binaryPath: string, cwd?: string) =>
+            claudeExecutableIsMissing(binaryPath, { PATH: "", PATHEXT: ".EXE;.CMD" }, cwd).pipe(
+              Effect.provideService(HostProcess.Platform, platform),
+            );
+          expect(yield* missing(cli)).toBe(false);
+          // A relative entry is read from the session's folder, as node is started there.
+          expect(
+            yield* missing(
+              NodePath.join("node_modules", "@anthropic-ai", "claude-code", "cli.js"),
+              bin,
+            ),
+          ).toBe(false);
+          expect(yield* missing(NodePath.join(bin, "gone", "cli.js"))).toBe(true);
+          expect(yield* missing(NodePath.join(bin, "node_modules"), bin)).toBe(true);
+          expect(yield* missing(NodePath.join(bin, "claude.mjs"))).toBe(true);
+        }
+        expect(isClaudeScriptEntry(cli)).toBe(true);
+        expect(isClaudeScriptEntry(NodePath.join(bin, "claude"))).toBe(false);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it("says in words that Claude Code is not installed, and what to do", () => {
