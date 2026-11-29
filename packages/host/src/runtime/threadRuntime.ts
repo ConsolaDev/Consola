@@ -45,7 +45,7 @@ import {
   HOST_ID_PREFIX,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
-import { makeAttachmentUploads, withStoredAttachments } from './attachmentUploads.ts';
+import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
 import type { AttachmentUploads } from './attachmentUploads.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
@@ -728,18 +728,19 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               return yield* new QueuedRunRefused({ commandType: command.type });
             }
           }
-          const checked = yield* withStoredAttachments(attachments, command);
-          if (!checked.ok) {
+          // The attachments it names are held from the moment they are resolved, and kept once
+          // the orchestration has (or may have) taken the command (`dispatchWithStoredAttachments`).
+          const dispatched = yield* dispatchWithStoredAttachments(attachments, command, (stored) =>
+            orchestrator.dispatch(stored).pipe(Effect.mapError(failed('dispatch')), toStderr),
+          );
+          if (!dispatched.ok) {
             return yield* new AttachmentRefused({
               commandType: command.type,
-              reason: checked.message,
+              reason: dispatched.message,
             });
           }
-          const result = yield* orchestrator
-            .dispatch(checked.command)
-            .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
-          yield* attachments.sent(checked.named);
-          return { sequence: result.sequence };
+          yield* refresh.pipe(Effect.mapError(failed('dispatch')), toStderr);
+          return { sequence: dispatched.result.sequence };
         }),
       );
     }),

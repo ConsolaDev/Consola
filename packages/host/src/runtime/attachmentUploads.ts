@@ -13,9 +13,11 @@ import {
   createAttachmentId,
   resolveAttachmentPath,
 } from '@consola/orchestration/attachmentStore.ts';
+import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Semaphore from 'effect/Semaphore';
 import type * as Scope from 'effect/Scope';
 import {
@@ -54,7 +56,9 @@ export type AttachmentUploads = {
   ): Effect.Effect<AttachmentUploadProgress, AttachmentUploadError>;
   /**
    * The attachments a message to `threadId` may carry in place of `named`, as the host stored them
-   * (`decideNamedAttachments`), or why it may not.
+   * (`decideNamedAttachments`), or why it may not. Those it answers are held, under the same lock,
+   * until the dispatch that names them settles (`sent` or `release`): neither the sweep nor the
+   * session's close drops a held one.
    */
   resolve(
     threadId: string,
@@ -63,8 +67,13 @@ export type AttachmentUploads = {
     | { readonly ok: true; readonly attachments: StoredChatAttachment[] }
     | { readonly ok: false; readonly message: string }
   >;
-  /** A message naming `attachments` was taken: they are kept for as long as the host runs. */
+  /**
+   * A command naming `attachments` was taken, or may have been (its dispatch was interrupted, or
+   * died): their hold becomes for good, and they are kept for as long as the host runs.
+   */
   sent(attachments: readonly StoredChatAttachment[]): Effect.Effect<void>;
+  /** A command naming `attachments` was refused: their hold goes, and they are unsent again. */
+  release(attachments: readonly StoredChatAttachment[]): Effect.Effect<void>;
 };
 
 type Receiving = {
@@ -85,6 +94,8 @@ type Stored = {
   readonly path: string;
   storedMs: number;
   sent: boolean;
+  /** Dispatches under way that name it (`resolve`, until `sent` or `release`). */
+  holds: number;
 };
 
 const failed = (message: string) => new AttachmentUploadError({ reason: 'failed', message });
@@ -130,7 +141,7 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
       const stale =
         upload.phase === 'receiving'
           ? now - upload.touchedMs > UPLOAD_IDLE_MS || now - upload.startedMs > UPLOAD_MAX_MS
-          : !upload.sent && now - upload.storedMs > UNSENT_KEEP_MS;
+          : !upload.sent && upload.holds === 0 && now - upload.storedMs > UNSENT_KEEP_MS;
       if (stale) yield* drop(uploadId, upload);
     }
   });
@@ -215,6 +226,7 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
       path,
       storedMs: yield* Clock.currentTimeMillis,
       sent: false,
+      holds: 0,
     };
     uploads.set(uploadId, stored);
     byAttachmentId.set(attachment.id, stored);
@@ -282,7 +294,9 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
       Effect.gen(function* () {
         closed = true;
         yield* Effect.forEach(
-          [...uploads].filter(([, upload]) => upload.phase === 'receiving' || !upload.sent),
+          [...uploads].filter(
+            ([, upload]) => upload.phase === 'receiving' || (!upload.sent && upload.holds === 0),
+          ),
           ([uploadId, upload]) => drop(uploadId, upload),
           { discard: true },
         );
@@ -304,12 +318,19 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
         // Swept first: an upload unsent for its hour is gone, whenever the sweep last ran.
         sweep.pipe(
           Effect.andThen(
-            Effect.sync(() =>
-              decideNamedAttachments(named, (id) => {
+            Effect.sync(() => {
+              const decided = decideNamedAttachments(named, (id) => {
                 const stored = byAttachmentId.get(id);
                 return stored?.facts.threadId === threadId ? stored.attachment : undefined;
-              }),
-            ),
+              });
+              if (decided.ok) {
+                for (const attachment of decided.attachments) {
+                  const stored = byAttachmentId.get(attachment.id);
+                  if (stored !== undefined) stored.holds += 1;
+                }
+              }
+              return decided;
+            }),
           ),
         ),
       ),
@@ -318,7 +339,18 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
         Effect.sync(() => {
           for (const attachment of attachments) {
             const stored = byAttachmentId.get(attachment.id);
-            if (stored !== undefined) stored.sent = true;
+            if (stored === undefined) continue;
+            stored.sent = true;
+            stored.holds = Math.max(0, stored.holds - 1);
+          }
+        }),
+      ),
+    release: (attachments) =>
+      lock.withPermits(1)(
+        Effect.sync(() => {
+          for (const attachment of attachments) {
+            const stored = byAttachmentId.get(attachment.id);
+            if (stored !== undefined) stored.holds = Math.max(0, stored.holds - 1);
           }
         }),
       ),
@@ -372,3 +404,37 @@ export const withStoredAttachments = Effect.fn('AttachmentUploads.withStoredAtta
     return { ok: true, command, named: [] } satisfies Checked;
   },
 );
+
+/**
+ * Dispatches `command` with the host's own copy of every attachment it names
+ * (`withStoredAttachments`), or answers why it may not name one. What it names is held from the
+ * moment it is resolved, under the store's lock, so neither the sweep nor the session's close
+ * drops a file the thread is about to name. Once `dispatch` succeeds, or ends in a way that cannot
+ * say whether the orchestration took the command (an interruption, a client's timeout, a defect),
+ * the attachments are kept as sent: a message queued behind a long turn must find its files. Only
+ * a refusal (`dispatch`'s typed failure) lets them go. Reading the thread again after a dispatch
+ * is the caller's, after this: a failed read must not undo what the orchestration took.
+ */
+export const dispatchWithStoredAttachments = <A, E, R>(
+  uploads: AttachmentUploads,
+  command: OrchestrationV2Command,
+  dispatch: (command: OrchestrationV2Command) => Effect.Effect<A, E, R>,
+): Effect.Effect<
+  { readonly ok: true; readonly result: A } | { readonly ok: false; readonly message: string },
+  E,
+  R
+> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const checked = yield* withStoredAttachments(uploads, command);
+      if (!checked.ok) return checked;
+      const result = yield* restore(dispatch(checked.command)).pipe(
+        Effect.onExit((exit) =>
+          Exit.isFailure(exit) && Cause.hasFails(exit.cause) && !Cause.hasInterrupts(exit.cause)
+            ? uploads.release(checked.named)
+            : uploads.sent(checked.named),
+        ),
+      );
+      return { ok: true as const, result };
+    }),
+  );

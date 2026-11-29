@@ -818,8 +818,14 @@ The bytes are the person's and untrusted:
   client's alone. Anything else (an id never uploaded here, another thread's,
   an MCP app's saved page under a file's name, one dropped as unsent, one
   named twice, too many) is `AttachmentRefused`, answered in the dispatch's
-  refusal, before the orchestrator sees the command. Once a message is taken
-  its attachments are kept for as long as the host runs.
+  refusal, before the orchestrator sees the command. What a command names is
+  held from the moment it is resolved, under the store's lock, so neither the
+  sweep nor the session's close drops a file the thread is about to name
+  (`dispatchWithStoredAttachments`). Once the orchestration takes the command,
+  or nobody can tell whether it did (an interruption, a client's timeout, a
+  defect), the attachments are kept for as long as the host runs, a message
+  queued behind a long turn included; only a refusal lets them go, and a
+  failed read of the thread after the dispatch keeps them.
 - **Per session.** Each session has a store of its own, opened in the
   session's scope (`openSessionIn`): closing the session drops its partial
   files and the uploads no message named (nothing could name them now), and
@@ -838,6 +844,8 @@ what the host stored, an attachment named twice or a thousand times),
 resend answered, an SVG refused as an image with nothing left and stored as
 unchecked bytes as a file, a link at the part's place
 never written through, an answer's attachments judged across its questions,
+what a dispatch names held through the sweep and a close, and kept unless
+refused, an interruption included,
 the sweeps on the test clock, on their timer and before a message, a slow
 drip dropped at its half hour, nothing
 unsent once the session closes and no chunk after),

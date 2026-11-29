@@ -6,9 +6,11 @@ import { CommandId, MessageId, ThreadId } from '@consola/conversation';
 import type { OrchestrationV2Command } from '@consola/conversation';
 import type { AttachmentUploadChunk } from '@consola/conversation/attachmentUpload';
 import { resolveAttachmentPath } from '@consola/orchestration/attachmentStore.ts';
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import * as TestClock from 'effect/testing/TestClock';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
@@ -18,7 +20,11 @@ import {
   UPLOAD_IDLE_MS,
   UPLOAD_MAX_MS,
 } from '../core/attachmentUpload.ts';
-import { makeAttachmentUploads, withStoredAttachments } from './attachmentUploads.ts';
+import {
+  dispatchWithStoredAttachments,
+  makeAttachmentUploads,
+  withStoredAttachments,
+} from './attachmentUploads.ts';
 
 const THREAD = ThreadId.make('sprocket-session');
 const UPLOAD = '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a';
@@ -256,6 +262,61 @@ describe('AttachmentUploads', () => {
       }),
     ));
 
+  it('holds what a dispatch names until it settles, keeps it unless refused, and an interrupt or a failed read after keeps it too', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const uploads = yield* makeAttachmentUploads(dir);
+        const storeOne = (uploadId: string, size: number) =>
+          uploads.receive(chunkOf(png(size), 0, size, { uploadId })).pipe(
+            Effect.map((progress) => {
+              if (progress.status !== 'stored') throw new Error('not stored');
+              return progress.attachment;
+            }),
+          );
+        const pastTheHour = TestClock.adjust(Duration.millis(UNSENT_KEEP_MS + SWEEP_EVERY_MS + 1));
+        const fileOf = (attachment: { readonly id: string }) => `${attachment.id}.png`;
+
+        // Held while the dispatch runs: an hour passes, the timer sweeps, and the file stays.
+        const held = yield* storeOne(UPLOAD, 100);
+        const taking = yield* Deferred.make<void>();
+        const fiber = yield* dispatchWithStoredAttachments(uploads, message([held]), () =>
+          Deferred.await(taking),
+        ).pipe(Effect.forkChild);
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(20)));
+        yield* pastTheHour;
+        yield* Deferred.succeed(taking, undefined);
+        expect(yield* Fiber.join(fiber)).toMatchObject({ ok: true });
+
+        // Taken, then the read of the thread after it fails: kept.
+        const readFails = yield* storeOne(OTHER_UPLOAD, 110);
+        const afterRead = yield* dispatchWithStoredAttachments(uploads, message([readFails]), () =>
+          Effect.succeed({ sequence: 1 }),
+        ).pipe(Effect.andThen(Effect.fail('the read failed')), Effect.exit);
+        expect(Exit.isFailure(afterRead)).toBe(true);
+
+        // Interrupted mid-dispatch (a client's timeout): whether it was taken is unknown, so kept.
+        const interrupted = yield* storeOne('1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d', 120);
+        const hanging = yield* dispatchWithStoredAttachments(
+          uploads,
+          message([interrupted]),
+          () => Effect.never,
+        ).pipe(Effect.forkChild);
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(20)));
+        yield* Fiber.interrupt(hanging);
+
+        // Refused by the orchestration: unsent again, so its hour drops it.
+        const refused = yield* storeOne('2b3c4d5e-6f7a-4b2c-9d3e-4f5a6b7c8d9e', 130);
+        const refusal = yield* dispatchWithStoredAttachments(uploads, message([refused]), () =>
+          Effect.fail('refused'),
+        ).pipe(Effect.exit);
+        expect(Exit.isFailure(refusal)).toBe(true);
+
+        yield* pastTheHour;
+        yield* filesBecome(dir, [held, readFails, interrupted].map(fileOf));
+      }).pipe(Effect.provide(TestClock.layer())),
+    ));
+
   it('drops an upload gone quiet, and an attachment no message named within the hour', () =>
     run(
       Effect.gen(function* () {
@@ -359,6 +420,26 @@ describe('AttachmentUploads', () => {
       }),
     );
     expect(readdirSync(dir)).toEqual([sentName]);
+  });
+
+  it('keeps an attachment a dispatch under way names when its session closes', async () => {
+    const dir = attachmentsDir();
+    let kept = '';
+    await run(
+      Effect.gen(function* () {
+        const uploads = yield* makeAttachmentUploads(dir);
+        const stored = yield* uploads.receive(chunkOf(png(100), 0, 100));
+        if (stored.status !== 'stored') throw new Error('not stored');
+        kept = `${stored.attachment.id}.png`;
+        yield* dispatchWithStoredAttachments(
+          uploads,
+          message([stored.attachment]),
+          () => Effect.never,
+        ).pipe(Effect.forkScoped);
+        yield* Effect.sleep(Duration.millis(20));
+      }),
+    );
+    expect(readdirSync(dir)).toEqual([kept]);
   });
 
   it('takes no chunk once its session has closed', async () => {
