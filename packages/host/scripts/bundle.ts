@@ -19,7 +19,8 @@
  * Of the host's own code it holds the shared core (`src/core/`, `src/runtime/`, `src/adapters/`)
  * and the session program (`src/session/`), and nothing else: no machine program (`src/machine/`,
  * which has an entry and a bundle of its own), no test kit (`src/testing/`) and no test. The build
- * fails on any other file of the host's `src/` in what it wrote, naming it (`SESSION_HOST_CODE`).
+ * fails on any other file of the host's `src/` in what it built, naming it (`SESSION_HOST_CODE`).
+ * It writes nothing until every check has passed, and a refused build leaves no `dist/session/`.
  *
  * Each holds everything it runs but Node's own modules, so the two run from a folder of their own
  * (`/opt/consola` in the template), with these exceptions:
@@ -34,7 +35,7 @@
  * - The Cursor SDK (`@cursor/sdk`), which is never in the bundle. Nothing the host bundles reaches
  *   Cursor's harness since the orchestration names no harness (42.14): the host's own driver list
  *   never names Cursor. The build refuses any import of `@consola/harness-cursor` (`refuseCursor`)
- *   and fails should `@cursor/sdk` still appear in what it wrote.
+ *   and fails should `@cursor/sdk` still appear in what it built.
  *
  * The Claude Agent SDK's JavaScript (`@anthropic-ai/claude-agent-sdk`, which `@consola/harness-claude`
  * depends on) is bundled, at the version the lockfile resolves: neither file is published, and they
@@ -42,7 +43,7 @@
  * executables never are: the workspace never installs them (`pnpm-workspace.yaml`'s overrides),
  * and the adapter runs the template's own `claude`.
  */
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as esbuild from 'esbuild';
 
@@ -114,9 +115,15 @@ const BANNER = [
   'const __dirname = __consolaDirname(__filename);',
 ].join('\n');
 
+// A build refused below leaves no bundle behind, not even an earlier one: the template stages
+// only what this run checked.
+rmSync(DIST, { recursive: true, force: true });
+
 const built = await esbuild.build({
   // Paths in the metafile are the package's, wherever the script runs from.
   absWorkingDir: PACKAGE,
+  // Nothing is written until every check below has passed.
+  write: false,
   entryPoints: ENTRIES,
   outdir: DIST,
   outExtension: { '.js': '.mjs' },
@@ -132,7 +139,6 @@ const built = await esbuild.build({
   logLevel: 'warning',
   metafile: true,
 });
-writeFileSync(METAFILE, JSON.stringify(built.metafile));
 
 // Of the host's own code, the shared core and the session program alone.
 const strays = Object.keys(built.metafile.inputs).filter(
@@ -146,13 +152,19 @@ if (strays.length > 0) {
   );
 }
 
-for (const name of Object.keys(ENTRIES)) {
-  const file = join(DIST, `${name}.mjs`);
-  if (readFileSync(file, 'utf8').includes(CURSOR_SDK)) {
+for (const output of built.outputFiles) {
+  if (output.text.includes(CURSOR_SDK)) {
     throw new Error(
-      `${relative(PACKAGE, file)} names ${CURSOR_SDK}, which is never bundled: find what reaches it, and cut it.`,
+      `${relative(PACKAGE, output.path)} names ${CURSOR_SDK}, which is never bundled: find what reaches it, and cut it.`,
     );
   }
-  const megabytes = (statSync(file).size / 1024 / 1024).toFixed(1);
-  process.stdout.write(`Wrote ${relative(PACKAGE, file)} (${megabytes} MB).\n`);
 }
+
+// Every check passed: the bundle is written, then its metafile.
+mkdirSync(DIST, { recursive: true });
+for (const output of built.outputFiles) {
+  writeFileSync(output.path, output.contents);
+  const megabytes = (output.contents.byteLength / 1024 / 1024).toFixed(1);
+  process.stdout.write(`Wrote ${relative(PACKAGE, output.path)} (${megabytes} MB).\n`);
+}
+writeFileSync(METAFILE, JSON.stringify(built.metafile));

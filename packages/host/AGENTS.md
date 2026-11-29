@@ -1259,7 +1259,9 @@ own the same way.
   (`src/machine/`), no test kit (`src/testing/`), no test. The build fails on
   any other file of `src/` among the metafile's inputs, naming it
   (`SESSION_HOST_CODE`), and `session/bundle.test.ts` checks the metafile for
-  the same, and that the bundle's entry is `src/session/main.ts`. Each file
+  the same, and that the bundle's entry is `src/session/main.ts`. The build
+  writes nothing until its checks pass, and clears `dist/session/` first, so a
+  refused build leaves no bundle for `template:build` to stage. Each file
   holds everything it runs but Node's
   own modules (and `ws`'s optional `bufferutil` and `utf-8-validate`, required
   inside a `try`), and none of the runner's code: no file of `@consola/runner`

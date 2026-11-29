@@ -496,8 +496,9 @@ function layerOf(path: string): Layer | null {
 }
 
 /**
- * Tests that sit beside no module of their own, and the module each tests: `bundle.test.ts` tests
- * the bin as `scripts/bundle.ts` bundles it, and reads what it prints as the runner does.
+ * Tests that sit beside no module of their own, and the module each tests:
+ * `session/bundle.test.ts` tests the session host's wiring as `scripts/bundle.ts` bundles it from
+ * the entry, and reads what it prints as the runner does.
  */
 const TESTED_MODULE: Readonly<Record<string, string>> = {
   'session/bundle.test.ts': 'session/bin',
@@ -505,8 +506,8 @@ const TESTED_MODULE: Readonly<Record<string, string>> = {
 
 /**
  * The Consola packages `file` may import: its layer's, or, for a test, the layer of the module it
- * sits beside or tests (`bin.test.ts` and `bundle.test.ts` are `bin`'s; `boundary.test.ts` beside
- * no module takes none), and the test kit, `@consola/harness-testing`, as every test could name
+ * sits beside or tests (`session/bin.test.ts` and `session/bundle.test.ts` are `session/bin`'s;
+ * `boundary.test.ts` beside no module takes none), and the test kit, `@consola/harness-testing`, as every test could name
  * t3's `provider-testing` before it left the copy. A harness's own kit (its `testing` entry) is
  * in its layer's list, where `TEST_KITS` refuses it to all but tests and `testing`.
  */
