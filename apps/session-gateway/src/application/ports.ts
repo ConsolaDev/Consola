@@ -1,6 +1,6 @@
 // What the gateway's use cases need from the world outside, each implemented by an adapter.
 
-import type { HostHeaders } from '@consola/runner-protocol';
+import type { ConversationRecordAppDocument, HostHeaders } from '@consola/runner-protocol';
 import type { PassClaims } from '../domain/pass.js';
 
 /** Where a running session's host is, and what its sandbox needs on every request. */
@@ -14,6 +14,34 @@ export type RouteAnswer =
   | { readonly kind: 'route'; readonly route: HostRoute }
   | { readonly kind: 'unknown' }
   | { readonly kind: 'unavailable' };
+
+/**
+ * An MCP app document an ended session's record keeps beside it (42.46, CON-214), as the API
+ * answered it and the gateway checked it against its entry: the entry (with the policy the tool
+ * declared, which the document is served with) and the document's HTML, untrusted, which only an
+ * origin of its own may serve (42.45, CON-213).
+ */
+export type SavedAppDocument = {
+  readonly entry: ConversationRecordAppDocument;
+  readonly html: string;
+};
+
+/**
+ * The API's answer for a saved app document: the document, checked; `unknown`, the session's
+ * record keeps none under that id; `unavailable`, the API did not answer; or `refused`, it answered
+ * with what is not the document its entry names (`reason` says why), which is never served.
+ */
+export type AppDocumentAnswer =
+  | { readonly kind: 'document'; readonly document: SavedAppDocument }
+  | { readonly kind: 'unknown' }
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'refused'; readonly reason: string };
+
+/** The saved app documents of ended sessions, from the API, with the gateway's own secret. */
+export interface AppDocuments {
+  /** The document `attachmentId` names in `sessionId`'s record. Never throws. */
+  appDocument(sessionId: string, attachmentId: string): Promise<AppDocumentAnswer>;
+}
 
 /** A socket the gateway holds: the session it reaches, for the person whose pass opened it. */
 export type SocketCheck = { readonly sessionId: string; readonly personId: string };

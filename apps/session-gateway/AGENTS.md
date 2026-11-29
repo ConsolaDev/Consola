@@ -19,7 +19,7 @@ one place that checks, limits and cuts a chat's connections.
 It is deployed apart from the API (`apps/cloud-api`), which deploys many times
 a day: whatever holds the open chats must be what changes least. So the
 gateway knows no workspaces, factories or Slack, has no database, and asks the
-API only two things (`apps/cloud-api/AGENTS.md`, "The session gateway"), with
+API only three things (`apps/cloud-api/AGENTS.md`, "The session gateway"), with
 a secret of its own (`GATEWAY_SECRET`):
 
 - **where a session's host is** (`GET /api/gateway/sessions/{id}/route`):
@@ -29,7 +29,19 @@ a secret of its own (`GATEWAY_SECRET`):
 - **whether the sockets it holds may stay open**
   (`POST /api/gateway/sockets/check`), every few seconds, in one call: a
   session ended, or a person removed or no longer seeing it, closes theirs.
-  While the API does not answer, every socket stays.
+  While the API does not answer, every socket stays;
+- **an ended session's saved MCP app document**
+  (`GET /api/gateway/sessions/{id}/app-documents/{attachmentId}`, 42.46,
+  CON-214): the copy the runner carried out of the sandbox with the session's
+  record, which the API checked as it sealed it. `createAppDocuments`
+  (`adapters/api/sessionApi.ts`, the `AppDocuments` port) reads the answer up
+  to six times the largest document a record keeps (its JSON escapes at their
+  worst), reads its entry as the record's frame reads one, and checks its text
+  against the entry before it hands it on (`domain/appDocuments.ts`'s
+  `appDocumentMismatch`: its UTF-8's length, and its SHA-256 with WebCrypto):
+  a document that is not the one its entry names is `refused`, never served.
+  Serving it, on an origin of its own and with `mcpAppDocumentResponse`, is
+  42.45's (CON-213), which wires the port into the gateway.
 
 It never tells the browser anything of the API or the sandbox, and it relays
 bytes: an open chat depends on the gateway and the host alone.
