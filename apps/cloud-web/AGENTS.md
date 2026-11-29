@@ -29,7 +29,9 @@ The app is built in layers, and imports point inward only.
   `readGitHubReturn`, the choice of an installation and its answers, the
   services that come after GitHub and Slack) and their sentences
   (`connectionMessages.ts`); why what a workspace holds could not be read,
-  and its sentence (`refusal.ts`: `Refusal`, `messageForRefusal`); teams (`teams.ts`:
+  and its sentence (`refusal.ts`: `Refusal`, `messageForRefusal`); teams (`invites.ts`: an invite's link
+  (`inviteTokenOfHash`, `hashOfInvite`, `invitePageView`) and its answers, with
+  `inviteMessages.ts`; `teams.ts`:
   `Team`, `WorkspaceMember`, `checkTeamName`, `memberOf`, `addableTo`,
   `TeamsState`, `TeamChange`) and their sentences (`teamMessages.ts`);
   factories (`factories.ts`: `Factory`, `checkFactoryName`, `checkNewFactory`,
@@ -86,15 +88,18 @@ The app is built in layers, and imports point inward only.
   workspace's calls the API, naming the workspace and reading the caller's
   refusals; `teams.ts`: `teamsService`;
   `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
-  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`), Better
-  Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`), the
+  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`; `invites.ts`: `previewInvitation`,
+  `acceptInvitation`, `declineInvitation`, `loadMyInvitations`), Better
+  Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`,
+  `signInWithAnotherAccount`), the
   clipboard (`clipboard.ts`: `copyText`) and the address bar
   (`signInRedirect.ts`: `takeSignInErrorCode`; `address.ts`: `currentHash`,
   `openHash`, `replaceHash`, `onHashChange`; `settingsAddress.ts`:
   `currentSettingsPageId`, `openSettingsPage`, `onSettingsPageChange`;
   `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`; `runsAddress.ts`:
   `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
-  `showRunPlace`; `slackAddress.ts`: `currentSlackLinkToken`,
+  `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
+  `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`), whether the
   page is in view (`pageVisibility.ts`), and the browser's storage, for a
   convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
@@ -837,7 +842,7 @@ under a topbar of their own.
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
   (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
-  `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`,
+  `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
   `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,

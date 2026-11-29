@@ -4,6 +4,7 @@ import { messageForSignInError } from '../domain/messages';
 import type { MyWorkspace, WorkspacesState } from '../domain/workspace';
 import { loadMe, loadWorkspaces } from '../services/api';
 import { takeSignInErrorCode } from '../services/signInRedirect';
+import { currentInviteToken, onInviteChange } from '../services/inviteAddress';
 import { currentSlackLinkToken, onSlackLinkChange } from '../services/slackAddress';
 import { CreateWorkspaceCard } from './CreateWorkspaceCard';
 import { Dashboard } from './Dashboard';
@@ -11,6 +12,7 @@ import { Footer } from './Footer';
 import { ProfileCard } from './ProfileCard';
 import { SignInCard } from './SignInCard';
 import { SignOutButton } from './SignOutButton';
+import { InvitePage } from './InvitePage';
 import { SlackLinkPage } from './SlackLinkPage';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
@@ -21,6 +23,8 @@ export function App() {
   const [error] = useState(() => messageForSignInError(takeSignInErrorCode()));
   const [page, setPage] = useState<Page | null>(null);
   const [creating, setCreating] = useState(false);
+  // An invite's link (`#/invite/<token>`) is its own page, whoever is signed in.
+  const [invite, setInvite] = useState(() => currentInviteToken());
   // A one-time link from Slack (`#/slack/link/<token>`) is its own page, whoever is signed in.
   const [slackLink, setSlackLink] = useState(() => currentSlackLinkToken());
   // Each load is numbered, so only the latest one's answer is shown.
@@ -40,11 +44,25 @@ export function App() {
   }, [load]);
 
   useEffect(() => onSlackLinkChange(setSlackLink), []);
+  useEffect(() => onInviteChange(setInvite), []);
 
   const afterCreate = useCallback(async () => {
     await load();
     setCreating(false);
   }, [load]);
+
+  // An invite's page stays narrow and signs in back to itself.
+  if (invite !== null) {
+    return (
+      <InvitePage
+        key={invite}
+        token={invite}
+        me={page?.me ?? null}
+        signInError={error}
+        onJoined={load}
+      />
+    );
+  }
 
   // A one-time link from Slack stays narrow, as sign-in does, and signs in back to itself.
   if (slackLink !== null && !creating) {
