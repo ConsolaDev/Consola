@@ -247,29 +247,29 @@ const INSPECT_PATH = '/inspect';
  * the request as Effect shows it, its inspection, which is what a log of it prints. So a test
  * reads what the session host's server shows of a URL it serves.
  */
-const listenInspectingSessionHost = Effect.fn('listenInspectingSessionHost')(
-  function* (options: SessionServerOptions) {
-    const access = yield* sessionHostAccess(options);
-    return yield* listenHost({
-      port: options.port,
-      host: options.host,
-      sessionId: options.sessionId,
-      environment: sessionHostEnvironment(options),
-      access: {
-        ...access,
-        route: (url) =>
-          url.pathname === INSPECT_PATH
-            ? Effect.gen(function* () {
-                const request = yield* HttpServerRequest.HttpServerRequest;
-                // Its inspection, made here in the request's fiber, as a log of it would be.
-                return HttpServerResponse.jsonUnsafe(request);
-              })
-            : (access.route?.(url) ?? null),
-      },
-      runtime: options.runtime,
-    });
-  },
-);
+const listenInspectingSessionHost = Effect.fn('listenInspectingSessionHost')(function* (
+  options: SessionServerOptions,
+) {
+  const access = yield* sessionHostAccess(options);
+  return yield* listenHost({
+    port: options.port,
+    host: options.host,
+    sessionId: options.sessionId,
+    environment: sessionHostEnvironment(options),
+    access: {
+      ...access,
+      route: (url) =>
+        url.pathname === INSPECT_PATH
+          ? Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest;
+              // Its inspection, made here in the request's fiber, as a log of it would be.
+              return HttpServerResponse.jsonUnsafe(request);
+            })
+          : (access.route?.(url) ?? null),
+    },
+    runtime: options.runtime,
+  });
+});
 
 /**
  * Opens a session whose Claude driver replays the Claude variant of one of t3's fixtures (as
