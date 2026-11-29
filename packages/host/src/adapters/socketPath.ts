@@ -2,7 +2,8 @@
 /**
  * A Unix socket only the person's own user may open (`core/socketPath.ts` decides, this file looks
  * and acts): before the host listens, its folder is made `0700` (or used, if it is already the
- * user's own and private; tightened, if it is theirs and others may open it), and the path must
+ * user's own and private; one of theirs that others may open is refused, never changed), and the
+ * path must
  * hold nothing, or a socket of the user's own that no host answers on, which is removed. Anything
  * else there (a link, a file, a folder, another user's socket, a host still listening) refuses the
  * start. Once the host listens, the socket is made `0600` (`sealSocket`): until then it is
@@ -36,7 +37,8 @@ export class SocketPathRefused extends Schema.TaggedError<SocketPathRefused>()(
 
 const PROBE_TIMEOUT_MS = 2000;
 
-const found = (path: string): FoundAtPath => {
+/** What is at `path`, as `lstat` finds it (a link is never followed). */
+export const lookAt = (path: string): FoundAtPath => {
   let stats: Stats;
   try {
     stats = lstatSync(path);
@@ -50,7 +52,7 @@ const found = (path: string): FoundAtPath => {
 };
 
 /** This process's user id: a Unix socket's owner is compared with it. */
-const ownUid = (): number | undefined => process.getuid?.();
+export const ownUid = (): number | undefined => process.getuid?.();
 
 /** Whether something answers on a socket: a host listening there. */
 const answers = (path: string): Effect.Effect<boolean> =>
@@ -84,13 +86,11 @@ export const prepareSocketPath = (path: string): Effect.Effect<void, SocketPathR
     const folder = dirname(path);
     const forFolder = decideSocketFolder(folder, yield* look(folder), uid);
     if ('refused' in forFolder) return yield* new SocketPathRefused({ reason: forFolder.refused });
-    if (forFolder.folder !== 'use') {
+    if (forFolder.folder === 'make') {
       yield* Effect.try({
         try: () => {
-          if (forFolder.folder === 'make') {
-            mkdirSync(folder, { recursive: true, mode: SOCKET_FOLDER_MODE });
-          }
-          // `mkdir`'s mode is masked by the umask, so it is set again; a tightened folder too.
+          mkdirSync(folder, { recursive: true, mode: SOCKET_FOLDER_MODE });
+          // `mkdir`'s mode is masked by the umask, so it is set again, on the folder it made.
           chmodSync(folder, SOCKET_FOLDER_MODE);
         },
         catch: refusal,
@@ -120,7 +120,7 @@ export const sealSocket = (path: string): Effect.Effect<void, SocketPathRefused>
     }
   });
 
-const look = (path: string) => Effect.try({ try: () => found(path), catch: refusal });
+const look = (path: string) => Effect.try({ try: () => lookAt(path), catch: refusal });
 
 const refusal = (error: unknown): SocketPathRefused =>
   new SocketPathRefused({ reason: error instanceof Error ? error.message : String(error) });

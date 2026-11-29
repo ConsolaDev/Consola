@@ -119,10 +119,20 @@ describe('listenHost on a Unix socket', () => {
     expect(existsSync(socketPath)).toBe(false);
   });
 
-  it('makes a folder of the user’s that others may open private before it listens', async () => {
+  it('refuses a folder of the user’s that others may open, and leaves it as it was', async () => {
     const dir = join(folder(), 'open');
     mkdirSync(dir, { mode: 0o755 });
     chmodSync(dir, 0o755);
+    const exit = await Effect.runPromiseExit(Effect.scoped(listenOn(join(dir, 'machine.sock'))));
+    expect(Exit.isFailure(exit) ? String(exit.cause) : 'listened').toMatch(
+      /may be opened by other users/,
+    );
+    expect(mode(dir)).toBe(0o755);
+    expect(existsSync(join(dir, 'machine.sock'))).toBe(false);
+  });
+
+  it('makes a missing folder private', async () => {
+    const dir = join(folder(), 'made', 'socket');
     await Effect.runPromise(Effect.scoped(listenOn(join(dir, 'machine.sock'))));
     expect(mode(dir)).toBe(0o700);
   });

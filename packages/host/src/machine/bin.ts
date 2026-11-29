@@ -4,7 +4,9 @@
  *
  *   consola-machine-host --state-dir <dir> [--socket <path>]
  *
- * It builds the composition over `--state-dir` (t3's paths under it, its record the SQLite file
+ * It makes the state folder ready and locks it (`prepareStateFolder`: `0700`, its record and
+ * settings `0600`, a fresh settings file with t3's update checks off, a second host on it refused),
+ * builds the composition over `--state-dir` (t3's paths under it, its record the SQLite file
  * `<dir>/userdata/statev2.sqlite`), listens on the socket (`--socket`, else
  * `<dir>/socket/host.sock`), then prints one line on stdout, `{"type":"ready","socket":"<path>"}`,
  * and serves until SIGTERM or SIGINT, which close every session, then the composition; the
@@ -22,6 +24,7 @@ import { layerComposition } from '../runtime/orchestration.ts';
 import type { CompositionOptions } from '../runtime/orchestration.ts';
 import type * as Scope from 'effect/Scope';
 import { listenMachineHost } from './adapters/machineServer.ts';
+import { prepareStateFolder } from './adapters/stateFolder.ts';
 import { machineComposition, makeMachineSessions } from './runtime/machineSessions.ts';
 import type { MachineSessions, MachineStartFailed } from './runtime/machineSessions.ts';
 
@@ -88,6 +91,7 @@ export const machineCommand = (
   Effect.scoped(
     Effect.gen(function* () {
       const args = yield* parseMachineArgs(argv);
+      yield* prepareStateFolder(args.stateDir);
       process.stderr.write(`${MACHINE_FOLDER_WARNING}\n`);
       const sessions = yield* sessionsFor(machineComposition(args.stateDir));
       yield* listenMachineHost({ socketPath: args.socketPath, sessions });

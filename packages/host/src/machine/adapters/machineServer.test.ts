@@ -1,7 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off - It starts the machine host with node and talks to it over its Unix socket.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,13 +89,14 @@ const startMachine = (stateDir: string, socketPath: string, fixture = 'simple') 
       });
       resolve({ child, stderr: () => stderr });
     });
-    child.once('exit', (code) => reject(new Error(`exited ${code}: ${stderr}`)));
+    // Once its output has ended too, so what it said is all there.
+    child.once('close', (code) => reject(new Error(`exited ${code}: ${stderr}`)));
   });
 
 const stopMachine = ({ child }: Started) =>
   new Promise<number | null>((resolve) => {
-    child.removeAllListeners('exit');
-    child.once('exit', (code) => resolve(code));
+    child.removeAllListeners('close');
+    child.once('close', (code) => resolve(code));
     child.kill('SIGTERM');
   });
 
@@ -116,6 +126,26 @@ const call = (socketPath: string, method: string, path: string, body?: unknown) 
     );
     req.once('error', reject);
     req.end(text);
+  });
+
+/** A `POST` whose body is sent in chunks, with no length: `chunks` of 1 KiB each. */
+const postChunked = (socketPath: string, path: string, chunks: number) =>
+  new Promise<number>((resolve, reject) => {
+    const req = request({ socketPath, path, method: 'POST' }, (response) => {
+      response.resume();
+      response.on('end', () => resolve(response.statusCode ?? 0));
+    });
+    req.once('error', reject);
+    const chunk = 'x'.repeat(1024);
+    const write = (left: number) => {
+      if (left === 0) {
+        req.end();
+        return;
+      }
+      if (req.write(chunk)) write(left - 1);
+      else req.once('drain', () => write(left - 1));
+    };
+    write(chunks);
   });
 
 /** The thread's projection, as the first item of a fresh subscription carries it. */
@@ -425,8 +455,48 @@ describe('the machine host', () => {
       expect(JSON.stringify(antigravity.json)).toMatch(/does not run/);
       const bad = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { sessionId: 'x' });
       expect(bad.status).toBe(400);
+      // The cap holds while a body is read, whatever length it says it has (here none).
+      expect(await postChunked(socketPath, MACHINE_SESSIONS_PATH, 80)).toBe(413);
       expect((await call(socketPath, 'GET', '/.well-known/t3/environment')).status).toBe(404);
       expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'makes its state folder private, its record and settings 0600 (a fresh one with update checks off), and refuses a second host on it',
+    async () => {
+      const stateDir = join(folder('mh-'), 'state');
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const started = await startMachine(stateDir, socketPath);
+      const modeOf = (path: string) => lstatSync(path).mode & 0o777;
+      expect(modeOf(stateDir)).toBe(0o700);
+      expect(modeOf(join(stateDir, 'userdata'))).toBe(0o700);
+      expect(modeOf(join(stateDir, 'userdata', 'statev2.sqlite'))).toBe(0o600);
+      const settings = join(stateDir, 'userdata', 'settings.json');
+      expect(modeOf(settings)).toBe(0o600);
+      expect(JSON.parse(readFileSync(settings, 'utf8'))).toMatchObject({
+        enableProviderUpdateChecks: false,
+      });
+      // Another host on the same folder, even on another socket, would open the same record.
+      const second = await startMachine(stateDir, join(folder('mh-'), 's', 'host.sock')).then(
+        () => 'started',
+        (error: unknown) => String(error),
+      );
+      expect(second).toMatch(/Another machine host has the state folder .* open/);
+      expect(await stopMachine(started)).toBe(0);
+      // Its lock goes with it: the folder opens again.
+      expect(await stopMachine(await startMachine(stateDir, socketPath))).toBe(0);
+
+      // A folder of the user's that others may open is refused, and left as it was.
+      const open = folder('mh-open-');
+      chmodSync(open, 0o755);
+      const refused = await startMachine(open, join(folder('mh-'), 's', 'host.sock')).then(
+        () => 'started',
+        (error: unknown) => String(error),
+      );
+      expect(refused).toMatch(/may be opened by other users/);
+      expect(modeOf(open)).toBe(0o755);
     },
     TEST_TIMEOUT_MS,
   );

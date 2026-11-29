@@ -22,8 +22,6 @@ export type FoundAtPath =
 export type FolderDecision =
   | { readonly folder: 'make' }
   | { readonly folder: 'use' }
-  /** The folder is the user's, but others may open it: make it `0700` first. */
-  | { readonly folder: 'tighten' }
   | { readonly refused: string };
 
 /** What to do with the socket's own path before listening. */
@@ -58,8 +56,13 @@ export function socketPathProblem(path: string): string | null {
   return null;
 }
 
-/** The socket's folder: made if absent, used if it is the user's own folder, refused otherwise. */
-export function decideSocketFolder(
+/**
+ * A folder only the user may open (`what` names it in a refusal, "The socket's folder"): made if
+ * absent, used if it is the user's own private folder, refused otherwise. A folder of the user's
+ * that others may open is refused, never made private: it was not the host's to change.
+ */
+export function decidePrivateFolder(
+  what: string,
   folder: string,
   found: FoundAtPath,
   uid: number,
@@ -68,17 +71,28 @@ export function decideSocketFolder(
     case 'nothing':
       return { folder: 'make' };
     case 'link':
-      return { refused: `The socket's folder ${folder} is a symbolic link.` };
+      return { refused: `${what} ${folder} is a symbolic link.` };
     case 'socket':
     case 'other':
-      return { refused: `The socket's folder ${folder} is not a folder.` };
+      return { refused: `${what} ${folder} is not a folder.` };
     case 'folder':
       if (found.uid !== uid) {
-        return { refused: `The socket's folder ${folder} belongs to another user.` };
+        return { refused: `${what} ${folder} belongs to another user.` };
       }
-      return (found.mode & OTHERS_MAY_OPEN) === 0 ? { folder: 'use' } : { folder: 'tighten' };
+      return (found.mode & OTHERS_MAY_OPEN) === 0
+        ? { folder: 'use' }
+        : {
+            refused: `${what} ${folder} may be opened by other users (mode ${found.mode.toString(8)}); make it 0700, or choose another.`,
+          };
   }
 }
+
+/** The socket's folder: `decidePrivateFolder`'s. */
+export const decideSocketFolder = (
+  folder: string,
+  found: FoundAtPath,
+  uid: number,
+): FolderDecision => decidePrivateFolder("The socket's folder", folder, found, uid);
 
 /**
  * The socket's path: free when nothing is there; a socket of the user's own is probed; anything

@@ -21,13 +21,14 @@ describe('socketPathProblem', () => {
 });
 
 describe('decideSocketFolder', () => {
-  it('makes a missing folder, uses a private one of the user’s, and tightens one others may open', () => {
+  it('makes a missing folder, uses a private one of the user’s, and refuses one others may open', () => {
     expect(decideSocketFolder('/f', { kind: 'nothing' }, ME)).toEqual({ folder: 'make' });
     expect(decideSocketFolder('/f', { kind: 'folder', uid: ME, mode: 0o700 }, ME)).toEqual({
       folder: 'use',
     });
     expect(decideSocketFolder('/f', { kind: 'folder', uid: ME, mode: 0o755 }, ME)).toEqual({
-      folder: 'tighten',
+      refused:
+        "The socket's folder /f may be opened by other users (mode 755); make it 0700, or choose another.",
     });
   });
 

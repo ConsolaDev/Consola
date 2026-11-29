@@ -14,11 +14,13 @@
  * - every frame a client sends is held to `SOCKET_FRAME_MAX_BYTES`, the cap main's relay keeps.
  */
 import { SOCKET_FRAME_MAX_BYTES } from '@consola/conversation/socketFrameParts';
+import * as ByteSize from 'effect/ByteSize';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
+import * as HttpIncomingMessage from 'effect/http/HttpIncomingMessage';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import { hostEnvironment, listenHost } from '../../adapters/rpcServer.ts';
@@ -72,17 +74,22 @@ export const sessionClosedReason = (sessionId: string): string =>
 const refused = (status: number, reason: string) =>
   HttpServerResponse.jsonUnsafe({ error: reason }, { status });
 
-/** A request body, read whole up to the machine host's cap, as JSON. */
+/**
+ * A request body, as JSON, read up to the machine host's cap: the cap holds while it is read
+ * (`MaxBodySize`, which stops a chunked body as it passes the cap), whatever it says its length is.
+ */
 const jsonBody = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const declared = Number(request.headers['content-length'] ?? '0');
-  if (declared > MACHINE_REQUEST_MAX_BYTES) return { tooLarge: true } as const;
-  const text = yield* request.text;
-  if (new TextEncoder().encode(text).length > MACHINE_REQUEST_MAX_BYTES) {
-    return { tooLarge: true } as const;
-  }
+  const text = yield* request.text.pipe(
+    Effect.provideService(
+      HttpIncomingMessage.MaxBodySize,
+      ByteSize.bytes(MACHINE_REQUEST_MAX_BYTES),
+    ),
+    Effect.result,
+  );
+  if (text._tag === 'Failure') return { tooLarge: true } as const;
   // Not JSON reads as no body, which the reader refuses.
-  return { json: Option.getOrUndefined(decodeJson(text)) } as const;
+  return { json: Option.getOrUndefined(decodeJson(text.success)) } as const;
 });
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
