@@ -4,7 +4,8 @@
  * a long frame's parts joined, a new port when one closes or errors, and the frame cap both ways.
  * `conversation.test.ts` runs a whole conversation over a port relayed to a replay host.
  */
-import { EnvironmentId } from "@consola/conversation";
+import { EnvironmentId, MessageId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from "@consola/conversation";
+import { loadReplay } from "@consola/host/src/testing/replay.ts";
 import { SOCKET_FRAME_MAX_BYTES, splitSocketFrame } from "@consola/conversation/socketFrameParts";
 import { SOCKET_FRAME_MAX_BYTES as GATEWAY_FRAME_MAX_BYTES } from "@consola/session-gateway/src/domain/limits.ts";
 import { describe, expect, it } from "@effect/vitest";
@@ -17,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Socket from "effect/socket/Socket";
 
 import * as Connectivity from "./connectivity.ts";
@@ -24,6 +26,7 @@ import * as MessagePortConnection from "./messagePort.ts";
 import { HostConnectionTarget } from "./model.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as Wakeups from "./wakeups.ts";
+import { startThreadTurn } from "../operations/commands.ts";
 import { getInitialServerConfig } from "../rpc/client.ts";
 import { HOST_WS_METHODS, HostConfig } from "../rpc/hostWire.ts";
 import * as RpcSession from "../rpc/session.ts";
@@ -49,7 +52,7 @@ const HOST_CONFIG: HostConfig = {
 const encodeHostConfig = Schema.encodeSync(HostConfig);
 
 /** A test's own end of a channel, as a `MessagePort` of Node's. */
-type PortEnd = MessageChannel["port2"];
+type PortEnd = InstanceType<typeof MessageChannel>["port2"];
 
 /**
  * The host's end of one channel, played by the test: it pongs pings and answers the config
@@ -60,13 +63,14 @@ class FakeHost {
   readonly received: Array<unknown> = [];
   readonly sentParts: Array<string> = [];
   readonly closed: Promise<void>;
+  readonly port: PortEnd;
+  readonly config: HostConfig;
 
-  constructor(
-    readonly port: PortEnd,
-    readonly config: HostConfig,
-  ) {
+  constructor(port: PortEnd, config: HostConfig) {
+    this.port = port;
+    this.config = config;
     this.closed = new Promise((resolve) => port.addEventListener("close", () => resolve()));
-    port.addEventListener("message", (event: MessageEvent) => this.onFrame(event.data));
+    port.addEventListener("message", (event) => this.onFrame((event as MessageEvent).data));
     port.start();
   }
 
@@ -214,6 +218,43 @@ describe("the MessagePort driver", () => {
       Effect.timeout(WAIT),
     );
   });
+
+  it.live("refuses a message over the limit before it is posted, and resends it twice at most", () => {
+    const channels = makeChannels();
+    return Effect.gen(function* () {
+      const { variant } = yield* loadReplay("simple");
+      yield* nextSession();
+      const sent = yield* Effect.exit(
+        startThreadTurn({
+          threadId: ThreadId.make(TARGET.environmentId),
+          message: {
+            messageId: MessageId.make("message:sprocket:huge"),
+            role: "user",
+            text: "x".repeat(SOCKET_FRAME_MAX_BYTES),
+            attachments: [],
+          },
+          modelSelection: variant.modelSelection,
+          titleSeed: "catalog-portal",
+        }),
+      );
+      expect(Exit.isFailure(sent)).toBe(true);
+      // Sent on the first port and resent on two more, each refused there and its port closed;
+      // no host ever read it.
+      expect(channels.hosts.length).toBeGreaterThanOrEqual(3);
+      yield* Effect.forEach(channels.hosts.slice(0, 3), closedWithin, { discard: true });
+      const dispatched = channels.hosts.flatMap((host) =>
+        host.received.filter(
+          (frame) =>
+            typeof frame === "string" && frame.includes(ORCHESTRATION_V2_WS_METHODS.dispatchCommand),
+        ),
+      );
+      expect(dispatched).toEqual([]);
+    }).pipe(
+      Effect.provide(Layer.merge(supervisorLayer(channels.port), SecureRandom.layerWebCrypto)),
+      Effect.ensuring(channels.closeAll),
+      Effect.timeout(Duration.seconds(60)),
+    );
+  }, 90_000);
 
   it.live("refuses to post a frame over the limit, and closes the port", () =>
     Effect.gen(function* () {

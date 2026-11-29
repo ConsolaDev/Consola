@@ -529,10 +529,11 @@ headless client (42.24): a fork of `client-runtime`'s thread path (sign-in with 
 reconnect, resume from the last sequence, resend by `commandId`, the presentation helpers and
 the MCP app host), with the pass the app's provider hands in held in memory, renewed before it
 runs out and sent only to an https origin, http on loopback, or the session gateway's address
-for the session (42.25), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
+for the session (42.25), or, with no pass, over a `MessagePort` the app relays to its host, as
+the desktop's main will to the machine host (42.26), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
 which goes with it (42.55). It loads in a browser, importing no workspace package but
 `conversation`, `harness-core`'s contract side and each harness's `client` and `settings`,
-and reaching the machine only through the socket and HTTP client the app hands in (its
+and reaching the machine only through the socket, HTTP client or port the app hands in (its
 `boundary.test.ts`); `conversation-ui` (42.28) draws over it, and `agent-ui` does not move
 onto it. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
