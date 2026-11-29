@@ -14,8 +14,10 @@ import {
   noticesFor,
   packageDirOf,
   refusedHarnessFile,
+  clientFilesIn,
   renderNotices,
   sameTextAs,
+  serverSdkGuard,
 } from './bundleGuards.ts';
 import { problemsIn } from './checkNotices.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
@@ -148,6 +150,8 @@ describe('serverSdkGuard, in the package build', () => {
   for (const source of [
     '@consola/harness-core/server/HostProcess',
     '@consola/harness-core/server/shell',
+    '@consola/harness-cursor/server',
+    '@consola/harness-muse/testing',
     '@consola/harness-opencode/server',
     '@consola/harness-opencode/server/OpenCodeRuntime',
     '@consola/harness-opencode/testing',
@@ -172,6 +176,9 @@ describe('serverSdkGuard, in the package build', () => {
     ['an absolute path', join(packages, 'harness-opencode', 'src', 'testing.ts')],
     ['a relative path', join(packages, 'harness-core', 'src', 'server', 'HostProcess.ts')],
     ['an absolute path', join(packages, 'harness-testing', 'src', 'replayGate.ts')],
+    // A sibling of a client file that no client file reaches: Cursor's usage limits read its usage
+    // windows, which its client re-exports, but are its Node side.
+    ['an absolute path', join(packages, 'harness-cursor', 'src', 'server', 'usageLimits.ts')],
   ] as const) {
     it(`fails a build whose file imports a harness's Node side by ${spelling} (${file})`, {
       timeout: BUILD_TIMEOUT,
@@ -187,6 +194,61 @@ describe('serverSdkGuard, in the package build', () => {
       await refusedNaming(entry, entry, file);
     });
   }
+
+  it("lets a build reach, by a path too, a file a client entry reaches (Cursor's usage windows)", {
+    timeout: BUILD_TIMEOUT,
+  }, async () => {
+    const file = join(packages, 'harness-cursor', 'src', 'usageWindows.ts');
+    const entry = join(root, 'path-to-usage-windows.ts');
+    writeFileSync(entry, `export { CURSOR_USAGE_WINDOWS } from '${file}';\n`);
+    expect(writtenText(await buildAsThePackage(entry))).toContain('Cursor Models');
+  });
+
+  it("counts as a harness's client files its client entries' targets and what they import", () => {
+    const dir = join(root, 'harness-sprocket');
+    const files = {
+      'package.json': JSON.stringify({
+        name: '@consola/harness-sprocket',
+        exports: {
+          './client': { types: './src/client.ts', import: './src/client.ts' },
+          './settings': './src/settings.ts',
+          './server': { import: './src/server.ts' },
+        },
+      }),
+      'src/client.ts': [
+        "export { WINDOWS } from './windows.ts';",
+        "import { Settings } from './settings.ts';",
+        "import type { OnlyAType } from './server/types.ts';",
+        "export const later = () => import('./lazy');",
+        "export * from './missing.ts';",
+      ].join('\n'),
+      'src/windows.ts': "import { deep } from './nested/deep.ts';\nexport const WINDOWS = [deep];",
+      'src/nested/deep.ts': 'export const deep = 1;',
+      'src/lazy.ts': 'export const lazy = 1;',
+      'src/settings.ts': [
+        "export type { Other } from './server/other.ts';",
+        "import '../outside.ts';",
+        'export const Settings = 1;',
+      ].join('\n'),
+      'src/server.ts': "export * from './server/types.ts';",
+      'src/server/types.ts': 'export type OnlyAType = 1;',
+      'src/server/other.ts': 'export type Other = 1;',
+      'src/unreached.ts': 'export const unreached = 1;',
+    } satisfies Record<string, string>;
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(dir, file, '..'), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
+    // A sibling a client file re-exports or loads is in; a type-only import, the Node side, a
+    // file nothing reaches, an import that leaves `src/` and one that names no file are not.
+    expect([...clientFilesIn(dir)].sort()).toEqual([
+      'client',
+      'lazy',
+      'nested/deep',
+      'settings',
+      'windows',
+    ]);
+  });
 
   it("lets a browser import harness-core's contract side and a harness's client entries alone", () => {
     expect(HARNESS_CLIENT_ENTRIES).toEqual(['client', 'settings']);
@@ -241,6 +303,11 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-pi', 'settings.ts'),
       at('harness-fx', 'client.ts'),
       at('harness-acp-registry', 'settings.ts'),
+      // Cursor's client re-exports its usage windows, a file of their own.
+      at('harness-cursor', 'client.ts'),
+      at('harness-cursor', 'usageWindows.ts'),
+      at('harness-cursor', 'settings.ts'),
+      at('harness-muse', 'client.ts'),
       join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
       join(packages, 'harness-pi', 'package.json'),
       '\0virtual:module',
@@ -258,11 +325,38 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-grok', 'server', 'xaiAcpExtension.ts'),
       at('harness-kiro', 'testing.ts'),
       at('harness-acp', 'server', 'adapter.ts'),
+      at('harness-cursor', 'server', 'sdk.ts'),
+      at('harness-cursor', 'server', 'usageLimits.ts'),
+      at('harness-cursor', 'server.ts'),
+      at('harness-cursor', 'testing.ts'),
+      at('harness-muse', 'server', 'adapter.ts'),
       at('harness-testing', 'fakeCli.ts'),
       at('harness-testing', 'client.ts'),
       at('harness-testing', 'symlinks.ts'),
     ]) {
       expect(refusedHarnessFile(id), id).toBe(true);
+    }
+  });
+
+  it("lets every harness's contract side through, and refuses its Node side, as it resolves", () => {
+    const resolveId = serverSdkGuard().resolveId as (source: string, importer?: string) => null;
+    for (const source of [
+      '@consola/harness-core',
+      '@consola/harness-core/client',
+      '@consola/harness-core/shared/model',
+      '@consola/harness-cursor/client',
+      '@consola/harness-cursor/settings',
+      '@consola/harness-muse/client',
+    ]) {
+      expect(resolveId(source), source).toBeNull();
+    }
+    for (const source of [
+      '@consola/harness-core/server',
+      '@consola/harness-cursor/server/CursorSdk',
+      '@consola/harness-cursor/testing',
+      '@consola/harness-muse/server/usage',
+    ]) {
+      expect(() => resolveId(source, 'entry.ts'), source).toThrow(`entry.ts imports ${source}`);
     }
   });
 

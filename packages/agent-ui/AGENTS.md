@@ -621,16 +621,19 @@ holds the harness packages (`@consola/harness-<name>`) to an allow-list too, nam
 same way: a browser bundle may import only harness-core's contract side (its root, `client`,
 `modelShortName` and `shared/` entry points) and each other harness's client entry points
 (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`, which t3's `client-runtime` reads for
-OpenCode, Pi, Grok, Kiro, FX, the ACP registry and Antigravity), each held to no I/O by its package's
-boundary test. Every other entry is a harness's Node side (`server…`, the `testing` of OpenCode
-and the four ACP harnesses) and is refused, and so is every entry of
+OpenCode, Pi, Grok, Kiro, FX, the ACP registry, Antigravity, Muse Code and Cursor, and
+`shared`'s usage limits for Cursor's usage windows), each held to no I/O by its package's
+boundary test. Every other entry is a harness's Node side (`server…`, the `testing` of OpenCode,
+the four ACP harnesses, Muse Code and Cursor) and is refused, and so is every entry of
 `@consola/harness-testing` (fake CLIs, the test provider host, replays, fixture helpers), whatever
 its name. So is a relative or absolute path into a harness's other files (`refusedHarnessFile`:
 for harness-core its `server/`, `testing/` and tests; for harness-testing every file; for any
-other harness every file but its
-client entries' targets, read from its `exports`, so a client side that grows a file of its
-own is refused until `refusedHarnessFile` learns it), and, as a last check on what the build
-resolved however it was named, the build fails as it loads such a file. The guard
+other harness every file but its client files: its client entries' targets, read from its
+`exports`, and every file they reach through relative imports that load code, type-only imports
+not followed (`clientFilesIn`), so a client side may grow files of its own, as Cursor's usage
+windows beside its `client.ts`, while a sibling none of them reaches is refused), and, as a last
+check on what the build resolved however it was named, the build fails as it loads such a file.
+The guard
 is a top-level plugin (`enforce: 'pre'`) for the library and in `worker.plugins` for t3's
 workers: a plugin in `build.rolldownOptions.plugins` runs after Vite's resolver, which answers
 an installed package first, so it is never asked. `build/bundleGuards.test.ts` builds fixtures
@@ -646,9 +649,9 @@ instead of repeated):
   `LICENSE`), and the repository's own packages the bundle reaches by their real path,
   forked out of that copy (`@consola/conversation`, `@consola/harness-core`, and
   `@consola/harness-acp-registry`, `@consola/harness-antigravity`, `@consola/harness-fx`,
-  `@consola/harness-grok`, `@consola/harness-kiro`, `@consola/harness-opencode` and
-  `@consola/harness-pi`, whose client sides `client-runtime` reads, each under the t3
-  `LICENSE` it ships;
+  `@consola/harness-grok`, `@consola/harness-kiro`, `@consola/harness-opencode`,
+  `@consola/harness-pi`, `@consola/harness-muse` and `@consola/harness-cursor`, whose client
+  sides `client-runtime` reads, each under the t3 `LICENSE` it ships;
   `packageDirOf`). The text is the package's own `LICENSE`, `COPYING` or `NOTICE` files and
   `LICENSES/` folder; for a package that ships none (four today), its licence's SPDX text with
   the copyright line its readme or `author` names (`build/spdxTexts.ts`, MIT and ISC only);
