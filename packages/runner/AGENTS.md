@@ -430,6 +430,11 @@ runner's life).
   `JsonScrubber.reach`, so one cut across two chunks is seen), is left out and
   logged, and so is one that fits in no batch; neither cuts the copy, and the
   cell, finding that document's bytes not whole, leaves it out and names it.
+  A tail is a string of its own (`ownCopy`: a slice would keep the whole
+  chunk's text alive), counted in what the copy holds, so the runner's holds
+  cap covers it, and dropped once its document's last chunk is taken (its
+  bytes reach the length the entry just before them says) or the copy takes
+  no more lines.
   A batch carries its chunks in `appDocumentChunks`, after its documents, and
   only when it has some. Chunks are not counted in `taken`.
 - **Batches.** The head starts the copy; each event and document joins the

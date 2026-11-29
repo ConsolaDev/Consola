@@ -926,6 +926,34 @@ describe("RecordCopies and the runner's secrets", () => {
     expect(texts.get(other)).toEqual({ ok: true, value: `<p>${GIT_TOKEN.slice(0, half)}` });
   });
 
+  it("holds a chunk's tail only until its document's last chunk, and counts it while it does", () => {
+    // Beside a runner with no secret, which keeps no tail, the difference is the tail alone.
+    const plain = new RecordCopies();
+    const guarded = new RecordCopies({ secrets: SECRETS });
+    const both = (line: RecordLine) => {
+      plain.take(SESSION, line, 0);
+      guarded.take(SESSION, line, 0);
+    };
+    const tails = () => guarded.heldBytes - plain.heldBytes;
+    plain.greeted(0);
+    guarded.greeted(0);
+    both(headLine());
+    both(documentLine({ ...DOCUMENT, bytes: 2 * 100_000 }));
+    both(chunkLine(0, 'x'.repeat(100_000)));
+    // A tail as long as a secret could run, never the chunk it was cut from.
+    expect(tails()).toBeGreaterThan(64);
+    expect(tails()).toBeLessThan(64 + 6 * ODD.length);
+    both(chunkLine(1, 'y'.repeat(100_000)));
+    expect(tails()).toBe(0);
+    // One whose last chunk never comes holds its tail until the copy takes no more.
+    const other = 'c'.repeat(64);
+    both(documentLine({ ...DOCUMENT, attachmentId: 'attachment-3', sha256: other, bytes: 300 }));
+    both(chunkLine(0, 'z'.repeat(100), other));
+    expect(tails()).toBeGreaterThan(64);
+    both(doneLine('whole', 0, 2));
+    expect(tails()).toBe(0);
+  });
+
   it('measures what it holds after the scrub', () => {
     const long = 'S'.repeat(900);
     const copies = new RecordCopies({ limits: { batchMaxBytes: 1000 }, secrets: [long] });
