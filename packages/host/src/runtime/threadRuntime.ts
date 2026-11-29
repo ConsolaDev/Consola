@@ -35,7 +35,12 @@ import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from '@consola/orchestrati
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
-import { claimsHostId, decideCommand, HOST_ID_PREFIX } from '../core/commandPolicy.ts';
+import {
+  claimsHostId,
+  decideCommand,
+  HOST_ID_PREFIX,
+  hostCommandId,
+} from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
@@ -622,6 +627,39 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     },
   };
 
+  // Titles go to the folder's project (`OpenPolicy.titles` `project`), which titles on the
+  // instance of the first session that filed it: a session there on another instance (another
+  // account, maybe another vendor) would have its first message titled on that one. Until the
+  // orchestration takes a title model per thread, such a session asks no one for a title: its
+  // thread keeps the one its first message seeds, as where a harness has no title generation.
+  const titlesElsewhere = settings.getSettings.pipe(
+    Effect.map((now) => {
+      if (policy.titles !== 'project') return false;
+      const chosen = now.projectSettingsOverrides[projectId]?.textGenerationModelSelection;
+      return chosen !== undefined && chosen.instanceId !== titles.instanceId;
+    }),
+  );
+  // A first message's seed, set as the thread's title by the host (so t3 starts no title
+  // generation), and the message without it.
+  const seedOnly = Effect.fn('ThreadHandle.seedOnly')(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
+  ) {
+    const { titleSeed, ...unseeded } = command;
+    const seed = titleSeed?.trim() ?? '';
+    const untitled =
+      current.projection.thread.title === 'New thread' &&
+      !current.projection.turnItems.some((item) => item.type === 'user_message');
+    if (seed !== '' && untitled) {
+      yield* orchestrator.dispatch({
+        type: 'thread.metadata.update',
+        commandId: CommandId.make(hostCommandId(sessionId, `title:${command.commandId}`)),
+        threadId,
+        title: seed,
+      });
+    }
+    return unseeded;
+  });
+
   // Closing the session refuses every command from then on, and waits for one under way, before
   // anything else the session opened stops (this finalizer, added last, runs first).
   const closed = yield* Deferred.make<void>();
@@ -652,8 +690,14 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       return yield* dispatching.withPermits(1)(
         Effect.gen(function* () {
           if (isClosed) return yield* new SessionClosed({ sessionId });
+          const sent =
+            command.type === 'message.dispatch' &&
+            command.titleSeed !== undefined &&
+            (yield* titlesElsewhere.pipe(Effect.mapError(failed('dispatch'))))
+              ? yield* seedOnly(command).pipe(Effect.mapError(failed('dispatch')), toStderr)
+              : command;
           const result = yield* orchestrator
-            .dispatch(command)
+            .dispatch(sent)
             .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
           return { sequence: result.sequence };
         }),

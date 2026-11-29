@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vite-plus/test'
 import NodeWebSocket from 'ws';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.ts';
-import { loadReplay, sendMessage, statuses } from '../../testing/replay.ts';
+import { loadReplay, REPLAY_TITLE, sendMessage, statuses } from '../../testing/replay.ts';
 import { connectMachineSession, machineSocketUrl } from '../../testing/t3Client.ts';
 import type { T3Client } from '../../testing/t3Client.ts';
 import { MACHINE_SESSIONS_PATH } from '../core/requests.ts';
@@ -261,6 +261,21 @@ describe('the machine host', () => {
         expect(conversation[1]?.text).toContain('fixture simple ok');
         answered.push(conversation);
       }
+      // Both sessions share the fixture's folder, whose project titles on the first one's
+      // instance: the first is titled there; the second asks no one, and keeps its seed.
+      const [titled, seeded] = sessions;
+      if (titled === undefined || seeded === undefined) throw new Error('two sessions expected');
+      await withSession(socketPath, titled.spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          while ((yield* projectionOf(client, titled.spec.sessionId)).thread.title !== REPLAY_TITLE) {
+            yield* Effect.sleep(Duration.millis(100));
+          }
+        }),
+      );
+      const untitled = await withSession(socketPath, seeded.spec.sessionId, (client) =>
+        projectionOf(client, seeded.spec.sessionId),
+      );
+      expect(untitled.thread.title).toBe(replay.text.trim());
       expect(await stopMachine(first)).toBe(0);
       expect(existsSync(socketPath)).toBe(false);
 
