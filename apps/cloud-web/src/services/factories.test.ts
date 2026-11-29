@@ -4,8 +4,20 @@ import type { Team } from '../domain/teams';
 import { createFactoriesService } from './factories';
 
 const ACME = { id: 'ws-acme' };
-const general: Team = { id: 't-1', name: 'General', first: true, memberIds: ['p-ada'] };
-const platform: Team = { id: 't-2', name: 'Platform', first: false, memberIds: ['p-bo'] };
+const general: Team = {
+  id: 't-1',
+  name: 'General',
+  first: true,
+  memberIds: ['p-ada'],
+  invitationIds: [],
+};
+const platform: Team = {
+  id: 't-2',
+  name: 'Platform',
+  first: false,
+  memberIds: ['p-bo'],
+  invitationIds: [],
+};
 const releases: Factory = {
   id: 'f-1',
   name: 'Releases',

@@ -666,6 +666,559 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/workspace/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My active workspace's pending invites, newest first
+         * @description Owners and admins may list them; expired ones are listed too. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The pending invites, each with where it stands and what the person may do with it. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationsList"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not see them (a member) (`not_allowed`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Invite someone to my active workspace
+         * @description An owner may invite as any role, an admin as an admin or a member, and a member not at all. The invite lasts a week, and its email is sent when email is configured. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InviteRequest"];
+                };
+            };
+            responses: {
+                /** @description The invite, with its link and how its email went. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InviteSent"];
+                    };
+                };
+                /** @description The address is not one (`email_invalid`), a team is not one of the workspace’s (`team_unknown`), or the body is not what the route takes or there is no `x-consola-workspace` header (`invalid_request`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        } | {
+                            /** @enum {string} */
+                            error: "email_invalid";
+                        } | {
+                            /** @enum {string} */
+                            error: "team_unknown";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not invite as that role (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, the page shows another one than the session’s (another tab switched it), someone with that address is a member (`already_member`), or the address has a pending invite (`already_invited`, with it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        } | {
+                            /** @enum {string} */
+                            error: "already_member";
+                        } | components["schemas"]["AlreadyInvited"];
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 for one invite), or the workspace has 200 pending invites. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invite_limit";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/invitations/{invitationId}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a pending invite again
+         * @description A new link (the earlier one stops working), a new week, and the person as its sender, then its email when email is configured. An owner may resend any invite, an admin any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite, with its new link and how its email went. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InviteSent"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not resend it (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no pending invite with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 for one invite), or the workspace has 200 pending invites. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invite_limit";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/invitations/{invitationId}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new link for a pending invite
+         * @description For the person to hand on themselves: the earlier link stops working and they are its sender, but its expiry stays and no email is sent. An owner may for any invite, an admin for any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite, with its new link. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InviteLinked"];
+                    };
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not make a link for it (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no pending invite with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/workspace/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a pending invite
+         * @description Its link stops working, and the teams it held let go of it. An owner may revoke any invite, an admin any but an owner’s. Takes `x-consola-workspace`: the workspace the page shows, which must be the session’s active one.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite is revoked. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description There is no `x-consola-workspace` header. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not in the workspace (`not_a_member`), or may not revoke it (`not_allowed`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no pending invite with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no active workspace, or the page shows another one than the session’s (another tab switched it). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces": {
         parameters: {
             query?: never;
@@ -5276,6 +5829,64 @@ export interface components {
         LeftWorkspace: {
             workspace: components["schemas"]["MyWorkspace"] | null;
         };
+        InvitationsList: {
+            invitations: components["schemas"]["ListedInvitation"][];
+        };
+        /** @description A pending invite, as an owner or admin sees it. */
+        ListedInvitation: {
+            id: string;
+            /** @description The address invited, trimmed and lowercase. */
+            email: string;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /**
+             * @description Where the invite stands: `expired` past its expiry, `sender_cannot_grant` once its sender is out of the workspace or no longer holds a role that may invite as `role` (a resend makes the presser its sender).
+             * @enum {string}
+             */
+            state: "pending" | "accepted" | "declined" | "revoked" | "expired" | "sender_cannot_grant";
+            /** @description Who sent it last: who made it, or who last resent it or made a new link. */
+            senderName: string | null;
+            /** @description When it expires, as an ISO time. */
+            expiresAt: string;
+            /**
+             * @description How its last email went: `sent`, `failed`, or `off` when none was sent (no email is configured).
+             * @enum {string}
+             */
+            emailStatus: "sent" | "failed" | "off";
+            /** @description Whether the person may resend it, make a new link for it, or revoke it: an owner any, an admin any but an owner’s. */
+            canManage: boolean;
+        };
+        /** @description An invite made or sent again, with its link. */
+        InviteSent: {
+            invitation: components["schemas"]["ListedInvitation"];
+            /** @description The link that opens the invite, holding its token: the only place the token is. A new one stops the earlier link working. */
+            link: string;
+            /**
+             * @description How its email went: `sent`, `failed` (the invite stands; hand the link on), or `off` when no email is configured.
+             * @enum {string}
+             */
+            email: "sent" | "failed" | "off";
+        };
+        /** @description The address has a pending invite already (expired or not): it is this one. */
+        AlreadyInvited: {
+            /** @enum {string} */
+            error: "already_invited";
+            invitation: components["schemas"]["ListedInvitation"];
+        };
+        /** @description An address (at most 254 characters once trimmed), the role to join as (at most the inviter’s own; an admin never invites an owner), and the teams of the workspace to join, each held once however often it is named. */
+        InviteRequest: {
+            email: string;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /** @default [] */
+            teamIds: string[];
+        };
+        /** @description An invite with a new link, which no email carried. */
+        InviteLinked: {
+            invitation: components["schemas"]["ListedInvitation"];
+            /** @description The link that opens the invite, holding its token: the only place the token is. A new one stops the earlier link working. */
+            link: string;
+        };
         /** @description Every problem, in the order the rules name them. */
         InvalidWorkspace: {
             /** @enum {string} */
@@ -5300,6 +5911,8 @@ export interface components {
             first: boolean;
             /** @description Its members’ ids, in the order they joined it: only people who are members of the workspace now. */
             memberIds: string[];
+            /** @description The pending invites that put the person they invite in it, by id, in the order they were made: for owners and admins; empty for a member. */
+            invitationIds: string[];
         };
         /** @description Every problem with the name, at once. */
         InvalidTeam: {
