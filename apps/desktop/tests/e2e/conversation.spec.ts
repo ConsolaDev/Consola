@@ -279,7 +279,7 @@ const failingHost = (gate: string) =>
   [
     "'use strict';",
     "const fs = require('node:fs');",
-    "process.stderr.write('consola-machine-host: The state folder is held by another host.\\n');",
+    String.raw`process.stderr.write('consola-machine-host: The state folder is held by another host.\n');`,
     `const gate = ${JSON.stringify(gate)};`,
     'setInterval(() => fs.existsSync(gate) && process.exit(1), 50);',
     '',

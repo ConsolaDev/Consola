@@ -199,7 +199,10 @@ describe('MachineHostProcess', () => {
     const { options } = setUp('refused');
     const flaky: MachineHostProcess = new MachineHostProcess({
       ...options,
-      env: () => ({ ...options.env(), FAKE_HOST: (launches += 1) === 1 ? 'refused' : 'serve' }),
+      env: () => {
+        launches += 1;
+        return { ...options.env(), FAKE_HOST: launches === 1 ? 'refused' : 'serve' };
+      },
       // As it schedules the start again: the first start ended before its ready line.
       log: (line) => {
         if (line.includes('starting it again')) seen.push(flaky.failing);

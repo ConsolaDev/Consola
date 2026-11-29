@@ -247,7 +247,9 @@ test('an interactive session that ran in a terminal before there was a host stay
           reason: 'This session runs in a terminal, and stays one until it is closed.',
         },
       });
-      const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
+      const userData = await app.evaluate(({ app: electronApp }) =>
+        electronApp.getPath('userData'),
+      );
       expect(fs.existsSync(path.join(userData, 'machine-host', 'opens.jsonl'))).toBe(false);
     } finally {
       await app.close().catch(() => undefined);

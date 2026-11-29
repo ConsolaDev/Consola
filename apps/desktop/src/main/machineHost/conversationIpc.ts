@@ -218,7 +218,9 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   const stopHost = () => void host.stop();
   app.on('will-quit', stopHost);
   if (isTest) exposeToTests('machineHost', { pid: () => host.pid, status: () => host.status });
-  if (isTest) exposeToTests('conversations', { portsGiven: (id: string) => portsGiven.get(id) ?? 0 });
+  if (isTest) {
+    exposeToTests('conversations', { portsGiven: (id: string) => portsGiven.get(id) ?? 0 });
+  }
 
   return {
     service,
