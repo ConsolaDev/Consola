@@ -1633,13 +1633,18 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     notwithstanding.
   - **No:** it opens on `nofolder-<id>`, which loads nothing from the folder.
   - **No answer, and the CLI does not trust it:** the open is refused `409` with the question
-    (`MachineRefusal`'s `question`, a `FolderQuestion`: the folder as the open named it, the
-    harness record, and what of the folder the CLI would load, `loads`), and nothing opens until
-    main opens it again with the person's answer.
+    (`MachineRefusal`'s `question`, a `FolderQuestion`: the folder's real path, which main keeps
+    the answer by, the harness record, and what the CLI would load as the folder's own, `loads`:
+    the folder's files, a worktree's main checkout's local settings, and the memory and skills of
+    the folders above it, `readClaudeFolderFiles`), and nothing opens until main opens it again
+    with the person's answer.
   - **A conversation goes on as it began** (`decideHeldFolder`): one open, or recorded, on
     `nofolder-<id>` goes on there whatever is answered now (it needs no answer); one on
     `harness-<id>` goes on only where the rule still loads the folder, and is refused, in words,
-    once the answer is no (a thread keeps its instance: a new session takes the no).
+    once the answer is no (a thread keeps its instance: a new session takes the no). The host
+    judges an answer only as a session opens: a session open on `harness-<id>` when the person
+    changes their answer to no goes on as it is, its CLI with the folder's settings loaded, so main
+    (CON-205) closes every open session in that folder when it records the no.
 
   Each harness says how it keeps a folder out (`MACHINE_HARNESSES`' `folderGate`), and what its
   CLI's record says is read in `machine/runtime/folderTrust.ts`:

@@ -308,9 +308,14 @@ const makeSessions = (
       if ('refused' in decision) return yield* new MachineRefused({ reason: decision.refused });
       if ('ask' in decision) {
         const loads = yield* withFiles(folderLoads(request.harness, request.cwd));
+        // The folder by its real path, which main keys the person's answer by: an open through a
+        // link to it, or by another spelling of it, finds the same answer.
+        const folder = yield* fileSystem
+          .realPath(request.cwd)
+          .pipe(Effect.orElseSucceed(() => request.cwd));
         return yield* new MachineRefused({
-          reason: folderQuestionReason(request.cwd, request.harness.id),
-          question: folderQuestion(request.cwd, request.harness.id, loads),
+          reason: folderQuestionReason(folder, request.harness.id),
+          question: folderQuestion(folder, request.harness.id, loads),
         });
       }
       return decision.settings;

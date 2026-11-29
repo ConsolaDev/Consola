@@ -585,9 +585,10 @@ describe('the machine host', () => {
       expect(asked.status).toBe(409);
       const refusal = readMachineRefusal(asked.json);
       if (!refusal.ok) throw new Error(refusal.reason);
+      // The folder by its real path (the temporary folder is a link's target on a Mac).
       expect(refusal.value.question).toEqual({
         type: 'folder-settings',
-        cwd: untrusted,
+        cwd: realpathSync(untrusted),
         harnessId: 'personal',
         loads: ['.claude/settings.json', '.mcp.json'],
       });

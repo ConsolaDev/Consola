@@ -36,7 +36,10 @@ const PATH_MAX = 4096;
  */
 export type FolderQuestion = {
   type: typeof FOLDER_QUESTION_TYPE;
-  /** The folder, as the open named it: the answer main keeps is for it. */
+  /**
+   * The folder's real path (links followed), which main keeps the person's answer by, so an open
+   * through a link to it, or by another spelling of it, finds the same answer.
+   */
   cwd: string;
   /** The harness record the session would run on. */
   harnessId: string;

@@ -517,10 +517,11 @@ host's (`packages/host/src/machine/core/requests.ts`).
 - **An open the host cannot decide without the answer** is refused `409`
   with a `MachineRefusal` (`{ error, question }`, read with
   `readMachineRefusal`), whose `question` is a `FolderQuestion`: `type`
-  `folder-settings`, the folder as the open named it (`cwd`), the harness
-  record (`harnessId`), and `loads`, what the folder holds that the CLI would
-  load (relative paths, at most `FOLDER_QUESTION_LOADS_MAX`, possibly none).
-  Main asks the person, keeps the answer, and opens again with it.
+  `folder-settings`, the folder's real path (`cwd`, links followed, which
+  main keeps the answer by), the harness record (`harnessId`), and `loads`,
+  what the CLI would load as the folder's own (relative paths, `..` for what
+  it reads above the folder, at most `FOLDER_QUESTION_LOADS_MAX`, possibly
+  none). Main asks the person, keeps the answer, and opens again with it.
 - **Every other refusal** (`400`, `409`, `413`) is a `MachineRefusal` with no
   `question`: its `error` says why, in words.
 - The readers are strict, as the others here, and every path in a question is
