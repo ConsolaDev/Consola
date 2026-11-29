@@ -1485,13 +1485,17 @@ runner through the `RunnerChannel` port.
   host address is never lost to a status that moved meanwhile, and is dropped
   only once the row has ended.
 - **Passes** (`POST /api/cloud-sessions/{sessionId}/pass`, `issuePass`)
-  answer `{ pass, hostUrl, expiresAt }` for a `running` session the caller
-  sees (their own, or an agent run) whose host has reported its address;
-  anything else is 404 `not_found`, and an app with no pass key is 503
-  `no_runner`. With a gateway configured, `hostUrl` is the session's gateway
-  address, never its sandbox's, and so is every session answer's `hostUrl`
-  (`shownSession`; below, "The session gateway"). Every answer the route gives is `Cache-Control: no-store` (the
-  contract declares the header); the caller check's answers come before it.
+  answer `{ pass, hostUrl, via, expiresAt }` for a `running` session the
+  caller sees (their own, or an agent run) whose host has reported its
+  address; anything else is 404 `not_found`, and an app with no pass key is
+  503 `no_runner`. With a gateway configured, `hostUrl` is the session's
+  gateway address, never its sandbox's, and so is every session answer's
+  `hostUrl` (`shownAddress`, `shownSession`; below, "The session gateway").
+  `via` says which the pass names, from the same choice: `gateway`, or `host`
+  for the address the runner reported when there is no gateway, so the web
+  app never reads it from the address. Every answer the route gives is
+  `Cache-Control: no-store` (the contract declares the header); the caller
+  check's answers come before it.
   The pass is a compact JWS, EdDSA, `typ` `PASS_TYPE`, over the protocol's
   `passClaims` (`aud` `PASS_AUDIENCE`, `sub` the person, `ws`, `sid`, `iat`,
   `exp`), for `PASS_LIFETIME_SECONDS` (the protocol's cap, 300 s);
@@ -2042,7 +2046,8 @@ reached at an address of its own, and the browser never sees its sandbox's.
   address.
 - **What a browser is given.** With a gateway, a pass's `hostUrl` and every
   session answer's (`shownSession`: start, list, read, stop) are the session's
-  gateway address, never its sandbox's; a session with no gateway address gets
+  gateway address, never its sandbox's, and the pass says so (`via:
+  'gateway'`; `host` with no gateway); a session with no gateway address gets
   no pass (404). The row keeps the sandbox's, for the route and the app's own
   calls.
 - **The routes** (`company/adapters/http/gatewayContract.ts`, served by

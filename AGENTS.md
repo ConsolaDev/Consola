@@ -340,7 +340,10 @@ whose session ended or whose person lost access. Its core uses web-standard
 `Request`, `Response` and WebCrypto alone (its `boundary.test.ts`), so it can
 move to a Cloudflare Worker; it imports no workspace package but
 `@consola/runner-protocol`. With no gateway configured, a pass names the
-sandbox's own address, which no browser can reach.
+sandbox's own address, which no browser can reach. A pass says which it names
+(`via`: `gateway` or `host`), and the web app takes the gateway's at its word:
+an address the pass says is the gateway's that does not name the session is
+refused before the pass is sent.
 
 A cloud run's agents reach the MCP servers their factory connects only
 through the relay (`apps/relay`, its own `AGENTS.md`), the gateway's mirror:
