@@ -217,8 +217,9 @@ describe('toolOutputIndicatesFailure', () => {
       'Exited with exit code 1',
       'exit code: 127',
       'clean exit first, then ExIt CoDe: 3',
-    ])
+    ]) {
       expect(toolOutputIndicatesFailure(text)).toBe(true);
+    }
   });
 
   it('does not mark successful exit codes or incomplete failure phrases', () => {

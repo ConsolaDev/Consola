@@ -333,8 +333,9 @@ const make = Effect.gen(function* () {
     input: PreparationInput,
     threadId: ThreadId,
   ) {
-    if (input.askedByAgent === undefined)
+    if (input.askedByAgent === undefined) {
       return TaskFolders.projectCommandsForLink(input.linkOrigin);
+    }
     const live = (id: ThreadId) =>
       threads.getThreadShell(id).pipe(
         Effect.map((shell) => (shell === null || shell.deletedAt !== null ? null : shell)),
@@ -473,12 +474,13 @@ const make = Effect.gen(function* () {
       ],
       { concurrency: 'unbounded' },
     );
-    if (repositoryRoot === null)
+    if (repositoryRoot === null) {
       return yield* new ThreadLaunchNotRepositoryError({
         projectId: project.id,
         projectTitle: project.title,
         workspaceRoot: cwd,
       });
+    }
     const baseResolves =
       hasBaseCommit ||
       (yield* Effect.gen(function* () {
@@ -488,39 +490,43 @@ const make = Effect.gen(function* () {
           if (
             remote !== null &&
             (yield* git.fetchWorktreeBaseCommit({ cwd, refName: baseRef, remote })) !== null
-          )
+          ) {
             return true;
+          }
         }
         // git worktree add accepts remote-tracking branches; let Git decide when any matching ref exists.
         if (yield* git.hasRefNamed({ cwd, refName: baseRef })) return true;
         return !(yield* git.hasCommit({ cwd, refName: 'HEAD' }));
       }).pipe(Effect.orElseSucceed(() => true)));
-    if (!baseResolves)
+    if (!baseResolves) {
       return yield* new ThreadLaunchBaseRefError({
         projectId: project.id,
         projectTitle: project.title,
         workspaceRoot: project.workspaceRoot,
         baseRef,
       });
+    }
     if (branch === undefined) return;
-    if (localBranches.includes(branch))
+    if (localBranches.includes(branch)) {
       return yield* new ThreadLaunchBranchExistsError({
         projectId: project.id,
         projectTitle: project.title,
         branch,
       });
+    }
     // Provisioning flattens temporary names that collide, so only explicit names are refused.
     if (isTemporaryWorktreeBranch(branch)) return;
     const conflictingBranch = localBranches.find(
       (existing) => existing.startsWith(`${branch}/`) || branch.startsWith(`${existing}/`),
     );
-    if (conflictingBranch !== undefined)
+    if (conflictingBranch !== undefined) {
       return yield* new ThreadLaunchBranchConflictError({
         projectId: project.id,
         projectTitle: project.title,
         branch,
         conflictingBranch,
       });
+    }
   });
 
   const isNonGitProject: ThreadLaunchService['Service']['isNonGitProject'] = Effect.fn(
@@ -1143,12 +1149,13 @@ const make = Effect.gen(function* () {
               completion.exitCode === 0 ? 'done' : 'failed',
               `exited with ${completion.exitCode ?? 'no exit code'}`,
             );
-            if (completion.exitCode !== 0 && !setup.async)
+            if (completion.exitCode !== 0 && !setup.async) {
               return yield* mapError(
                 input,
                 'run-setup-script',
                 threadId,
               )(`Setup script exited with ${completion.exitCode ?? 'no exit code'}.`);
+            }
           });
           if (setup.async) {
             // Record the result when the script ends, not after the agent starts.
@@ -1205,10 +1212,11 @@ const make = Effect.gen(function* () {
             cancelled ? 'cancelled' : 'failed',
             cancelled ? null : failureDetail(Cause.squash(cause)),
           );
-          if (cancelled && setupTerminalId)
+          if (cancelled && setupTerminalId) {
             yield* terminals
               .close({ threadId, terminalId: setupTerminalId, deleteHistory: true })
               .pipe(Effect.ignore);
+          }
           if (
             tracked &&
             createdWorktreePath &&
@@ -1339,8 +1347,9 @@ const make = Effect.gen(function* () {
             !retryPersistence ||
             Cause.hasInterruptsOnly(persistCause) ||
             !(yield* runIsPreparing)
-          )
+          ) {
             return;
+          }
           // A full disk rejects this write as well, and nothing else moves the run out of
           // "preparing", so it would hold the thread's queue until a restart. Retry until
           // storage recovers or the run settles another way.

@@ -278,8 +278,9 @@ export function skippedV2Migrations(
       id < FIRST_V2_MIGRATION_ID ||
       id > latestRecordedId ||
       (throughId !== undefined && id > throughId)
-    )
+    ) {
       return [];
+    }
     const recordedName = recordedNames.get(id);
     return recordedName === name ? [] : [`${id}_${name} (recorded: ${recordedName ?? 'nothing'})`];
   });

@@ -166,8 +166,9 @@ const explainWindowsHost = Effect.fn('SshDeviceHost.explainWindowsHost')(functio
     cause.exitCode === null ||
     cause.exitCode < 1 ||
     (cause.exitCode > 254 && cause.exitCode !== 9009)
-  )
+  ) {
     return yield* error;
+  }
   let windows = yield* runSshCommand(targetFor(config), {
     preHostArgs: identityArgs(config),
     remoteCommandArgs: ['echo %OS% $env:OS'],
@@ -531,8 +532,9 @@ export const make = Effect.fn('SshDeviceHost.make')(function* (
           .pipe(Effect.result);
         if (result._tag === 'Success') return;
         yield* onStatus('failed', result.failure.message);
-        if (connectionScope && connectionScope !== scope)
+        if (connectionScope && connectionScope !== scope) {
           yield* Scope.close(connectionScope, Exit.void);
+        }
         connectionScope = scope;
         delay = Math.min(delay * 2, 30_000);
       }
@@ -559,8 +561,9 @@ export const make = Effect.fn('SshDeviceHost.make')(function* (
       if (
         attempt >= 2 ||
         !['forwarding ports', 'waiting for SSH forward'].includes(result.failure.step)
-      )
+      ) {
         return yield* result.failure;
+      }
     }
   });
 
@@ -611,8 +614,9 @@ export const make = Effect.fn('SshDeviceHost.make')(function* (
               const failedScope = connectionScope;
               connectionScope = null;
               if (failedScope) yield* Scope.close(failedScope, Exit.void);
-              if (enabled)
+              if (enabled) {
                 yield* provide(bootstrap(config, owner, 'stop-agent')).pipe(Effect.ignore);
+              }
             }),
           ),
         );

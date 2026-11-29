@@ -146,8 +146,9 @@ const olderBootServiceHome = Effect.fn('olderBootServiceHome')(
           disabled.code !== 0 ||
           disabled.stdout.includes(`"${BOOT_SERVICE_LAUNCHD_LABEL}" => disabled`) ||
           disabled.stdout.includes(`"${BOOT_SERVICE_LAUNCHD_LABEL}" => true`)
-        )
+        ) {
           return undefined;
+        }
       }
     } else {
       const active = yield* run('systemctl', ['--user', 'is-active', BOOT_SERVICE_UNIT_FILE]);

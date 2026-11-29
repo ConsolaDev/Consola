@@ -236,15 +236,16 @@ it.each<{ readonly name: string; readonly mode?: 'turn'; readonly steps: readonl
   const filter = makeAssistantStreamingFilter(mode ?? 'paragraph', 800);
   for (const step of steps) {
     if ('dueAt' in step) assert.equal(filter.nextIdleFlushAt(), step.dueAt);
-    else if ('idle' in step)
+    else if ('idle' in step) {
       assert.deepEqual(filter.takeIdleFlushes(step.idle).map(shown), [...step.shows]);
-    else if ('final' in step)
+    } else if ('final' in step) {
       assert.equal(shown(filter.filter(snapshot('m', step.final, false), step.at)), step.final);
-    else
+    } else {
       assert.equal(
         shown(filter.filter(snapshot('id' in step ? step.id : 'm', step.text, true), step.at)),
         step.shows,
       );
+    }
   }
 });
 

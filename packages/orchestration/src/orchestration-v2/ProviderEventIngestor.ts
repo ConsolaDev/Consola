@@ -473,8 +473,9 @@ export const layer: Layer.Layer<
                 (input.event.createOnly === true ||
                   (existing.title === offered.title &&
                     modelSelectionsEqual(existing.modelSelection, offered.modelSelection)))
-              )
+              ) {
                 return [];
+              }
               const now = yield* DateTime.now;
               return [
                 yield* makeDomainEvent(input, {
@@ -824,8 +825,9 @@ export const layer: Layer.Layer<
                     input.event.type !== 'turn.terminal' ||
                     input.event.status !== 'failed' ||
                     input.event.failure.class !== 'usage_limit'
-                  )
+                  ) {
                     return;
+                  }
                   const instance = yield* instances.getInstance(input.providerInstanceId);
                   if (!instance?.snapshot.refreshUsage) return;
                   yield* instance.snapshot.refreshUsage.pipe(
@@ -886,16 +888,18 @@ export const layer: Layer.Layer<
               ),
               Effect.tap((storedEvents) =>
                 Effect.gen(function* () {
-                  if (storedEvents.length === 0 || input.event.type !== 'provider_turn.updated')
+                  if (storedEvents.length === 0 || input.event.type !== 'provider_turn.updated') {
                     return;
+                  }
                   const providerTurn = input.event.providerTurn;
                   if (
                     providerTurn.status !== 'completed' &&
                     providerTurn.status !== 'failed' &&
                     providerTurn.status !== 'interrupted' &&
                     providerTurn.status !== 'cancelled'
-                  )
+                  ) {
                     return;
+                  }
                   const key = `${input.providerInstanceId}:${providerTurn.id}`;
                   if (completedTurnAnalytics.has(key)) return;
                   completedTurnAnalytics.add(key);

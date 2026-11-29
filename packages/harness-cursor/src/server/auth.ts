@@ -130,12 +130,13 @@ export const makeCursorAuth = Effect.fn('makeCursorAuth')(function* (options: Cu
         const parent = yield* Scope.Scope;
         const child = yield* lock.withPermits(1)(
           Effect.gen(function* () {
-            if (operation !== 'idle')
+            if (operation !== 'idle') {
               return yield* new ProviderSetupError({
                 instanceId: options.instanceId,
                 operation: 'session',
                 detail: 'Cursor sign-in or sign-out is in progress. Try again after it finishes.',
               });
+            }
             const child = yield* Scope.make();
             sessions.add(child);
             yield* Scope.addFinalizer(
@@ -331,26 +332,29 @@ export const makeCursorAuth = Effect.fn('makeCursorAuth')(function* (options: Cu
       lock.withPermits(1)(
         Effect.uninterruptible(
           Effect.gen(function* () {
-            if (!options.enabled)
+            if (!options.enabled) {
               return yield* new ProviderSetupError({
                 instanceId: options.instanceId,
                 operation: 'start',
                 detail: 'Enable Cursor before signing in.',
               });
-            if (configuredKey)
+            }
+            if (configuredKey) {
               return yield* new ProviderSetupError({
                 instanceId: options.instanceId,
                 operation: 'start',
                 detail:
                   "Remove CURSOR_API_KEY from this provider's environment before using browser sign-in.",
               });
+            }
             if (active?.owner === owner && operation === 'login') return snapshot.value.state;
-            if (operation !== 'idle')
+            if (operation !== 'idle') {
               return yield* new ProviderSetupError({
                 instanceId: options.instanceId,
                 operation: 'start',
                 detail: 'Cursor setup is already in progress.',
               });
+            }
             const id = yield* random.uuidV4().pipe(
               Effect.mapError(
                 (cause) =>
@@ -419,19 +423,21 @@ export const makeCursorAuth = Effect.fn('makeCursorAuth')(function* (options: Cu
         Effect.gen(function* () {
           const flow = yield* lock.withPermits(1)(
             Effect.gen(function* () {
-              if (configuredKey)
+              if (configuredKey) {
                 return yield* new ProviderSetupError({
                   instanceId: options.instanceId,
                   operation: 'logout',
                   detail:
                     "Remove CURSOR_API_KEY from this provider's environment to disconnect it.",
                 });
-              if (operation !== 'idle' && operation !== 'login')
+              }
+              if (operation !== 'idle' && operation !== 'login') {
                 return yield* new ProviderSetupError({
                   instanceId: options.instanceId,
                   operation: 'logout',
                   detail: 'Cursor setup is already stopping.',
                 });
+              }
               operation = 'stopping';
               const flow = active;
               active = undefined;

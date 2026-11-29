@@ -71,8 +71,9 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
     function* (thread: WorktreeThread, folder: string) {
       if (path.resolve(folder) !== folder || (yield* fileSystem.exists(folder))) return;
       const project = Option.getOrUndefined(yield* projects.getById(thread.projectId));
-      if (project === undefined || path.dirname(folder) !== path.resolve(project.workspaceRoot))
+      if (project === undefined || path.dirname(folder) !== path.resolve(project.workspaceRoot)) {
         return;
+      }
       const root = scratchFolderRoot(serverConfig.baseDir, path);
       const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
       if (path.dirname(folder) !== root && path.dirname(folder) !== realRoot) return;

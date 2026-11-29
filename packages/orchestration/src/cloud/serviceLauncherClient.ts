@@ -222,8 +222,9 @@ export const repointLaunchers = Effect.fn('cloud.service_launcher_client.repoint
             relative === '..' ||
             relative.startsWith(`..${path.sep}`) ||
             path.isAbsolute(relative)
-          )
+          ) {
             return;
+          }
           yield* writePosixLauncher({
             launcher: launchedAs,
             executable: target.entryPath,

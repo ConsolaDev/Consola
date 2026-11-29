@@ -33,8 +33,9 @@ const pullAll = (batches: Array<Arr.NonEmptyReadonlyArray<string>>, maxJoinedByt
     const read: Array<ReadonlyArray<string | Uint8Array>> = [];
     for (let index = 0; index < pulls; index += 1) {
       const frames = yield* Effect.result(reader.pull);
-      if (frames._tag === 'Failure')
+      if (frames._tag === 'Failure') {
         return { read, failed: frames.failure.reason, again: reader.pull };
+      }
       read.push(frames.success);
     }
     return { read, failed: undefined, again: reader.pull };

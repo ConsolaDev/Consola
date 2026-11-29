@@ -2283,13 +2283,14 @@ it.effect.each([null, 'run:nested-sdk'] as const)(
         Option.isSome(result),
         'the transferred child must release its prior subscription',
       );
-      if (Option.isSome(result))
+      if (Option.isSome(result)) {
         assert.deepEqual(result.value, [
           'subagent:running',
           'subagent:running',
           'turn_item:running',
           'root-finalized',
         ]);
+      }
     }),
 );
 
@@ -4153,11 +4154,13 @@ function captureRootRunTermination(input: {
     };
     const store = (event: ProviderAdapter.ProviderAdapterV2Event) =>
       Effect.sync(() => {
-        if (event.type === 'subagent.updated')
+        if (event.type === 'subagent.updated') {
           stored.subagents.set(event.subagent.id, event.subagent);
+        }
         if (event.type === 'node.updated') stored.nodes.set(event.node.id, event.node);
-        if (event.type === 'turn_item.updated')
+        if (event.type === 'turn_item.updated') {
           stored.turnItems.set(event.turnItem.id, event.turnItem);
+        }
       });
     const loadUnsettledWork = (threadId: ThreadId) =>
       Effect.sync(() => {
@@ -5051,8 +5054,9 @@ it.effect.each([
                 ]);
                 if (event.type === 'turn_item.updated') {
                   yield* Deferred.succeed(paragraphDelivered, undefined);
-                  if (text === 'First.\n\nWaiting on the build.\n\n')
+                  if (text === 'First.\n\nWaiting on the build.\n\n') {
                     yield* Deferred.succeed(nextParagraphDelivered, undefined);
+                  }
                 }
               })
             : Effect.void,
@@ -5309,13 +5313,16 @@ it.effect("drops a child's held text once the child is handed to another run", (
     const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(events), {
       onIngest: (event) => {
         if (event.type === 'subagent.updated') return Deferred.succeed(subagentIngested, undefined);
-        if (event.type !== 'message.updated' && event.type !== 'turn_item.updated')
+        if (event.type !== 'message.updated' && event.type !== 'turn_item.updated') {
           return Effect.void;
+        }
         const message = event.type === 'message.updated' ? event.message : event.turnItem;
-        if (message.threadId === ids.childThreadId)
+        if (message.threadId === ids.childThreadId) {
           return Ref.update(staleWrites, (current) => [...current, event.type]);
-        if (event.type === 'message.updated' && event.message.role === 'user')
+        }
+        if (event.type === 'message.updated' && event.message.role === 'user') {
           return Deferred.succeed(handoffRead, undefined);
+        }
         return Deferred.succeed(rootFlushed, undefined);
       },
     }).pipe(Effect.forkChild);

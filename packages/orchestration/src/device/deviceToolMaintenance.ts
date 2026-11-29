@@ -126,13 +126,14 @@ const runMaintenance = Effect.fn('DeviceToolchain.maintenance')(function* (
         '.catch(error => { console.error(error.message); process.exitCode = 1; });',
     ],
   });
-  if (result.code !== 0)
+  if (result.code !== 0) {
     return yield* new DeviceToolMaintenanceError({
       operation,
       tool,
       exitCode: result.code,
       cause: result,
     });
+  }
 });
 
 export const pruneLocalDeviceTools = Effect.fn('DeviceToolchain.prune')(function* (

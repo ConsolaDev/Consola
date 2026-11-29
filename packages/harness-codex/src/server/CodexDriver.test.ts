@@ -174,13 +174,14 @@ it.layer(layerTest)('CodexDriver', (it) => {
         const startupChecksInterrupted = yield* Deferred.make<void>();
         const acquire = () =>
           Effect.suspend(() => {
-            if (failAcquire)
+            if (failAcquire) {
               return Effect.fail(
                 new CodexInstallation.CodexInstallationError({
                   operation: 'acquire',
                   detail: 'The fixture runtime is unavailable',
                 }),
               );
+            }
             if (interruptedChecks === 2) return Effect.succeed(executable);
             interruptedChecks += 1;
             return (

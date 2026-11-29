@@ -94,8 +94,9 @@ const make = Effect.gen(function* () {
       roots.push(path.join(yield* profileDirectory(instanceId), 'antigravity-acp'));
     }
     const unreadProfiles = new Set<string>();
-    for (const instanceId of unreadInstanceIds)
+    for (const instanceId of unreadInstanceIds) {
       unreadProfiles.add(yield* profileDirectory(instanceId));
+    }
     // Profiles of removed or renamed instances keep their history on disk; keep counting it.
     const profilesDir = path.join(host.paths.stateDir, 'providers', 'antigravity');
     const profiles = yield* fileSystem

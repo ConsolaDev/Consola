@@ -6714,10 +6714,11 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
           });
           // The first row after a rolled-back run shares the ordinal of that run's last row.
           let tie = kinds[index - 1] === 'rolled back';
-          if (tie)
+          if (tie) {
             tiedWithHidden.push(
               TurnItemId.make(`turn-item:window-equivalence:${round}:${items.length}`),
             );
+          }
           const add = (type: string, fields: Record<string, unknown> = {}) => {
             if (ordinal === 0 || !(tie || chance(0.04))) ordinal += 1;
             tie = false;
@@ -6761,15 +6762,17 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
               : windowEdges
                 ? ['folds work', 'long fold', 'stopped'].includes(kind)
                 : kind !== 'late wake' && (agentDriven ? run > 1 : chance(0.2));
-          if (round === 3 && kind === 'active')
+          if (round === 3 && kind === 'active') {
             pageEnds.push(`turn-item:window-equivalence:${round}:${items.length}`);
+          }
           if (wakes) notification();
-          else
+          else {
             userMessage(
               kind === 'cancelled queued turn' || kind === 'held queued turn'
                 ? 'queued_turn'
                 : 'turn_start',
             );
+          }
           // A stopped run never folds, so it is long enough for page ends to fall inside it.
           const work =
             kind === 'late wake'
@@ -6792,9 +6795,9 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
                     nodeId: `node:window-equivalence:${round}:${run - 1}`,
                   }
                 : {};
-            if (chance(0.5))
+            if (chance(0.5)) {
               add('command_execution', { input: 'echo', output: 'ok', exitCode: 0, ...owner });
-            else add('reasoning', { text: '', streaming: false, ...owner });
+            } else add('reasoning', { text: '', streaming: false, ...owner });
             // A reply deep in a stopped run: a page that ends on it has enough work below it
             // to fold, and only the stop request above it says that it does not.
             const reply = kind === 'stopped' && row === 200;
@@ -6802,26 +6805,30 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
             // With these replies, the part of a long fold in one window is too small to fold,
             // and a shown row lies below the notification of a late wake.
             const replies = kind === 'long fold' || kind === 'late wake';
-            if (reply || (replies && row % 5 === 0) || chance(0.02))
+            if (reply || (replies && row % 5 === 0) || chance(0.02)) {
               add('assistant_message', {
                 messageId: `message:window-equivalence:${round}:${items.length}`,
                 text: 'Reply',
                 streaming: false,
               });
+            }
             // A late wake has no other input above its turn start.
             if (chance(0.01) && kind !== 'late wake') notification();
-            if (chance(0.004) && !agentDriven && !windowEdges && kind !== 'late wake')
+            if (chance(0.004) && !agentDriven && !windowEdges && kind !== 'late wake') {
               userMessage('steer');
+            }
           }
           if (kind === 'late wake') notification();
           if (kind === 'stopped') add('run_interrupt_request', { message: 'Stop' });
-          if (kind === 'replaced attempt' || (kind === 'stopped' && chance(0.5)))
+          if (kind === 'replaced attempt' || (kind === 'stopped' && chance(0.5))) {
             add('run_interrupt_result', { message: 'Stopped' });
-          if (kind === 'short' && chance(0.3))
+          }
+          if (kind === 'short' && chance(0.3)) {
             add('error', {
               status: 'failed',
               failure: { class: 'unknown', message: 'Failed', code: null, retryable: false },
             });
+          }
         }
         yield* sql`
           INSERT INTO orchestration_v2_projection_runs (
@@ -6901,8 +6908,9 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
             const page: OrchestrationV2ThreadHistoryPage = yield* windowed(
               history(cursor, undefined, conversationOnly, workMode),
             );
-            for (const { item } of page.items)
+            for (const { item } of page.items) {
               if (item.deferredWork !== undefined) groups.set(item.id, item.deferredWork.cursor);
+            }
             cursor = page.nextCursor;
           }
         }
@@ -6917,30 +6925,35 @@ it.layer(layerTest)('ProjectionStoreV2', (it) => {
         }
         foldedGroups += groups.size;
         for (const [anchorId, groupCursor] of groups) {
-          for (let cursor: string | null = groupCursor; cursor !== null; )
+          for (let cursor: string | null = groupCursor; cursor !== null; ) {
             cursor = (yield* windowed(history(cursor, anchorId, false, 'work'))).nextCursor;
+          }
         }
         for (const view of ['messages', 'activity'] as const) {
-          for (const afterPosition of [-1, Math.floor(totalItems / 3), totalItems - 5])
+          for (const afterPosition of [-1, Math.floor(totalItems / 3), totalItems - 5]) {
             yield* windowed(timeline({ view, afterPosition, limit: 20 }));
+          }
           for (const beforePosition of [
             Number.POSITIVE_INFINITY,
             Math.floor(totalItems / 3),
             totalItems - 5,
-          ])
+          ]) {
             yield* windowed(timeline({ view, beforePosition, limit: 20 }));
+          }
           yield* windowed(timeline({ view, afterPosition: 3, beforePosition: 40, limit: 20 }));
         }
-        for (const itemId of [newest.sourceItemId, ...tiedWithHidden])
+        for (const itemId of [newest.sourceItemId, ...tiedWithHidden]) {
           yield* windowed(timeline({ itemId, limit: 1 }));
+        }
 
         // An attachment lookup and a jump to an entry read the full index and leave it cached,
         // so the same requests now come from it.
         yield* timeline({ attachmentId: 'absent', limit: 1 });
         yield* history(firstCursor, 'absent', false, 'deferred');
         spans.length = 0;
-        for (const { read, page } of requests)
+        for (const { read, page } of requests) {
           assert.deepEqual(yield* read.pipe(Effect.withTracer(tracer)), page);
+        }
         assert.notInclude(spans, 'ProjectionStore.readTimelineWindow');
       }
       assert.isAtLeast(foldedGroups, 2);

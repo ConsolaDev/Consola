@@ -2285,9 +2285,10 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               );
             const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
             const parsedVersion = version ? parseSemver(version) : null;
-            if (parsedVersion)
+            if (parsedVersion) {
               compactionKeepsAdditionalContext =
                 parsedVersion.major > 0 || parsedVersion.minor >= 171;
+            }
             const advisory =
               version && adapterOptions.compatibility
                 ? yield* adapterOptions.compatibility(version)
@@ -3686,8 +3687,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
           if (
             subagent.task.modelSelection &&
             modelSelectionsEqual(subagent.task.modelSelection, modelSelection)
-          )
+          ) {
             return;
+          }
           subagent.task = {
             ...subagent.task,
             model,
@@ -5804,8 +5806,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               Effect.gen(function* () {
                 const completedAt = yield* DateTime.now;
                 for (const context of (yield* Ref.get(settledTurns)).values()) {
-                  if (context.providerThread.nativeThreadRef?.nativeId !== payload.threadId)
+                  if (context.providerThread.nativeThreadRef?.nativeId !== payload.threadId) {
                     continue;
+                  }
                   const commands = (yield* Ref.get(runningCommandItemsByTurn)).get(
                     context.nativeTurnId,
                   );
@@ -5897,8 +5900,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             }
 
             if (payload.item.type === 'agentMessage') {
-              if (payload.item.phase != null)
+              if (payload.item.phase != null) {
                 context.messagePhases.set(payload.item.id, payload.item.phase);
+              }
               if (payload.item.delivery === 'async') context.asyncMessageIds.add(payload.item.id);
               if (payload.item.phase == null || payload.item.phase === 'final_answer') {
                 yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
@@ -6002,16 +6006,18 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
 
         yield* client.handleServerNotification('item/completed', (payload) =>
           Effect.gen(function* () {
-            if (payload.item.type === 'contextCompaction')
+            if (payload.item.type === 'contextCompaction') {
               yield* Ref.update(threadsAwaitingContextRestore, (current) =>
                 new Set(current).add(payload.threadId),
               );
+            }
             if (
               (payload.item.type === 'subAgentActivity' ||
                 payload.item.type === 'collabAgentToolCall') &&
               (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(payload.turnId)
-            )
+            ) {
               return;
+            }
             // Child lifecycle notifications outlive the parent's turn context.
             if (payload.item.type === 'subAgentActivity' && payload.item.kind !== 'started') {
               yield* registerSubagentActivity({ item: payload.item });
@@ -6320,8 +6326,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               return;
             }
 
-            if (payload.item.phase != null)
+            if (payload.item.phase != null) {
               context.messagePhases.set(payload.item.id, payload.item.phase);
+            }
             if (payload.item.delivery === 'async') context.asyncMessageIds.add(payload.item.id);
             const finalAnswer = payload.item.phase == null || payload.item.phase === 'final_answer';
             if (finalAnswer) {
@@ -7189,8 +7196,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               Effect.timeout('10 seconds'),
               Effect.flatMap(({ goal }) => {
                 goalsByNativeThread.set(nativeThreadId, providerGoalFromCodex(goal));
-                if (waitsForWake && goal.status === 'paused')
+                if (waitsForWake && goal.status === 'paused') {
                   goalsPausedForWake.add(nativeThreadId);
+                }
                 return emitGoalUpdate(nativeThreadId);
               }),
               Effect.catch((cause) =>
@@ -7337,8 +7345,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                 if (
                   retries.get(input.context.providerTurnId) !== input.stalledRetry.state ||
                   (yield* Ref.get(interruptingNativeTurns)).has(input.nativeTurnId)
-                )
+                ) {
                   return false;
+                }
                 input.context.latestProviderFailure ??= input.stalledRetry.failure;
               }
               input.context.fileChangeKindsByItem.clear();
@@ -7378,8 +7387,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                   const updated = new Set(current);
                   for (const turn of continuedRuns.get(input.context.providerTurnId) ?? [
                     input.context,
-                  ])
+                  ]) {
                     updated.add(turn.nativeTurnId);
+                  }
                   return updated;
                 });
               }
@@ -7746,8 +7756,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             context.subagent !== null ||
             (context.input.message.attachments.length === 0 &&
               context.input.message.text.trim().toLowerCase() === '/compact')
-          )
+          ) {
             return false;
+          }
 
           return yield* turnTerminalizationPermit.withPermits(1)(
             Effect.gen(function* () {
@@ -7756,8 +7767,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               if (
                 (context.capacityRetryAttempt ?? 0) >= CODEX_CAPACITY_MAX_RETRIES ||
                 (yield* Ref.get(interruptingNativeTurns)).has(terminal.nativeTurnId)
-              )
+              ) {
                 return false;
+              }
 
               const attempt = (context.capacityRetryAttempt ?? 0) + 1;
               context.capacityRetryAttempt = attempt;
@@ -7805,8 +7817,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                           (yield* Ref.get(activeTurns)).get(terminal.nativeTurnId) !== context ||
                           goalStops.has(nativeThreadId) ||
                           (yield* Ref.get(interruptingNativeTurns)).has(terminal.nativeTurnId)
-                        )
+                        ) {
                           return false;
+                        }
                         capacityContinuations.set(nativeThreadId, { context, retry: state });
                         yield* finalizeCodexTurn({ ...terminal, continueRun: true });
                         return true;
@@ -7864,8 +7877,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                       ),
                       Effect.ensuring(
                         Effect.sync(() => {
-                          if (capacityContinuations.get(nativeThreadId)?.context === context)
+                          if (capacityContinuations.get(nativeThreadId)?.context === context) {
                             capacityContinuations.delete(nativeThreadId);
+                          }
                         }),
                       ),
                     );
@@ -7886,11 +7900,12 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               next.delete(payload.threadId);
               return [true, next] as const;
             });
-            if (compacted && !compactionKeepsAdditionalContext)
+            if (compacted && !compactionKeepsAdditionalContext) {
               // Fork requests off the notification reader so it can read their responses.
               yield* restoreAdditionalContext(payload.threadId).pipe(
                 Effect.forkIn(scope, { startImmediately: true }),
               );
+            }
             const context = (yield* Ref.get(activeTurns)).get(payload.turn.id);
             if (context === undefined) {
               return;
@@ -8212,9 +8227,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
             });
             yield* Ref.update(additionalContextByThread, (current) => {
               const next = new Map(current);
-              if (turnStartParams.additionalContext)
+              if (turnStartParams.additionalContext) {
                 next.set(threadId, turnStartParams.additionalContext);
-              else next.delete(threadId);
+              } else next.delete(threadId);
               return next;
             });
             // Completion can remove the old context while turn/start is in flight.
@@ -8583,14 +8598,16 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               (context) => context.providerThread.id === providerThread.id,
             );
             for (const context of contexts) {
-              if (!roots.some((root) => context === root || isDescendantCodexTurn(context, root)))
+              if (!roots.some((root) => context === root || isDescendantCodexTurn(context, root))) {
                 continue;
+              }
               if (yield* turnHasRetainedBackgroundWork(context.nativeTurnId)) return true;
               if (
                 context.subagent !== null &&
                 (yield* Ref.get(activeTurns)).has(context.nativeTurnId)
-              )
+              ) {
                 return true;
+              }
             }
             return false;
           }),
@@ -8929,8 +8946,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                 if (
                   context.providerThread.id !== unloadInput.providerThread.id ||
                   !interrupting.has(context.nativeTurnId)
-                )
+                ) {
                   continue;
+                }
                 yield* finalizeCodexTurn({
                   context,
                   nativeTurnId: context.nativeTurnId,
@@ -8967,10 +8985,11 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                 const started = yield* Deferred.await(startingRetry.capacityRetryPending).pipe(
                   Effect.timeoutOption('10 seconds'),
                 );
-                if (Option.isNone(started))
+                if (Option.isNone(started)) {
                   return yield* toProtocolError(
                     'Codex did not start the capacity retry within 10 seconds; Stop could not be delivered.',
                   );
+                }
               }
               const { turnInput, goalTurns } = yield* resolveGoalStopTarget(requestedInput);
               const [activeTurnContexts, settledTurnContexts] =
@@ -9246,8 +9265,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                     const completedAt = yield* DateTime.now;
                     for (const target of interruptTargets) {
                       const context = target.context;
-                      if ((yield* Ref.get(settledTurns)).get(context.nativeTurnId) !== context)
+                      if ((yield* Ref.get(settledTurns)).get(context.nativeTurnId) !== context) {
                         continue;
+                      }
                       yield* terminalizeRunningCommandItems(
                         context,
                         context.nativeTurnId,
@@ -9385,8 +9405,9 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               Effect.acquireUseRelease(
                 Effect.sync(() => {
                   const nativeThreadId = requestedInput.providerThread.nativeThreadRef?.nativeId;
-                  if (nativeThreadId != null)
+                  if (nativeThreadId != null) {
                     goalStops.set(nativeThreadId, (goalStops.get(nativeThreadId) ?? 0) + 1);
+                  }
                   return nativeThreadId;
                 }),
                 () => effect,

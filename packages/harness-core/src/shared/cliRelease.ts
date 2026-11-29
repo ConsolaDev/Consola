@@ -108,8 +108,9 @@ export function updateFeedFileName(
   arch: string,
 ): string {
   if (platform === 'darwin') return `${channel}-mac.yml`;
-  if (platform === 'linux')
+  if (platform === 'linux') {
     return arch === 'arm64' ? `${channel}-linux-arm64.yml` : `${channel}-linux.yml`;
+  }
   return `${channel}.yml`;
 }
 

@@ -69,8 +69,9 @@ export function findReportedPiModel(
   for (const model of reportedModels) {
     const provider = piRecordString(model, 'provider');
     const modelId = piRecordString(model, 'id');
-    if (provider !== undefined && modelId !== undefined && `${provider}/${modelId}` === slug)
+    if (provider !== undefined && modelId !== undefined && `${provider}/${modelId}` === slug) {
       return { provider, modelId };
+    }
   }
   return undefined;
 }

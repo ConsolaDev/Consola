@@ -660,8 +660,9 @@ function withAntigravityEditPatches(
   readPreEditFile: ((path: string) => string | undefined) | undefined,
 ) {
   return content.map((entry) => {
-    if (!Predicate.isObject(entry) || entry.type !== 'diff' || typeof entry.path !== 'string')
+    if (!Predicate.isObject(entry) || entry.type !== 'diff' || typeof entry.path !== 'string') {
       return entry;
+    }
     // Keep the first patch: once the edit runs, the file no longer holds the old text. A later
     // update's shared text budget can cut or drop it, and a cut patch would misplace the hunk.
     if (entry.patch !== undefined) {
@@ -674,8 +675,9 @@ function withAntigravityEditPatches(
     }
     // Bounding keeps only the tail of long text, so a cut snippet cannot be located and a cut
     // old or new text would render the cut as file content.
-    if ([data.rawInput, entry.oldText, entry.newText].some(hasTruncatedText))
+    if ([data.rawInput, entry.oldText, entry.newText].some(hasTruncatedText)) {
       return { ...entry, patch: { format: 'omitted' } };
+    }
     const text = antigravityEditPatch({
       path: entry.path,
       rawInput: data.rawInput,
@@ -686,8 +688,9 @@ function withAntigravityEditPatches(
     if (
       text === ANTIGRAVITY_EDIT_DIFF_OMITTED ||
       (text !== undefined && text.length > TOOL_TEXT_LIMIT)
-    )
+    ) {
       return { ...entry, patch: { format: 'omitted' } };
+    }
     if (text === undefined) return entry;
     return {
       ...entry,

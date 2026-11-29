@@ -210,8 +210,9 @@ it.effect.each([
           .pipe(Effect.forkScoped({ startImmediately: true })),
       );
       for (let n = 0; n < updates; n++) {
-        for (let stream = 0; stream < streams; stream++)
+        for (let stream = 0; stream < streams; stream++) {
           yield* Queue.offer(inputs[stream]!, event(stream * updates + n));
+        }
       }
       yield* Deferred.await(pulled);
       yield* TestClock.adjust(0);

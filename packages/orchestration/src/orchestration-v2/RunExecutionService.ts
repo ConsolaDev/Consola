@@ -1887,8 +1887,9 @@ export const layer: Layer.Layer<
             idleFlushClosed ||
             at === null ||
             (idleFlushWake !== undefined && idleFlushWake.at <= at)
-          )
+          ) {
             return Effect.void;
+          }
           const previous = idleFlushWake?.fiber;
           return Effect.gen(function* () {
             if (previous !== undefined) yield* Fiber.interrupt(previous);
@@ -1920,8 +1921,9 @@ export const layer: Layer.Layer<
             // Settling the root run closed its messages; only children may still stream.
             if (rootSettled && streamedThreadId(event) === input.run.threadId) continue;
             // The held text's child may have been handed to another run since it arrived.
-            if (!routeProviderEvent(event, routeIdentity, yield* Ref.get(eventRouting))[0])
+            if (!routeProviderEvent(event, routeIdentity, yield* Ref.get(eventRouting))[0]) {
               continue;
+            }
             // A failed write fails ingestion like any provider write.
             yield* ingestDelivered(event, event);
             yield* trackChildLifecycle(event, true);

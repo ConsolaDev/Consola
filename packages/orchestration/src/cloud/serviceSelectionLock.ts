@@ -32,8 +32,9 @@ export async function acquireServiceSelectionLock(
       if (
         !['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(code) &&
         !(windows && ['EBUSY', 'EPERM', 'EACCES'].includes(code))
-      )
+      ) {
         throw error;
+      }
     }
   };
   NodeFS.mkdirSync(candidate, { mode: 0o700 });
@@ -67,8 +68,9 @@ export async function acquireServiceSelectionLock(
         const previous = owners[0]!;
         const [pidText, bootText] = previous.split('.');
         const pid = Number(pidText);
-        if (!Number.isSafeInteger(pid) || pid <= 0)
+        if (!Number.isSafeInteger(pid) || pid <= 0) {
           throw new Error(`Invalid service selection lock owner at ${lock}.`);
+        }
         const ownerBoot = Number(bootText);
         const fromEarlierBoot =
           Number.isSafeInteger(ownerBoot) && Math.abs(ownerBoot - bootEpochSeconds()) > 60;
@@ -92,10 +94,11 @@ export async function acquireServiceSelectionLock(
         }
       }
       removeEmptyLock();
-      if (Date.now() >= deadline)
+      if (Date.now() >= deadline) {
         throw new Error(
           `Service selection is locked at ${lock}. Retry when the other operation finishes.`,
         );
+      }
       await waitForRetry();
     }
   } finally {

@@ -1567,8 +1567,9 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                     if (
                       collect === 'flagged' &&
                       (flaggedBytes += piece.length) > FLAGGED_INDEX_ENTRIES_MAX_BYTES
-                    )
+                    ) {
                       fallback = true;
+                    }
                     if (end !== -1 && !fallback) {
                       const full = Buffer.concat(record);
                       record = [];
@@ -1577,8 +1578,9 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                         // Drop the "<tag> " prefix, leaving index-info's "<mode> <oid> <stage>\t<path>".
                         const entry = full.subarray(2);
                         if (!NodeBuffer.isUtf8(entry)) fallback = true;
-                        else
+                        else {
                           (collect === 'flagged' ? flagged : skipped).push(entry.toString('utf8'));
+                        }
                       }
                     }
                   }
@@ -2036,7 +2038,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                   const destination = path.join(sharedObjects, directory);
                   // Most fanouts already exist; avoid constructing an EEXIST error
                   // for each of them on every capture. mkdir still handles the race.
-                  if (!(yield* fileSystem.exists(destination)))
+                  if (!(yield* fileSystem.exists(destination))) {
                     yield* fileSystem.makeDirectory(destination).pipe(
                       Effect.andThen(
                         Effect.gen(function* () {
@@ -2052,6 +2054,7 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                       ),
                       Effect.uninterruptible,
                     );
+                  }
                   const names = yield* fileSystem.readDirectory(source);
                   // Per-object spans would swamp the capture span for large workspaces.
                   const linkObject = Effect.fnUntraced(function* (name: string) {
@@ -2378,8 +2381,9 @@ export const makeVcsDriverShape = Effect.fn('makeGitVcsDriverShape')(function* (
                       const entry = Buffer.concat(record).subarray(2);
                       record = [];
                       // Sparse directory entries are exclusions; stdin cannot carry non-UTF-8.
-                      if (entry.at(-1) !== 47 && NodeBuffer.isUtf8(entry))
+                      if (entry.at(-1) !== 47 && NodeBuffer.isUtf8(entry)) {
                         skipped.push(entry.toString('utf8'));
+                      }
                     }
                   }
                   recordStart = end !== -1;

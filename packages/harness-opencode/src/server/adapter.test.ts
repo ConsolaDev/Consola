@@ -1378,8 +1378,9 @@ describe('OpenCodeAdapterV2', () => {
         item?.type !== 'turn_item.updated' ||
         item.turnItem.type !== 'user_input_request' ||
         request?.type !== 'runtime_request.updated'
-      )
+      ) {
         throw new Error('Native question missing');
+      }
       assert.equal(item.turnItem.questions[0]?.multiSelect, true);
       assert.equal(item.turnItem.questions[0]?.allowCustomAnswer, false);
       yield* harness.runtime.respondToRuntimeRequest({
@@ -2686,8 +2687,9 @@ describe('OpenCodeAdapterV2', () => {
           end === 'foreground-buffered-error' ||
           end === 'foreground'
         ) {
-          if (end === 'foreground-buffered' || end === 'foreground-buffered-error')
+          if (end === 'foreground-buffered' || end === 'foreground-buffered-error') {
             yield* harness.startTurn('follow up', undefined, undefined, false, 'next');
+          }
           assert.equal(promptIds.length, 2, 'the foreground prompt is submitted');
           yield* harness.awaitLatestTurn((turn) => turn.status === 'running');
           yield* push(user(promptIds[1]!));
@@ -2841,8 +2843,9 @@ describe('OpenCodeAdapterV2', () => {
           },
           abort: async (input: { sessionID: string }) => {
             aborted.push(input.sessionID);
-            if (ending === 'stop-failure' && input.sessionID === root)
+            if (ending === 'stop-failure' && input.sessionID === root) {
               throw new Error('root abort failed');
+            }
             return { data: true };
           },
           children: async (input: { sessionID: string }) => ({

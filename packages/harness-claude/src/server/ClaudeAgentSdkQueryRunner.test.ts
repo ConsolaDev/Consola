@@ -615,13 +615,14 @@ it.effect.each([
     assert.equal(result._tag, boots ? 'Success' : 'Failure');
     assert.equal(querySpy.mock.calls.length, boots ? 1 : 2);
     if (result._tag === 'Success') yield* result.success.close;
-    else
+    else {
       assert.equal(
         makeProviderFailure({
           cause: { _tag: 'ProviderAdapterTurnStartError', cause: result.failure },
         }).message,
         'Claude timed out while starting up. Retry the turn; if it keeps failing, check Claude and the server logs.',
       );
+    }
   }).pipe(Effect.provide(realQueryRunner)),
 );
 

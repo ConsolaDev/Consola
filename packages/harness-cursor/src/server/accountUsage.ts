@@ -133,12 +133,14 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
           ),
         )
         .pipe(Effect.provideService(FetchHttpClient.RequestInit, NO_REDIRECT));
-      if (response.status < 200 || response.status >= 300)
+      if (response.status < 200 || response.status >= 300) {
         return yield* invalid('Account membership request failed');
+      }
       const body = yield* response.json;
       const fields = object(body);
-      if ('error' in fields || 'message' in fields || 'code' in fields)
+      if ('error' in fields || 'message' in fields || 'code' in fields) {
         return yield* invalid('Account membership error response');
+      }
       return body;
     }, Effect.timeout('10 seconds'));
     const [teams, me] = yield* Effect.all(
@@ -149,8 +151,9 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
       { concurrency: 2 },
     );
     const teamIds = [...new Set((teams.teams ?? []).map((team) => team.id))];
-    if (teamIds.some((id) => !Number.isSafeInteger(id) || id <= 0))
+    if (teamIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
       return yield* invalid('Invalid account teams');
+    }
     const userId = me.userId;
     if (!Number.isSafeInteger(userId) || userId <= 0) return yield* invalid('Invalid account user');
 
@@ -178,8 +181,9 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
         !Number.isFinite(endDate) ||
         sinceMs < 0 ||
         sinceMs > endDate
-      )
+      ) {
         return yield* invalid('Invalid date window');
+      }
       const session = yield* Cache.get(sessions, credentialSource.apiKey);
       const { accessToken, teamIds, userId } = session;
       accountKey = session.accountKey;
@@ -232,8 +236,9 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
                 error: 'Sign in to Cursor again to read account usage.',
               } satisfies CursorAccountUsageReadResult;
             }
-            if (response.status < 200 || response.status >= 300)
+            if (response.status < 200 || response.status >= 300) {
               return yield* invalid('Account usage request failed');
+            }
             const parsed: unknown = yield* response.json.pipe(
               Effect.mapError(
                 () => new CursorAccountUsageInvalidError({ reason: 'Invalid account usage page' }),
@@ -244,8 +249,9 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
             }
             const body = object(parsed);
             const keys = Object.keys(body);
-            if ('error' in body || 'message' in body || 'code' in body)
+            if ('error' in body || 'message' in body || 'code' in body) {
               return yield* invalid('Account usage error response');
+            }
             const count = keys.length === 0 ? 0 : body.totalUsageEventsCount;
             const events =
               keys.length === 0 || (keys.length === 1 && keys[0] === 'totalUsageEventsCount')
@@ -325,8 +331,9 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
               !Number.isFinite(timestampMs) ||
               typeof event.model !== 'string' ||
               !event.model
-            )
+            ) {
               return yield* invalid('Invalid account usage event');
+            }
             if (timestampMs < sinceMs || timestampMs > endDate) {
               normalized.push(null);
               continue;
@@ -369,8 +376,9 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
           yield* Effect.yieldNow;
         }
         const rawCount = normalized.length;
-        if (total !== undefined && rawCount < total)
+        if (total !== undefined && rawCount < total) {
           return yield* invalid('Incomplete account usage pages');
+        }
         let removalsRemaining = total === undefined ? 0 : rawCount - total;
         // The final count proves which boundary copies to remove, including non-token events.
         for (const page of pages) {

@@ -57,8 +57,9 @@ export function filePreviewKind(
     richDocuments &&
     extension === '.otf' &&
     mime === 'application/vnd.oasis.opendocument.formula-template'
-  )
+  ) {
     return 'font';
+  }
   if (mime.startsWith('image/')) return 'image';
   if (mime.startsWith('video/') && !generic) return 'video';
   if (mime.startsWith('audio/')) return 'audio';
@@ -80,16 +81,18 @@ export function filePreviewKind(
       /^(dockerfile|makefile|gemfile|rakefile|license|readme|\.gitignore|\.gitattributes|\.editorconfig|\.env)(\.|$)/i.test(
         name.split(/[\\/]/).at(-1) ?? '',
       )
-    )
+    ) {
       return 'text';
+    }
   }
   if (
     mime.startsWith('text/') ||
     /^(application\/(json|.*\+json|xml|.*\+xml|javascript|x-javascript|yaml|x-yaml|toml|sql))$/.test(
       mime,
     )
-  )
+  ) {
     return 'text';
+  }
   return 'unsupported';
 }
 
@@ -109,8 +112,9 @@ export function binaryPreviewKind(file: {
   readonly mimeType?: string;
 }): 'archive' | 'sqlite' | null {
   const mime = file.mimeType?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-  if (['application/vnd.sqlite3', 'application/x-sqlite3', 'application/x-sqlite'].includes(mime))
+  if (['application/vnd.sqlite3', 'application/x-sqlite3', 'application/x-sqlite'].includes(mime)) {
     return 'sqlite';
+  }
   if (
     [
       'application/zip',
@@ -122,8 +126,9 @@ export function binaryPreviewKind(file: {
       'application/x-gzip',
       'application/x-compressed-tar',
     ].includes(mime)
-  )
+  ) {
     return 'archive';
+  }
   if (mime && !GENERIC_MIME_TYPES.has(mime) && mime !== 'text/plain') return null;
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
   const inferred = BINARY_MIME_TYPES.get(extension);
@@ -160,8 +165,9 @@ export function officePreviewKind(file: {
           (mime === 'application/x-ole-storage' || mime === 'application/cdfv2')) ||
         (kind === 'ipynb' && mime === 'application/json')) &&
       file.name.toLowerCase().endsWith(`.${kind}`)
-    )
+    ) {
       return kind;
+    }
   }
   return null;
 }

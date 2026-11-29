@@ -30,8 +30,9 @@ export function latestRootProviderFailureItem(
       item.status !== 'failed' ||
       item.runId !== run.id ||
       item.nodeId !== run.rootNodeId
-    )
+    ) {
       continue;
+    }
     if (
       latest === null ||
       DateTime.toEpochMillis(item.updatedAt) > DateTime.toEpochMillis(latest.updatedAt) ||

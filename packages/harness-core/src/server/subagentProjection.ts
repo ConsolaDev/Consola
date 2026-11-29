@@ -308,8 +308,9 @@ export function subagentResultForRun(
     result.messageId !== null ||
     result.turnItemId !== null ||
     subagentStopNotice(projection, run) !== undefined
-  )
+  ) {
     return result;
+  }
   for (const earlier of delegatedTaskReportRuns(
     { runs: projection.runs ?? [], messages: projection.messages },
     run,

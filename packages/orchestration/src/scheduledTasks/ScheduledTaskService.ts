@@ -959,8 +959,9 @@ export const layer = Layer.effect(
       if (
         run.status === 'cancelled' &&
         messages.find((message) => message.id === messageId)?.runId !== run.id
-      )
+      ) {
         return;
+      }
       const error =
         latestRootProviderFailure(run, turnItems)?.message ?? UNSUCCESSFUL_RUN_ERRORS[run.status];
       const updated = yield* sql`
@@ -1005,12 +1006,13 @@ export const layer = Layer.effect(
           (yield* sql`SELECT 1 FROM scheduled_task_webhook_pending WHERE delivery_id = ${webhook.deliveryId} AND state = 'completed'`.pipe(
             NodeSqliteClient.readOnly,
           )).length > 0
-        )
+        ) {
           return {
             task: { ...active, lastRunStatus: 'succeeded' as const },
             threadId: null,
             dispatchFailed: false,
           };
+        }
         const parsedNextRunAt =
           active.nextRunAt === null ? Option.none() : DateTime.make(active.nextRunAt);
         if (
@@ -1058,7 +1060,7 @@ export const layer = Layer.effect(
         }
 
         if (webhook === undefined) yield* markRunning(active.id, startedAtIso);
-        else
+        else {
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
@@ -1072,6 +1074,7 @@ export const layer = Layer.effect(
                 taskError('Could not start webhook run.', { taskId: task.id, cause }),
               ),
             );
+        }
 
         yield* notifyChanged;
 
@@ -1599,8 +1602,9 @@ export const layer = Layer.effect(
         existingTask !== null &&
         existingTask.enabled === input.enabled &&
         isSameSchedule(existingTask.schedule, schedule);
-      if (!scheduleUnchanged)
+      if (!scheduleUnchanged) {
         yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
+      }
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -1997,8 +2001,9 @@ export const layer = Layer.effect(
               RETURNING task_id
             `;
             // An oversized prompt moves the row into the suppression bucket.
-            if (updated !== undefined)
+            if (updated !== undefined) {
               yield* pruneDeliveries(updated.task_id, deliveryBucket('dispatch_failed', message));
+            }
           }),
         )
         .pipe(Effect.ignore);
@@ -2079,10 +2084,11 @@ export const layer = Layer.effect(
           SELECT substr(value, ${'delivery:relay:'.length + 1}) FROM scheduled_task_webhook_pending, json_each(delivery_ids_json)
           WHERE delivery_id = ${deliveryId} AND value LIKE 'delivery:relay:%'
         )`.pipe(Effect.mapError(dedupeError));
-        if (deliveryId.startsWith('delivery:relay:'))
+        if (deliveryId.startsWith('delivery:relay:')) {
           yield* sql`DELETE FROM scheduled_task_webhook_relay_deliveries WHERE relay_delivery_id = ${deliveryId.slice('delivery:relay:'.length)}`.pipe(
             Effect.mapError(dedupeError),
           );
+        }
       },
       (effect) => sql.withTransaction(effect).pipe(Effect.mapError(dedupeError)),
     );
@@ -2134,9 +2140,10 @@ export const layer = Layer.effect(
                     const counted =
                       yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'failed'
                 WHERE delivery_id = ${deliveryId} AND state = 'running' RETURNING delivery_id`;
-                    if (counted.length > 0)
+                    if (counted.length > 0) {
                       yield* sql`UPDATE scheduled_tasks SET run_count = run_count + 1
                 WHERE task_id = ${task.id} AND created_at = ${task.createdAt}`;
+                    }
                   }),
                 )
                 .pipe(Effect.mapError(dedupeError));
@@ -2384,8 +2391,9 @@ export const layer = Layer.effect(
             (runWindow?.accepted.filter((entry) => DateTime.toEpochMillis(now) - entry.at < 60_000)
               .length ?? 0) >= WEBHOOK_RATE_LIMIT_PER_MINUTE
           ) {
-            if ((yield* takeRateSlot(task.id, DateTime.toEpochMillis(now))) === 'first_rejected')
+            if ((yield* takeRateSlot(task.id, DateTime.toEpochMillis(now))) === 'first_rejected') {
               yield* log('rate_limited');
+            }
             yield* observe('rate_limited');
             return yield* releaseClaim({ _tag: 'rate_limited', outcome: 'rate_limited' } as const);
           }
@@ -2401,8 +2409,9 @@ export const layer = Layer.effect(
             if (
               (row?.count ?? 0) + ((yield* Ref.get(webhookQueued)).get(queueKey) ?? 0) >=
               WEBHOOK_MAX_QUEUED_PER_TASK
-            )
+            ) {
               return yield* Effect.fail('queue_full' as const);
+            }
           }).pipe(
             Effect.mapError((cause) => (cause === 'queue_full' ? cause : dedupeError(cause))),
           );
@@ -2440,10 +2449,11 @@ export const layer = Layer.effect(
                       outcome === 'coalesced' ||
                       (outcome === 'duplicate' &&
                         (yield* takeDedupeLogSlot(task.id, DateTime.toEpochMillis(now))))
-                    )
+                    ) {
                       yield* log(outcome === 'pending' ? 'accepted' : outcome, {
                         signatureVerified: signature !== null,
                       });
+                    }
                     return outcome;
                   }),
                 );
@@ -2454,8 +2464,9 @@ export const layer = Layer.effect(
             return yield* releaseClaim({ _tag: 'rate_limited', outcome: deduped.outcome } as const);
           }
           if (deduped !== 'run') {
-            if (deduped !== 'coalesced' && deduped !== 'coalesced_unlogged')
+            if (deduped !== 'coalesced' && deduped !== 'coalesced_unlogged') {
               yield* refundRejectionSlot;
+            }
             const outcome =
               deduped === 'pending'
                 ? 'accepted'
@@ -2463,8 +2474,9 @@ export const layer = Layer.effect(
                   ? 'coalesced'
                   : deduped;
             yield* observe(outcome);
-            if (deduped === 'duplicate')
+            if (deduped === 'duplicate') {
               return yield* releaseClaim({ _tag: 'accepted', deliveryId, outcome } as const);
+            }
             claimAcquired = false;
             return { _tag: 'accepted', deliveryId, outcome } as const;
           }
@@ -2524,14 +2536,16 @@ export const layer = Layer.effect(
                 reserveImmediate,
               ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
               if (outcome === 'duplicate') {
-                if (yield* takeDedupeLogSlot(task.id, DateTime.toEpochMillis(now)))
+                if (yield* takeDedupeLogSlot(task.id, DateTime.toEpochMillis(now))) {
                   yield* log('duplicate', { signatureVerified: signature !== null });
-              } else
+                }
+              } else {
                 yield* log('accepted', {
                   signatureVerified: signature !== null,
                   missing: rendered.missing,
                   renderedPrompt: rendered.prompt,
                 });
+              }
               return outcome;
             }),
           ).pipe(Effect.onError(() => release));
@@ -2641,8 +2655,9 @@ export const layer = Layer.effect(
                 };
               }).pipe(Effect.exit);
               if (Exit.isFailure(prepared)) {
-                if (Cause.hasInterruptsOnly(prepared.cause))
+                if (Cause.hasInterruptsOnly(prepared.cause)) {
                   return yield* Effect.failCause(prepared.cause);
+                }
                 yield* markDeliveryFailed(
                   entry.delivery_id,
                   'The pending webhook payload could not be prepared.',
@@ -2656,8 +2671,9 @@ export const layer = Layer.effect(
                 yield* markDeliveryFailed(entry.delivery_id, PROMPT_TOO_LONG);
                 yield* releaseFailedDelivery(entry.delivery_id);
               } else {
-                if (taskJson !== null)
+                if (taskJson !== null) {
                   yield* sql`UPDATE scheduled_task_webhook_pending SET task_json = ${taskJson} WHERE delivery_id = ${entry.delivery_id}`;
+                }
                 yield* sql`UPDATE scheduled_task_webhook_deliveries SET outcome = 'accepted', error = NULL, rendered_prompt = ${loggedWebhookPrompt(rendered.prompt)}, missing_fields_json = ${encodeMissingFieldsJson(rendered.missing)} WHERE delivery_id = ${entry.delivery_id}`;
                 if (!(yield* runWebhookDelivery(task, entry.delivery_id, rendered.prompt))) return;
               }

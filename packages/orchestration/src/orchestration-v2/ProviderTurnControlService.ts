@@ -434,8 +434,9 @@ export const layer: Layer.Layer<
               cohort.delivery?.messageId !== input.messageId ||
               cohort.delivery.generation !== ownership.generation ||
               cohort.delivery.taskIds.length === 0
-            )
+            ) {
               return;
+            }
           }
           const loaded = yield* load({ ...input, operation: 'steer' });
           if (Option.isNone(loaded.session)) return;

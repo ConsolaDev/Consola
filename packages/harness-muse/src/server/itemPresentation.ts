@@ -41,8 +41,9 @@ export function museItemStatus(item: MuseItem): OrchestrationV2TurnItemStatus {
   if (
     item.status === 'completed' &&
     !(item.kind === 'compaction' && item.outcome && item.outcome !== 'compacted')
-  )
+  ) {
     return 'completed';
+  }
   return 'failed';
 }
 

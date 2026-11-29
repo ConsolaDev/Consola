@@ -1168,8 +1168,9 @@ export const make = Effect.fn('WorkspaceSearchIndex.make')(function* (
       const fresh = yield* Deferred.await(pending).pipe(Effect.timeoutOption(SYMLINK_RESCAN_WAIT));
       if (Option.isSome(fresh)) result = fresh.value;
     }
-    if (result === undefined)
+    if (result === undefined) {
       return yield* Effect.die('The symlink scan finished without a result.');
+    }
     return {
       // Git's ignore rules hide a link the same way searchVisible hides the files it indexes.
       entries: result.entries.filter(

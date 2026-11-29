@@ -1987,8 +1987,9 @@ export const makeCursorAdapterV2 = Effect.fn('makeCursorAdapterV2')(function* (
             existing !== undefined &&
             !isOrchestrationV2WorkActive(existing.task.status) &&
             !input.completed
-          )
+          ) {
             return;
+          }
           const now = yield* DateTime.now;
           const status: OrchestrationV2Subagent['status'] =
             input.status ??
@@ -3519,8 +3520,9 @@ export const makeCursorAdapterV2 = Effect.fn('makeCursorAdapterV2')(function* (
               if (
                 interrupted?.runId === keptInput.nativeTurnId &&
                 interrupted.agent === nativeThreadId(keptInput.providerThread)
-              )
+              ) {
                 return true;
+              }
               const agent = yield* openAgent({
                 operation: 'resume',
                 agentId: nativeThreadId(keptInput.providerThread),

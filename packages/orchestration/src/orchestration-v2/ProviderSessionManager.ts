@@ -402,8 +402,9 @@ function sessionScopedArtifactThreadId(
         ? event.node.threadId
         : undefined;
     case 'turn_item.updated':
-      if (event.turnItem.type === 'command_execution')
+      if (event.turnItem.type === 'command_execution') {
         return event.sessionScoped === true ? event.turnItem.threadId : undefined;
+      }
       return event.turnItem.runId === null &&
         (event.turnItem.type === 'approval_request' || event.turnItem.type === 'user_input_request')
         ? event.turnItem.threadId
@@ -523,7 +524,7 @@ export const layerWithOptions = (
               const project = Option.isSome(projectService)
                 ? yield* projectService.value.getById(thread.projectId)
                 : Option.none();
-              if (Option.isNone(project))
+              if (Option.isNone(project)) {
                 return {
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device:
@@ -531,6 +532,7 @@ export const layerWithOptions = (
                     !deviceOverridden &&
                     settings.enableAgentDeviceAccess,
                 };
+              }
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
@@ -2933,8 +2935,9 @@ export const layerWithOptions = (
               item.threadId,
               { providerThreadId: item.providerThreadId, providerTurnId: item.providerTurnId },
             );
-            if (providerThread === undefined || runningRetries.get(item.providerTurnId) !== item)
+            if (providerThread === undefined || runningRetries.get(item.providerTurnId) !== item) {
               return;
+            }
             stalledRetries.set(item.providerTurnId, item);
             yield* entry.exposedRuntime
               .interruptTurn({ providerThread, providerTurnId: item.providerTurnId })
@@ -2984,8 +2987,9 @@ export const layerWithOptions = (
               item.retry === undefined ||
               item.providerTurnId === null ||
               item.providerThreadId === null
-            )
+            ) {
               return { event };
+            }
             const retryItem = {
               ...item,
               providerTurnId: item.providerTurnId,
@@ -3021,8 +3025,9 @@ export const layerWithOptions = (
           if (
             stalled === undefined ||
             (event.status !== 'interrupted' && event.status !== 'cancelled')
-          )
+          ) {
             return { event, settled };
+          }
           return {
             settled,
             event: {
@@ -3192,8 +3197,9 @@ export const layerWithOptions = (
                           (event.type === 'turn_item.updated' &&
                             event.turnItem.type === 'command_execution')) &&
                           !current.attachedThreadIds.has(threadId))
-                      )
+                      ) {
                         return;
+                      }
                       yield* providerEventIngestor
                         .ingestNormalized({
                           providerSessionId: entry.runtime.providerSessionId,
@@ -3742,8 +3748,9 @@ export const layerWithOptions = (
               // The projection includes native children owned by other app threads;
               // lock each owner so an attached child stays loaded and later attaches wait.
               for (const providerThread of detachedProviderThreads) {
-                if (providerThread.nativeThreadRef === null || providerThread.id === handoff?.id)
+                if (providerThread.nativeThreadRef === null || providerThread.id === handoff?.id) {
                   continue;
+                }
                 const ownerThreadId = providerThread.appThreadId ?? input.threadId;
                 yield* threadAttachment.withLock(
                   threadAttachmentKey({

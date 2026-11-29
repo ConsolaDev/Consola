@@ -206,8 +206,9 @@ class WorkerChild
 
   #relay(fd: number): NodeStream.Readable | NodeStream.Writable {
     const read = () => {
-      if (this.#paused.delete(fd))
+      if (this.#paused.delete(fd)) {
         this.worker.post({ type: 'flow', id: this.id, fd, paused: false });
+      }
     };
     const write = (
       chunk: Buffer,

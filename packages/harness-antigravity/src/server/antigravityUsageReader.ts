@@ -195,8 +195,9 @@ function rememberModel(models: Map<number, string | null>, id: number, model: st
     (previous === null ||
       model === null ||
       antigravityRateModel(previous) !== antigravityRateModel(model))
-  )
+  ) {
     models.set(id, null);
+  }
 }
 
 interface Metadata {
@@ -339,8 +340,9 @@ const readDatabase = Effect.fn('readDatabase')(function* (
     return yield* decode(() => {
       const models = new Map<number, string | null>();
       for (const { entry } of [...generations, ...steps]) {
-        if (entry.modelId > 0 && isConcreteModel(entry.model))
+        if (entry.modelId > 0 && isConcreteModel(entry.model)) {
           rememberModel(models, entry.modelId, entry.model);
+        }
       }
       return {
         candidates: usageCandidates(
@@ -395,8 +397,9 @@ function usageCandidates(
             totals.cacheCreationTokens +
             outputTokens ===
           0
-        )
+        ) {
           continue;
+        }
         const keys = ([11, 12, 7] as const).flatMap((key) => {
           const id = textAt(usage, key);
           return id ? [`antigravity:${key}:${id}`] : [];

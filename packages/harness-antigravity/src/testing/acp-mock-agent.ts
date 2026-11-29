@@ -1902,8 +1902,9 @@ const program = Effect.gen(function* () {
             ? { _meta: { codex_approval_kind: 'mcp_tool_call' } }
             : {}),
         });
-        if (elicitationResponseLogPath)
+        if (elicitationResponseLogPath) {
           NodeFS.appendFileSync(elicitationResponseLogPath, `${encodeJson(response)}\n`, 'utf8');
+        }
         return yield* finishPrompt(requestedSessionId, 'end_turn');
       }
 

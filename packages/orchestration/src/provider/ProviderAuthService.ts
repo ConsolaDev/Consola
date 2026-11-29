@@ -140,8 +140,9 @@ export const makeProviderAuthService = Effect.gen(function* () {
                       !binding ||
                       current?.auth?.credentialBinding?.key !== binding.key ||
                       current.auth.credentialBinding.owner !== binding.owner
-                    )
+                    ) {
                       return;
+                    }
                   }
                   yield* providerSessions
                     .release({
@@ -204,12 +205,13 @@ export const makeProviderAuthService = Effect.gen(function* () {
   return ProviderAuthService.of({
     reconnectProfile: Effect.fnUntraced(function* (input) {
       const auth = yield* getController(input.instanceId, 'export');
-      if (!auth.reconnectProfile)
+      if (!auth.reconnectProfile) {
         return yield* new ProviderSetupError({
           instanceId: input.instanceId,
           operation: 'export',
           detail: 'This provider does not support ChatGPT profile transfer.',
         });
+      }
       return yield* auth.reconnectProfile(input.methodId);
     }),
     importProfile: Effect.fn('ProviderAuthService.importProfile')(function (input) {
@@ -217,12 +219,13 @@ export const makeProviderAuthService = Effect.gen(function* () {
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, 'import');
           yield* checkSharedBinding(input.instanceId, 'start', auth);
-          if (!auth.importProfile)
+          if (!auth.importProfile) {
             return yield* new ProviderSetupError({
               instanceId: input.instanceId,
               operation: 'import',
               detail: 'This provider does not support ChatGPT profile transfer.',
             });
+          }
           return yield* auth.importProfile(
             input.profile,
             stopSessions(input.instanceId, auth.credentialBinding),
@@ -269,12 +272,13 @@ export const makeProviderAuthService = Effect.gen(function* () {
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, 'removeMethod');
           yield* checkSharedBinding(input.instanceId, 'removeMethod', auth);
-          if (!auth.removeMethod)
+          if (!auth.removeMethod) {
             return yield* new ProviderSetupError({
               instanceId: input.instanceId,
               operation: 'removeMethod',
               detail: 'This provider does not support removing saved sign-in methods.',
             });
+          }
           return yield* auth.removeMethod(input.methodId);
         }),
       );

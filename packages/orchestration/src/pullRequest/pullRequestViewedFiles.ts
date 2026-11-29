@@ -134,8 +134,9 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
       const key = fileRevisionsKey(project, ref);
       const held = heldFileRevisionsFor(key, paths, now);
       if (held === null) return fetch;
-      if (now - held.at <= Duration.toMillis(FILE_REVISIONS_CACHE_TTL))
+      if (now - held.at <= Duration.toMillis(FILE_REVISIONS_CACHE_TTL)) {
         return Effect.succeed(held.revisions);
+      }
       if (freshness === 'fresh') return fetch;
       if (refreshingFileRevisions.has(key)) return Effect.succeed(held.revisions);
       // Refresh independently; it outlives the answered caller.

@@ -103,8 +103,9 @@ const make = Effect.gen(function* () {
         selection.value.options?.some(
           (option) => option.id === 'serviceTier' && typeof option.value !== 'string',
         )
-      )
+      ) {
         continue;
+      }
       const tier = getCodexServiceTierOptionValue(selection.value);
       if (tier === 'fast' || tier === 'priority') resolved.set(request, 'fast');
       else if (tier === 'ultrafast') resolved.set(request, 'ultrafast');

@@ -270,12 +270,13 @@ const runIos = Effect.fn('DeviceActions.runIos')(function* (
       }
       const service =
         input.permission === 'location' ? 'location' : IOS_TCC_SERVICES[input.permission];
-      if (!service)
+      if (!service) {
         return yield* new DeviceActionUnavailableError({
           operation: 'permission',
           platform: 'ios',
           reason: 'unsupported',
         });
+      }
       yield* simctl(run, udid, ['privacy', input.decision, service, input.appId], 'permission');
       return;
     }
@@ -318,12 +319,13 @@ const serveSimPermissions = Effect.fn('DeviceActions.serveSimPermissions')(funct
   input: Extract<DeviceActionInput, { type: 'setPermission' }>,
 ) {
   const cli = ready.helpers.serveSimCli;
-  if (!cli)
+  if (!cli) {
     return yield* new DeviceActionUnavailableError({
       operation: 'permission',
       platform: 'ios',
       reason: 'helper_missing',
     });
+  }
   yield* ready
     .run(ready.nodePath, [
       cli,

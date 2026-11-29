@@ -662,8 +662,9 @@ export function dedupeShellEnrichment<E, R>(
     return stream.pipe(
       Stream.filter((item) => {
         if (item.kind !== 'snapshot') {
-          if (item.kind === 'project.updated' || item.kind === 'project.removed')
+          if (item.kind === 'project.updated' || item.kind === 'project.removed') {
             previous = undefined;
+          }
           return true;
         }
         if (
@@ -681,8 +682,9 @@ export function dedupeShellEnrichment<E, R>(
           roots.size === prior.roots.size &&
           [...roots].every((root) => prior.roots.has(root)) &&
           sameProjects(prior.projects, item.snapshot.projects)
-        )
+        ) {
           return false;
+        }
         previous = { projects: item.snapshot.projects, roots };
         return true;
       }),

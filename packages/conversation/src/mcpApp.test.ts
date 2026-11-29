@@ -102,8 +102,9 @@ describe('injectMcpAppThemeBootstrap', () => {
         params: { theme: 'normal' },
       },
       { jsonrpc: '2.0', result: { hostContext: { theme: 'light' } } },
-    ])
+    ]) {
       send(data);
+    }
     expect(style.colorScheme).toBe('dark');
     send({
       jsonrpc: '2.0',

@@ -45,8 +45,9 @@ export const deliverContextHandoffs = Effect.fn('orchestrationV2.deliverContextH
         handoff.delivery?.nativeThreadId !== nativeThreadId ||
         handoff.delivery.status === 'pending',
     );
-    if (pending.length === 0 || (input.deferInline && input.inject === undefined))
+    if (pending.length === 0 || (input.deferInline && input.inject === undefined)) {
       return { context: '', delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+    }
     const budget = typeof input.budget === 'number' ? input.budget : yield* input.budget;
     let coverage = pending
       .map(
@@ -85,8 +86,9 @@ export const deliverContextHandoffs = Effect.fn('orchestrationV2.deliverContextH
       budget,
     });
     if (historyCost(selected.messages, selected.context) > budget) {
-      if (input.deferInline)
+      if (input.deferInline) {
         return { context: '', delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+      }
       return yield* new ContextHandoffBudgetError();
     }
     const omittedItemIds = new Set(selected.omittedItemIds);

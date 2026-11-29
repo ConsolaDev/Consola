@@ -1484,13 +1484,14 @@ layer('ProviderEventIngestorV2', (it) => {
           { type: 'runtime-request.updated' as const, payload: request },
           { type: 'node.updated' as const, payload: node },
           { type: 'turn-item.updated' as const, payload: item },
-        ])
+        ]) {
           seedEvents.push({
             id: yield* idAllocator.allocate.event({ threadId }),
             threadId,
             occurredAt: now,
             ...payload,
           });
+        }
         yield* eventSink.write({ events: seedEvents });
         const normalized = yield* Deferred.make<void>();
         const releaseTerminalWrite = yield* Deferred.make<void>();
@@ -1544,13 +1545,14 @@ layer('ProviderEventIngestorV2', (it) => {
             type: 'turn-item.updated' as const,
             payload: { ...item, status: 'completed' as const, completedAt: now },
           },
-        ])
+        ]) {
           responseEvents.push({
             id: yield* idAllocator.allocate.event({ threadId }),
             threadId,
             occurredAt: now,
             ...payload,
           });
+        }
         yield* eventSink.write({ events: responseEvents });
         yield* Deferred.succeed(releaseTerminalWrite, undefined);
         const committedTerminal = yield* Fiber.join(terminal);
@@ -1992,8 +1994,9 @@ layer('ProviderEventIngestorV2', (it) => {
     ({ parentMoved, failure, temporaryBranch }) =>
       Effect.gen(function* () {
         const { worktreePath, command } = yield* makeSharedWorktree;
-        if (temporaryBranch !== 't3/abcd1234')
+        if (temporaryBranch !== 't3/abcd1234') {
           yield* command(worktreePath, ['branch', '-m', temporaryBranch]);
+        }
         const git = yield* GitVcsDriver.GitVcsDriver;
         const now = yield* DateTime.now;
         const eventSink = yield* EventSink.EventSinkV2;
@@ -2026,8 +2029,9 @@ layer('ProviderEventIngestorV2', (it) => {
               )
             ) {
               correctionWrites++;
-              if (failure === 'write' && correctionWrites === 1)
+              if (failure === 'write' && correctionWrites === 1) {
                 return Effect.fail(new EventSink.EventSinkWriteError({ eventCount: 1 }));
+              }
             }
             return input.events.some(
               (event) => event.type === 'thread.created' && event.threadId === childId,

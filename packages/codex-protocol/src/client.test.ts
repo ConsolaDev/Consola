@@ -172,8 +172,9 @@ it.layer(NodeServices.layer)('@consola/codex-protocol client', (it) => {
         Effect.provide(
           Logger.layer([
             Logger.make(({ logLevel, fiber }) => {
-              if (logLevel === 'Warn')
+              if (logLevel === 'Warn') {
                 warnings.push(fiber.getRef(References.CurrentLogAnnotations));
+              }
             }),
           ]),
         ),

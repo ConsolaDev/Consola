@@ -115,11 +115,13 @@ const platformReason = Effect.fn('LocalDeviceHost.platformReason')(function* (
     return null;
   }
   const sdk = yield* androidSdk;
-  if (!sdk.root)
+  if (!sdk.root) {
     return 'Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK directory.';
+  }
   // Connected phones need only adb; emulator tooling gates AVD listing alone.
-  if (!sdk.adb)
+  if (!sdk.adb) {
     return `Android SDK Platform-Tools are missing from ${sdk.root}. Install them in Android Studio's SDK Manager.`;
+  }
   return null;
 });
 

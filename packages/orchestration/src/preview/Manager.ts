@@ -248,8 +248,9 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       input.threadId,
       input.tabId,
       Effect.fn('PreviewManager.reportSessionStatus')(function* (session) {
-        if (session.snapshot.runtime === 'server' && !input.serverControlled)
+        if (session.snapshot.runtime === 'server' && !input.serverControlled) {
           return yield* new PreviewControlRequiredError({ tabId: input.tabId });
+        }
         const updatedAt = yield* currentIsoTimestamp;
         const snapshot: PreviewSessionSnapshot = {
           ...session.snapshot,

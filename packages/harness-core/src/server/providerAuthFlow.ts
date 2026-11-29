@@ -146,12 +146,13 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
     ) {
       yield* lock.withPermit(
         Effect.gen(function* () {
-          if (operation !== 'idle')
+          if (operation !== 'idle') {
             return yield* new ProviderSetupError({
               instanceId: options.instanceId,
               operation: 'import',
               detail: 'Finish or cancel the existing sign-in first.',
             });
+          }
           operation = 'stopping';
         }),
       );
@@ -182,12 +183,13 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
           removeMethod: Effect.fn('providerAuthFlow.removeMethod')(function* (methodId: string) {
             return yield* lock.withPermit(
               Effect.gen(function* () {
-                if (operation !== 'idle')
+                if (operation !== 'idle') {
                   return yield* new ProviderSetupError({
                     instanceId: options.instanceId,
                     operation: 'removeMethod',
                     detail: 'Finish or cancel the existing sign-in first.',
                   });
+                }
                 yield* options.removeMethod!(methodId);
                 const methods = yield* options.methods;
                 const state = { ...empty, methods };
@@ -219,12 +221,13 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
           const parent = yield* Scope.Scope;
           const child = yield* lock.withPermit(
             Effect.gen(function* () {
-              if (operation !== 'idle')
+              if (operation !== 'idle') {
                 return yield* new ProviderSetupError({
                   instanceId: options.instanceId,
                   operation: 'session',
                   detail: 'Provider sign-in is changing. Try again after it finishes.',
                 });
+              }
               const child = yield* Scope.make();
               sessions.add(child);
               yield* Scope.addFinalizer(
@@ -253,12 +256,13 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
       lock.withPermit(
         Effect.gen(function* () {
           if (operation === 'auth' && active?.owner === owner) return snapshot.value.state;
-          if (operation !== 'idle')
+          if (operation !== 'idle') {
             return yield* new ProviderSetupError({
               instanceId: options.instanceId,
               operation: 'start',
               detail: 'Provider setup is already in progress.',
             });
+          }
           const id = yield* random.uuidV4().pipe(
             Effect.mapError(
               () =>
@@ -290,12 +294,13 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
             const methods = yield* options.methods;
             yield* publish(flow, { methods });
             const methodId = selectedMethodId ?? options.defaultMethodId ?? methods[0]?.id;
-            if (!methodId || !methods.some((method) => method.id === methodId))
+            if (!methodId || !methods.some((method) => method.id === methodId)) {
               return yield* new ProviderSetupError({
                 instanceId: options.instanceId,
                 operation: 'start',
                 detail: 'The provider did not advertise this sign-in method.',
               });
+            }
             yield* stopSessions.pipe(Effect.ensuring(stopOwnedSessions));
             yield* options.authenticate(methodId, {
               flowId: id,
@@ -390,18 +395,20 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
                 interaction.id !== input.interactionId ||
                 interaction.type !== input.response.type ||
                 !flow.respond
-              )
+              ) {
                 return yield* new ProviderSetupError({
                   instanceId: options.instanceId,
                   operation: 'respond',
                   detail: 'This sign-in interaction is no longer available.',
                 });
-              if (flow.responseFiber)
+              }
+              if (flow.responseFiber) {
                 return yield* new ProviderSetupError({
                   instanceId: options.instanceId,
                   operation: 'respond',
                   detail: 'A sign-in response is already in progress.',
                 });
+              }
               const ready = yield* Deferred.make<void>();
               const callback = flow.respond;
               const fiber = yield* Deferred.await(ready).pipe(
@@ -437,12 +444,13 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
             interaction?.type !== 'browser' ||
             !interaction.acceptsCallback ||
             !flow.complete
-          )
+          ) {
             return yield* new ProviderSetupError({
               instanceId: options.instanceId,
               operation: 'complete',
               detail: 'This sign-in does not accept a redirect URL.',
             });
+          }
           yield* flow.complete(input.callbackUrl);
           return snapshot.value.state;
         }),
@@ -471,12 +479,13 @@ export const make = Effect.fn('ProviderAuthFlow.make')(function* (options: {
     logout: Effect.fn('providerAuthFlow.logout')(function* (stopSessions) {
       const flow = yield* lock.withPermit(
         Effect.gen(function* () {
-          if (operation !== 'idle' && operation !== 'auth')
+          if (operation !== 'idle' && operation !== 'auth') {
             return yield* new ProviderSetupError({
               instanceId: options.instanceId,
               operation: 'logout',
               detail: 'Provider setup is already stopping.',
             });
+          }
           operation = 'stopping';
           const flow = active;
           active = undefined;

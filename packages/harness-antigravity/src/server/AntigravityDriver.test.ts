@@ -195,8 +195,9 @@ const makeHarness = Effect.fn('makeAntigravityDriverHarness')(function* (
   });
   const observedSpawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
-      if (command._tag !== 'StandardCommand')
+      if (command._tag !== 'StandardCommand') {
         return yield* Effect.die('Unexpected process pipeline.');
+      }
       const handle = yield* spawner.spawn(command);
       const environment = command.options.env ?? {};
       const env = (name: string) => {

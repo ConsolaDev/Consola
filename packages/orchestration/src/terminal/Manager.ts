@@ -2555,8 +2555,9 @@ export const makeWithOptions = Effect.fn('TerminalManager.makeWithOptions')(func
             (cause) => new TerminalHistoryError({ operation, threadId, terminalId, cause }),
           ),
         ))
-      )
+      ) {
         continue;
+      }
       const { history: raw, truncated } = yield* readHistoryTail(sourcePath).pipe(
         Effect.scoped,
         Effect.mapError(

@@ -1286,8 +1286,9 @@ export function extractMcpToolCallIdentity(
     ) {
       return { server: 't3-code', tool: qualified[2] };
     }
-    if (qualified?.[1] && qualified[2] && !/^t3[-_ ]?code$/i.test(qualified[1]))
+    if (qualified?.[1] && qualified[2] && !/^t3[-_ ]?code$/i.test(qualified[1])) {
       return { server: qualified[1], tool: qualified[2] };
+    }
     const name = ANTIGRAVITY_TOOL_TITLE.exec(trimmed)?.groups?.name ?? trimmed;
     const qualifiedMatch =
       CONSOLA_MCP_TITLE_CALL.exec(name) ?? CONSOLA_MCP_TITLE_SUFFIX_CALL.exec(name);

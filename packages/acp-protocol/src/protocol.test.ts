@@ -476,8 +476,9 @@ it.layer(NodeServices.layer)('@consola/acp-protocol protocol', (it) => {
         Effect.provide(
           Logger.layer([
             Logger.make(({ logLevel, fiber }) => {
-              if (logLevel === 'Warn')
+              if (logLevel === 'Warn') {
                 warnings.push(fiber.getRef(References.CurrentLogAnnotations));
+              }
             }),
           ]),
         ),

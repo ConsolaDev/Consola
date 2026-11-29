@@ -330,8 +330,9 @@ function withKnownMergeability(
     fields.state !== 'open' ||
     fields.mergeability !== 'unknown' ||
     previous?.updatedAt !== fields.updatedAt
-  )
+  ) {
     return fields;
+  }
   const known = previous?.state === 'open' ? previous.mergeability : undefined;
   return known === undefined || known === 'unknown' ? fields : { ...fields, mergeability: known };
 }

@@ -582,8 +582,9 @@ export const makeWorktreeCheckoutCache = Effect.fn('WorktreeCheckoutCache.make')
       // A new folder whose name differs only in case would keep the cached spelling.
       const keptFolders = parentDirectories(kept);
       for (const [index, file] of restated.paths.entries()) {
-        if (restated.stats[index]?.kind === 'directory' && !deleted.has(file))
+        if (restated.stats[index]?.kind === 'directory' && !deleted.has(file)) {
           keptFolders.add(file);
+        }
       }
       const spellings = new Map(
         [...keptFolders].map((directory) => [foldCase(directory), directory]),

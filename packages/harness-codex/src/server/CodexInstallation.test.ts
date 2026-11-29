@@ -337,11 +337,12 @@ it.effect.each([
         layout === 'wrapper script' ? `${baseDir}/payload` : `${packageDirectory}/bin/codex.js`;
       const install = Effect.fn('test.installPayload')(function* (version: string) {
         yield* fs.makeDirectory(`${packageDirectory}/bin`, { recursive: true });
-        if (layout !== 'wrapper script')
+        if (layout !== 'wrapper script') {
           yield* fs.writeFileString(
             `${packageDirectory}/package.json`,
             JSON.stringify({ name: '@openai/codex', version }),
           );
+        }
         yield* fs.writeFileString(
           payload,
           `#!/bin/sh\nprintf '%s\\n' "$*" >> '${baseDir}/local-probes.txt'\ncase "$1" in --version) printf 'codex-cli ${version}\\n';; esac\n`,
@@ -351,10 +352,11 @@ it.effect.each([
       yield* install('0.156.1');
       yield* fs.makeDirectory(`${baseDir}/local`, { recursive: true });
       if (layout === 'npm bin symlink') yield* fs.symlink(payload, `${baseDir}/local/codex`);
-      else
+      else {
         yield* fs.writeFileString(`${baseDir}/local/codex`, `#!/bin/sh\nexec '${payload}' "$@"\n`, {
           mode: 0o755,
         });
+      }
       const first = yield* makeHarness({ baseDir, local: { version: '0.156.1' } });
       expect((yield* first.installation.resolve()).source).toBe('local');
       const restarted = yield* makeHarness({ baseDir, local: { version: '0.156.1' } });
@@ -884,11 +886,12 @@ it.effect.each(['update', 'reinstall'] as const)(
         options: {
           validate: (_executable, version) =>
             Effect.sync(() => {
-              if (withdraw && version === upstreamVersion)
+              if (withdraw && version === upstreamVersion) {
                 ranges = [
                   { range: '>=0.160.0', status: 'unsupported' },
                   { range: '>=0.156.0 <0.160.0', status: 'supported' },
                 ];
+              }
             }),
         },
       });

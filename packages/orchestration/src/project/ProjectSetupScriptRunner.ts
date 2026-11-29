@@ -444,8 +444,9 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    if (thread?.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin))
+    if (thread?.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin)) {
       return { status: 'skipped-for-link' } as const;
+    }
     const suppliedProject = input.project;
     const projectById =
       suppliedProject ??

@@ -473,8 +473,9 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           ))
-        )
+        ) {
           continue;
+        }
         const resendCommandId = CommandId.make(`command:restart-resend:${run.id}`);
         const earlierResends = yield* outbox.listByCommandId(resendCommandId).pipe(
           Effect.mapError(
@@ -794,8 +795,9 @@ export const make = Effect.gen(function* () {
         )) {
           // Cut native subagents do not resume; record them for the continuation to restart.
           if (run.status === 'waiting') recordCancelledBackgroundItem(item);
-          else if (item.type === 'subagent' && item.origin === 'provider_native')
+          else if (item.type === 'subagent' && item.origin === 'provider_native') {
             recordCancelledBackgroundItem(item);
+          }
           events.push({
             id: yield* allocateEventId(),
             type: 'turn-item.updated',
@@ -847,8 +849,9 @@ export const make = Effect.gen(function* () {
           !cutRunIds.has(task.runId) ||
           task.completionWake !== 'settled_only' ||
           !isOrchestrationV2WorkActive(task.status)
-        )
+        ) {
           continue;
+        }
         events.push({
           id: yield* allocateEventId(),
           type: 'subagent.updated',
@@ -943,8 +946,9 @@ export const make = Effect.gen(function* () {
               cancelledBackgroundNativeIds.has(task.taskId) ||
               (task.parentTaskId !== undefined &&
                 cancelledBackgroundNativeIds.has(task.parentTaskId))
-            )
+            ) {
               continue;
+            }
             cancelledBackgroundNativeIds.add(task.taskId);
             recordCancelledBackgroundWork(providerThread.id, cancelledRosterTaskWork(task));
           }
@@ -1031,8 +1035,12 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           );
-        if (Option.isSome(previous) && previous.value.request.type === 'provider-runtime.continue')
+        if (
+          Option.isSome(previous) &&
+          previous.value.request.type === 'provider-runtime.continue'
+        ) {
           processLossCount += previous.value.request.processLossCount ?? 0;
+        }
       }
       const effects: EffectOutbox.PendingOrchestrationEffectV2[] = continuationRun
         ? [
@@ -1220,8 +1228,9 @@ export const make = Effect.gen(function* () {
           if (
             !resolveProjectSettings(enabled, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate
-          )
+          ) {
             return;
+          }
           const run = restartContinuationRun(
             yield* rewindUnacceptedRuns(projection),
             yield* DateTime.now,

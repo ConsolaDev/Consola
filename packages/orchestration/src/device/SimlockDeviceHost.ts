@@ -182,11 +182,12 @@ export const resolveSimlockToken = Effect.fn('SimlockDeviceHost.resolveToken')(f
   saved: { readonly gatewayUrl: string; readonly agentToken: SettingsSecretValue } | undefined,
   environment: NodeJS.ProcessEnv,
 ) {
-  if (saved?.agentToken && sameOrigin(saved.gatewayUrl, gatewayUrl))
+  if (saved?.agentToken && sameOrigin(saved.gatewayUrl, gatewayUrl)) {
     return {
       agentToken: yield* requireSettingsSecret(secrets, saved.agentToken),
       source: 'settings' as const,
     };
+  }
   const machine = machineSimlockToken(environment);
   return machine && sameOrigin(machine.gatewayUrl, gatewayUrl)
     ? { agentToken: machine.agentToken, source: 'env' as const }
@@ -196,8 +197,9 @@ export const resolveSimlockToken = Effect.fn('SimlockDeviceHost.resolveToken')(f
 /** What went wrong talking to a gateway, without the gateway's own text. */
 export const describeGatewayFailure = (cause: unknown, gatewayUrl: string, tokenOwner: string) => {
   if (Cause.isTimeoutError(cause)) return `Could not reach the Simlock gateway at ${gatewayUrl}.`;
-  if (!HttpClientError.isHttpClientError(cause))
+  if (!HttpClientError.isHttpClientError(cause)) {
     return `The Simlock gateway at ${gatewayUrl} sent an answer T3 could not read.`;
+  }
   if (cause.reason._tag === 'StatusCodeError') {
     const status = cause.reason.response.status;
     return status === 401 || status === 403
@@ -376,8 +378,9 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
     for (const device of status.devices ?? []) {
       const { platform, model, osVersion } = device.spec;
       if (!device.physical || (platform !== 'ios' && platform !== 'android')) continue;
-      if (device.class !== undefined && device.class !== 'phone' && device.class !== 'tablet')
+      if (device.class !== undefined && device.class !== 'phone' && device.class !== 'tablet') {
         continue;
+      }
       if (!LEASABLE_PHONE_STATES.has(device.state)) continue;
       if (device.workerId !== undefined && !usableWorkers.has(device.workerId)) continue;
       const id = catalogId(platform, model, osVersion);
@@ -408,8 +411,9 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
       if (
         (entry.platform !== 'ios' && entry.platform !== 'android') ||
         entry.virtualDevices === false
-      )
+      ) {
         return null;
+      }
       const platform: DevicePlatform = entry.platform;
       return Object.entries(entry.modelRuntimes).flatMap(([model, runtimes]) => {
         const kind = entry.modelClasses?.[model];
@@ -605,8 +609,9 @@ export const make = Effect.fn('SimlockDeviceHost.make')(function* (
         installDirectory,
         token: agentToken,
       };
-      if (stops !== stopsAtOpen)
+      if (stops !== stopsAtOpen) {
         return yield* unavailable('Device support stopped while the device was opening.');
+      }
       leases.set(opened.leaseId, opened);
       yield* FiberMap.run(keepAlive, opened.leaseId, renewLoop(opened));
       return opened.leaseId;

@@ -247,8 +247,11 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
     );
-    if (sameProjectFolders(mergeProjectFolders(discovered, row.trackedFolders), row.trackedFolders))
+    if (
+      sameProjectFolders(mergeProjectFolders(discovered, row.trackedFolders), row.trackedFolders)
+    ) {
       return;
+    }
     const command = {
       type: 'project.meta.update',
       commandId: CommandId.make(`project-folders:${row.projectId}:${now}`),
@@ -256,8 +259,9 @@ export const make = Effect.gen(function* () {
     } as const;
     // `row` was read before the scan: an update since then may have added or removed a folder.
     yield* commit(command, (current) => {
-      if (current?.deletedAt !== null || current.workspaceRoot !== row.workspaceRoot)
+      if (current?.deletedAt !== null || current.workspaceRoot !== row.workspaceRoot) {
         return Effect.succeed(null);
+      }
       const trackedFolders = mergeProjectFolders(discovered, current.trackedFolders);
       return Effect.succeed(
         sameProjectFolders(trackedFolders, current.trackedFolders)
@@ -678,8 +682,9 @@ export const make = Effect.gen(function* () {
             untracked.size === 0 &&
             tracking.length === 0 &&
             root === current.workspaceRoot
-          )
+          ) {
             return command;
+          }
           const listed: readonly ProjectTrackedFolder[] =
             input.trackedFolders ?? current.trackedFolders;
           const kept = listed.filter(

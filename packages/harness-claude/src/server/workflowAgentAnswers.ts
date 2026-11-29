@@ -16,8 +16,9 @@ export function mergeWorkflowAgentMetadata(
       field(entry, 'type') !== 'assistant' ||
       field(entry, 'isMeta') === true ||
       field(entry, 'isApiErrorMessage') === true
-    )
+    ) {
       continue;
+    }
     const message = field(entry, 'message');
     const messageId = text(field(message, 'id'));
     const effort = text(field(entry, 'effort'));

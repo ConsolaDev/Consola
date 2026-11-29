@@ -357,8 +357,9 @@ export function extractXAiKilledBackgroundTasks(toolCall: AcpToolCallState): Rea
   if (toolCall.status !== 'completed') return [];
   // Grok nests the outcome under Result; only a missing, killed or already_exited one ends the task.
   const outcome = rawOutput?.outcome ?? unknownRecord(rawOutput?.Result)?.outcome;
-  if (!legacy && outcome !== undefined && outcome !== 'killed' && outcome !== 'already_exited')
+  if (!legacy && outcome !== undefined && outcome !== 'killed' && outcome !== 'already_exited') {
     return [];
+  }
   const taskIds: string[] = [];
   const push = (value: unknown) => {
     const id = nonEmptyString(value);

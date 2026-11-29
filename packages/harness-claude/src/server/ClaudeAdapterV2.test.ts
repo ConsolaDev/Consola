@@ -3108,9 +3108,9 @@ describe('ClaudeAdapterV2 attachments', () => {
             ['aggregate-pages', 'delivery-failure'].includes(scenario) ? 1 : 0,
             scenario,
           );
-          if (scenario === 'text-only')
+          if (scenario === 'text-only') {
             assert.equal(sent, ultrathink ? 'Ultrathink:\nContinue.' : 'Continue.');
-          else assert.include(JSON.stringify(sent), JSON.stringify(documentPath).slice(1, -1));
+          } else assert.include(JSON.stringify(sent), JSON.stringify(documentPath).slice(1, -1));
         }
       }).pipe(
         Effect.provide(
@@ -5076,8 +5076,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
               (entry) => entry.type === 'provider_thread.updated',
             );
             assert.equal(event?.type, 'provider_thread.updated');
-            if (event?.type !== 'provider_thread.updated')
+            if (event?.type !== 'provider_thread.updated') {
               return yield* Effect.die('Missing persisted thread');
+            }
             const budget = event.providerThread.nativeMetadata?.claudeAttachmentBudget;
             assert.isDefined(budget);
             if (outcome === 'compacted') assert.deepEqual(budget, { bytesUsed: 0, pagesUsed: 0 });
@@ -6213,8 +6214,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           });
           const parentResult = yield* Fiber.join(parentPermission.decision);
           assert.equal(parentResult?.behavior, 'allow');
-          if (parentResult?.behavior === 'allow')
+          if (parentResult?.behavior === 'allow') {
             assert.equal(parentResult.toolUseID, 'parent-command');
+          }
         }).pipe(
           Effect.scoped,
           Effect.provide(
@@ -6244,8 +6246,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           ),
         );
         assert.equal(result?.behavior, 'deny');
-        if (result?.behavior === 'deny')
+        if (result?.behavior === 'deny') {
           assert.include(result.message, 'captured your proposed plan');
+        }
         const event = yield* Queue.take(turn.planReceipts);
         assert.equal(event.plan.kind, 'proposed_plan');
         assert.equal(event.plan.kind === 'proposed_plan' ? event.plan.markdown : '', markdown);
@@ -9831,7 +9834,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         assert.equal(harness.offeredMessages[1]?.priority, 'next');
       }
       const partialText = 'The audit covers the `integ';
-      if (!queryExits)
+      if (!queryExits) {
         yield* Queue.offer(
           harness.sdkMessages,
           makeAssistantTextFrame({
@@ -9839,6 +9842,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
             text: partialText,
           }),
         );
+      }
       yield* harness.offerAndWait(
         makeResultFrame({
           uuid: '00000000-0000-4000-8000-000000000901',
@@ -9886,7 +9890,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         );
       }
       if (steered) {
-        if (!queryExits)
+        if (!queryExits) {
           assert.isTrue(
             harness.events.some(
               (event) =>
@@ -9895,6 +9899,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
                 event.turnItem.text === WAKE_ASSISTANT_TEXT,
             ),
           );
+        }
         const completed = harness.events.findLast(
           (event) => event.type === 'provider_turn.updated',
         );
@@ -11638,8 +11643,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           ],
         }),
         makeResultFrame({ uuid: '00000000-0000-4000-8000-000000000691', result: 'Done.' }),
-      ])
+      ]) {
         yield* Queue.offer(harness.sdkMessages, frame);
+      }
       assert.equal((yield* Queue.take(harness.terminalReceipts)).status, 'completed');
       assert.deepEqual(reportedContextTokens(harness.events), [545_196, 545_196]);
     }).pipe(
@@ -14438,8 +14444,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         (event) =>
           event.type === 'provider_turn.updated' && event.providerTurn.status === 'running',
       );
-      if (active?.type !== 'provider_turn.updated')
+      if (active?.type !== 'provider_turn.updated') {
         return yield* Effect.die('Missing running native turn');
+      }
       // The CLI has not confirmed the Stop when the budget passes.
       yield* harness.runtime
         .interruptTurn({
@@ -16294,8 +16301,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         (event) =>
           event.type === 'provider_turn.updated' && event.providerTurn.status === 'running',
       );
-      if (active?.type !== 'provider_turn.updated')
+      if (active?.type !== 'provider_turn.updated') {
         return yield* Effect.die('Missing running native turn');
+      }
       yield* harness.offerAndWait(
         claudeSdkFrame({
           type: 'assistant',
@@ -16396,8 +16404,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         (event) =>
           event.type === 'provider_turn.updated' && event.providerTurn.status === 'running',
       );
-      if (active?.type !== 'provider_turn.updated')
+      if (active?.type !== 'provider_turn.updated') {
         return yield* Effect.die('Missing running native turn');
+      }
       const stop = yield* harness.runtime
         .interruptTurn({
           providerThread: harness.providerThread,
@@ -19347,7 +19356,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           }),
         );
         yield* harness.offerAndWait(wakeTaskStarted);
-        if (emptyLevel === 'sibling')
+        if (emptyLevel === 'sibling') {
           yield* harness.offerAndWait(
             claudeSdkFrame({
               ...wakeTaskStarted,
@@ -19356,6 +19365,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
               uuid: '00000000-0000-4000-8000-000000000205',
             }),
           );
+        }
         const awaitBackgroundTasks = harness.runtime.awaitBackgroundTasks;
         assert.isDefined(awaitBackgroundTasks);
         yield* awaitBackgroundTasks!({
@@ -19366,8 +19376,9 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         yield* Queue.offer(harness.sdkMessages, turnOneResult);
         yield* harness.awaitTerminal(1);
         const afterFirstTurn = harness.events.length;
-        if (emptyLevel === 'before' || emptyLevel === 'sibling')
+        if (emptyLevel === 'before' || emptyLevel === 'sibling') {
           yield* harness.offerAndWait(emptyRoster);
+        }
         yield* harness.offerAndWait(wakeNotification);
         if (emptyLevel === 'after') yield* harness.offerAndWait(emptyRoster);
         // Query replacement reads the internal roster, which the exit already cleared.

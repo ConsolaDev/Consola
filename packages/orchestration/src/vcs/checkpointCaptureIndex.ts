@@ -78,8 +78,9 @@ export const lastConfigValue = (stdout: string, key: string) => {
   let value: string | null | undefined;
   for (const record of stdout.split('\0')) {
     const newline = record.indexOf('\n');
-    if ((newline === -1 ? record : record.slice(0, newline)) === key)
+    if ((newline === -1 ? record : record.slice(0, newline)) === key) {
       value = newline === -1 ? null : record.slice(newline + 1);
+    }
   }
   return value;
 };

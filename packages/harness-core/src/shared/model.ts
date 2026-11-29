@@ -314,8 +314,9 @@ function getReportedOptionValue(
     selection.instanceId !== reportedSelection.instanceId ||
     selection.model !== reportedSelection.model ||
     selection.options?.some((option) => option.id === id)
-  )
+  ) {
     return undefined;
+  }
   return getRawSelectionValueById(reportedSelection.options, id);
 }
 

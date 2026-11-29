@@ -512,12 +512,14 @@ export function missingInterruptRequests<Row extends HistoryRow>(
 ): Row[] {
   const runs = new Set<string>();
   for (const row of page) {
-    if (row.item.type === 'run_interrupt_result' && row.item.runId != null)
+    if (row.item.type === 'run_interrupt_result' && row.item.runId != null) {
       runs.add(row.item.runId);
+    }
   }
   for (const row of page) {
-    if (row.item.type === 'run_interrupt_request' && row.item.runId != null)
+    if (row.item.type === 'run_interrupt_request' && row.item.runId != null) {
       runs.delete(row.item.runId);
+    }
   }
   if (runs.size === 0) return [];
   return items.filter(

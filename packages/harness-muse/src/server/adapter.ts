@@ -315,8 +315,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
       input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
     ) {
       if (!options.settings.enabled) return yield* protocolError('Muse Code is disabled');
-      if (input.runtimePolicy.interactionMode === 'plan')
+      if (input.runtimePolicy.interactionMode === 'plan') {
         return yield* protocolError('Muse Code does not support dedicated Plan mode');
+      }
       const scope = yield* Effect.scope;
       // Native realpath also corrects filesystem case, which Muse validates.
       const requestedCwd = input.runtimePolicy.cwd ?? providerHost.paths.cwd;
@@ -670,7 +671,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
         if (settled && !agentEndedAt.has(endKey)) agentEndedAt.set(endKey, time);
         if (!settled) agentEndedAt.delete(endKey);
         const completedAt = settled ? (agentEndedAt.get(endKey) ?? time) : null;
-        if (!agentTitles.has(endKey))
+        if (!agentTitles.has(endKey)) {
           agentTitles.set(
             endKey,
             subagentThreadTitle({
@@ -680,6 +681,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               ordinal: childrenByItemId.size + 1,
             }),
           );
+        }
         const title = agentTitles.get(endKey)!;
         const context = yield* ensureChildContext(
           turn,
@@ -794,14 +796,15 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           item.tool &&
           TOOLS_WITH_NATIVE_ROWS.has(item.tool) &&
           item.status !== 'failed'
-        )
+        ) {
           return;
+        }
         const time = yield* DateTime.now;
         const status = terminal ?? itemStatus(item);
         if (item.kind === 'subagent' || item.kind === 'workflow') {
           const wasRunning = observedChildren.has(item.itemId);
           if (status === 'running') observedChildren.set(item.itemId, turn);
-          else if (observedChildren.delete(item.itemId) && active !== turn)
+          else if (observedChildren.delete(item.itemId) && active !== turn) {
             finishedBackground.push({
               kind: item.kind === 'subagent' ? 'subagent' : 'background_task',
               label: item.objective ?? item.entryId ?? item.fallbackText,
@@ -812,6 +815,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
                     ? 'cancelled'
                     : 'failed',
             });
+          }
           const running = observedChildren.has(item.itemId);
           // Muse reveals a subagent's ids over several revisions, so a running child is
           // relisted whenever the id its turn item carries moves.
@@ -1051,16 +1055,19 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
             item.status === 'inProgress' &&
             status === 'completed' &&
             disposition === 'reusable'
-          )
+          ) {
             continue;
-          if (turn.dirty.has(item.itemId) || item.status === 'inProgress')
+          }
+          if (turn.dirty.has(item.itemId) || item.status === 'inProgress') {
             yield* publishItem(turn, item, item.status === 'inProgress' ? status : undefined);
+          }
         }
         turn.dirty.clear();
         // A failed turn has its own failure row; its retry rows only record that retrying stopped.
         yield* settleRetries(turn, status === 'completed' ? 'completed' : 'interrupted');
-        for (const entry of pending.values())
+        for (const entry of pending.values()) {
           if (entry.request.providerTurnId !== null) yield* resolvePending(entry, 'cancelled');
+        }
         turn.providerTurn = { ...turn.providerTurn, status, completedAt };
         lastProviderTurn = turn.providerTurn;
         yield* emit({
@@ -1207,8 +1214,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           (!child && !turn) ||
           native.value.sessionId !== nativeSessionId ||
           (turn && native.value.turnId && !owns(turn, native.value.turnId))
-        )
+        ) {
           return;
+        }
         const nativeId =
           native.type === 'approval' ? native.value.approvalId : native.value.userInputId;
         if (turn?.settledRequests.has(`${native.type}:${nativeId}`)) return;
@@ -1335,17 +1343,19 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
         };
         pending.set(requestId, entry);
         if (entry.shown) yield* showRequest(entry);
-        if (autoApprove)
+        if (autoApprove) {
           yield* decideApproval(entry, 'accept').pipe(
             Effect.catch(() =>
               Effect.gen(function* () {
                 // Native updates may settle or replace this entry while the RPC is in flight.
-                if (!closed && !broken && pending.get(requestId) === entry)
+                if (!closed && !broken && pending.get(requestId) === entry) {
                   yield* showRequest(entry);
+                }
               }).pipe(eventPermit.withPermits(1)),
             ),
             Effect.forkIn(scope),
           );
+        }
       });
       const handleRequestEvent = Effect.fnUntraced(function* (
         method: string,
@@ -1362,8 +1372,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
                   entry.native.type === 'approval' &&
                   entry.native.value.approvalId === params.approvalId,
               )
-            )
+            ) {
               return;
+            }
             return yield* publishRequest({
               type: 'approval',
               value: yield* decode(MuseApproval, params),
@@ -1376,10 +1387,11 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           case 'approval/resolved':
           case 'userInput/settled': {
             const id = method === 'approval/resolved' ? params.approvalId : params.userInputId;
-            if (typeof id === 'string')
+            if (typeof id === 'string') {
               turn?.settledRequests.add(
                 `${method === 'approval/resolved' ? 'approval' : 'question'}:${id}`,
               );
+            }
             const entry = [...pending.values()].find(
               (candidate) => candidate.request.nativeRequestRef?.nativeId === id,
             );
@@ -1391,8 +1403,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               if (!entry.response && native) entry.response = { decision: native };
               yield* resolvePending(entry, 'resolved');
             }
-            if (![...pending.values()].some((candidate) => candidate.shown))
+            if (![...pending.values()].some((candidate) => candidate.shown)) {
               yield* updateSession(active ? 'running' : 'ready');
+            }
           }
         }
       });
@@ -1407,8 +1420,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           return;
         }
         if (params.sessionId !== nativeSessionId) return;
-        if (method === 'view/gap')
+        if (method === 'view/gap') {
           return yield* protocolError('Muse delivery gap requires session recovery');
+        }
         if (method === 'session/contextUsage') {
           const usage = yield* decode(MuseContextUsage, params);
           const currentTurn = active?.providerTurn ?? lastProviderTurn;
@@ -1447,8 +1461,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           }
         }
         // Child approvals use their own run IDs and can outlive turns; bypass turn routing.
-        if (params.subagentOrigin !== undefined && method.startsWith('approval/'))
+        if (params.subagentOrigin !== undefined && method.startsWith('approval/')) {
           return yield* handleRequestEvent(method, params, undefined);
+        }
         if (
           method === 'turn/started' &&
           typeof params.turnId === 'string' &&
@@ -1460,7 +1475,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
             const held = { nativeId: params.turnId, events: [] };
             wake = held;
             const notification = backgroundWorkNotification(finishedBackground.splice(0));
-            if (thread?.appThreadId && options.continuationRequests)
+            if (thread?.appThreadId && options.continuationRequests) {
               yield* options.continuationRequests.offer({
                 threadId: thread.appThreadId,
                 providerThreadId: thread.id,
@@ -1474,6 +1489,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
                     if (wake === held) wake = undefined;
                   }),
               });
+            }
           }
         }
         // Muse compacts the latest run, which can be the held wake; its compaction item ends this turn.
@@ -1490,8 +1506,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
         }
         const turn = active;
         if (!turn) return;
-        if (typeof params.turnId === 'string' && !owns(turn, params.turnId) && !turn.compact)
+        if (typeof params.turnId === 'string' && !owns(turn, params.turnId) && !turn.compact) {
           return;
+        }
         switch (method) {
           case 'item/started':
           case 'item/updated':
@@ -1501,12 +1518,14 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               item.turnId &&
               !owns(turn, item.turnId) &&
               !(turn.compact && item.kind === 'compaction')
-            )
+            ) {
               return;
+            }
             const previous = turn.items.get(item.itemId);
             if (previous && previous.revision >= item.revision) return;
-            if (method === 'item/started' && MODEL_OUTPUT_KINDS.has(item.kind))
+            if (method === 'item/started' && MODEL_OUTPUT_KINDS.has(item.kind)) {
               yield* settleRetries(turn, 'completed');
+            }
             turn.items.set(item.itemId, item);
             turn.dirty.delete(item.itemId);
             yield* publishItem(turn, item);
@@ -1530,9 +1549,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
             const field = delta.field ?? 'text';
             let item = previous;
             if (field === 'text') item = { ...previous, text: (previous.text ?? '') + delta.delta };
-            else if (field === 'output' || field === 'visibleOutput')
+            else if (field === 'output' || field === 'visibleOutput') {
               item = { ...previous, visibleOutput: (previous.visibleOutput ?? '') + delta.delta };
-            else if (field.startsWith('summary.')) {
+            } else if (field.startsWith('summary.')) {
               const index = Number(field.slice(8));
               if (Number.isSafeInteger(index) && index >= 0 && index < 100) {
                 const summary = [...(previous.summary ?? [])];
@@ -1770,11 +1789,12 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
             } else if (entry.epoch === hostEpoch) {
               if (entry.type === 'failure') yield* failHost(entry.cause);
               else {
-                if (options.nativeEventLogger && entry.method !== 'item/delta')
+                if (options.nativeEventLogger && entry.method !== 'item/delta') {
                   yield* options.nativeEventLogger.write(
                     { provider: 'muse', method: entry.method, params: entry.params },
                     input.threadId,
                   );
+                }
                 yield* handleNotification(entry.method, entry.params).pipe(
                   Effect.catch((cause) =>
                     INFORMATIONAL_NOTIFICATIONS.has(entry.method)
@@ -1866,17 +1886,19 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           Queue.offerUnsafe(inbox, { type: 'failure', cause, epoch });
         });
         created.connection.onServerRequest(async (request) => {
-          if (request.method === 'approval/request' || request.method === 'userInput/request')
+          if (request.method === 'approval/request' || request.method === 'userInput/request') {
             return {};
+          }
           throw new Error(`Unsupported Muse server request: ${request.method}`);
         });
         void created.connection.closed.then(() => {
-          if (!closed && epoch === hostEpoch)
+          if (!closed && epoch === hostEpoch) {
             Queue.offerUnsafe(inbox, {
               type: 'failure',
               cause: new Error('Muse connection closed unexpectedly'),
               epoch,
             });
+          }
         });
         const reportExit = (exit: ProcessExit) => {
           if (!closed && epoch === hostEpoch) {
@@ -1914,8 +1936,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
       const register = Effect.fnUntraced(function* (
         args: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
       ) {
-        if (closed || (broken && !relaunchable))
+        if (closed || (broken && !relaunchable)) {
           return yield* protocolError('Muse host is unavailable; reopen the session');
+        }
         if (broken) {
           yield* Effect.logWarning('Relaunching the Muse host after a failure');
           yield* launchHost();
@@ -1925,14 +1948,16 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           nativeSessionId = undefined;
           yield* updateSession('ready', null);
         }
-        if (active)
+        if (active) {
           return yield* protocolError('Cannot change Muse sessions during an active turn');
+        }
         const existing = args.existingProviderThread;
         if (
           existing &&
           (existing.driver !== MUSE_PROVIDER || existing.providerInstanceId !== options.instanceId)
-        )
+        ) {
           return yield* protocolError('Muse thread belongs to another provider instance');
+        }
         const requestedId = existing
           ? (existing.nativeThreadRef?.nativeId ?? undefined)
           : input.initialNativeThreadId;
@@ -1940,17 +1965,19 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           thread &&
           (!requestedId || requestedId === nativeSessionId) &&
           thread.appThreadId === args.threadId
-        )
+        ) {
           return thread;
+        }
         if (thread) return yield* protocolError('Open a new host to attach another Muse session');
         let missingNativeSession = false;
         return yield* Effect.gen(function* () {
           nativeSessionId = requestedId ?? host.connection.mintCommandId();
           const mcpSession = yield* mcpSessions.read(args.threadId);
-          if (mcpSession && !host.initializeResult.grantedCapabilities.includes('sessionMcp'))
+          if (mcpSession && !host.initializeResult.grantedCapabilities.includes('sessionMcp')) {
             return yield* protocolError(
               'Update Muse Code to a version that supports session MCP servers',
             );
+          }
           const config = mcpSession
             ? {
                 mcpServers: {
@@ -1990,16 +2017,19 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
             Effect.flatMap((value) => decode(MuseSessionResult, value)),
             Effect.ensuring(Effect.suspend(() => reportStartupPhase(undefined))),
           );
-          if (result.session.sessionId !== nativeSessionId)
+          if (result.session.sessionId !== nativeSessionId) {
             return yield* protocolError('Muse returned a different session identity');
-          if (result.history?.noneReason === 'projectionUnavailable')
+          }
+          if (result.history?.noneReason === 'projectionUnavailable') {
             return yield* protocolError(
               'Muse cannot stream this session because its live view is unavailable',
             );
-          if (requestedId)
+          }
+          if (requestedId) {
             yield* request('session/setApprovalMode', {
               mode: museApprovalMode(args.runtimePolicy.runtimeMode),
             });
+          }
           const createdAt = yield* DateTime.now;
           thread = existing
             ? {
@@ -2058,7 +2088,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           resolveExtractedTextPath: providerHost.resolveExtractedTextPath,
         });
         if (text) parts.push({ type: 'text', text });
-        for (const attachment of message.attachments)
+        for (const attachment of message.attachments) {
           if (isProviderNativeImageAttachment(attachment)) {
             const path = providerHost.resolveAttachmentPath(attachment);
             if (!path) return yield* protocolError('Muse image attachment is missing');
@@ -2071,6 +2101,7 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               mediaType: attachment.mimeType,
             });
           }
+        }
         if (!parts.length) return yield* protocolError('Muse needs text or an image');
         return parts;
       });
@@ -2081,8 +2112,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
         candidate.appThreadId === thread.appThreadId &&
         candidate.nativeThreadRef?.nativeId === nativeSessionId;
       const selectionEffort = Effect.fnUntraced(function* (selection: ModelSelection) {
-        if (selection.instanceId !== options.instanceId)
+        if (selection.instanceId !== options.instanceId) {
           return yield* protocolError('Model selection belongs to another Muse instance');
+        }
         const catalog = options.modelCatalog ? yield* options.modelCatalog : [];
         const model = yield* resolveModel(selection);
         const selected = getModelSelectionStringOptionValue(selection, 'reasoningEffort');
@@ -2095,18 +2127,22 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
         turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         compact = false,
       ) {
-        if (!validateThread(turnInput.providerThread) || broken || closed)
+        if (!validateThread(turnInput.providerThread) || broken || closed) {
           return yield* protocolError('Muse thread is not attached to this host');
-        if (active)
+        }
+        if (active) {
           return yield* new ProviderAdapter.ProviderAdapterProtocolError({
             driver: MUSE_PROVIDER,
             detail: 'Muse already has an active turn; queue through the orchestrator',
             reason: 'previous_turn_active',
           });
-        if (turnInput.runtimePolicy.interactionMode === 'plan')
+        }
+        if (turnInput.runtimePolicy.interactionMode === 'plan') {
           return yield* protocolError('Muse does not support dedicated Plan mode');
-        if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode)
+        }
+        if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode) {
           return yield* protocolError('Runtime policy changes require a fresh Muse host');
+        }
         const continuation =
           turnInput.message.createdBy === 'agent' &&
           turnInput.message.creationSource === 'provider';
@@ -2177,8 +2213,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
           if (held) wake = undefined;
           if (continuation && !held) return yield* finish(turn, 'completed');
           if (held && !continuation) turn.joined.add(held.nativeId);
-          for (const [method, data] of held?.events ?? [])
+          for (const [method, data] of held?.events ?? []) {
             yield* handleNotification(method, data).pipe(Effect.catch(failHost));
+          }
         }).pipe(eventPermit.withPermits(1));
         if (continuation) return;
         yield* Effect.gen(function* () {
@@ -2195,8 +2232,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               ),
               Effect.catch((error) => (broken ? Effect.fail(error) : Effect.succeed(error.detail))),
             );
-            if (declined !== undefined)
+            if (declined !== undefined) {
               yield* eventPermit.withPermits(1)(finish(turn, 'failed', declined));
+            }
           } else {
             const extraWorkspaceRoots = yield* Effect.forEach(
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
@@ -2255,8 +2293,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
         const result = yield* request('session/read', { excludeItems: false }, false).pipe(
           Effect.flatMap((value) => decode(MuseSessionResult, value)),
         );
-        if (result.session.sessionId !== nativeSessionId)
+        if (result.session.sessionId !== nativeSessionId) {
           return yield* protocolError('Muse snapshot belongs to a different session');
+        }
         const items = result.history?.items ?? result.history?.snapshot?.state.items ?? [];
         const now = yield* DateTime.now;
         return {
@@ -2354,15 +2393,17 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               turn.providerTurn.id !== args.providerTurnId ||
               !validateThread(args.providerThread) ||
               turn.compact
-            )
+            ) {
               return yield* protocolError('This Muse turn cannot be steered');
+            }
             const parts = yield* prompt(args.message);
             const result = yield* request('turn/steer', {
               expectedTurnId: turn.nativeId,
               input: parts,
             }).pipe(Effect.flatMap((value) => decode(MuseTurnStartResult, value)));
-            if (result.turnId !== turn.nativeId)
+            if (result.turnId !== turn.nativeId) {
               return yield* protocolError('Muse steering targeted a different turn');
+            }
           },
           (effect, args) =>
             effect.pipe(
@@ -2387,14 +2428,16 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               args.requestRuntimeRestart === true &&
               observedChildren.size === 0 &&
               wake === undefined
-            )
+            ) {
               return;
+            }
             if (
               !turn ||
               turn.providerTurn.id !== args.providerTurnId ||
               !validateThread(args.providerThread)
-            )
+            ) {
               return yield* protocolError('This Muse turn is no longer active');
+            }
             turn.interruptRequested = true;
             if (turn.compact) {
               yield* eventPermit.withPermits(1)(
@@ -2416,8 +2459,9 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
               return;
             }
             // Muse runs a joined turn first, so Stop must end it too.
-            for (const joined of turn.joined)
+            for (const joined of turn.joined) {
               yield* request('turn/interrupt', { turnId: joined }).pipe(Effect.ignore);
+            }
             yield* request('turn/interrupt', { turnId: turn.nativeId });
             yield* Deferred.await(turn.done).pipe(
               Effect.timeout(options.requestTimeoutMs ?? 30_000),
@@ -2454,17 +2498,19 @@ export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
                   question.options.some((option) => option.label === value),
                 );
                 const freeText = values.filter((value) => !selected.includes(value)).join('\n');
-                if (freeText.length > 500 || (!freeText && !selected.length))
+                if (freeText.length > 500 || (!freeText && !selected.length)) {
                   return yield* protocolError(
                     'Muse needs a nonempty answer with at most 500 custom characters',
                   );
+                }
                 if (
                   (question.selection.mode === 'single' && selected.length > 1) ||
                   (selected.length > 0 &&
                     (selected.length < (question.selection.minSelections ?? 0) ||
                       selected.length > (question.selection.maxSelections ?? Infinity)))
-                )
+                ) {
                   return yield* protocolError('Muse question selection count is invalid');
+                }
                 answers.push({
                   questionId: question.id,
                   ...(selected.length

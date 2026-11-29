@@ -1842,8 +1842,9 @@ function pendingRuntimeRequestSummary(
 function secretRequestAsPendingInput(
   item: OrchestrationV2TurnItem | null,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
-  if ((item?.type !== 'secret_request' && item?.type !== 'link_request') || item.nodeId === null)
+  if ((item?.type !== 'secret_request' && item?.type !== 'link_request') || item.nodeId === null) {
     return null;
+  }
   return {
     id: RuntimeRequestId.make(item.id),
     kind: 'user_input',
@@ -5544,8 +5545,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 for (const binding of bindings) unreadable.add(ThreadId.make(binding.thread_id));
               } else {
                 if (row.thread_id !== null) unreadable.add(ThreadId.make(row.thread_id));
-                if (row.target_thread_id !== null)
+                if (row.target_thread_id !== null) {
                   unreadable.add(ThreadId.make(row.target_thread_id));
+                }
               }
               if (table.name === 'provider_threads') {
                 const owners = yield* sql<{ readonly thread_id: string }>`
@@ -6296,8 +6298,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread_id = ${threadId} AND status = 'running' ORDER BY ordinal ASC LIMIT 1`;
             const run =
               rows[0] === undefined ? undefined : yield* decodeRunPayload(rows[0].payload_json);
-            if (run === undefined)
+            if (run === undefined) {
               return { run, providerThread: undefined, providerTurn: undefined };
+            }
             const threadRows =
               yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_provider_threads WHERE provider_thread_id = ${run.providerThreadId}`;
             const turnRows =
@@ -6371,8 +6374,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           Effect.gen(function* () {
             yield* requireThread(threadId);
             const request = yield* getRuntimeRequest(threadId, requestId);
-            if (request === undefined)
+            if (request === undefined) {
               return { request, node: undefined, item: undefined, session: undefined };
+            }
             const nodeRows =
               yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_nodes
           WHERE thread_id = ${threadId} AND node_id = ${request.nodeId}`;
@@ -6604,8 +6608,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               checkpoint.status === 'stale' ||
               providerThread.id !== thread.activeProviderThreadId ||
               providerThread.providerInstanceId !== thread.modelSelection.instanceId
-            )
+            ) {
               return context;
+            }
 
             const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
             const [attemptRows, runRows, sessionRows, rolledBackAttempts, staleRows] =
@@ -7081,8 +7086,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getMessagesById = Effect.fn('ProjectionStore.getMessagesById')(
       function* (threadId: ThreadId, messageIds: readonly MessageId[]) {
-        if (messageIds.length === 0)
+        if (messageIds.length === 0) {
           return new Map<MessageId, OrchestrationV2ConversationMessage>();
+        }
         const rows = yield* sql<PayloadRow>`
           SELECT message.payload_json
           FROM json_each(${encodeIdList([...new Set(messageIds)])}) AS requested
@@ -7154,8 +7160,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           },
         );
         const attemptTurnId = records.attempts[0]?.providerTurnId;
-        if (records.providerTurns.length > 0 || attemptTurnId == null)
+        if (records.providerTurns.length > 0 || attemptTurnId == null) {
           return { ...controls, ...records };
+        }
         // A steered run's attempt can point at a provider turn that another attempt started.
         const { providerTurns } = yield* getThreadRecords(threadId, ['providerTurns'], {
           providerTurnIds: [attemptTurnId],
@@ -7186,8 +7193,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           Effect.gen(function* () {
             const projection = yield* getThreadProjection(threadId);
             // Deletion keeps the rows for surviving forks; a client reads the thread as gone.
-            if (projection.thread.deletedAt !== null)
+            if (projection.thread.deletedAt !== null) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+            }
             const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
             SELECT MAX(sequence) AS snapshot_sequence
             FROM orchestration_events
@@ -7281,8 +7289,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         });
         const visible = local.filter((row) => isVisible(row.item));
         const fork = inheritedRunFork(records.thread);
-        if (fork === null || seen.has(fork.threadId))
+        if (fork === null || seen.has(fork.threadId)) {
           return { records, threadIds: [threadId], local, visible };
+        }
         const source = yield* readTimelineIndex(
           fork.threadId,
           new Set([...seen, threadId]),
@@ -7375,8 +7384,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         timelineIndexes.delete(key);
         timelineIndexes.set(key, { sequence, index });
         const oldest = timelineIndexes.keys().next();
-        if (timelineIndexes.size > TIMELINE_INDEX_CACHE_LIMIT && oldest.done !== true)
+        if (timelineIndexes.size > TIMELINE_INDEX_CACHE_LIMIT && oldest.done !== true) {
           timelineIndexes.delete(oldest.value);
+        }
         return index;
       },
     );
@@ -7476,8 +7486,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       if (
         cached !== undefined &&
         (yield* latestThreadEventSequence(threadId, cached.index.threadIds)) === cached.sequence
-      )
+      ) {
         return null;
+      }
       // Checked in SQL, so a fork loads no runs and no thread here before the full index does.
       const ownRowsOnly = yield* sql`
         SELECT 1 FROM orchestration_v2_projection_threads
@@ -7870,8 +7881,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : null;
             const full =
               local === null ? yield* readSnapshotTimelineIndex(threadId, withWork) : null;
-            if ((local ?? full)?.records.thread.deletedAt !== null)
+            if ((local ?? full)?.records.thread.deletedAt !== null) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+            }
             const revisions = yield* sql<{
               sequence: number;
             }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
@@ -7984,8 +7996,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND item.run_id IS json_extract(wanted.value, '$.id')
           WHERE item.status = 'completed' AND item.inline_work_output = 1`;
                 if (found.length === 0) break;
-                for (const row of found)
+                for (const row of found) {
                   persistentOutputs.add(`${row.thread_id}:${row.turn_item_id}`);
+                }
                 selection = yield* select(
                   indexed.map((row) =>
                     persistentOutputs.has(`${row.sourceThreadId}:${row.sourceItemId}`)
@@ -8153,8 +8166,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread_id = ${threadId} AND ordinal >= ${start} AND ordinal <= ${last.ordinal}
           ORDER BY ordinal ASC, turn_item_id ASC`;
         for (const row of span) {
-          if (!hiddenIds.has(row.turn_item_id))
+          if (!hiddenIds.has(row.turn_item_id)) {
             positions.set(row.turn_item_id, base + positions.size);
+          }
         }
       }
       const rows = candidates.map((item, offset) => ({
@@ -8308,7 +8322,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             );
             const items = yield* Effect.forEach(page, (row) =>
               Effect.gen(function* () {
-                if (row.synthetic !== undefined)
+                if (row.synthetic !== undefined) {
                   return {
                     position: row.position,
                     sourceThreadId: row.sourceThreadId,
@@ -8316,12 +8330,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     visibility: row.visibility,
                     item: row.synthetic,
                   };
+                }
                 const payload = byIdentity.get(`${row.sourceThreadId}:${row.sourceItemId}`);
-                if (payload === undefined)
+                if (payload === undefined) {
                   return yield* new ProjectionStoreReadError({
                     threadId,
                     cause: 'Timeline item disappeared during snapshot',
                   });
+                }
                 const item = yield* decodeTurnItemPayload(payload).pipe(
                   Effect.mapError(
                     (cause) =>
@@ -8379,8 +8395,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : {}),
               ...(historyAnchor === undefined ? {} : { historyAnchor }),
             });
-            if (projection.thread.deletedAt !== null)
+            if (projection.thread.deletedAt !== null) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+            }
             // Pending requests outlive their turn's window; clients read their prompt from the card.
             const retainedIds = new Set(projection.turnItems.map((item) => item.id));
             const pendingCards = (yield* decodeRows(

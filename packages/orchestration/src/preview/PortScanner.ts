@@ -719,8 +719,9 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       readable.some(
         (table) => !/^\s*sl\s+local_address\s+(?:rem|remote)_address\s+st\s/.test(table),
       )
-    )
+    ) {
       return null;
+    }
     const listeners = readable.flatMap(parseProcNetTcp);
     const known = yield* Ref.get(socketOwnersRef);
     const knownMisses = yield* Ref.get(socketOwnerMissesRef);

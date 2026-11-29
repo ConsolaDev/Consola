@@ -1148,8 +1148,9 @@ describe('CursorAdapterV2', () => {
           Stream.runCollect,
         );
         const providerTurn = events.findLast((event) => event.type === 'provider_turn.updated');
-        if (providerTurn?.type === 'provider_turn.updated')
+        if (providerTurn?.type === 'provider_turn.updated') {
           lastProviderTurn = providerTurn.providerTurn;
+        }
         notices = events.filter(
           (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'system_notice',
         ).length;

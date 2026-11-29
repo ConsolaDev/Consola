@@ -448,8 +448,9 @@ function violationsOf(file: string, source: string): string[] {
     if (specifier === RUNNER_PROTOCOL) return false;
     if (specifier.startsWith(WORKSPACE_PACKAGES)) return true;
     // Tests may reach the machine, through any module of effect; the wire, only through its list.
-    if (packageName(specifier) === EFFECT)
+    if (packageName(specifier) === EFFECT) {
       return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
+    }
     if (!test) return true; // the wire itself imports no other package and no builtin
     return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(packageName(specifier));
   };

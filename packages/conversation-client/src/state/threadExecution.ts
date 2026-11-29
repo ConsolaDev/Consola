@@ -123,8 +123,9 @@ export function deriveProviderExtensionStatuses(
   const activeThread = projection.providerThreads.find(
     (thread) => thread.id === projection.thread.activeProviderThreadId,
   );
-  if (activeThread !== undefined && activeThread.providerInstanceId !== instanceId)
+  if (activeThread !== undefined && activeThread.providerInstanceId !== instanceId) {
     return EMPTY_EXTENSION_STATUSES;
+  }
   const session = projection.providerSessions.findLast(
     (session) =>
       session.providerInstanceId === instanceId &&
@@ -752,13 +753,15 @@ export function presentRunStop(
   let latest: ThreadStructure['runs'][number] | null = null;
   for (const candidate of projection.runs) {
     // Queued follow-ups never ran, so they hold no Stop of their own.
-    if (candidate.status !== 'queued' && candidate.ordinal > (latest?.ordinal ?? -1))
+    if (candidate.status !== 'queued' && candidate.ordinal > (latest?.ordinal ?? -1)) {
       latest = candidate;
+    }
     if (
       INTERRUPTIBLE_RUN_STATUSES.has(candidate.status) &&
       candidate.ordinal > (active?.ordinal ?? -1)
-    )
+    ) {
       active = candidate;
+    }
   }
   const run = active ?? latest;
   if (run === null) return null;
@@ -770,8 +773,9 @@ export function presentRunStop(
     if (item.type === 'run_interrupt_result') return null;
     if (item.type === 'run_interrupt_request') request = item;
   }
-  if (request === undefined || (active === null && request.unresponsiveAt === undefined))
+  if (request === undefined || (active === null && request.unresponsiveAt === undefined)) {
     return null;
+  }
   return {
     state: request.unresponsiveAt === undefined ? 'stopping' : 'unresponsive',
     runId: run.id,

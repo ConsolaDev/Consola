@@ -113,8 +113,9 @@ export const resolveServerInstallation = Effect.gen(function* () {
     prefix.includes('/node_modules/') ||
     /\/(?:Cellar|Caskroom)\//i.test(prefix) ||
     /\/mise\/installs\/(?!node\/)[^/]+\//.test(prefix)
-  )
+  ) {
     return null;
+  }
 
   const packageRoot = path.join(prefix, 'lib/node_modules/t3');
   const manifest = yield* fs

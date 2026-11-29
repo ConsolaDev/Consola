@@ -82,8 +82,9 @@ export function contextCompactionLabel(
   resolve: MFunctionType = mFallback,
 ): string {
   if (item.status === 'failed') return resolve(msg('Context compaction failed'));
-  if (item.status === 'cancelled' || item.status === 'interrupted')
+  if (item.status === 'cancelled' || item.status === 'interrupted') {
     return resolve(msg('Context compaction stopped'));
+  }
   if (isOrchestrationV2WorkActive(item.status)) return resolve(msg('Compacting context'));
   const tokens = contextCompactionTokenCounts(item);
   return tokens
@@ -855,8 +856,9 @@ export function toolGroupSummaryKind(
   if (
     entries.length > 0 &&
     entries.every((entry) => resolveWorkEntryToolPresentation(entry)?.icon === 'pull-request')
-  )
+  ) {
     return 'pull-request';
+  }
   const actions = new Set(entries.map(toolGroupAction));
   if (actions.size !== 1) return 'mixed';
   const action = actions.values().next().value!;

@@ -1003,11 +1003,12 @@ it.effect('bounds streaming recovery reads by candidate runs and preserves messa
           },
         });
       }
-      if (index < 5)
+      if (index < 5) {
         expected.unshift(
           MessageId.make(`message:streaming:${index}:a`),
           MessageId.make(`message:streaming:${index}:b`),
         );
+      }
     }
     const foreignRun = yield* createRun(other, 'running');
     yield* sql`

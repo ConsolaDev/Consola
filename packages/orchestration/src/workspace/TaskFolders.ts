@@ -406,9 +406,10 @@ const make = Effect.gen(function* () {
       if (text === undefined) return null;
       const refuse = (refusal: string) => ({ refusal }) as const;
       const asked = typeof projectCommands === 'string' ? projectCommands : yield* projectCommands;
-      if (asked === 'request-not-permitted')
+      if (asked === 'request-not-permitted') {
         return refuse('which this request is not permitted to run.');
-      if (asked === 'agent-below-full-access')
+      }
+      if (asked === 'agent-below-full-access') {
         return refuse(
           `which an agent can only have run from a thread in Full access. ${
             fullAccessOff === undefined
@@ -416,10 +417,12 @@ const make = Effect.gen(function* () {
               : `${fullAccessOff} Start the worktree thread yourself.`
           }`,
         );
-      if (layoutCommandsOffBy !== undefined)
+      }
+      if (layoutCommandsOffBy !== undefined) {
         return refuse(
           `and ${managedPolicyDeniedMessage(layoutCommandsOffBy, 'project worktree layout commands')}`,
         );
+      }
       const approved = yield* approvals
         .isApproved({ projectId: project.projectId, kind, command: text })
         // An approval that cannot be read is not one.
@@ -428,10 +431,11 @@ const make = Effect.gen(function* () {
             Effect.logWarning(cause.detail, { cause }).pipe(Effect.as(false)),
           ),
         );
-      if (!approved)
+      if (!approved) {
         return refuse(
           "which nobody has approved as it is written now. Review and approve it in the web or desktop app, under Worktree layout in the project's settings or when starting a worktree thread there.",
         );
+      }
       const command: ClearedLayoutCommand = {
         [cleared]: true,
         text,
@@ -534,8 +538,9 @@ const make = Effect.gen(function* () {
         yield* real(resolved),
         path.join(yield* real(yield* commonGitDir(checkout.repositoryPath)), 'worktrees'),
       )
-    )
+    ) {
       return null;
+    }
     // Git registers one path per worktree: a copy of the checkout elsewhere points here too.
     const registered = (yield* fileSystem
       .readFileString(path.join(resolved, 'gitdir'))
@@ -547,8 +552,9 @@ const make = Effect.gen(function* () {
   });
   const unadoptable = Effect.fnUntraced(function* (checkout: TaskFolderCheckout, branch: string) {
     const resolved = yield* linkedGitDir(checkout);
-    if (resolved === null)
+    if (resolved === null) {
       return `${checkout.worktreePath} is not a Git worktree of ${checkout.repositoryPath}`;
+    }
     const head = (yield* fileSystem
       .readFileString(path.join(resolved, 'HEAD'))
       .pipe(Effect.orElseSucceed(() => ''))).trim();
@@ -604,8 +610,9 @@ const make = Effect.gen(function* () {
       tracked.length === 0 &&
       (input.repositories ?? []).length === 0 &&
       (yield* worktreeLayout(projectRoot)) === null
-    )
+    ) {
       return null;
+    }
     // A repository on another Windows drive has no place in the folder; only choosing it fails.
     const { anchor, unreachable } = layoutAnchor(
       path,
@@ -676,8 +683,9 @@ const make = Effect.gen(function* () {
   ) => {
     for (let attempt = 1; attempt <= BRANCH_NAME_ATTEMPTS; attempt++) {
       const candidate = attempt === 1 ? branch : `${branch}-${attempt}`;
-      if (!names.some((list) => list.some((existing) => collides(existing, candidate))))
+      if (!names.some((list) => list.some((existing) => collides(existing, candidate)))) {
         return Effect.succeed(candidate);
+      }
     }
     return Effect.fail(
       new TaskFolderError({
@@ -709,10 +717,11 @@ const make = Effect.gen(function* () {
           (yield* git.currentBranch(cwd)));
     let baseRef = 'HEAD';
     if (defaultBranch !== null) {
-      if (yield* git.hasCommit({ cwd, refName: `refs/heads/${defaultBranch}` }))
+      if (yield* git.hasCommit({ cwd, refName: `refs/heads/${defaultBranch}` })) {
         baseRef = defaultBranch;
-      else if (yield* git.hasCommit({ cwd, refName: `refs/remotes/origin/${defaultBranch}` }))
+      } else if (yield* git.hasCommit({ cwd, refName: `refs/remotes/origin/${defaultBranch}` })) {
         baseRef = `origin/${defaultBranch}`;
+      }
     }
     const remoteBase =
       startFromOrigin && baseRef !== 'HEAD'
@@ -994,8 +1003,9 @@ const make = Effect.gen(function* () {
     let projectGone = false;
     if (taskFolder.projectIsWorktree) {
       if (projectHoldsKept) {
-        if (yield* exists(projectPath))
+        if (yield* exists(projectPath)) {
           kept.push({ path: projectPath, reason: 'holds a repository that was kept' });
+        }
       } else {
         projectGone = yield* removeOne({
           worktreePath: projectPath,
@@ -1069,8 +1079,9 @@ const make = Effect.gen(function* () {
     if (
       Option.isSome(yield* fileSystem.readLink(worktreePath).pipe(Effect.option)) ||
       (yield* occupied(worktreePath))
-    )
+    ) {
       return null;
+    }
     yield* fileSystem.makeDirectory(path.dirname(worktreePath), { recursive: true });
     const start = yield* repositoryStart(repository.path, startFromOrigin, baseBranch);
     yield* git
@@ -1410,8 +1421,9 @@ const make = Effect.gen(function* () {
     const thread = yield* projections
       .getThreadShell(input.threadId)
       .pipe(Effect.mapError(fail('add-repository', 'Could not read the thread')));
-    if (thread === null || thread.worktreePath === null || thread.branch === null)
+    if (thread === null || thread.worktreePath === null || thread.branch === null) {
       return yield* refuse('This thread does not work in a worktree.');
+    }
     const recordedBranch = thread.branch;
     const startFromOrigin =
       input.startFromOrigin ?? (yield* startsFromOrigin('add-repository', thread.projectId));
@@ -1435,18 +1447,23 @@ const make = Effect.gen(function* () {
         const folder = (yield* trackedFolders(project)).find(
           (candidate) => path.resolve(candidate.path) === repositoryPath,
         );
-        if (folder === undefined)
+        if (folder === undefined) {
           return yield* refuse(`"${input.repositoryPath}" is not a tracked folder of the project.`);
-        if (!(yield* isRepository(repositoryPath)))
+        }
+        if (!(yield* isRepository(repositoryPath))) {
           return yield* refuse(`"${input.repositoryPath}" is not a Git repository.`);
-        if (yield* isSubmodule(repositoryPath))
+        }
+        if (yield* isSubmodule(repositoryPath)) {
           return yield* refuse(`${folder.name} is a submodule, so it comes with its repository.`);
-        if (taskFolder.repositories.some((entry) => entry.repositoryPath === repositoryPath))
+        }
+        if (taskFolder.repositories.some((entry) => entry.repositoryPath === repositoryPath)) {
           return yield* refuse(`${folder.name} already has a worktree in this thread.`);
-        if (!isWithinRoot(path, repositoryPath, taskFolder.anchor))
+        }
+        if (!isWithinRoot(path, repositoryPath, taskFolder.anchor)) {
           return yield* refuse(
             `${folder.name} lies outside the folders this thread's worktree was laid out for. Start a new worktree thread to include it.`,
           );
+        }
         const worktreePath = mapped(taskFolder, repositoryPath);
         const insideLinkedProject =
           !taskFolder.projectIsWorktree &&
@@ -1462,8 +1479,9 @@ const make = Effect.gen(function* () {
               path.relative(taskFolder.projectRoot, repositoryPath),
             ).pipe(Effect.mapError(fail('add-repository', 'Could not prepare the folder')))
           : true;
-        if (!opened || (yield* occupied(worktreePath)))
+        if (!opened || (yield* occupied(worktreePath))) {
           return yield* refuse(`${worktreePath} already holds files, so no worktree can go there.`);
+        }
         // The link the worktree took the place of comes back when the worktree does not stay.
         const relink = wasLinked
           ? // Git may or may not have left an empty folder where the link was.
@@ -1535,8 +1553,9 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const taskFolder = yield* store.findContaining(input.path);
     const target = path.resolve(input.path);
-    if (taskFolder === null || (target !== taskFolder.root && target !== taskFolder.projectPath))
+    if (taskFolder === null || (target !== taskFolder.root && target !== taskFolder.projectPath)) {
       return false;
+    }
     const { kept } = yield* removeLocked(taskFolder, {
       force: input.force,
       forget: true,
@@ -1559,8 +1578,9 @@ const make = Effect.gen(function* () {
       ...(taskFolder.projectIsWorktree ? [taskFolder.projectPath] : []),
       ...taskFolder.repositories.map((repository) => repository.worktreePath),
     ];
-    if (cwds.length === 0 || input.oldBranch === input.newBranch)
+    if (cwds.length === 0 || input.oldBranch === input.newBranch) {
       return { branch: input.oldBranch };
+    }
     const renameFailed = fail('create', 'Could not rename the branch');
     const branch =
       input.exactName === true

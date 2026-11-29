@@ -220,8 +220,9 @@ export function boundProviderEventForLogging(event: unknown): unknown {
         remainingFields < 0 ||
         remainingCharacters < 0 ||
         !fits(Reflect.get(value, key), depth + 1)
-      )
+      ) {
         return false;
+      }
     }
     ancestors.delete(value);
     return true;

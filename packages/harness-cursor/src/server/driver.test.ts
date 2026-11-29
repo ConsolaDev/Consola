@@ -195,7 +195,7 @@ it.layer(layerTest)('CursorDriver', (it) => {
       let failUser = false;
       const client = HttpClient.make((request) =>
         Effect.gen(function* () {
-          if (request.url.endsWith('/v1/me'))
+          if (request.url.endsWith('/v1/me')) {
             return HttpClientResponse.fromWeb(
               request,
               Response.json(
@@ -205,6 +205,7 @@ it.layer(layerTest)('CursorDriver', (it) => {
                 { status: failUser ? 503 : 200 },
               ),
             );
+          }
           yield* Deferred.succeed(catalogRequested, undefined);
           const models = yield* Deferred.await(catalog);
           return HttpClientResponse.fromWeb(request, Response.json({ items: models }));

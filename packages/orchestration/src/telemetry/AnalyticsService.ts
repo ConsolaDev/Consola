@@ -160,11 +160,13 @@ export const make = Effect.gen(function* () {
     ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, 'telemetry') === undefined;
   // A cached PATH does not establish consent from the current login shell.
   const telemetryEnabled = Effect.suspend(() => {
-    if (!enabledAtStartup || !policyAllows || isDoNotTrackSet(hostEnvironment))
+    if (!enabledAtStartup || !policyAllows || isDoNotTrackSet(hostEnvironment)) {
       return Effect.succeed(false);
+    }
     if (!awaitingShellConsent) return Effect.succeed(true);
-    if (hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === '1')
+    if (hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === '1') {
       return Effect.succeed(false);
+    }
     const preference = hostEnvironment.T3CODE_TELEMETRY_ENABLED;
     return Config.Boolean('T3CODE_TELEMETRY_ENABLED').pipe(
       Config.withDefault(enabledByDefault),

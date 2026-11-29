@@ -47,8 +47,9 @@ export const extractOmpElicitationForm: NonNullable<
     });
   }
   // Do not hide unknown fields or partially reinterpret a different form.
-  if (questions.length === 0 || Object.keys(properties).length !== questions.length * 2)
+  if (questions.length === 0 || Object.keys(properties).length !== questions.length * 2) {
     return undefined;
+  }
   return {
     questions,
     respond: (answers) => {
@@ -57,9 +58,9 @@ export const extractOmpElicitationForm: NonNullable<
         const answer = Object.hasOwn(answers, question.id) ? answers[question.id] : undefined;
         if (answer === undefined) continue;
         if (typeof answer !== 'string' || !answer.trim()) return { action: 'cancel' };
-        if (question.options.some((option) => option.value === answer))
+        if (question.options.some((option) => option.value === answer)) {
           content[question.id] = answer;
-        else content[`${question.id}__other`] = answer;
+        } else content[`${question.id}__other`] = answer;
       }
       return { action: 'accept', content };
     },

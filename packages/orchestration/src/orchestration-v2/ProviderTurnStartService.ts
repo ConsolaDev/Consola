@@ -218,8 +218,9 @@ function unsettledStoppedProviderTurn(
   if (
     (previous?.status !== 'cancelled' && previous?.status !== 'interrupted') ||
     previous.activeAttemptId === null
-  )
+  ) {
     return undefined;
+  }
   const turn = projection.providerTurns.findLast(
     (candidate) =>
       candidate.runAttemptId === previous.activeAttemptId &&
@@ -233,8 +234,9 @@ function unsettledStoppedProviderTurn(
     turn.promptDropped === true ||
     (turn.nativeThreadRef !== undefined &&
       turn.nativeThreadRef.nativeId !== providerThread.nativeThreadRef?.nativeId)
-  )
+  ) {
     return undefined;
+  }
   return { run: previous, turn, nativeTurnId };
 }
 
@@ -985,8 +987,9 @@ export const layer: Layer.Layer<
                   yield* setup.completion.pipe(Effect.forkDetach);
                 } else {
                   const { exitCode } = yield* setup.completion;
-                  if (exitCode !== 0)
+                  if (exitCode !== 0) {
                     return yield* new WorktreeSetupScriptFailedError({ worktreePath, exitCode });
+                  }
                 }
               }),
             );
@@ -1478,8 +1481,12 @@ export const layer: Layer.Layer<
                     (legacyInputRunIds.has(item.runId) &&
                       !coveredItemIds.has(item.id) &&
                       !legacyRecoveredRunIds.has(item.runId)));
-                if (item.runId === run.id || (!acceptedNatively && !deliveredItemIds.has(item.id)))
+                if (
+                  item.runId === run.id ||
+                  (!acceptedNatively && !deliveredItemIds.has(item.id))
+                ) {
                   return sum;
+                }
                 const historical = historicalMessage(item);
                 const nativeAttachments =
                   item.type === 'user_message' && acceptedNatively
@@ -1986,15 +1993,17 @@ export const layer: Layer.Layer<
             (previous.status !== 'failed' &&
               previous.status !== 'interrupted' &&
               previous.status !== 'cancelled')
-          )
+          ) {
             return false;
+          }
           const previousAttempt = projection.attempts.find(
             (source) => source.id === previous.activeAttemptId,
           );
           if (previousAttempt === undefined) return false;
           if (previousAttempt.nativeThreadId !== undefined) {
-            if (previousAttempt.nativeThreadId !== providerThread.nativeThreadRef?.nativeId)
+            if (previousAttempt.nativeThreadId !== providerThread.nativeThreadRef?.nativeId) {
               return false;
+            }
           } else if (
             projection.contextHandoffs.some(
               (handoff) =>
@@ -2003,8 +2012,9 @@ export const layer: Layer.Layer<
                 handoff.delivery?.nativeThreadId === providerThread.nativeThreadRef?.nativeId &&
                 handoff.coveredRunOrdinals.to >= previous.ordinal,
             )
-          )
+          ) {
             return false;
+          }
           // The native resume RPC can succeed while persisted input still rejects every turn.
           return (yield* projectionStore.getTurnStartHistory(input.threadId, [previous.id])).some(
             (item) =>
@@ -2595,8 +2605,9 @@ export const layer: Layer.Layer<
             outcomeUnknown(harnessFailures, error) ||
             !(yield* isCurrentAttemptInStatus('running')) ||
             (yield* hasPendingWork(runningProviderThread))
-          )
+          ) {
             return undefined;
+          }
           yield* Effect.logWarning('Recovering provider context in a fresh native session', {
             driver: session.driver,
             providerThreadId: providerThread.id,
@@ -2616,8 +2627,9 @@ export const layer: Layer.Layer<
           if (
             replacement.nativeThreadRef?.nativeId == null ||
             replacement.nativeThreadRef.nativeId === runningProviderThread.nativeThreadRef?.nativeId
-          )
+          ) {
             return undefined;
+          }
           const freshContext = handoffContextForThread(replacement);
           const { nativeMetadata: _lostMetadata, ...running } = runningProviderThread;
           const recoveredThread: OrchestrationV2ProviderThread = {
@@ -2849,8 +2861,9 @@ export const layer: Layer.Layer<
             run.status !== 'starting' ||
             run.activeAttemptId !== attemptId ||
             run.rootNodeId !== rootNodeId
-          )
+          ) {
             return;
+          }
           const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
           const attempt = projection.attempts.find(
             (candidate) => candidate.id === run.activeAttemptId,

@@ -57,8 +57,13 @@ const make = Effect.gen(function* () {
 
   const ancestors = (target: string) => {
     const result = [target];
-    for (let parent = path.dirname(target); parent !== result.at(-1); parent = path.dirname(parent))
+    for (
+      let parent = path.dirname(target);
+      parent !== result.at(-1);
+      parent = path.dirname(parent)
+    ) {
       result.push(parent);
+    }
     return result;
   };
 

@@ -167,7 +167,7 @@ export const CodexDriver: ProviderDriver<
     enabled,
     config,
   }) {
-    if (config.setupMode === 'managed')
+    if (config.setupMode === 'managed') {
       return yield* makeManagedCodexProvider({
         instanceId,
         displayName,
@@ -176,6 +176,7 @@ export const CodexDriver: ProviderDriver<
         enabled,
         config,
       });
+    }
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const fileSystem = yield* FileSystem.FileSystem;

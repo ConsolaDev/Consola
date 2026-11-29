@@ -2329,8 +2329,9 @@ export const makeAcpRegistryCatalog = Effect.fn('AcpRegistryCatalog.make')(funct
                 instance.driver !== 'acpRegistry' ||
                 instance.config === null ||
                 typeof instance.config !== 'object'
-              )
+              ) {
                 return false;
+              }
               const config = instance.config as Record<string, unknown>;
               return (
                 config.source !== 'local' &&
@@ -2370,11 +2371,13 @@ export const makeAcpRegistryCatalog = Effect.fn('AcpRegistryCatalog.make')(funct
                   });
                   removed = true;
                 }
-                if ((yield* fileSystem.readDirectory(versionRoot)).length === 0)
+                if ((yield* fileSystem.readDirectory(versionRoot)).length === 0) {
                   yield* fileSystem.remove(versionRoot, { recursive: true });
+                }
               }
-              if ((yield* fileSystem.readDirectory(agentRoot)).length === 0)
+              if ((yield* fileSystem.readDirectory(agentRoot)).length === 0) {
                 yield* fileSystem.remove(agentRoot, { recursive: true });
+              }
             }).pipe(
               Effect.mapError(
                 (cause) =>

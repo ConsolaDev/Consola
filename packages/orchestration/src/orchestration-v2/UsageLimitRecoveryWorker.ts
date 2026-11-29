@@ -29,15 +29,17 @@ export function limitRecoveryCommand(
     thread.archivedAt !== null ||
     thread.settledOverride === 'settled' ||
     thread.pendingRuntimeRequest !== null
-  )
+  ) {
     return null;
+  }
   const resetMs = Date.parse(thread.usageLimitResetAt);
   // An already-expired window reported with a fresh failure cannot start a retry loop.
   if (
     !Number.isFinite(resetMs) ||
     resetMs <= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt)
-  )
+  ) {
     return null;
+  }
   const identity = `${thread.id}:${thread.latestRunId}:${resetMs}`;
   const recovery = thread.limitRecovery;
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
@@ -59,8 +61,9 @@ export function limitRecoveryCommand(
     !recovery.autoResume ||
     resetMs > nowMs ||
     (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
-  )
+  ) {
     return null;
+  }
   const deliveryIdentity = `${identity}:${recovery.requestId ?? 'legacy'}`;
   return {
     type: 'message.dispatch',

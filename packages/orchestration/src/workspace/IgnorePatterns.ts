@@ -34,8 +34,9 @@ function parseClass(chars: readonly string[], start: number) {
   const ranges: string[] = [];
   for (let first = true; index < chars.length; first = false) {
     let char = chars[index]!;
-    if (char === ']' && !first)
+    if (char === ']' && !first) {
       return { token: { type: 'class', negated, ranges } as const, end: index };
+    }
     if (char === '\\' && index + 1 < chars.length) char = chars[++index]!;
     if (chars[index + 1] === '-' && index + 2 < chars.length && chars[index + 2] !== ']') {
       let last = chars[index + 2]!;

@@ -1265,8 +1265,9 @@ const make = Effect.gen(function* () {
           item.completedAt !== null &&
           !DateTime.isLessThan(DateTime.makeUnsafe(item.completedAt), requestedAt),
       )
-    )
+    ) {
       return;
+    }
     const afterSequence = yield* orchestrator.getThreadEventSequence(input.threadId);
     const trySettle = Effect.gen(function* () {
       const sequence = yield* orchestrator.getThreadEventSequence(input.threadId);
@@ -1278,8 +1279,9 @@ const make = Effect.gen(function* () {
             link.watch !== undefined &&
             !DateTime.isLessThan(DateTime.makeUnsafe(link.watch.startedAt), requestedAt),
         )
-      )
+      ) {
         return true;
+      }
       const later = records.runs.filter((candidate) => candidate.ordinal > run.ordinal);
       const cancelledMessageIds = later
         .filter((candidate) => candidate.status === 'cancelled')
@@ -1323,8 +1325,9 @@ const make = Effect.gen(function* () {
           following.some(
             (candidate) => candidate.status !== 'queued' && !isTerminalRunStatus(candidate.status),
           )
-        )
+        ) {
           return false;
+        }
         // A wake cancelled before it started (its result was already read in-turn) did nothing.
         if (
           following.some(
@@ -1333,8 +1336,9 @@ const make = Effect.gen(function* () {
               candidate.status !== 'completed' &&
               !cancelledBeforeStart(candidate),
           )
-        )
+        ) {
           return true;
+        }
       }
       const latest = latestRun(records);
       if (latest === undefined) return true;

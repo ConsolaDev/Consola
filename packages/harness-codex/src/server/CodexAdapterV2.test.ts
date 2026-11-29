@@ -2144,9 +2144,9 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           nativeThreadHasTurns: true,
         };
         const { message, ...resumeInput } = input;
-        if (mode === 'native')
+        if (mode === 'native') {
           yield* harness.runtime.resumeTurn!({ ...resumeInput, messageId: message.messageId });
-        else yield* harness.runtime.startTurn(input);
+        } else yield* harness.runtime.startTurn(input);
         yield* harness.firstTerminal;
         assert.equal(harness.terminalEvents()[0]?.status, 'completed');
       }).pipe(
@@ -5677,7 +5677,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               },
             });
           } else if (entry.type === 'emit_inbound' && entry.label === 'turn/start') {
-            if (outcome === 'completed-first' || outcome === 'new-run')
+            if (outcome === 'completed-first' || outcome === 'new-run') {
               entries.push({
                 type: 'emit_inbound',
                 frame: {
@@ -5688,6 +5688,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
                   },
                 },
               });
+            }
             if (outcome === 'new-run') {
               entries.push(
                 ...codexReplayPreamble({
@@ -9177,7 +9178,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       assert.equal(terminal.failure.class, scenario.expectedClass);
       assert.notInclude(terminal.failure.message, 'dummy-sensitive');
       assert.equal(terminal.threadDisposition, 'reusable');
-      if (scenario.name === 'message-reset')
+      if (scenario.name === 'message-reset') {
         assert.equal(
           terminal.failure.resetAt,
           DateTime.formatIso(
@@ -9187,12 +9188,16 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             ),
           ),
         );
-      if (scenario.name === 'deferred-reset' || scenario.name === 'first-request-reset')
+      }
+      if (scenario.name === 'deferred-reset' || scenario.name === 'first-request-reset') {
         assert.equal(terminal.failure.resetAt, resetAt);
-      if (scenario.name === 'newer-reset-during-read')
+      }
+      if (scenario.name === 'newer-reset-during-read') {
         assert.equal(terminal.failure.resetAt, '2033-05-20T11:06:40.000Z');
-      if (scenario.name === 'matching-details')
+      }
+      if (scenario.name === 'matching-details') {
         assert.equal(terminal.failure.message, 'Detailed provider allowance explanation.');
+      }
       if ('resetAfter' in scenario) {
         yield* Deferred.await(snapshotReceipt);
         assert.isFalse(
@@ -9214,8 +9219,9 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         );
         assert.isDefined(item);
       }
-      if (scenario.name === 'retry' || 'willRetry' in scenario)
+      if (scenario.name === 'retry' || 'willRetry' in scenario) {
         assert.equal(terminal.retry?.attempt, 1);
+      }
       if ('expectedCode' in scenario && 'expectedMessage' in scenario) {
         assert.equal(terminal.failure.code, scenario.expectedCode);
         assert.include(terminal.failure.message, scenario.expectedMessage);
@@ -10546,8 +10552,9 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           harness.continuationRequests,
           parentStatus === 'completed' || parentStatus === 'replied-last' ? 1 : 0,
         );
-        if (parentStatus === 'completed' || parentStatus === 'replied-last')
+        if (parentStatus === 'completed' || parentStatus === 'replied-last') {
           assert.include(harness.continuationRequests[0]?.detail, 'CAPACITY_CHILD_DONE');
+        }
       }).pipe(
         Effect.provide(
           Layer.mergeAll(

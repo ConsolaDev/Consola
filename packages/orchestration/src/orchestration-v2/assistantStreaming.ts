@@ -196,8 +196,9 @@ function streamedMessage(event: ProviderAdapter.ProviderAdapterV2Event): Streame
   if (
     event.type === 'turn_item.updated' &&
     (event.turnItem.type === 'assistant_message' || event.turnItem.type === 'reasoning')
-  )
+  ) {
     return event.turnItem;
+  }
   return null;
 }
 
@@ -209,8 +210,9 @@ function withText(
   if (
     event.type === 'turn_item.updated' &&
     (event.turnItem.type === 'assistant_message' || event.turnItem.type === 'reasoning')
-  )
+  ) {
     return { ...event, turnItem: { ...event.turnItem, text } };
+  }
   return event;
 }
 
@@ -229,8 +231,9 @@ export function makeAssistantStreamingFilter(
   let nextDueAt: number | null = null;
   const track = (key: string, value: StreamTrack) => {
     tracks.set(key, value);
-    if (value.held !== null && (nextDueAt === null || value.dueAt < nextDueAt))
+    if (value.held !== null && (nextDueAt === null || value.dueAt < nextDueAt)) {
       nextDueAt = value.dueAt;
+    }
   };
   return {
     filter(
@@ -241,8 +244,9 @@ export function makeAssistantStreamingFilter(
         event.type === 'node.updated' &&
         event.node.kind === 'assistant_message' &&
         event.node.status === 'running'
-      )
+      ) {
         return null;
+      }
       const message = streamedMessage(event);
       if (!message) return event;
       const key = `${event.type}:${message.id}`;

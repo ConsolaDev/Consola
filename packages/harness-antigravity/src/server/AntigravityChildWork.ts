@@ -285,8 +285,9 @@ function findInvokeRecord(
       const size = row !== null && typeof row === 'object' && 'size' in row ? Number(row.size) : 0;
       rows += 1;
       bytes += size;
-      if (rows > MAX_INVOKE_ROWS || size > MAX_STEP_BYTES || bytes > MAX_SCAN_BYTES)
+      if (rows > MAX_INVOKE_ROWS || size > MAX_STEP_BYTES || bytes > MAX_SCAN_BYTES) {
         return undefined;
+      }
       const payload = payloadOf(row);
       const record = payload === undefined ? undefined : decodeInvokeRecord(payload);
       if (record !== undefined && record.toolCallId === callId) return complete(record);
@@ -322,8 +323,9 @@ function findInvokeRecord(
         (sibling.title !== null && isCutAntigravityToolText(sibling.title)) ||
         (isCutAntigravityToolText(sibling.prompt) &&
           (sibling.title === null || sibling.title === input.launch.title))
-      )
+      ) {
         return undefined;
+      }
       continue;
     }
     if (idx < 0) continue;

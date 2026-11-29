@@ -608,8 +608,9 @@ export function makeClaudeDescendantPoll(
                 const working = [...live];
                 return indexedTable.pipe(
                   Effect.map((rows) => {
-                    for (const tracker of working)
+                    for (const tracker of working) {
                       if (live.has(tracker)) tracker.record(rows, true);
+                    }
                   }),
                 );
               }),
@@ -1898,11 +1899,12 @@ export const layerQueryRunner: Layer.Layer<
         processExited = child.exitCode !== null || child.signalCode != null;
         processExit = new Promise<void>((resolve) => {
           if (processExited) resolve();
-          else
+          else {
             child.once('exit', () => {
               processExited = true;
               resolve();
             });
+          }
         });
         return child;
       };
@@ -3438,8 +3440,9 @@ const estimateClaudePdfPages = (bytes: Buffer): number | null => {
     while (i < bytes.length && !delimiter(bytes[i]!)) i++;
     if (i - start > 64) return null;
     const token = bytes.toString('latin1', start, i);
-    if (token.includes('#') || ['/ObjStm', '/XRef', '/Encrypt', '/Prev'].includes(token))
+    if (token.includes('#') || ['/ObjStm', '/XRef', '/Encrypt', '/Prev'].includes(token)) {
       return null;
+    }
     if (token === 'stream') {
       i = bytes.indexOf('endstream', i);
       if (i < 0) return null;
@@ -3692,8 +3695,9 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
         input.pdfReservation.budget.remainingPages <= 0 ||
         attachment.mimeType.toLowerCase().split(';', 1)[0]?.trim() !== 'application/pdf' ||
         ('source' in attachment && attachment.source?._tag === 'pasted-text')
-      )
+      ) {
         continue;
+      }
       const attachmentPath = input.host.resolveAttachmentPath(attachment);
       if (attachmentPath === null) continue;
       const remainingBytes = Math.min(
@@ -3704,8 +3708,9 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
       const info = yield* input.fileSystem
         .stat(attachmentPath)
         .pipe(Effect.orElseSucceed(() => null));
-      if (info?.type !== 'File' || Number(info.size) > remainingBytes || remainingBytes <= 0)
+      if (info?.type !== 'File' || Number(info.size) > remainingBytes || remainingBytes <= 0) {
         continue;
+      }
       const bytes = yield* input.fileSystem
         .stream(attachmentPath, { bytesToRead: remainingBytes + 1 })
         .pipe(
@@ -3724,8 +3729,9 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
         pageCount <= 0 ||
         pageCount > input.pdfReservation.budget.remainingPages ||
         retainedBytes > input.pdfReservation.budget.remainingBytes
-      )
+      ) {
         continue;
+      }
       input.pdfReservation.budget.pending.pages += pageCount;
       input.pdfReservation.pages += pageCount;
       const block: ClaudeUserContentBlock = {
@@ -6447,8 +6453,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
       }
     }
     if (autoCompactEnabled === false) return '';
-    if (adapterOptions.settings.autoCompactWindow !== '')
+    if (adapterOptions.settings.autoCompactWindow !== '') {
       return adapterOptions.settings.autoCompactWindow;
+    }
     const validWindow = (value: unknown) => {
       const selected = Option.getOrUndefined(decodeClaudeCompactWindow(value));
       return typeof selected === 'number' && selected >= 100_000 && selected <= 1_000_000
@@ -7528,8 +7535,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               !tasks.some((owed) => owed.taskId === task.taskId) &&
               !roster.has(task.taskId) &&
               (yield* isKnownOpaqueBackgroundTaskOnNativeThread(nativeThreadId, task.taskId))
-            )
+            ) {
               tasks.push(task);
+            }
           }
           return tasks;
         });
@@ -8340,8 +8348,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           const membersWithMetadata = input.workflow.agents.slice();
 
           for (const [memberIndex, member] of input.workflow.agents.entries()) {
-            if ((yield* Ref.get(sessionSubagentsByTaskId)).get(taskId) !== input.coordinator)
+            if ((yield* Ref.get(sessionSubagentsByTaskId)).get(taskId) !== input.coordinator) {
               return;
+            }
             const memberKey = `${input.coordinator.childThreadId}:agent:${member.index}`;
             const previous = seen.get(memberKey);
             const stopRequestedAt = workflowStopRequestedAt.get(taskId);
@@ -8574,8 +8583,11 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 transcriptDrained = false;
                 while (!transcriptDrained) {
                   const read = yield* readNext(transcriptCursor);
-                  if ((yield* Ref.get(sessionSubagentsByTaskId)).get(taskId) !== input.coordinator)
+                  if (
+                    (yield* Ref.get(sessionSubagentsByTaskId)).get(taskId) !== input.coordinator
+                  ) {
                     return false;
+                  }
                   if (Option.isNone(read)) break;
                   transcriptRead = true;
                   const advanced = read.value.cursor.offset !== transcriptCursor.offset;
@@ -8674,8 +8686,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           if (
             membersWithMetadata.some((member, index) => member !== input.workflow.agents[index])
           ) {
-            if ((yield* Ref.get(sessionSubagentsByTaskId)).get(taskId) !== input.coordinator)
+            if ((yield* Ref.get(sessionSubagentsByTaskId)).get(taskId) !== input.coordinator) {
               return;
+            }
             input.coordinator.task = {
               ...input.coordinator.task,
               workflow: { ...input.workflow, agents: membersWithMetadata },
@@ -8693,8 +8706,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             task === undefined ||
             task.completedAt === null ||
             (task.status !== 'completed' && task.status !== 'failed' && task.status !== 'cancelled')
-          )
+          ) {
             return;
+          }
           return { status: task.status, completedAt: task.completedAt, result: task.result };
         };
 
@@ -8831,8 +8845,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             input.onlyIfRunningInRun !== undefined &&
             (existingSubagent?.task.status !== 'running' ||
               existingSubagent.task.runId !== input.onlyIfRunningInRun)
-          )
+          ) {
             return;
+          }
           // Only task_started may reopen a terminal task id on resume; late task_progress must not.
           const isReopen =
             input.reopen === true &&
@@ -10403,8 +10418,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 subagent.task.workflow === undefined ||
                 subagent.task.status !== 'running' ||
                 subagent.task.runId !== input.context.input.runId
-              )
+              ) {
                 continue;
+              }
               if (liveQuery !== null && !liveQuery.stopping) {
                 // An unanswered stop must not delay turn settlement.
                 yield* liveQuery.query
@@ -10781,8 +10797,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             if (
               subagent.task.status !== 'running' ||
               input.closedQuery.subagentsFromEarlierProcesses.has(subagent)
-            )
+            ) {
               continue;
+            }
             const latestLifecycle = input.buffered?.findLast(
               (
                 message,
@@ -10899,8 +10916,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             registered === undefined ||
             registered.task.workflow === undefined ||
             registered.task.status !== 'running'
-          )
+          ) {
             return;
+          }
           const workflow = mergeClaudeWorkflowProgress({
             previous: registered.task.workflow,
             message,
@@ -11258,8 +11276,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           const providerThread = (yield* Ref.get(lastProviderThreadByNativeThread)).get(
             nativeThreadId,
           );
-          if (providerThread !== undefined)
+          if (providerThread !== undefined) {
             yield* emitProviderThreadRoster({ nativeThreadId, providerThread });
+          }
           if (latch.end === undefined) {
             // A lifecycle result closes the root frames before it without opening the wake's turn.
             const sinceLifecycleResult = retired.slice(
@@ -11292,12 +11311,14 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           droppedTaskIds: ReadonlySet<string>,
         ) {
           const replaced = yield* Ref.modify(wakeBuffers, (current) => {
-            if (current.get(nativeThreadId)?.messages !== expected)
+            if (current.get(nativeThreadId)?.messages !== expected) {
               return [false, current] as const;
+            }
             const updated = new Map(current);
             if (messages.length === 0) updated.delete(nativeThreadId);
-            else
+            else {
               updated.set(nativeThreadId, { messages, detail: claudeWakeBufferDetail(messages) });
+            }
             return [true, updated] as const;
           });
           if (!replaced) return false;
@@ -11347,8 +11368,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
         // After a retired wake releases its latch, a wake buffered behind it has had no offer of its own.
         const offerBufferedWake = Effect.fnUntraced(function* (nativeThreadId: string) {
           const messages = (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [];
-          if (yield* holdsBufferedWake(nativeThreadId, messages))
+          if (yield* holdsBufferedWake(nativeThreadId, messages)) {
             yield* offerWakeContinuation(nativeThreadId);
+          }
         });
 
         const holdsBufferedWake = Effect.fnUntraced(function* (
@@ -13815,8 +13837,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           request: ElicitationRequest,
           callbackOptions: Parameters<NonNullable<ClaudeQueryOptions['onElicitation']>>[1],
         ) {
-          if (callbackOptions.signal.aborted)
+          if (callbackOptions.signal.aborted) {
             return { action: 'cancel' } satisfies ElicitationResult;
+          }
           const acceptance = claudeMcpElicitationAcceptance(request);
           const context = yield* Ref.get(activeTurn);
           if (acceptance === undefined || context === null) {
@@ -15108,8 +15131,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                             querySession.stopping ||
                             context.nativeWakeStarted ||
                             (yield* Ref.get(interruptedTurns)).has(context.providerTurnId)
-                          )
+                          ) {
                             return;
+                          }
                           yield* Effect.logWarning(
                             'orchestration-v2.claude-wake-turn-never-opened',
                             {
@@ -15619,8 +15643,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 live?.nativeThreadId === nativeThreadId &&
                 !live.stopping &&
                 (yield* liveProcessRunsBackgroundWork(live))
-              )
+              ) {
                 return true;
+              }
             }
             if (heldTurnNotificationsByNativeThread.has(nativeThreadId)) return true;
             return (
@@ -16012,8 +16037,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               subagent.task.startedAt !== null &&
               DateTime.toEpochMillis(subagent.task.startedAt) >
                 DateTime.toEpochMillis(input.requestedAt)
-            )
+            ) {
               return;
+            }
             const confirmed = subagent.confirmedOutcome;
             if (confirmed !== undefined) return confirmed;
             if (
@@ -16035,8 +16061,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               recorded?.task.startedAt === subagent.task.startedAt &&
               recorded.confirmedOutcome !== undefined
             ) {
-              if (subagentStopOutcomes.get(input.nativeTaskId) === outcome)
+              if (subagentStopOutcomes.get(input.nativeTaskId) === outcome) {
                 subagentStopOutcomes.delete(input.nativeTaskId);
+              }
               return recorded.confirmedOutcome;
             }
             const confirmedOutcome = yield* existing.query.stopTask(input.nativeTaskId).pipe(
@@ -16052,8 +16079,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               ),
               Effect.ensuring(
                 Effect.sync(() => {
-                  if (subagentStopOutcomes.get(input.nativeTaskId) === outcome)
+                  if (subagentStopOutcomes.get(input.nativeTaskId) === outcome) {
                     subagentStopOutcomes.delete(input.nativeTaskId);
+                  }
                 }),
               ),
             );

@@ -903,8 +903,9 @@ export const layer = Layer.effect(
             !instance.enabled ||
             instance.driverKind === 'acpRegistry' ||
             !(yield* isCurrentInstance(instance))
-          )
+          ) {
             return false;
+          }
           const snapshot = yield* instance.snapshot.getSnapshot;
           return !snapshot.installed;
         }),

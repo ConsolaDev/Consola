@@ -118,8 +118,9 @@ describe('Pi project trust', () => {
       for (const _turn of [1, 2]) await handlers.get('before_agent_start')!({}, ctx);
     }
     assert.equal(sent.length, notices * 2);
-    for (const message of sent)
+    for (const message of sent) {
       assert.include(message, 'for /repo because the folder is not trusted');
+    }
   });
 });
 

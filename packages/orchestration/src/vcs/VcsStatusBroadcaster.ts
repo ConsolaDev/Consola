@@ -351,8 +351,9 @@ export const make = Effect.gen(function* () {
         candidate === retainedCwd ||
         detailedSubscribers.has(candidate) ||
         activeRemoteReads.has(candidate)
-      )
+      ) {
         continue;
+      }
       cache.delete(candidate);
       // A queued caller can read git again. Keep the monotonic request counter so it cannot
       // mistake an older result for a later request.
@@ -697,8 +698,9 @@ export const make = Effect.gen(function* () {
         !local.isDefaultRef ||
         local.hasWorkingTreeChanges ||
         local.refName !== remoteRead?.branch
-      )
+      ) {
         return null;
+      }
 
       pullAttempted = true;
       yield* workflow.pullCurrentBranch(cwd);

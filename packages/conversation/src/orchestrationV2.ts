@@ -1679,8 +1679,9 @@ export function repositoryRewindCheckpoint<
   let first: Checkpoint | undefined;
   for (const checkpoint of checkpoints) {
     if (checkpoint.status !== 'ready' || checkpoint.ordinalWithinScope < targetOrdinal) continue;
-    if (first === undefined || checkpoint.ordinalWithinScope < first.ordinalWithinScope)
+    if (first === undefined || checkpoint.ordinalWithinScope < first.ordinalWithinScope) {
       first = checkpoint;
+    }
   }
   if (first === undefined) return null;
   // A later run's own checkpoint holds that run's changes, not the state before them.

@@ -110,8 +110,9 @@ export function createOrchestrationV2TurnItemVisibility(input: {
       (status === 'queued' || status === 'cancelled') &&
       item.type === 'user_message' &&
       item.inputIntent === 'queued_turn'
-    )
+    ) {
       return false;
+    }
     return !(
       item.type === 'run_interrupt_result' &&
       item.runId !== null &&

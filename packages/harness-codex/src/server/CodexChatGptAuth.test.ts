@@ -549,8 +549,9 @@ it.effect('reauthorizes a registration without persisting its original port', ()
       yield* h.auth.revoke;
       for (const [key, value] of bytes) {
         const record = JSON.parse(new TextDecoder().decode(value));
-        if (record.profiles)
+        if (record.profiles) {
           bytes.set(key, new TextEncoder().encode(JSON.stringify({ clientId: 'oaiapp_test' })));
+        }
       }
       yield* h.signIn;
       yield* h.phase('succeeded');
@@ -1159,7 +1160,7 @@ it.effect('preserves legacy profiles with the same email and subject', () =>
       const redirectUri = h.authorizationRequests[0]!.searchParams.get('redirect_uri');
       for (const [key, value] of bytes) {
         const record = JSON.parse(new TextDecoder().decode(value));
-        if (record.profiles)
+        if (record.profiles) {
           bytes.set(
             key,
             new TextEncoder().encode(
@@ -1172,6 +1173,7 @@ it.effect('preserves legacy profiles with the same email and subject', () =>
               }),
             ),
           );
+        }
       }
       const restarted = yield* makeHarnessFor(instanceId, bytes);
       const state = yield* restarted.auth.controller.subscribe('owner').pipe(
@@ -1230,11 +1232,12 @@ it.effect(
         const redirectUri = first.authorizationRequests[0]!.searchParams.get('redirect_uri');
         for (const [key, value] of bytes) {
           const saved = JSON.parse(new TextDecoder().decode(value));
-          if (saved.profiles)
+          if (saved.profiles) {
             bytes.set(
               key,
               new TextEncoder().encode(JSON.stringify({ clientId: 'oaiapp_test', redirectUri })),
             );
+          }
         }
         yield* first.auth.revoke;
         assert.deepEqual(first.storedRecords(), [
@@ -1522,7 +1525,7 @@ it.effect(
         yield* h.phase('succeeded');
         for (const [key, value] of bytes) {
           const record = JSON.parse(new TextDecoder().decode(value));
-          if (record.profiles)
+          if (record.profiles) {
             bytes.set(
               key,
               new TextEncoder().encode(
@@ -1535,6 +1538,7 @@ it.effect(
                 }),
               ),
             );
+          }
         }
         h.setCallbackClientId('oaiapp_migrated');
         h.setIdentity('new-client-subject', 'hidden@example.test');

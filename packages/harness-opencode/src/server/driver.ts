@@ -577,8 +577,9 @@ export const OpenCodeDriver: ProviderDriver<
     const checkUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return yield* legacyUsageLimits;
       const runtime = yield* runtimeProbe.get;
-      if (runtime.generation === 'v1' || runtime.version === unsupportedUsageVersion)
+      if (runtime.generation === 'v1' || runtime.version === unsupportedUsageVersion) {
         return yield* legacyUsageLimits;
+      }
       const limits = yield* openCode2Server.withConnection((connection) =>
         connection.usageLimits(machineDirectory(connection)),
       );

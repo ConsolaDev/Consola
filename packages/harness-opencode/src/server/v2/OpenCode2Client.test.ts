@@ -291,7 +291,7 @@ describe('OpenCode2Client usage limits', () => {
         assert.deepStrictEqual(Array.from(request.urlParams), [
           ['location[directory]', '/remote/project'],
         ]);
-        if (request.url === 'https://remote.example/prefix/api/provider')
+        if (request.url === 'https://remote.example/prefix/api/provider') {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
               request,
@@ -306,6 +306,7 @@ describe('OpenCode2Client usage limits', () => {
               }),
             ),
           );
+        }
         assert.strictEqual(
           request.url,
           'https://remote.example/prefix/api/experimental/usage/limits',
@@ -508,8 +509,9 @@ describe('OpenCode2Client usage limits', () => {
         if (reason === undefined) assert.strictEqual(result, undefined);
         else assert.strictEqual(result?.unavailable?.reason, reason);
         if (reason === 'unsupported') assert.strictEqual(result?.unavailable?.message, undefined);
-        if ('message' in body)
+        if ('message' in body) {
           assert.include(result?.unavailable?.message ?? '', 'OpenCode Console budgets');
+        }
       }
     }),
   );

@@ -332,8 +332,9 @@ export function delegatedTaskRuns(
         owned.has(runId) ||
         delegatedCompletion === undefined ||
         !owned.has(delegatedCompletion.parentRunId)
-      )
+      ) {
         continue;
+      }
       owned.add(runId);
       grew = true;
     }
@@ -418,8 +419,9 @@ export function continuationStartRetryDelayMs(
     failureClass === 'usage_limit' ||
     failureClass === 'permission_error' ||
     failureClass === 'validation_error'
-  )
+  ) {
     return;
+  }
   let failedStarts = 0;
   for (
     let current: OrchestrationV2Run | undefined = run;
@@ -427,8 +429,9 @@ export function continuationStartRetryDelayMs(
     current = projection.runs.find(
       (candidate) => candidate.id === current?.restartContinuationOfRunId,
     )
-  )
+  ) {
     failedStarts += 1;
+  }
   return CONTINUATION_START_RETRY_DELAYS_MS[failedStarts - 1];
 }
 
@@ -456,8 +459,9 @@ function continuationLookup(
     else if (turn.status === 'cancelled') cancelledAttempts.add(turn.runAttemptId);
   }
   const completedRuns = new Set<string>();
-  for (const attempt of attempts)
+  for (const attempt of attempts) {
     if (completedAttempts.has(attempt.id)) completedRuns.add(attempt.runId);
+  }
   return { runsById, completedAttempts, cancelledAttempts, completedRuns };
 }
 
@@ -539,8 +543,9 @@ export function pendingRestartCancelledBackgroundWork(input: {
 
   readonly attempts: readonly Attempt[];
 }): readonly Work[] {
-  if (input.run.providerThreadId === null || input.run.restartContinuationOfRunId !== undefined)
+  if (input.run.providerThreadId === null || input.run.restartContinuationOfRunId !== undefined) {
     return [];
+  }
   const providerThreadId = input.run.providerThreadId;
   const sameThread = input.runs.filter((run) => run.providerThreadId === providerThreadId);
   const sources = sameThread.filter(
@@ -566,8 +571,9 @@ export function pendingRestartCancelledBackgroundWork(input: {
   );
   if (alreadyDelivered) return [];
   const deliveredRunIds = new Set<string>();
-  for (const attempt of input.attempts)
+  for (const attempt of input.attempts) {
     if (deliveredAttemptIds.has(attempt.id)) deliveredRunIds.add(attempt.runId);
+  }
   let lookup: ContinuationLookup | undefined;
   // runRanAfter is a total order, so a source precedes some prompted run iff it precedes the latest one.
   let latestPrompted: OrchestrationV2Run | undefined;
@@ -584,8 +590,9 @@ export function pendingRestartCancelledBackgroundWork(input: {
           (lookup ??= continuationLookup(input.runs, input.providerTurns, input.attempts)),
         )) &&
       (latestPrompted === undefined || runRanAfter(candidate, latestPrompted))
-    )
+    ) {
       latestPrompted = candidate;
+    }
   }
   return sources
     .filter((source) => latestPrompted === undefined || !runRanAfter(latestPrompted, source))

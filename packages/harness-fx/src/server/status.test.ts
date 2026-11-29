@@ -98,8 +98,9 @@ const check = (
       invoked.push({ args, backend, cwd: standard?.options.cwd });
       const stdout = args === '--version' ? 'fx 0.0.15\n' : outputs[`${backend ?? ''} ${args}`];
       return Effect.gen(function* () {
-        if (args === '--version' && versionSpawned)
+        if (args === '--version' && versionSpawned) {
           yield* Deferred.succeed(versionSpawned, undefined);
+        }
         return processHandle(
           stdout ?? '',
           stdout === undefined ? 2 : 0,

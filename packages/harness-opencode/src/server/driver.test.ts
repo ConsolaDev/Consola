@@ -525,7 +525,7 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
       yield* fs.writeFileString(binaryPath, '');
       const http = HttpClient.make((request) => {
         const path = new URL(request.url).pathname;
-        if (path === '/api/info')
+        if (path === '/api/info') {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
               request,
@@ -535,14 +535,16 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
               }),
             ),
           );
-        if (path === '/api/model')
+        }
+        if (path === '/api/model') {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
               request,
               Response.json({ location: { directory: '/work' }, data: [] }),
             ),
           );
-        if (path === '/api/event')
+        }
+        if (path === '/api/event') {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
               request,
@@ -551,6 +553,7 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
               }),
             ),
           );
+        }
         return Effect.die(`Unexpected request: ${path}`);
       });
       const instance = yield* create({ binaryPath }, http).pipe(
@@ -612,7 +615,7 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
         const http = HttpClient.make((request) => {
           const path = new URL(request.url).pathname;
           if (path === stalled) return Effect.never;
-          if (path === '/api/event')
+          if (path === '/api/event') {
             return Effect.succeed(
               HttpClientResponse.fromWeb(
                 request,
@@ -621,6 +624,7 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
                 }),
               ),
             );
+          }
           const body = answers[path];
           return body === undefined
             ? Effect.die(`Unexpected request: ${path}`)
@@ -1277,12 +1281,14 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
         if (request.url === 'https://opencode.ai/zen/go/v1/usage') {
           usageReads += 1;
           assert.strictEqual(request.headers.authorization, 'Bearer test-go-key');
-          if (scenario.unsupported)
+          if (scenario.unsupported) {
             return Effect.succeed(
               HttpClientResponse.fromWeb(request, new Response(null, { status: 403 })),
             );
-          if (usageReads === 1)
+          }
+          if (usageReads === 1) {
             return Deferred.succeed(usageStarted, undefined).pipe(Effect.andThen(Effect.never));
+          }
           const window = { percent: 10, resetsAt: '2026-11-01T00:00:00.000Z' };
           return Effect.succeed(
             HttpClientResponse.fromWeb(
@@ -1292,10 +1298,11 @@ it.layer(layer)('OpenCodeDriver runtime selection', (it) => {
           );
         }
         const path = new URL(request.url).pathname;
-        if (path === '/api/experimental/usage/limits')
+        if (path === '/api/experimental/usage/limits') {
           return Effect.succeed(
             HttpClientResponse.fromWeb(request, new Response(null, { status: 404 })),
           );
+        }
         if (path === '/api/model') modelReads += 1;
         const body =
           path === '/api/info'

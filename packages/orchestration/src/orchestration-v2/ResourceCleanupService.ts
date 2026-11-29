@@ -98,8 +98,9 @@ export const layer = Layer.effect(
           { concurrency: 1 },
         );
         const [failure] = failures;
-        if (failure !== undefined)
+        if (failure !== undefined) {
           return yield* new ResourceCleanupError({ operation: 'device', threadId, cause: failure });
+        }
       }),
       cleanupAttachments: Effect.fn('ResourceCleanupService.cleanupAttachments')(function (
         attachmentIds: readonly string[],

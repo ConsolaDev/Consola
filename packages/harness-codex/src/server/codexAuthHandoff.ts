@@ -33,8 +33,9 @@ export function codexAuthorizationRequest(value: string) {
     url.username ||
     url.password ||
     url.hash
-  )
+  ) {
     throw new Error('Invalid ChatGPT sign-in request.');
+  }
   const single = (key: string) => {
     const values = url.searchParams.getAll(key);
     if (values.length !== 1 || !values[0]) throw new Error('Invalid ChatGPT sign-in request.');
@@ -51,16 +52,18 @@ export function codexAuthorizationRequest(value: string) {
     single('code_challenge_method') !== 'S256' ||
     !/^[\w-]{43}$/u.test(single('code_challenge')) ||
     !/^(dynamic_agent_client|oaiapp_[\w-]+)$/u.test(single('client_id'))
-  )
+  ) {
     throw new Error('Invalid ChatGPT sign-in request.');
+  }
   return { authorizationUrl: url.toString(), redirectUri, state };
 }
 
 export function codexCallbackUrl(value: string, redirectUri: string, state: string) {
   const callback = oauthCallbackUrl(value, redirectUri, state);
   const clients = callback.searchParams.getAll('client_id');
-  if (clients.length > 1 || (clients.length === 1 && !/^oaiapp_[\w-]+$/u.test(clients[0]!)))
+  if (clients.length > 1 || (clients.length === 1 && !/^oaiapp_[\w-]+$/u.test(clients[0]!))) {
     throw new Error('This redirect URL does not belong to the current sign-in.');
+  }
   return callback;
 }
 
@@ -82,8 +85,9 @@ export function readCodexAuthHandoff(value: string, development: boolean) {
       url.password ||
       url.hash ||
       url.searchParams.getAll('request').length !== 1
-    )
+    ) {
       return undefined;
+    }
     const input = decodeHandoff(url.searchParams.get('request'));
     codexAuthorizationRequest(input.authorizationUrl);
     if (!providerAuthReturnUrl(input.returnUrl)) return undefined;

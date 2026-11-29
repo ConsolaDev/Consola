@@ -1475,9 +1475,10 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
           if (
             state.imageJobs.get(jobID)?.status !== undefined &&
             state.imageJobs.get(jobID)?.status !== 'running'
-          )
+          ) {
             return;
-          if (!state.imageJobs.has(jobID))
+          }
+          if (!state.imageJobs.has(jobID)) {
             state.imageJobs.set(jobID, {
               turn,
               toolId: id,
@@ -1487,6 +1488,7 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
               model,
               status: 'running',
             });
+          }
           status = 'running';
           yield* syncRosterAncestors(state);
         }
@@ -2154,8 +2156,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
                     shell.running &&
                     shell.published !== true &&
                     sessionsOf(state).includes(shell.state)
-                  )
+                  ) {
                     yield* emitShell(id, 'running');
+                  }
                 }
                 yield* syncRosterAncestors(state);
               }),
@@ -2177,8 +2180,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       if (
         providerThread.nativeMetadata?.modelSelection !== undefined &&
         modelSelectionsEqual(providerThread.nativeMetadata.modelSelection, modelSelection)
-      )
+      ) {
         return providerThread;
+      }
       return {
         ...providerThread,
         nativeMetadata: { ...providerThread.nativeMetadata, modelSelection },
@@ -2435,8 +2439,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
         yield* emitText(state, turn, open.block, open.kind, (text) => text, true);
       }
       for (const id of turn.tools.keys()) {
-        if ([...state.imageJobs.values()].some((job) => job.turn === turn && job.toolId === id))
+        if ([...state.imageJobs.values()].some((job) => job.turn === turn && job.toolId === id)) {
           continue;
+        }
         yield* emitTool(
           state,
           turn,
@@ -3032,8 +3037,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
             ![...state.imageJobs.values()].some(
               (job) => job.turn === turn && job.toolId === event.data.id,
             )
-          )
+          ) {
             turn.tools.delete(event.data.id);
+          }
           return;
         }
         case 'session.tool.failed': {
@@ -3168,8 +3174,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       if (
         job === undefined ||
         (outcome !== 'completed' && outcome !== 'error' && outcome !== 'cancelled')
-      )
+      ) {
         return;
+      }
       // Native job inventory exposes the stem, while a completion notice names the saved file.
       const saved = /Saved image: (.+) \([^\n]+\)\./.exec(payload.text)?.[1];
       const previewPath =
@@ -3182,8 +3189,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
           !job.previewed &&
           previewPath !== undefined
         )
-      )
+      ) {
         return;
+      }
       const files: Array<{ uri: string; mime: string }> = [];
       yield* Effect.gen(function* () {
         if (outcome !== 'completed' || previewPath === undefined) return;
@@ -3193,15 +3201,17 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
             : Effect.gen(function* () {
                 const mime = OpenCode2Client.imagePreviewMime(paths.extname(previewPath));
                 const info = yield* fileSystem.stat(previewPath);
-                if (mime === undefined || info.size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
+                if (mime === undefined || info.size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
                   return yield* new OpenCode2Client.OpenCode2ImageError({
                     cause: 'Unsupported image preview',
                   });
+                }
                 const bytes = yield* fileSystem.readFile(previewPath);
-                if (bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
+                if (bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
                   return yield* new OpenCode2Client.OpenCode2ImageError({
                     cause: 'Image exceeds preview limit',
                   });
+                }
                 return {
                   uri: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`,
                   mime,
@@ -3418,16 +3428,18 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       }
       if (event.type === 'shell.exited' || event.type === 'shell.deleted') {
         const known = shellInfo.get(event.data.id);
-        if (known !== undefined)
+        if (known !== undefined) {
           shellInfo.set(event.data.id, {
             ...known,
             status: event.type === 'shell.deleted' ? 'killed' : event.data.status,
             exit: 'exit' in event.data ? event.data.exit : undefined,
           });
+        }
         const shell = shells.get(event.data.id);
         if (shell === undefined || !shell.running || shell.stopping === true) return;
-        if (event.type === 'shell.exited')
+        if (event.type === 'shell.exited') {
           yield* readShellOutput(event.data.id, true).pipe(Effect.ignore({ log: true }));
+        }
         shell.running = false;
         yield* emitShell(
           event.data.id,
@@ -3548,8 +3560,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       if (event.type === 'permission.asked') {
         return yield* onAsked({ type: 'permission', request: event.data });
       }
-      if (event.type === 'form.created')
+      if (event.type === 'form.created') {
         return yield* onAsked({ type: 'form', form: event.data.form });
+      }
       if (
         event.type === 'permission.replied' ||
         event.type === 'form.replied' ||
@@ -3772,8 +3785,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
                   ![...state.imageJobs.values()].some(
                     (job) => job.turn === turn && job.toolId === part.id,
                   )
-                )
+                ) {
                   turn.tools.delete(part.id);
+                }
               } else if (part.state.status === 'error') {
                 yield* emitTool(state, turn, part.id, 'failed', {
                   output: part.state.error.message,
@@ -3809,8 +3823,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
       if (
         ![...state.imageJobs.values()].some((job) => job.status === 'running') ||
         compareSemverVersions(connection.version, '2.2.6') < 0
-      )
+      ) {
         return;
+      }
       const jobs = yield* connection.imageJobs(state.sessionId);
       for (const job of jobs) {
         if (job.status === 'running') continue;
@@ -3926,12 +3941,14 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
             listed.set(sessionId, new Set([...permissions, ...forms].map((request) => request.id)));
             const shown = new Set([...pending.values()].map((entry) => entry.native.id));
             for (const request of permissions) {
-              if (!shown.has(request.id) && !known.has(request.id))
+              if (!shown.has(request.id) && !known.has(request.id)) {
                 yield* onAsked({ type: 'permission', request });
+              }
             }
             for (const form of forms) {
-              if (!shown.has(form.id) && !known.has(form.id))
+              if (!shown.has(form.id) && !known.has(form.id)) {
                 yield* onAsked({ type: 'form', form });
+              }
             }
           }),
         );
@@ -4092,8 +4109,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
                     shell !== snapshot.shell ||
                     !shell.running ||
                     shell.cursor !== snapshot.cursor
-                  )
+                  ) {
                     return;
+                  }
                   if (next.cursor <= shell.cursor) return;
                   Object.assign(shell, next);
                   yield* emitShell(snapshot.id, 'running');
@@ -4677,8 +4695,9 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
 
     const stopBackground = Effect.fnUntraced(function* (state: ThreadState) {
       for (const [id, shell] of shells) {
-        if (shell.running && sessionsOf(state).includes(shell.state))
+        if (shell.running && sessionsOf(state).includes(shell.state)) {
           yield* lock.withPermit(stopShell(id)).pipe(Effect.ignore({ log: true }));
+        }
       }
       const calls = runningCalls(state).filter((call) => call.background);
       const callers = sessionsOf(state);
@@ -5421,8 +5440,13 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
           providerThread.nativeThreadRef == null
             ? undefined
             : threads.get(providerThread.nativeThreadRef.nativeId ?? '');
-        if (state === undefined || shell === undefined || !sessionsOf(state).includes(shell.state))
+        if (
+          state === undefined ||
+          shell === undefined ||
+          !sessionsOf(state).includes(shell.state)
+        ) {
           return;
+        }
         yield* lock.withPermit(stopShell(taskId)).pipe(
           Effect.mapError(
             (cause) =>

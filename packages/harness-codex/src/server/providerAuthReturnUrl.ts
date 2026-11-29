@@ -15,8 +15,9 @@ export function providerAuthReturnUrl(value: string | undefined): string | undef
       (url.pathname !== '/welcome' &&
         url.pathname !== '/settings' &&
         !url.pathname.startsWith('/settings/'))
-    )
+    ) {
       return undefined;
+    }
     for (const key of Array.from(url.searchParams.keys())) {
       if (
         url.pathname === '/welcome' ||

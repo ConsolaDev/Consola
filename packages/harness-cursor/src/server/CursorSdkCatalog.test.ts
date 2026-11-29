@@ -108,19 +108,21 @@ describe('CursorSdkCatalog', () => {
         expect(requests).toContain(`https://api.cursor.com/v1/${route}`);
         if (expected === 'ready' || expected === 'no-user') {
           expect(Exit.isSuccess(result)).toBe(true);
-          if (Exit.isSuccess(result))
+          if (Exit.isSuccess(result)) {
             expect(result.value).toEqual({
               user: expected === 'no-user' ? undefined : user,
               models,
             });
+          }
         } else {
           expect(Exit.isFailure(result)).toBe(true);
-          if (Exit.isFailure(result))
+          if (Exit.isFailure(result)) {
             expect(Cause.squash(result.cause)).toMatchObject({
               authenticationFailure: expected === 'unauthenticated',
               planRequired: expected === 'plan',
               accountBlocked: expected === 'blocked',
             });
+          }
         }
         expect(sdkLoad).not.toHaveBeenCalled();
       }),

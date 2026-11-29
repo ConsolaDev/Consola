@@ -281,8 +281,9 @@ const makeFakePiWithResponses = Effect.fnUntraced(function* (
     if (
       typeof record['id'] !== 'string' &&
       !(record['type'] === 'prompt' && (isStreaming !== null || isCompacting))
-    )
+    ) {
       return null;
+    }
     const base = {
       type: 'response',
       id: record['id'],
@@ -379,8 +380,9 @@ const makeFakePiWithResponses = Effect.fnUntraced(function* (
         }
         if (sessionEntries !== undefined && forkFile !== undefined) {
           const index = sessionEntries.findIndex((entry) => entry.id === record['entryId']);
-          if (index === -1)
+          if (index === -1) {
             return { ...base, success: false, error: 'Invalid entry ID for forking' };
+          }
           sessionEntries = sessionEntries.slice(0, index);
           sessionFile = forkFile;
         }
@@ -429,8 +431,9 @@ const makeFakePiWithResponses = Effect.fnUntraced(function* (
           continue;
         }
         const response = respondTo(record);
-        if (response !== null)
+        if (response !== null) {
           yield* emit(override === undefined ? response : yield* override(record, response));
+        }
       }
     });
 
@@ -1000,13 +1003,14 @@ describe('PiAdapterV2', () => {
           modelSelection: modelSelection('default'),
           runtimePolicy,
         });
-        for (const key of ['watch', 'lint'])
+        for (const key of ['watch', 'lint']) {
           yield* fake.emit({
             type: 'extension_ui_request',
             method: 'setStatus',
             statusKey: key,
             statusText: key === 'lint' ? 'Lint clean' : 'Watching',
           });
+        }
         fake.queueState({ sessionFile: '/fake/other-session.jsonl' });
         fake.deferNextLifecycle('switch_session');
         const switching = yield* runtime
@@ -2004,15 +2008,18 @@ describe('PiAdapterV2', () => {
           if (
             event.type === 'runtime_request.updated' &&
             event.runtimeRequest.id === dialog.runtimeRequest.id
-          )
+          ) {
             requestCancelled = event.runtimeRequest.status === 'cancelled';
-          if (event.type === 'node.updated' && event.node.id === dialog.runtimeRequest.nodeId)
+          }
+          if (event.type === 'node.updated' && event.node.id === dialog.runtimeRequest.nodeId) {
             nodeCancelled = event.node.status === 'cancelled';
+          }
           if (
             event.type === 'turn_item.updated' &&
             event.turnItem.nodeId === dialog.runtimeRequest.nodeId
-          )
+          ) {
             itemCancelled = event.turnItem.status === 'cancelled';
+          }
           return (
             event.type === 'provider_session.updated' &&
             event.providerSession.status ===
@@ -2122,11 +2129,12 @@ describe('PiAdapterV2', () => {
       const drained = yield* runtime.events.pipe(
         Stream.runForEach((event) =>
           Effect.sync(() => {
-            if (event.type === 'provider_session.updated')
+            if (event.type === 'provider_session.updated') {
               statuses.push({
                 status: event.providerSession.status,
                 lastError: event.providerSession.lastError,
               });
+            }
           }),
         ),
         Effect.exit,
@@ -3397,8 +3405,9 @@ describe('PiAdapterV2', () => {
         const event = yield* takeEvent(
           (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool',
         );
-        if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool')
+        if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool') {
           return yield* Effect.die('Expected an MCP tool item');
+        }
         assert.equal(event.turnItem.title, 'get weather');
         assert.equal(
           event.turnItem.status,
@@ -3436,8 +3445,9 @@ describe('PiAdapterV2', () => {
             event.type === 'turn_item.updated' &&
             event.turnItem.nativeItemRef?.nativeId === toolCallId,
         );
-        if (node.type !== 'node.updated' || item.type !== 'turn_item.updated')
+        if (node.type !== 'node.updated' || item.type !== 'turn_item.updated') {
           return yield* Effect.die('Expected tool node and item events');
+        }
         return { node: node.node, item: item.turnItem };
       });
 
@@ -3568,8 +3578,9 @@ describe('PiAdapterV2', () => {
               (event) =>
                 event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool',
             );
-            if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool')
+            if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool') {
               return yield* Effect.die('Expected an image tool item');
+            }
             assert.equal(event.turnItem.status, phase === 'end' ? 'completed' : 'running');
             assert.deepEqual(event.turnItem.output, test.expected);
             assert.deepEqual(
@@ -3633,8 +3644,9 @@ describe('PiAdapterV2', () => {
           const event = yield* takeEvent(
             (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool',
           );
-          if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool')
+          if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool') {
             return yield* Effect.die('Expected a tool item');
+          }
           assert.equal(event.turnItem.status, 'failed');
           assert.notProperty(event.turnItem.output, 'structuredContent');
           const displayed = turnItemOutputText(event.turnItem);
@@ -3658,8 +3670,9 @@ describe('PiAdapterV2', () => {
         const event = yield* takeEvent(
           (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool',
         );
-        if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool')
+        if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool') {
           return yield* Effect.die('Expected a tool item');
+        }
         assert.deepEqual(event.turnItem.output, {
           content,
           structuredContent: { path: 'read.ts', ready: true },
@@ -3682,8 +3695,9 @@ describe('PiAdapterV2', () => {
           const event = yield* takeEvent(
             (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool',
           );
-          if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool')
+          if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool') {
             return yield* Effect.die('Expected a read image tool item');
+          }
           assert.deepEqual(event.turnItem.output, { content: imageContent, structuredContent });
           assert.equal(
             turnItemOutputText(event.turnItem),
@@ -3740,8 +3754,9 @@ describe('PiAdapterV2', () => {
           const event = yield* takeEvent(
             (event) => event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool',
           );
-          if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool')
+          if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'dynamic_tool') {
             return yield* Effect.die('Expected a screenshot tool item');
+          }
           assert.equal(event.turnItem.toolName, tool.name);
           assert.equal(event.turnItem.status, 'completed');
           assert.deepEqual(event.turnItem.output, { content, structuredContent: metadata });
@@ -3920,9 +3935,9 @@ describe('PiAdapterV2', () => {
                   event.turnItem.toolName === marker),
             );
             if (event.type === 'background_work.updated') pending.push(event.pending);
-            else if (event.type === 'subagent.updated')
+            else if (event.type === 'subagent.updated') {
               statuses.set(event.subagent.id, event.subagent.status);
-            else break;
+            } else break;
           }
           return { statuses: [...statuses.values()].toSorted(), pending };
         });
@@ -4644,8 +4659,9 @@ describe('PiAdapterV2', () => {
               };
             case 'switch_session': {
               const file = request.sessionPath;
-              if (typeof file !== 'string' || !sessions.has(file))
+              if (typeof file !== 'string' || !sessions.has(file)) {
                 throw new Error('Pi switch requested an unknown fixture session');
+              }
               liveFile = file;
               return response;
             }
@@ -4661,14 +4677,16 @@ describe('PiAdapterV2', () => {
               }
               // Like Pi, drop labels from the path and re-add them with new ids at the leaf.
               const branch: Entry[] = [];
-              for (const entry of path.filter(({ type }) => type !== 'label'))
+              for (const entry of path.filter(({ type }) => type !== 'label')) {
                 branch.push({ ...entry, parentId: branch.at(-1)?.id ?? null });
-              for (const entry of path.filter(({ type }) => type === 'label'))
+              }
+              for (const entry of path.filter(({ type }) => type === 'label')) {
                 branch.push({
                   ...entry,
                   id: `${entry.id}-copy`,
                   parentId: branch.at(-1)?.id ?? null,
                 });
+              }
               yield* write(priorFork, branch).pipe(Effect.orDie);
               liveFile = priorFork;
               return response;
@@ -4714,8 +4732,9 @@ describe('PiAdapterV2', () => {
       });
       const requests = () =>
         fake.allRequests().flatMap((request) => {
-          if (request.type === 'switch_session')
+          if (request.type === 'switch_session') {
             return [{ type: request.type, value: request.sessionPath }];
+          }
           if (request.type === 'fork') return [{ type: request.type, value: request.entryId }];
           return [];
         });
@@ -5963,8 +5982,9 @@ describe('PiAdapterV2', () => {
         (event) =>
           event.type === 'turn_item.updated' && event.turnItem.type === 'user_input_request',
       );
-      if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'user_input_request')
+      if (event.type !== 'turn_item.updated' || event.turnItem.type !== 'user_input_request') {
         return;
+      }
       assert.equal(event.turnItem.questions[0]?.initialAnswer, prefill);
       assert.deepEqual(event.turnItem.questions[0]?.options, []);
       assert.equal(event.turnItem.questions[0]?.header, 'Question');
@@ -5990,8 +6010,9 @@ describe('PiAdapterV2', () => {
           event.turnItem.type === 'user_input_request' &&
           event.turnItem.questions.some((question) => question.id === 'ui-editor-cleared'),
       );
-      if (cleared.type !== 'turn_item.updated' || cleared.turnItem.type !== 'user_input_request')
+      if (cleared.type !== 'turn_item.updated' || cleared.turnItem.type !== 'user_input_request') {
         return;
+      }
       yield* runtime.respondToRuntimeRequest({
         requestId: cleared.turnItem.requestId,
         answers: { 'ui-editor-cleared': '' },
@@ -6926,8 +6947,9 @@ describe('PiAdapterV2', () => {
       );
       const emitted: string[] = [];
       yield* takeEvent((event) => {
-        if (event.type === 'turn_item.updated' && event.turnItem.type === 'system_notice')
+        if (event.type === 'turn_item.updated' && event.turnItem.type === 'system_notice') {
           emitted.push(event.turnItem.message);
+        }
         return (
           event.type === 'provider_session.updated' && event.providerSession.status === 'stopped'
         );

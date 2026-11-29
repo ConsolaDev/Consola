@@ -49,8 +49,9 @@ const acquireListener = Effect.gen(function* () {
   const uid = yield* HostProcess.UserId;
   const owned = yield* Effect.acquireRelease(
     io(async () => {
-      if (platform === 'win32')
+      if (platform === 'win32') {
         return { endpoint: `\\\\.\\pipe\\consola-token-${NodeCrypto.randomUUID()}` };
+      }
       if (uid === undefined) throw new Error('Missing IPC owner');
       const acquireDirectory = async (candidate: string) => {
         const parent = await NodeFSP.realpath(candidate);
@@ -62,8 +63,9 @@ const acquireListener = Effect.gen(function* () {
             (stat.uid === uid && (stat.mode & 0o022) === 0) ||
             (stat.uid === 0 && ((stat.mode & 0o022) === 0 || (stat.mode & 0o1000) !== 0))
           )
-        )
+        ) {
           throw new Error('Untrusted IPC parent');
+        }
         const directory = await NodeFSP.mkdtemp(NodePath.join(parent, 'consola-token-'));
         try {
           await NodeFSP.chmod(directory, 0o700);
@@ -73,11 +75,13 @@ const acquireListener = Effect.gen(function* () {
             created.isSymbolicLink() ||
             created.uid !== uid ||
             (created.mode & 0o777) !== 0o700
-          )
+          ) {
             throw new Error('Unprotected IPC directory');
+          }
           const endpoint = NodePath.join(directory, 's');
-          if (Buffer.byteLength(endpoint) > UNIX_SOCKET_PATH_BYTES)
+          if (Buffer.byteLength(endpoint) > UNIX_SOCKET_PATH_BYTES) {
             throw new Error('IPC path too long');
+          }
           return { endpoint, directory, created };
         } catch (error) {
           await NodeFSP.rmdir(directory);
@@ -96,8 +100,9 @@ const acquireListener = Effect.gen(function* () {
           current.dev === owned.created.dev &&
           current.ino === owned.created.ino &&
           !current.isSymbolicLink()
-        )
+        ) {
           await NodeFSP.rmdir(owned.directory).catch(() => undefined);
+        }
       }),
   );
   const jobs = yield* FiberSet.make<void>();

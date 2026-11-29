@@ -3169,8 +3169,9 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
         (branch === null && !oid.test(detachedOid ?? '')) ||
         config.stdoutTruncated ||
         config.stdout.includes('\ufffd')
-      )
+      ) {
         return null;
+      }
       const gitCommonDir = yield* fileSystem
         .realPath(commonDir)
         .pipe(Effect.orElseSucceed(() => path.normalize(commonDir)));
@@ -3250,8 +3251,9 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
         ],
         { concurrency: 'unbounded' },
       );
-      if (refs.stdoutTruncated || refs.stderr.length > 0 || refs.stdout.includes('\ufffd'))
+      if (refs.stdoutTruncated || refs.stderr.length > 0 || refs.stdout.includes('\ufffd')) {
         return null;
+      }
       const byName = new Map(
         refs.stdout.split('\n').flatMap((row) => {
           const [name, commit, symref, upstream, tracking] = row.split('\0');
@@ -3296,8 +3298,9 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
       if (
         primaryDefault?.startsWith('origin/') ||
         (primaryRemote !== null && primaryDefault?.startsWith(`${primaryRemote}/`))
-      )
+      ) {
         return null;
+      }
       const defaultBranch =
         primaryRemote === null || primaryRemote === 'origin'
           ? primaryDefault
@@ -5071,8 +5074,9 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
         onlyPath === undefined || candidate === onlyPath || candidate === `${onlyPath}/`,
     );
     if (paths.length === 0) return { env: undefined, omitted: false };
-    if (paths.length > REVIEW_UNTRACKED_MAX_FILES)
+    if (paths.length > REVIEW_UNTRACKED_MAX_FILES) {
       return { unavailable: 'Too many untracked files to count.' };
+    }
     const index = yield* prepareReviewIndex(
       cwd,
       paths,
@@ -5093,8 +5097,9 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
           ),
       }),
     );
-    if (index.omitted && !allowPartial)
+    if (index.omitted && !allowPartial) {
       return { unavailable: 'Untracked files are too large to count.' };
+    }
     return index;
   });
   const prepareUntrackedReviewIndex = (
@@ -6307,8 +6312,9 @@ export const makeGitVcsDriverCore = Effect.fn('makeGitVcsDriverCore')(function* 
           Effect.orElseSucceed(() => null),
         );
         if (currentListRefsGeneration(gitCommonDir) !== generation) continue;
-        if (worktrees === null || cached.value.worktreeStamp === worktrees.stamp)
+        if (worktrees === null || cached.value.worktreeStamp === worktrees.stamp) {
           return cached.value;
+        }
         yield* invalidateListRefsSnapshots(gitCommonDir, generation);
         continue;
       }

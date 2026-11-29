@@ -177,8 +177,9 @@ export function makeTargetedProviderUpdateAction(
     !/^(?:npm-global:|bun-global$|pnpm-global$|vite-plus-global$|yarn-global$|volta$)/.test(
       update.lockKey,
     )
-  )
+  ) {
     return null;
+  }
   const packageIndex = update.args.findIndex(
     (arg) => arg === `${packageName}@latest` || arg === packageName,
   );

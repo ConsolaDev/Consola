@@ -857,8 +857,9 @@ export const make = Effect.gen(function* () {
     readonly projectId?: ProjectId | undefined;
   }) {
     const settings = yield* serverSettingsService.getSettings;
-    if (!hasProjectSettingsOverrides(settings))
+    if (!hasProjectSettingsOverrides(settings)) {
       return { settings, projectId: null as ProjectId | null };
+    }
     const threadProjectId =
       input.threadId === undefined
         ? null

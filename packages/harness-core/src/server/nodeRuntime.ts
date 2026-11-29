@@ -34,8 +34,9 @@ export interface SelfInvocation {
 /** Packaged binaries repeat the binary at argv[1]; callers must not assemble execPath/argv[1] themselves. */
 export const resolveSelfInvocation = Effect.fn('nodeRuntime.resolveSelfInvocation')(function* () {
   const command = yield* HostProcess.ExecutablePath;
-  if (yield* HostProcess.IsExecutable)
+  if (yield* HostProcess.IsExecutable) {
     return { command, entrypoint: undefined } satisfies SelfInvocation;
+  }
   const path = yield* Path.Path;
   const entry = (yield* HostProcess.Arguments)[1];
   // Children spawn from their own working directory, so the script path must be absolute.

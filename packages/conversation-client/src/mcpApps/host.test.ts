@@ -252,8 +252,9 @@ describe('makeMcpAppHost', () => {
     const received: unknown[] = [];
     const { host, sent } = setup({
       callTool: async (input) => {
-        if (input.name === 'delete_everything')
+        if (input.name === 'delete_everything') {
           throw new McpAppHostRefusal({ message: 'Declined by the user.' });
+        }
         received.push(input.arguments);
         return { content: [], structuredContent: { ok: true } };
       },

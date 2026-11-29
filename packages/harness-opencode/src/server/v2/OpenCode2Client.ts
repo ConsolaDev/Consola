@@ -314,8 +314,9 @@ export const make = Effect.gen(function* () {
           readImage: Effect.fn('OpenCode2Client.readImage')(
             function* (path: string, directory: string) {
               const mime = imagePreviewMime(paths.extname(path));
-              if (mime === undefined)
+              if (mime === undefined) {
                 return yield* new OpenCode2ImageError({ cause: 'Unsupported image format' });
+              }
               const relative = paths.relative(directory, path);
               // OpenCode confines reads to the requested location, including its own temp images.
               const outside =
@@ -330,8 +331,9 @@ export const make = Effect.gen(function* () {
                 })
                 .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
               const bytes = yield* response.arrayBuffer;
-              if (bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
+              if (bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
                 return yield* new OpenCode2ImageError({ cause: 'Image exceeds preview limit' });
+              }
               return { uri: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`, mime };
             },
             Effect.timeout('10 seconds'),

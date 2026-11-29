@@ -116,8 +116,9 @@ export function mergeOlderHistoryIntoProjection(
       (pageRow.sourceThreadId !== anchor.sourceThreadId ||
         pageRow.item.ordinal < anchor.item.ordinal ||
         pageRow.item.ordinal > deferred.lastOrdinal)
-    )
+    ) {
       continue;
+    }
     const key = projectedItemKey(pageRow);
     if (pageKeys.has(key)) continue;
     let row = currentByKey.get(key) ?? pageRow;
@@ -139,8 +140,9 @@ export function mergeOlderHistoryIntoProjection(
             attempts: projection.attempts,
             items: projection.turnItems,
           })
-        )
+        ) {
           continue;
+        }
         row = { ...row, item: currentItem };
       }
       // A rollback can arrive before a history page for rows outside the loaded window.
@@ -151,8 +153,9 @@ export function mergeOlderHistoryIntoProjection(
     if (
       (row.visibility === 'local' || row.sourceThreadId === projection.thread.id) &&
       !turnItemById.has(String(row.sourceItemId))
-    )
+    ) {
       turnItemById.set(String(row.sourceItemId), row.item);
+    }
   }
   if (page.length === 0 && work === undefined) return projection;
   let visible: OrchestrationV2ProjectedTurnItem[];
@@ -164,8 +167,9 @@ export function mergeOlderHistoryIntoProjection(
         row.sourceThreadId !== anchor.sourceThreadId ||
         row.visibility === 'synthetic' ||
         row.item.ordinal > deferred.lastOrdinal
-      )
+      ) {
         break;
+      }
       end += 1;
     }
     const item = { ...anchor.item };
@@ -193,8 +197,9 @@ export function mergeOlderHistoryIntoProjection(
   if (
     visible.length === projection.visibleTurnItems.length &&
     visible.every((row, index) => row === projection.visibleTurnItems[index])
-  )
+  ) {
     return projection;
+  }
   return {
     ...projection,
     turnItems: [...turnItemById.values()],

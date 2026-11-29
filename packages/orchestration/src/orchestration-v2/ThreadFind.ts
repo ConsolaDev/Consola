@@ -430,8 +430,9 @@ export const makeThreadFind = Effect.fn('makeThreadFind')(function* (
         for (const payload of payloads) {
           if (payload.type !== 'user_input_request') continue;
           const { item } = yield* decode(payload);
-          if (item.type === 'user_input_request' && item.questionAnswer)
+          if (item.type === 'user_input_request' && item.questionAnswer) {
             foldedAnswerRunIds.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
+          }
         }
         // The timeline hides an empty reply's fallback when its run shows an HTML render or MCP app.
         const embeddedResultRunIds = new Set<OrchestrationV2TurnItem['runId']>();
@@ -441,8 +442,9 @@ export const makeThreadFind = Effect.fn('makeThreadFind')(function* (
             item.type === 'dynamic_tool' &&
             ((item.status === 'completed' && htmlRenderFromToolItem(item)) ||
               mcpAppFromToolItem(item))
-          )
+          ) {
             embeddedResultRunIds.add(item.runId);
+          }
         }
         const rows =
           data.rendered ??
@@ -506,8 +508,9 @@ export const makeThreadFind = Effect.fn('makeThreadFind')(function* (
           }
           return resultForSelection(selectMatch(ordered, input), ordered, sequence);
         });
-        if (input.index !== undefined || (input.offset ?? 0) !== 0)
+        if (input.index !== undefined || (input.offset ?? 0) !== 0) {
           return Stream.fromEffect(finish);
+        }
         const anchor = Math.max(
           0,
           rows.findIndex((row) => row.entryId === input.start?.entryId),

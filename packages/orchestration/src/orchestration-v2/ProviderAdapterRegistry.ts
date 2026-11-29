@@ -73,8 +73,9 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
       get: Effect.fn('ProviderAdapterRegistryV2.get')(function (instanceId) {
         return instances.getInstance(instanceId).pipe(
           Effect.flatMap((instance) => {
-            if (instance === undefined)
+            if (instance === undefined) {
               return new ProviderAdapterRegistryLookupError({ instanceId });
+            }
             const adapter = instance.orchestrationAdapter;
             const auth = instance.auth;
             const refuseBroken = Effect.fnUntraced(function* (snapshot: ServerProvider) {
@@ -114,12 +115,13 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
                     if (
                       instance.auth?.isChangingCredentials &&
                       (yield* instance.auth.isChangingCredentials)
-                    )
+                    ) {
                       return yield* new ProviderSetupError({
                         instanceId,
                         operation: 'session',
                         detail: "This provider's sign-in is changing. Try again after it finishes.",
                       });
+                    }
                   }
                   let admitted: Effect.Effect<
                     ProviderAdapter.ProviderAdapterV2SessionRuntime,

@@ -103,18 +103,20 @@ export function classifyCodexManagedError(value: unknown) {
   const failure = { ...failures[code], code, usageLimit: usageLimitCodes.has(code) };
   const text = messages.join(' ');
   if (code === 'subscription_sharing_unsupported_capability') {
-    if (text.includes("tool 'namespace'"))
+    if (text.includes("tool 'namespace'")) {
       return {
         ...failure,
         message:
           'Codex sent a tool namespace that ChatGPT sharing does not support. Use another provider for this request.',
       };
-    if (text.includes('additional_tools'))
+    }
+    if (text.includes('additional_tools')) {
       return {
         ...failure,
         message:
           'Codex sent an input item that ChatGPT sharing does not support. Use another provider for this request.',
       };
+    }
   }
   return failure;
 }

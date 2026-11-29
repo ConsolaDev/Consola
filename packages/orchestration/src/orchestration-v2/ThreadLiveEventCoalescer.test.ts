@@ -137,8 +137,9 @@ function makeTextItem(
   } = {},
 ): ThreadEvent {
   const tool = makeToolActivity(sequence);
-  if (tool.event.type !== 'turn-item.updated' || tool.event.payload.type !== 'command_execution')
+  if (tool.event.type !== 'turn-item.updated' || tool.event.payload.type !== 'command_execution') {
     throw new Error('Expected command item');
+  }
   const { input: _input, output: _output, ...base } = tool.event.payload;
   return {
     ...tool,

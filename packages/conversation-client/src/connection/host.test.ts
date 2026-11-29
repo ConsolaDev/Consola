@@ -512,14 +512,16 @@ describe('where the pass is never written', () => {
         // Rendered in this fiber, whose list redacts nothing, so a `Headers` object that leaked
         // into any of them would print its pass.
         const texts: string[] = [];
-        for (const line of logged)
+        for (const line of logged) {
           texts.push(
             textOf(line.message),
             textOf(line.annotations),
             Cause.pretty(line.cause as Cause.Cause<unknown>),
           );
-        for (const failure of failures)
+        }
+        for (const failure of failures) {
           texts.push(failure.message, textOf(failure), String(failure));
+        }
         for (const span of spans) {
           texts.push(span.name);
           for (const [key, value] of span.attributes) texts.push(`${key}=${textOf(value)}`);

@@ -820,8 +820,9 @@ export const make = Effect.gen(function* () {
         !identity ||
         identity.provider === undefined ||
         sourceControlDefinitions.repositorySelector(identity) === null
-      )
+      ) {
         continue;
+      }
       if (identity.provider !== 'unknown') {
         const provider = yield* sourceControlProviders
           .get(identity.provider)
@@ -3599,8 +3600,9 @@ export const make = Effect.gen(function* () {
             reported?.state === state &&
             reported.isDraft === isDraft &&
             nowMs - reported.atMs < REPORTED_STATE_DEDUPE_MS
-          )
+          ) {
             return Effect.void;
+          }
           reportedStates.delete(scope);
           if (reportedStates.size >= REF_EPOCH_CAPACITY) {
             const oldest = reportedStates.keys().next().value;

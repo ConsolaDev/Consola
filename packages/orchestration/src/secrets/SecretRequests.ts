@@ -50,8 +50,9 @@ function answerValues(
   item: SecretRequestItem,
   answer: Exclude<SecretRequestAnswerInput['answer'], { readonly type: 'decline' }>,
 ): ReadonlyArray<readonly [FieldName, string]> | undefined {
-  if (item.fields === undefined)
+  if (item.fields === undefined) {
     return 'secret' in answer ? [[undefined, answer.secret]] : undefined;
+  }
   if (!('values' in answer)) return undefined;
   const { values } = answer;
   if (Object.keys(values).length !== item.fields.length) return undefined;
@@ -280,8 +281,9 @@ const make = Effect.gen(function* () {
     readonly ref: SecretRef;
     readonly projectId: ProjectId;
   }) {
-    if (!REF_PATTERN.test(input.ref))
+    if (!REF_PATTERN.test(input.ref)) {
       return yield* new SecretRequestError({ reason: 'invalid_ref' });
+    }
     const stored = yield* store
       .get(storeName(input.ref))
       .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: 'read_failed', cause })));

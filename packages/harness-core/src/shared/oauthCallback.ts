@@ -22,8 +22,9 @@ export function oauthCallbackUrl(value: string, redirectUri: string, state: stri
       (codes.length === 1 && Boolean(codes[0]) && errors.length === 0) ||
       (errors.length === 1 && Boolean(errors[0]) && codes.length === 0)
     )
-  )
+  ) {
     throw new Error('This redirect URL does not belong to the current sign-in.');
+  }
   return callback;
 }
 

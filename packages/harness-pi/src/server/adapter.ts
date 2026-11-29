@@ -670,21 +670,24 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           closed = true;
           sessionEntity = { ...sessionEntity, extensionStatuses: [] };
           pendingWake = null;
-          if (pendingPromptResponsesDrained !== null)
+          if (pendingPromptResponsesDrained !== null) {
             yield* Deferred.fail(
               pendingPromptResponsesDrained,
               protocolError('Pi session closed while awaiting prompt acknowledgment'),
             );
-          if (extensionStatusReset !== null)
+          }
+          if (extensionStatusReset !== null) {
             yield* Deferred.fail(
               extensionStatusReset.ready,
               protocolError('Pi session closed during status reset'),
             );
-          if (rollbackBarrier !== null)
+          }
+          if (rollbackBarrier !== null) {
             yield* Deferred.fail(
               rollbackBarrier,
               protocolError('Pi session closed during rollback'),
             );
+          }
         }),
       );
       let appliedModel: string | null = null;
@@ -809,8 +812,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           runtimeRetired ||
           unsolicitedActivityDetected ||
           sessionEntity.status === 'stopped'
-        )
+        ) {
           return;
+        }
         const key = recordString(event, 'statusKey');
         const rawText = recordField(event, 'statusText');
         if (
@@ -818,8 +822,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           key.trim().length === 0 ||
           key.length > MAX_EXTENSION_STATUS_KEY_LENGTH ||
           (rawText !== undefined && typeof rawText !== 'string')
-        )
+        ) {
           return;
+        }
         const text =
           typeof rawText === 'string'
             ? NodeUtil.stripVTControlCharacters(
@@ -838,8 +843,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           index < 0
             ? text.length === 0 || statuses.length >= MAX_EXTENSION_STATUSES
             : statuses[index]?.text === text
-        )
+        ) {
           return;
+        }
         sessionEntity = {
           ...sessionEntity,
           extensionStatuses:
@@ -887,8 +893,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         record: PiRpcRecord,
         timeoutMs = PI_REQUEST_TIMEOUT_MS,
       ) {
-        if (!initialActivationPending || initialRequestStarted)
+        if (!initialActivationPending || initialRequestStarted) {
           return yield* connection.request(record, timeoutMs);
+        }
         initialRequestStarted = true;
         return yield* connection.request(record, timeoutMs).pipe(
           Effect.catchTags({
@@ -898,8 +905,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                 stopRequested ||
                 unsolicitedActivityDetected ||
                 (error.operation !== 'read' && error.operation !== 'write')
-              )
+              ) {
                 return yield* error;
+              }
               // Pi can exit on an unusable --session before RPC starts.
               // Finish failing its queue before retiring the readers.
               yield* Queue.fail(connection.events, error);
@@ -962,8 +970,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
 
       const lifecycleRequest = Effect.fn('PiAdapter.lifecycleRequest')(
         function* (record: PiRpcRecord) {
-          if (extensionStatusReset !== null)
+          if (extensionStatusReset !== null) {
             return yield* protocolError('A Pi session lifecycle request is already pending');
+          }
           const reset = {
             previous: sessionEntity.extensionStatuses ?? [],
             touched: new Set<string>(),
@@ -977,8 +986,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                 type: 'consola.extension_status_reset',
                 reset,
               }))
-            )
+            ) {
               return yield* protocolError('Pi transport closed during status reset');
+            }
             yield* Deferred.await(reset.ready);
             const result = yield* request(record, PI_SESSION_TIMEOUT_MS);
             if (recordField(result, 'cancelled') === true) {
@@ -1004,8 +1014,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                       (status, index) =>
                         status.key === current[index]?.key && status.text === current[index]?.text,
                     )
-                  )
+                  ) {
                     return;
+                  }
                   sessionEntity = { ...sessionEntity, extensionStatuses: statuses };
                   yield* updateProviderSession(sessionEntity.status);
                 }),
@@ -1049,8 +1060,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         const maxTokens = nonNegativeInteger(contextUsage, 'contextWindow');
         const usedTokens =
           nonNegativeInteger(contextUsage, 'tokens') ?? fallbackUsedTokens ?? undefined;
-        if (usedTokens === undefined || maxTokens === undefined || maxTokens === 0)
+        if (usedTokens === undefined || maxTokens === undefined || maxTokens === 0) {
           return undefined;
+        }
         // Stats `tokens` are whole-session totals; the breakdown comes from the turn's last message.
         return { usedTokens, maxTokens, ...messageUsage, updatedAt: DateTime.formatIso(updatedAt) };
       };
@@ -2614,8 +2626,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                     pending.providerTurnId === turn.providerTurn.id &&
                     pending.kind === 'turn_start',
                 )
-              )
+              ) {
                 return;
+              }
               yield* scheduleSettleProbe(turn, true);
             }
             return;
@@ -2739,8 +2752,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
               yield* Effect.logWarning('Pi rejected a steer message.', {
                 errorLength: recordString(event, 'error')?.length,
               });
-              if (consumedInputIsIdleCandidate && responseTurn !== null)
+              if (consumedInputIsIdleCandidate && responseTurn !== null) {
                 yield* scheduleSettleProbe(responseTurn, responseTurn.settleWhenIdle);
+              }
               return;
             }
             const failedTurn =
@@ -2781,8 +2795,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
             return;
           }
           case 'consola.rollback_barrier': {
-            if (rollbackBarrier !== null && event['barrier'] === rollbackBarrier)
+            if (rollbackBarrier !== null && event['barrier'] === rollbackBarrier) {
               yield* Deferred.succeed(rollbackBarrier, undefined);
+            }
             return;
           }
           case 'consola.settle_probe': {
@@ -2875,8 +2890,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                     turn?.providerTurn.id !== held.providerTurnId ||
                     turn.interrupted ||
                     stopRequested
-                  )
+                  ) {
                     continue;
+                  }
                   yield* sendPrompt(held);
                   releasedPromptTurnId = held.providerTurnId;
                 }
@@ -2906,21 +2922,24 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                 extensionStatusReset === null &&
                 pendingPromptResponsesDrained === null;
               closed = true;
-              if (pendingPromptResponsesDrained !== null)
+              if (pendingPromptResponsesDrained !== null) {
                 yield* Deferred.fail(
                   pendingPromptResponsesDrained,
                   protocolError('Pi transport closed while awaiting prompt acknowledgment'),
                 );
-              if (extensionStatusReset !== null)
+              }
+              if (extensionStatusReset !== null) {
                 yield* Deferred.fail(
                   extensionStatusReset.ready,
                   protocolError('Pi transport closed during status reset'),
                 );
-              if (rollbackBarrier !== null)
+              }
+              if (rollbackBarrier !== null) {
                 yield* Deferred.fail(
                   rollbackBarrier,
                   protocolError('Pi transport closed during rollback'),
                 );
+              }
               pendingWake = null;
               const interrupted = state?.activeTurn?.interrupted === true;
               if (state?.activeTurn != null) {
@@ -3111,8 +3130,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         for (const file of yield* historicalSessionFiles(boundaryFile)) {
           if (file === boundaryFile) continue;
           const listing = yield* readSessionFile(file);
-          if (listing === null || !piUserEntryInWindow(listing.entries.get(targetId), from, to))
+          if (listing === null || !piUserEntryInWindow(listing.entries.get(targetId), from, to)) {
             continue;
+          }
           const retained = piRetainedCheckpoint(listing, targetId, to);
           if (retained === undefined) continue;
           if (
@@ -3146,8 +3166,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
           publish = true,
         ) {
-          if (rollbackBarrier !== null)
+          if (rollbackBarrier !== null) {
             return yield* protocolError('Cannot register a Pi thread during rollback');
+          }
           if (threadState !== null && threadState.activeTurn !== null) {
             return yield* protocolError('Cannot register a Pi thread while a turn is active');
           }
@@ -3160,8 +3181,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
               (threadInput.existingProviderThread === undefined ||
                 threadInput.existingProviderThread.nativeThreadRef?.nativeId ===
                   state.providerThread.nativeThreadRef?.nativeId)
-            )
+            ) {
               return state.providerThread;
+            }
             return yield* protocolError(
               'Cannot switch Pi threads while native work is awaiting a turn',
             );
@@ -3291,19 +3313,21 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           );
           lastKnownLeaf = recordString(baselineEntries, 'leafId') ?? null;
           leafCursorStale = baselineEntries === undefined;
-          if (publish)
+          if (publish) {
             yield* emit({
               type: 'provider_thread.updated',
               driver: PI_PROVIDER,
               providerThread,
             });
+          }
           return providerThread;
         },
         (effect) =>
           Effect.acquireUseRelease(
             Effect.suspend(() => {
-              if (registrationInProgress)
+              if (registrationInProgress) {
                 return protocolError('Cannot register a Pi thread during registration');
+              }
               registrationInProgress = true;
               return Effect.void;
             }),
@@ -3499,10 +3523,12 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           }),
         startTurn: Effect.fn('PiAdapter.startTurn')(
           function* (turnInput) {
-            if (registrationInProgress)
+            if (registrationInProgress) {
               return yield* protocolError('Cannot start a Pi turn during registration');
-            if (rollbackBarrier !== null)
+            }
+            if (rollbackBarrier !== null) {
               return yield* protocolError('Cannot start a Pi turn during rollback');
+            }
             const state = threadState;
             if (state === null) {
               return yield* protocolError('Pi session has no registered thread');
@@ -3515,8 +3541,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                   reason: 'previous_turn_active',
                 });
               }
-              if (closed || stopRequested)
+              if (closed || stopRequested) {
                 return yield* protocolError('Cannot start a Pi turn after session closure');
+              }
               if (pendingPromptResponsesDrained === null) break;
               yield* Deferred.await(pendingPromptResponsesDrained);
             }
@@ -3761,8 +3788,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           function* (interruptInput) {
             const turn = threadState?.activeTurn ?? null;
             if (turn === null && interruptInput.requestRuntimeRestart === true) {
-              if (pendingWake !== null)
+              if (pendingWake !== null) {
                 yield* sessionEventPermit.withPermits(1)(stopPendingWake(pendingWake));
+              }
               return;
             }
             if (turn === null || turn.providerTurn.id !== interruptInput.providerTurnId) {
@@ -3970,8 +3998,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         ),
         rollbackThread: Effect.fn('PiAdapter.rollbackThread')(
           function* (rollbackInput) {
-            if (registrationInProgress)
+            if (registrationInProgress) {
               return yield* protocolError('Cannot roll back a Pi thread during registration');
+            }
             // A fresh runtime (restart or idle release) must load the persisted session before forking.
             // Unpublished: the rollback service persists the returned snapshot.
             if (
@@ -4020,10 +4049,11 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                     pendingWake !== null ||
                     closed ||
                     stopRequested
-                  )
+                  ) {
                     return yield* protocolError(
                       'Pi rollback ownership changed before its fork could start',
                     );
+                  }
                   const barrier = yield* Deferred.make<
                     void,
                     ProviderAdapter.ProviderAdapterProtocolError
@@ -4110,10 +4140,11 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                     const listing = isCurrentFile(candidateFile)
                       ? piSessionListing(yield* readCurrentEntries)
                       : yield* readSessionFile(resolvedCandidate);
-                    if (listing === null)
+                    if (listing === null) {
                       return yield* protocolError(
                         'Pi rollback could not verify the retained session head',
                       );
+                    }
                     const boundaryId = boundary.type === 'entry' ? boundary.entryId : undefined;
                     if (
                       !listing.entries.has(targetId) ||
@@ -4133,8 +4164,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                         DateTime.min(earliestPromptAt, target.startedAt),
                         target.completedAt,
                       );
-                      if (recoveredLegacySource === undefined)
+                      if (recoveredLegacySource === undefined) {
                         return yield* protocolError('Pi rollback entry was not found in a session');
+                      }
                       sourceFile = recoveredLegacySource.file;
                       boundary = { type: 'nothing' };
                     } else if (
@@ -4214,10 +4246,11 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                         recoveredLegacySource.listing,
                         recoveredLegacySource.retained.headId,
                       )
-                    )
+                    ) {
                       return yield* protocolError(
                         'Pi rollback could not verify the retained session head',
                       );
+                    }
                     forkEntryId = retained.forkEntryId;
                   } else if (verifySource) {
                     const data = yield* sourceEntries;
@@ -4243,10 +4276,11 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                       listing !== null && (anchorId === null || listing.entries.has(anchorId))
                         ? walkPiBranch(listing.entries, listing.leafId, anchorId)
                         : null;
-                    if (listing === null || walk?.reachedStop !== true)
+                    if (listing === null || walk?.reachedStop !== true) {
                       return yield* protocolError(
                         'Pi rollback could not verify the retained session head',
                       );
+                    }
                     // A handoff can leave a prompt before the next recorded turn in this file.
                     for (const id of [...walk.userEntryIds].reverse()) {
                       if (boundary.type === 'entry' && id === boundary.entryId) {
@@ -4254,10 +4288,11 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                         break;
                       }
                       const timestamp = listing.entries.get(id)?.timestamp;
-                      if (timestamp == null || target?.completedAt == null)
+                      if (timestamp == null || target?.completedAt == null) {
                         return yield* protocolError(
                           'Pi rollback could not verify the retained session head',
                         );
+                      }
                       if (timestamp >= DateTime.toEpochMillis(target.completedAt)) {
                         forkEntryId = id;
                         break;
@@ -4276,8 +4311,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                       type: 'fork',
                       entryId: forkEntryId,
                     });
-                    if (recordField(forkData, 'cancelled') === true)
+                    if (recordField(forkData, 'cancelled') === true) {
                       return yield* protocolError('A Pi extension cancelled the session fork');
+                    }
                   }
                   const forkState = yield* request({ type: 'get_state' }).pipe(
                     Effect.onError(() =>
@@ -4332,10 +4368,11 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
                         state.activeTurn !== null ||
                         closed ||
                         stopRequested
-                      )
+                      ) {
                         return yield* protocolError(
                           'Pi rollback ownership changed during its fork',
                         );
+                      }
                       lastNativeThreadId = forkSessionFile;
                       appliedModel = null;
                       appliedThinking = null;
@@ -4381,8 +4418,9 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
             }
             const source = forkInput.sourceProviderThread;
             const currentFile = source.nativeThreadRef?.nativeId;
-            if (currentFile == null)
+            if (currentFile == null) {
               return yield* protocolError('Pi fork source has no session file');
+            }
             const sourceTurns = (forkInput.sourceProviderTurns ?? []).filter(
               (turn) => turn.providerThreadId === source.id,
             );
@@ -4585,14 +4623,16 @@ function piRetainedCheckpoint(
   completedAt: number | undefined,
 ): PiRetainedCheckpoint | undefined {
   const walk = walkPiBranch(listing.entries, listing.leafId, targetId);
-  if (listing.leafId === null || walk?.reachedStop !== true || !listing.entries.has(targetId))
+  if (listing.leafId === null || walk?.reachedStop !== true || !listing.entries.has(targetId)) {
     return undefined;
+  }
   // An extension can leave later prompts in the source. Keep steers within the retained turn.
   for (const id of [...walk.userEntryIds].reverse()) {
     const entry = listing.entries.get(id);
     if (entry?.timestamp == null || completedAt === undefined) return undefined;
-    if (entry.timestamp >= completedAt)
+    if (entry.timestamp >= completedAt) {
       return entry.parentId === null ? undefined : { headId: entry.parentId, forkEntryId: id };
+    }
   }
   return { headId: listing.leafId };
 }

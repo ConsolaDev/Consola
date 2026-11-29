@@ -72,8 +72,11 @@ const readStoredApiKey = (databasePath: string, integrationId: 'opencode' | 'ope
         const server = stored?.metadata?.server;
         if (typeof server === 'string') {
           const url = new URL(server);
-          if (`${url.origin}${url.pathname.replace(/\/+$/, '')}` !== 'https://opencode.ai/console')
+          if (
+            `${url.origin}${url.pathname.replace(/\/+$/, '')}` !== 'https://opencode.ai/console'
+          ) {
             return undefined;
+          }
         }
         return stored?.key.trim();
       } finally {

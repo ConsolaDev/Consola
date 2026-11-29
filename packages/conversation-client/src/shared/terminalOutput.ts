@@ -370,9 +370,9 @@ function applySgr(attributes: Attributes, params: readonly number[]): void {
     else if (code === 27) attributes.inverse = false;
     else if (code === 29) attributes.strike = false;
     else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) attributes.fg = String(code);
-    else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107))
+    else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) {
       attributes.bg = String(code);
-    else if (code === 39) attributes.fg = '';
+    } else if (code === 39) attributes.fg = '';
     else if (code === 49) attributes.bg = '';
     else if (code === 38 || code === 48 || code === 58) {
       // 58 (underline colour) is consumed but not kept: nothing renders it.

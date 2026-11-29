@@ -34,8 +34,9 @@ export function workspacePreparationRetryRunIds(
       item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE &&
       item.runId !== null &&
       failedRuns.has(item.runId)
-    )
+    ) {
       retryable.add(item.runId);
+    }
   }
   return retryable;
 }

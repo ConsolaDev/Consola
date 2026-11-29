@@ -511,8 +511,9 @@ const make = Effect.gen(function* () {
     const found = yield* Effect.forEach(
       yield* foldersOf(project.value),
       Effect.fnUntraced(function* (folder) {
-        if (recorded.has(folder.path) || !isWithinRoot(path, folder.path, taskFolder.anchor))
+        if (recorded.has(folder.path) || !isWithinRoot(path, folder.path, taskFolder.anchor)) {
           return [];
+        }
         const checkout = path.join(taskFolder.root, path.relative(taskFolder.anchor, folder.path));
         if (recorded.has(checkout) || !(yield* exists(path.join(checkout, '.git')))) return [];
         const real = yield* realPath(checkout);

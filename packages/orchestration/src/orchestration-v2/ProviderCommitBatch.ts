@@ -331,8 +331,9 @@ export const make = Effect.fn('ProviderCommitBatch.make')(function* (
                     (unit) => !jobs.has(unit.job) && !unit.superseded.some((j) => jobs.has(j)),
                   ),
               )
-            )
+            ) {
               return;
+            }
             taken++;
             if (!job.stream.owner.active) {
               yield* job.cancel;
@@ -430,12 +431,13 @@ export const make = Effect.fn('ProviderCommitBatch.make')(function* (
     canBatch: Effect.Effect<boolean, never, R2> = Effect.succeed(true),
     priority?: StreamPriority,
   ) {
-    if (!enabled)
+    if (!enabled) {
       return yield* source.pipe(
         Stream.mapEffect((event) => process(event).pipe(Effect.andThen(after))),
         Stream.takeUntil(Boolean),
         Stream.runDrain,
       );
+    }
     const stream: StreamState = {
       owner: { active: true },
       priority,

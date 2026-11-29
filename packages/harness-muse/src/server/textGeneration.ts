@@ -99,12 +99,15 @@ function museFailureDetail(cause: unknown): string {
   const error =
     isMuseSdkError(cause) && isMuseTurnFailure(cause.cause) ? cause.cause.turnError : undefined;
   // Muse sends `quota` only for quota exhaustion, which it still labels `modelError`.
-  if (error?.quota !== undefined || isMuseUsageLimitFailure(error?.message))
+  if (error?.quota !== undefined || isMuseUsageLimitFailure(error?.message)) {
     return 'Muse Code usage limit reached. Try again after it resets.';
-  if (error?.kind === 'authRequired')
+  }
+  if (error?.kind === 'authRequired') {
     return 'Muse Code is not signed in. Run `muse login` on this Consola server host.';
-  if (error?.kind === 'modelError')
+  }
+  if (error?.kind === 'modelError') {
     return "Muse Code's model request failed. Try again or choose another Muse model.";
+  }
   return 'Muse Code text generation failed. Check Muse login and availability on this Consola server host.';
 }
 
@@ -156,8 +159,9 @@ async function generateMuseText(
     try {
       if (notification.method === 'item/completed' || notification.method === 'item/updated') {
         const { item, sessionId: itemSessionId } = decodeItem(notification.params);
-        if (itemSessionId !== sessionId || item.turnId !== turnId || item.kind !== 'agentMessage')
+        if (itemSessionId !== sessionId || item.turnId !== turnId || item.kind !== 'agentMessage') {
           return;
+        }
         const previous = messages.get(item.itemId);
         if (!previous || item.revision > previous.revision) messages.set(item.itemId, item);
       } else if (notification.method === 'turn/completed') {

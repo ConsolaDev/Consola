@@ -119,7 +119,7 @@ const makeHarness = (
                 if (authenticateError !== undefined) {
                   return yield* authenticateError;
                 }
-                if (elicitation)
+                if (elicitation) {
                   yield* elicitation(
                     {
                       mode: 'url',
@@ -130,17 +130,19 @@ const makeHarness = (
                     },
                     { requestId: 'login', method: 'elicitation/create' },
                   );
+                }
               }),
             start: () =>
               Effect.gen(function* () {
                 started.push(id);
                 yield* Deferred.await(verify);
-                if (failVerification)
+                if (failVerification) {
                   return yield* new AcpRequestError({
                     method: 'session/new',
                     code: -32_000,
                     errorMessage: 'Authentication required',
                   });
+                }
                 return {
                   sessionId: 'verified',
                   initializeResult: initialized,

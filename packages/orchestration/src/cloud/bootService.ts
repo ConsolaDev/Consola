@@ -1600,8 +1600,9 @@ export const make = Effect.fn('cloud.boot_service.make')(function* (input: {
       !(yield* fs
         .exists(unitPath)
         .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause }))))
-    )
+    ) {
       return false;
+    }
     yield* runSteps(manager.deactivate);
     yield* fs
       .remove(unitPath)

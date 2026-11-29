@@ -2289,8 +2289,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                 lastError = turn.contextOverflow.message;
               }
               turn.finalized = true;
-              if (turn.priorWakeSettled !== null)
+              if (turn.priorWakeSettled !== null) {
                 yield* Deferred.succeed(turn.priorWakeSettled, undefined);
+              }
               const completedAt = yield* DateTime.now;
               for (const part of turn.parts.values()) {
                 if (part.type === 'text' || part.type === 'reasoning') {
@@ -3034,8 +3035,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
             (event.type === 'session.status' ||
               event.type === 'session.idle' ||
               event.type === 'session.error')
-          )
+          ) {
             return;
+          }
           switch (event.type) {
             case 'server.connected':
               if (hasConnected) {
@@ -3280,11 +3282,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
               for (const state of threads.values()) {
                 // No continuation can admit a wake this stream will never finish.
                 state.wake = null;
-                if (state.activeTurn !== null)
+                if (state.activeTurn !== null) {
                   yield* finalizeTurn(state, state.activeTurn, 'failed', {
                     failure: makeProviderFailure({ message: detail, class: 'transport_error' }),
                     threadDisposition: 'broken',
                   });
+                }
                 yield* settleLaunchedSubagents(state.nativeSessionId, 'failed');
               }
               yield* Queue.end(events);
@@ -3365,8 +3368,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
           if (existing !== undefined) {
             existing.providerThread = providerThread;
             if (appThread !== null) existing.appThread = appThread;
-            if (nativeSession.permission !== undefined)
+            if (nativeSession.permission !== undefined) {
               existing.permission = nativeSession.permission;
+            }
             return existing;
           }
           const parentSubagent = subagentsByChildSessionId.get(nativeSession.id) ?? null;
@@ -3861,8 +3865,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                   : // @effect-diagnostics-next-line abortControllerInEffect:off - Turn interruption owns prompt admission cancellation.
                     new AbortController(),
               };
-              if (turn.admissionMessageId !== null)
+              if (turn.admissionMessageId !== null) {
                 turn.usage.promptMessageIds.add(turn.admissionMessageId);
+              }
               const admissionSettled = turn.admissionSettled;
               const admissionAbortController = turn.admissionAbortController;
               yield* state.lifecyclePermit.withPermit(
@@ -3945,8 +3950,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                         ),
                       );
                       // Stop or a newer turn took the wake first; nothing is left to run.
-                      if (continuation && wake === null)
+                      if (continuation && wake === null) {
                         yield* finalizeTurn(state, turn, 'completed');
+                      }
                     }),
                   );
                 }),
@@ -4123,8 +4129,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
               turn.admissionSettled = Deferred.makeUnsafe<void>();
               // @effect-diagnostics-next-line abortControllerInEffect:off - Steering replaces the admission request independently of this command fiber.
               turn.admissionAbortController = new AbortController();
-              if (turn.admissionMessageId !== null)
+              if (turn.admissionMessageId !== null) {
                 turn.usage.promptMessageIds.add(turn.admissionMessageId);
+              }
               const admissionSettled = turn.admissionSettled;
               const admissionAbortController = turn.admissionAbortController;
               const generation = turn.admissionGeneration;
@@ -4189,10 +4196,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
               const sessionId = nativeThreadId(interruptInput.providerThread);
               const state = threads.get(sessionId);
               if (state === undefined) {
-                if (interruptInput.requestRuntimeRestart !== true)
+                if (interruptInput.requestRuntimeRestart !== true) {
                   return yield* protocolError(`OpenCode session ${sessionId} is not registered`);
-                for (const controller of commandControllers.get(sessionId) ?? [])
+                }
+                for (const controller of commandControllers.get(sessionId) ?? []) {
                   controller.abort();
+                }
                 const descendants = yield* abortDescendants(sessionId).pipe(Effect.result);
                 yield* interruptLaunchedSubagents(sessionId);
                 if (descendants._tag === 'Failure') return yield* descendants.failure;
@@ -4205,8 +4214,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                     (turn === undefined || turn === null) &&
                     interruptInput.requestRuntimeRestart === true
                   ) {
-                    for (const controller of commandControllers.get(sessionId) ?? [])
+                    for (const controller of commandControllers.get(sessionId) ?? []) {
                       controller.abort();
+                    }
                     const wake = state.wake;
                     if (wake !== null) yield* cancelWake(state, wake);
                     else yield* cleanupSessionWork(state, Effect.void);
@@ -4222,13 +4232,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                     );
                   }
                   turn.interrupted = true;
-                  for (const controller of commandControllers.get(sessionId) ?? [])
+                  for (const controller of commandControllers.get(sessionId) ?? []) {
                     controller.abort();
+                  }
                   const admissionWasPending = turn.admissionPending;
                   cancelOpenCodePromptAdmission(turn, state!.nextAdmissionGeneration++);
                   turn.admissionAbortController?.abort();
-                  if (turn.priorWakeSettled !== null)
+                  if (turn.priorWakeSettled !== null) {
                     yield* Deferred.succeed(turn.priorWakeSettled, undefined);
+                  }
                   if (admissionWasPending) {
                     // Local admission timeout must not block the server-side abort.
                     yield* Deferred.await(turn.admissionSettled).pipe(
@@ -4381,10 +4393,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                 const boundaryIndex = messages.findIndex(
                   ({ info }) => info.id === boundaryMessageId,
                 );
-                if (boundaryIndex < 0)
+                if (boundaryIndex < 0) {
                   return yield* protocolError(
                     'The OpenCode rewind boundary is no longer available.',
                   );
+                }
                 const fork = unwrapData(
                   'session.fork',
                   yield* sdkCall(
@@ -4400,10 +4413,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
                     client.session.messages({ sessionID: fork.id }),
                   ),
                 );
-                if (retained.length !== boundaryIndex)
+                if (retained.length !== boundaryIndex) {
                   return yield* protocolError(
                     'OpenCode did not preserve the requested rewind boundary.',
                   );
+                }
                 yield* sdkCall('session.update', { sessionID: fork.id }, () =>
                   client.session.update({
                     sessionID: fork.id,

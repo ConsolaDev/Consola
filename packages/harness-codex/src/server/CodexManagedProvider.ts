@@ -71,7 +71,7 @@ export const makeManagedCodexProvider = Effect.fn('makeManagedCodexProvider')(fu
     const base = yield* pending;
     if (!enabled) return base;
     const executable = yield* runtime.installation.resolve().pipe(Effect.option);
-    if (Option.isNone(executable))
+    if (Option.isNone(executable)) {
       return {
         ...base,
         installed: false,
@@ -79,8 +79,9 @@ export const makeManagedCodexProvider = Effect.fn('makeManagedCodexProvider')(fu
         message: 'Set up Codex to get started.',
         auth: { status: 'unauthenticated' as const },
       };
+    }
     const saved = yield* runtime.auth.read.pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isSome(saved) && !saved.value.scopes.includes('chatgpt.tokens.use.direct'))
+    if (Option.isSome(saved) && !saved.value.scopes.includes('chatgpt.tokens.use.direct')) {
       return {
         ...base,
         installed: true,
@@ -94,7 +95,8 @@ export const makeManagedCodexProvider = Effect.fn('makeManagedCodexProvider')(fu
           ...(saved.value.email?.trim() ? { email: saved.value.email.trim() } : {}),
         },
       };
-    if (Option.isNone(saved))
+    }
+    if (Option.isNone(saved)) {
       return {
         ...base,
         installed: true,
@@ -103,6 +105,7 @@ export const makeManagedCodexProvider = Effect.fn('makeManagedCodexProvider')(fu
         message: 'Sign in with ChatGPT to use Codex.',
         auth: { status: 'unauthenticated' as const },
       };
+    }
     const usageLimits = {
       checkedAt: base.checkedAt,
       windows: [],
@@ -136,12 +139,13 @@ export const makeManagedCodexProvider = Effect.fn('makeManagedCodexProvider')(fu
           if (
             (yield* runtime.auth.profileKey(credentials)) !== effective.revision ||
             (yield* runtime.auth.profileKey(saved.value)) !== effective.revision
-          )
+          ) {
             return yield* new ProviderSetupError({
               instanceId,
               operation: 'models',
               detail: 'The ChatGPT connection changed while checking Codex. Retry.',
             });
+          }
           const models = yield* chatGptModels(credentials.accessToken, draft.models).pipe(
             Effect.provideService(HttpClient.HttpClient, http),
           );

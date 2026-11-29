@@ -36,8 +36,9 @@ export function formatThreadTitleContext(messages: readonly ThreadTitleMessage[]
       message.role === 'system' ||
       message.role === 'reasoning' ||
       (!message.text.trim() && !message.attachments?.length)
-    )
+    ) {
       return [];
+    }
     return [{ index, message, prefix: `${message.role.toUpperCase()}:\n` }];
   });
   const formatted = new Map<number, string>();

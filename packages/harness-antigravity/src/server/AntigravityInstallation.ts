@@ -242,11 +242,12 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
   const ensureEligible = Effect.fn('AntigravityInstallation.ensureEligible')(function* (
     version: string,
   ) {
-    if (yield* isWithdrawn(version))
+    if (yield* isWithdrawn(version)) {
       return yield* installationError(
         'verify',
         'This Antigravity release was withdrawn. Check for updates and try again.',
       );
+    }
   });
 
   const readRecord = Effect.fn('AntigravityInstallation.readRecord')(function* <A>(
@@ -653,11 +654,12 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
       yield* ensureRealManagedRoot('resolve');
       const active = yield* readRecord(activePath, ActiveRelease);
       const installed = yield* completedRelease(active.releaseId);
-      if (yield* isWithdrawn(installed.version))
+      if (yield* isWithdrawn(installed.version)) {
         return yield* installationError(
           'resolve',
           `Antigravity ${installed.version} no longer works with this Consola release. Update it in Antigravity setup.`,
         );
+      }
       return installed;
     }
     for (const candidate of yield* commandCandidates('agy', processEnvironment)) {
@@ -1030,20 +1032,22 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
             Stream.tap((chunk) =>
               Effect.gen(function* () {
                 extractedBytes += chunk.byteLength;
-                if (extractedBytes > MAX_EXECUTABLE_BYTES)
+                if (extractedBytes > MAX_EXECUTABLE_BYTES) {
                   return yield* installationError(
                     'extract',
                     'The Antigravity executable exceeded its size limit.',
                   );
+                }
               }),
             ),
             Stream.run(fs.sink(executablePath, { flag: 'wx', mode: 0o700 })),
           );
-          if ((yield* child.exitCode) !== 0 || extractedBytes === 0)
+          if ((yield* child.exitCode) !== 0 || extractedBytes === 0) {
             return yield* installationError(
               'extract',
               'Could not extract the Antigravity executable.',
             );
+          }
         }).pipe(Effect.scoped);
       }
       yield* fs.remove(archivePath);
@@ -1225,8 +1229,13 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
     if (options.releaseAsset !== undefined || !supported) return;
     if (!explicit && !(yield* options.updateChecksEnabled ?? Effect.succeed(true))) return;
     const now = yield* Clock.currentTimeMillis;
-    if (!explicit && lastUpdateCheck !== undefined && now - lastUpdateCheck < UPDATE_CHECK_INTERVAL)
+    if (
+      !explicit &&
+      lastUpdateCheck !== undefined &&
+      now - lastUpdateCheck < UPDATE_CHECK_INTERVAL
+    ) {
       return;
+    }
     lastUpdateCheck = now;
     const musl =
       platform === 'linux' &&
@@ -1289,11 +1298,12 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
           (asset === null || compareSemverVersions(installed.value.version!, asset.version) > 0)
             ? installed.value
             : undefined;
-        if (asset === null && reuse === undefined)
+        if (asset === null && reuse === undefined) {
           return yield* installationError(
             'start',
             'Could not find a native Antigravity CLI release. Check the network connection and try again.',
           );
+        }
         const operationId = yield* random.uuidV4();
         const next: ProviderInstallState = {
           driver: DRIVER,
@@ -1333,8 +1343,9 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
           Effect.onExit((exit) =>
             Exit.isFailure(exit)
               ? SubscriptionRef.update(state, (value) => {
-                  if (value.operationId !== operationId || value.phase === 'succeeded')
+                  if (value.operationId !== operationId || value.phase === 'succeeded') {
                     return value;
+                  }
                   const error = Cause.findErrorOption(exit.cause);
                   const cancelled = Cause.hasInterruptsOnly(exit.cause);
                   return {

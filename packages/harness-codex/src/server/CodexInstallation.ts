@@ -264,11 +264,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
     schema: Schema.Codec<A>,
   ) {
     const info = yield* fs.stat(file);
-    if (info.type !== 'File' || Number(info.size) > 8192)
+    if (info.type !== 'File' || Number(info.size) > 8192) {
       return yield* installationError(
         'resolve',
         'The managed Codex installation record is invalid. Reinstall Codex.',
       );
+    }
     return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(
       yield* fs.readFileString(file),
     );
@@ -283,11 +284,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
       manifest.version !== version ||
       manifest.target !== target ||
       manifest.entrypoint !== `bin/${executableName}`
-    )
+    ) {
       return yield* installationError(
         'verify',
         'The downloaded Codex package does not match the expected release.',
       );
+    }
     for (const name of [
       `bin/${executableName}`,
       `bin/codex-code-mode-host${platform === 'win32' ? '.exe' : ''}`,
@@ -298,11 +300,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
         info.type !== 'File' ||
         Number(info.size) === 0 ||
         (platform !== 'win32' && (info.mode & 0o111) === 0)
-      )
+      ) {
         return yield* installationError(
           'verify',
           'The managed Codex package is incomplete. Reinstall Codex.',
         );
+      }
     }
     return {
       executablePath: path.join(directory, 'bin', executableName),
@@ -320,11 +323,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
       path.join(directory, '.install-complete.json'),
       InstalledRelease,
     );
-    if (record.version !== version)
+    if (record.version !== version) {
       return yield* installationError(
         'resolve',
         'The managed Codex installation record has the wrong version.',
       );
+    }
     return yield* fromDirectory(directory, version, record.target);
   });
   const compatibility = compatibilityOn(host);
@@ -397,11 +401,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
       const active = yield* readRecord(activePath, ActiveRelease);
       const executable = yield* completedRelease(active.version);
       const advisory = yield* compatibility(executable.version);
-      if (advisory?.status !== 'supported')
+      if (advisory?.status !== 'supported') {
         return yield* installationError(
           'resolve',
           advisory?.message ?? 'Update the managed Codex installation to continue.',
         );
+      }
       return executable;
     },
     Effect.mapError(
@@ -447,18 +452,20 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
       ],
       { concurrency: 'unbounded' },
     );
-    if (exitCode !== 0)
+    if (exitCode !== 0) {
       return yield* installationError(
         'verify',
         'Could not unpack or start the downloaded Codex package.',
       );
+    }
     return output;
   }, Effect.scoped);
   // Native Codex needs its adjacent host; launchers resolve their own payloads.
   const localKind = Effect.fn('CodexInstallation.localKind')(
     function* (realExecutablePath: string) {
-      if (/^(?:volta-shim|mise|aqua-proxy)(?:\.exe)?$/iu.test(path.basename(realExecutablePath)))
+      if (/^(?:volta-shim|mise|aqua-proxy)(?:\.exe)?$/iu.test(path.basename(realExecutablePath))) {
         return 'launcher';
+      }
       if (platform === 'win32') {
         if (path.extname(realExecutablePath).toLowerCase() !== '.exe') return 'launcher';
         for (const extension of ['.bunx', '.shim']) {
@@ -469,16 +476,18 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
             Option.isSome(marker) &&
             marker.value.type === 'File' &&
             Number(marker.value.size) > 0
-          )
+          ) {
             return 'launcher';
+          }
         }
       } else {
         const header = yield* fs.open(realExecutablePath, { flag: 'r' }).pipe(
           Effect.flatMap((file) => file.readAlloc(2)),
           Effect.orElseSucceed(() => Option.none()),
         );
-        if (Option.isSome(header) && header.value[0] === 0x23 && header.value[1] === 0x21)
+        if (Option.isSome(header) && header.value[0] === 0x23 && header.value[1] === 0x21) {
           return 'launcher';
+        }
       }
       const info = yield* fs.stat(
         path.join(
@@ -527,8 +536,9 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
         realExecutablePath.startsWith(
           `${Option.getOrElse(realManaged, () => managedDirectory)}${path.sep}`,
         )
-      )
+      ) {
         return null;
+      }
       const kind = yield* localKind(realExecutablePath);
       if (kind === null) return null;
       // A launcher's own file cannot show a Codex switch, so only a native binary or npm's package persists.
@@ -560,12 +570,13 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
         const version = /^codex-cli (\d+\.\d+\.\d+)$/u.exec(output.trim())?.[1];
         if (!version) return null;
         yield* runCommand(executablePath, ['app-server', '--help']);
-        if (persists)
+        if (persists) {
           yield* fs.makeDirectory(path.dirname(localProbePath), { recursive: true }).pipe(
             Effect.andThen(encodeLocalProbe({ executablePath, fingerprint, version })),
             Effect.flatMap((record) => fs.writeFileString(localProbePath, record)),
             Effect.ignore,
           );
+        }
         return local(version);
       }).pipe(
         Effect.timeout('5 seconds'),
@@ -621,11 +632,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
     Effect.fn('CodexInstallation.validate')(
       function* (executable: CodexExecutable, version: string) {
         const output = yield* runCommand(executable.executablePath, ['--version']);
-        if (output.trim() !== `codex-cli ${version}`)
+        if (output.trim() !== `codex-cli ${version}`) {
           return yield* installationError(
             'verify',
             'The downloaded Codex executable has the wrong version.',
           );
+        }
       },
       Effect.mapError(wrapFailure('verify', 'The downloaded Codex runtime could not start.')),
     );
@@ -637,8 +649,9 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
       if (
         entry === active.version ||
         Option.isNone(yield* decodeVersion(entry).pipe(Effect.option))
-      )
+      ) {
         continue;
+      }
       const directory = path.join(managedDirectory, entry);
       if (leases.has(directory)) continue;
       yield* fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore);
@@ -701,11 +714,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
           path.join(destination, '.install-complete.json'),
           InstalledRelease,
         );
-        if (record.sha256 !== release.sha256 || record.target !== release.target)
+        if (record.sha256 !== release.sha256 || record.target !== release.target) {
           return yield* installationError(
             'verify',
             'The existing managed Codex release differs from the official package. Remove it and reinstall.',
           );
+        }
         yield* ensureEligible();
         yield* validate(existing, release.version).pipe(Effect.scoped, withValidationTimeout);
         yield* activate();
@@ -729,11 +743,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
         Stream.tap((chunk) =>
           Effect.gen(function* () {
             downloadedBytes += chunk.byteLength;
-            if (downloadedBytes > maxArchiveBytes)
+            if (downloadedBytes > maxArchiveBytes) {
               return yield* installationError(
                 'download',
                 'The Codex download exceeded the expected release size.',
               );
+            }
             hash.update(chunk);
             const now = yield* Clock.currentTimeMillis;
             if (now - lastProgressAt >= 250 || downloadedBytes === release.archiveBytes) {
@@ -756,11 +771,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
       if (
         (release.archiveBytes !== null && downloadedBytes !== release.archiveBytes) ||
         hash.digest('hex') !== release.sha256
-      )
+      ) {
         return yield* installationError(
           'download',
           'The Codex download failed its size or SHA-256 check. Nothing was installed.',
         );
+      }
       yield* SubscriptionRef.update(
         state,
         (current) =>
@@ -787,8 +803,9 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
             parts.some((part) => part === '..' || part === '.' || part === '' || part.includes(':'))
           );
         })
-      )
+      ) {
         return yield* installationError('extract', 'The Codex archive contains unsafe entries.');
+      }
       yield* runCommand(tarCommand, ['-xzf', archivePath, '-C', runtime]);
       yield* SubscriptionRef.update(
         state,
@@ -904,8 +921,9 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
           Effect.onExit((exit) =>
             Exit.isFailure(exit)
               ? SubscriptionRef.update(state, (value) => {
-                  if (value.operationId !== operationId || value.phase === 'succeeded')
+                  if (value.operationId !== operationId || value.phase === 'succeeded') {
                     return value;
+                  }
                   const error = Cause.findErrorOption(exit.cause);
                   const cancelled = Cause.hasInterruptsOnly(exit.cause);
                   return {
@@ -967,11 +985,12 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
             for (const binary of protectedBinaryPaths) {
               const resolved = yield* fs.realPath(binary).pipe(Effect.option);
               const candidate = Option.getOrElse(resolved, () => path.resolve(binary));
-              if (candidate.startsWith(`${realManaged.value}${path.sep}`))
+              if (candidate.startsWith(`${realManaged.value}${path.sep}`)) {
                 return yield* installationError(
                   'remove',
                   'A provider instance uses a custom path inside managed Codex. Clear that path before removing it.',
                 );
+              }
             }
           }
           yield* fs.remove(managedDirectory, { recursive: true, force: true });
@@ -1045,8 +1064,9 @@ export const makeCodexInstallation = Effect.fn('makeCodexInstallation')(function
         }) satisfies ProviderInstallState,
     );
     // A supported older runtime still resolves, so a raised pin needs its own update.
-    if (asset && compareSemverVersions(installed.version, asset.version) < 0)
+    if (asset && compareSemverVersions(installed.version, asset.version) < 0) {
       yield* start.pipe(Effect.ignore);
+    }
   }).pipe(
     Effect.catch(() =>
       SubscriptionRef.update(

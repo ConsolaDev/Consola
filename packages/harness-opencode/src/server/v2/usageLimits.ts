@@ -82,10 +82,11 @@ export const readServerUsageLimits = Effect.fn('OpenCode2Client.usageLimits')(fu
       response.status === 405 ||
       (response.status === 200 &&
         response.headers['content-type']?.split(';')[0]?.trim() === 'text/html')
-    )
+    ) {
       return undefined;
+    }
     // OpenCode names the upstream cause, such as an expired Console login, in its error body.
-    if (response.status < 200 || response.status >= 300)
+    if (response.status < 200 || response.status >= 300) {
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: 'probeFailed',
@@ -94,6 +95,7 @@ export const readServerUsageLimits = Effect.fn('OpenCode2Client.usageLimits')(fu
           Effect.orElseSucceed(() => probeFailedMessage),
         ),
       });
+    }
     const body = yield* HttpClientResponse.schemaBodyJson(ResponseBody)(response);
     // OpenCode needs no Console workspace, so its absence is not worth a notice.
     if (body.data === null) return makeUnavailableUsageLimits({ checkedAt, reason: 'unsupported' });
@@ -104,11 +106,12 @@ export const readServerUsageLimits = Effect.fn('OpenCode2Client.usageLimits')(fu
         ? { externalUsage: { label: workspace.name?.trim() || workspace.id, url: usageURL.href } }
         : {};
     // A Zen-only workspace has neither a Go subscription nor spend limits.
-    if (!go && budgets.length === 0)
+    if (!go && budgets.length === 0) {
       return {
         ...makeUnavailableUsageLimits({ checkedAt, reason: 'unsupported' }),
         ...externalUsage,
       };
+    }
     const consoleProviders = budgets.some(
       (budget) => budget.coverage === 'all' && budget.per === 'set',
     )

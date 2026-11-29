@@ -531,8 +531,9 @@ async function startOnlineDatabaseBackup(
   const backupDir = databaseBackupDir(baseDir, pending.id);
   if (await pathExists(backupDir)) return undefined;
   const { canClone } = { ...filesystemBackupSpaceProbe, ...probe };
-  if (await canClone(pending.dbPath, NodePath.dirname(backupDir)).catch(() => true))
+  if (await canClone(pending.dbPath, NodePath.dirname(backupDir)).catch(() => true)) {
     return undefined;
+  }
   const NodeSqlite = await import('node:sqlite').catch(() => undefined);
   if (NodeSqlite === undefined) return undefined;
 
@@ -574,8 +575,9 @@ async function startOnlineDatabaseBackup(
   return async () => {
     try {
       const wal = `${dbPath}-wal`;
-      if (!(await pathExists(wal)))
+      if (!(await pathExists(wal))) {
         throw new Error('the WAL disappeared while the snapshot was open.');
+      }
       const walCopy = databaseBackupFile(stagingDir, '-wal');
       await copyWithoutOpening(wal, walCopy);
       await syncFile(walCopy);
@@ -1282,8 +1284,9 @@ export class Launcher {
           ? this.#startTrial(update)
           : this.#startChild(version, role, update),
       )
-    )
+    ) {
       return;
+    }
     if (!(await runtimeExists(this.#baseDir, version))) {
       throw new Error(`Selected t3@${version} runtime is missing or incomplete.`);
     }
@@ -1558,8 +1561,9 @@ export class Launcher {
       await this.#deferForDiskSpace(() =>
         this.#startChild(child.version, 'active', this.#state.update),
       )
-    )
+    ) {
       return;
+    }
     throw new Error(`Active child exited unexpectedly (${String(code ?? signal ?? 'unknown')}).`);
   }
 
@@ -1627,8 +1631,9 @@ export class Launcher {
       this.#child = null;
       await this.#terminate(child.process);
     }
-    if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason)))
+    if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason))) {
       return;
+    }
     await restoreDatabaseBackup(this.#baseDir, pending);
     const outcome = terminalUpdate({ pending, status, reason });
     const next: ServiceState = {

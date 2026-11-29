@@ -453,8 +453,13 @@ function resolveClaudeModelSettingsKey(
   }
   let match: string | undefined;
   for (const { model } of catalog.models) {
-    if (!model.isCustom && lowered.includes(model.slug) && model.slug.length > (match?.length ?? 0))
+    if (
+      !model.isCustom &&
+      lowered.includes(model.slug) &&
+      model.slug.length > (match?.length ?? 0)
+    ) {
       match = model.slug;
+    }
   }
   return match;
 }

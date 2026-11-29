@@ -116,8 +116,9 @@ const isSymbolicLink = Effect.fnUntraced(function* (path: string) {
 
 const entryInfo = Effect.fn('entryInfo')(function* (path: string) {
   const fileSystem = yield* FileSystem.FileSystem;
-  if (yield* isSymbolicLink(path))
+  if (yield* isSymbolicLink(path)) {
     return { type: 'SymbolicLink' as const, mtime: Option.none<Date>() };
+  }
   return yield* fileSystem.stat(path);
 });
 
@@ -302,9 +303,9 @@ export const readOpenCodeUsage = Effect.fn('readOpenCodeUsage')(function* (
         const misses: typeof listed = [];
         for (const row of listed) {
           const hit = reusable?.get(row.row_id);
-          if (hit && hit.updated === row.updated && hit.size === row.size)
+          if (hit && hit.updated === row.updated && hit.size === row.size) {
             cached.set(row.row_id, hit);
-          else misses.push(row);
+          } else misses.push(row);
         }
         // Filter and project in SQLite: user diffs and assistant bodies can be hundreds of MB.
         const validAssistant = `CASE WHEN typeof(data) = 'text' AND json_valid(data)
@@ -367,8 +368,9 @@ export const readOpenCodeUsage = Effect.fn('readOpenCodeUsage')(function* (
         // Rows before this window were not listed; keep them for a wider window until retention.
         for (const [rowId, entry] of reusable ?? []) {
           const created = entry.created;
-          if (typeof created === 'number' && created < sinceMs && created >= retentionCutoffMs)
+          if (typeof created === 'number' && created < sinceMs && created >= retentionCutoffMs) {
             cached.set(rowId, entry);
+          }
         }
         rowCache.set(key, { version, rows: cached });
       }

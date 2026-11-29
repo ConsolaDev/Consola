@@ -398,8 +398,9 @@ export function makeLiveBodyDeduper(): (
       // The client now holds exactly these records; their bodies are never blanked.
       const { messages, checkpoints, subagents: records } = item.projection;
       for (const message of messages) remember(messageText, message.id, message.text);
-      for (const checkpoint of checkpoints)
+      for (const checkpoint of checkpoints) {
         remember(checkpointFiles, checkpoint.id, checkpoint.files);
+      }
       for (const subagent of records) rememberSubagent(subagent);
       return item;
     }

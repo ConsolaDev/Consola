@@ -59,8 +59,9 @@ function enumOptions(entries: unknown): Option[] | undefined {
     !Array.isArray(entries) ||
     entries.length === 0 ||
     !entries.every((value): value is string => typeof value === 'string')
-  )
+  ) {
     return undefined;
+  }
   const counts = new Map<string, number>();
   for (const value of entries) counts.set(value.trim(), (counts.get(value.trim()) ?? 0) + 1);
   const options = entries.map((value) => {

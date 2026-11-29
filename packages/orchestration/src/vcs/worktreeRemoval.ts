@@ -179,8 +179,12 @@ export const removeLinkedWorktree = Effect.fn('WorktreeRemoval.removeLinkedWorkt
     }),
     Effect.orElseSucceed(() => false),
   );
-  if (!pointsBack || !(yield* samePath(path.dirname(adminDir), path.join(commonDir, 'worktrees'))))
+  if (
+    !pointsBack ||
+    !(yield* samePath(path.dirname(adminDir), path.join(commonDir, 'worktrees')))
+  ) {
     return yield* notAWorktree;
+  }
   // Git counts the file's existence as a lock. Consola passes at most one
   // `--force`, which never removes a locked worktree. Anything but a
   // confirmed absence refuses.
@@ -223,10 +227,11 @@ export const removeLinkedWorktree = Effect.fn('WorktreeRemoval.removeLinkedWorkt
       [...statusConfig, 'status', '--porcelain', '--ignore-submodules=none'],
       boundEnv,
     );
-    if (status !== '')
+    if (status !== '') {
       return yield* refuse(
         `'${worktreePath}' contains modified or untracked files, use --force to delete it`,
       );
+    }
   }
 
   // A file held open can stop the delete partway, so `.git` goes last and a retry still

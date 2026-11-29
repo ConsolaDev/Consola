@@ -54,8 +54,9 @@ describe('extractToolActivityPresentation', () => {
       '/workspace/README.md',
       '/workspace/a.png\nother',
       'x'.repeat(4097) + '.png',
-    ])
+    ]) {
       expect(extractToolActivityPresentation({ viewedImagePath })).toEqual({});
+    }
   });
 
   it('does not infer presentation from provider-specific payload data', () => {

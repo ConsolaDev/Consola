@@ -274,11 +274,13 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
       throw new Error('Unsupported ACP schema exclusion');
     }
     const excluded = exclusion.anyOf.map((variant) => {
-      if (variant === null || typeof variant !== 'object' || isJsonArray(variant))
+      if (variant === null || typeof variant !== 'object' || isJsonArray(variant)) {
         throw new Error('Invalid ACP excluded variant');
+      }
       const properties = variant.properties;
-      if (properties === null || typeof properties !== 'object' || isJsonArray(properties))
+      if (properties === null || typeof properties !== 'object' || isJsonArray(properties)) {
         throw new Error('Invalid ACP excluded properties');
+      }
       const entries = Object.entries(properties);
       const entry = entries[0];
       if (entries.length !== 1 || entry === undefined) throw new Error('Invalid ACP discriminator');
@@ -288,8 +290,9 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
         typeof schema !== 'object' ||
         isJsonArray(schema) ||
         typeof schema.const !== 'string'
-      )
+      ) {
         throw new Error('Invalid ACP discriminator value');
+      }
       return { key, value: schema.const };
     });
     const discriminator = excluded[0]?.key;
@@ -300,11 +303,13 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
       properties === null ||
       typeof properties !== 'object' ||
       isJsonArray(properties)
-    )
+    ) {
       throw new Error('Unsupported ACP discriminator exclusion');
+    }
     const property = properties[discriminator];
-    if (property === null || typeof property !== 'object' || isJsonArray(property))
+    if (property === null || typeof property !== 'object' || isJsonArray(property)) {
       throw new Error('Missing ACP discriminator property');
+    }
     normalizedObject.properties = {
       ...properties,
       [discriminator]: {
@@ -315,8 +320,9 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
     delete normalizedObject.not;
   }
   if (normalizedObject.unevaluatedProperties !== undefined) {
-    if (normalizedObject.unevaluatedProperties !== true)
+    if (normalizedObject.unevaluatedProperties !== true) {
       throw new Error('Unsupported ACP unevaluated properties constraint');
+    }
     normalizedObject.additionalProperties = true;
     delete normalizedObject.unevaluatedProperties;
   }
@@ -335,8 +341,9 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
         properties === null ||
         typeof properties !== 'object' ||
         isJsonArray(properties)
-      )
+      ) {
         return undefined;
+      }
       const property = properties[propertyName];
       return property !== null && typeof property === 'object' && !isJsonArray(property)
         ? property.const
@@ -407,8 +414,9 @@ function flattenCompositions(
       right === null ||
       typeof right !== 'object' ||
       isJsonArray(right)
-    )
+    ) {
       throw new Error('Unsupported ACP schema intersection');
+    }
     if (typeof right.$ref === 'string') {
       // Keep references when the sibling only describes the referenced schema.
       // Inlining these repeats entire protocol unions in every request schema.
@@ -418,8 +426,9 @@ function flattenCompositions(
       return merge(left, flattenCompositions(normalizeSchemaKeywords(target), definitions));
     }
     if (isJsonArray(left.anyOf)) return { anyOf: left.anyOf.map((branch) => merge(branch, right)) };
-    if (isJsonArray(right.anyOf))
+    if (isJsonArray(right.anyOf)) {
       return { anyOf: right.anyOf.map((branch) => merge(left, branch)) };
+    }
     for (const key of Object.keys(left)) {
       if (key === 'properties' || key === 'required' || isAnnotationKeyword(key)) continue;
       if (right[key] !== undefined && JSON.stringify(left[key]) !== JSON.stringify(right[key])) {

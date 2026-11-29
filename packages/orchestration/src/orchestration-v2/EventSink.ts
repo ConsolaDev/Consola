@@ -366,8 +366,9 @@ const layerBase: Layer.Layer<
             event.type !== 'runtime-request.updated' ||
             event.payload.kind !== 'user_input' ||
             event.payload.status !== 'cancelled'
-          )
+          ) {
             continue;
+          }
           const current = yield* projectionStore.getRuntimeRequest(
             event.threadId,
             event.payload.id,
@@ -809,8 +810,9 @@ const layerBase: Layer.Layer<
           // can remove its checkpoints, so a new fork must not revive that history.
           if (input.commandType === 'thread.fork') {
             for (const event of input.events) {
-              if (event.type !== 'thread.created' || event.payload.forkedFrom?.type !== 'run')
+              if (event.type !== 'thread.created' || event.payload.forkedFrom?.type !== 'run') {
                 continue;
+              }
               const sourceId = event.payload.forkedFrom.threadId;
               const source = yield* sql`
                 SELECT 1 FROM orchestration_v2_projection_threads
@@ -1166,8 +1168,9 @@ const layerBase: Layer.Layer<
                 batch.projectedSequence = projectedSequence;
                 batch.projection.nodeReads.clear();
                 batch.projection.threadTouches.clear();
-                for (const [threadId, updatedAt] of threadTouches)
+                for (const [threadId, updatedAt] of threadTouches) {
                   batch.projection.threadTouches.set(threadId, updatedAt);
+                }
               }
             }),
           ),

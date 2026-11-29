@@ -132,8 +132,9 @@ it.effect.each([
           let data: unknown = {};
           let error: string | undefined;
           if (request.type === 'get_state') data = { sessionFile: liveFile };
-          if (request.type === 'get_entries')
+          if (request.type === 'get_entries') {
             data = { entries, leafId: entries.at(-1)?.id ?? null };
+          }
           if (request.type === 'switch_session') {
             if (request.sessionPath !== undefined && sessions.has(request.sessionPath)) {
               liveFile = request.sessionPath;
