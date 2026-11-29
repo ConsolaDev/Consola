@@ -221,3 +221,98 @@ test('a refusal waits for Try again, and the pane shown again asks again', async
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** A machine host that never starts: it says why, and ends once the test opens its gate. */
+const failingHost = (gate: string) =>
+  [
+    "'use strict';",
+    "const fs = require('node:fs');",
+    "process.stderr.write('consola-machine-host: The state folder is held by another host.\\n');",
+    `const gate = ${JSON.stringify(gate)};`,
+    'setInterval(() => fs.existsSync(gate) && process.exit(1), 50);',
+    '',
+  ].join('\n');
+
+test('a host that cannot start leaves new sessions terminals, and a conversation says why', async () => {
+  test.setTimeout(180_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));
+  const folder = path.join(root, 'catalog-portal');
+  fs.mkdirSync(folder);
+  const stub = path.join(root, 'claude');
+  fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
+  const gate = path.join(root, 'end-now');
+  const host = path.join(root, 'failing-host.cjs');
+  fs.writeFileSync(host, failingHost(gate));
+  const userDataDir = createProfileDir();
+  const { app, page } = await launchElectron({
+    userDataDir,
+    env: { CONSOLA_TEST_MACHINE_HOST: host },
+  });
+  const create = (name: string, index: number) =>
+    page.evaluate(
+      async ({ name, index }) => {
+        const { workspaces } = await window.workspaceAPI.getSnapshot();
+        const workspace = workspaces.find((candidate) => candidate.name === 'Sprocket')!;
+        return window.workspaceAPI.createSession(workspace.id, {
+          name,
+          nameIsUserSet: true,
+          workspaceId: workspace.id,
+          instanceId: `failing-${index}`,
+          harnessId: 'sprocket',
+          scopeId: workspace.scopes[0].id,
+        });
+      },
+      { name, index },
+    );
+  const hostStatus = () =>
+    app.evaluate(() => {
+      const main = globalThis as unknown as {
+        __consolaTest: { machineHost: { status(): string } };
+      };
+      return main.__consolaTest.machineHost.status();
+    });
+  try {
+    await page.evaluate(
+      async ({ folder, stub }) => {
+        await window.harnessStateAPI.addHarness({
+          id: 'sprocket',
+          driverId: 'claude',
+          name: 'Sprocket',
+          binaryPath: stub,
+          configDir: `${folder}-claude-config`,
+          accentColor: '#555555',
+        });
+        await window.workspaceAPI.createWorkspace('Sprocket', folder, false, 'sprocket');
+      },
+      { folder, stub },
+    );
+    // While the host is starting for the first time, a new session is a conversation.
+    expect(await hostStatus()).toBe('starting');
+    const before = await create('Catalog conversation', 0);
+    expect(before?.onMachineHost).toBe(true);
+
+    // The host ends before it is ready, again and again, until main gives up on it.
+    fs.writeFileSync(gate, '');
+    await expect.poll(hostStatus, { timeout: 90_000 }).toBe('failed');
+
+    // A new session is a terminal now, so the person can still make one that works.
+    const after = await create('Catalog terminal', 1);
+    expect(after?.onMachineHost).toBeUndefined();
+
+    // The conversation made before says why, once, with Try again, rather than trying for good.
+    await page
+      .getByRole('navigation', { name: 'Workspaces', exact: true })
+      .getByRole('button', { name: /Sprocket/ })
+      .click();
+    await sessionRow(page, 'Catalog conversation').click();
+    const refusal = pane(page).getByRole('alert').filter({ hasText: 'no longer starts it' });
+    await expect(refusal).toBeVisible({ timeout: 60_000 });
+    await expect(refusal).toContainText('held by another host');
+    await expect(refusal.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(pane(page).getByRole('status')).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeProfile(userDataDir);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

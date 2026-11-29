@@ -215,13 +215,15 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   return {
     service,
     host,
-    // A host that is there to start: packaged, staged in development, or a test's. One that is
-    // starting or restarting counts; a missing one leaves new sessions terminals, as before.
+    // A host that is there to start (packaged, staged in development, or a test's) and can be
+    // counted on: one starting, or starting again after it ended once it was up, counts. A missing
+    // host, one whose last start ended before it was ready, and one main gave up on leave new
+    // sessions terminals, so the person can always make a session that works.
     startsAsConversation: (fields) =>
       startsAsConversation(
         fields,
         records.harnesses.getAll().find((harness) => harness.id === fields.harnessId),
-        'program' in program(),
+        'program' in program() && !host.failing,
       ),
     detachWindow: (contentsId) => service.detachWindow(contentsId),
     dispose: () => {

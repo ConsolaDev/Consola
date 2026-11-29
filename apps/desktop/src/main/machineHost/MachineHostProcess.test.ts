@@ -182,6 +182,7 @@ describe('MachineHostProcess', () => {
       host.start();
       await expect(waiting).rejects.toThrow(MachineHostUnavailable);
       expect(host.status).toBe('failed');
+      expect(host.failing).toBe(true);
       expect(host.problem).toBe(
         `The machine host stopped before it was ready 3 times in a row, so Consola no longer starts it: The socket's folder /tmp/consola-501-sprocket belongs to another user. Quit and open Consola again to try once more.${withLog ? ` Its log is ${logFile}.` : ''}`,
       );
@@ -190,6 +191,27 @@ describe('MachineHostProcess', () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(starts()).toHaveLength(3);
     }
+  });
+
+  it('is failing from a start that ends before it is ready until a start is ready', async () => {
+    let launches = 0;
+    const seen: boolean[] = [];
+    const { options } = setUp('refused');
+    const flaky: MachineHostProcess = new MachineHostProcess({
+      ...options,
+      env: () => ({ ...options.env(), FAKE_HOST: (launches += 1) === 1 ? 'refused' : 'serve' }),
+      // As it schedules the start again: the first start ended before its ready line.
+      log: (line) => {
+        if (line.includes('starting it again')) seen.push(flaky.failing);
+      },
+    });
+    hosts.push(flaky);
+    expect(flaky.failing).toBe(false);
+    flaky.start();
+    expect(flaky.failing).toBe(false);
+    await flaky.ready();
+    expect(seen).toEqual([true]);
+    expect(flaky.failing).toBe(false);
   });
 
   it('caps its log: past the cap it moves to the old log, at a start', async () => {

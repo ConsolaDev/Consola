@@ -798,7 +798,10 @@ socket is running any binary as the person, so:
   (`MACHINE_DRIVERS`: Claude and Codex) and the app has a host to run it on
   (`startsAsConversation`: packaged, staged in development, or the one a
   test run names; a test run that names none keeps every new session a
-  terminal). A window's own `onMachineHost` is dropped. The field is fixed
+  terminal) that is not failing to start (`MachineHostProcess.failing`: its
+  last start ended before it was ready, or main gave up on it), so the person
+  can always make a session that works. A window's own `onMachineHost` is
+  dropped. The field is fixed
   for the session's life (absent from `allowedSessionUpdates`); sessions main
   launches itself (work items, `consola_start_session`, conductors, steps)
   stay terminals for now. Only such a session is opened on the host.
@@ -869,7 +872,8 @@ socket is running any binary as the person, so:
   follows its thread on from its last sequence; one that ends before its
   ready line five times in a row is let be until Consola starts again, and
   `MachineHostProcess.problem` says why, in the host's own words from its
-  log. The log (`machine-host.log`) is the installed app's in
+  log; a conversation's open is then refused in those words, with Try again,
+  rather than tried again for good. The log (`machine-host.log`) is the installed app's in
   `~/Library/Logs/Consola/`, a development or test run's in its profile's
   `logs/`, and moves to `machine-host.old.log` past 5 MiB. A test run starts
   only the program `CONSOLA_TEST_MACHINE_HOST` names.
@@ -926,7 +930,9 @@ socket is running any binary as the person, so:
   `replayMachine.ts` under the test runner's Node, `CONSOLA_E2E_NODE`): the
   folder question answered, a message answered, a switch away and back
   that ends nothing and starts no terminal, and a settle that shelves the
-  conversation, still called New Session, rather than delete it as empty.
+  conversation, still called New Session, rather than delete it as empty;
+  then a refusal that Try again, or the pane shown again, asks again, and a
+  host that cannot start, after which new sessions are terminals.
 
 ### Pages Live in One Place
 

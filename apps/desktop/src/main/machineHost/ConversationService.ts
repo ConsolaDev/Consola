@@ -13,6 +13,7 @@ import type {
   MachineOpenAnswer,
   MachineOpenRequest,
 } from './machineHostClient';
+import type { MachineHostState } from './MachineHostProcess';
 import type { Relay, RelayPort } from './relay';
 
 /**
@@ -77,8 +78,9 @@ export const TERMINAL_SESSION_WORDS =
  * Whether a session a window asks main to make starts as a conversation on the machine host
  * (42.39, CON-207), from main's own records: an interactive session with no tool policy, on a
  * harness the host runs, while this app has a machine host to run it on (`hostOffered`: a
- * packaged or staged host, or the one a test run names). Every other new session is a terminal,
- * as before. Main decides it as it creates the session; a window never does.
+ * packaged or staged host, or the one a test run names, that is not failing to start). Every
+ * other new session is a terminal, as before. Main decides it as it creates the session; a
+ * window never does.
  */
 export function startsAsConversation(
   fields: Pick<NewSessionFields, 'kind' | 'toolPolicy' | 'automation'>,
@@ -129,8 +131,11 @@ export interface ConversationWindow {
 }
 
 export interface ConversationServiceDeps {
-  /** The machine host's socket, once it is ready; rejects in words when it is not there. */
-  host: { ready(): Promise<string> };
+  /**
+   * The machine host's socket, once it is ready; rejects in words when it is not there. Its
+   * `status` says whether main gave up on it (`failed`).
+   */
+  host: { ready(): Promise<string>; readonly status?: MachineHostState };
   calls: MachineHostCalls;
   /** The session with this id, and the workspace that holds it, from main's records. */
   locate(sessionId: string): { workspace: Workspace; session: Session } | undefined;
@@ -232,7 +237,8 @@ export class ConversationService {
     try {
       socketPath = await this.deps.host.ready();
     } catch (error) {
-      return unavailable(words(error));
+      // A host main gave up on starts again only with Consola: "Trying again…" would be for good.
+      return this.deps.host.status === 'failed' ? refused(words(error)) : unavailable(words(error));
     }
     // The awaits above are a window: the session deleted, a terminal started in it, its
     // conversation replaced, or the window gone elsewhere, opens nothing.

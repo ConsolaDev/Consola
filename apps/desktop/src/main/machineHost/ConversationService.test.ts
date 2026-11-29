@@ -11,6 +11,7 @@ import {
   startsAsConversation,
 } from './ConversationService';
 import type { ConversationServiceDeps, ConversationWindow } from './ConversationService';
+import type { MachineHostState } from './MachineHostProcess';
 import type { MachineOpenAnswer, MachineOpenRequest } from './machineHostClient';
 import type { Relay } from './relay';
 
@@ -87,6 +88,7 @@ type Setup = {
   harnesses?: Harness[];
   opens?: Array<(open: MachineOpenRequest) => MachineOpenAnswer>;
   ready?: () => Promise<string>;
+  hostStatus?: MachineHostState;
   realpath?: (folder: string) => Promise<string>;
   prepareFolder?: ConversationServiceDeps['prepareFolder'];
   terminalRunning?: ConversationServiceDeps['terminalRunning'];
@@ -101,7 +103,10 @@ function setUp(setup: Setup = {}) {
   const answers = new Map<string, ConversationFolderAnswer>();
   const relays: Array<ReturnType<typeof fakeRelay>> = [];
   const deps: ConversationServiceDeps = {
-    host: { ready: setup.ready ?? (async () => SOCKET) },
+    host: {
+      ready: setup.ready ?? (async () => SOCKET),
+      ...(setup.hostStatus ? { status: setup.hostStatus } : {}),
+    },
     calls: {
       open: vi.fn(async (_socket: string, open: MachineOpenRequest): Promise<MachineOpenAnswer> => {
         asked.push(open);
@@ -392,6 +397,13 @@ describe('ConversationService', () => {
     await expect(down.service.openPort(down.window(), 'session-1', 'ask')).resolves.toEqual({
       status: 'unavailable',
       reason: 'The machine host is starting again.',
+    });
+    const gaveUp = 'The machine host stopped before it was ready 5 times in a row.';
+    const failed = setUp({ ready: () => Promise.reject(new Error(gaveUp)), hostStatus: 'failed' });
+    // Main gave up on it until Consola starts again: "not yet" would try again for good.
+    await expect(failed.service.openPort(failed.window(), 'session-1', 'ask')).resolves.toEqual({
+      status: 'refused',
+      reason: gaveUp,
     });
     const failing = setUp();
     vi.mocked(failing.deps.calls.open).mockRejectedValueOnce(new Error('socket hang up'));
