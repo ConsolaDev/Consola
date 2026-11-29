@@ -199,6 +199,7 @@ import { spawnAndCollect } from "@consola/harness-core/server/snapshotProbe";
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import {
   claudeLocalSettingsDirectory,
+  claudeResolvedSettingSources,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
@@ -2619,10 +2620,17 @@ export function makeClaudeQueryOptions(input: {
     "append-system-prompt-file": _launchArgAppendSystemPromptFile,
     // The SDK replaces this flag with options.settings, so it arrives read as sdkSettings.
     settings: _launchArgSettings,
+    "setting-sources": launchArgSettingSources,
     ...extraArgs
   } = input.settings === undefined
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
+  // An instance that names its setting sources (a host's, for a folder the person said no to)
+  // loads those alone: a launch argument naming others never reaches the CLI beside them.
+  const settingSources = input.settings?.settingSources;
+  if (settingSources === undefined && launchArgSettingSources !== undefined) {
+    extraArgs["setting-sources"] = launchArgSettingSources;
+  }
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
@@ -2746,6 +2754,8 @@ export function makeClaudeQueryOptions(input: {
       : {}),
     ...(input.environment === undefined ? {} : { env: input.environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+    // Absent, the SDK loads every source, as the CLI does.
+    ...(settingSources === undefined ? {} : { settingSources: [...settingSources] }),
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
@@ -4028,7 +4038,7 @@ export const resolveClaudeModeAvailability = Effect.fn("ClaudeAdapterV2.resolveM
       try: () =>
         resolveClaudeSettings({
           ...(cwd === null ? {} : { cwd }),
-          settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+          settingSources: claudeResolvedSettingSources(input.settings, customHome),
           serverManagedSettings: claudeSdkBypassSettings(remote),
         }),
       catch: (cause) => queryRunnerError(cause, "resolveSettings"),
@@ -6294,7 +6304,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         try: () =>
           resolveClaudeSettings({
             ...(cwd === null ? {} : { cwd }),
-            settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+            settingSources: claudeResolvedSettingSources(adapterOptions.settings, customHome),
           }),
         catch: (cause) => queryRunnerError(cause, "resolveSettings"),
       }).pipe(Effect.orElseSucceed(() => undefined));

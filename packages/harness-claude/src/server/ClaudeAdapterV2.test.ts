@@ -386,6 +386,31 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it("loads every setting source unless the instance names its own, which no launch argument widens", () => {
+    const query = (settings: typeof DEFAULT_CLAUDE_SETTINGS) =>
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "setting-sources",
+        resume: false,
+        cwd: "/workspace",
+        settings,
+      });
+    const everything = query(DEFAULT_CLAUDE_SETTINGS);
+    assert.isUndefined(everything.settingSources);
+    assert.isUndefined(everything.extraArgs?.["setting-sources"]);
+
+    const launchArg = query({ ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--setting-sources project" });
+    assert.isUndefined(launchArg.settingSources);
+    assert.equal(launchArg.extraArgs?.["setting-sources"], "project");
+
+    for (const launchArgs of ["", "--setting-sources user,project,local"]) {
+      const own = query({ ...DEFAULT_CLAUDE_SETTINGS, settingSources: ["user"], launchArgs });
+      assert.deepEqual(own.settingSources, ["user"]);
+      assert.isUndefined(own.extraArgs?.["setting-sources"]);
+    }
+    assert.deepEqual(query({ ...DEFAULT_CLAUDE_SETTINGS, settingSources: [] }).settingSources, []);
+  });
+
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -5675,6 +5700,50 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             ),
           ),
         ),
+    );
+
+    // CON-234: a host's instance for a folder the person said no to loads nothing from the folder.
+    it.effect("runs a turn, and reads its policy, on the instance's own setting sources alone", () =>
+      Effect.gen(function* () {
+        const resolveSettings = vi.mocked(ClaudeSdk.resolveSettings).mockResolvedValue({
+          effective: {},
+          provenance: {},
+          sources: [],
+        });
+        resolveSettings.mockClear();
+        const harness = yield* makeWakeHarnessWithOptions({
+          settings: {
+            ...DEFAULT_CLAUDE_SETTINGS,
+            settingSources: ["user"],
+            launchArgs: "--setting-sources user,project,local",
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-user-sources"),
+            text: "Run git status.",
+            attachments: [],
+          }),
+        );
+        assert.deepEqual(harness.getOpenedOptions()?.settingSources, ["user"]);
+        assert.isUndefined(harness.getOpenedOptions()?.extraArgs?.["setting-sources"]);
+        assert.isAbove(resolveSettings.mock.calls.length, 0);
+        for (const [options] of resolveSettings.mock.calls) {
+          assert.deepEqual(options?.settingSources, ["user"]);
+        }
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
     );
 
     // regression: #21806 only a missing custom settings file is benign; bad policy fails
