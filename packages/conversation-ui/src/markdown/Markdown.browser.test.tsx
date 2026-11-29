@@ -75,7 +75,7 @@ describe('hostile HTML', () => {
 });
 
 describe('what the allowlist keeps', () => {
-  it('draws <details>, <kbd>, <sub>, <sup> and <br>', async () => {
+  it('draws <details>, <kbd>, <sub>, <sup>, <br> and <picture>', async () => {
     const { container } = await render(<Markdown text={ALLOWED_HTML} />);
     const drawn = container.querySelector('.cui-markdown');
     expect(drawn?.querySelector('details > summary')?.textContent).toBe('Logs');
@@ -87,6 +87,10 @@ describe('what the allowlist keeps', () => {
     expect(drawn?.querySelector('sub')?.textContent).toBe('2');
     expect(drawn?.querySelector('sup')?.textContent).toBe('2');
     expect(drawn?.querySelector('br')).not.toBeNull();
+    // The picture stays; its image, on an origin nobody allowed here, is refused inside it.
+    expect(drawn?.querySelector('picture [data-blocked-image]')?.textContent).toBe(
+      'Image not loaded: the logoassets.sprocket.test',
+    );
   });
 
   it('draws GitHub-flavoured Markdown: tables, task lists, strikethrough', async () => {
@@ -173,6 +177,7 @@ describe('images', () => {
     // The picture whose source is allowed draws that source, as the browser chooses it.
     expect(drawnSources).toContain(`${allowed}/allowed/picture-source.png`);
     // A source naming one refused image among allowed ones goes whole.
+    expect(container.querySelectorAll('picture')).toHaveLength(3);
     expect(container.querySelectorAll('source')).toHaveLength(1);
 
     const requested = await commands.pageRequests();

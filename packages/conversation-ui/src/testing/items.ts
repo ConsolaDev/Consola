@@ -412,4 +412,5 @@ export const ALLOWED_HTML = [
   'Press <kbd>Ctrl</kbd>+<kbd>C</kbd>.',
   'H<sub>2</sub>O and x<sup>2</sup>.',
   'Line one<br>line two.',
+  '<picture><img src="https://assets.sprocket.test/logo.png" alt="the logo"></picture>',
 ].join('\n\n');
