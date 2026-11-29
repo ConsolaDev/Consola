@@ -10,7 +10,7 @@ import {
   type ProviderInstanceId,
 } from "@consola/conversation";
 import { brokenVersionDetail } from "@consola/harness-core/server/compatibility";
-import { satisfiesSemverRange } from "@consola/harness-core/server/semver";
+import { satisfiesSemverRange } from "@consola/harness-core/shared/semver";
 import * as Schema from "effect/Schema";
 import packageJson from "../../package.json" with { type: "json" };
 

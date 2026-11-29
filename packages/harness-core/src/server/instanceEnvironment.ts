@@ -2,7 +2,7 @@ import * as HostProcess from "./HostProcess.ts";
 import * as Effect from "effect/Effect";
 import { expandHomeVariable } from "./pathExpansion.ts";
 import type { ProviderInstanceEnvironment } from "../providerInstance.ts";
-import { stripAppImageRuntimeEnv } from "./appImageRuntimeEnv.ts";
+import { stripAppImageRuntimeEnv } from "../shared/appImageRuntimeEnv.ts";
 
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,

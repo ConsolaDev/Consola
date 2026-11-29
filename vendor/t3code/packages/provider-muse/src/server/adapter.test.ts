@@ -22,7 +22,7 @@ import {
   type OrchestrationV2ProviderThread,
 } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import { MuseSettings } from "../settings.ts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

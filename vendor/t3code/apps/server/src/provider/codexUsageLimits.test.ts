@@ -1,6 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
-import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
+import { exhaustedUsageWindow } from "@consola/harness-core/shared/usageLimits";
 import * as CodexErrors from "@consola/codex-protocol/errors";
 import { describe, expect, it } from "vite-plus/test";
 

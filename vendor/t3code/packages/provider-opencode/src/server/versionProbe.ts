@@ -1,5 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
-import { parseSemver } from "@consola/harness-core/server/semver";
+import { parseSemver } from "@consola/harness-core/shared/semver";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

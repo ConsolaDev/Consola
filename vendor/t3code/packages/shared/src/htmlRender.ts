@@ -5,63 +5,21 @@ import {
   type ThemeColors,
 } from "./themePalettes.ts";
 import { EVENT_CODE_SHORTCUT_KEYS } from "./keybindings.ts";
-import type { HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
+import {
+  clampHtmlRenderHeight,
+  HTML_RENDER_MAX_HEIGHT,
+  HTML_RENDER_MAX_TITLE_LENGTH,
+  HTML_RENDER_MIN_HEIGHT,
+  type HtmlRenderReference,
+} from "@consola/harness-core/shared/htmlRender";
 
-export const HTML_RENDER_TOOL_NAME = "html_render";
-export const HTML_RENDER_MIN_HEIGHT = 80;
-export const HTML_RENDER_MAX_HEIGHT = 2000;
 // A client fits the frame to the live page up to this height. It only stops a
 // page that grows with its frame, since vh units are rejected at publish.
 export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
-export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
 
 export const HTML_RENDER_MEASURE_WIDTHS = [320, 375, 430, 520, 640, 728, 860, 1000, 1144] as const;
 
 export const HTML_RENDER_COLUMN_WIDTH = 728;
-
-const MAX_MEASURED_HEIGHTS = 24;
-
-function readMeasuredHeights(value: unknown) {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_MEASURED_HEIGHTS) {
-    return undefined;
-  }
-  const heights = value.flatMap((entry) =>
-    Array.isArray(entry) &&
-    entry.length === 2 &&
-    Number.isInteger(entry[0]) &&
-    entry[0] >= 1 &&
-    entry[0] <= 10_000 &&
-    typeof entry[1] === "number" &&
-    Number.isFinite(entry[1])
-      ? [[entry[0] as number, clampHtmlRenderHeight(entry[1])] as const]
-      : [],
-  );
-  return heights.length === value.length
-    ? [...heights].sort((left, right) => left[0] - right[0])
-    : undefined;
-}
-
-export function readHtmlRenderReference(value: unknown): HtmlRenderReference | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { attachmentId, title, height, heights } = value as Record<string, unknown>;
-  if (
-    typeof attachmentId !== "string" ||
-    attachmentId.length === 0 ||
-    attachmentId.length > 256 ||
-    typeof title !== "string" ||
-    typeof height !== "number" ||
-    !Number.isFinite(height)
-  ) {
-    return undefined;
-  }
-  const measured = readMeasuredHeights(heights);
-  return {
-    attachmentId,
-    title: title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
-    height: clampHtmlRenderHeight(height),
-    ...(measured === undefined ? {} : { heights: measured }),
-  };
-}
 
 export function htmlRenderReferencesEqual(left: HtmlRenderReference, right: HtmlRenderReference) {
   return (
@@ -121,10 +79,6 @@ export function htmlRenderFileName(title: string) {
     .replace(/\p{Surrogate}$/u, "")
     .trim();
   return `${name || "Page"}.html`;
-}
-
-export function clampHtmlRenderHeight(height: number): number {
-  return Math.min(HTML_RENDER_MAX_HEIGHT, Math.max(HTML_RENDER_MIN_HEIGHT, Math.round(height)));
 }
 
 export interface HtmlRenderFonts {

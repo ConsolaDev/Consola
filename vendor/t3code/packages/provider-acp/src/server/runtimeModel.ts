@@ -9,8 +9,8 @@ import * as EffectAcpSchemaV1 from "@consola/acp-protocol/schema-v1";
 import {
   deriveToolActivityPresentation,
   mergeToolActivityData,
-} from "@t3tools/shared/toolActivity";
-import { T3_MCP_TOOL_NAMES } from "@consola/harness-core/server/t3McpToolPresentation";
+} from "@consola/harness-core/shared/toolActivity";
+import { T3_MCP_TOOL_NAMES } from "@consola/harness-core/shared/t3McpToolPresentation";
 import {
   acpChangedPathsOfToolCall,
   mergeAcpChangedPaths,

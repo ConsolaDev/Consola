@@ -10,7 +10,7 @@ import {
   type SpawnedMspConnection,
 } from "@muse-code/sdk";
 import type { RuntimeMode } from "@consola/conversation";
-import { envTrampoline, supportsEnvChdir } from "@t3tools/shared/envTrampoline";
+import { envTrampoline, supportsEnvChdir } from "@consola/harness-core/server/envTrampoline";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
 import * as Effect from "effect/Effect";

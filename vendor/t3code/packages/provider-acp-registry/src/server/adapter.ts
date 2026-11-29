@@ -22,10 +22,10 @@ import {
 import { prefersHttpMcpTransport } from "./mcpTransport.ts";
 import { defaultInstanceIdForDriver } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
-import { readCustomModelEntries } from "@consola/harness-core/server/model";
+import { readCustomModelEntries } from "@consola/harness-core/shared/model";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
+import { resolveSelfInvocation, type SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

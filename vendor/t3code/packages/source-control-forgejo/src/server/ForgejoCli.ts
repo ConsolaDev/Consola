@@ -15,7 +15,7 @@ import * as NodePath from "node:path";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { VcsProcessExitError } from "@t3tools/contracts";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { collectUint8StreamText } from "@consola/harness-core/server/collectStreamText";

@@ -35,7 +35,7 @@ import { type ThreadId } from "@consola/conversation";
 import { extractPng } from "@t3tools/shared/png";
 import { SshCommandError } from "@t3tools/ssh/errors";
 import * as FileSystem from "effect/FileSystem";
-import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
+import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@consola/harness-core/server/nodeRuntime";
 import * as Path from "effect/Path";
 import {
   DeviceToolchainInstallError,

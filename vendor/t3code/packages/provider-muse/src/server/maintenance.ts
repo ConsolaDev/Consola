@@ -1,6 +1,6 @@
 import { type ServerProvider } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
-import { compareSemverVersions } from "@consola/harness-core/server/semver";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";

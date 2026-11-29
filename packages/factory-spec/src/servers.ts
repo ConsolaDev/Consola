@@ -49,7 +49,8 @@ type Fail = (message: string, path: Array<string | number>) => void;
 const NOT_A_MAPPING = 'Expected `mcpServers:` to be a mapping of server name to its definition.';
 const NOT_A_SERVER = 'Expected a server: a mapping with `command` or `url`.';
 const NAME_WORDS = 'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
-const CONSOLA_WORDS = "`consola` is Consola's own tools; name this server something else.";
+export const CONSOLA_SERVER_WORDS =
+  "`consola` is Consola's own tools; name this server something else.";
 const EXACTLY_ONE =
   'A server has exactly one of `command` (a program Consola starts) or `url` (a server Consola calls).';
 const CREDENTIAL =
@@ -115,7 +116,7 @@ export function parseMcpServers(raw: unknown, fail: Fail): ServersParse {
       fail(message, [name, ...path]);
     };
     if (!MCP_SERVER_NAME_PATTERN.test(name)) bad(NAME_WORDS);
-    else if (name === 'consola') bad(CONSOLA_WORDS);
+    else if (name === 'consola') bad(CONSOLA_SERVER_WORDS);
     const definition = parseServer(name, raw[name], bad, (message, path) =>
       result.warnings.push({ message, path: [name, ...path] }),
     );

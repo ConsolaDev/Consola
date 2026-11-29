@@ -14,12 +14,12 @@ import {
 import {
   createModelSelection,
   resolveSelectableModel,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import {
   type CustomModelDefinition,
   normalizeCustomModelSlug,
   readCustomModelEntries,
-} from "@consola/harness-core/server/model";
+} from "@consola/harness-core/shared/model";
 import { getComposerProviderState } from "./components/chat/composerProviderState";
 import { type ClientSettings, UnifiedSettings } from "@t3tools/contracts/settings";
 import { resolveModelPreferences } from "@t3tools/shared/serverSettings";

@@ -42,10 +42,20 @@ const CONVERSATION = '@consola/conversation';
  * own list.)
  */
 const CONTRACT_EFFECT_MODULES = [
+  'effect/Cause',
   'effect/Duration',
   'effect/Effect',
+  'effect/Exit',
+  'effect/FiberSet',
+  'effect/Option',
+  'effect/Predicate',
+  'effect/Ref',
+  'effect/Result',
   'effect/Schema',
+  'effect/SchemaGetter',
   'effect/SchemaTransformation',
+  'effect/Scope',
+  'effect/Semaphore',
 ];
 /** The only workspace package any file may import. */
 const WORKSPACE_PACKAGES = /^@(consola|t3tools)\//;
@@ -90,6 +100,7 @@ const MACHINE_GLOBALS = [
   'queueMicrotask',
   'requestAnimationFrame',
   'AbortSignal',
+  // `Date` reads the clock; its static `parse` and `UTC` read none, and are allowed (`CLOCKLESS_DATE`).
   'Date',
   'performance',
   'eval',
@@ -163,6 +174,9 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
   return specifiers;
 }
 
+/** `Date`'s members that compute from their arguments alone and read no clock. */
+const CLOCKLESS_DATE = new Set(['parse', 'UTC']);
+
 /** Objects whose members are globals, so `globalThis.fetch` refers to `fetch`. */
 const GLOBAL_OBJECTS = new Set(['globalThis', 'global', 'window', 'self']);
 
@@ -231,6 +245,15 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
   };
 
   const visit = (node: ts.Node): void => {
+    if (
+      ts.isIdentifier(node) &&
+      node.text === 'Date' &&
+      ts.isPropertyAccessExpression(node.parent) &&
+      node.parent.expression === node &&
+      CLOCKLESS_DATE.has(node.parent.name.text)
+    ) {
+      return; // Date.parse(…), Date.UTC(…)
+    }
     if (ts.isIdentifier(node)) {
       const parent = node.parent;
       const globalMember =
@@ -382,8 +405,8 @@ describe('the package is what a harness builds on: a contract side and a Node si
     const files = sourceFiles().filter((file) => !isTestCode(file));
     expect(files).toContain(ENTRY);
     expect(files).toContain(CLIENT);
-    expect(files.filter(isContractFile).length).toBeGreaterThan(15);
-    expect(files.filter(isServerFile).length).toBeGreaterThan(60);
+    expect(files.filter(isContractFile).length).toBeGreaterThan(40);
+    expect(files.filter(isServerFile).length).toBeGreaterThan(50);
     expect(
       effectKeysOf(readFileSync(join(SRC, 'server/ProviderHost.ts'), 'utf8'), 'ProviderHost.ts'),
     ).toEqual([`${PACKAGE}/server/ProviderHost`]);
@@ -513,6 +536,16 @@ describe('the package is what a harness builds on: a contract side and a Node si
         `client.ts uses ${name}`,
       ]);
     }
+  });
+
+  it.each([
+    ['Date.now()', 'const now = Date.now();', ['client.ts uses Date']],
+    ['new Date()', 'const now = new Date();', ['client.ts uses Date']],
+    ['Date itself', 'const make = Date;', ['client.ts uses Date']],
+    ['Date.parse()', "const at = Date.parse('2026-11-29T00:00:00Z');", []],
+    ['Date.UTC()', 'const at = Date.UTC(2026, 10, 29);', []],
+  ])('the checker reads %s on the contract side', (_name, source, expected) => {
+    expect(violationsOf('client.ts', source)).toEqual(expected);
   });
 
   it('the checker lets the server side and tests reach the machine', () => {

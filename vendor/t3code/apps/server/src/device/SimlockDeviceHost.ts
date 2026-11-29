@@ -28,7 +28,7 @@ import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { truncate } from "@t3tools/shared/String";
-import type { NodeRuntimeUnavailableError } from "@t3tools/shared/nodeRuntime";
+import type { NodeRuntimeUnavailableError } from "@consola/harness-core/server/nodeRuntime";
 
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ServerConfig from "../config.ts";

@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import type { CursorSettings } from "../settings.ts";
 import { CursorSettings as CursorSettingsSchema } from "../settings.ts";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { COMPACT_SLASH_COMMAND } from "@consola/harness-core/server/snapshotProbe";
 
 import {

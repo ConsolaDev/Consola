@@ -10,8 +10,10 @@
 //           on every edit: only when apps/cloud-api/.env sets GATEWAY_SECRET and
 //           SESSION_GATEWAY_URL. Its settings come from that .env (the public half of
 //           PASS_PRIVATE_KEY, never the private one), so it needs no .env of its own
-//   runner  `consola-host runner` (packages/host), once the API answers: only when
-//           packages/host/.env exists and apps/cloud-api/.env sets RUNNER_SECRET
+//   runner  `consola-runner` (packages/runner), once the API answers: only when
+//           packages/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET (a runner's
+//           .env still at packages/host/.env, where it lived before the runner was a package of
+//           its own, is read there, with a line saying to move it)
 //   tunnel  the Cloudflare tunnel that brings GitHub's and Slack's hooks to the API: only when
 //           apps/cloud-api/.env sets CLOUDFLARE_TUNNEL_TOKEN and no cloudflared tunnel is
 //           running already (one started by hand is left alone)
@@ -28,7 +30,14 @@ import { parseEnv } from 'node:util';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const API_ENV = 'apps/cloud-api/.env';
-const HOST_ENV = 'packages/host/.env';
+const RUNNER_ENV = 'packages/runner/.env';
+/** Where the runner's .env lived while the runner was a command of the host's. */
+const OLD_RUNNER_ENV = 'packages/host/.env';
+const runnerEnvFile = existsSync(`${ROOT}/${RUNNER_ENV}`)
+  ? RUNNER_ENV
+  : existsSync(`${ROOT}/${OLD_RUNNER_ENV}`)
+    ? OLD_RUNNER_ENV
+    : null;
 
 const flags = new Set(process.argv.slice(2));
 const apiEnv = readEnv(API_ENV);
@@ -57,7 +66,11 @@ function readEnv(path) {
 /** Why the runner stays out, or null when it starts. */
 function runnerSkipped() {
   if (flags.has('--no-runner')) return 'left out (--no-runner)';
-  if (!existsSync(`${ROOT}/${HOST_ENV}`)) return `skipped: no ${HOST_ENV} (copy its .env.example)`;
+  if (runnerEnvFile === null) {
+    // A worktree links the main checkout's .env files (pnpm link-env): a link to a .env that has
+    // moved there reads as none, and linking again picks up its new place.
+    return `skipped: no ${RUNNER_ENV} (copy its .env.example; in a worktree, pnpm link-env links the main checkout's)`;
+  }
   if (!apiEnv.RUNNER_SECRET) return `skipped: ${API_ENV} sets no RUNNER_SECRET`;
   return null;
 }
@@ -208,7 +221,7 @@ const build = spawnSync(
     '--filter=@consola/cloud-api^...',
     '--filter=@consola/cloud-web^...',
     ...(gatewayWhy ? [] : ['--filter=@consola/session-gateway^...']),
-    ...(runnerWhy ? [] : ['--filter=@consola/host^...']),
+    ...(runnerWhy ? [] : ['--filter=@consola/runner^...']),
     '--output-logs=errors-only',
   ],
   { cwd: ROOT, stdio: 'inherit' },
@@ -223,6 +236,11 @@ say(`web     http://localhost:5175`);
 say(`api     http://127.0.0.1:${port}`);
 say(`gateway ${gatewayWhy ?? `${apiEnv.SESSION_GATEWAY_URL} (each session at its own address)`}`);
 say(`runner  ${runnerWhy ?? 'starts once the API answers'}`);
+if (!runnerWhy && runnerEnvFile === OLD_RUNNER_ENV) {
+  say(
+    `runner  reads ${OLD_RUNNER_ENV}: move it to ${RUNNER_ENV}, where the runner's settings live now`,
+  );
+}
 say(`tunnel  ${tunnelWhy ?? `starting (${apiEnv.CLOUDFLARE_TUNNEL_HOSTNAME || 'named tunnel'})`}`);
 
 start('api', 'pnpm', ['--filter', '@consola/cloud-api', 'run', 'dev'], { essential: true });
@@ -243,9 +261,8 @@ if (!tunnelWhy) {
 if (!runnerWhy) {
   if (await apiAnswers()) {
     start('runner', process.execPath, [
-      `--env-file=${HOST_ENV}`,
-      'packages/host/src/main.ts',
-      'runner',
+      `--env-file=${runnerEnvFile}`,
+      'packages/runner/src/main.ts',
       '--cell-url',
       `ws://127.0.0.1:${port}/api/runner`,
       '--runner-id',

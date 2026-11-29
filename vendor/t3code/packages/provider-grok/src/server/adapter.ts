@@ -6,7 +6,7 @@ import {
 } from "./xaiAcpExtension.ts";
 import { discoverGrokSkills, leadingGrokSkillMention } from "./skills.ts";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
+import { resolveSelfInvocation, type SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
 import { defaultInstanceIdForDriver } from "@consola/harness-core";
 import {
   NonNegativeInt,
@@ -26,7 +26,7 @@ import type * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
 
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";

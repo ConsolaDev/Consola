@@ -8,9 +8,9 @@ import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import type { McpProviderSessionConfig } from "./mcpSession.ts";
 import { randomUuidV4 } from "./randomUuid.ts";
-import type { HtmlRenderReference } from "./htmlRender.ts";
-import { stableStringify } from "./relaySigning.ts";
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import type { HtmlRenderReference } from "../shared/htmlRender.ts";
+import { stableStringify } from "../shared/relaySigning.ts";
+import { resolveT3McpToolId } from "../shared/t3McpToolPresentation.ts";
 
 // Other providers may never consume these references.
 const MAX_KEPT_HTML_RENDERS = 64;

@@ -35,13 +35,13 @@ import {
   parseGoalCommand,
   type TurnTokenUsage,
 } from "@consola/conversation";
-import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
-import { parseGrepOutput } from "@t3tools/shared/grepOutput";
+import { AgentScope, AgentScopeThreadId } from "@consola/harness-core/server/AgentScope";
+import { parseGrepOutput } from "@consola/harness-core/shared/grepOutput";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { type SelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
-import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
+import { HTML_RENDER_TOOL_NAME } from "@consola/harness-core/shared/htmlRender";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
+import { type SelfInvocation, selfInvocationArgs } from "@consola/harness-core/server/nodeRuntime";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
 import {
   compactDynamicToolOutput,
   compactT3McpToolOutput,
@@ -49,7 +49,7 @@ import {
   mcpToolResultOutput,
   omitToolOutputImageData,
   toolOutputImages,
-} from "@t3tools/shared/toolOutput";
+} from "@consola/harness-core/shared/toolOutput";
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -80,8 +80,8 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
   searchToolLabelParts,
-} from "@t3tools/shared/toolActivity";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
+} from "@consola/harness-core/shared/toolActivity";
+import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
 import { mcpToolPresentation } from "@consola/harness-core/server/mcpToolPresentation";

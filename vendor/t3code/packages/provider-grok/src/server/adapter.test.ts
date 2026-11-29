@@ -15,7 +15,7 @@ import {
   ThreadId,
 } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
+import { resolveSelfInvocation } from "@consola/harness-core/server/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

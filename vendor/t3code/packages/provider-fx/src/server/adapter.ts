@@ -1,5 +1,5 @@
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
+import { resolveSelfInvocation, type SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
 import { type OrchestrationV2ProviderCapabilities } from "@consola/conversation";
 import { FxSettings } from "../settings.ts";
 import type * as SecureRandom from "effect/crypto/SecureRandom";

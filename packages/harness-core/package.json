@@ -22,13 +22,13 @@
       "types": "./src/server/adapterDriver.ts",
       "import": "./src/server/adapterDriver.ts"
     },
-    "./server/appImageRuntimeEnv": {
-      "types": "./src/server/appImageRuntimeEnv.ts",
-      "import": "./src/server/appImageRuntimeEnv.ts"
+    "./server/AgentScope": {
+      "types": "./src/server/AgentScope.ts",
+      "import": "./src/server/AgentScope.ts"
     },
-    "./server/assistantCitations": {
-      "types": "./src/server/assistantCitations.ts",
-      "import": "./src/server/assistantCitations.ts"
+    "./server/atomicWrite": {
+      "types": "./src/server/atomicWrite.ts",
+      "import": "./src/server/atomicWrite.ts"
     },
     "./server/attachmentPrompt": {
       "types": "./src/server/attachmentPrompt.ts",
@@ -38,14 +38,6 @@
       "types": "./src/server/auth.ts",
       "import": "./src/server/auth.ts"
     },
-    "./server/backgroundActivitySettings": {
-      "types": "./src/server/backgroundActivitySettings.ts",
-      "import": "./src/server/backgroundActivitySettings.ts"
-    },
-    "./server/cliArgs": {
-      "types": "./src/server/cliArgs.ts",
-      "import": "./src/server/cliArgs.ts"
-    },
     "./server/collectStreamText": {
       "types": "./src/server/collectStreamText.ts",
       "import": "./src/server/collectStreamText.ts"
@@ -54,13 +46,13 @@
       "types": "./src/server/compatibility.ts",
       "import": "./src/server/compatibility.ts"
     },
-    "./server/composerContextReferences": {
-      "types": "./src/server/composerContextReferences.ts",
-      "import": "./src/server/composerContextReferences.ts"
-    },
     "./server/driver": {
       "types": "./src/server/driver.ts",
       "import": "./src/server/driver.ts"
+    },
+    "./server/envTrampoline": {
+      "types": "./src/server/envTrampoline.ts",
+      "import": "./src/server/envTrampoline.ts"
     },
     "./server/errors": {
       "types": "./src/server/errors.ts",
@@ -70,10 +62,6 @@
       "types": "./src/server/failure.ts",
       "import": "./src/server/failure.ts"
     },
-    "./server/git": {
-      "types": "./src/server/git.ts",
-      "import": "./src/server/git.ts"
-    },
     "./server/handoffBudget": {
       "types": "./src/server/handoffBudget.ts",
       "import": "./src/server/handoffBudget.ts"
@@ -81,10 +69,6 @@
     "./server/HostProcess": {
       "types": "./src/server/HostProcess.ts",
       "import": "./src/server/HostProcess.ts"
-    },
-    "./server/htmlRender": {
-      "types": "./src/server/htmlRender.ts",
-      "import": "./src/server/htmlRender.ts"
     },
     "./server/IdAllocator": {
       "types": "./src/server/IdAllocator.ts",
@@ -122,10 +106,6 @@
       "types": "./src/server/mcpToolPresentation.ts",
       "import": "./src/server/mcpToolPresentation.ts"
     },
-    "./server/model": {
-      "types": "./src/server/model.ts",
-      "import": "./src/server/model.ts"
-    },
     "./server/ModelCatalog": {
       "types": "./src/server/ModelCatalog.ts",
       "import": "./src/server/ModelCatalog.ts"
@@ -134,29 +114,25 @@
       "types": "./src/server/nativeProtocolLogging.ts",
       "import": "./src/server/nativeProtocolLogging.ts"
     },
+    "./server/Net": {
+      "types": "./src/server/Net.ts",
+      "import": "./src/server/Net.ts"
+    },
+    "./server/nodeRuntime": {
+      "types": "./src/server/nodeRuntime.ts",
+      "import": "./src/server/nodeRuntime.ts"
+    },
+    "./server/nodeSqliteClient": {
+      "types": "./src/server/nodeSqliteClient.ts",
+      "import": "./src/server/nodeSqliteClient.ts"
+    },
     "./server/notification": {
       "types": "./src/server/notification.ts",
       "import": "./src/server/notification.ts"
     },
-    "./server/oauthCallback": {
-      "types": "./src/server/oauthCallback.ts",
-      "import": "./src/server/oauthCallback.ts"
-    },
-    "./server/observability": {
-      "types": "./src/server/observability.ts",
-      "import": "./src/server/observability.ts"
-    },
     "./server/orchestrationInstructions": {
       "types": "./src/server/orchestrationInstructions.ts",
       "import": "./src/server/orchestrationInstructions.ts"
-    },
-    "./server/orchestrationV2PendingBackgroundWork": {
-      "types": "./src/server/orchestrationV2PendingBackgroundWork.ts",
-      "import": "./src/server/orchestrationV2PendingBackgroundWork.ts"
-    },
-    "./server/path": {
-      "types": "./src/server/path.ts",
-      "import": "./src/server/path.ts"
     },
     "./server/pathExpansion": {
       "types": "./src/server/pathExpansion.ts",
@@ -190,29 +166,21 @@
       "types": "./src/server/ProviderLatestVersions.ts",
       "import": "./src/server/ProviderLatestVersions.ts"
     },
+    "./server/PtyAdapter": {
+      "types": "./src/server/PtyAdapter.ts",
+      "import": "./src/server/PtyAdapter.ts"
+    },
     "./server/randomUuid": {
       "types": "./src/server/randomUuid.ts",
       "import": "./src/server/randomUuid.ts"
-    },
-    "./server/relaySigning": {
-      "types": "./src/server/relaySigning.ts",
-      "import": "./src/server/relaySigning.ts"
     },
     "./server/runtimeInstructions": {
       "types": "./src/server/runtimeInstructions.ts",
       "import": "./src/server/runtimeInstructions.ts"
     },
-    "./server/schemaJson": {
-      "types": "./src/server/schemaJson.ts",
-      "import": "./src/server/schemaJson.ts"
-    },
     "./server/selectionTransition": {
       "types": "./src/server/selectionTransition.ts",
       "import": "./src/server/selectionTransition.ts"
-    },
-    "./server/semver": {
-      "types": "./src/server/semver.ts",
-      "import": "./src/server/semver.ts"
     },
     "./server/shell": {
       "types": "./src/server/shell.ts",
@@ -234,9 +202,9 @@
       "types": "./src/server/subagentProjection.ts",
       "import": "./src/server/subagentProjection.ts"
     },
-    "./server/t3McpToolPresentation": {
-      "types": "./src/server/t3McpToolPresentation.ts",
-      "import": "./src/server/t3McpToolPresentation.ts"
+    "./server/symlink": {
+      "types": "./src/server/symlink.ts",
+      "import": "./src/server/symlink.ts"
     },
     "./server/textGeneration": {
       "types": "./src/server/textGeneration.ts",
@@ -269,6 +237,126 @@
     "./server/usageLimits": {
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"
+    },
+    "./shared/appImageRuntimeEnv": {
+      "types": "./src/shared/appImageRuntimeEnv.ts",
+      "import": "./src/shared/appImageRuntimeEnv.ts"
+    },
+    "./shared/Array": {
+      "types": "./src/shared/Array.ts",
+      "import": "./src/shared/Array.ts"
+    },
+    "./shared/assistantCitations": {
+      "types": "./src/shared/assistantCitations.ts",
+      "import": "./src/shared/assistantCitations.ts"
+    },
+    "./shared/backgroundActivitySettings": {
+      "types": "./src/shared/backgroundActivitySettings.ts",
+      "import": "./src/shared/backgroundActivitySettings.ts"
+    },
+    "./shared/cliArgs": {
+      "types": "./src/shared/cliArgs.ts",
+      "import": "./src/shared/cliArgs.ts"
+    },
+    "./shared/cliRelease": {
+      "types": "./src/shared/cliRelease.ts",
+      "import": "./src/shared/cliRelease.ts"
+    },
+    "./shared/composerContextReferences": {
+      "types": "./src/shared/composerContextReferences.ts",
+      "import": "./src/shared/composerContextReferences.ts"
+    },
+    "./shared/composerInlineTokens": {
+      "types": "./src/shared/composerInlineTokens.ts",
+      "import": "./src/shared/composerInlineTokens.ts"
+    },
+    "./shared/git": {
+      "types": "./src/shared/git.ts",
+      "import": "./src/shared/git.ts"
+    },
+    "./shared/grepOutput": {
+      "types": "./src/shared/grepOutput.ts",
+      "import": "./src/shared/grepOutput.ts"
+    },
+    "./shared/hostClassification": {
+      "types": "./src/shared/hostClassification.ts",
+      "import": "./src/shared/hostClassification.ts"
+    },
+    "./shared/htmlRender": {
+      "types": "./src/shared/htmlRender.ts",
+      "import": "./src/shared/htmlRender.ts"
+    },
+    "./shared/image": {
+      "types": "./src/shared/image.ts",
+      "import": "./src/shared/image.ts"
+    },
+    "./shared/KeyedLock": {
+      "types": "./src/shared/KeyedLock.ts",
+      "import": "./src/shared/KeyedLock.ts"
+    },
+    "./shared/mediaPreview": {
+      "types": "./src/shared/mediaPreview.ts",
+      "import": "./src/shared/mediaPreview.ts"
+    },
+    "./shared/model": {
+      "types": "./src/shared/model.ts",
+      "import": "./src/shared/model.ts"
+    },
+    "./shared/oauthCallback": {
+      "types": "./src/shared/oauthCallback.ts",
+      "import": "./src/shared/oauthCallback.ts"
+    },
+    "./shared/observability": {
+      "types": "./src/shared/observability.ts",
+      "import": "./src/shared/observability.ts"
+    },
+    "./shared/orchestrationV2PendingBackgroundWork": {
+      "types": "./src/shared/orchestrationV2PendingBackgroundWork.ts",
+      "import": "./src/shared/orchestrationV2PendingBackgroundWork.ts"
+    },
+    "./shared/path": {
+      "types": "./src/shared/path.ts",
+      "import": "./src/shared/path.ts"
+    },
+    "./shared/relaySigning": {
+      "types": "./src/shared/relaySigning.ts",
+      "import": "./src/shared/relaySigning.ts"
+    },
+    "./shared/schemaJson": {
+      "types": "./src/shared/schemaJson.ts",
+      "import": "./src/shared/schemaJson.ts"
+    },
+    "./shared/semver": {
+      "types": "./src/shared/semver.ts",
+      "import": "./src/shared/semver.ts"
+    },
+    "./shared/Struct": {
+      "types": "./src/shared/Struct.ts",
+      "import": "./src/shared/Struct.ts"
+    },
+    "./shared/t3McpToolPresentation": {
+      "types": "./src/shared/t3McpToolPresentation.ts",
+      "import": "./src/shared/t3McpToolPresentation.ts"
+    },
+    "./shared/toolActivity": {
+      "types": "./src/shared/toolActivity.ts",
+      "import": "./src/shared/toolActivity.ts"
+    },
+    "./shared/toolOutput": {
+      "types": "./src/shared/toolOutput.ts",
+      "import": "./src/shared/toolOutput.ts"
+    },
+    "./shared/usageLimits": {
+      "types": "./src/shared/usageLimits.ts",
+      "import": "./src/shared/usageLimits.ts"
+    },
+    "./shared/video": {
+      "types": "./src/shared/video.ts",
+      "import": "./src/shared/video.ts"
+    },
+    "./shared/windowsSystem": {
+      "types": "./src/shared/windowsSystem.ts",
+      "import": "./src/shared/windowsSystem.ts"
     }
   },
   "scripts": {

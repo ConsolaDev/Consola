@@ -17,7 +17,7 @@ import {
 import {
   formatGeneratedBranchName,
   sanitizeFeatureBranchName,
-} from "@consola/harness-core/server/git";
+} from "@consola/harness-core/shared/git";
 
 describe("normalizeGitRemoteUrl", () => {
   it("canonicalizes equivalent GitHub remotes across protocol variants", () => {

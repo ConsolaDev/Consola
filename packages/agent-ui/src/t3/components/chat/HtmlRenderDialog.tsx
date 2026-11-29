@@ -3,7 +3,7 @@ import {
   HTML_RENDER_COLUMN_WIDTH,
   htmlRenderFrameHeight,
 } from "@t3tools/shared/htmlRender";
-import { type HtmlRenderReference } from "@consola/harness-core/server/htmlRender";
+import { type HtmlRenderReference } from "@consola/harness-core/shared/htmlRender";
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";

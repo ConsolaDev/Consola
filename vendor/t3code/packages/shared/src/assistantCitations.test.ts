@@ -21,7 +21,7 @@ import {
 import {
   assistantCitationsToPlainText,
   parseAssistantCitationHref,
-} from "@consola/harness-core/server/assistantCitations";
+} from "@consola/harness-core/shared/assistantCitations";
 
 const citation: AssistantCitation = {
   version: 1,

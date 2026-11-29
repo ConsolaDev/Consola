@@ -1,7 +1,7 @@
 import type { ProviderInstanceId } from "@consola/conversation";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import type { ProviderUsageScan } from "@consola/harness-core/server/usage";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

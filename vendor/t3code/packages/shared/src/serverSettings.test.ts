@@ -17,8 +17,8 @@ import {
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
-import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/server/backgroundActivitySettings";
-import { createModelSelection } from "./model.ts";
+import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/shared/backgroundActivitySettings";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import { resolveProjectScripts } from "./projectScripts.ts";
 import {
   applyServerSettingsPatch,

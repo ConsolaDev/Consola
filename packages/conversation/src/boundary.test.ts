@@ -9,14 +9,14 @@ import { describe, expect, it } from 'vite-plus/test';
  * Keeps the package a contract that loads anywhere, a browser included: everything that speaks
  * the wire imports it (the host, the orchestration, the clients), so it must carry nothing but
  * the wire. A source file imports only the modules of `effect` it is allowed (`EFFECT_MODULES`,
- * and of a module that also reaches the machine, only the members it lists) and other source
- * files in `src/` (never another package, never a `node:` builtin, never test code), and refers
- * to no global that reaches the machine (`process`, `fetch`, `console`, the clock and the
- * timers). `index.ts` is the entry
- * point and holds only `export … from`. Every Effect key it declares (a service, a reference, an
- * RPC middleware) starts with the package's name. Tests may reach the machine and import the
- * package's `devDependencies`, but no file, tests included, imports a workspace package or leaves
- * `src/`.
+ * and of a module that also reaches the machine, only the members it lists), `@consola/runner-
+ * protocol` (the record's frame, `RUNNER_PROTOCOL`) and other source files in `src/` (never
+ * another package, never a `node:` builtin, never test code), and refers to no global that
+ * reaches the machine (`process`, `fetch`, `console`, the clock and the timers). `index.ts` is
+ * the entry point and holds only `export … from`. Every Effect key it declares (a service, a
+ * reference, an RPC middleware) starts with the package's name. Tests may reach the machine and
+ * import the package's `devDependencies`, but no file, tests included, imports another workspace
+ * package or leaves `src/`.
  */
 
 const SRC = import.meta.dirname;
@@ -45,6 +45,10 @@ const EFFECT_MODULES: Readonly<Record<string, typeof ALL | readonly string[]>> =
   'effect/Effect': ALL,
   'effect/Option': ALL,
   'effect/Predicate': ALL,
+  // A success or a failure, as plain data: how `conversationRecord.ts` takes a schema's answer
+  // without a throw. It imports only data modules of `effect` (`Equivalence`, `Function`,
+  // `Predicate` and its own internals).
+  'effect/Result': ALL,
   'effect/Schema': ALL,
   'effect/SchemaAST': ALL,
   'effect/SchemaGetter': ALL,
@@ -113,6 +117,14 @@ const MACHINE_GLOBALS = [
 
 /** What every file, tests included, may never import: another workspace package. */
 const WORKSPACE_PACKAGES = '@consola/';
+
+/**
+ * The one workspace package every file may import, by its name alone: the frame of an ended
+ * session's record lives there (`conversationRecord.ts` builds on it), so the sides that never
+ * open an item read it without this package. It keeps this package's rule itself: no dependency,
+ * no I/O, loads anywhere (its own `boundary.test.ts`).
+ */
+const RUNNER_PROTOCOL = '@consola/runner-protocol';
 
 const packageJson = JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8')) as {
   name: string;
@@ -431,6 +443,7 @@ function violationsOf(file: string, source: string): string[] {
       if (target === '..' || target.startsWith('../')) return true; // leaves src/
       return !test && isTestFile(`${target}.ts`); // test code would ship with the wire
     }
+    if (specifier === RUNNER_PROTOCOL) return false;
     if (specifier.startsWith(WORKSPACE_PACKAGES)) return true;
     // Tests may reach the machine, through any module of effect; the wire, only through its list.
     if (packageName(specifier) === EFFECT) return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
@@ -470,7 +483,7 @@ function sourceFiles(dir = ''): string[] {
   });
 }
 
-describe('the package is a contract: it does no I/O and imports only effect', () => {
+describe('the package is a contract: it does no I/O and imports only effect and runner-protocol', () => {
   it('every source file keeps the rule', () => {
     const violations = sourceFiles().flatMap((file) =>
       violationsOf(file, readFileSync(join(SRC, file), 'utf8')),
@@ -487,9 +500,11 @@ describe('the package is a contract: it does no I/O and imports only effect', ()
     ]);
   });
 
-  it('depends on effect alone', () => {
+  it('depends on effect and runner-protocol alone', () => {
     expect(packageJson.name).toBe(PACKAGE);
-    expect(Object.keys(packageJson.dependencies ?? {})).toEqual([EFFECT]);
+    expect(Object.keys(packageJson.dependencies ?? {}).sort()).toEqual(
+      [EFFECT, RUNNER_PROTOCOL].sort(),
+    );
   });
 
   it('exports only files under src/ that exist, each its own entry point', () => {
@@ -541,7 +556,9 @@ describe('the package is a contract: it does no I/O and imports only effect', ()
     ['rpc.ts', 'crypto', false],
     ['rpc.ts', '@t3tools/contracts', false],
     ['rpc.ts', '@t3tools/shared/mcpApp', false],
-    ['rpc.ts', '@consola/runner-protocol', false],
+    ['rpc.ts', '@consola/runner-protocol', true],
+    ['rpc.ts', '@consola/runner-protocol/dist/index.js', false],
+    ['rpc.ts', '@consola/sandbox', false],
     ['rpc.ts', './orchestrationV2.test.ts', false],
     ['rpc.ts', '../package.json', false],
     ['rpc.ts', '../../../vendor/t3code/packages/contracts/src/index.ts', false],

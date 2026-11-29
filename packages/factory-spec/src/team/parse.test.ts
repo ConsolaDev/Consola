@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
 import { parseFactory, storedFactoryFiles } from '../factory';
-import { hasAgentTeam, parseAgentTeam } from './parse';
+import { agentFileOf, hasAgentTeam, parseAgentTeam } from './parse';
 import type { TeamFile } from './types';
 
 const file = (path: string, content: string): TeamFile => ({ path, content });
@@ -171,6 +171,42 @@ describe('parseAgentTeam', () => {
       /ends with a line of `---`/,
     ],
     [
+      'a server list that is not a list',
+      [ORCHESTRATOR, agent('triage', 'mcpServers: linear')],
+      'agents/triage/agent.md',
+      /Expected `mcpServers` to be a list/,
+    ],
+    [
+      'a server name that is no connection name',
+      [ORCHESTRATOR, agent('triage', 'mcpServers:\n  - Linear MCP')],
+      'agents/triage/agent.md',
+      /names a connection: lowercase letters/,
+    ],
+    [
+      'the name consola',
+      [ORCHESTRATOR, agent('triage', 'mcpServers:\n  - consola')],
+      'agents/triage/agent.md',
+      /`consola` is Consola's own tools/,
+    ],
+    [
+      'servers on a Codex agent',
+      [ORCHESTRATOR, agent('triage', 'harness: codex\nmcpServers:\n  - linear')],
+      'agents/triage/agent.md',
+      /Only Claude agents reach MCP servers/,
+    ],
+    [
+      'more servers than an agent may name',
+      [
+        ORCHESTRATOR,
+        agent(
+          'triage',
+          `mcpServers:\n${Array.from({ length: 21 }, (_, i) => `  - s${i}`).join('\n')}`,
+        ),
+      ],
+      'agents/triage/agent.md',
+      /at most 20 servers/,
+    ],
+    [
       'a skill folder with no SKILL.md',
       [ORCHESTRATOR, file('skills/notes/README.md', 'Notes.\n')],
       'skills/notes/',
@@ -181,6 +217,40 @@ describe('parseAgentTeam', () => {
   it.each(issueCases)('reports %s', (_kind, files, path, message) => {
     const { issues } = parseAgentTeam(files);
     expect(issues).toContainEqual({ file: path, message: expect.stringMatching(message) });
+  });
+
+  it('reads an agent’s servers and their tools', () => {
+    const { team, issues } = parseAgentTeam([
+      ORCHESTRATOR,
+      agent('triage', 'mcpServers:\n  - sentry\n  - linear: [list_issues, save_comment]'),
+      automation('a', GITHUB_OPENED),
+    ]);
+    expect(issues).toEqual([]);
+    expect(team.agents.find((a) => a.name === 'triage')?.mcpServers).toEqual([
+      { name: 'sentry' },
+      { name: 'linear', tools: ['list_issues', 'save_comment'] },
+    ]);
+  });
+
+  it('writes an agent’s servers back the way it read them', () => {
+    const servers = [
+      { name: 'sentry' },
+      { name: 'linear', tools: ['list_issues', 'save_comment'] },
+    ];
+    const built = {
+      name: 'triage',
+      description: 'Triages.',
+      agentType: 'TRIAGE' as const,
+      instructions: 'Do it.',
+      mcpServers: servers,
+    };
+    const written = agentFileOf(built);
+    expect(written.content).toContain(
+      'mcpServers:\n  - sentry\n  - linear: [list_issues, save_comment]\n',
+    );
+    const { team, issues } = parseAgentTeam([ORCHESTRATOR, written]);
+    expect(issues).toEqual([]);
+    expect(team.agents.find((a) => a.name === 'triage')?.mcpServers).toEqual(servers);
   });
 
   it('leaves a file with problems out, and an automation that names it', () => {

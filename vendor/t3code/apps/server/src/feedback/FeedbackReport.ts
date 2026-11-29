@@ -1,5 +1,5 @@
 import { AgentFeedbackKind, AgentFeedbackTrace } from "@consola/conversation";
-import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";

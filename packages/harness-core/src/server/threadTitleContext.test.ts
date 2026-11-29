@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ChatAttachmentId } from "@consola/conversation";
 import { formatThreadTitleContext, limitTitleMessage } from "./threadTitleContext.ts";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "./composerContextReferences.ts";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "../shared/composerContextReferences.ts";
 
 describe("thread title context", () => {
   it.each(["", "Ultrathink:\n"])("keeps attachments without bootstrap text (%j)", (prefix) => {

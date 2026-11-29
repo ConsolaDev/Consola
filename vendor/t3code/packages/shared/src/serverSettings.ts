@@ -24,9 +24,9 @@ import {
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { deepMerge } from "./Struct.ts";
-import { fromLenientJson } from "./schemaJson.ts";
-import { createModelSelection } from "./model.ts";
+import { deepMerge } from "@consola/harness-core/shared/Struct";
+import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -34,13 +34,13 @@ import {
   defaultInstanceIdForDriver,
   type ServerProvider,
 } from "@consola/harness-core";
-import { readCustomModelEntries } from "@consola/harness-core/server/model";
+import { readCustomModelEntries } from "@consola/harness-core/shared/model";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
   normalizeServerBackgroundActivitySettings,
   resolveBackgroundActivitySettings,
-} from "@consola/harness-core/server/backgroundActivitySettings";
+} from "@consola/harness-core/shared/backgroundActivitySettings";
 
 // Only observability: a value the server migrates on load elsewhere in the file must not drop it.
 const ServerObservabilitySettingsJson = fromLenientJson(

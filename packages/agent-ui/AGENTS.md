@@ -616,7 +616,10 @@ the layer's lowest sublayer, whole, and only rolls back, and nothing page-global
 what "What is page-global" lists. The output must contain no `@cursor/sdk` and no
 `@anthropic-ai/claude-agent-sdk`: the build fails on any import of either, subpaths included,
 and names the importing file (`serverSdkGuard`, `build/bundleGuards.ts`), and CI greps `dist/`
-for both as a second check. Either would mean server code reached the browser bundle. The guard
+for both as a second check. Either would mean server code reached the browser bundle. It
+refuses `@consola/harness-core/server/…` too, naming the file the same way: a harness's Node
+side, while the browser reads only harness-core's contract side (its root, `client` and
+`shared/` entry points, held to no I/O by its boundary test). The guard
 is a top-level plugin (`enforce: 'pre'`) for the library and in `worker.plugins` for t3's
 workers: a plugin in `build.rolldownOptions.plugins` runs after Vite's resolver, which answers
 an installed package first, so it is never asked. `build/bundleGuards.test.ts` builds fixtures
@@ -673,9 +676,9 @@ pnpm --filter @consola/agent-ui test:dist   # the built library in a page (build
 ```
 
 The tests and the typecheck load `@consola/host`'s testing modules and run its replay host, which
-reach the host's own workspace dependencies (`@consola/runner-protocol`, `@consola/sandbox`)
-through their built `dist/`. A fresh checkout has none, so build them once first:
-`pnpm exec turbo run build --filter=@consola/host^...` (CI's `Agent UI` job does).
+reach the host's own workspace dependency (`@consola/runner-protocol`) through its built `dist/`.
+A fresh checkout has none, so build it once first: `pnpm exec turbo run build
+--filter=@consola/host^...` (CI's `Agent UI` job does).
 
 The browser tests run in Vitest's browser mode (Playwright, Chromium; `pnpm --filter
 @consola/agent-ui exec playwright install chromium` once). A global setup

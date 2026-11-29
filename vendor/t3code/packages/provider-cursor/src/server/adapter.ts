@@ -9,7 +9,7 @@ import type {
   SettingSource,
   ToolCall,
 } from "@cursor/sdk";
-import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
+import { formatReadToolLabel, formatSearchToolLabel } from "@consola/harness-core/shared/toolActivity";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import {
   defaultInstanceIdForDriver,

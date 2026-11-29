@@ -1,6 +1,6 @@
 import type { ChatAttachment } from "@consola/conversation";
-import { assistantCitationsToPlainText } from "./assistantCitations.ts";
-import { isAttachmentOnlyBootstrapPrompt } from "./composerContextReferences.ts";
+import { assistantCitationsToPlainText } from "../shared/assistantCitations.ts";
+import { isAttachmentOnlyBootstrapPrompt } from "../shared/composerContextReferences.ts";
 
 export type ThreadTitleMessage = {
   readonly role: "user" | "assistant" | "system" | "reasoning";

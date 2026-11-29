@@ -47,8 +47,8 @@ import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import { handoffBudget } from "@consola/harness-core/server/handoffBudget";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { toolOutputImages, compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
+import { toolOutputImages, compactDynamicToolOutput } from "@consola/harness-core/shared/toolOutput";
 import {
   makePiAdapterV2,
   PiAdapterV2Driver,

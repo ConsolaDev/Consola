@@ -8,7 +8,7 @@ import {
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isWildcardHost,
-} from "@t3tools/shared/hostClassification";
+} from "@consola/harness-core/shared/hostClassification";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { QrCode } from "@t3tools/shared/qrCode";
 import { buildPairingAppLink } from "@t3tools/shared/remote";

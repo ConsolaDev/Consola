@@ -1,5 +1,5 @@
 import { Service } from "@opencode/client/effect/service";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { resolveCommandPath, resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import * as Effect from "effect/Effect";

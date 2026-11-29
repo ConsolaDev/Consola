@@ -13,7 +13,7 @@ import {
 import { TrimmedNonEmptyString } from "@consola/conversation";
 import type { AcpRegistryDistributionPreference } from "../settings.ts";
 import type { AcpRegistrySettings } from "../settings.ts";
-import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
+import { cliArchiveTarCommand } from "@consola/harness-core/shared/cliRelease";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import {
   mergePathEntries,

@@ -7,7 +7,7 @@ import * as NodePath from "node:path";
 import type { ThreadId } from "@consola/conversation";
 import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import { makeAsyncRotatingFileSink, rotationSidecarBase } from "@t3tools/shared/logging";
-import { errorTag } from "@consola/harness-core/server/observability";
+import { errorTag } from "@consola/harness-core/shared/observability";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

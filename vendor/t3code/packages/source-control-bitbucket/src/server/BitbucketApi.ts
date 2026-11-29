@@ -22,7 +22,7 @@ import {
   TrimmedNonEmptyString,
 } from "@consola/conversation";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { sanitizeBranchFragment } from "@consola/harness-core/server/git";
+import { sanitizeBranchFragment } from "@consola/harness-core/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
 import { definition } from "../shared/definition.ts";

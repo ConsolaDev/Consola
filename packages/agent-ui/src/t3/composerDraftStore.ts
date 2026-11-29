@@ -51,8 +51,8 @@ import {
   createModelSelection,
   draftModelPickMatchesThread,
   normalizeModelSlug,
-} from "@t3tools/shared/model";
-import { normalizeCustomModelSlug } from "@consola/harness-core/server/model";
+} from "@consola/harness-core/shared/model";
+import { normalizeCustomModelSlug } from "@consola/harness-core/shared/model";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import type {

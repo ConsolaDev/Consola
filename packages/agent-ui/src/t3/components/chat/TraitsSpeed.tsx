@@ -1,6 +1,6 @@
 import type { ProviderOptionDescriptor } from "@consola/harness-core";
 import type { ProviderDriverKind } from "@consola/conversation";
-import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import { getProviderOptionCurrentValue } from "@consola/harness-core/shared/model";
 import { msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";
 import { m, type MessageResolver } from "~/i18n/messages";

@@ -18,7 +18,6 @@
     "@consola/conversation": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
-    "@consola/sandbox": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/provider-acp-registry": "workspace:*",
@@ -36,6 +35,7 @@
   },
   "devDependencies": {
     "@consola/harness-testing": "workspace:*",
+    "@consola/sandbox": "workspace:*",
     "@t3tools/client-runtime": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "8.18.2",

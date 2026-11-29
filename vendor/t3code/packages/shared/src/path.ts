@@ -1,4 +1,4 @@
-import { foldLatinDiacritics } from "@consola/harness-core/server/path";
+import { foldLatinDiacritics } from "@consola/harness-core/shared/path";
 
 export function isWindowsDrivePath(value: string): boolean {
   return /^[a-zA-Z]:([/\\]|$)/.test(value);

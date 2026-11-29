@@ -1,5 +1,5 @@
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
-import { COMPUTER_USE_TOOL_SOURCE, dynamicToolSurface } from "@t3tools/shared/toolActivity";
+import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
+import { COMPUTER_USE_TOOL_SOURCE, dynamicToolSurface } from "@consola/harness-core/shared/toolActivity";
 import type {
   ToolActivityIcon,
   ToolActivityNativeAppReference,

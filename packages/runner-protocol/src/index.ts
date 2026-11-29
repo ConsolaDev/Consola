@@ -21,6 +21,32 @@ export {
   SESSION_REPOSITORY_DIR,
 } from './agentRun.js';
 export {
+  APP_DOCUMENT_POLICY_DOMAIN_MAX,
+  APP_DOCUMENT_POLICY_DOMAINS_MAX,
+  APP_DOCUMENT_POLICY_KEYS,
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
+  CONVERSATION_RECORD_CUT_OFF_REASONS,
+  CONVERSATION_RECORD_FORMAT,
+  CONVERSATION_RECORD_ID_MAX,
+  CONVERSATION_RECORD_VERSION,
+  type ConversationRecordAppDocument,
+  type ConversationRecordAppDocumentPolicy,
+  type ConversationRecordCutOff,
+  type ConversationRecordEnd,
+  type ConversationRecordFrame,
+  type ConversationRecordHead,
+  type ConversationRecordJson,
+  conversationRecordEnd,
+  conversationRecordHead,
+  type DroppedAppDocument,
+  readConversationRecordAppDocument,
+  readConversationRecordEnd,
+  readConversationRecordFrame,
+  readConversationRecordHead,
+  type SealedConversationRecord,
+  sealConversationRecord,
+} from './conversationRecord.js';
+export {
   FOLLOW_UP_AUTHOR_LABEL_MAX,
   FOLLOW_UP_BODY_MAX_BYTES,
   FOLLOW_UP_OUTCOMES,
@@ -77,4 +103,10 @@ export {
   readPassClaims,
 } from './pass.js';
 export type { ReadResult } from './read.js';
+export { REDACTED, readSessionLine, type SessionLine } from './sessionLine.js';
+export {
+  readSessionTemplate,
+  SESSION_TEMPLATE,
+  SESSION_TEMPLATE_VARIABLE,
+} from './sessionTemplate.js';
 export { readStartScriptLine, type StartScriptLine } from './startScript.js';

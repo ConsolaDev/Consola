@@ -14,9 +14,9 @@ import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
-} from "@t3tools/shared/model";
-import { readCustomModelEntries } from "@consola/harness-core/server/model";
-import { compareSemverVersions } from "@consola/harness-core/server/semver";
+} from "@consola/harness-core/shared/model";
+import { readCustomModelEntries } from "@consola/harness-core/shared/model";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 
 import {
   type ClaudeCodeCompatibility,

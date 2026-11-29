@@ -8,10 +8,10 @@ import type {
 } from "@consola/conversation";
 import { isOrchestrationV2WorkActive } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
-import { resolveT3McpToolId } from "@consola/harness-core/server/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
 import type {
   PendingBackgroundWorkTask,
-} from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 
 const BACKGROUND_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "command_execution",

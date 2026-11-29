@@ -60,7 +60,7 @@ import {
 import {
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
-} from "@consola/harness-core/server/git";
+} from "@consola/harness-core/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
   type ChangeRequestTerminology,

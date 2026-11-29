@@ -3,7 +3,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from "@consola/harness-core";
-import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/server/backgroundActivitySettings";
+import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/shared/backgroundActivitySettings";
 
 import * as ServerSettings from "../serverSettings.ts";
 

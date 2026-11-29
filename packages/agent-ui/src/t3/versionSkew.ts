@@ -5,7 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import type { EnvironmentId } from "@consola/conversation";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
-import { compareSemverVersions, parseSemver } from "@consola/harness-core/server/semver";
+import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

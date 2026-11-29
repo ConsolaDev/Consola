@@ -10,8 +10,9 @@ are relative to `packages/harness-core`.
 What every harness builds on: the contract a harness implements (sessions,
 turns, events, settings, and the optional MCP app methods: list tools, call a
 tool, read a resource) and the code each one runs on. It is t3code's
-`provider-core`, with the harness parts of t3's `contracts` and the helpers of
-`shared` that a harness imports, forked out of the last copy of t3
+`provider-core`, with the harness parts of t3's `contracts` and every helper of
+`shared` that more than one harness imports (or a harness and the
+orchestration), forked out of the last copy of t3
 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder") by 42.3 (Linear
 CON-171) of project 42 ("The t3 fork"). Every harness package (`harness-*`,
 from 42.6 on) imports it; the host registers them over it; the orchestration
@@ -38,17 +39,33 @@ contract other people build against (root `AGENTS.md`, "Licensing").
     `AntigravitySettings`) and `ProviderHostSettings` (below).
   - `@consola/harness-core/client` (`src/client.ts`): a harness's labels, icon
     and settings form (`defineProviderClient`, `makeProviderClientRegistry`),
-    the only part of a harness a browser reads (`conversation-client`, 42.24).
+    which each harness's own `client` subpath builds on.
   - `@consola/harness-core/modelShortName`: a model's short name.
+  - `@consola/harness-core/shared/<module>` (`src/shared/`): `shared`'s helpers
+    that do no I/O, each an entry point of its own: model selections and
+    options (`model.ts`), tool output and activity (`toolOutput.ts`,
+    `toolActivity.ts`), skill mentions (`composerInlineTokens.ts`), media
+    previews (`mediaPreview.ts`, `image.ts`, `video.ts`), assistant citations,
+    `semver.ts`, `cliArgs.ts`, `cliRelease.ts`, `schemaJson.ts`, `Struct.ts`,
+    `KeyedLock.ts`, `hostClassification.ts`, `windowsSystem.ts`, and the rest
+    listed below.
 - **The server side**, `src/server/`, Node code: the adapter contract
   (`ProviderAdapter.ts`, `ProviderAdapterV2`, with the MCP app methods), the
   driver contract (`driver.ts`, `adapterDriver.ts`), the host's port
   (`ProviderHost.ts`), ids (`IdAllocator.ts`), MCP sessions, snapshots and
   their probes, maintenance (finding and updating a CLI), text generation,
-  usage, and the CLI helpers harnesses share (`HostProcess.ts`, `shell.ts`,
-  `cliArgs.ts`, `semver.ts`, `oauthCallback.ts`, …). Each file is an entry
-  point of its own: `@consola/harness-core/server/<file>`, as
-  `@t3tools/provider-core/server/<file>` was.
+  usage, and `shared`'s Node helpers harnesses share: `HostProcess.ts`,
+  `shell.ts`, `AgentScope.ts` (the agent process scope the orchestration hands
+  each adapter), `nodeRuntime.ts`, `atomicWrite.ts` with `symlink.ts`,
+  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`.
+  Each file is an entry point of its own: `@consola/harness-core/server/<file>`,
+  as `@t3tools/provider-core/server/<file>` was.
+
+A browser reads the contract side only. `conversation-client` (42.24) may read
+this package's root, `client` and `shared/` entry points, never `server/`, and
+`@consola/agent-ui`'s build refuses `@consola/harness-core/server/…` as it
+refuses a server SDK, naming the file (`serverSdkGuard`), so nothing a browser
+bundles reaches the Node side.
 
 ### What a harness reads of the host's settings
 
@@ -57,7 +74,7 @@ contract other people build against (root `AGENTS.md`, "Licensing").
 configured instances, whether it checks for updates, the four fields that set
 its health refresh (`backgroundActivity`, its legacy profile and intervals),
 and the model favorites and preferences the ACP registry discovers models by.
-`contracts`' `ServerSettings` takes those seven fields from
+`contracts`' `ServerSettings` takes those eight fields from
 `ProviderHostSettings.fields`, so the two cannot drift and the server's
 settings satisfy the view. `DEFAULT_PROVIDER_HOST_SETTINGS` is its default, for
 tests. A harness that needs another of the server's settings adds the field
@@ -91,36 +108,60 @@ stay until 42.51 (CON-219).
   generation returns for a review guide), `resourceTelemetry.ts`
   (`ShellEnvironmentPatch`) and `settingsSecretValue.ts` (`SettingsSecretValue`,
   `settingsSecretLiteral`).
-- **From `shared`, whole**, into `src/server/`: `HostProcess.ts`, `cliArgs.ts`,
-  `semver.ts`, `oauthCallback.ts`, `shell.ts`, `t3McpToolPresentation.ts`,
-  `backgroundActivitySettings.ts`, `appImageRuntimeEnv.ts`, `relaySigning.ts`,
-  with the tests of five (`cliArgs`, `relaySigning`, `semver`, `shell`,
-  `t3McpToolPresentation`). `shell.test.ts`'s case that decodes a desktop
-  telemetry message, which is `contracts`', stayed in `shared` as
-  `shellEnvironmentMessage.test.ts`.
-- **From `shared`, the part `provider-core` reads**, into `src/server/` under
-  the same names: `assistantCitations.ts` (`assistantCitationsToPlainText`,
-  `parseAssistantCitationHref`), `composerContextReferences.ts` (the
-  attachment-only prompt), `git.ts` (branch names), `htmlRender.ts`
-  (`HtmlRenderReference`), `model.ts` (custom models' capabilities),
-  `observability.ts` (`errorTag`, `causeErrorTag`, `routineSpan`),
-  `orchestrationV2PendingBackgroundWork.ts`
-  (`backgroundWorkHoldsCompletion`), `path.ts` (`foldLatinDiacritics`),
-  `schemaJson.ts` (`extractJsonObject`). Private constants the two sides both
-  read are in both, so neither exports a name t3 kept private: the citation
-  format (`CITATION_PROTOCOL`, `CITATION_HREF_PREFIX`,
-  `MAX_CITATION_HREF_LENGTH`, `CITATION_LINK`), `ROUTINE_ATTRIBUTE` and
-  `model.ts`' `cloneDescriptor`.
+- **From `shared`**: every helper a harness imports that more than one
+  harness uses (or a harness and the orchestration), with what it reaches. One
+  copy each, so the harness forks (CON-175 to CON-181) and the orchestration
+  (CON-182) all read the same, Effect references included (`AgentScope`, which
+  the orchestration provides and the adapters read). Under the same file
+  names, in `src/shared/` when it does no I/O, else `src/server/`:
+  - whole: `model`, `toolOutput`, `toolActivity`, `schemaJson`, `cliRelease`,
+    `KeyedLock`, `Struct`, `Array`, `hostClassification`, `mediaPreview`,
+    `video`, `grepOutput`, `windowsSystem`, `semver`, `cliArgs`,
+    `oauthCallback`, `t3McpToolPresentation`, `backgroundActivitySettings`,
+    `appImageRuntimeEnv`, `relaySigning` (in `shared/`); `HostProcess`,
+    `shell`, `AgentScope`, `nodeRuntime`, `atomicWrite`, `symlink`,
+    `nodeSqliteClient`, `envTrampoline`, `Net`, `PtyAdapter` (in `server/`);
+  - the part a harness or `provider-core` reads (the rest stays in `shared`,
+    which imports what moved from here): `assistantCitations`,
+    `composerContextReferences` (the attachment-only prompt),
+    `composerInlineTokens` (`SKILL_MENTION_PATTERN`), `git` (branch names),
+    `htmlRender` (`HTML_RENDER_TOOL_NAME`, `HtmlRenderReference`), `image`,
+    `observability` (`errorTag`, `causeErrorTag`, `routineSpan`),
+    `orchestrationV2PendingBackgroundWork` (`backgroundWorkHoldsCompletion`),
+    `path` (`foldLatinDiacritics`), `usageLimits` (`exhaustedUsageWindow`).
+    What both halves read is defined here once and exported, and `shared`
+    imports it: the citation link format (`CITATION_PROTOCOL`,
+    `CITATION_HREF_PREFIX`, `MAX_CITATION_HREF_LENGTH`, `CITATION_LINK`), the
+    skill mention pattern (`SKILL_MENTION_SOURCE`) and `ROUTINE_ATTRIBUTE`.
+  - with the tests of those that moved whole (`model`, `toolOutput` and its
+    MCP app cases, `toolActivity`, `schemaJson`, `cliRelease`, `KeyedLock`,
+    `hostClassification`, `video`, `grepOutput`, `semver`, `cliArgs`,
+    `relaySigning`, `t3McpToolPresentation`, `AgentScope`, `nodeRuntime`,
+    `atomicWrite`, `nodeSqliteClient`, `Net`, `shell`). `shell.test.ts`'s case
+    that decodes a desktop telemetry message, which is `contracts`', stayed in
+    `shared` as `shellEnvironmentMessage.test.ts`.
+  - left in `shared`, each for the one harness that uses it to take:
+    `claudeCompaction`, `codexAuthHandoff`, `generatedImageMarkdown`,
+    `providerAuthReturnUrl` (Claude's and Codex's), `mcpResponsePayloads`
+    (ACP's), `orchestrationTiming` (Muse's), `usageLimits`'
+    `CURSOR_USAGE_WINDOWS` (Cursor's), and the test kits `testing/symlinks`
+    and `testing/gitRepositoryEnv`, which are `harness-testing`'s (42.6,
+    CON-174).
 - **`src/testing/`**: copies of `shared`'s test setup files, which t3's root
   test config ran for `provider-core` (`longTempDir.ts`, `providerEnv.ts`,
-  `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which a test
-  reads. `shared` keeps its own, which other packages' tests use.
+  `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which tests
+  read. `shared` keeps its own, which other packages' tests use.
 - **Changed:** every Effect key starts with `@consola/harness-core/` (t3's
   were `@t3tools/provider-core/…`, `@t3tools/shared/HostProcess/…`,
-  `@t3tools/shared/shell/…` and `t3/provider/DeferringFailedCheck`); a key
-  names a service in the Effect context and never travels. `ProviderHost`'s
-  settings are `ProviderHostSettings` (above). `contracts`' `server.ts` became
-  `serverProvider.ts`, so it does not sit beside `src/server/`.
+  `@t3tools/shared/shell/…`, `@t3tools/shared/AgentScope…`,
+  `@t3tools/shared/Net/…`, `@t3tools/shared/nodeSqliteClient/…`,
+  `@t3tools/shared/PtyAdapter` and `t3/provider/DeferringFailedCheck`); a key
+  names a service in the Effect context and never travels, and every reader
+  and provider of one (the orchestration's `AgentScope` included) imports this
+  copy. `ProviderHost`'s settings are `ProviderHostSettings` (above).
+  `contracts`' `server.ts` became `serverProvider.ts`, so it does not sit
+  beside `src/server/`. `usageLimits.ts`' `exhaustedUsageWindow` names its
+  parameter `usageWindow` (t3's `window`, which reads as the global).
 
 What is left of `contracts` and `shared` after the port is 42.54's (CON-222);
 `shared`'s other Node helpers go to `orchestration` (42.14, CON-182).
@@ -134,25 +175,22 @@ copied provider packages and lifted server under `vendor/t3code` (and
 provider host is this package's `ProviderHost`) and `@consola/agent-ui`'s copy
 of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
 
-The browser reads the contract side, and a few pure files of the server side
-too, but only through t3's copied views: `agent-ui`'s copy of t3's chat, and
-`shared`'s files it reads, reach `server/assistantCitations.ts`,
-`composerContextReferences.ts`, `git.ts`, `model.ts`, `path.ts`,
-`relaySigning.ts` and `semver.ts` (none imports a builtin; its build would say
-so). Nothing new may: `conversation-client` (42.24) reads only each harness's
-`client` subpath, and a helper a browser needs moves to the contract side
-first.
+A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
+copy of t3's chat, which read its root and `shared/` entry points, and through
+each harness's `client` subpath, which reads `client`: all of it the contract
+side ("Two sides", above).
 
 In project 42's order, `harness-testing` (42.6, CON-174,
 `packages/harness-testing/AGENTS.md`) came first among the harness packages: it
 imports this package and the wire alone, and its `TestProviderHost` holds
 `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands
 others). Next are `harness-acp` (42.7, CON-175) and the other harnesses
-(CON-176 to CON-181), whose tests run on it. A harness's `client` subpath imports this package's
-contract side only, so a browser can read it. A harness that reaches into t3's
-server (Claude's adapter reads `config.ts`, `serverSettings.ts`,
-`processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that reach into a port
-here that the host fills.
+(CON-176 to CON-181), each importing only this package, `conversation` and its
+protocol, whose tests run on `harness-testing`. A harness's `client` subpath
+imports this package's contract side only, so a browser can read it. A harness
+that reaches into t3's server (Claude's adapter reads `config.ts`,
+`serverSettings.ts`, `processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that
+reach into a port here that the host fills.
 
 ## The rule
 
@@ -163,13 +201,14 @@ here that the host fills.
   `src/`, and no SDK; `package.json` has two dependencies, `effect` and
   `@consola/conversation`;
 - the contract side imports only the modules of `effect` it uses
-  (`CONTRACT_EFFECT_MODULES`: `Duration`, `Effect`, `Schema`,
-  `SchemaTransformation`; some others do I/O themselves, and the test fails on a
-  listed one the side no longer uses), `@consola/conversation` (and its entry
-  points) and other contract-side files: never `src/server/`, never a Node
-  builtin, and it refers to no global that reaches the machine
-  (`MACHINE_GLOBALS`, the list `conversation`'s test keeps). The client entry
-  point and the root reach nothing else;
+  (`CONTRACT_EFFECT_MODULES`, fourteen today: none does I/O of its own, while
+  some others do, `effect/http/FetchHttpClient` calling `fetch`; the test
+  fails on a listed one the side no longer uses), `@consola/conversation` (and
+  its entry points) and other contract-side files: never `src/server/`, never
+  a Node builtin, and it refers to no global that reaches the machine
+  (`MACHINE_GLOBALS`, the list `conversation`'s test keeps; of `Date`, only
+  `Date.parse` and `Date.UTC`, which read no clock). The client entry point
+  and the root reach nothing else;
 - the server side may also import Node's builtins, by their `node:` names;
 - no source file imports a test or `src/testing/`;
 - every Effect key it declares starts with `@consola/harness-core/`;
@@ -201,7 +240,8 @@ pnpm --filter @consola/harness-core typecheck   # effect-tsgo tsrs --noEmit
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
 affects every vendored package that depends on it, so CI's `vendor` job runs
-too. On macOS one of `shell.test.ts`'s cases fails (a login shell's `DEBUG`
-trap), as it did in `shared`; CI runs on Linux. Biome, Oxlint and CodeQL skip
+too. On macOS three of its cases fail, as they did in `shared`: one of
+`shell.test.ts`'s (a login shell's `DEBUG` trap) and two of `Net.test.ts`'s (a
+wildcard host taking a port); CI runs on Linux. Biome, Oxlint and CodeQL skip
 the package, as they skip `vendor/`, until 42.52 (CON-220) brings the forks
 under them (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`).

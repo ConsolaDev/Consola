@@ -23,7 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { derive } from "./IdAllocator.ts";
 import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@consola/conversation";
-import { backgroundWorkHoldsCompletion } from "./orchestrationV2PendingBackgroundWork.ts";
+import { backgroundWorkHoldsCompletion } from "../shared/orchestrationV2PendingBackgroundWork.ts";
 
 function trimmed(value: string | null | undefined): string | undefined {
   const result = value?.trim();

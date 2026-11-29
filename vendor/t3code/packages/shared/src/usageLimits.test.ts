@@ -23,12 +23,12 @@ import {
   collectExternalUsageLinks,
   collectLimitPools,
   elapsedShare,
-  exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
   usesChatGptSharing,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
+import { exhaustedUsageWindow } from "@consola/harness-core/shared/usageLimits";
 import { collectLimitNotices } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");

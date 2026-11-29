@@ -13,7 +13,7 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@consola/harness-core";
 import { type ProviderDriverKind } from "@consola/conversation";
-import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/server/backgroundActivitySettings";
+import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/shared/backgroundActivitySettings";
 import { hubRoutes } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

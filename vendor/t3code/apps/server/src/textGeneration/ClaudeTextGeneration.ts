@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type ClaudeSettings, TextGenerationError } from "@consola/harness-core";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
-import { deepMerge } from "@t3tools/shared/Struct";
+import { deepMerge } from "@consola/harness-core/shared/Struct";
 
 import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
 import {
@@ -21,7 +21,7 @@ import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   type ClaudeModelCatalog,

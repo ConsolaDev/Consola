@@ -14,7 +14,7 @@ import {
   EnvironmentId,
   ThreadId,
 } from "@consola/conversation";
-import { formatModelSlugName } from "@t3tools/shared/model";
+import { formatModelSlugName } from "@consola/harness-core/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {

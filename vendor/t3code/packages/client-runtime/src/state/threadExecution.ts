@@ -33,7 +33,7 @@ import {
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   backgroundWorkHoldsCompletion,
-} from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
@@ -41,7 +41,7 @@ import {
   getProviderOptionStatedValue,
   resolveSelectableModel,
   withLegacyUltracodeEffort,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import { unsentManualContinuationSource } from "@consola/conversation/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";

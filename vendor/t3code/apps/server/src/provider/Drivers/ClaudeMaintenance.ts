@@ -8,7 +8,7 @@ import {
   type ProviderMaintenanceResolverServices,
 } from "@consola/harness-core/server/maintenanceResolver";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { fromLenientJson } from "@t3tools/shared/schemaJson";
+import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

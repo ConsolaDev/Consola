@@ -15,8 +15,8 @@ import {
   sanitizeThreadTitle,
 } from "./textGenerationUtils.ts";
 import { TextGenerationError } from "../git.ts";
-import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "./git.ts";
-import { extractJsonObject } from "./schemaJson.ts";
+import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "../shared/git.ts";
+import { extractJsonObject } from "../shared/schemaJson.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 

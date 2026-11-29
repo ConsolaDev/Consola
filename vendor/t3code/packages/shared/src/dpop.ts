@@ -7,7 +7,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { DpopPublicJwk as DpopPublicJwkSchema, normalizeDpopHtu } from "./dpopCommon.ts";
 import type { DpopPublicJwk as DpopPublicJwkType } from "./dpopCommon.ts";
-import { stableStringify } from "@consola/harness-core/server/relaySigning";
+import { stableStringify } from "@consola/harness-core/shared/relaySigning";
 
 const DPOP_TYP = "dpop+jwt";
 const DPOP_ALG = "ES256";

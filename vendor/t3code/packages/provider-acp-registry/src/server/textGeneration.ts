@@ -1,5 +1,5 @@
 import { TextGenerationError } from "@consola/harness-core";
-import { readCustomModelEntries } from "@consola/harness-core/server/model";
+import { readCustomModelEntries } from "@consola/harness-core/shared/model";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Effect from "effect/Effect";

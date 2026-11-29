@@ -55,20 +55,20 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@consola/conversation";
-import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { SKILL_MENTION_PATTERN } from "@consola/harness-core/shared/composerInlineTokens";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import {
   COMPUTER_USE_TOOL_SOURCE,
   dynamicToolSurface,
   dynamicToolTitle,
-} from "@t3tools/shared/toolActivity";
-import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/toolActivity";
+import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@consola/harness-core/shared/model";
 import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
-import { parseSemver } from "@consola/harness-core/server/semver";
+import { parseSemver } from "@consola/harness-core/shared/semver";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
-import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
-import { oauthCallbackUrl } from "@consola/harness-core/server/oauthCallback";
+import { mcpToolResultOutput } from "@consola/harness-core/shared/toolOutput";
+import { oauthCallbackUrl } from "@consola/harness-core/shared/oauthCallback";
 import type {
   ChatAttachment,
   OrchestrationV2AppThread,

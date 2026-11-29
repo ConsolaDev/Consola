@@ -86,8 +86,8 @@ import {
   TurnItemId,
   TrimmedNonEmptyString,
 } from "@consola/conversation";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -108,7 +108,7 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   backgroundWorkHoldsCompletion,
-} from "@consola/harness-core/server/orchestrationV2PendingBackgroundWork";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

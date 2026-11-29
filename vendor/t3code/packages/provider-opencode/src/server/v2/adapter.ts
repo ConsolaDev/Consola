@@ -70,17 +70,17 @@ import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
 import { t3OrchestrationSystemPrompt } from "@consola/harness-core/server/orchestrationInstructions";
-import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
-import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
+import { SKILL_MENTION_PATTERN } from "@consola/harness-core/shared/composerInlineTokens";
+import { HTML_RENDER_TOOL_NAME } from "@consola/harness-core/shared/htmlRender";
 import {
   htmlRenderFromToolItem,
   SEND_TO_USER_TOOL_NAME,
   sentMessageFromToolItem,
-} from "@t3tools/shared/toolOutput";
-import { compareSemverVersions } from "@consola/harness-core/server/semver";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { causeErrorTag } from "@consola/harness-core/server/observability";
+} from "@consola/harness-core/shared/toolOutput";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
+import { causeErrorTag } from "@consola/harness-core/shared/observability";
 
 import {
   isProviderNativeImageAttachment,

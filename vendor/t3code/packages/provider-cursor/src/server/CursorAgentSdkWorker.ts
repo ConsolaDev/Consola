@@ -1,4 +1,4 @@
-import { stripAppImageRuntimeEnv } from "@consola/harness-core/server/appImageRuntimeEnv";
+import { stripAppImageRuntimeEnv } from "@consola/harness-core/shared/appImageRuntimeEnv";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

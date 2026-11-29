@@ -27,8 +27,8 @@ import {
   type ThreadId,
 } from "@consola/conversation";
 import type { MuseSettings } from "../settings.ts";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
+import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

@@ -36,8 +36,8 @@ import { PREFERRED_DEFAULT_CODEX_MODELS, ServerSettingsError } from "@consola/ha
 import {
   codexModelFamily,
   formatCodexModelName,
-} from "@t3tools/shared/model";
-import { createModelCapabilities } from "@consola/harness-core/server/model";
+} from "@consola/harness-core/shared/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
 import {
   codexAppServerArgs,

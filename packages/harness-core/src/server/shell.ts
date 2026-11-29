@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as HostProcess from "./HostProcess.ts";
 import * as Context from "effect/Context";
-import { routineSpan } from "./observability.ts";
+import { routineSpan } from "../shared/observability.ts";
 import type { ShellEnvironmentPatch } from "../resourceTelemetry.ts";
 
 const SHELL_ENV_NAME_PATTERN = /^[A-Z0-9_]+$/;

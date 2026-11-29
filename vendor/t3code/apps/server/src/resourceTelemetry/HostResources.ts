@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { CALM_HOST_PRESSURE } from "@t3tools/contracts";
 import { ThreadId } from "@consola/conversation";
-import * as AgentScope from "@t3tools/shared/AgentScope";
+import * as AgentScope from "@consola/harness-core/server/AgentScope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";

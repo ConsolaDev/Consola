@@ -1,8 +1,8 @@
 # The `consola-session` sandbox template
 
-The sandbox a Consola cloud session runs in. A runner (`consola-host runner`,
-`packages/host/AGENTS.md`, "The `runner` command") makes one per session, from
-this template, on Consola's own E2B account, and runs its start script there.
+The sandbox a Consola cloud session runs in. A runner (`consola-runner`,
+`packages/runner/AGENTS.md`) makes one per session, from this template, on
+Consola's own E2B account, and runs its start script there.
 People never see E2B.
 
 The template and the host's bundle in it are Consola's alone. The bundle holds

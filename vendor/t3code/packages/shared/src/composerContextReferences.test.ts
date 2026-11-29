@@ -24,7 +24,7 @@ import {
 } from "./composerContextReferences.ts";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-} from "@consola/harness-core/server/composerContextReferences";
+} from "@consola/harness-core/shared/composerContextReferences";
 
 const ctx = (value: string) => value as ComposerContextId;
 

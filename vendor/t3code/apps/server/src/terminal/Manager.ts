@@ -47,9 +47,9 @@ import {
 } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { stripAppImageRuntimeEnv } from "@consola/harness-core/server/appImageRuntimeEnv";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
+import { AgentScope } from "@consola/harness-core/server/AgentScope";
+import { stripAppImageRuntimeEnv } from "@consola/harness-core/shared/appImageRuntimeEnv";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@consola/harness-core/server/shell";
 
@@ -89,7 +89,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as PtyAdapter from "@consola/harness-core/server/PtyAdapter";
 
 export {
   TerminalCwdError,
