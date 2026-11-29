@@ -83,7 +83,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but four, each by
+No file imports another `@consola/*` package, tests included, but six, each by
 its own name or an entry point it exports, never a path inside it
 (`@consola/runner-protocol/dist/index.js` is refused): `@consola/runner-protocol`
 (MIT), what a runner, its cell (the cloud app) and the session hosts it starts
@@ -99,7 +99,14 @@ as `@consola/conversation/socketFrameParts`, read from its `package.json`
 selection) every ring may name, and whose Node side
 (`@consola/harness-core/server/…`: the driver and adapter contracts, the
 provider host, `HostProcess`) the rings that run t3's runtime may (`runtime`,
-`adapters`, `testing`, `bin.ts`), never `core`; and `@consola/harness-testing`
+`adapters`, `testing`, `bin.ts`), never `core`; the harnesses the host
+registers that have left the copy, `@consola/harness-opencode` and
+`@consola/harness-pi` (MIT, forked out of t3's `provider-opencode` and
+`provider-pi`: `packages/harness-opencode/AGENTS.md`,
+`packages/harness-pi/AGENTS.md`), Node code which the same rings may name,
+never `core`, each entry point by its own name (`@consola/harness-pi/server`;
+neither has a root), an entry named `testing` staying a test kit (below,
+`HARNESSES` in `boundary.test.ts`); and `@consola/harness-testing`
 (MIT), what harness tests run against, forked out of t3's `provider-testing`
 (`packages/harness-testing/AGENTS.md`: replays, fake CLIs, a provider host for
 tests), a test kit, which only `testing` and the tests may name, each entry
@@ -123,7 +130,8 @@ wire, `@consola/conversation` (`packages/conversation/AGENTS.md`), and what ever
 harness builds on, `@consola/harness-core` (t3's `provider-core` with the harness
 parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host's
 names from t3's `contracts`, `shared` and `provider-core` that left them come from
-there. The copy at t3's `c1bc3845` (2026-11-28) is the
+there. OpenCode's and Pi's drivers are the harness packages forked out of it,
+`@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's `c1bc3845` (2026-11-28) is the
 last one: nothing re-syncs with t3 again. From the next issue of project 42 on,
 the port forks t3's packages into Consola's own and edits copied files as it
 forks them, and a change is no longer recorded file by file in
@@ -553,7 +561,8 @@ Per driver (lines at t3's `c1bc3845`):
   refused the read never starts, and the claim finds no token (the file
   reads as missing) and sends nothing (`credentials.test.ts`).
 - **OpenCode.** Behind usage access (`withUsageAccess`,
-  `provider-opencode/src/server/driver.ts:567`): the status probe's OpenCode
+  `packages/harness-opencode/src/server/driver.ts:567`, a file the fork left as
+  t3 wrote it): the status probe's OpenCode
   Go usage read (`usageLimits.ts`), which takes the API key from
   `<XDG_DATA_HOME>/opencode/auth.json` (`:107`) and from OpenCode's own
   `opencode.db` `credential` table, opened directly with `node:sqlite`

@@ -1,6 +1,8 @@
 {
-  "name": "@t3tools/provider-pi",
+  "name": "@consola/harness-pi",
+  "version": "0.0.0",
   "private": true,
+  "description": "The Pi harness: its driver and run adapter, which speak RPC over stdio with `pi --mode rpc` (no SDK), its status probe, text generation and session scan, and a client subpath for its label, icon and settings form. A fork of t3code's provider-pi.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -23,13 +25,11 @@
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    "test": "vp test run"
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
     "@consola/harness-core": "workspace:*",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -37,6 +37,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
+    "typescript": "^5.9.3",
     "vite-plus": "catalog:"
   }
 }

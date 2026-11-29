@@ -19,8 +19,8 @@ import { withoutCliCredentials, withoutCliCredentialsDriver } from './credential
 import { AcpRegistryDriver } from '@t3tools/provider-acp-registry/server';
 import { ClaudeDriver } from '@t3tools/provider-claude/server';
 import { CodexDriver } from '@t3tools/provider-codex/server';
-import { OpenCodeDriver } from '@t3tools/provider-opencode/server';
-import { PiDriver } from '@t3tools/provider-pi/server';
+import { OpenCodeDriver } from '@consola/harness-opencode/server';
+import { PiDriver } from '@consola/harness-pi/server';
 import { HOST_DRIVERS } from './drivers.ts';
 
 /** t3's own drivers, unguarded, in t3's order. */
@@ -181,7 +181,7 @@ describe('HOST_DRIVERS', () => {
     const driver = readFileSync(
       fileURLToPath(
         new URL(
-          '../../../../vendor/t3code/packages/provider-opencode/src/server/driver.ts',
+          '../../../harness-opencode/src/server/driver.ts',
           import.meta.url,
         ),
       ),

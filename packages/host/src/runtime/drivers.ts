@@ -12,10 +12,10 @@ import type { ClaudeDriverEnv } from '@t3tools/provider-claude/server';
 import { CodexDriver } from '@t3tools/provider-codex/server';
 import type { CodexDriverEnv } from '@t3tools/provider-codex/server';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
-import { OpenCodeDriver } from '@t3tools/provider-opencode/server';
-import type { OpenCodeDriverEnv } from '@t3tools/provider-opencode/server';
-import { PiDriver } from '@t3tools/provider-pi/server';
-import type { PiDriverEnv } from '@t3tools/provider-pi/server';
+import { OpenCodeDriver } from '@consola/harness-opencode/server';
+import type { OpenCodeDriverEnv } from '@consola/harness-opencode/server';
+import { PiDriver } from '@consola/harness-pi/server';
+import type { PiDriverEnv } from '@consola/harness-pi/server';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { withoutCliCredentialsDriver } from './credentials.ts';
 

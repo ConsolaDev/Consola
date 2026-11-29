@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -23,7 +23,7 @@ import { PiDriver } from "./driver.ts";
 const layerTest = Layer.mergeAll(
   TestProviderHost.layer({
     cwd: "/machine",
-    settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
+    settings: { ...DEFAULT_PROVIDER_HOST_SETTINGS, enableProviderUpdateChecks: false },
     runBackgroundWork: false,
   }),
   IdAllocator.layer,
