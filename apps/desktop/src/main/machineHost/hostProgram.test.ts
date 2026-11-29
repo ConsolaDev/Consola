@@ -21,7 +21,9 @@ describe('machineHostProgram', () => {
     expect(machineHostProgram(facts({ packaged: true }))).toEqual({
       program: {
         command: '/Applications/Consola.app/Contents/MacOS/Consola',
-        args: ['/Applications/Consola.app/Contents/Resources/machine-host/consola-machine-host.mjs'],
+        args: [
+          '/Applications/Consola.app/Contents/Resources/machine-host/consola-machine-host.mjs',
+        ],
         cwd: '/Applications/Consola.app/Contents/Resources/machine-host',
       },
     });
@@ -71,7 +73,9 @@ describe('machineHostFolders', () => {
       tmpdir: '/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T',
       uid: 501,
     });
-    expect(folders.stateDir).toBe('/Users/sprocket/Library/Application Support/Consola Dev/machine-host');
+    expect(folders.stateDir).toBe(
+      '/Users/sprocket/Library/Application Support/Consola Dev/machine-host',
+    );
     expect(folders.socketPath).toMatch(
       /^\/var\/folders\/zz\/zyxvpxvq6csfxvn_n0000000000000\/T\/consola-[0-9a-f]{12}\/host\.sock$/,
     );

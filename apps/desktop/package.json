@@ -25,7 +25,7 @@
     "test:e2e": "playwright test",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "pnpm --filter @consola/factory-spec build && pnpm --filter @consola/automation-engine build && pnpm --filter @consola/runner-protocol build && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "typecheck": "pnpm --filter @consola/factory-spec build && pnpm --filter @consola/automation-engine build && pnpm --filter @consola/runner-protocol build && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.machine-tests.json && tsc -p tsconfig.preload.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "postinstall": "install-electron && electron-builder install-app-deps",
     "package:distribution": "pnpm run build && pnpm run build:machine-host && electron-builder --config electron-builder.release.yml --mac --publish never"
   },

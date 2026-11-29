@@ -52,7 +52,10 @@ export interface Conversations {
   dispose(): void;
 }
 
-function windowOf(contents: WebContents, frame: IpcMainInvokeEvent['senderFrame']): ConversationWindow {
+function windowOf(
+  contents: WebContents,
+  frame: IpcMainInvokeEvent['senderFrame'],
+): ConversationWindow {
   // Read once, while it is alive: a destroyed contents throws on `.id`.
   const id = contents.id;
   return {
@@ -165,7 +168,10 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
         typeof requestId !== 'string' ||
         !CONVERSATION_REQUEST_ID.test(requestId)
       ) {
-        return { status: 'refused', reason: 'A port is asked for by a session id and a request id.' };
+        return {
+          status: 'refused',
+          reason: 'A port is asked for by a session id and a request id.',
+        };
       }
       const window = windowOf(event.sender, event.senderFrame);
       watch(event.sender, window.id);

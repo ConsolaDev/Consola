@@ -64,44 +64,89 @@ describe("main's calls to the machine host", () => {
   });
 
   it('opens a session over the socket and reads the session it answers', async () => {
-    const view = { sessionId: 'c0ffee', harnessId: 'personal', instanceId: 'harness-personal', cwd: '/w' };
+    const view = {
+      sessionId: 'c0ffee',
+      harnessId: 'personal',
+      instanceId: 'harness-personal',
+      cwd: '/w',
+    };
     const { socketPath, seen } = await serve(() => ({ status: 201, body: view }));
-    const open = { sessionId: 'c0ffee', cwd: '/w', harness: { id: 'personal', driverId: 'claude', extraArgs: [] } };
-    await expect(openMachineSession(socketPath, open)).resolves.toEqual({ status: 'opened', session: view });
-    expect(seen).toEqual([{ method: 'POST', url: '/machine/sessions', body: JSON.stringify(open) }]);
+    const open = {
+      sessionId: 'c0ffee',
+      cwd: '/w',
+      harness: { id: 'personal', driverId: 'claude', extraArgs: [] },
+    };
+    await expect(openMachineSession(socketPath, open)).resolves.toEqual({
+      status: 'opened',
+      session: view,
+    });
+    expect(seen).toEqual([
+      { method: 'POST', url: '/machine/sessions', body: JSON.stringify(open) },
+    ]);
   });
 
   it('reads a 409 with a question as the question, and one without as final', () => {
-    expect(readOpenAnswer({ status: 409, body: JSON.stringify({ error: 'Asks first.', question: QUESTION }) })).toEqual({
+    expect(
+      readOpenAnswer({
+        status: 409,
+        body: JSON.stringify({ error: 'Asks first.', question: QUESTION }),
+      }),
+    ).toEqual({
       status: 'question',
       reason: 'Asks first.',
       question: QUESTION,
     });
-    expect(readOpenAnswer({ status: 409, body: JSON.stringify({ error: 'Its folder is answered no now.' }) })).toEqual({
+    expect(
+      readOpenAnswer({
+        status: 409,
+        body: JSON.stringify({ error: 'Its folder is answered no now.' }),
+      }),
+    ).toEqual({
       status: 'refused',
       reason: 'Its folder is answered no now.',
     });
     // A question on anything but a 409 is not one main asks.
-    expect(readOpenAnswer({ status: 400, body: JSON.stringify({ error: 'Bad.', question: QUESTION }) })).toEqual({
+    expect(
+      readOpenAnswer({ status: 400, body: JSON.stringify({ error: 'Bad.', question: QUESTION }) }),
+    ).toEqual({
       status: 'refused',
       reason: 'Bad.',
     });
   });
 
   it('refuses what it cannot read: a strange session, a strange refusal, a failure of the host', () => {
-    expect(() => readOpenAnswer({ status: 201, body: JSON.stringify({ sessionId: 'x' }) })).toThrow(MachineHostCallFailed);
-    expect(() =>
-      readOpenAnswer({ status: 201, body: JSON.stringify({ sessionId: 'x', harnessId: 'h', instanceId: 'i', cwd: '/', extra: 1 }) }),
-    ).toThrow(MachineHostCallFailed);
-    expect(() => readOpenAnswer({ status: 409, body: JSON.stringify({ error: 'x', question: { cwd: 'relative' } }) })).toThrow(
+    expect(() => readOpenAnswer({ status: 201, body: JSON.stringify({ sessionId: 'x' }) })).toThrow(
       MachineHostCallFailed,
     );
+    expect(() =>
+      readOpenAnswer({
+        status: 201,
+        body: JSON.stringify({
+          sessionId: 'x',
+          harnessId: 'h',
+          instanceId: 'i',
+          cwd: '/',
+          extra: 1,
+        }),
+      }),
+    ).toThrow(MachineHostCallFailed);
+    expect(() =>
+      readOpenAnswer({
+        status: 409,
+        body: JSON.stringify({ error: 'x', question: { cwd: 'relative' } }),
+      }),
+    ).toThrow(MachineHostCallFailed);
     expect(() => readOpenAnswer({ status: 409, body: 'not json' })).toThrow(MachineHostCallFailed);
     expect(() => readOpenAnswer({ status: 500, body: '' })).toThrow(MachineHostCallFailed);
   });
 
   it('lists and closes sessions', async () => {
-    const view = { sessionId: 'c0ffee', harnessId: 'personal', instanceId: 'nofolder-personal', cwd: '/w' };
+    const view = {
+      sessionId: 'c0ffee',
+      harnessId: 'personal',
+      instanceId: 'nofolder-personal',
+      cwd: '/w',
+    };
     const { socketPath, seen } = await serve(({ method, url }) =>
       method === 'GET'
         ? { status: 200, body: { sessions: [view] } }
@@ -118,8 +163,8 @@ describe("main's calls to the machine host", () => {
   });
 
   it('fails in words when no host is on the socket', async () => {
-    await expect(listMachineSessions(join(tmpdir(), 'consola-no-such-host.sock'))).rejects.toBeInstanceOf(
-      MachineHostCallFailed,
-    );
+    await expect(
+      listMachineSessions(join(tmpdir(), 'consola-no-such-host.sock')),
+    ).rejects.toBeInstanceOf(MachineHostCallFailed);
   });
 });

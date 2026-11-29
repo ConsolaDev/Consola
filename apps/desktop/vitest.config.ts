@@ -16,6 +16,10 @@ export default defineConfig({
         '../../packages/automation-engine/src/index.ts',
       ),
       '@consola/factory-spec': path.resolve(__dirname, '../../packages/factory-spec/src/index.ts'),
+      '@consola/runner-protocol': path.resolve(
+        __dirname,
+        '../../packages/runner-protocol/src/index.ts',
+      ),
     },
   },
   test: {

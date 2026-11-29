@@ -3,6 +3,7 @@ import type {
   ConversationFolderAnswer,
   ConversationFolderAnswerResult,
   ConversationFolderQuestion,
+  ConversationPortAnswer,
 } from '../../shared/machineConversation';
 
 /**
@@ -100,12 +101,15 @@ export const conversationBridge = {
    * person first, a refusal in words, or "not yet". Rejects with an `AbortError` once `signal`
    * aborts, closing any port that comes after.
    */
-  async openPort(sessionId: string, options: { signal?: AbortSignal } = {}): Promise<OpenedConversation> {
+  async openPort(
+    sessionId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<OpenedConversation> {
     const { signal } = options;
     if (signal?.aborted) throw abortError();
     const requestId = crypto.randomUUID();
     const waiting = awaitPort(window, window, requestId);
-    let answer;
+    let answer: ConversationPortAnswer;
     try {
       answer = await window.conversationAPI.openPort(sessionId, requestId);
     } catch (error) {

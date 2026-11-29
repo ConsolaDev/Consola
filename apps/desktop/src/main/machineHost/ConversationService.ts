@@ -9,6 +9,7 @@ import type { Session, Workspace } from '../../shared/workspace';
 import type {
   MachineHarnessRecord,
   MachineHostCalls,
+  MachineOpenAnswer,
   MachineOpenRequest,
 } from './machineHostClient';
 import type { Relay, RelayPort } from './relay';
@@ -185,7 +186,7 @@ export class ConversationService {
       ...(session.model ? { model: session.model } : {}),
       ...(answer ? { folderAnswer: answer } : {}),
     };
-    let opened;
+    let opened: MachineOpenAnswer;
     try {
       opened = await this.deps.calls.open(socketPath, open);
     } catch (error) {
@@ -243,7 +244,8 @@ export class ConversationService {
     if (!pending) return refused('No folder question is waiting for this session.');
     this.deps.answers.set(pending.folder, answer);
     // Every question for this folder is answered now.
-    for (const [id, other] of this.pending) if (other.folder === pending.folder) this.pending.delete(id);
+    for (const [id, other] of this.pending)
+      if (other.folder === pending.folder) this.pending.delete(id);
     if (answer === 'no') await this.closeFolderLoading(pending.folder);
     return { status: 'answered' };
   }

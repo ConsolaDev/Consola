@@ -155,7 +155,10 @@ export class MachineHostProcess {
       return this.stopping;
     }
     this.stopping = new Promise<void>((resolve) => {
-      const kill = setTimeout(() => child.kill('SIGKILL'), this.options.stopGraceMs ?? STOP_GRACE_MS);
+      const kill = setTimeout(
+        () => child.kill('SIGKILL'),
+        this.options.stopGraceMs ?? STOP_GRACE_MS,
+      );
       child.once('exit', () => {
         clearTimeout(kill);
         resolve();

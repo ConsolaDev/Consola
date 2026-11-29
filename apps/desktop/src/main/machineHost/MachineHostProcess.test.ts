@@ -36,7 +36,10 @@ afterEach(async () => {
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function setUp(mode: string, overrides: Partial<ConstructorParameters<typeof MachineHostProcess>[0]> = {}) {
+function setUp(
+  mode: string,
+  overrides: Partial<ConstructorParameters<typeof MachineHostProcess>[0]> = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'consola-mh-'));
   made.push(dir);
   const script = join(dir, 'fake-host.mjs');
@@ -47,7 +50,12 @@ function setUp(mode: string, overrides: Partial<ConstructorParameters<typeof Mac
     program: () => ({ program: { command: process.execPath, args: [script], cwd: dir } }),
     stateDir: join(dir, 'state'),
     socketPath: join(dir, 's', 'host.sock'),
-    env: () => ({ ...process.env, SPROCKET_LOGIN: 'from the login shell', FAKE_HOST: mode, FAKE_HOST_RECORD: record }),
+    env: () => ({
+      ...process.env,
+      SPROCKET_LOGIN: 'from the login shell',
+      FAKE_HOST: mode,
+      FAKE_HOST_RECORD: record,
+    }),
     log: (line) => lines.push(line),
     restartDelaysMs: [20, 20],
     stopGraceMs: 500,
@@ -60,7 +68,15 @@ function setUp(mode: string, overrides: Partial<ConstructorParameters<typeof Mac
       ? readFileSync(record, 'utf8')
           .trim()
           .split('\n')
-          .map((line) => JSON.parse(line) as { argv: string[]; electronAsNode: string | null; login: string | null; cwd: string })
+          .map(
+            (line) =>
+              JSON.parse(line) as {
+                argv: string[];
+                electronAsNode: string | null;
+                login: string | null;
+                cwd: string;
+              },
+          )
       : [];
   return { dir, host, starts, lines, options };
 }
@@ -81,7 +97,13 @@ describe('MachineHostProcess', () => {
     expect(host.status).toBe('ready');
     const [start] = starts();
     expect(start).toEqual({
-      argv: ['--state-dir', join(dir, 'state'), '--socket', join(dir, 's', 'host.sock'), '--end-with-stdin'],
+      argv: [
+        '--state-dir',
+        join(dir, 'state'),
+        '--socket',
+        join(dir, 's', 'host.sock'),
+        '--end-with-stdin',
+      ],
       electronAsNode: '1',
       login: 'from the login shell',
       cwd: expect.stringContaining('consola-mh-'),

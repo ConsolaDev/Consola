@@ -129,7 +129,9 @@ export function openRelay(options: {
     settleIfDone();
   });
   // `ws` closes with `1009` on a frame past `maxPayload`, and says so here first.
-  socket.on('error', (error) => log(`The host's socket for ${options.sessionId}: ${error.message}`));
+  socket.on('error', (error) =>
+    log(`The host's socket for ${options.sessionId}: ${error.message}`),
+  );
   port.on('close', () => {
     portClosed = true;
     closeSocket();
@@ -142,7 +144,9 @@ export function openRelay(options: {
       reject(new Error(why));
     };
     const onRefused = (_request: unknown, response: { statusCode?: number }) =>
-      refuse(`The machine host refused the socket for ${options.sessionId} (${response.statusCode}).`);
+      refuse(
+        `The machine host refused the socket for ${options.sessionId} (${response.statusCode}).`,
+      );
     const onError = (error: Error) => refuse(`The host's socket did not open: ${error.message}`);
     const onClose = () => refuse(`The host's socket for ${options.sessionId} closed as it opened.`);
     socket.once('unexpected-response', onRefused);

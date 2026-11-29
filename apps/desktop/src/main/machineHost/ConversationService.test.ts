@@ -95,14 +95,19 @@ function setUp(setup: Setup = {}) {
   const deps: ConversationServiceDeps = {
     host: { ready: setup.ready ?? (async () => SOCKET) },
     calls: {
-      open: vi.fn(async (_socket, open: MachineOpenRequest) => {
+      open: vi.fn(async (_socket: string, open: MachineOpenRequest): Promise<MachineOpenAnswer> => {
         asked.push(open);
         const next = opens.shift();
         return next
           ? next(open)
           : {
               status: 'opened',
-              session: { sessionId: open.sessionId, harnessId: open.harness.id, instanceId: `harness-${open.harness.id}`, cwd: open.cwd },
+              session: {
+                sessionId: open.sessionId,
+                harnessId: open.harness.id,
+                instanceId: `harness-${open.harness.id}`,
+                cwd: open.cwd,
+              },
             };
       }),
       list: vi.fn(async () => []),
@@ -119,7 +124,10 @@ function setUp(setup: Setup = {}) {
       return undefined;
     },
     harness: (id) => harnesses.find((one) => one.id === id),
-    answers: { get: (folder) => answers.get(folder), set: (folder, answer) => answers.set(folder, answer) },
+    answers: {
+      get: (folder) => answers.get(folder),
+      set: (folder, answer) => answers.set(folder, answer),
+    },
     realpath: setup.realpath ?? (async () => REAL),
     prepareFolder: setup.prepareFolder ?? (async () => undefined),
     channel: () => ({ local: {} as never, remote: { far: relays.length } }),
@@ -152,12 +160,19 @@ function setUp(setup: Setup = {}) {
   };
 }
 
-const QUESTION = { type: 'folder-settings' as const, cwd: REAL, harnessId: 'personal', loads: ['.mcp.json'] };
+const QUESTION = {
+  type: 'folder-settings' as const,
+  cwd: REAL,
+  harnessId: 'personal',
+  loads: ['.mcp.json'],
+};
 
 describe('ConversationService', () => {
   it("builds the open from main's records alone, and hands the window a port to that session", async () => {
     const { service, window, asked, delivered, deps } = setUp();
-    await expect(service.openPort(window(), 'session-1', 'ask-1')).resolves.toEqual({ status: 'port' });
+    await expect(service.openPort(window(), 'session-1', 'ask-1')).resolves.toEqual({
+      status: 'port',
+    });
     expect(asked).toEqual([
       {
         sessionId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
@@ -188,7 +203,9 @@ describe('ConversationService', () => {
       status: 'refused',
       reason: "That session is not in this window's workspace.",
     });
-    await expect(service.openPort(window(7, null), 'session-1', 'ask')).resolves.toMatchObject({ status: 'refused' });
+    await expect(service.openPort(window(7, null), 'session-1', 'ask')).resolves.toMatchObject({
+      status: 'refused',
+    });
     await expect(service.openPort(window(), 'session-nobody', 'ask')).resolves.toEqual({
       status: 'refused',
       reason: 'There is no such session.',
@@ -198,13 +215,21 @@ describe('ConversationService', () => {
   });
 
   it('refuses, without asking the host, a session with a tool policy, a conductor, and a harness it does not run', async () => {
-    expect(conversationRefusal(session({ toolPolicy: 'read-only' }), harness())).toMatch(/tool policy/);
+    expect(conversationRefusal(session({ toolPolicy: 'read-only' }), harness())).toMatch(
+      /tool policy/,
+    );
     expect(conversationRefusal(session({ kind: 'conductor' }), harness())).toMatch(/conductor/);
-    expect(conversationRefusal(session(), harness({ driverId: 'antigravity' }))).toMatch(/antigravity/);
+    expect(conversationRefusal(session(), harness({ driverId: 'antigravity' }))).toMatch(
+      /antigravity/,
+    );
     expect(conversationRefusal(session(), undefined)).toMatch(/harness is gone/);
     expect(conversationRefusal(session(), harness({ driverId: 'codex' }))).toBeNull();
-    const { service, window, deps } = setUp({ workspaces: [workspace([session({ toolPolicy: 'edit' })])] });
-    await expect(service.openPort(window(), 'session-1', 'ask')).resolves.toMatchObject({ status: 'refused' });
+    const { service, window, deps } = setUp({
+      workspaces: [workspace([session({ toolPolicy: 'edit' })])],
+    });
+    await expect(service.openPort(window(), 'session-1', 'ask')).resolves.toMatchObject({
+      status: 'refused',
+    });
     expect(deps.calls.open).not.toHaveBeenCalled();
   });
 
@@ -218,17 +243,23 @@ describe('ConversationService', () => {
     });
     expect(delivered).toEqual([]);
     // Another workspace's window cannot answer it.
-    await expect(service.answerFolder(window(8, 'ws-other'), 'session-1', 'yes')).resolves.toMatchObject({
+    await expect(
+      service.answerFolder(window(8, 'ws-other'), 'session-1', 'yes'),
+    ).resolves.toMatchObject({
       status: 'refused',
     });
-    await expect(service.answerFolder(window(), 'session-1', 'yes')).resolves.toEqual({ status: 'answered' });
+    await expect(service.answerFolder(window(), 'session-1', 'yes')).resolves.toEqual({
+      status: 'answered',
+    });
     expect(Object.fromEntries(answers)).toEqual({ [REAL]: 'yes' });
     // Answered once: no question waits now.
     await expect(service.answerFolder(window(), 'session-1', 'no')).resolves.toEqual({
       status: 'refused',
       reason: 'No folder question is waiting for this session.',
     });
-    await expect(service.openPort(window(), 'session-1', 'ask-2')).resolves.toEqual({ status: 'port' });
+    await expect(service.openPort(window(), 'session-1', 'ask-2')).resolves.toEqual({
+      status: 'port',
+    });
     expect(asked.map((open) => open.folderAnswer)).toEqual([undefined, 'yes']);
     expect(delivered.map(({ requestId }) => requestId)).toEqual(['ask-2']);
   });
@@ -236,35 +267,75 @@ describe('ConversationService', () => {
   it('closes, on a no, every session open in that folder that loads its settings, and its ports', async () => {
     const loading = session({ id: 'loading', claudeSessionId: 'host-loading' });
     const kept = session({ id: 'kept', claudeSessionId: 'host-kept' });
-    const elsewhere = session({ id: 'elsewhere', claudeSessionId: 'host-elsewhere', cwd: '/Users/sprocket/other' });
+    const elsewhere = session({
+      id: 'elsewhere',
+      claudeSessionId: 'host-elsewhere',
+      cwd: '/Users/sprocket/other',
+    });
     const asking = session({ id: 'asking', claudeSessionId: 'host-asking', harnessId: 'work' });
     const { service, window, closed, relays } = setUp({
       workspaces: [workspace([loading, kept, elsewhere, asking])],
       harnesses: [harness(), harness({ id: 'work', configDir: '/Users/sprocket/.claude-work' })],
       realpath: async (folder) => (folder === FOLDER ? REAL : folder),
       opens: [
-        (open) => ({ status: 'opened', session: { sessionId: open.sessionId, harnessId: 'personal', instanceId: 'harness-personal', cwd: open.cwd } }),
-        (open) => ({ status: 'opened', session: { sessionId: open.sessionId, harnessId: 'personal', instanceId: 'nofolder-personal', cwd: open.cwd } }),
-        (open) => ({ status: 'opened', session: { sessionId: open.sessionId, harnessId: 'personal', instanceId: 'harness-personal', cwd: open.cwd } }),
-        () => ({ status: 'question', reason: 'Asks first.', question: { ...QUESTION, harnessId: 'work' } }),
+        (open) => ({
+          status: 'opened',
+          session: {
+            sessionId: open.sessionId,
+            harnessId: 'personal',
+            instanceId: 'harness-personal',
+            cwd: open.cwd,
+          },
+        }),
+        (open) => ({
+          status: 'opened',
+          session: {
+            sessionId: open.sessionId,
+            harnessId: 'personal',
+            instanceId: 'nofolder-personal',
+            cwd: open.cwd,
+          },
+        }),
+        (open) => ({
+          status: 'opened',
+          session: {
+            sessionId: open.sessionId,
+            harnessId: 'personal',
+            instanceId: 'harness-personal',
+            cwd: open.cwd,
+          },
+        }),
+        () => ({
+          status: 'question',
+          reason: 'Asks first.',
+          question: { ...QUESTION, harnessId: 'work' },
+        }),
       ],
     });
     for (const id of ['loading', 'kept', 'elsewhere']) {
-      await expect(service.openPort(window(), id, `ask-${id}`)).resolves.toEqual({ status: 'port' });
+      await expect(service.openPort(window(), id, `ask-${id}`)).resolves.toEqual({
+        status: 'port',
+      });
     }
-    await expect(service.openPort(window(), 'asking', 'ask-asking')).resolves.toMatchObject({ status: 'question' });
+    await expect(service.openPort(window(), 'asking', 'ask-asking')).resolves.toMatchObject({
+      status: 'question',
+    });
     await service.answerFolder(window(), 'asking', 'no');
     expect(closed).toEqual(['host-loading']);
     expect(relays.map((relay) => relay.isClosed())).toEqual([true, false, false]);
   });
 
   it('says a refusal without a question is final, and a host that is not there is "not yet"', async () => {
-    const refused = setUp({ opens: [() => ({ status: 'refused', reason: 'Its folder is answered no now.' })] });
+    const refused = setUp({
+      opens: [() => ({ status: 'refused', reason: 'Its folder is answered no now.' })],
+    });
     await expect(refused.service.openPort(refused.window(), 'session-1', 'ask')).resolves.toEqual({
       status: 'refused',
       reason: 'Its folder is answered no now.',
     });
-    const down = setUp({ ready: () => Promise.reject(new Error('The machine host is starting again.')) });
+    const down = setUp({
+      ready: () => Promise.reject(new Error('The machine host is starting again.')),
+    });
     await expect(down.service.openPort(down.window(), 'session-1', 'ask')).resolves.toEqual({
       status: 'unavailable',
       reason: 'The machine host is starting again.',
@@ -278,10 +349,15 @@ describe('ConversationService', () => {
   });
 
   it('rebuilds a removed worktree before it opens, and says why in its words when it cannot', async () => {
-    const removed = session({ cwd: '/Users/sprocket/.consola/worktrees/catalog-portal-pr-4', removedWorktree: { commit: 'abc' } as Session['removedWorktree'] });
+    const removed = session({
+      cwd: '/Users/sprocket/.consola/worktrees/catalog-portal-pr-4',
+      removedWorktree: { commit: 'abc' } as Session['removedWorktree'],
+    });
     const prepareFolder = vi.fn(async () => undefined);
     const rebuilt = setUp({ workspaces: [workspace([removed])], prepareFolder });
-    await expect(rebuilt.service.openPort(rebuilt.window(), 'session-1', 'ask')).resolves.toEqual({ status: 'port' });
+    await expect(rebuilt.service.openPort(rebuilt.window(), 'session-1', 'ask')).resolves.toEqual({
+      status: 'port',
+    });
     expect(prepareFolder).toHaveBeenCalledTimes(1);
     const broken = setUp({
       workspaces: [workspace([removed])],
@@ -300,7 +376,15 @@ describe('ConversationService', () => {
     const setup = setUp();
     vi.mocked(setup.deps.calls.open).mockImplementationOnce(async (_socket, open) => {
       setup.setWorkspaces([workspace([])]);
-      return { status: 'opened', session: { sessionId: open.sessionId, harnessId: 'personal', instanceId: 'harness-personal', cwd: open.cwd } };
+      return {
+        status: 'opened',
+        session: {
+          sessionId: open.sessionId,
+          harnessId: 'personal',
+          instanceId: 'harness-personal',
+          cwd: open.cwd,
+        },
+      };
     });
     await expect(setup.service.openPort(setup.window(), 'session-1', 'ask')).resolves.toEqual({
       status: 'refused',
@@ -319,7 +403,12 @@ describe('ConversationService', () => {
     setup.service.detachWindow(7);
     expect(setup.relays.map((relay) => relay.isClosed())).toEqual([true, false, false]);
     // `two`'s conversation was replaced (a fresh one): its old one closes on the host.
-    await setup.service.prune(new Map([['one', 'host-one'], ['two', 'host-two-fresh']]));
+    await setup.service.prune(
+      new Map([
+        ['one', 'host-one'],
+        ['two', 'host-two-fresh'],
+      ]),
+    );
     expect(setup.closed).toEqual(['host-two']);
     expect(setup.relays.map((relay) => relay.isClosed())).toEqual([true, true, true]);
     // `one` deleted.

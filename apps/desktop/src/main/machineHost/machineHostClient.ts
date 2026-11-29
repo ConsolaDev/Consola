@@ -159,13 +159,16 @@ export function readOpenAnswer(answer: Answer): MachineOpenAnswer {
   const body = json(answer.body);
   if (answer.status === 201) {
     const session = readSessionView(body);
-    if (!session) throw new MachineHostCallFailed('The machine host opened a session it did not describe.');
+    if (!session)
+      throw new MachineHostCallFailed('The machine host opened a session it did not describe.');
     return { status: 'opened', session };
   }
   if (answer.status >= 400 && answer.status < 500) {
     const refusal = readMachineRefusal(body);
     if (!refusal.ok) {
-      throw new MachineHostCallFailed(`The machine host refused the open unreadably (${answer.status}).`);
+      throw new MachineHostCallFailed(
+        `The machine host refused the open unreadably (${answer.status}).`,
+      );
     }
     const { error, question } = refusal.value;
     // Only a `409` waits for the person; a question on any other refusal is not one main asks.
@@ -174,25 +177,32 @@ export function readOpenAnswer(answer: Answer): MachineOpenAnswer {
     }
     return { status: 'refused', reason: error };
   }
-  throw new MachineHostCallFailed(`The machine host could not open the session (${answer.status}).`);
+  throw new MachineHostCallFailed(
+    `The machine host could not open the session (${answer.status}).`,
+  );
 }
 
 export async function openMachineSession(
   socketPath: string,
   open: MachineOpenRequest,
 ): Promise<MachineOpenAnswer> {
-  return readOpenAnswer(await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open, OPEN_TIMEOUT_MS));
+  return readOpenAnswer(
+    await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open, OPEN_TIMEOUT_MS),
+  );
 }
 
 export async function listMachineSessions(socketPath: string): Promise<MachineSessionView[]> {
   const answer = await call(socketPath, 'GET', MACHINE_SESSIONS_PATH, undefined, CALL_TIMEOUT_MS);
   const body = json(answer.body) as { sessions?: unknown } | undefined;
   if (answer.status !== 200 || !Array.isArray(body?.sessions)) {
-    throw new MachineHostCallFailed(`The machine host did not list its sessions (${answer.status}).`);
+    throw new MachineHostCallFailed(
+      `The machine host did not list its sessions (${answer.status}).`,
+    );
   }
   return body.sessions.map((entry) => {
     const view = readSessionView(entry);
-    if (!view) throw new MachineHostCallFailed('The machine host listed a session it did not describe.');
+    if (!view)
+      throw new MachineHostCallFailed('The machine host listed a session it did not describe.');
     return view;
   });
 }
@@ -208,7 +218,9 @@ export async function closeMachineSession(socketPath: string, sessionId: string)
   );
   if (answer.status === 204) return true;
   if (answer.status === 404) return false;
-  throw new MachineHostCallFailed(`The machine host did not close session ${sessionId} (${answer.status}).`);
+  throw new MachineHostCallFailed(
+    `The machine host did not close session ${sessionId} (${answer.status}).`,
+  );
 }
 
 /** Main's calls, bound to nothing: each names the socket the host is on now. */

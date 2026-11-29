@@ -52,7 +52,11 @@ async function host(options: { refuse?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'consola-relay-'));
   made.push(dir);
   const socketPath = join(dir, 'host.sock');
-  const sockets: Array<{ socket: ServerSocket; url: string; frames: Array<{ data: string | Buffer; binary: boolean }> }> = [];
+  const sockets: Array<{
+    socket: ServerSocket;
+    url: string;
+    frames: Array<{ data: string | Buffer; binary: boolean }>;
+  }> = [];
   const server = createServer();
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (request, stream, head) => {
@@ -61,9 +65,16 @@ async function host(options: { refuse?: boolean } = {}) {
       return;
     }
     wss.handleUpgrade(request, stream, head, (socket) => {
-      const served = { socket, url: request.url ?? '', frames: [] as Array<{ data: string | Buffer; binary: boolean }> };
+      const served = {
+        socket,
+        url: request.url ?? '',
+        frames: [] as Array<{ data: string | Buffer; binary: boolean }>,
+      };
       socket.on('message', (data, binary) => {
-        served.frames.push({ data: binary ? (data as Buffer) : (data as Buffer).toString('utf8'), binary });
+        served.frames.push({
+          data: binary ? (data as Buffer) : (data as Buffer).toString('utf8'),
+          binary,
+        });
       });
       sockets.push(served);
     });
@@ -81,13 +92,16 @@ const until = async (check: () => boolean, ms = 10_000) => {
   }
 };
 
-const closedOf = (port: MessagePort) => new Promise<void>((resolve) => port.once('close', () => resolve()));
+const closedOf = (port: MessagePort) =>
+  new Promise<void>((resolve) => port.once('close', () => resolve()));
 
 describe('a relay between a window and the host', () => {
-  it("holds the cap and the protocol the client and the host hold", () => {
+  it('holds the cap and the protocol the client and the host hold', () => {
     expect(SOCKET_FRAME_MAX_BYTES).toBe(frameParts.SOCKET_FRAME_MAX_BYTES);
     expect(SOCKET_FRAME_PARTS_QUERY_PARAM).toBe(frameParts.SOCKET_FRAME_PARTS_QUERY_PARAM);
-    expect(ORCHESTRATION_PROTOCOL_QUERY_PARAM).toBe(conversation.ORCHESTRATION_PROTOCOL_QUERY_PARAM);
+    expect(ORCHESTRATION_PROTOCOL_QUERY_PARAM).toBe(
+      conversation.ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+    );
     expect(ORCHESTRATION_PROTOCOL_VERSION).toBe(conversation.ORCHESTRATION_PROTOCOL_VERSION);
     for (const frame of ['', 'abc', 'é'.repeat(10), new Uint8Array(12)]) {
       expect(frameFits(frame, 12)).toBe(frameParts.socketFrameFits(frame, 12));
@@ -130,7 +144,9 @@ describe('a relay between a window and the host', () => {
     const first = new MessageChannel();
     const one = await openRelay({ socketPath, sessionId: 'one', port: relayPortOf(first.port1) });
     await until(() => sockets.length === 1);
-    const socketClosed = new Promise<void>((resolve) => sockets[0]?.socket.once('close', () => resolve()));
+    const socketClosed = new Promise<void>((resolve) =>
+      sockets[0]?.socket.once('close', () => resolve()),
+    );
     first.port2.close();
     await socketClosed;
     await one.closed;
@@ -150,9 +166,16 @@ describe('a relay between a window and the host', () => {
       const { port1, port2 } = new MessageChannel();
       const portClosed = closedOf(port2);
       const lines: string[] = [];
-      const relay = await openRelay({ socketPath, sessionId: 'big', port: relayPortOf(port1), log: (line) => lines.push(line) });
+      const relay = await openRelay({
+        socketPath,
+        sessionId: 'big',
+        port: relayPortOf(port1),
+        log: (line) => lines.push(line),
+      });
       const served = sockets.at(-1);
-      const socketClosed = new Promise<number>((resolve) => served?.socket.once('close', (code) => resolve(code)));
+      const socketClosed = new Promise<number>((resolve) =>
+        served?.socket.once('close', (code) => resolve(code)),
+      );
       port2.postMessage(message);
       expect(await socketClosed).toBe(1009);
       await portClosed;
@@ -168,7 +191,12 @@ describe('a relay between a window and the host', () => {
     const received: unknown[] = [];
     port2.on('message', (data: unknown) => received.push(data));
     const portClosed = closedOf(port2);
-    const relay = await openRelay({ socketPath, sessionId: 'big', port: relayPortOf(port1), log: () => undefined });
+    const relay = await openRelay({
+      socketPath,
+      sessionId: 'big',
+      port: relayPortOf(port1),
+      log: () => undefined,
+    });
     await until(() => sockets.length === 1);
     sockets[0]?.socket.send('y'.repeat(SOCKET_FRAME_MAX_BYTES + 1));
     await portClosed;
@@ -180,9 +208,14 @@ describe('a relay between a window and the host', () => {
     const { socketPath } = await host({ refuse: true });
     const { port1, port2 } = new MessageChannel();
     const portClosed = closedOf(port2);
-    await expect(openRelay({ socketPath, sessionId: 'nobody', port: relayPortOf(port1), log: () => undefined })).rejects.toThrow(
-      /refused the socket for nobody \(401\)/,
-    );
+    await expect(
+      openRelay({
+        socketPath,
+        sessionId: 'nobody',
+        port: relayPortOf(port1),
+        log: () => undefined,
+      }),
+    ).rejects.toThrow(/refused the socket for nobody \(401\)/);
     await portClosed;
   });
 

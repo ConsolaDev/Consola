@@ -802,7 +802,9 @@ ipcRenderer.on(IPC_CHANNELS.CONVERSATION_PORT, (event, message: { requestId?: un
     port.close();
     return;
   }
-  window.postMessage({ type: CONVERSATION_PORT_MESSAGE, requestId: message.requestId }, '*', [port]);
+  window.postMessage({ type: CONVERSATION_PORT_MESSAGE, requestId: message.requestId }, '*', [
+    port,
+  ]);
 });
 
 // Session storage types
