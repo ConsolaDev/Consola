@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { OUTCOME_OF, SERVER_NAME_PATTERN, isCredentialHeaders, reportedTool } from './calls.js';
+import {
+  OUTCOME_OF,
+  RUN_TOKEN_PATTERN,
+  SERVER_NAME_PATTERN,
+  isCredentialHeaders,
+  reportedTool,
+} from './calls.js';
 import { LIMITS } from './limits.js';
 import { canonicalJson, canonicalToolsJson, onlyGranted, tallyTools, toolsHash } from './tools.js';
 import type { ToolDefinition } from './tools.js';
@@ -316,6 +322,25 @@ describe('the run door’s calls', () => {
     }
     for (const name of ['', 'Linear', '1linear', 'lin_ear', `a${'b'.repeat(64)}`, 'a/b', '..']) {
       expect(SERVER_NAME_PATTERN.test(name)).toBe(false);
+    }
+  });
+
+  it('take a run’s token by the shape the API makes it', () => {
+    // 32 bytes in base64url, as the API's `randomBytes(32).toString('base64url')`.
+    const made = Buffer.from(Array.from({ length: 32 }, (_, index) => index * 7)).toString(
+      'base64url',
+    );
+    expect(made).toHaveLength(43);
+    expect(RUN_TOKEN_PATTERN.test(made)).toBe(true);
+    for (const token of [
+      made.slice(1),
+      `${made}A`,
+      `${made.slice(1)}=`,
+      `${made.slice(1)}+`,
+      `${made.slice(1)}/`,
+      '',
+    ]) {
+      expect(RUN_TOKEN_PATTERN.test(token)).toBe(false);
     }
   });
 

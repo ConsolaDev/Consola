@@ -11,7 +11,7 @@ import {
 import type { Clock, Hasher, Log, Progress } from '../../application/ports.js';
 import { Refusal } from '../../application/runDoor.js';
 import type { RunDoor, RunSession } from '../../application/runDoor.js';
-import { SERVER_NAME_PATTERN } from '../../domain/calls.js';
+import { RUN_TOKEN_PATTERN, SERVER_NAME_PATTERN } from '../../domain/calls.js';
 import { LIMITS } from '../../domain/limits.js';
 
 /**
@@ -78,8 +78,8 @@ type Held = {
 };
 
 const PATH = /^\/mcp\/([^/]+)$/;
-/** A bearer token as a header carries one: visible ASCII, no space. */
-const BEARER = /^Bearer ([\x21-\x7e]{1,512})$/i;
+/** A bearer token, of the shape a run's token has (`RUN_TOKEN_PATTERN`). */
+const BEARER = /^Bearer (\S+)$/i;
 const SERVER_INFO = { name: 'consola-relay', version: '0.0.0' };
 
 /** How a refusal reaches the agent: its words alone, with a JSON-RPC code. */
@@ -164,6 +164,50 @@ function heardEnding(response: Response, done: () => void): Response {
   return new Response(body, { status: response.status, headers: response.headers });
 }
 
+/**
+ * A POST's JSON, read up to `LIMITS.messageBytes` counted in bytes as they arrive: a
+ * `Content-Length` past it is refused before anything is read, and a body that passes it stops
+ * being read the moment it does (the listener ends one with a `RangeError` at its own cap).
+ */
+async function jsonOf(
+  request: Request,
+): Promise<{ kind: 'json'; value: unknown } | { kind: 'too_large' | 'not_json' }> {
+  const declared = Number(request.headers.get('content-length') ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > LIMITS.messageBytes) return { kind: 'too_large' };
+  const reader = request.body?.getReader();
+  if (reader === undefined) return { kind: 'not_json' };
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      size += step.value.byteLength;
+      if (size > LIMITS.messageBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { kind: 'too_large' };
+      }
+      chunks.push(step.value);
+    }
+  } catch (error) {
+    return { kind: error instanceof RangeError ? 'too_large' : 'not_json' };
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  try {
+    return { kind: 'json', value: JSON.parse(new TextDecoder().decode(bytes)) };
+  } catch {
+    return { kind: 'not_json' };
+  }
+}
+
+const tooLarge = (): Response =>
+  rpcError(413, null, -32_000, 'The request is larger than the relay reads.');
+
 export function createRunServer(options: {
   door: RunDoor;
   hash: Hasher;
@@ -192,15 +236,33 @@ export function createRunServer(options: {
     if (held.open === 0) void closeHeld(held);
   };
 
-  /** Ends a run's least recently used idle session, when it holds its most: whether there is room. */
-  const roomFor = async (tokenHash: string): Promise<boolean> => {
+  /** Initializes under way for each run's token (its hash): they count toward its sessions. */
+  const opening = new Map<string, number>();
+
+  /**
+   * Holds a slot for one more session of a run, at once, before anything is awaited, so
+   * initializes that come together cannot each find room: when the run holds its most, its least
+   * recently used idle session is ended (it leaves `sessions` as it does). The slot is given back
+   * by the function returned (once): as the session is kept, or as its opening fails. Null when
+   * every session of the run is busy.
+   */
+  const reserve = (tokenHash: string): (() => void) | null => {
     const own = [...sessions.values()].filter((held) => held.tokenHash === tokenHash);
-    if (own.length < LIMITS.sessionsPerRun) return true;
-    const idle = own.filter((held) => held.open === 0).sort((a, b) => a.lastSeen - b.lastSeen)[0];
-    if (idle === undefined) return false;
-    log(`ended session ${short(idle.id)} on ${idle.server}: its run opened more`);
-    await closeHeld(idle);
-    return true;
+    if (own.length + (opening.get(tokenHash) ?? 0) >= LIMITS.sessionsPerRun) {
+      const idle = own.filter((held) => held.open === 0).sort((a, b) => a.lastSeen - b.lastSeen)[0];
+      if (idle === undefined) return null;
+      log(`ended session ${short(idle.id)} on ${idle.server}: its run opened more`);
+      void closeHeld(idle);
+    }
+    opening.set(tokenHash, (opening.get(tokenHash) ?? 0) + 1);
+    let given = false;
+    return () => {
+      if (given) return;
+      given = true;
+      const left = (opening.get(tokenHash) ?? 1) - 1;
+      if (left <= 0) opening.delete(tokenHash);
+      else opening.set(tokenHash, left);
+    };
   };
 
   /** The SDK's server for one session, answering tools through the door's session. */
@@ -263,7 +325,8 @@ export function createRunServer(options: {
     body: unknown,
   ): Promise<Response> => {
     const tokenHash = hash(token);
-    if (!(await roomFor(tokenHash))) {
+    const release = reserve(tokenHash);
+    if (release === null) {
       return rpcError(
         503,
         idOf(body),
@@ -271,12 +334,29 @@ export function createRunServer(options: {
         `This run has ${LIMITS.sessionsPerRun} sessions open, each busy. Try again shortly.`,
       );
     }
+    try {
+      return await opened(token, server, tokenHash, request, body, release);
+    } finally {
+      // Kept as a session by now, or never: either way the slot is the session's or free.
+      release();
+    }
+  };
+
+  /** Opens the door's session and the SDK's for an `initialize`, in the slot `release` holds. */
+  const opened = async (
+    token: string,
+    server: string,
+    tokenHash: string,
+    request: Request,
+    body: unknown,
+    release: () => void,
+  ): Promise<Response> => {
     // The door's events can come before the session's own parts are made: they wait for them.
     let held: Held | undefined;
     let endedEarly = false;
-    let opened: RunSession | Refusal;
+    let session: RunSession | Refusal;
     try {
-      opened = await door.open(
+      session = await door.open(
         token,
         server,
         {
@@ -299,26 +379,28 @@ export function createRunServer(options: {
       );
       return rpcError(502, idOf(body), -32_000, 'The relay could not open the session.');
     }
-    if (opened instanceof Refusal) {
-      log(`refused a session on ${server}: ${opened.code}`);
-      if (opened.code === 'access_ended') return unauthorized();
-      const status = opened.code === 'api_unavailable' ? 503 : 502;
-      return rpcError(status, idOf(body), -32_000, opened.words);
+    if (session instanceof Refusal) {
+      log(`refused a session on ${server}: ${session.code}`);
+      if (session.code === 'access_ended') return unauthorized();
+      const status = session.code === 'api_unavailable' ? 503 : 502;
+      return rpcError(status, idOf(body), -32_000, session.words);
     }
-    if (closed || endedEarly || opened.ended) {
-      await opened.close();
+    if (closed || endedEarly || session.ended) {
+      await session.close();
       return rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
     }
-    const mcp = serverFor(opened);
+    const mcp = serverFor(session);
     const made: Held = {
       id: undefined,
       tokenHash,
       server,
       mcp,
-      session: opened,
+      session,
       transport: new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
         onsessioninitialized: (id) => {
+          // The slot becomes the session in one step: the run's count never dips between.
+          release();
           made.id = id;
           sessions.set(id, made);
         },
@@ -344,22 +426,23 @@ export function createRunServer(options: {
     async handle(request) {
       const server = PATH.exec(new URL(request.url).pathname)?.[1];
       if (server === undefined || !SERVER_NAME_PATTERN.test(server)) return notFound();
+      // No run's token, no further: nothing of the body is read, and the API is not asked.
       const token = BEARER.exec(request.headers.get('authorization') ?? '')?.[1];
-      if (token === undefined) return unauthorized();
+      if (token === undefined || !RUN_TOKEN_PATTERN.test(token)) return unauthorized();
       if (request.method !== 'POST' && request.method !== 'GET' && request.method !== 'DELETE') {
         return new Response(null, { status: 405, headers: { allow: 'GET, POST, DELETE' } });
       }
-      // The JSON a POST carries (no more than the relay reads), read here so the SDK is handed
-      // it parsed, after the relay has seen what it asks.
+      // The JSON a POST carries, read here (up to the cap) so the SDK is handed it parsed, after
+      // the relay has seen what it asks.
       let body: unknown;
       if (request.method === 'POST') {
-        const text = await request.text().catch(() => '');
-        try {
-          if (text.length > LIMITS.messageBytes) throw new RangeError('too large');
-          body = JSON.parse(text);
-        } catch {
-          return rpcError(400, null, ErrorCode.ParseError, 'Parse error: Invalid JSON');
+        const read = await jsonOf(request);
+        if (read.kind !== 'json') {
+          return read.kind === 'too_large'
+            ? tooLarge()
+            : rpcError(400, null, ErrorCode.ParseError, 'Parse error: Invalid JSON');
         }
+        body = read.value;
       }
 
       const id = request.headers.get('mcp-session-id');

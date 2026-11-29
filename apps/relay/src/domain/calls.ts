@@ -9,6 +9,13 @@ import type { UpstreamFailure } from './words.js';
 /** A server's name, as an agent's file writes it and the run door's path holds it. */
 export const SERVER_NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 
+/**
+ * A run's token, as the API makes one (`relayTokens` in `apps/cloud-api`): 32 random bytes in
+ * base64url, with no padding, so exactly 43 of its letters. Anything else is no run's, and the run
+ * door refuses it before it reads a request's body or asks the API.
+ */
+export const RUN_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
 /** How a call through the relay ended, as the API records it (its `RELAY_CALL_OUTCOMES`). */
 export type CallOutcome =
   | 'ok'

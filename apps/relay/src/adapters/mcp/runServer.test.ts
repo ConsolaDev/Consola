@@ -21,8 +21,11 @@ import type { RunServer } from './runServer.js';
  */
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
-const TOKEN = 'run-token-sprocket-0123456789abcdefghijklmnop';
-const OTHER = 'run-token-sprocket-other-0123456789abcdefghij';
+/** A run's token, as the API makes one: 32 bytes in base64url. */
+const runToken = (seed: string): string =>
+  Buffer.from(seed.padEnd(32, '.').slice(0, 32)).toString('base64url');
+const TOKEN = runToken('sprocket-run-catalog-portal-1');
+const OTHER = runToken('sprocket-run-catalog-portal-2');
 const ORIGIN = 'http://relay.test';
 
 const TOOLS: ToolDefinition[] = [
@@ -46,6 +49,9 @@ function fakeDoor() {
   const sessions: FakeSession[] = [];
   const state = {
     sessions,
+    opens: 0,
+    /** Each open waits for this, when set: for requests that must all be in the door at once. */
+    gate: undefined as Promise<void> | undefined,
     refuseOpen: undefined as Refusal | undefined,
     call: async (
       name: string,
@@ -60,6 +66,8 @@ function fakeDoor() {
   };
   const door: RunDoor = {
     async open(token, server, events) {
+      state.opens += 1;
+      await state.gate;
       if (state.refuseOpen !== undefined) return state.refuseOpen;
       let ended = false;
       const session: FakeSession = {
@@ -381,6 +389,138 @@ describe('the run server', () => {
     });
     const failed = await ask(throwing, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });
     expect(failed.status).toBe(502);
+  });
+
+  it('refuses a token of another shape before it reads the body or asks the door', async () => {
+    const { server, state } = setUp();
+    for (const token of [
+      TOKEN.slice(1),
+      `${TOKEN}A`,
+      `${TOKEN.slice(1)}=`,
+      `${TOKEN.slice(1)}+`,
+      'x',
+    ]) {
+      let pulled = false;
+      // Pulled only when read (no queue of its own to fill).
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulled = true;
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(INITIALIZE)));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const answer = await server.handle(
+        new Request(new URL('/mcp/linear', ORIGIN), {
+          method: 'POST',
+          headers: { ...bearer(token), 'content-type': 'application/json' },
+          body,
+          duplex: 'half',
+        } as RequestInit),
+      );
+      expect([token, answer.status, pulled]).toEqual([token, 401, false]);
+    }
+    expect(state.opens).toBe(0);
+  });
+
+  it('refuses a body past the cap: at once by its length, and as it passes it when it has none', async () => {
+    const { server, state } = setUp();
+    let pulled = 0;
+    const declared = await server.handle(
+      new Request(new URL('/mcp/linear', ORIGIN), {
+        method: 'POST',
+        headers: {
+          ...bearer(TOKEN),
+          'content-type': 'application/json',
+          'content-length': String(LIMITS.messageBytes + 1),
+        },
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulled += 1;
+              controller.enqueue(new Uint8Array(1024));
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(declared.status).toBe(413);
+    expect(pulled).toBe(0);
+
+    // In chunks, with no length: read only until it passes the cap.
+    const chunk = 64 * 1024;
+    let sent = 0;
+    const chunked = await server.handle(
+      new Request(new URL('/mcp/linear', ORIGIN), {
+        method: 'POST',
+        headers: { ...bearer(TOKEN), 'content-type': 'application/json' },
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            sent += chunk;
+            controller.enqueue(new Uint8Array(chunk).fill(32));
+          },
+        }),
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(chunked.status).toBe(413);
+    expect(sent).toBeLessThanOrEqual(LIMITS.messageBytes + 4 * chunk);
+    expect(state.opens).toBe(0);
+  });
+
+  it('holds a run to its sessions when its initializes all come at once, and frees each slot', async () => {
+    const { server, state } = setUp();
+    let open: () => void = () => {};
+    state.gate = new Promise((done) => {
+      open = done;
+    });
+    const answers = Promise.all(
+      Array.from({ length: LIMITS.sessionsPerRun + 1 }, () =>
+        ask(server, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE }),
+      ),
+    );
+    // Every one is in the door, or refused, before any session is made.
+    for (let tries = 0; tries < 100 && state.opens < LIMITS.sessionsPerRun; tries += 1) {
+      await new Promise((settled) => setTimeout(settled, 5));
+    }
+    open();
+    // Each answer read to its end, as an agent's CLI reads it.
+    const bodies = await Promise.all(
+      (await answers).map(async (answer) => [answer.status, await answer.text()] as const),
+    );
+    const statuses = bodies.map(([status]) => status);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(LIMITS.sessionsPerRun);
+    expect(statuses.filter((status) => status === 503)).toHaveLength(1);
+    expect(state.opens).toBe(LIMITS.sessionsPerRun);
+    expect(server.size).toBe(LIMITS.sessionsPerRun);
+    const refused = bodies.find(([status]) => status === 503)?.[1] ?? '';
+    expect(JSON.parse(refused)).toMatchObject({
+      error: {
+        message: `This run has ${LIMITS.sessionsPerRun} sessions open, each busy. Try again shortly.`,
+      },
+    });
+
+    // Closed sessions free their slots, and so do refused opens: new ones end no other.
+    await server.sweep();
+    for (const each of state.sessions) each.events.ended();
+    for (let tries = 0; tries < 100 && server.size > 0; tries += 1) {
+      await new Promise((settled) => setTimeout(settled, 5));
+    }
+    expect(server.size).toBe(0);
+    state.gate = undefined;
+    state.refuseOpen = new Refusal('api_unavailable', RUN_WORDS.apiUnavailable);
+    for (let index = 0; index < LIMITS.sessionsPerRun + 3; index += 1) {
+      await ask(server, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });
+    }
+    state.refuseOpen = undefined;
+    const before = state.sessions.length;
+    for (let index = 0; index < LIMITS.sessionsPerRun; index += 1) await agent(server);
+    expect(server.size).toBe(LIMITS.sessionsPerRun);
+    expect(state.sessions.slice(before).every((each) => !each.closed)).toBe(true);
   });
 
   it('ends every session as it closes, and opens none after', async () => {
