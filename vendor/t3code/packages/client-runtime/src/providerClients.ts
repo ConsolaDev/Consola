@@ -1,9 +1,6 @@
-import {
-  AntigravitySettings,
-  CodexSettings,
-  isProviderDriverKind,
-} from "@consola/harness-core";
+import { CodexSettings, isProviderDriverKind } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
+import { antigravityClient } from "@consola/harness-antigravity/client";
 import { acpRegistryClient } from "@consola/harness-acp-registry/client";
 import { claudeClient } from "@consola/harness-claude/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
@@ -40,13 +37,7 @@ export const providerClients = makeProviderClientRegistry([
   grokClient,
   fxClient,
   openCodeClient,
-  {
-    driverKind: ProviderDriverKind.make("antigravity"),
-    label: "Antigravity",
-    modelFamilies: ["Gemini "],
-    acpRegistryAgentIds: ["antigravity-acp"],
-    settingsSchema: AntigravitySettings,
-  },
+  antigravityClient,
   kiroClient,
   museClient,
   piClient,

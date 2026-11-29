@@ -1,7 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
-  type AntigravitySettings,
   type ProviderSetupError,
   type ServerProvider,
   type ServerProviderModel,
@@ -41,7 +40,8 @@ import {
   type ServerProviderDraft,
 } from "@consola/harness-core/server/snapshotProbe";
 
-import { antigravityThinkingConfig } from "./acp/AntigravityAcpSupport.ts";
+import { antigravityThinkingConfig } from "./AntigravityAcpSupport.ts";
+import type { AntigravitySettings } from "../settings.ts";
 
 const EMPTY_MODEL_CAPABILITIES = createModelCapabilities({ optionDescriptors: [] });
 const MAX_WORKSPACE_SNAPSHOTS = 32;

@@ -1356,6 +1356,17 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           Effect.catch((error) =>
             enrichProcessExitWithStderr(error).pipe(Effect.flatMap(Effect.fail)),
           ),
+          // The connection's end closes the runtime's scope, and the RPC client resumes the calls
+          // still pending as interrupted, which can come before the end's own error reaches them.
+          // A call interrupted that way fails with the end the runtime recorded; a stop the runtime
+          // was asked for records none, so its calls are still interrupted.
+          Effect.catchCauseIf(Cause.hasInterruptsOnly, (cause) =>
+            Ref.get(terminationErrorRef).pipe(
+              Effect.flatMap(
+                Option.match({ onNone: () => Effect.failCause(cause), onSome: Effect.fail }),
+              ),
+            ),
+          ),
           Effect.tap((result) =>
             logRequest({
               method,
