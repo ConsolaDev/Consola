@@ -639,7 +639,7 @@ describe("an ended session's saved app document", () => {
       401,
     );
     // A path that names no document, the host's own paths among them.
-    for (const path of ['/', `/${ATTACHMENT}/x`, '/.well-known/t3/environment']) {
+    for (const path of ['/', `/${ATTACHMENT}/x`, '/.well-known/consola/environment']) {
       const answer = await ask('GET', `${path}?grant=${encodeURIComponent(grant)}`, {
         address: APP_ADDRESS,
       });

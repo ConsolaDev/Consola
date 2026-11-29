@@ -26,7 +26,7 @@ export function claudeSettingSources(
 }
 
 /**
- * The sources T3 Code reads itself with the SDK's `resolveSettings`, of those the instance loads.
+ * The sources Consola reads itself with the SDK's `resolveSettings`, of those the instance loads.
  * `resolveSettings` takes the user source from this process's home, so under a custom Claude home
  * the user's settings are read apart and only the folder's sources are left here.
  */
