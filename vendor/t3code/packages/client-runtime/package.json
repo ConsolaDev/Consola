@@ -679,6 +679,7 @@
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
+    "@consola/harness-antigravity": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@pierre/diffs": "catalog:",
     "@t3tools/contracts": "workspace:*",

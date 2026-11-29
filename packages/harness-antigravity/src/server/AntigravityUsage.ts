@@ -1,4 +1,4 @@
-import { type AntigravitySettings, UsageReadError } from "@consola/harness-core";
+import { UsageReadError } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
@@ -15,12 +15,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { resolveAntigravityInstanceDirectories } from "../antigravityAuthSupport.ts";
+import { resolveAntigravityInstanceDirectories } from "./antigravityAuthSupport.ts";
 import {
   antigravityRateModel,
   makeAntigravityUsageCache,
   readAntigravityUsage,
 } from "./antigravityUsageReader.ts";
+import type { AntigravitySettings } from "../settings.ts";
 
 export class AntigravityUsage extends Context.Service<
   AntigravityUsage,
@@ -32,7 +33,7 @@ export class AntigravityUsage extends Context.Service<
       readonly windowStartMs: number;
     }) => Effect.Effect<ReadonlyArray<ProviderUsageScan>, UsageReadError>;
   }
->()("t3/provider/Drivers/AntigravityUsage") {}
+>()("@consola/harness-antigravity/server/AntigravityUsage") {}
 
 const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;

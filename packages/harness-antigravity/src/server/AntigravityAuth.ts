@@ -29,7 +29,7 @@ import {
   forwardAntigravityCallback,
   validateAntigravityCallbackUrl,
 } from "./antigravityCallback.ts";
-import type { ProviderAuthController } from "./ProviderAuthService.ts";
+import type { ProviderAuthController } from "@consola/harness-core/server/auth";
 
 const AUTH_TIMEOUT_MS = 300_000;
 // Once initialized, a healthy agent shows the Google link within seconds; its bundled Python has no

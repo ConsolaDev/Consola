@@ -1,0 +1,45 @@
+{
+  "name": "@consola/harness-antigravity",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Antigravity harness: its driver and run adapter over the shared ACP adapter (`agy acp`), its sign-in, managed runtime install, status probe, skills, usage reader and text generation, and a client subpath for its label and settings form. A fork of the Antigravity files t3code kept in its server.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/acp-protocol": "workspace:*",
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-acp": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "diff": "8.0.3",
+    "effect": "catalog:",
+    "proper-lockfile": "4.1.2",
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/proper-lockfile": "4.1.4",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}
