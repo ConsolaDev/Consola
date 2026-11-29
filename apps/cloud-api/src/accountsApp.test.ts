@@ -874,6 +874,8 @@ describe('routes', () => {
       'GET /api/factories/:factoryId/mcp-connections',
       'GET /api/gateway/sessions/:sessionId/route',
       'POST /api/gateway/sockets/check',
+      'POST /api/relay/resolve',
+      'POST /api/relay/calls',
       'GET /api/health',
       'GET /api/runner',
     ]);
