@@ -61,9 +61,6 @@ export function imageSourceAllowed(policy: ImagePolicy, src: string): boolean {
 /** The ASCII whitespace HTML parts a `srcset` candidate's words on; nothing else is a space. */
 const SRCSET_SPACE = /[\t\n\f\r ]+/;
 
-/** The same at either end of a candidate. */
-const SRCSET_ENDS = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
-
 /** What a candidate's URL may hold: no space of any kind, comma, parenthesis or control. */
 const SRCSET_URL = /^[^\s,()\p{Cc}]+$/u;
 
@@ -88,7 +85,12 @@ export interface SrcsetCandidate {
 export function simpleSrcset(srcset: string): readonly SrcsetCandidate[] | null {
   const candidates: SrcsetCandidate[] = [];
   for (const part of srcset.split(',')) {
-    const [url, descriptor, ...rest] = part.replaceAll(SRCSET_ENDS, '').split(SRCSET_SPACE);
+    // Split, never trimmed by a pattern anchored at the end, which a long run of spaces makes
+    // slow: a space at either end leaves an empty word there instead.
+    const words = part.split(SRCSET_SPACE);
+    if (words[0] === '') words.shift();
+    if (words.at(-1) === '') words.pop();
+    const [url, descriptor, ...rest] = words;
     if (url === undefined || !SRCSET_URL.test(url) || rest.length > 0) return null;
     if (descriptor === undefined) {
       candidates.push({ url });

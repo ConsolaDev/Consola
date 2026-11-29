@@ -96,6 +96,14 @@ describe('simpleSrcset', () => {
     ]);
   });
 
+  it('reads a long run of spaces at once (no pattern that backtracks over it)', () => {
+    const spaces = ' \t'.repeat(50_000);
+    expect(simpleSrcset(`${spaces}${ok}/a.png${spaces}!`)).toBeNull();
+    expect(simpleSrcset(`${spaces}${ok}/a.png${spaces}2x${spaces}`)).toEqual([
+      { url: `${ok}/a.png`, descriptor: '2x' },
+    ]);
+  });
+
   it('refuses a parenthesis anywhere: HTML and a depth count read them apart', () => {
     for (const srcset of [
       `a.png (x), ${evil}/x.png 1x`,
