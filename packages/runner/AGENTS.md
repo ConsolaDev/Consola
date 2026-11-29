@@ -214,8 +214,8 @@ host's `runner` is gone, and a leftover one is an unexpected argument.
   stop its sandbox. The two are said again with `running` after every
   `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
-  host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
-  say nothing. Once a session's end is said, a later `ready` exposes nothing.
+  host runs). `status`, `dev-pass`, the host's `exit`, the record's lines
+  (copied out from 42.22, CON-190) and anything unreadable say nothing. Once a session's end is said, a later `ready` exposes nothing.
   The lines are untrusted: the agent in the sandbox can print on the host's
   stdout, so any line may be its own. Each stream is read for its own
   sandbox's session alone, and a line moves nothing but that session. Only
@@ -320,7 +320,11 @@ host's `runner` is gone, and a leftover one is an unexpected argument.
   SIGTERM, within the shutdown's bound), stops dialling and exits 1 saying so,
   so two runners sharing a secret never take the socket from each other in a
   loop. Frames over 4 MiB close the socket (1009); a frame
-  `readCellMessage` refuses is logged with its reason and dropped. A failure of
+  `readCellMessage` refuses is logged with its reason and dropped, and so is a
+  record's `record.ack`, `record.resend` or `record.refused`, logged by its
+  type, until the
+  runner copies records out (42.22, CON-190;
+  `packages/runner-protocol/AGENTS.md`, "Copying a record out"). A failure of
   the runner's own while connected ends that connection, never the dialling.
   **The heartbeat** (`Pings`): a ping at least every `HEARTBEAT_INTERVAL_MS`
   (25 s), each carrying its number, which the pong echoes; a ping unanswered

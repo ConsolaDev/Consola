@@ -13,6 +13,11 @@ describe('readSessionLine', () => {
       kind: 'host',
       line: { type: 'exit', reason: 'idle' },
     });
+    const event = { sequence: 2, commandId: null, event: { type: 'thread.created' } };
+    expect(readSessionLine(line({ type: 'record-event', event }))).toEqual({
+      kind: 'host',
+      line: { type: 'record-event', event },
+    });
   });
 
   it("reads the start script's clone-failed line as its own, never as the host's", () => {
