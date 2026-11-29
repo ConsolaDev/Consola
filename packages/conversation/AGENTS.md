@@ -70,10 +70,17 @@ t3's names stay until 42.51 (CON-219).
   has no counterpart of, and the frame cap in `socketFrameParts.ts` (42.26,
   CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
   gateway's cap, which every cloud conversation's frames live under) and
-  `socketFrameFits`, a frame's UTF-8 size counted as `splitSocketFrame` counts
-  it. A transport with no cap of its own (the desktop's `MessagePort`,
-  `conversation-client`'s `connection/messagePort.ts`) refuses a frame over it
-  both ways, and main's relay to the machine host reads the same number.
+  `socketFrameFits` and `socketFrameBytes`, a frame's UTF-8 size counted as
+  `splitSocketFrame` counts it. A transport with no cap of its own (the
+  desktop's `MessagePort`, `conversation-client`'s `connection/messagePort.ts`)
+  refuses a frame over it both ways, and main's relay to the machine host reads
+  the same number. And a bound on what `joinSocketFrameParts` joins,
+  `SOCKET_JOINED_FRAME_MAX_BYTES` (64 MiB: above one frame's cap, since a long
+  thread's snapshot can join larger, but bounded, so a host that keeps sending
+  parts cannot fill a page's memory): parts that would join past it are
+  dropped as they come and the pull fails with close `1009`, whatever the
+  transport, so the client's session ends. A whole frame is left to its
+  transport's own cap.
 - **Changed:** `RpcScopeAuthorization`'s key is
   `@consola/conversation/rpc/RpcScopeAuthorization` (t3's was
   `t3/contracts/RpcScopeAuthorization`). A middleware's key names it in the
@@ -208,7 +215,8 @@ syntax tree:
   of `effect` (some do I/O themselves: `effect/http/FetchHttpClient` calls
   `fetch`), no `node:` builtin, no test code. Of a module that also holds
   members that reach the machine, only the members it is listed with:
-  `effect/socket/Socket`'s `Socket` and `make` (never
+  `effect/socket/Socket`'s `Socket`, `make` and the two errors a refused join
+  fails with, `SocketError` and `SocketCloseError` (never
   `layerWebSocketConstructorGlobal`, which calls `globalThis.WebSocket`) and
   `effect/DateTime`'s `toEpochMillis` (never `nowUnsafe`). A module or a
   member joins the list only once what it reaches is read, and the test fails
