@@ -35,7 +35,9 @@ export function updateComposerDraft(sessionId: string, update: DraftUpdate): voi
 }
 
 /** The draft held for `sessionId`, and the composer's `onDraftChange` for it. */
-export function useComposerDraft(sessionId: string): [ComposerDraft, (update: DraftUpdate) => void] {
+export function useComposerDraft(
+  sessionId: string,
+): [ComposerDraft, (update: DraftUpdate) => void] {
   const draft = useSyncExternalStore(subscribe, () => composerDraftOf(sessionId));
   const change = useCallback(
     (update: DraftUpdate) => updateComposerDraft(sessionId, update),

@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
@@ -18,7 +17,7 @@ function commit(): string {
 }
 
 /** The workspace's packages, which the build bundles from their source or their own builds. */
-const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'packages');
+const PACKAGES = join(import.meta.dirname, '..', '..', 'packages');
 
 /** The folder under `packages/` a module of the bundle is in, or null for one outside it. */
 function packageFolderOf(id: string): string | null {

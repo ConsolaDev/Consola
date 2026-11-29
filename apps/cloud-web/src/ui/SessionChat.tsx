@@ -5,7 +5,7 @@ import '@consola/conversation-ui/styles.css';
 import type { CloudSessionPass } from '../domain/cloudSession';
 import { chatRetryingWords, MODEL_PICKER_LABEL } from '../domain/cloudSessionMessages';
 import { CONVERSATION_IMAGE_ORIGINS, shownModel } from '../domain/sessionChat';
-import type { ChatConnection } from '../domain/sessionChat';
+import type { ChatConnection, ModelChoice } from '../domain/sessionChat';
 import { openSessionChat } from '../services/sessionChat';
 import type { SessionChat as Chat } from '../services/sessionChat';
 import { useComposerDraft } from './composerDrafts';
@@ -131,7 +131,7 @@ function ModelPicker({
   model,
   onPick,
 }: {
-  models: readonly { slug: string; name: string }[];
+  models: readonly ModelChoice[];
   model: string;
   onPick: (slug: string) => void;
 }) {

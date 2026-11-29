@@ -107,7 +107,9 @@ const CONNECTING: ChatConnection = { kind: 'connecting' };
 const CONNECTED: ChatConnection = { kind: 'connected' };
 
 /** The failure the client is handed for an answer that gave no pass, in the page's words. */
-export function passFailureOf(answer: Exclude<PassAnswer, { kind: 'issued' }>): ConnectionAttemptError {
+export function passFailureOf(
+  answer: Exclude<PassAnswer, { kind: 'issued' }>,
+): ConnectionAttemptError {
   const detail = messageForPassAnswer(answer);
   switch (answer.kind) {
     // The session ended, or its host has not said its address yet: the page reads it again.
@@ -200,7 +202,10 @@ export function connectionOf(state: SupervisorConnectionState): ChatConnection {
   }
 }
 
-type HostProviders = Extract<HostConfigStreamEvent, { type: 'providerStatuses' }>['payload']['providers'];
+type HostProviders = Extract<
+  HostConfigStreamEvent,
+  { type: 'providerStatuses' }
+>['payload']['providers'];
 
 /** The providers a config event says the host has now, or undefined when it says nothing of them. */
 function providersIn(event: HostConfigStreamEvent): HostProviders | undefined {
@@ -280,7 +285,9 @@ export function openSessionChat(
     const connection = connectionOf(state);
     if (state.lastFailure !== null && state.lastFailure !== logged) {
       logged = state.lastFailure;
-      console.warn(`A session's chat could not connect (${state.phase}): ${String(errorDisplayMessage(state.lastFailure))}`);
+      console.warn(
+        `A session's chat could not connect (${state.phase}): ${String(errorDisplayMessage(state.lastFailure))}`,
+      );
     }
     if (connection.kind !== view.connection.kind || !sameWords(connection, view.connection)) {
       show({ connection });

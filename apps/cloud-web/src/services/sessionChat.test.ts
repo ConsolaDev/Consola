@@ -30,7 +30,9 @@ const issued = (pass: string): PassAnswer => ({
 });
 
 /** What a provider's next answer came to: a pass, or the failure's tag, reason and words. */
-const nextOf = async (provider: Effect.Effect<string, { _tag: string; reason: string; detail: string }>) => {
+const nextOf = async (
+  provider: Effect.Effect<string, { _tag: string; reason: string; detail: string }>,
+) => {
   const exit = await Effect.runPromiseExit(provider);
   if (Exit.isSuccess(exit)) return { pass: exit.value };
   const failure = exit.cause.reasons.find((reason) => reason._tag === 'Fail');
@@ -84,27 +86,29 @@ describe('the pass provider', () => {
     [{ kind: 'unavailable' }, 'ConnectionTransientError', 'remote-unavailable', 0],
     [{ kind: 'signed-out' }, 'ConnectionBlockedError', 'authentication', 0],
     [{ kind: 'switched' }, 'ConnectionBlockedError', 'permission', 0],
-  ] as const)('an answer of %o fails the attempt as %s (%s)', async (answer, tag, reason, reads) => {
-    let readNow = 0;
-    const provider = passProviderOf('pass-first', async () => answer, {
-      mayRenew: () => true,
-      onNoPass: () => (readNow += 1),
-    });
-    await nextOf(provider);
-    expect(await nextOf(provider)).toEqual({
-      failed: tag,
-      reason,
-      detail: messageForPassAnswer(answer),
-    });
-    expect(readNow).toBe(reads);
-  });
+  ] as const)(
+    'an answer of %o fails the attempt as %s (%s)',
+    async (answer, tag, reason, reads) => {
+      let readNow = 0;
+      const provider = passProviderOf('pass-first', async () => answer, {
+        mayRenew: () => true,
+        onNoPass: () => (readNow += 1),
+      });
+      await nextOf(provider);
+      expect(await nextOf(provider)).toEqual({
+        failed: tag,
+        reason,
+        detail: messageForPassAnswer(answer),
+      });
+      expect(readNow).toBe(reads);
+    },
+  );
 
   it('fails an ask that throws as the API out, to be tried again', async () => {
-    const provider = passProviderOf(
-      'pass-first',
-      () => Promise.reject(new Error('network down')),
-      { mayRenew: () => true, onNoPass: () => {} },
-    );
+    const provider = passProviderOf('pass-first', () => Promise.reject(new Error('network down')), {
+      mayRenew: () => true,
+      onNoPass: () => {},
+    });
     await nextOf(provider);
     expect(await nextOf(provider)).toMatchObject({
       failed: 'ConnectionTransientError',
@@ -156,13 +160,21 @@ describe('the record source', () => {
   });
 
   it.each([
-    ['signed out', () => json(401, { error: 'signed_out' }), messageForRefusal({ kind: 'signed-out' })],
+    [
+      'signed out',
+      () => json(401, { error: 'signed_out' }),
+      messageForRefusal({ kind: 'signed-out' }),
+    ],
     [
       'another workspace',
       () => json(409, { error: 'workspace_switched' }),
       messageForRefusal({ kind: 'switched' }),
     ],
-    ['the API out', () => json(502, { error: 'bad_gateway' }), messageForRefusal({ kind: 'unavailable' })],
+    [
+      'the API out',
+      () => json(502, { error: 'bad_gateway' }),
+      messageForRefusal({ kind: 'unavailable' }),
+    ],
     [
       'no answer',
       () => {
@@ -211,9 +223,17 @@ describe('the connection, as the page says it', () => {
 });
 
 describe('the models on offer', () => {
-  const model = (slug: string, name: string) => ({ slug, name, isCustom: false, capabilities: null });
+  const model = (slug: string, name: string) => ({
+    slug,
+    name,
+    isCustom: false,
+    capabilities: null,
+  });
   const providers = [
-    { instanceId: 'claude', models: [model('claude-opus', 'Claude Opus'), model('claude-haiku', 'Claude Haiku')] },
+    {
+      instanceId: 'claude',
+      models: [model('claude-opus', 'Claude Opus'), model('claude-haiku', 'Claude Haiku')],
+    },
     { instanceId: 'codex', models: [model('gpt-codex', 'GPT Codex')] },
   ] as unknown as Parameters<typeof modelsOf>[0];
 
@@ -236,7 +256,7 @@ function viewWhere(chat: SessionChat, holds: (view: SessionChatView) => boolean)
     const timer = setTimeout(() => {
       stop();
       reject(new Error(`The chat's view never came: ${JSON.stringify(chat.view().connection)}`));
-    }, 8_000);
+    }, 8000);
     const check = () => {
       if (!holds(chat.view())) return;
       clearTimeout(timer);

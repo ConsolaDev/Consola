@@ -14,8 +14,7 @@
 export const CONVERSATION_IMAGE_ORIGINS: readonly string[] = [];
 
 /** A session's first label on the session gateway: its id, a dash and the API's 20-hex tag. */
-const GATEWAY_LABEL =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9a-f]{20}$/;
+const GATEWAY_LABEL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9a-f]{20}$/;
 
 /**
  * Whether the address a pass names is the session gateway's (`<session id>-<tag>.sessions.…`,
