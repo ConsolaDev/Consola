@@ -65,4 +65,37 @@ describe('createResendMailer', () => {
     );
     expect(await mailer.send(message)).toBe('failed');
   });
+
+  it('aborts the request that outlives the timeout', async () => {
+    const seen: Request[] = [];
+    const mailer = createResendMailer(
+      { apiKey: KEY, from: 'a@b.example' },
+      {
+        send: (request) => {
+          seen.push(request);
+          return new Promise<Response>((_resolve, reject) => {
+            request.signal.addEventListener('abort', () => reject(new Error('aborted')));
+          });
+        },
+        timeoutMs: 20,
+      },
+    );
+    expect(await mailer.send(message)).toBe('failed');
+    expect(seen[0]?.signal.aborted).toBe(true);
+  });
+
+  it('cancels the body of an answer without reading it', async () => {
+    let cancelled = false;
+    const body = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const mailer = createResendMailer(
+      { apiKey: KEY, from: 'a@b.example' },
+      { send: async () => new Response(body, { status: 200 }) },
+    );
+    expect(await mailer.send(message)).toBe('sent');
+    expect(cancelled).toBe(true);
+  });
 });

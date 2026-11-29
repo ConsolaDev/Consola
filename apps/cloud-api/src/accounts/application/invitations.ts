@@ -315,8 +315,9 @@ async function sent<Kind extends string>(
     email = await ports.mailer.send({
       to: invitation.email,
       ...words,
-      // One send, once: a resend is another send, with a key of its own.
-      idempotencyKey: `invitation-${invitation.id}-${now.getTime()}`,
+      // One send, once: a resend carries a new link, so a key of its own, which no two sends in
+      // the same millisecond can share.
+      idempotencyKey: `invitation-${invitation.id}-${ports.tokens.hashOf(token)}`,
     });
     const at = email === 'sent' ? now : null;
     await ports.invitations.recordEmail({ invitationId: invitation.id, status: email, at });
