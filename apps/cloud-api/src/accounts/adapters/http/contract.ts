@@ -184,13 +184,16 @@ export const WorkspaceMember = z
     description: 'A member of a workspace, as its other members see them.',
   });
 
-export const ListedMember = WorkspaceMember.extend({
-  actions: z.strictObject({
-    roles: z.array(z.enum(WORKSPACE_ROLES)),
-    remove: z.boolean(),
-    leave: z.boolean(),
-  }),
-}).openapi('ListedMember', {
+export const ListedMember = z
+  .strictObject({
+    ...WorkspaceMember.shape,
+    actions: z.strictObject({
+      roles: z.array(z.enum(WORKSPACE_ROLES)),
+      remove: z.boolean(),
+      leave: z.boolean(),
+    }),
+  })
+  .openapi('ListedMember', {
   description:
     'A member, with what the person asking may do with them: the roles they may set them to, ' +
     'whether they may remove them, and whether it is their own row to leave.',
@@ -456,7 +459,7 @@ const notInvited = json(
 const inviteLimit = json(
   failure('invite_limit'),
   `Another email would pass a limit (each 24 hours: ${INVITE_LIMITS.perSender} from one ` +
-    `person, ${INVITE_LIMITS.perWorkspace} from one workspace, ${INVITE_LIMITS.perInvitation} ` +
+    `person, ${INVITE_LIMITS.perWorkspace} from one workspace, ${INVITE_LIMITS.perAddress} ` +
     'to one address in a workspace, revoked invites included), or the workspace has ' +
     `${INVITE_LIMITS.pendingPerWorkspace} pending invites.`,
 );

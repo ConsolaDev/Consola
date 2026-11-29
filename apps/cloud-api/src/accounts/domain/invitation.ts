@@ -12,13 +12,13 @@ export const EMAIL_MAX = 254;
 
 /**
  * The emails one person (in any workspace), one workspace and one address in a workspace may be
- * sent, per `windowMs`; and the open backlog. `perInvitation` counts every invite to the address
+ * sent, per `windowMs`; and the open backlog. `perAddress` counts every invite to the address
  * in the workspace, revoked ones too, so revoking and inviting again sends it no more.
  */
 export const INVITE_LIMITS = {
   perSender: 50,
   perWorkspace: 50,
-  perInvitation: 3,
+  perAddress: 3,
   pendingPerWorkspace: 200,
   windowMs: 24 * 60 * 60 * 1000,
 } as const;
@@ -163,6 +163,6 @@ export function sendLimitReached(counts: {
   return (
     counts.bySender >= INVITE_LIMITS.perSender ||
     counts.byWorkspace >= INVITE_LIMITS.perWorkspace ||
-    counts.byAddress >= INVITE_LIMITS.perInvitation
+    counts.byAddress >= INVITE_LIMITS.perAddress
   );
 }

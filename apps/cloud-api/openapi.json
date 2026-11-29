@@ -279,51 +279,6 @@
         "description": "The members, with their roles and what the person may do with each, and whether and as which roles they may invite."
       },
       "ListedMember": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/WorkspaceMember"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "actions": {
-                "type": "object",
-                "properties": {
-                  "roles": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "owner",
-                        "admin",
-                        "member"
-                      ]
-                    }
-                  },
-                  "remove": {
-                    "type": "boolean"
-                  },
-                  "leave": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "roles",
-                  "remove",
-                  "leave"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "actions"
-            ],
-            "additionalProperties": false
-          }
-        ],
-        "description": "A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave."
-      },
-      "WorkspaceMember": {
         "type": "object",
         "properties": {
           "id": {
@@ -352,6 +307,34 @@
               "admin",
               "member"
             ]
+          },
+          "actions": {
+            "type": "object",
+            "properties": {
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "admin",
+                    "member"
+                  ]
+                }
+              },
+              "remove": {
+                "type": "boolean"
+              },
+              "leave": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "roles",
+              "remove",
+              "leave"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -359,10 +342,11 @@
           "name",
           "email",
           "image",
-          "role"
+          "role",
+          "actions"
         ],
         "additionalProperties": false,
-        "description": "A member of a workspace, as its other members see them."
+        "description": "A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave."
       },
       "MemberRoleChange": {
         "type": "object",

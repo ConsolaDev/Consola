@@ -7060,21 +7060,18 @@ export interface components {
             inviteRoles: ("owner" | "admin" | "member")[];
         };
         /** @description A member, with what the person asking may do with them: the roles they may set them to, whether they may remove them, and whether it is their own row to leave. */
-        ListedMember: components["schemas"]["WorkspaceMember"] & {
-            actions: {
-                roles: ("owner" | "admin" | "member")[];
-                remove: boolean;
-                leave: boolean;
-            };
-        };
-        /** @description A member of a workspace, as its other members see them. */
-        WorkspaceMember: {
+        ListedMember: {
             id: string;
             name: string;
             email: string;
             image: string | null;
             /** @enum {string} */
             role: "owner" | "admin" | "member";
+            actions: {
+                roles: ("owner" | "admin" | "member")[];
+                remove: boolean;
+                leave: boolean;
+            };
         };
         /** @description The role the member is to have. */
         MemberRoleChange: {

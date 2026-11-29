@@ -26,7 +26,7 @@ describe('values', () => {
     expect(INVITE_LIMITS).toEqual({
       perSender: 50,
       perWorkspace: 50,
-      perInvitation: 3,
+      perAddress: 3,
       pendingPerWorkspace: 200,
       windowMs: 24 * 60 * 60 * 1000,
     });
