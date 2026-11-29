@@ -364,10 +364,13 @@ export function guardedFetch(options: GuardOptions): typeof fetch {
       answer.body === null || NO_BODY.has(answer.status)
         ? null
         : capped(answer.body, options.maxBytes, fail);
-    return new Response(kept, {
-      status: answer.status,
-      statusText: answer.statusText,
-      headers: [...answer.headers],
-    });
+    // The platform's Response takes less than a server may send (a status past 599, a reason
+    // phrase that is no ByteString, which is left out): what it refuses could not be reached.
+    try {
+      return new Response(kept, { status: answer.status, headers: [...answer.headers] });
+    } catch {
+      await kept?.cancel().catch(() => undefined);
+      throw new TypeError('fetch failed');
+    }
   };
 }

@@ -478,6 +478,40 @@ describe('guardedFetch', () => {
     }
   });
 
+  it('says an answer the platform cannot carry could not be reached, and lets it go', async () => {
+    let closed = 0;
+    const odd = await startListener((socket) => {
+      socket.on('close', () => (closed += 1));
+      socket.on('data', () => {
+        // A status no Response takes, and a body that never ends.
+        socket.write('HTTP/1.1 999 Sprocket\r\nContent-Length: 100000\r\n\r\nok');
+      });
+    });
+    const error = await failureOf(
+      guard({ allowLoopback: true, maxBytes: 1_000_000 })(`http://127.0.0.1:${odd.port}/mcp`),
+    );
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error.message).toBe('fetch failed');
+    await expect.poll(() => closed, { timeout: 5000 }).toBe(1);
+
+    // A reason phrase that is no ByteString is not passed on: the status is enough.
+    const accented = await startListener((socket) => {
+      socket.on('data', () => {
+        socket.end(
+          Buffer.concat([
+            Buffer.from('HTTP/1.1 200 '),
+            Buffer.from('Ökay ✓', 'utf8'),
+            Buffer.from('\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok'),
+          ]),
+        );
+      });
+    });
+    const answer = await guard({ allowLoopback: true })(`http://127.0.0.1:${accented.port}/mcp`);
+    expect(answer.status).toBe(200);
+    expect(answer.statusText).toBe('');
+    expect(await answer.text()).toBe('ok');
+  });
+
   it('says a name that resolves to nothing could not be reached, with no refusal', async () => {
     const missing = Object.assign(new Error(`getaddrinfo ENOTFOUND ${NAME}`), {
       code: 'ENOTFOUND',
