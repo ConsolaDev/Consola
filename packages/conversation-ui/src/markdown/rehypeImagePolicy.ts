@@ -6,17 +6,19 @@
  *   with its alt text and its host; or plain text saying so, when the address is not a web
  *   address or the image sits inside a link already (`[![](image)](address)`), since a link may
  *   not hold another;
- * - an allowed `<img>` loads lazily, without a referrer, and loses a `srcset` that names any
- *   other origin;
- * - a `<source>` (inside `<picture>`) whose `srcset` names any image not allowed is removed, and
- *   so is every `<source>` of a `<picture>` whose `<img>` was refused.
+ * - an allowed `<img>` loads lazily, without a referrer, and loses a `srcset` that is not a
+ *   simple list of allowed images (`allowedSrcset`), keeping its `src`;
+ * - a `<source>` (inside `<picture>`) whose `srcset` is not one is removed, and so is every
+ *   `<source>` of a `<picture>` whose `<img>` was refused.
+ *
+ * A `srcset` that is kept is written out again as the policy read it.
  *
  * The components that draw the tree check the same again (`Markdown.tsx`), so a tree that missed
  * this pass still fetches nothing.
  */
 import type { Element, ElementContent, Root, RootContent } from 'hast';
 
-import { imageHost, imageSourceAllowed, srcsetAllowed } from './imagePolicy.ts';
+import { allowedSrcset, imageHost, imageSourceAllowed } from './imagePolicy.ts';
 import type { ImagePolicy } from './imagePolicy.ts';
 
 const text = (value: string): ElementContent => ({ type: 'text', value });
@@ -89,7 +91,11 @@ function visit(
         continue;
       }
       const srcSet = stringProperty(child, 'srcSet');
-      if (srcSet !== undefined && !srcsetAllowed(policy, srcSet)) delete child.properties.srcSet;
+      if (srcSet !== undefined) {
+        const drawn = allowedSrcset(policy, srcSet);
+        if (drawn === null) delete child.properties.srcSet;
+        else child.properties.srcSet = drawn;
+      }
       child.properties.loading = 'lazy';
       child.properties.decoding = 'async';
       child.properties.referrerPolicy = 'no-referrer';
@@ -105,7 +111,10 @@ function visit(
         if (candidate.type !== 'element' || candidate.tagName !== 'source') return true;
         if (imageRefused) return false;
         const srcSet = stringProperty(candidate, 'srcSet');
-        return srcSet !== undefined && srcsetAllowed(policy, srcSet);
+        const drawn = srcSet === undefined ? null : allowedSrcset(policy, srcSet);
+        if (drawn === null) return false;
+        candidate.properties.srcSet = drawn;
+        return true;
       });
       visit(policy, child.children, true, inLink);
       continue;
