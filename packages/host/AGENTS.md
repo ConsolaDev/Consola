@@ -379,7 +379,13 @@ type ThreadServerView = {
   snapshot, read `snapshotSequence()` and `snapshot()` together and pass that
   sequence: no event is missed or repeated (Review Focus 2).
 - `dispatch` asks `decideCommand` first and refuses anything not offered with
-  `NotOfferedError`, before t3 sees it, and a command that takes an id the host
+  `NotOfferedError`, before t3 sees it. What is offered (`OFFERED_COMMANDS`) is
+  a message, a stop, an answer, the thread's model, and the queue behind a
+  turn: `queue.resume` and `queued-run.start` (letting the queue a stop held
+  go, or one run of it) and `queued-run.cancel` (removing a queued message),
+  which `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's
+  stop held. Editing a queued message and steering with one are not. A command
+  that takes an id the host
   keeps for its own (`claimsHostId`, "Agent runs") with `HostIdRefused`. It answers t3's dispatch result, the
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).

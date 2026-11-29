@@ -1,8 +1,11 @@
-import { CommandId, ThreadId } from '@consola/conversation';
+import { CommandId, MessageId, ThreadId } from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
+  RunId,
   RuntimeMode,
 } from '@consola/conversation';
 import type { OrchestratorV2ScenarioResult } from '@consola/orchestration/testing';
@@ -114,6 +117,67 @@ const withReplay = <A, E>(
       ),
     );
   }).pipe(Effect.scoped, Effect.runPromise);
+
+/** The run that carries message `messageId`, as the projection holds it now. */
+const runOf = (
+  projection: OrchestrationV2ThreadProjection,
+  messageId: string,
+): OrchestrationV2Run | undefined => projection.runs.find((run) => run.userMessageId === messageId);
+
+/**
+ * Runs the fixture's turn, queues `texts` behind it as the composer queues a message while a turn
+ * runs (`queue_after_active`), then stops the turn as the composer's Stop does (`holdQueue`), and
+ * answers the queued runs, held, once the turn is interrupted. `turn_interrupt` recorded the stop;
+ * a queued run sends the provider nothing while it waits, so the replay sees only what it recorded.
+ */
+const stopHoldingQueue = Effect.fn('stopHoldingQueue')(function* (
+  { spec, handle, prompt }: Replay,
+  texts: readonly string[],
+) {
+  const threadId = ThreadId.make(spec.sessionId);
+  yield* handle.dispatch(prompt).pipe(Effect.forkScoped);
+  const running = yield* waitForSnapshot(handle, (current) =>
+    current.providerTurns.some((turn) => turn.status === 'running'),
+  );
+  const runId = running.runs[0]?.id;
+  if (runId === undefined) return yield* Effect.die(new Error('no run'));
+  const messageIds = texts.map((_, index) => `message:${spec.sessionId}:queued-${index + 1}`);
+  for (const [index, text] of texts.entries()) {
+    yield* handle.dispatch({
+      type: 'message.dispatch',
+      createdBy: 'user',
+      creationSource: 'web',
+      commandId: CommandId.make(`command:${spec.sessionId}:queued-${index + 1}`),
+      threadId,
+      messageId: MessageId.make(messageIds[index] ?? ''),
+      text,
+      attachments: [],
+      dispatchMode: { type: 'queue_after_active' },
+    });
+  }
+  yield* handle.dispatch({
+    type: 'run.interrupt',
+    commandId: CommandId.make(`command:${spec.sessionId}:interrupt-1`),
+    threadId,
+    runId,
+    holdQueue: true,
+  });
+  const held = yield* waitForSnapshot(
+    handle,
+    (current) =>
+      current.runs.find((run) => run.id === runId)?.status === 'interrupted' &&
+      messageIds.every((messageId) => {
+        const queued = runOf(current, messageId);
+        return queued?.status === 'queued' && queued.queueHeld === true;
+      }),
+  );
+  const queuedRunIds = messageIds.map((messageId) => {
+    const queued = runOf(held, messageId);
+    if (queued === undefined) throw new Error(`no run for ${messageId}`);
+    return queued.id;
+  });
+  return { threadId, messageIds, queuedRunIds: queuedRunIds as readonly RunId[] };
+});
 
 /**
  * What t3's scenario runner hands a fixture's `assertOutput`, read from the handle: the thread's
@@ -292,6 +356,99 @@ describe('ThreadRuntime', () => {
 
           expect(statuses(projection)).toEqual(['interrupted']);
           yield* assertT3Output;
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  // The queue behind a turn (`queue.resume`, `queued-run.start`, `queued-run.cancel`): what the
+  // composer's Run now and Remove send once a stop held the queue. Neither held message is sent to
+  // the provider before it is let go; one that is starts a second turn the recording does not
+  // have, so what is checked is that the host ran the command: the run left the held queue.
+  it(
+    'turn_interrupt: a stop holds the queue; queued-run.cancel removes a held message and queued-run.start runs one',
+    () =>
+      withReplay('turn_interrupt', 'full-access', (replay) =>
+        Effect.gen(function* () {
+          const { handle, spec } = replay;
+          const { threadId, messageIds, queuedRunIds } = yield* stopHoldingQueue(replay, [
+            'Then open a pull request',
+            'And tag the release',
+          ]);
+          const [first, second] = queuedRunIds;
+          if (first === undefined || second === undefined) return;
+
+          yield* handle.dispatch({
+            type: 'queued-run.cancel',
+            commandId: CommandId.make(`command:${spec.sessionId}:remove-1`),
+            threadId,
+            runId: second,
+          });
+          const removed = yield* waitForSnapshot(
+            handle,
+            (current) => runOf(current, messageIds[1] ?? '')?.status !== 'queued',
+          );
+          expect(runOf(removed, messageIds[1] ?? '')?.status).toBe('cancelled');
+          // The other stays where the stop left it: queued, and held.
+          expect(runOf(removed, messageIds[0] ?? '')).toMatchObject({
+            status: 'queued',
+            queueHeld: true,
+          });
+
+          yield* handle.dispatch({
+            type: 'queued-run.start',
+            commandId: CommandId.make(`command:${spec.sessionId}:run-now-1`),
+            threadId,
+            runId: first,
+          });
+          const started = yield* waitForSnapshot(
+            handle,
+            (current) => runOf(current, messageIds[0] ?? '')?.status !== 'queued',
+          );
+          expect(runOf(started, messageIds[0] ?? '')?.queueHeld).not.toBe(true);
+          expect(runOf(started, messageIds[1] ?? '')?.status).toBe('cancelled');
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'turn_interrupt: queue.resume lets the queue a stop held go',
+    () =>
+      withReplay('turn_interrupt', 'full-access', (replay) =>
+        Effect.gen(function* () {
+          const { handle, spec } = replay;
+          const { threadId, messageIds } = yield* stopHoldingQueue(replay, [
+            'Then open a pull request',
+          ]);
+          // Still held a while later: only the person lets it go.
+          yield* Effect.sleep(Duration.millis(200));
+          const held = handle.snapshot();
+          expect(runOf(held, messageIds[0] ?? '')).toMatchObject({
+            status: 'queued',
+            queueHeld: true,
+          });
+          // What a composer lists a queued message by (conversation-ui's `composerFacts`): its
+          // run and its message. It has no turn item until its turn starts.
+          expect(held.messages.find((message) => message.id === messageIds[0])?.text).toBe(
+            'Then open a pull request',
+          );
+          expect(
+            held.turnItems.some(
+              (item) => item.type === 'user_message' && item.messageId === messageIds[0],
+            ),
+          ).toBe(false);
+
+          yield* handle.dispatch({
+            type: 'queue.resume',
+            commandId: CommandId.make(`command:${spec.sessionId}:resume-1`),
+            threadId,
+          });
+          const resumed = yield* waitForSnapshot(
+            handle,
+            (current) => runOf(current, messageIds[0] ?? '')?.status !== 'queued',
+          );
+          expect(runOf(resumed, messageIds[0] ?? '')?.queueHeld).not.toBe(true);
         }),
       ),
     REPLAY_TIMEOUT_MS,

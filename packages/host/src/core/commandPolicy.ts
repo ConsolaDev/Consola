@@ -1,9 +1,14 @@
 /**
- * The commands of t3's chat RPC that one Consola session runs. Everything else t3 can do to a
- * thread (fork, rollback, archive, rename) is the product's, not this host's.
+ * The commands of t3's chat RPC that one Consola session runs: a message, a stop, an answer, the
+ * model, and the queue behind a turn (resuming the queue a stop held, or one run of it, and
+ * removing a queued message). Everything else t3 can do to a thread (fork, rollback, archive,
+ * rename, editing a queued message or steering with one) is the product's, not this host's.
  */
 export const OFFERED_COMMANDS: ReadonlySet<string> = new Set([
   'message.dispatch',
+  'queue.resume',
+  'queued-run.cancel',
+  'queued-run.start',
   'run.interrupt',
   'runtime-request.respond',
   'thread.model-selection.set',

@@ -13,13 +13,29 @@ describe('decideCommand', () => {
     expect(decideCommand('message.dispatch')).toBe('run');
   });
 
-  it.each(['thread.fork', 'checkpoint.rollback'])('does not offer %s', (type) => {
+  it.each(['queue.resume', 'queued-run.start', 'queued-run.cancel'])(
+    'runs %s, the queue behind a turn',
+    (type) => {
+      expect(decideCommand(type)).toBe('run');
+    },
+  );
+
+  it.each([
+    'thread.fork',
+    'checkpoint.rollback',
+    'queued-run.edit',
+    'queued-message.promote-to-steer',
+    'queued-run.reorder',
+  ])('does not offer %s', (type) => {
     expect(decideCommand(type)).toBe('not-offered');
   });
 
-  it('offers exactly the four commands of one session', () => {
+  it('offers exactly the seven commands of one session', () => {
     expect([...OFFERED_COMMANDS].sort()).toEqual([
       'message.dispatch',
+      'queue.resume',
+      'queued-run.cancel',
+      'queued-run.start',
       'run.interrupt',
       'runtime-request.respond',
       'thread.model-selection.set',
