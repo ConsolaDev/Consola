@@ -54,6 +54,8 @@ function fakeDoor() {
     /** Each open waits for this, when set: for requests that must all be in the door at once. */
     gate: undefined as Promise<void> | undefined,
     refuseOpen: undefined as Refusal | undefined,
+    /** The server ends each session as it opens, before the door answers. */
+    endOnOpen: false,
     call: async (
       name: string,
       _args: unknown,
@@ -91,6 +93,10 @@ function fakeDoor() {
         },
       };
       sessions.push(session);
+      if (state.endOnOpen) {
+        events.ended();
+        ended = true;
+      }
       return session;
     },
   };
@@ -632,6 +638,20 @@ describe('the run server', () => {
     for (let index = 0; index < LIMITS.sessionsPerRun; index += 1) await agent(server);
     expect(server.size).toBe(LIMITS.sessionsPerRun);
     expect(state.sessions.slice(before).every((each) => !each.closed)).toBe(true);
+  });
+
+  it('says the server ended a session it ended as it opened, not that the relay is stopping', async () => {
+    const { server, state } = setUp();
+    state.endOnOpen = true;
+    const answer = await ask(server, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });
+    expect(answer.status).toBe(502);
+    expect(await answer.json()).toEqual({
+      jsonrpc: '2.0',
+      id: 0,
+      error: { code: -32_000, message: RUN_WORDS.sessionEnded('linear') },
+    });
+    expect(state.sessions[0]?.closed).toBe(true);
+    expect(server.size).toBe(0);
   });
 
   it('ends every session as it closes, and opens none after', async () => {

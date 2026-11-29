@@ -13,6 +13,7 @@ import { Refusal } from '../../application/runDoor.js';
 import type { RunDoor, RunSession } from '../../application/runDoor.js';
 import { RUN_TOKEN_PATTERN, SERVER_NAME_PATTERN } from '../../domain/calls.js';
 import { LIMITS } from '../../domain/limits.js';
+import { RUN_WORDS } from '../../domain/words.js';
 
 /**
  * The run door as an MCP server to an agent's CLI (`AGENTS.md`, "The run door"): Streamable HTTP
@@ -398,9 +399,14 @@ export function createRunServer(options: {
       const status = session.code === 'api_unavailable' ? 503 : 502;
       return rpcError(status, idOf(body), -32_000, session.words);
     }
-    if (closed || endedEarly || session.ended) {
+    if (closed) {
       await session.close();
       return rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
+    }
+    if (endedEarly || session.ended) {
+      // Its server ended it before it was answered: a failure to reach, in the door's words.
+      await session.close();
+      return rpcError(502, idOf(body), -32_000, RUN_WORDS.sessionEnded(server));
     }
     const mcp = serverFor(session);
     const made: Held = {
