@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   chatMounted,
   keepsShownOn,
   sessionPollIntervalMs,
   shouldRenewPass,
 } from '../domain/cloudSession';
-import type { CloudSession, SessionAnswer } from '../domain/cloudSession';
+import type { CloudSession, CloudSessionPass, SessionAnswer } from '../domain/cloudSession';
 import { messageForPassAnswer } from '../domain/cloudSessionMessages';
 import type { MyWorkspace } from '../domain/workspace';
 import { cloudSessionsService } from '../services/cloudSessions';
@@ -17,11 +17,25 @@ export type SessionView =
   | { kind: 'shown'; session: CloudSession; failedAt: string | null }
   | { kind: 'refused'; answer: Exclude<SessionAnswer, { kind: 'found' }> };
 
-/** The way into a running session's chat: none yet, a pass to its host, or why there is none. */
+/**
+ * The way into a running session's chat: none yet, the first pass to its host (which names where
+ * the host is), or why there is none.
+ */
 export type ChatAccess =
   | { kind: 'none' }
-  | { kind: 'open'; pass: string; hostUrl: string }
+  | { kind: 'open'; pass: CloudSessionPass }
   | { kind: 'refused'; message: string };
+
+/**
+ * What the chat asks of the page once it is open: the workspace its passes are asked in, whether
+ * it may ask for another (the session still runs, `shouldRenewPass`), and what to do when the
+ * API has none (read the session now: it may have ended).
+ */
+export type ChatConnect = {
+  workspace: MyWorkspace;
+  mayRenew: () => boolean;
+  onNoPass: () => void;
+};
 
 /**
  * One cloud session, read while it is shown, and the way into its chat. Its session page and its
@@ -29,8 +43,9 @@ export type ChatAccess =
  *
  * It reads the session again every 2 s while it starts and every 10 s while it runs (5 s for an
  * agent run, whose report moves), and never once it has ended. It asks the API for a pass once it
- * reads the session running; the read that finds it ended drops the pass, which unmounts the chat
- * and its connection, and nothing reconnects. A read that fails while the API
+ * reads the session running, which opens the chat; the chat asks for every later pass itself
+ * (`ChatConnect`), only while the session runs. The read that finds it ended drops the pass, which
+ * unmounts the chat and closes its connection, and nothing reconnects. A read that fails while the API
  * is out keeps the session as it was read, saying when (`keepsShownOn`); any other refusal (gone,
  * signed out, another workspace) shows instead, and a running chat goes with its pass.
  */
@@ -66,7 +81,7 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
       const pass = await cloudSessionsService.issuePass(workspace, sessionId);
       if (!current()) return null;
       if (pass.kind === 'issued') {
-        setAccess({ kind: 'open', pass: pass.pass.pass, hostUrl: pass.pass.hostUrl });
+        setAccess({ kind: 'open', pass: pass.pass });
       } else if (pass.kind !== 'not-found') {
         setAccess({ kind: 'refused', message: messageForPassAnswer(pass) });
       }
@@ -76,23 +91,19 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
     return sessionPollIntervalMs(session);
   });
 
-  /** The chat's `onPassExpired`: a new pass from the API, only while the session runs. */
-  const renewPass = async (): Promise<string> => {
-    const shown = latest.current.view;
-    if (shown.kind !== 'shown' || !shouldRenewPass(shown.session.status)) {
-      throw new Error(messageForPassAnswer({ kind: 'not-found' }));
-    }
-    try {
-      return await cloudSessionsService.renewPass(workspace, sessionId);
-    } catch (error) {
-      // The session has most likely ended: read it now, so the chat goes without waiting. Its
-      // pass is dropped, so a session still running gets a new one from that read (or a later
-      // one, at the poll's pace), never from a loop of the chat's own.
-      setAccess({ kind: 'none' });
-      readNow();
-      throw error;
-    }
-  };
+  /** What the chat asks of the page, the same object while the session's page is shown. */
+  const connect = useMemo<ChatConnect>(
+    () => ({
+      workspace,
+      mayRenew: () => {
+        const shown = latest.current.view;
+        return shown.kind === 'shown' && shouldRenewPass(shown.session.status);
+      },
+      // The session has most likely ended: read it now, so the chat goes without waiting.
+      onNoPass: () => readNow(),
+    }),
+    [workspace, readNow],
+  );
 
   /**
    * A session the page learned of itself, a stop's answer: shown at once with no chat, then read
@@ -104,5 +115,5 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
     readNow();
   };
 
-  return { view, access, readNow, renewPass, showStopped };
+  return { view, access, readNow, connect, showStopped };
 }

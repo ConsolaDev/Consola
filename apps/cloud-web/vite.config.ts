@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
+import { imageSourcePolicy } from './src/domain/contentSecurity';
 
 function commit(): string {
   try {
@@ -16,26 +17,62 @@ function commit(): string {
   }
 }
 
+/** The workspace's packages, which the build bundles from their source or their own builds. */
+const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'packages');
+
+/** The folder under `packages/` a module of the bundle is in, or null for one outside it. */
+function packageFolderOf(id: string): string | null {
+  const inside = relative(PACKAGES, id.split('?')[0] ?? id);
+  if (inside.startsWith('..') || isAbsolute(inside)) return null;
+  return inside.split(sep)[0] || null;
+}
+
 /**
- * Ships `@consola/agent-ui`'s notices beside the chat the build bundles from its `dist/`, as
- * `agent-ui/THIRD-PARTY-NOTICES` and `agent-ui/LICENSE` (that package's `AGENTS.md`,
- * "Build"): this app's own licence tooling sees one MIT package, never the packages
- * inside it.
+ * Ships the licence of every workspace package the build bundles that is not AGPL like this app,
+ * as `notices/<package>/LICENSE`. The forks of t3's code the chat bundles
+ * (`@consola/conversation`, `@consola/conversation-client`, `@consola/harness-core`) are MIT
+ * under t3's notice, which goes with every copy of them, the page's included.
  */
-function agentUiNotices(): Plugin {
+function workspaceNotices(): Plugin {
   return {
-    name: 'consola:agent-ui-notices',
+    name: 'consola:workspace-notices',
     apply: 'build',
     generateBundle() {
-      const dist = dirname(createRequire(import.meta.url).resolve('@consola/agent-ui'));
-      const notices = [
-        [join(dist, 'THIRD-PARTY-NOTICES'), 'agent-ui/THIRD-PARTY-NOTICES'],
-        [join(dist, '..', 'LICENSE'), 'agent-ui/LICENSE'],
-      ];
-      for (const [from, fileName] of notices) {
-        this.emitFile({ type: 'asset', fileName, source: readFileSync(from, 'utf8') });
+      const folders = new Set<string>();
+      for (const id of this.getModuleIds()) {
+        const folder = packageFolderOf(id);
+        if (folder) folders.add(folder);
+      }
+      for (const folder of [...folders].sort()) {
+        const manifest = JSON.parse(
+          readFileSync(join(PACKAGES, folder, 'package.json'), 'utf8'),
+        ) as { name: string; license?: string };
+        const licence = join(PACKAGES, folder, 'LICENSE');
+        if (manifest.license?.startsWith('AGPL') || !existsSync(licence)) continue;
+        this.emitFile({
+          type: 'asset',
+          fileName: `notices/${manifest.name}/LICENSE`,
+          source: readFileSync(licence, 'utf8'),
+        });
       }
     },
+  };
+}
+
+/**
+ * The page's content security policy for images (`domain/contentSecurity.ts`), written into
+ * `index.html`: a wall behind the chat's own image policy.
+ */
+function imagePolicy(): Plugin {
+  return {
+    name: 'consola:image-policy',
+    transformIndexHtml: () => [
+      {
+        tag: 'meta',
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: imageSourcePolicy() },
+        injectTo: 'head-prepend',
+      },
+    ],
   };
 }
 
@@ -48,7 +85,7 @@ function agentUiNotices(): Plugin {
 const COMMONJS_LINKED = ['@consola/factory-spec'];
 
 export default defineConfig({
-  plugins: [react(), agentUiNotices()],
+  plugins: [react(), imagePolicy(), workspaceNotices()],
   optimizeDeps: { include: COMMONJS_LINKED },
   build: {
     commonjsOptions: { include: [/packages\/factory-spec\//, /node_modules/] },

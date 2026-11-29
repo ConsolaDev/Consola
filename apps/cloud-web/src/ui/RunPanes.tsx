@@ -147,7 +147,7 @@ export function RequestPane({
 /**
  * A request's conversation with the orchestrator. A request that runs in a cloud session (an
  * agent run, `conversation` set) holds that session here (`SessionConversation`): while it runs,
- * its chat, `AgentChat`, in a frame of its own, with the request as its first message and the
+ * its chat (`SessionChat`), in a frame of its own, with the request as its first message and the
  * runner's report of the agents it dispatched above it; once it has ended, the request as it was
  * sent, the session's words and that report. Any other request (`conversation === null`) shows
  * what the API holds, the request as the person gave it and its open question's time and
@@ -223,7 +223,7 @@ function SessionHeld({
   members: WorkspaceMember[] | null;
   now: number;
 }) {
-  const { view, access, readNow, renewPass } = useCloudSession(workspace, sessionId);
+  const { view, access, readNow, connect } = useCloudSession(workspace, sessionId);
   const session = view.kind === 'shown' ? view.session : null;
   const running = session !== null && sessionScreen(session).kind === 'running';
   return (
@@ -255,7 +255,7 @@ function SessionHeld({
           <SessionConversation
             session={session}
             access={access}
-            renewPass={renewPass}
+            connect={connect}
             onRetry={readNow}
           />
         </div>
