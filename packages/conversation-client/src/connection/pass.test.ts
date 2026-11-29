@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
@@ -104,12 +105,64 @@ describe("the pass keeper", () => {
     }),
   );
 
-  it.effect("logs a failed renewal without the pass, and keeps waiting", () =>
+  it.effect("renews no sooner than five seconds after its session opened", () =>
+    Effect.gen(function* () {
+      const issued = yield* Ref.make<Array<string>>([]);
+      // A pass of four seconds would be renewed after three.
+      const keeper = yield* makePassKeeper(providerOf(issued, 4));
+      const pass = yield* keeper.current;
+      const renewal = yield* Effect.forkChild(keeper.renewed(pass));
+      yield* TestClock.adjust("4999 millis");
+      expect(yield* Ref.get(issued)).toHaveLength(1);
+      yield* TestClock.adjust("1 milli");
+      yield* Fiber.join(renewal);
+      expect(yield* Ref.get(issued)).toHaveLength(2);
+    }),
+  );
+
+  it.effect("tries a failed renewal again, and ends once the app answers", () =>
+    Effect.gen(function* () {
+      const issued = yield* Ref.make<Array<string>>([]);
+      const asks = yield* Ref.make(0);
+      // The app fails the first renewal (the second time it is asked), then answers.
+      const blip = Ref.updateAndGet(asks, (count) => count + 1).pipe(
+        Effect.flatMap((count) =>
+          count === 2
+            ? Effect.fail(new ConnectionTransientError({ reason: "network", detail: "a blip" }))
+            : providerOf(issued, 300),
+        ),
+      );
+      const logs: Array<unknown> = [];
+      yield* Effect.gen(function* () {
+        const keeper = yield* makePassKeeper(blip);
+        const pass = yield* keeper.current;
+        const renewal = yield* Effect.forkChild(keeper.renewed(pass));
+        yield* TestClock.adjust("270 seconds");
+        expect(renewal.pollUnsafe()).toBeUndefined();
+        expect(yield* Ref.get(asks)).toBe(2);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(renewal);
+        expect(Redacted.value(yield* keeper.current)).toBe((yield* Ref.get(issued))[1]);
+      }).pipe(
+        Effect.provide(
+          Logger.layer([Logger.make(({ message }) => logs.push(message))], {
+            mergeWithExisting: false,
+          }),
+        ),
+      );
+      expect(yield* Ref.get(asks)).toBe(3);
+      expect(logs).toEqual([]);
+    }),
+  );
+
+  it.effect("tries again with a doubling wait while time remains, then logs once without the pass", () =>
     Effect.gen(function* () {
       const logs: Array<string> = [];
       const issued = yield* Ref.make<Array<string>>([]);
+      const askedAt: Array<number> = [];
       const failing = Effect.gen(function* () {
         if ((yield* Ref.get(issued)).length > 0) {
+          askedAt.push((yield* Clock.currentTimeMillis) / 1000);
           return yield* new ConnectionTransientError({
             reason: "network",
             detail: "cloud-api did not answer.",
@@ -121,7 +174,7 @@ describe("the pass keeper", () => {
         const keeper = yield* makePassKeeper(failing);
         const pass = yield* keeper.current;
         const renewal = yield* Effect.forkChild(keeper.renewed(pass));
-        yield* TestClock.adjust("280 seconds");
+        yield* TestClock.adjust("10 minutes");
         expect(renewal.pollUnsafe()).toBeUndefined();
       }).pipe(
         Effect.provide(
@@ -137,6 +190,8 @@ describe("the pass keeper", () => {
           ),
         ),
       );
+      // At 270 s, then 1, 2, 4, 8 and 8 seconds on, the last no later than 3 s before 300 s.
+      expect(askedAt).toEqual([270, 271, 273, 277, 285, 293]);
       expect(logs).toHaveLength(1);
       expect(logs[0]).toContain("could not be renewed");
       for (const pass of yield* Ref.get(issued)) {

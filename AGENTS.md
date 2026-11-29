@@ -527,7 +527,8 @@ bundle holds its JavaScript, never its native executables, and no browser bundle
 `packages/conversation-client` (`@consola/conversation-client`, MIT, t3's `LICENSE`), the
 headless client (42.24): a fork of `client-runtime`'s thread path (sign-in with a pass,
 reconnect, resume from the last sequence, resend by `commandId`, the presentation helpers and
-the MCP app host), with the pass the app's provider hands in held in memory, renewed before it
+the MCP app host; since 42.27, an ended session read from its stored record, through a port the
+app hands in), with the pass the app's provider hands in held in memory, renewed before it
 runs out and sent only to an https origin, http on loopback, or the session gateway's address
 for the session (42.25), or, with no pass, over a `MessagePort` the app relays to its host, as
 the desktop's main will to the machine host (42.26), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
@@ -1829,8 +1830,10 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
   a fork of t3's code that keeps t3's notice), integration manifest
   formats: anything a third party compiles against gets its own MIT `LICENSE`
   and `"license": "MIT"`, so plugin and integration authors choose their own
-  license. Such a package must not import from `apps/*` — that would pull
-  AGPL code into it.
+  license. Such a package's source must not import from `apps/*` — that
+  would pull AGPL code into it. Its tests may, through a devDependency
+  (`@consola/conversation-client`'s `gateway.test.ts` runs
+  `apps/session-gateway`): tests are not part of what the package hands out.
 - **A server people use over the network offers its source** (AGPL §13). The
   cloud web app links to the source of the commit it is running.
 - **Dependencies must be AGPL-compatible**: MIT, ISC, BSD, Apache-2.0,

@@ -48,6 +48,8 @@ const WAIT = Duration.seconds(90);
 const PASS_LIFETIME_SECONDS = 8;
 /** How many renewals the conversation is followed across. */
 const RENEWALS = 3;
+/** How long each of the fixture's recorded frames waits before the host emits it. */
+const REPLAY_PACE_MS = 1_500;
 
 /** A session's address tag as the API makes it (`apps/cloud-api`'s `gatewayAddresses`). */
 const addressTag = (sessionId: string) => {
@@ -85,7 +87,7 @@ const startCloudSession = Effect.fn("startCloudSession")(function* (sessionId: s
   const passPublicKeyFile = join(keys, "pass-public-key.pem");
   writeFileSync(passPublicKeyFile, publicKey.export({ type: "spki", format: "pem" }));
 
-  const host = yield* startReplayHost(sessionId, { passPublicKeyFile });
+  const host = yield* startReplayHost(sessionId, { passPublicKeyFile, paceMs: REPLAY_PACE_MS });
   const api = yield* Effect.acquireRelease(
     Effect.promise(() => startFakeApi()),
     (started) => Effect.promise(() => started.stop()),
@@ -168,9 +170,12 @@ describe.runIf(LOCALHOST_RESOLVES)("a conversation through the session gateway",
               Stream.runHead,
             );
 
-          // The first renewal, then the message, whose run streams over the renewed socket.
+          // The first renewal, then the message. Its run streams for about nine seconds (six frames,
+          // `REPLAY_PACE_MS` apart), and a renewal comes every six, so its socket is swapped
+          // while the run is going.
           yield* generation(2);
           yield* thread.live;
+          const sentOn = (yield* SubscriptionRef.get(supervisor.state)).generation;
           yield* startThreadTurn({
             threadId,
             message: {
@@ -193,6 +198,16 @@ describe.runIf(LOCALHOST_RESOLVES)("a conversation through the session gateway",
             Stream.runHead,
             Effect.map(Option.getOrThrow),
           );
+          // The run ended on a later socket than it started on, and the thread was reconnecting
+          // while the run was still going.
+          expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBeGreaterThan(sentOn);
+          expect(
+            threadStates.some(
+              (state) =>
+                state.status === "reconnecting" &&
+                (state.stream.projection?.runs.some((run) => run.status !== "completed") ?? false),
+            ),
+          ).toBe(true);
 
           // More renewals: each one a new socket, and the thread picks up where it was.
           yield* generation(RENEWALS + 1);
@@ -210,9 +225,15 @@ describe.runIf(LOCALHOST_RESOLVES)("a conversation through the session gateway",
           expect(items.slice(0, endedItems.length)).toEqual(endedItems);
           expect(new Set(items).size).toBe(items.length);
           expect(resumed.stream.projection?.runs.map((run) => run.status)).toEqual(["completed"]);
+          // The message was applied once, and so was the answer: one of each, its text once.
           expect(
             resumed.stream.projection?.turnItems.filter((item) => item.type === "user_message"),
           ).toHaveLength(1);
+          const answers = (resumed.stream.projection?.turnItems ?? []).flatMap((item) =>
+            item.type === "assistant_message" ? [item.text ?? ""] : [],
+          );
+          expect(answers).toHaveLength(1);
+          expect(answers[0]?.split(ASSISTANT_TEXT)).toHaveLength(2);
         }).pipe(Effect.provide(client), Effect.timeout(WAIT));
 
         // Each socket was replaced before its pass ran out: no failure, no backoff, no refusal.
@@ -222,9 +243,20 @@ describe.runIf(LOCALHOST_RESOLVES)("a conversation through the session gateway",
         const passes = yield* Ref.get(issued);
         expect(passes.length).toBeGreaterThanOrEqual(RENEWALS + 1);
         expect(new Set(passes).size).toBe(passes.length);
-        // The thread's sequence never went back.
+        // Events arrived once and in order: the thread's sequence never went back, and each state's
+        // items begin with the last one's, so none was dropped, moved or added twice.
         const sequences = threadStates.map((state) => state.stream.sequence);
         expect(sequences).toEqual([...sequences].sort((a, b) => a - b));
+        const itemLists = threadStates.flatMap((state) =>
+          state.stream.projection === null || state.stream.projection === undefined
+            ? []
+            : [state.stream.projection.turnItems.map((item) => item.id)],
+        );
+        for (const [index, items] of itemLists.entries()) {
+          const before = itemLists[index - 1] ?? [];
+          expect(items.slice(0, before.length)).toEqual(before);
+          expect(new Set(items).size).toBe(items.length);
+        }
         // The gateway carried it all, and neither side wrote a pass down.
         expect(cloud.api.asked.routes).toContain(sessionId);
         const written = [...logs, ...cloud.logged].join("\n");
