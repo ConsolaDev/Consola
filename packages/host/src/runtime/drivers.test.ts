@@ -115,9 +115,9 @@ describe('what the host hands the orchestration of its harnesses', () => {
 
   it("knows Claude's refusals before a prompt, Codex's unanswered requests and an ACP reload", () => {
     const tagged = (_tag: string) => ({ _tag });
-    expect(
-      HOST_TURN_FAILURES.refusedBeforePrompt(tagged('ClaudeSettingsLaunchArgError')),
-    ).toBe(true);
+    expect(HOST_TURN_FAILURES.refusedBeforePrompt(tagged('ClaudeSettingsLaunchArgError'))).toBe(
+      true,
+    );
     const queryEnded = (detail: string) =>
       new ProviderAdapter.ProviderAdapterProtocolError({
         driver: DRIVER_KIND_BY_HARNESS.claude,

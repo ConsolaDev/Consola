@@ -6,7 +6,10 @@ import {
 import { ProviderDriverKind } from '@consola/conversation';
 import type { ModelSelection } from '@consola/conversation';
 import { acpRegistryClient } from '@consola/harness-acp-registry/client';
-import { AcpRegistryDriver, acpNativeSessionLoadFailed } from '@consola/harness-acp-registry/server';
+import {
+  AcpRegistryDriver,
+  acpNativeSessionLoadFailed,
+} from '@consola/harness-acp-registry/server';
 import type { AcpRegistryDriverEnv } from '@consola/harness-acp-registry/server';
 import { claudeClient } from '@consola/harness-claude/client';
 import {
@@ -121,7 +124,7 @@ export function titleModelSelection(spec: SessionSpec): ModelSelection {
  * OpenCode's server password goes only to the server address it was saved for, as t3's
  * `settingsSecrets.ts` held.
  */
-export const HOST_SETTINGS_FORMS: ReadonlyArray<ProviderSettingsForm> = [
+export const HOST_SETTINGS_FORMS: readonly ProviderSettingsForm[] = [
   codexClient,
   claudeClient,
   { ...openCodeClient, secretDestination: ['serverPassword', 'serverUrl'] },
@@ -144,6 +147,6 @@ export const HOST_TURN_FAILURES: ProviderTurnFailuresShape = combineHarnessFailu
  * The registered harnesses' rules for their part of a fetched model manifest
  * (`ModelManifestChecks`): Claude's adapter metadata.
  */
-export const HOST_MANIFEST_CHECKS: ReadonlyArray<ModelManifestCheck> = [
+export const HOST_MANIFEST_CHECKS: readonly ModelManifestCheck[] = [
   { expected: 'valid Claude adapter metadata', check: hasValidClaudeManifestAdapters },
 ];

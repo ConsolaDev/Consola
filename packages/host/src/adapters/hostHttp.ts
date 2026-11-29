@@ -60,7 +60,10 @@ import * as HttpMiddleware from 'effect/http/HttpMiddleware';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as Schema from 'effect/Schema';
-import { browserApiCorsAllowedHeaders, browserApiCorsAllowedMethods } from '@consola/orchestration/httpCors.ts';
+import {
+  browserApiCorsAllowedHeaders,
+  browserApiCorsAllowedMethods,
+} from '@consola/orchestration/httpCors.ts';
 import { computeLatestLocalTurnOrdinal } from '@consola/orchestration/orchestration-v2/threadHistoryPaging.ts';
 import { boundedSnapshotResponseFields } from '@consola/orchestration/orchestration-v2/ThreadStream.ts';
 import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';

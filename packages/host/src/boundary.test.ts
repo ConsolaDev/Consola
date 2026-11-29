@@ -590,7 +590,11 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@consola/harness-testing/replayWorkspace', false],
     ['runtime/x.ts', '@consola/harness-claude/testing', false],
     ['runtime/x.ts', '@consola/orchestration/testing', false],
-    ['runtime/x.ts', '@consola/orchestration/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
+    [
+      'runtime/x.ts',
+      '@consola/orchestration/orchestration-v2/testkit/ProviderReplayHarness.ts',
+      false,
+    ],
     ['runtime/x.ts', '@consola/orchestration/mcp/McpSessionRegistry.testkit.ts', false],
     // The protocol clients forked out of the copy are Consola packages, which no ring names: the
     // harnesses that speak them will import them, not the host.

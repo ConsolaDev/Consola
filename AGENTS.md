@@ -96,9 +96,10 @@ Antigravity's harness on `harness-acp`, out of t3's lifted server; no host
 registers it yet),
 `packages/harness-codex` (`@consola/harness-codex`, MIT, the Codex harness,
 forked out of t3's lifted server),
-`packages/runner` (`@consola/runner`, AGPL, a
 `packages/harness-claude` (`@consola/harness-claude`, MIT, Claude as a harness,
-forked out of t3's lifted server), `packages/runner` (`@consola/runner`, AGPL, a
+forked out of t3's lifted server), `packages/orchestration`
+(`@consola/orchestration`, MIT, t3's orchestration, what was left of its lifted
+server, naming no harness), `packages/runner` (`@consola/runner`, AGPL, a
 workspace's runner, which starts every cloud session's sandbox), `packages/host`
 (`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
@@ -502,9 +503,10 @@ client side (`client`: Codex's label and settings form; `settings`) and a replay
 `packages/harness-antigravity` (`@consola/harness-antigravity`, MIT, t3's `LICENSE`),
 Antigravity's harness (42.13): the Antigravity files of t3's lifted server (its adapter and
 driver over `harness-acp`, sign-in, managed runtime, status probe, skills, usage reader and text
-generation) with t3's tests of them, a browser-safe `client` and `settings`, and a `server`
-entry point that no host registers yet, importing no workspace package but `harness-acp`,
-`acp-protocol`, `harness-core` and `conversation` (its `boundary.test.ts`). And two more (42.10):
+generation) with t3's tests of them, a browser-safe `client` and `settings`, a `server`
+entry point that no host registers yet and a test kit (`testing`) the orchestration's registry
+tests run it on, importing no workspace package but `harness-acp`, `acp-protocol`,
+`harness-core` and `conversation` (its `boundary.test.ts`). And two more (42.10):
 `packages/harness-muse` (`@consola/harness-muse`, MIT, t3's `LICENSE`), t3's `provider-muse`
 over the Muse SDK (MIT), and `packages/harness-cursor`
 (`@consola/harness-cursor`, MIT, t3's `LICENSE`), t3's `provider-cursor` over the Cursor SDK,
@@ -512,15 +514,25 @@ which is closed source: an ordinary npm dependency, which only Cursor's `server/
 run time ("Licensing"). Each imports no workspace package but `harness-core` and `conversation`,
 and `harness-testing` in its tests, and its client side (`client`, `settings`: its label, icon
 and settings form, and Cursor's usage windows) loads in a browser (its `boundary.test.ts`). The
-host registers neither: t3's lifted server still lists both drivers, so the host's bundle stubs
-`@consola/harness-cursor/server*` and holds no Cursor SDK (`packages/host/AGENTS.md`). And
+host registers neither, and nothing it bundles reaches them: its bundle refuses
+`@consola/harness-cursor` and holds no Cursor SDK (`packages/host/AGENTS.md`). And
 `packages/harness-claude` (`@consola/harness-claude`, MIT, t3's `LICENSE`), Claude as a harness
 (42.11): t3's Claude adapter and driver over the Claude Agent SDK, pulled out of the lifted
 server, its reach into the server turned into `harness-core`'s port and helpers, with a
 browser-safe `client` entry (Claude's label and settings form) and a replay kit (`testing`). It
-imports no workspace package but `harness-core` and `conversation`, and no file of the lifted
-server (its `boundary.test.ts`); the lifted server imports it, and the orchestrator's replay
-scenarios stay with the orchestration. The SDK is an ordinary dependency of it: the session host's
+imports no workspace package but `harness-core` and `conversation`, and no file of the
+orchestration (its `boundary.test.ts`); the orchestrator's replay scenarios stay with the
+orchestration, over its `testing` kit. And `packages/orchestration` (`@consola/orchestration`,
+MIT, t3's `LICENSE`), t3's orchestration (42.14): what was left of t3's lifted server
+(`vendor/t3code/apps/server`, gone with `server-orchestration`) cut down to `orchestration-v2`,
+its persistence, the git it runs and its MCP apps, which turns harness events into the thread's
+record. It names no harness: the host registers the harnesses and hands in their drivers and
+what the orchestration asks of them (ports with defaults that know none), and its
+`boundary.test.ts` walks every chain from its source through the workspace packages it imports,
+refusing any `harness-*` but `harness-core` and both agent SDKs (a harness's `testing` kit is
+allowed in its tests). It still imports `contracts`, `shared`, `source-control-*`,
+`secret-provider-*`, `ssh` and `tailscale` from the copy, which 42.54 (CON-222) cuts
+(`packages/orchestration/AGENTS.md`). The SDK is an ordinary dependency of it: the session host's
 bundle holds its JavaScript, never its native executables, and no browser bundle holds it. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
@@ -528,8 +540,9 @@ Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages 
 copy:
 `packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
 serves t3's RPC behind a session pass, the Consola packages it imports being
-`@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core` and the harnesses
-it registers that have left the copy (`@consola/harness-acp-registry`,
+`@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core`,
+`@consola/orchestration` and the harnesses it registers that have left the copy
+(`@consola/harness-acp-registry`,
 `@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`,
 `@consola/harness-pi`), and, in its tests, `@consola/harness-testing` and their replay kits, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),

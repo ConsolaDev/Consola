@@ -1,0 +1,177 @@
+# AGENTS.md
+
+This file guides coding agents working in `packages/orchestration`
+(`@consola/orchestration`). `CLAUDE.md` imports it with `@AGENTS.md`, so Claude
+Code reads it too. The repository's guide is the root `AGENTS.md`. Paths below
+are relative to `packages/orchestration`.
+
+## What it is
+
+t3code's orchestration: what turns a harness's events into a thread's record.
+Its core is t3's `orchestration-v2` (the orchestrator, the event ingestion, run
+execution, provider sessions, the effect worker, title generation, the
+projections and their stores), with its persistence (`persistence/`, SQLite),
+the git it runs (`git/`, `vcs/`, `checkpointing/`, `workspace/`), its MCP apps
+(`mcpApps/`: it saves an app's document, `McpAppSnapshot.ts`, and answers the
+app's tool calls and context updates through the harness that ran the tool,
+`McpAppRequests.ts`, `McpAppModelContext.ts`), and the server pieces those
+reach (`config.ts`, `serverSettings.ts`, `provider/`'s registry, hydration and
+host, `policy/`, `project/`, `textGeneration/`, …).
+
+It is what was left of t3's server, which Track 0 lifted into
+`vendor/t3code/apps/server` (the `t3` package) and re-exported from
+`@t3tools/server-orchestration`, once Claude, Codex and Antigravity had left it
+for their harnesses. 42.14 (Linear CON-182) of project 42 ("The t3 fork") moved
+the tree here whole, at the same layout, and cut it down: both of those are
+gone. It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code
+(root `AGENTS.md`, "Licensing").
+
+`package.json`'s `version` is `0.1.13`, t3's server version at the last copy:
+the files that report the server's version read it (`../package.json`), and
+the host (`T3_SERVER_VERSION`) and agent-ui (`T3_APP_VERSION`) check theirs
+against it.
+
+## It names no harness
+
+The host registers the harnesses and hands them in, so no import of the
+orchestration can reach a harness or a closed-source SDK by accident. t3's
+server named every harness; where it did, it now asks the host:
+
+- **Drivers.** `provider/builtInDrivers.ts` is gone. Hydration takes its
+  drivers from the caller: `ProviderInstanceRegistryHydration.layer({ drivers,
+  infrastructure, includes })`, where `infrastructure` is what the drivers'
+  adapters need that only their harnesses make (Claude's query runner, Codex's
+  app-server client factory, the ACP registry's catalog), and
+  `deriveProviderInstanceConfigMap(settings, drivers)`.
+  `ProviderOrchestrationAdapterInfrastructure.ts` keeps only the id allocator,
+  so the chain t3 had from `RunExecutionService` to the Cursor SDK is cut.
+- **Ports the host fills**, each a `Context.Reference` whose default knows no
+  harness:
+  - `orchestration-v2/ProviderTurnFailures.ts`: what a harness knows of its own
+    failures, which a turn's start reads (a refusal before the prompt, a
+    request it may have acted on, a failed native session reload, a failure
+    code such as Codex's `invalid_encrypted_content`). By default none.
+  - `provider/ProviderSettingsCatalog.ts`: each registered harness's settings
+    form (its client entry's driver kind, label, settings schema and default
+    instance, and a secret's destination field): which instance fields are
+    secrets (`settingsSecrets.ts`, which keeps them out of the settings file
+    and redacts them for clients) and which drivers a managed policy may name
+    (`policy/managedProviders.ts`). By default none, so a host hands in a form
+    for every driver it registers.
+  - `provider/ModelManifest.ts`'s `ModelManifestChecks`: a harness's rule for
+    its part of a fetched or cached manifest (Claude's adapter metadata). The
+    bundled manifest is not checked here.
+  - `terminal/Manager.ts`'s `TerminalProviderEnvironment`: what a harness adds
+    to a terminal opened for one of its instances, and the managed install
+    folders on its `PATH`. By default none; the session host runs no t3
+    terminal (its `TerminalManager` is a stand-in), so it fills none.
+- **The usage hub** (t3's CLIProxyAPI usage sources, `usage/UsageLimitSources.ts`
+  and `cliproxyApi.ts`), which no host composes, is gone; its reset fallback,
+  which the ingestion reads, is `usage/UsageLimitResetFallback.ts`.
+
+The session host's composition is `packages/host/src/runtime/orchestration.ts`
+(`packages/host/AGENTS.md`, "The thread runtime"), its harnesses and what it
+hands in are `runtime/drivers.ts`.
+
+## Its entry points
+
+Every source file, by its path under `src/`
+(`@consola/orchestration/orchestration-v2/Orchestrator.ts`), as the host named
+the lifted files (`t3/<path>`) before, and `./testing` (`src/testing.ts`), the
+replay test kit server-orchestration exported (`runOrchestratorV2Scenario`
+and the scenario types, `ProviderReplayHarness`, `ProviderReplayFixtures`,
+`ProjectionReplay`, `ReplayFixtureShared`, `ORCHESTRATOR_REPLAY_FIXTURES`).
+A module under `testkit/`, a `….testkit.ts` and `./testing` are test kits: the
+host's boundary test lets only its tests and `testing` ring name them.
+
+## What it cut, and what is left for 42.54
+
+Gone with the move (42.14): t3's production composition (`runtimeLayer.ts`'s
+`layerProduction`, which only t3's server ran) and every file only it reached
+(agent session scan and import, workflows, scheduled tasks' service, guest
+shares, worktree branch sync, usage-limit recovery, feedback, issue trackers'
+services, peer links, the MCP toolkits no host serves, the preview browser,
+HTML render, scratch thread promotion, …); agent MCP sign-in
+(`mcpApps/McpSignIn.ts`), left behind as 42.50 (CON-218) decided; the dev
+replay agent; and then every file nothing reached from the host's imports,
+`./testing` and the tests. What is here is that closure.
+
+What it still imports of t3's copy (`vendor/t3code`), which 42.54 (CON-222)
+cuts (the boundary test's `LEFT_BEHIND`):
+
+- `@t3tools/contracts` and `@t3tools/shared`, everywhere: the parts of the wire
+  and the Node helpers not yet split by side. `shared`'s Node half has not
+  moved here yet; 42.54 moves what the orchestration uses.
+- `@t3tools/source-control-*` (core, definitions and the eight forges): the git
+  it runs and the pull request views over the forges, in `git/GitManager.ts`,
+  `vcs/GitVcsDriver.ts`, `vcs/VcsProcess.ts`, `project/RepositoryIdentityResolver.ts`,
+  `orchestration-v2/Orchestrator.ts`, `orchestration-v2/PullRequestSyncReactor.ts`,
+  `pullRequest/` and `sourceControl/`. Consola has its own GitHub connection;
+  the git it runs moves here, the forges go.
+- `@t3tools/secret-provider-*` (core, definitions, 1Password): secret references
+  in settings, in `secrets/`, `provider/ProviderInstanceRegistry.ts`,
+  `textGeneration/TextGenerators.ts`, `sourceControl/sourceControlHostSecrets.ts`,
+  `sourceControl/ServerSourceControlHost.ts` and `device/`.
+- `@t3tools/ssh` and `@t3tools/tailscale`: t3's devices (`device/`) and the
+  managed policy's limits (`policy/managedLimits.ts`).
+- Issue trackers (`@t3tools/issue-tracker-*`) and t3's workflows: no longer
+  imported (their files went with `layerProduction`).
+
+## The rule
+
+`src/boundary.test.ts` enforces it from the syntax tree:
+
+- a source file imports, among packages, only what it builds on
+  (`@consola/harness-core`, `@consola/conversation`, `effect`,
+  `@effect/platform-node`, `@effect/platform-node-shared`), its libraries
+  (`@ff-labs/fff-node`, `character-entities`, `character-entities-legacy`,
+  `ffi-rs`), Node's builtins by their `node:` names, and the parts left behind
+  (above); never a `@consola/harness-*` package but harness-core, the Claude
+  Agent SDK or the Cursor SDK, and never test code;
+- test code (the tests, `testkit/`, `*.testkit.ts`, `src/testing/`,
+  `src/testing.ts`) may also import its `devDependencies` (the test runners,
+  `@consola/harness-testing`, `@consola/codex-protocol`, `client-runtime`'s
+  reducer), and a harness by its `testing` entry alone
+  (`@consola/harness-claude/testing`, `harness-codex/testing`,
+  `harness-antigravity/testing`), never its `server` or `client`;
+- from every source file, through each workspace package it imports and every
+  file those reach, no chain imports a harness or an agent SDK;
+- every Effect key starts with `@consola/orchestration/` (effect-tsgo's
+  `deterministicKeys` checks the path part too);
+- `package.json` is private and MIT, and its `dependencies` name no harness,
+  no SDK and nothing off those lists.
+
+## Its tests
+
+The ingestion, projection and run tests of the lifted tree
+(`orchestration-v2/*.test.ts`), the replay scenarios
+(`orchestration-v2/testkit/fixtures/<scenario>/`: each scenario's input and,
+per driver, its transcript and expected projection, paired in
+`fixtures/index.ts`; only Claude's and Codex's transcripts were lifted) run
+through the orchestrator by `ClaudeReplayFixtures.integration.test.ts` and
+`CodexReplayFixtures.integration.test.ts` (over
+`ClaudeOrchestratorReplayHarness.ts` and `CodexOrchestratorReplayHarness.ts`,
+which wrap each harness's replay kit), the cases of the harnesses' tests that
+need the orchestrator (`ClaudeOrchestration.integration.test.ts`,
+`CodexReplayRuns.integration.test.ts`), the registry's merges of Antigravity's
+snapshots (`provider/ProviderRegistry.antigravity.test.ts`, from t3's
+`AntigravityProvider.test.ts` at `c1bc3845`), text generation's routing
+(`textGeneration/TextGeneration.test.ts`) and the manifest's fallback to its
+bundled policy (`provider/ModelManifest.test.ts`).
+
+The toolchain is t3's, as the harnesses': Effect 4, Vite+ for tests and
+`effect-tsgo` for types, over the vendored `tsconfig.base.json` with a copy of
+t3's Effect rules (`tsconfig.effect.json`); `vite.config.ts` keeps t3's test
+settings and its setup files (`src/testing/`).
+
+```bash
+pnpm --filter @consola/orchestration test        # vp test run
+pnpm --filter @consola/orchestration typecheck   # effect-tsgo tsrs --noEmit
+```
+
+It is not under `vendor/`, so CI checks it in the per-package matrix
+(`.github/scripts/ci-scope.mjs`) and `pnpm test` runs it. Biome, Oxlint and
+CodeQL skip it, as they skip the other forks, until 42.52 (CON-220)
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`). t3's
+names (`T3 Code`, `t3-` folders, `_t3/` option ids) stay until 42.51
+(CON-219).
