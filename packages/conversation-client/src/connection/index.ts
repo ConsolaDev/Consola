@@ -12,3 +12,15 @@ export * from "./model.ts";
 export * as EnvironmentSupervisor from "./supervisor.ts";
 export * as Wakeups from "./wakeups.ts";
 export { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
+export {
+  type HostAddressOptions,
+  type HostAddressRefusal,
+  isLoopbackHost,
+  readHostAddress,
+} from "./address.ts";
+export {
+  type PassProvider,
+  passLifetimeMs,
+  RENEW_BEFORE_EXPIRY_MS,
+  renewalTimeMs,
+} from "./pass.ts";

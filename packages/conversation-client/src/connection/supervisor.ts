@@ -5,7 +5,8 @@
  * when the app returns or the network changes instead of replacing a healthy socket, replaces a
  * socket that went silent while its host still answers, and parks on a blocked connection (a
  * refused pass), with no attempt of its own, until the app retries (`retryNow`), a wake-up or a
- * network change. A request's session (`session`) and the state the view shows (`state`) are
+ * network change. A lease whose credential is renewed before it runs out (`renewed`) is replaced
+ * by a session on the new one, at once and with no failure counted. A request's session (`session`) and the state the view shows (`state`) are
  * `SubscriptionRef`s, as in t3.
  *
  * t3's routes are left behind with T3 Connect: a catalog entry's saved routes, the preference for
@@ -685,10 +686,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       retryAt: null,
     });
 
-    const connectedExit = yield* Effect.raceFirst(
+    // A renewed credential replaces the session as a silent socket is replaced: at once, with
+    // the retry ladder reset, since nothing failed.
+    const connectedExit = yield* Effect.raceAllFirst([
       connectedLease.session.closed,
       monitorConnectedLease(connectedLease),
-    ).pipe(Effect.exit);
+      (connectedLease.renewed ?? Effect.never).pipe(Effect.as(true)),
+    ]).pipe(Effect.exit);
     const connectedForMs = (yield* Clock.currentTimeMillis) - connectedAt;
     if (Exit.isSuccess(connectedExit)) {
       return {

@@ -6,7 +6,8 @@
  * DPoP, T3 Connect's relay, pairing and the analytics fields t3's client adds to a socket URL are
  * left behind. Requests go through Effect's `HttpClient`, which the app hands in (the page's
  * `fetch`, or Node's), so this file reaches no network itself. The pass travels only in the
- * request's `Authorization` header, never in a URL, a log or an error.
+ * request's `Authorization` header, never in a URL, a log or an error, and is handed in
+ * `Redacted`; the header is among those the client's trace redacts, whatever the app's list says.
  */
 import { msg } from "../i18n.ts";
 import * as Duration from "effect/Duration";
@@ -17,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Headers from "effect/http/Headers";
 
 import { MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
@@ -201,7 +203,7 @@ export const issueRemoteWebSocketTicket = Effect.fn(
   "conversationClient.authorization.issueRemoteWebSocketTicket",
 )(function* (input: {
   readonly httpBaseUrl: string;
-  readonly bearerToken: string;
+  readonly bearerToken: Redacted.Redacted<string>;
   readonly use?: AuthWebSocketTicketUse;
   readonly timeoutMs?: number;
 }) {
@@ -209,6 +211,9 @@ export const issueRemoteWebSocketTicket = Effect.fn(
     input.httpBaseUrl,
     `/api/auth/websocket-ticket/${input.use ?? "rpc"}`,
   );
+  // The app's HTTP client traces each request with its headers, but those named here: the pass
+  // is one, whatever the app's own list says.
+  const redactedHeaders = yield* Headers.CurrentRedactedNames;
   return yield* executeEnvironmentHttpRequest(
     requestUrl,
     input.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
@@ -229,6 +234,13 @@ export const issueRemoteWebSocketTicket = Effect.fn(
         new RemoteEnvironmentAuthUndeclaredStatusError({ status: response.status, requestUrl }),
       );
     },
+  ).pipe(
+    Effect.provideService(
+      Headers.CurrentRedactedNames,
+      redactedHeaders.includes("authorization")
+        ? redactedHeaders
+        : [...redactedHeaders, "authorization"],
+    ),
   );
 });
 
@@ -251,7 +263,7 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   "conversationClient.authorization.resolveRemoteWebSocketConnectionUrl",
 )(function* (input: {
   readonly httpBaseUrl: string;
-  readonly bearerToken: string;
+  readonly bearerToken: Redacted.Redacted<string>;
   readonly timeoutMs?: number;
 }) {
   const issued = yield* issueRemoteWebSocketTicket({
