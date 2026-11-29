@@ -290,7 +290,7 @@ describe('receiveRecordMessage', () => {
     const sealed = await answered('s-1');
     if (sealed.state !== 'sealed') throw new Error(`the record is ${sealed.state}`);
     expect(sealed.record).toMatchObject({ cutOff: 'too-large' });
-    expect((sealed.record?.events as unknown[]).length).toBe(batches);
+    expect(sealed.record?.events).toHaveLength(batches);
   });
 
   it('keeps nothing and answers nothing when the copy moved between its read and its write', async () => {

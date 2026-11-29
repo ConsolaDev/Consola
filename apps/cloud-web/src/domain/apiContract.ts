@@ -2584,7 +2584,7 @@ export interface paths {
         };
         /**
          * The record of one of the caller's own cloud sessions, or of one of the workspace's agent runs
-         * @description What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. Read it again while it is `none` or `copying`; a `sealed` or `unreadable` record never changes.
+         * @description What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. A `sealed` or `unreadable` record never changes. `none` and `copying` may: read again while the session runs, and for a grace period after it ends (a few minutes), then stop, since either can stay so for good (a runner that never connects again). A `sealed` answer has an `ETag` and is `Cache-Control: private, immutable`, so a read that names it (`If-None-Match`) is 304, with no body.
          */
         get: {
             parameters: {
@@ -2600,11 +2600,26 @@ export interface paths {
                 /** @description The session's record, as Consola holds it. */
                 200: {
                     headers: {
+                        /** @description A sealed record's tag, which a later read names in `If-None-Match`. */
+                        ETag?: string;
+                        /** @description A sealed record never changes; it is kept by the browser alone. */
+                        "Cache-Control"?: "private, immutable";
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["CloudSessionRecord"];
                     };
+                };
+                /** @description The sealed record the request names by its tag (`If-None-Match`) is unchanged, as a sealed record always is: no body. */
+                304: {
+                    headers: {
+                        /** @description A sealed record's tag, which a later read names in `If-None-Match`. */
+                        ETag?: string;
+                        /** @description A sealed record never changes; it is kept by the browser alone. */
+                        "Cache-Control"?: "private, immutable";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
