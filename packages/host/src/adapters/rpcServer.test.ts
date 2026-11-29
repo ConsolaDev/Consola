@@ -49,7 +49,7 @@ import {
 import { boundedSnapshotProjection } from '@consola/conversation/orchestrationV2BoundedSnapshot';
 import { PASS_AUDIENCE, PASS_MAX_LIFETIME_SECONDS, PASS_TYPE } from '@consola/runner-protocol';
 import { decodeJwt, SignJWT } from 'jose';
-import { userFacingDispatchErrorMessage } from 't3/orchestration-v2/UserFacingErrors.ts';
+import { userFacingDispatchErrorMessage } from '@consola/orchestration/orchestration-v2/UserFacingErrors.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
@@ -380,11 +380,8 @@ const runTheTurn = (handle: ThreadHandle, prompt: OrchestrationV2Command) =>
 const userMessages = (handle: ThreadHandle) =>
   handle.snapshot().turnItems.filter((item) => item.type === 'user_message');
 
-it("names the lifted t3 server's version (vendor/t3code/apps/server/package.json)", () => {
-  const serverPackage = new URL(
-    '../../../../vendor/t3code/apps/server/package.json',
-    import.meta.url,
-  );
+it("names t3's server version, the orchestration's (packages/orchestration/package.json)", () => {
+  const serverPackage = new URL('../../../orchestration/package.json', import.meta.url);
   const { version } = JSON.parse(readFileSync(serverPackage, 'utf8')) as { version: string };
   expect(T3_SERVER_VERSION).toBe(version);
 });

@@ -5,7 +5,7 @@ import type {
   OrchestrationV2ThreadStreamItem,
   RuntimeMode,
 } from '@consola/conversation';
-import type { OrchestratorV2ScenarioResult } from '@t3tools/server-orchestration/testing';
+import type { OrchestratorV2ScenarioResult } from '@consola/orchestration/testing';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -14,7 +14,7 @@ import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
-import { projectThreadProjectionForWire } from 't3/orchestration-v2/WireProjection.ts';
+import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import {

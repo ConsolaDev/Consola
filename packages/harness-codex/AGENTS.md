@@ -30,7 +30,10 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   and `normalizeCodexThreadLoadModelSelection`; the services a Codex session
   composes (`CodexInstallation`, `CodexManagedTokenBroker`); and the helpers
   t3's server reads beside them (`resolveCodexHomeLayout`,
-  `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`).
+  `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`), and
+  what the host hands the orchestration of Codex's failures, which t3's turn
+  start named itself (`codexOutcomeUnknown`, `codexFailureCode`,
+  `server/turnFailures.ts`).
   MCP elicitations (`CodexMcpElicitation.ts`) are Codex's card over
   harness-core's answer (`@consola/harness-core/shared/mcpElicitation`).
 - `./settings`: `CodexSettings`, which stays in harness-core with the other
@@ -177,8 +180,8 @@ the orchestrator; the four adapter cases that run the orchestrator too
 (`textGeneration/TextGeneration.test.ts`), which test t3's text generation
 service; the manifest's fallback to its bundled Codex policy
 (`provider/ModelManifest.test.ts`), which the server's `ProviderHostLive`
-answers `ProviderHost.compatibility` from; and the Codex usage migration. 42.14 (CON-182) takes them with the
-orchestration.
+answers `ProviderHost.compatibility` from; and the Codex usage migration. 42.14 (CON-182) took them with the
+orchestration (`packages/orchestration/src/`, at the same paths).
 
 Names, file names and temporary folders' prefixes are t3's (`T3 Code` as
 Codex's client name, `t3-…`) until 42.51 (CON-219).

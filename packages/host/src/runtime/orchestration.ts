@@ -2,7 +2,7 @@
 import { homedir } from 'node:os';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import type { ProviderInstanceConfig, ProviderInstanceConfigMap } from '@consola/harness-core';
+import type { ProviderInstanceConfig } from '@consola/harness-core';
 import * as AcpRegistrySupport from '@consola/harness-acp-registry/server/AcpRegistrySupport';
 import { ClaudeAdapterV2 } from '@consola/harness-claude/server';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
@@ -18,63 +18,66 @@ import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
-import * as CheckpointStore from 't3/checkpointing/CheckpointStore.ts';
-import * as ServerConfig from 't3/config.ts';
-import * as BackgroundPolicy from 't3/background/BackgroundPolicy.ts';
-import * as HostPowerMonitor from 't3/background/HostPowerMonitor.ts';
-import * as ServerEnvironment from 't3/environment/ServerEnvironment.ts';
-import * as GitManager from 't3/git/GitManager.ts';
-import * as GitWorkflowService from 't3/git/GitWorkflowService.ts';
+import * as CheckpointStore from '@consola/orchestration/checkpointing/CheckpointStore.ts';
+import * as ServerConfig from '@consola/orchestration/config.ts';
+import * as BackgroundPolicy from '@consola/orchestration/background/BackgroundPolicy.ts';
+import * as HostPowerMonitor from '@consola/orchestration/background/HostPowerMonitor.ts';
+import * as ServerEnvironment from '@consola/orchestration/environment/ServerEnvironment.ts';
+import * as GitManager from '@consola/orchestration/git/GitManager.ts';
+import * as GitWorkflowService from '@consola/orchestration/git/GitWorkflowService.ts';
 import { CodexAdapterV2 } from '@consola/harness-codex/server';
-import * as EffectWorker from 't3/orchestration-v2/EffectWorker.ts';
-import * as Orchestrator from 't3/orchestration-v2/Orchestrator.ts';
-import * as ProjectionStore from 't3/orchestration-v2/ProjectionStore.ts';
-import * as ProjectStore from 't3/orchestration-v2/ProjectStore.ts';
-import * as ProviderContinuationService from 't3/orchestration-v2/ProviderContinuationService.ts';
-import * as ProviderRuntimeRecoveryService from 't3/orchestration-v2/ProviderRuntimeRecoveryService.ts';
-import * as ProviderSessionManager from 't3/orchestration-v2/ProviderSessionManager.ts';
-import * as RuntimeLayer from 't3/orchestration-v2/runtimeLayer.ts';
-import * as SqlitePersistence from 't3/persistence/Sqlite.ts';
-import * as ManagedPolicy from 't3/policy/ManagedPolicy.ts';
-import * as ManagedProviders from 't3/policy/managedProviders.ts';
-import * as PortScanner from 't3/preview/PortScanner.ts';
-import * as WorktreeSetupTracker from 't3/project/WorktreeSetupTracker.ts';
+import * as EffectWorker from '@consola/orchestration/orchestration-v2/EffectWorker.ts';
+import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
+import * as ProjectionStore from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
+import * as ProjectStore from '@consola/orchestration/orchestration-v2/ProjectStore.ts';
+import * as ProviderContinuationService from '@consola/orchestration/orchestration-v2/ProviderContinuationService.ts';
+import * as ProviderRuntimeRecoveryService from '@consola/orchestration/orchestration-v2/ProviderRuntimeRecoveryService.ts';
+import * as ProviderSessionManager from '@consola/orchestration/orchestration-v2/ProviderSessionManager.ts';
+import * as RuntimeLayer from '@consola/orchestration/orchestration-v2/runtimeLayer.ts';
+import * as SqlitePersistence from '@consola/orchestration/persistence/Sqlite.ts';
+import * as ManagedPolicy from '@consola/orchestration/policy/ManagedPolicy.ts';
+import * as PortScanner from '@consola/orchestration/preview/PortScanner.ts';
+import * as WorktreeSetupTracker from '@consola/orchestration/project/WorktreeSetupTracker.ts';
 import { CodexInstallation } from '@consola/harness-codex/server';
 import { CodexManagedTokenBroker } from '@consola/harness-codex/server';
-import * as ModelManifest from 't3/provider/ModelManifest.ts';
-import * as ProviderHostLive from 't3/provider/ProviderHostLive.ts';
+import * as ModelManifest from '@consola/orchestration/provider/ModelManifest.ts';
+import * as ProviderHostLive from '@consola/orchestration/provider/ProviderHostLive.ts';
 import * as ProviderInstallationGate from '@consola/harness-core/server/ProviderInstallationGate';
-import * as ProviderInstanceRegistry from 't3/provider/ProviderInstanceRegistry.ts';
-import * as ProviderInstanceRegistryHydration from 't3/provider/ProviderInstanceRegistryHydration.ts';
-import * as ProviderOrchestrationAdapterInfrastructure from 't3/provider/ProviderOrchestrationAdapterInfrastructure.ts';
+import * as ProviderInstanceRegistryHydration from '@consola/orchestration/provider/ProviderInstanceRegistryHydration.ts';
+import * as ProviderSettingsCatalog from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import * as ProviderTurnFailures from '@consola/orchestration/orchestration-v2/ProviderTurnFailures.ts';
 import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
-import * as PullRequestFilesViewed from 't3/persistence/PullRequestFilesViewed.ts';
+import * as PullRequestFilesViewed from '@consola/orchestration/persistence/PullRequestFilesViewed.ts';
 import * as ProcessRunner from '@consola/harness-core/server/processRunner';
-import * as ProjectEnrichmentService from 't3/project/ProjectEnrichmentService.ts';
-import * as ProjectFaviconResolver from 't3/project/ProjectFaviconResolver.ts';
-import * as T3ProjectFileLoader from 't3/project/T3ProjectFileLoader.ts';
-import * as RepositoryIdentityResolver from 't3/project/RepositoryIdentityResolver.ts';
-import * as ProviderRegistry from 't3/provider/ProviderRegistry.ts';
-import * as PullRequestProviderRegistry from 't3/pullRequest/PullRequestProviderRegistry.ts';
-import * as PullRequestReadCache from 't3/pullRequest/PullRequestReadCache.ts';
-import * as PullRequestService from 't3/pullRequest/PullRequestService.ts';
-import * as WorkspacePaths from 't3/workspace/WorkspacePaths.ts';
+import * as ProjectEnrichmentService from '@consola/orchestration/project/ProjectEnrichmentService.ts';
+import * as ProjectFaviconResolver from '@consola/orchestration/project/ProjectFaviconResolver.ts';
+import * as T3ProjectFileLoader from '@consola/orchestration/project/T3ProjectFileLoader.ts';
+import * as RepositoryIdentityResolver from '@consola/orchestration/project/RepositoryIdentityResolver.ts';
+import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
+import * as PullRequestProviderRegistry from '@consola/orchestration/pullRequest/PullRequestProviderRegistry.ts';
+import * as PullRequestReadCache from '@consola/orchestration/pullRequest/PullRequestReadCache.ts';
+import * as PullRequestService from '@consola/orchestration/pullRequest/PullRequestService.ts';
+import * as WorkspacePaths from '@consola/orchestration/workspace/WorkspacePaths.ts';
 import * as SourceControlRateLimit from '@t3tools/source-control-core/server/SourceControlRateLimit';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
-import * as SecretResolver from 't3/secrets/SecretResolver.ts';
-import * as ServerSettings from 't3/serverSettings.ts';
-import * as SourceControlBuiltInDrivers from 't3/sourceControl/builtInDrivers.ts';
-import * as SourceControlProviderRegistry from 't3/sourceControl/SourceControlProviderRegistry.ts';
-import * as TextGeneration from 't3/textGeneration/TextGeneration.ts';
-import * as GitVcsDriver from 't3/vcs/GitVcsDriver.ts';
-import * as VcsDriverRegistry from 't3/vcs/VcsDriverRegistry.ts';
-import * as VcsProcess from 't3/vcs/VcsProcess.ts';
-import * as VcsProjectConfig from 't3/vcs/VcsProjectConfig.ts';
-import * as LayoutCommandApprovals from 't3/workspace/LayoutCommandApprovals.ts';
-import * as TaskFolders from 't3/workspace/TaskFolders.ts';
-import * as TaskFolderStore from 't3/workspace/TaskFolderStore.ts';
+import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
+import * as SourceControlBuiltInDrivers from '@consola/orchestration/sourceControl/builtInDrivers.ts';
+import * as SourceControlProviderRegistry from '@consola/orchestration/sourceControl/SourceControlProviderRegistry.ts';
+import * as TextGeneration from '@consola/orchestration/textGeneration/TextGeneration.ts';
+import * as GitVcsDriver from '@consola/orchestration/vcs/GitVcsDriver.ts';
+import * as VcsDriverRegistry from '@consola/orchestration/vcs/VcsDriverRegistry.ts';
+import * as VcsProcess from '@consola/orchestration/vcs/VcsProcess.ts';
+import * as VcsProjectConfig from '@consola/orchestration/vcs/VcsProjectConfig.ts';
+import * as LayoutCommandApprovals from '@consola/orchestration/workspace/LayoutCommandApprovals.ts';
+import * as TaskFolders from '@consola/orchestration/workspace/TaskFolders.ts';
+import * as TaskFolderStore from '@consola/orchestration/workspace/TaskFolderStore.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
-import { hostDriverFor } from './drivers.ts';
+import {
+  HOST_MANIFEST_CHECKS,
+  HOST_SETTINGS_FORMS,
+  HOST_TURN_FAILURES,
+  hostDriverFor,
+} from './drivers.ts';
 import * as HostStandIns from './standIns.ts';
 
 export interface OrchestrationOptions {
@@ -145,48 +148,34 @@ const isManagedCodex = (entry: ProviderInstanceConfig): boolean =>
   (entry.config as { readonly setupMode?: unknown }).setupMode === 'managed';
 
 /**
- * t3's provider instances, hydrated as `ProviderInstanceRegistryHydration.layer` does, but from
- * `drivers` rather than t3's `BUILT_IN_DRIVERS` (which include Cursor): the instances t3 derives
- * from the settings, for those drivers only, over the adapters' own infrastructure.
+ * t3's provider instances, hydrated by the orchestration (`ProviderInstanceRegistryHydration.layer`)
+ * from `drivers`, the host's, never a built-in list (the orchestration has none, and t3's included
+ * Cursor): the instances the settings derive, for those drivers only and never a managed Codex,
+ * over what the drivers' adapters need from their harnesses.
  */
-const layerProviderInstances = <R>(drivers: ReadonlyArray<AnyProviderDriver<R>>) =>
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const serverSettings = yield* ServerSettings.ServerSettingsService;
-      const settings = yield* serverSettings.getSettings;
-      const kinds = new Set(drivers.map((driver) => driver.driverKind));
-      const configMap: ProviderInstanceConfigMap = Object.fromEntries(
-        Object.entries(
-          ProviderInstanceRegistryHydration.deriveProviderInstanceConfigMap(settings),
-        ).filter(([, entry]) => kinds.has(entry.driver) && !isManagedCodex(entry)),
-      );
-      const hostEnvironment = ManagedProviders.providerHostEnvironment(
-        serverSettings.managedPolicy,
-        yield* HostProcess.Environment,
-      );
-      return ProviderInstanceRegistry.layer({
-        drivers,
-        configMap,
-        blockedReason: (driver) =>
-          ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
-      }).pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ClaudeAdapterV2.layerQueryRunner,
-            CodexAdapterV2.layerAppServerClientFactory,
-            ProviderOrchestrationAdapterInfrastructure.layerIdAllocator,
-            // The same reference the runtime layer uses, so both share one request queue.
-            ProviderContinuationRequests.layer,
-          ),
-        ),
-        // Drivers launch from the host's environment less what a managed policy ignores, as in
-        // t3's hydration.
-        Layer.provide(Layer.succeed(HostProcess.Environment, hostEnvironment)),
-        Layer.provide(AcpRegistrySupport.layerFromHost),
-        Layer.provide(SecretResolver.layer),
-      );
-    }),
-  );
+const layerProviderInstances = <R>(drivers: ReadonlyArray<AnyProviderDriver<R>>) => {
+  const kinds = new Set(drivers.map((driver) => driver.driverKind));
+  return ProviderInstanceRegistryHydration.layer({
+    drivers,
+    infrastructure: Layer.mergeAll(
+      ClaudeAdapterV2.layerQueryRunner,
+      CodexAdapterV2.layerAppServerClientFactory,
+      AcpRegistrySupport.layerFromHost,
+    ),
+    includes: (entry) => kinds.has(entry.driver) && !isManagedCodex(entry),
+  });
+};
+
+/**
+ * What the orchestration asks of the harnesses the host registers (`drivers.ts`), since it names
+ * none: their settings forms, what they know of their own failures, and their rules for a fetched
+ * model manifest.
+ */
+const layerHarnessKnowledge = Layer.mergeAll(
+  Layer.succeed(ProviderSettingsCatalog.ProviderSettingsCatalog, HOST_SETTINGS_FORMS),
+  Layer.succeed(ProviderTurnFailures.ProviderTurnFailures, HOST_TURN_FAILURES),
+  Layer.succeed(ModelManifest.ModelManifestChecks, HOST_MANIFEST_CHECKS),
+);
 
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));
 
@@ -259,6 +248,7 @@ const layerServerBase = (stateDir: string) =>
     Layer.provideMerge(Layer.sync(HostProcess.HomeDirectory, () => homedir())),
     Layer.provideMerge(FetchHttpClient.layer),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provideMerge(layerHarnessKnowledge),
   );
 
 const layerServerInfrastructure = (stateDir: string, harness: SessionSpec['harness']) =>

@@ -7,10 +7,10 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
-import * as ServerSecretStore from 't3/auth/ServerSecretStore.ts';
-import * as McpSessionRegistry from 't3/mcp/McpSessionRegistry.ts';
+import * as ServerSecretStore from '@consola/orchestration/auth/ServerSecretStore.ts';
+import * as McpSessionRegistry from '@consola/orchestration/mcp/McpSessionRegistry.ts';
 import { CodexInstallation } from '@consola/harness-codex/server';
-import * as TerminalManager from 't3/terminal/Manager.ts';
+import * as TerminalManager from '@consola/orchestration/terminal/Manager.ts';
 
 /**
  * The services of t3's server that need what only its HTTP server or its own login store

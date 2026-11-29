@@ -18,10 +18,10 @@
  *
  * And, however a file was named, the build fails as it loads one from under a harness's
  * `server`/`testing` folders or files, `harness-testing`, `vendor/t3code`, `agent-ui`, `host`,
- * `runner`, an SDK's folder, or `conversation-client`'s socket client (its `connection`, `rpc`
- * and `authorization` folders), which `state/thread`, `state/conversation`, `state/mcp-apps`
- * and `operations` load: a
- * value import of those fails here, while `import type`, erased before bundling, loads nothing.
+ * `orchestration`, `runner`, an SDK's folder, or `conversation-client`'s socket client (its
+ * `connection`, `rpc` and `authorization` folders), which `state/thread`, `state/conversation`,
+ * `state/mcp-apps` and `operations` load: a value import of those fails here, while
+ * `import type`, erased before bundling, loads nothing.
  */
 import { isBuiltin } from 'node:module';
 import type { Plugin } from 'vite-plus';
@@ -58,7 +58,8 @@ export function refusedImport(source: string): string | null {
 const REFUSED_FILES = [
   /[\\/]packages[\\/]harness-[a-z0-9-]+[\\/]src[\\/](server|testing)([\\/]|\.ts$)/,
   /[\\/]packages[\\/]harness-testing[\\/]/,
-  /[\\/]packages[\\/](agent-ui|host|runner)[\\/]/,
+  // The orchestration was t3's lifted server under `vendor/t3code` until 42.14 moved it.
+  /[\\/]packages[\\/](agent-ui|host|orchestration|runner)[\\/]/,
   /[\\/]vendor[\\/]t3code[\\/]/,
   /[\\/]node_modules[\\/](@cursor[\\/]sdk|@anthropic-ai[\\/]claude-agent-sdk)[\\/]/,
   /[\\/]packages[\\/]conversation-client[\\/]src[\\/](connection|rpc|authorization)[\\/]/,

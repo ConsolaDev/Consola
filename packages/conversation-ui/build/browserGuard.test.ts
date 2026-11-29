@@ -149,6 +149,8 @@ describe('refusedImport and refusedFile', () => {
     expect(refusedFile('/r/packages/harness-codex/src/server/CodexAdapterV2.ts')).toBe(true);
     expect(refusedFile('/r/packages/harness-codex/src/testing.ts')).toBe(true);
     expect(refusedFile('/r/vendor/t3code/packages/shared/src/x.ts')).toBe(true);
+    expect(refusedFile('/r/packages/orchestration/src/serverSettings.ts')).toBe(true);
+    expect(refusedFile('/r/packages/host/src/testing/replay.ts')).toBe(true);
     expect(refusedFile('/r/packages/harness-codex/src/client.ts')).toBe(false);
   });
 });
