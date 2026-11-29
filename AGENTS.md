@@ -1965,9 +1965,14 @@ license, an MIT carve-out — possible, so never bypass it.
   `packages/host/scripts/stage-machine.ts`, which takes each package from the workspace's own
   install and downloads nothing), which `extraResources` copies in. A stage for an architecture
   whose native builds the install lacks stops, naming the install that adds them: the release
-  workflow installs both Macs' (`pnpm install --frozen-lockfile --cpu=arm64,x64`). `afterPack`
-  fails the build on any `@anthropic-ai/claude-agent-sdk-<platform>` anywhere in the app, the
-  asar archive included, and on a machine host that is not there whole.
+  workflow installs both Macs' (`pnpm install --frozen-lockfile --cpu=arm64,x64`). It fails
+  closed: an optional package neither installed nor in the lockfile stops it too, unless the
+  lockfile's overrides drop it with `'-'`. `afterPack` fails the build on Claude Code anywhere in
+  the app, the asar archive included (any `@anthropic-ai/claude-agent-sdk-<platform>` or
+  `@anthropic-ai/claude-code`, by folder or by a `package.json`'s `name`, and a `cli.js` in the
+  SDK's folder); on a machine host that is not there whole, which means every package the stage
+  plans for the architecture (`planMachineStage`), the native builds among them; and on a native
+  build in it for another architecture (each Mach-O's header, and any ELF).
 
 ## Documents Live in Linear
 

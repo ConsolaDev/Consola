@@ -31,7 +31,8 @@ asarUnpack:
 # packed (scripts/machine-host-pack.mjs, after `pnpm run build:machine-host`),
 # and they go outside the asar archive, where Node loads the bundle, its native
 # modules and Claude's history worker from real paths. afterPack fails the
-# build on any of the SDK's own Claude Code executables in the app.
+# build on Claude Code anywhere in the app, on a machine host missing a package
+# the stage plans for the architecture, and on a native build for another one.
 # electron-builder never copies a `node_modules` at the top of a `from` folder,
 # so the stage's goes as a set of its own, copied from inside it.
 extraResources:

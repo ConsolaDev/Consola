@@ -8,15 +8,27 @@
  *   `prod-resources/machine-host/<arch>/`. `electron-builder.yml`'s `extraResources` copies that
  *   folder to `Contents/Resources/machine-host/`, outside the asar archive, since Node must load
  *   the bundle, its native modules and Claude's history worker from real paths.
- * - `afterPack`, once the app is laid out and before it is signed: fails the build on any of the
- *   Claude Agent SDK's own Claude Code executables (`@anthropic-ai/claude-agent-sdk-<platform>`)
- *   anywhere in the app, inside the asar archive too, since the SDK runs the person's own `claude`
- *   and Consola never ships Claude Code; and on a machine host that is not there whole.
+ * - `afterPack`, once the app is laid out and before it is signed: fails the build on Claude Code
+ *   anywhere in the app, inside the asar archive too (the Claude Agent SDK's own executables,
+ *   `@anthropic-ai/claude-agent-sdk-<platform>`, `@anthropic-ai/claude-code`, at any folder name,
+ *   or a `cli.js` in the SDK's folder), since the SDK runs the person's own `claude` and Consola
+ *   never ships Claude Code; on a machine host that is not there whole (every package the stage
+ *   plans for the architecture, `planMachineStage`, the native builds among them); and on a native
+ *   build in it for another architecture.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+} from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { listPackage } from '@electron/asar';
+import { pathToFileURL } from 'node:url';
+import { extractFile, listPackage } from '@electron/asar';
 
 const DESKTOP = join(import.meta.dirname, '..');
 const HOST_STAGE = join(DESKTOP, '..', '..', 'packages', 'host', 'scripts', 'stage-machine.ts');
@@ -27,7 +39,7 @@ export const MACHINE_HOST_STAGE = join(DESKTOP, 'prod-resources', 'machine-host'
 /** The machine host's folder in the app's resources (`extraResources` in `electron-builder.yml`). */
 export const MACHINE_HOST_RESOURCE = 'machine-host';
 
-/** What the packed machine host must hold, relative to its folder. */
+/** What the packed machine host must hold, relative to its folder, beside each planned package. */
 export const MACHINE_HOST_FILES = [
   'consola-machine-host.mjs',
   'claude-history-worker.mjs',
@@ -36,8 +48,24 @@ export const MACHINE_HOST_FILES = [
   'node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs',
 ];
 
-/** A path that is, or is inside, one of the Claude Agent SDK's own Claude Code executables. */
-const CLAUDE_CODE_EXECUTABLE = /(?:^|\/)@anthropic-ai\/claude-agent-sdk-[^/]+(?:\/|$)/;
+/** Claude Code's packages: the CLI itself, and the Claude Agent SDK's own executables. */
+const CLAUDE_CODE_PACKAGE = /^@anthropic-ai\/(?:claude-code|claude-agent-sdk-[^/]+)$/;
+
+/** A folder of one of Claude Code's packages, at its own name. */
+const CLAUDE_CODE_FOLDER = /(?:^|\/)(@anthropic-ai\/(?:claude-code|claude-agent-sdk-[^/]+))$/;
+
+/** Claude Code as the SDK once carried it, inside its own folder. */
+const CLAUDE_CODE_IN_SDK = /(?:^|\/)@anthropic-ai\/claude-agent-sdk\/cli\.js$/;
+
+const NEVER_SHIPPED = "which Consola never ships: the SDK runs the person's own claude.";
+
+/** The Mach-O CPU types of the architectures a Mac build packs, by electron-builder's names. */
+const CPU_TYPES = { arm64: 0x0100000c, x64: 0x01000007 };
+const CPU_NAMES = new Map([
+  ...Object.entries(CPU_TYPES).map(([name, type]) => [type, name]),
+  [7, 'i386'],
+  [12, 'arm'],
+]);
 
 /** electron-builder's `Arch` values for the architectures a Mac build packs. */
 const ARCH_NAMES = { 1: 'x64', 3: 'arm64' };
@@ -70,29 +98,111 @@ export function beforePack(context) {
   }
 }
 
-export function afterPack(context) {
-  const problems = packedAppProblems(context.appOutDir);
+export async function afterPack(context) {
+  const arch = archName(context.arch);
+  const { planMachineStage } = await import(pathToFileURL(HOST_STAGE).href);
+  const packages = planMachineStage({ target: { platform: 'darwin', arch } }).map(
+    ({ name }) => name,
+  );
+  const problems = packedAppProblems(context.appOutDir, { arch, packages });
   if (problems.length > 0) {
     throw new Error(`The packed app is not one Consola ships:\n- ${problems.join('\n- ')}`);
   }
 }
 
-/** Every path under `dir` (links not followed), relative to it with `/`, and whether each is a link. */
+/**
+ * Every path under `dir` (links not followed), relative to it with `/`, in order, and whether each
+ * is a link.
+ */
 function walk(dir, prefix = '') {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    const relativePath = prefix === '' ? name : `${prefix}/${name}`;
-    const stat = lstatSync(path);
-    return [
-      {
-        path: relativePath,
-        file: path,
-        link: stat.isSymbolicLink(),
-        directory: stat.isDirectory(),
-      },
-      ...(stat.isDirectory() && !stat.isSymbolicLink() ? walk(path, relativePath) : []),
-    ];
-  });
+  return readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const path = join(dir, name);
+      const relativePath = prefix === '' ? name : `${prefix}/${name}`;
+      const stat = lstatSync(path);
+      return [
+        {
+          path: relativePath,
+          file: path,
+          link: stat.isSymbolicLink(),
+          directory: stat.isDirectory(),
+        },
+        ...(stat.isDirectory() && !stat.isSymbolicLink() ? walk(path, relativePath) : []),
+      ];
+    });
+}
+
+/**
+ * The CPU types a Mach-O file's header names (one for a thin file, each slice's for a universal
+ * one), or `undefined` for a file that is no Mach-O. `head` is the file's first bytes.
+ */
+export function machOCpuTypes(head) {
+  if (head.length < 8) return undefined;
+  const big = head.readUInt32BE(0);
+  const little = head.readUInt32LE(0);
+  // MH_MAGIC and MH_MAGIC_64, in the file's own byte order.
+  if (little === 0xfeedface || little === 0xfeedfacf) return [head.readUInt32LE(4)];
+  if (big === 0xfeedface || big === 0xfeedfacf) return [head.readUInt32BE(4)];
+  // FAT_MAGIC and FAT_MAGIC_64, always big-endian. A Java class file shares FAT_MAGIC, and its
+  // version (45 or more) sits where a universal file's count of slices does.
+  if (big === 0xcafebabe || big === 0xcafebabf) {
+    const count = head.readUInt32BE(4);
+    const size = big === 0xcafebabe ? 20 : 32;
+    if (count === 0 || count >= 45 || head.length < 8 + count * size) return undefined;
+    return Array.from({ length: count }, (_, slice) => head.readUInt32BE(8 + slice * size));
+  }
+  return undefined;
+}
+
+/** A file's first bytes, enough for any Mach-O header `machOCpuTypes` reads. */
+function headOf(file) {
+  const head = Buffer.alloc(4096);
+  const fd = openSync(file, 'r');
+  try {
+    return head.subarray(0, readSync(fd, head, 0, head.length, 0));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const ELF = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
+
+/** What is wrong with a native build in the machine host for `arch`, or `undefined`. */
+function nativeBuildProblem(path, head, arch) {
+  if (head.subarray(0, 4).equals(ELF)) {
+    return `The machine host's ${path} is a Linux (ELF) build, which a Mac cannot load.`;
+  }
+  const types = machOCpuTypes(head);
+  if (types === undefined || types.includes(CPU_TYPES[arch])) return undefined;
+  const names = types.map((type) => CPU_NAMES.get(type) ?? `CPU type 0x${type.toString(16)}`);
+  return `The machine host's ${path} is built for ${names.join(' and ')}, not ${arch}, the architecture this app is packed for: the stage took another Mac's native build.`;
+}
+
+/** What is wrong with a path in the app (`readName` reads a `package.json`'s `name`), or `undefined`. */
+function claudeCodeProblem(path, readName) {
+  const folder = CLAUDE_CODE_FOLDER.exec(path);
+  if (folder !== null) return `${path} is Claude Code (${folder[1]}), ${NEVER_SHIPPED}`;
+  if (CLAUDE_CODE_IN_SDK.test(path)) {
+    return `${path} is Claude Code inside the Claude Agent SDK's folder, ${NEVER_SHIPPED}`;
+  }
+  if (path !== 'package.json' && !path.endsWith('/package.json')) return undefined;
+  const name = readName();
+  const at = path.slice(0, -'/package.json'.length);
+  // At its own folder name the folder already says so; elsewhere it is an alias (`npm:`).
+  if (typeof name !== 'string' || !CLAUDE_CODE_PACKAGE.test(name) || at.endsWith(name)) {
+    return undefined;
+  }
+  return `${at} is Claude Code (its package.json names ${name}), ${NEVER_SHIPPED}`;
+}
+
+/** A `package.json`'s `name`, or `undefined` when it holds none it can read. */
+function nameIn(text) {
+  try {
+    return JSON.parse(text).name;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The `.app` electron-builder lays out in `appOutDir`. */
@@ -101,27 +211,34 @@ function appBundleIn(appOutDir) {
 }
 
 /**
- * What is wrong with an app laid out in `appOutDir`, in words: any of the Claude Agent SDK's own
- * Claude Code executables in it (on disk or in an asar archive), and a machine host in its
- * resources that is missing a file or holds a link. Empty when nothing is.
+ * What is wrong with an app laid out in `appOutDir` and packed for `arch` (`arm64` or `x64`), in
+ * words: Claude Code anywhere in it (on disk or in an asar archive, by folder or by its
+ * `package.json`'s `name`); a machine host in its resources that is missing a file or one of
+ * `packages` (what the stage plans for `arch`), or holds a link; and a native build in the
+ * machine host for another architecture. Empty when nothing is.
  */
-export function packedAppProblems(appOutDir) {
+export function packedAppProblems(appOutDir, { arch, packages }) {
+  if (!(arch in CPU_TYPES)) throw new Error(`An app is packed for arm64 or x64, not ${arch}.`);
   const problems = [];
   const entries = walk(appOutDir);
   for (const entry of entries) {
-    if (CLAUDE_CODE_EXECUTABLE.test(entry.path)) {
-      problems.push(
-        `${entry.path} is one of the Claude Agent SDK's own Claude Code executables, which Consola never ships: the SDK runs the person's own claude.`,
-      );
-    }
-    if (entry.path.endsWith('.asar') && !entry.directory && !entry.link) {
-      for (const inside of listPackage(entry.file, { isPack: false })) {
+    const file = !entry.directory && !entry.link;
+    const problem = claudeCodeProblem(entry.path, () =>
+      file ? nameIn(readFileSync(entry.file, 'utf8')) : undefined,
+    );
+    if (problem !== undefined) problems.push(problem);
+    if (entry.path.endsWith('.asar') && file) {
+      for (const inside of listPackage(entry.file, { isPack: false }).sort()) {
         const path = inside.split(sep).join('/').replace(/^\//, '');
-        if (CLAUDE_CODE_EXECUTABLE.test(path)) {
-          problems.push(
-            `${entry.path}/${path} is one of the Claude Agent SDK's own Claude Code executables, which Consola never ships: the SDK runs the person's own claude.`,
-          );
-        }
+        const insideProblem = claudeCodeProblem(`${entry.path}/${path}`, () => {
+          try {
+            return nameIn(extractFile(entry.file, path.split('/').join(sep)).toString('utf8'));
+          } catch {
+            // A folder that happens to be called package.json.
+            return undefined;
+          }
+        });
+        if (insideProblem !== undefined) problems.push(insideProblem);
       }
     }
   }
@@ -136,7 +253,11 @@ export function packedAppProblems(appOutDir) {
     );
     return [...new Set(problems)];
   }
-  for (const file of MACHINE_HOST_FILES) {
+  const required = [
+    ...MACHINE_HOST_FILES,
+    ...packages.map((name) => `node_modules/${name}/package.json`),
+  ];
+  for (const file of new Set(required)) {
     const path = join(host, ...file.split('/'));
     if (!existsSync(path) || !lstatSync(path).isFile()) {
       problems.push(`The machine host has no ${file}.`);
@@ -144,10 +265,15 @@ export function packedAppProblems(appOutDir) {
   }
   for (const entry of entries) {
     const inHost = relative(host, entry.file);
-    if (entry.link && !inHost.startsWith('..')) {
+    if (inHost.startsWith('..')) continue;
+    const path = inHost.split(sep).join('/');
+    if (entry.link) {
       problems.push(
-        `The machine host holds a link, ${inHost.split(sep).join('/')}, which may lead off the app: it carries real files only.`,
+        `The machine host holds a link, ${path}, which may lead off the app: it carries real files only.`,
       );
+    } else if (!entry.directory) {
+      const problem = nativeBuildProblem(path, headOf(entry.file), arch);
+      if (problem !== undefined) problems.push(problem);
     }
   }
   return [...new Set(problems)];
