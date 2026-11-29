@@ -10,7 +10,7 @@ import {
   threadWith,
 } from '../testing/composer.ts';
 import { assistantMessage, userMessage } from '../testing/items.ts';
-import { composerFacts } from './facts.ts';
+import { composerFacts, QUEUED_WITHOUT_TEXT } from './facts.ts';
 
 describe('composerFacts', () => {
   it('reads nothing from no thread, and a first message from a thread with no run', () => {
@@ -34,33 +34,88 @@ describe('composerFacts', () => {
     expect(composerFacts(threadWith([], { runs: [runOf('completed')] })).firstMessage).toBe(false);
   });
 
-  it('lists the queued messages in order, and leaves out the ones whose turn started', () => {
+  it('lists the queued messages by their runs, in the order they will run', () => {
+    const later = queuedMessage('run-sprocket-3', 3, 'And open a pull request');
+    const sooner = queuedMessage('run-sprocket-2', 2, 'Then run the whole suite');
     const facts = composerFacts(
       threadWith(
         [
           userMessage('first', 1, 'Fix the flaky search test'),
           assistantMessage('answer', 2, 'On it.'),
-          queuedMessage('queued-1', 3, 'Then run the whole suite'),
-          queuedMessage('queued-2', 4, 'And open a pull request'),
         ],
-        { runs: [runOf('running')] },
+        { runs: [runOf('running')], queued: [later, sooner] },
       ),
     );
-    expect(facts.queued.map((item) => item.text)).toEqual([
-      'Then run the whole suite',
-      'And open a pull request',
+    expect(facts.queued).toEqual([
+      {
+        runId: RunId.make('run-sprocket-2'),
+        messageId: sooner.message.id,
+        text: 'Then run the whole suite',
+        held: false,
+      },
+      {
+        runId: RunId.make('run-sprocket-3'),
+        messageId: later.message.id,
+        text: 'And open a pull request',
+        held: false,
+      },
     ]);
     expect(facts.queueHeld).toBe(false);
+
+    // A queue position the person set comes before the run's place in the thread.
+    const moved = composerFacts(
+      threadWith([], {
+        runs: [runOf('running')],
+        queued: [
+          { ...sooner, run: { ...sooner.run, queuePosition: 2 } },
+          { ...later, run: { ...later.run, queuePosition: 1 } },
+        ],
+      }),
+    );
+    expect(moved.queued.map((queued) => queued.text)).toEqual([
+      'And open a pull request',
+      'Then run the whole suite',
+    ]);
+  });
+
+  it("leaves out a run once its turn started, and what waits in the queue but is not the person's", () => {
+    const started = queuedMessage('run-sprocket-2', 2, 'Then run the whole suite');
+    const report = queuedMessage('run-sprocket-3', 3, 'Report from a subagent');
+    const facts = composerFacts(
+      threadWith([], {
+        runs: [runOf('completed')],
+        queued: [
+          { ...started, run: { ...started.run, status: 'running' } },
+          {
+            ...report,
+            message: {
+              ...report.message,
+              delegatedCompletion: {
+                parentRunId: RunId.make('run-sprocket-1'),
+                generation: 1,
+                taskIds: [],
+              },
+            },
+          },
+        ],
+      }),
+    );
+    expect(facts.queued).toEqual([]);
+  });
+
+  it('reads a queued run whose message the thread does not hold as a queued message', () => {
+    const queued = queuedMessage('run-sprocket-2', 2, 'Then run the whole suite');
+    const facts = composerFacts(threadWith([], { runs: [runOf('running'), queued.run] }));
+    expect(facts.queued.map((message) => message.text)).toEqual([QUEUED_WITHOUT_TEXT]);
   });
 
   it('says when a stop held the queue', () => {
-    const held = threadWith([queuedMessage('queued-1', 1, 'Then run the whole suite')], {
-      runs: [
-        runOf('interrupted'),
-        { ...runOf('queued', RunId.make('run-sprocket-2')), queueHeld: true },
-      ],
+    const held = threadWith([], {
+      runs: [runOf('interrupted')],
+      queued: [queuedMessage('run-sprocket-2', 2, 'Then run the whole suite', true)],
     });
     expect(composerFacts(held)).toMatchObject({ running: false, queueHeld: true });
+    expect(composerFacts(held).queued.map((queued) => queued.held)).toEqual([true]);
   });
 
   it('lists what a turn waits on, once each, answerable here while the provider is live', () => {

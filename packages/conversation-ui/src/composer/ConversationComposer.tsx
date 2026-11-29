@@ -1,7 +1,8 @@
 /**
  * Where the person writes, below the timeline: it sends a message, queues one while a turn runs,
- * stops a running turn, and answers what a turn waits on (an approval, an agent's questions), each
- * as one of `conversation-client`'s commands through the runner the app hands in (`runner.ts`). It
+ * stops a running turn, lets the queue a stop held run now or removes a queued message, and
+ * answers what a turn waits on (an approval, an agent's questions), each as one of
+ * `conversation-client`'s commands through the runner the app hands in (`runner.ts`). It
  * opens no connection, and the host checks every command again: one it does not offer is refused,
  * and the composer shows the host's words.
  *
@@ -9,7 +10,8 @@
  *   a character is the method's, as the desktop's prompt composer reads them.
  * - **The keyboard.** It never takes the keyboard as it mounts unless the app says the person asked
  *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, a request
- *   once it is answered), the keyboard moves to the message box rather than to the page. A button
+ *   once it is answered, Run now once the queue runs, a queued message once it is removed or its
+ *   turn starts), the keyboard moves to the message box rather than to the page. A button
  *   whose command is on its way, or that has nothing to send, is `aria-disabled`, never
  *   `disabled`, which would drop the keyboard to the page.
  * - **Text.** The person's message is sent as the text they typed, in a `<textarea>`: it is never
@@ -24,7 +26,8 @@
  * - **Not offered here:** attachments (the host stores none, and a message's images inside one
  *   socket frame would pass the frame's limit: they need an upload path of their own), `@`
  *   mentions of models or threads (a session's host serves its one thread, and a model picker is
- *   the app's), and steering a running turn.
+ *   the app's), steering a running turn, and editing a queued message or making it a steer (the
+ *   host offers neither: remove it and write it again).
  */
 import type {
   ModelSelection,
@@ -42,7 +45,7 @@ import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { EMPTY_DRAFT, confirmed, refused, sent, tooLong, typed } from './draft.ts';
 import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
 import { composerFacts } from './facts.ts';
-import type { PendingRequest } from './facts.ts';
+import type { PendingRequest, QueuedMessage } from './facts.ts';
 import { newCommandId, newMessageId } from './ids.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
@@ -137,10 +140,63 @@ function RequestCard({
 function queueHeading(count: number, held: boolean): string {
   if (held) {
     return count === 1
-      ? 'Held since the turn was stopped: it runs with the next message you send'
-      : `${count} held since the turn was stopped: they run with the next message you send`;
+      ? 'Held since the turn was stopped: run it now, or it runs with the next message you send'
+      : `${count} held since the turn was stopped: run them now, or they run with the next message you send`;
   }
   return count === 1 ? 'Queued for after this turn' : `${count} queued for after this turn`;
+}
+
+/**
+ * A message waiting in the queue, with Remove (`queued-run.cancel`, by the queued run that carries
+ * it). Once the host removed it, or its turn started, it goes, and the keyboard on its Remove goes
+ * to the message box.
+ */
+function QueuedRow({
+  queued,
+  threadId,
+  runCommand,
+  onRemovedWithFocus,
+}: {
+  readonly queued: QueuedMessage;
+  readonly threadId: ThreadId;
+  readonly runCommand: ComposerCommandRunner;
+  readonly onRemovedWithFocus: () => void;
+}) {
+  const node = useRef<HTMLLIElement>(null);
+  useReturnsFocus(node, onRemovedWithFocus);
+  const remove = useCommand(runCommand);
+  const textId = useId();
+  const onRemove = () => {
+    void remove.send({
+      type: 'remove-queued-message',
+      input: { threadId, runId: queued.runId, commandId: newCommandId() },
+    });
+  };
+  return (
+    <li className="cui-composer-queued-message" ref={node}>
+      <div className="cui-composer-queued-row">
+        <span className="cui-composer-queued-text" id={textId}>
+          {queued.text}
+        </span>
+        <Button
+          {...unavailable(remove.busy)}
+          aria-describedby={textId}
+          color="gray"
+          onClick={onRemove}
+          size="1"
+          type="button"
+          variant="ghost"
+        >
+          Remove
+        </Button>
+      </div>
+      {remove.error === null ? null : (
+        <div className="cui-composer-error" role="alert">
+          {remove.error}
+        </div>
+      )}
+    </li>
+  );
 }
 
 export function ConversationComposer({
@@ -170,6 +226,7 @@ export function ConversationComposer({
   const [lengthRefused, setLengthRefused] = useState(false);
   const message = useCommand(runCommand);
   const stop = useCommand(runCommand);
+  const resume = useCommand(runCommand);
   const box = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
   const focusBox = useCallback(() => box.current?.focus(), []);
@@ -254,6 +311,11 @@ export function ConversationComposer({
     });
   };
 
+  /** Lets the queue a stop held go now (`queue.resume`): its messages run in order. */
+  const runQueueNow = () => {
+    void resume.send({ type: 'resume-queue', input: { threadId, commandId: newCommandId() } });
+  };
+
   const refusal = draft.unconfirmed?.reason ?? null;
 
   return (
@@ -269,14 +331,38 @@ export function ConversationComposer({
       ))}
       {facts.queued.length === 0 ? null : (
         <section aria-label="Queued messages" className="cui-composer-queue">
-          <div className="cui-item-detail">
-            {queueHeading(facts.queued.length, facts.queueHeld)}
+          <div className="cui-composer-queue-head">
+            <div className="cui-item-detail">
+              {queueHeading(facts.queued.length, facts.queueHeld)}
+            </div>
+            {facts.queueHeld ? (
+              <Removable className="cui-composer-run-now" onRemovedWithFocus={focusBox}>
+                <Button
+                  {...unavailable(resume.busy)}
+                  onClick={runQueueNow}
+                  size="1"
+                  type="button"
+                  variant="soft"
+                >
+                  Run now
+                </Button>
+              </Removable>
+            ) : null}
           </div>
+          {resume.error === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {resume.error}
+            </div>
+          )}
           <ol className="cui-composer-queued">
-            {facts.queued.map((item) => (
-              <li className="cui-composer-queued-message" key={item.id}>
-                {item.text}
-              </li>
+            {facts.queued.map((queued) => (
+              <QueuedRow
+                key={queued.runId}
+                onRemovedWithFocus={focusBox}
+                queued={queued}
+                runCommand={runCommand}
+                threadId={threadId}
+              />
             ))}
           </ol>
         </section>

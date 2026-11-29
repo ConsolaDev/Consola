@@ -220,13 +220,19 @@ on one.
 `composer/ConversationComposer.tsx`, below the timeline. What it shows is read
 from the projection (`composer/facts.ts`, `composerFacts`): whether a turn runs
 (a run preparing, starting, running or waiting), the messages waiting in the
-queue (the timeline leaves them out until their turn starts), and the requests
-a turn waits on, once each (an approval or an agent's questions whose item
-still waits and whose runtime request is still pending).
+queue, and the requests a turn waits on, once each (an approval or an agent's
+questions whose item still waits and whose runtime request is still pending).
+A queued message is a queued run and its message, with no turn item until its
+turn starts (the host's `threadRuntime.test.ts` checks that shape), so the
+queue is read from the projection's `runs` and `messages`, as t3's chat lists
+it (`getUserQueuedThreadRuns`): every queued run, by its queue position, but
+one carrying a subagent's report or a provider's notification, each with the
+run that carries it (`QueuedMessage`).
 
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
-  `answer-questions`), imported as a type only, since `operations` reaches the
+  `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
+  type only, since `operations` reaches the
   socket client; the app's runner (`ComposerCommandRunner`) runs it and settles
   once the host took it. Nothing else of the client's is run here: the
   composer reads `state/composer-dispatch` (a message queues while a turn
@@ -236,7 +242,9 @@ still waits and whose runtime request is still pending).
 - **A refusal shows the host's words** (`refusalText`: the error's marked text,
   else its `message`), under the message box or the request it answers; the
   host refuses any command it does not offer, and a conversation that has
-  ended refuses every one with its own sentence.
+  ended refuses every one with its own sentence. A refusal to run the queue
+  shows under the queue's heading, and one to remove a message under that
+  message.
 - **The composer names every id** (`composer/ids.ts`, a UUID from the page's
   `getRandomValues`, so none can take the host's own `consola-host:` prefix). A
   message the host did not confirm (refused, or not answered within the
@@ -245,14 +253,23 @@ still waits and whose runtime request is still pending).
   did take runs once; an edit makes it a new message. The draft holds that
   command (`composer/draft.ts`), so the same holds across a remount when the
   app keeps the draft. The same answer to a request pressed again keeps its
-  id; another answer gets a new one. A stop is a new command each time.
+  id; another answer gets a new one. A stop, Run now and Remove are each a new
+  command each time: once the host took one, what it acted on goes.
 - **Sending.** Enter sends (the text trimmed, never empty), Shift+Enter breaks
   the line, and Enter while an input method composes is the method's, as the
   desktop's prompt composer reads keys. While a turn runs, a message queues
   (`dispatchMode: 'queue'`) and Stop interrupts the turn (`interruptThreadTurn`
   with the projection). A stop holds the queue, as t3's does, and the
   orchestrator lets the held messages go with the person's next message, which
-  runs after them, so the queue then says so. A thread's first message seeds
+  runs after them, so the queue then says so.
+- **The queue.** Each queued message has Remove (`remove-queued-message`, by
+  the run that carries it: `queued-run.cancel`), while a turn runs and once a
+  stop held it, described by its own text for a screen reader. A held queue
+  has Run now beside its heading (`resume-queue` with no run named:
+  `queue.resume`, which lets every queued run go and starts the first, the
+  rest after it in order). The host offers `queued-run.start` too (one run of
+  the queue, out of its order, only once the stopped turn has ended), which
+  the composer does not send. A thread's first message seeds
   its title (`titleSeed`), as t3's chat sends it. Nothing is sent before the
   thread's first projection, or once the host refused the thread, and a
   message over t3's limit (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`, 120,000
@@ -275,8 +292,10 @@ still waits and whose runtime request is still pending).
   agent's: a command as text, a question as untrusted Markdown.
 - **The keyboard.** The composer never takes it as it mounts unless the app
   says the person asked (`autoFocus`, read once). When what holds it goes away
-  (Stop once the turn ends, a request once it is answered) it moves to the
-  message box, from the going element's layout cleanup, before React removes
+  (Stop once the turn ends, a request once it is answered, Run now once the
+  queue runs, a queued message once it is removed or its turn starts) it moves
+  to the message box, from the going element's layout cleanup, before React
+  removes
   it. Pressing Send leaves it in the box. A button whose command is on its way,
   or that has nothing to send, says so with `aria-disabled` and looks it
   through Radix Themes' `data-disabled` styles (`composer/unavailable.ts`; a
@@ -287,9 +306,10 @@ still waits and whose runtime request is still pending).
 - **Not offered:** attachments (the host stores none, `startThreadTurn` sends
   only attachments a host already holds, and a message's images inside the one
   socket frame would pass its 16 MiB limit, at the gateway too: they need an
-  upload path of their own, CON-232), resuming or removing held queued
-  messages (the host offers neither `queue.resume` nor `queued-run.cancel`
-  yet, CON-231), `@` mentions (a session's host serves its one
+  upload path of their own, CON-232), editing a queued message or making it a
+  steer (the host offers neither `queued-run.edit` nor
+  `queued-message.promote-to-steer`: Remove it and write it again), `@`
+  mentions (a session's host serves its one
   thread, so a thread mention names nothing it knows, and a model picker is the
   app's, which hands the model in as `modelSelection`), and steering a running
   turn.
@@ -394,7 +414,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   policy (origins, addresses not written out in full, only a simple `srcset`,
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
   previews), a link's host, the rows and the composer's facts (a running turn,
-  the queue, requests once each, dropped once answered, and how a request the
+  the queue by its runs and in their order, without what is not the person's,
+  requests once each, dropped once answered, and how a request the
   provider cannot take live is answered, a recovered question included).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
@@ -422,7 +443,13 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a message over the length limit is refused before it is sent; a draft the
   app holds survives a remount mid-send, keeps its reason, resends by the same
   ids and empties once a send that settled while the view was gone is taken;
-  a held queue says its messages run with the next one; approvals (Approve and
+  a held queue says its messages run now or with the next one; Run now lets a
+  held queue go (no run named), says the host's words when it refuses, and
+  gives the keyboard to the message box once the queue runs; Remove takes a
+  message out by its run, while a turn runs or once a stop held the queue, one
+  press at a time, with the host's words under the message it would not
+  remove, and gives the keyboard to the message box once the message goes (the
+  last one, and the queue with it, too); approvals (Approve and
   Decline, the rest under More, t3's answers and the provider's, with
   warnings) and questions (a choice, or the person's words) are answered in
   place, those the provider no longer waits on too (a refusal only, for an

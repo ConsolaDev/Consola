@@ -1,7 +1,8 @@
 /**
  * The composer in a real page, over a runner that records each command (the host's own path is
  * `host.browser.test.tsx`'s): Enter sends the text as typed and Shift+Enter breaks the line; a
- * message queues while a turn runs, the queue is shown, and Stop interrupts; a refusal shows the
+ * message queues while a turn runs, the queue is shown, and Stop interrupts; a queue a stop held
+ * runs now on Run now, and Remove takes a queued message out by its run; a refusal shows the
  * host's words, and sending again unchanged sends the same ids; approvals and questions are
  * answered in place, those the provider no longer waits on included; a message over the length
  * limit is refused before it is sent; a draft the app holds outlives the view, a send that settles
@@ -196,13 +197,10 @@ describe('sending a message', () => {
 });
 
 describe('while a turn runs', () => {
-  const running = threadWith(
-    [
-      userMessage('first', 1, 'Fix the flaky search test'),
-      queuedMessage('queued', 2, 'Then open a pull request'),
-    ],
-    { runs: [runOf('running')] },
-  );
+  const running = threadWith([userMessage('first', 1, 'Fix the flaky search test')], {
+    runs: [runOf('running')],
+    queued: [queuedMessage('run-sprocket-2', 2, 'Then open a pull request')],
+  });
 
   it('queues a message, shows the queue, and stops the turn', async () => {
     const runner = recordingRunner();
@@ -210,6 +208,8 @@ describe('while a turn runs', () => {
     const queue = container.querySelector('[aria-label="Queued messages"]');
     expect(queue?.textContent).toContain('Then open a pull request');
     expect(buttonNamed(container, 'Queue')).toBeDefined();
+    // Nothing is held while the turn runs: its queue runs after it by itself.
+    expect(buttonNamed(container, 'Run now')).toBeUndefined();
 
     await userEvent.fill(boxIn(container), 'And run the whole suite');
     await userEvent.keyboard('{Enter}');
@@ -229,19 +229,18 @@ describe('while a turn runs', () => {
     expect(interrupt.input.commandId).toMatch(UUID);
   });
 
-  it('says held messages run with the next message, once a stop held the queue', async () => {
+  it('says held messages run now or with the next message, once a stop held the queue', async () => {
     const runner = recordingRunner();
-    const held = threadWith([queuedMessage('queued', 2, 'Then open a pull request')], {
-      runs: [
-        runOf('interrupted'),
-        { ...runOf('queued', RunId.make('run-sprocket-2')), queueHeld: true },
-      ],
+    const held = threadWith([], {
+      runs: [runOf('interrupted')],
+      queued: [queuedMessage('run-sprocket-2', 2, 'Then open a pull request', true)],
     });
     const { container } = await render(composer({ projection: held, runCommand: runner.run }));
     expect(container.querySelector('[aria-label="Queued messages"]')?.textContent).toContain(
-      'Held since the turn was stopped: it runs with the next message you send',
+      'Held since the turn was stopped: run it now, or it runs with the next message you send',
     );
     expect(buttonNamed(container, 'Send')).toBeDefined();
+    expect(buttonNamed(container, 'Run now')).toBeDefined();
   });
 
   it('gives the keyboard to the message box when Stop goes away under it', async () => {
@@ -259,6 +258,187 @@ describe('while a turn runs', () => {
     );
     expect(buttonNamed(container, 'Stop')).toBeUndefined();
     expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+  });
+});
+
+describe('the queue behind a turn', () => {
+  const THIRD = RunId.make('run-sprocket-3');
+  const first = userMessage('first', 1, 'Fix the flaky search test');
+  const second = queuedMessage('run-sprocket-2', 2, 'Then open a pull request');
+  const third = queuedMessage(THIRD, 3, 'And tag the release');
+  const heldBy = (queued: typeof second) => ({
+    ...queued,
+    run: { ...queued.run, queueHeld: true },
+  });
+  /** The first turn, stopped, and two messages a stop held behind it. */
+  const held = threadWith([first], {
+    runs: [runOf('interrupted')],
+    queued: [heldBy(second), heldBy(third)],
+  });
+  /** The same two, waiting for the running first turn. */
+  const waiting = threadWith([first], { runs: [runOf('running')], queued: [second, third] });
+
+  const queuedRows = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLElement>('.cui-composer-queued-message'),
+  ];
+  const removeIn = (row: HTMLElement | undefined) => {
+    const button = [...(row?.querySelectorAll('button') ?? [])].find(
+      (candidate) => candidate.textContent === 'Remove',
+    );
+    if (button === undefined) throw new Error('No Remove button');
+    return button;
+  };
+
+  it('runs a held queue now, and gives the keyboard to the message box once it runs', async () => {
+    const runner = recordingRunner();
+    const { container, rerender } = await render(
+      composer({ projection: held, runCommand: runner.run }),
+    );
+    expect(container.querySelector('[aria-label="Queued messages"]')?.textContent).toContain(
+      '2 held since the turn was stopped: run them now, or they run with the next message you send',
+    );
+    const runNow = buttonNamed(container, 'Run now');
+    if (runNow === undefined) throw new Error('No Run now button');
+    await userEvent.click(runNow);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    expect(command?.type).toBe('resume-queue');
+    if (command?.type !== 'resume-queue') return;
+    // The whole queue, in order: no run named.
+    expect(command.input).toEqual({ threadId: FIXTURE_THREAD, commandId: command.input.commandId });
+    expect(command.input.commandId).toMatch(UUID);
+
+    // The host let the queue go: its first message's turn started, the other waits for it.
+    runNow.focus();
+    expect(container.ownerDocument.activeElement).toBe(runNow);
+    await rerender(
+      composer({
+        projection: threadWith([first, userMessage('queued-2', 2, 'Then open a pull request')], {
+          runs: [runOf('interrupted'), { ...second.run, status: 'running' }],
+          queued: [third],
+        }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(buttonNamed(container, 'Run now')).toBeUndefined();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+  });
+
+  it("shows the host's words when it will not run the queue, and keeps Run now", async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('Continue the limited thread before resuming its queue.');
+    });
+    const { container } = await render(composer({ projection: held, runCommand: runner.run }));
+    const runNow = buttonNamed(container, 'Run now');
+    if (runNow === undefined) throw new Error('No Run now button');
+    await userEvent.click(runNow);
+    await expect
+      .poll(
+        () => container.querySelector('[aria-label="Queued messages"] [role="alert"]')?.textContent,
+      )
+      .toBe('Continue the limited thread before resuming its queue.');
+    expect(buttonNamed(container, 'Run now')).toBeDefined();
+    // A press again is a new command, as a stop is.
+    await userEvent.click(runNow);
+    await expect.poll(() => runner.commands.length).toBe(2);
+    const [once, again] = runner.commands;
+    if (once?.type !== 'resume-queue' || again?.type !== 'resume-queue') {
+      throw new Error('Not a resume');
+    }
+    expect(again.input.commandId).not.toBe(once.input.commandId);
+  });
+
+  it.each([
+    ['while the turn runs', waiting],
+    ['once a stop held it', held],
+  ])('removes a queued message by its run, %s', async (_, projection) => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection, runCommand: runner.run }));
+    const rows = queuedRows(container);
+    expect(rows.map((row) => row.querySelector('.cui-composer-queued-text')?.textContent)).toEqual([
+      'Then open a pull request',
+      'And tag the release',
+    ]);
+    const remove = removeIn(rows[1]);
+    // Each Remove says which message it takes out.
+    const describedBy = remove.getAttribute('aria-describedby') ?? '';
+    expect(container.ownerDocument.getElementById(describedBy)?.textContent).toBe(
+      'And tag the release',
+    );
+    await userEvent.click(remove);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    expect(command?.type).toBe('remove-queued-message');
+    if (command?.type !== 'remove-queued-message') return;
+    expect(command.input.threadId).toBe(FIXTURE_THREAD);
+    expect(command.input.runId).toBe(THIRD);
+    expect(command.input.commandId).toMatch(UUID);
+  });
+
+  it('gives the keyboard to the message box once the host removed the message', async () => {
+    const runner = recordingRunner();
+    const { container, rerender } = await render(
+      composer({ projection: waiting, runCommand: runner.run }),
+    );
+    const remove = removeIn(queuedRows(container)[1]);
+    await userEvent.click(remove);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    remove.focus();
+    expect(container.ownerDocument.activeElement).toBe(remove);
+
+    await rerender(
+      composer({
+        projection: threadWith([first], {
+          runs: [runOf('running'), { ...third.run, status: 'cancelled' }],
+          queued: [second],
+        }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(queuedRows(container)).toHaveLength(1);
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+
+    // The last one too: the queue goes with it, and the keyboard still lands in the box.
+    removeIn(queuedRows(container)[0]).focus();
+    await rerender(
+      composer({
+        projection: threadWith([first], { runs: [runOf('running')] }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(container.querySelector('[aria-label="Queued messages"]')).toBeNull();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+  });
+
+  it("shows the host's words under a message it will not remove, and keeps the message", async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('Run run-sprocket-3 is not queued.');
+    });
+    const { container } = await render(composer({ projection: waiting, runCommand: runner.run }));
+    await userEvent.click(removeIn(queuedRows(container)[1]));
+    await expect
+      .poll(() => queuedRows(container)[1]?.querySelector('[role="alert"]')?.textContent)
+      .toBe('Run run-sprocket-3 is not queued.');
+    expect(queuedRows(container)[0]?.querySelector('[role="alert"]')).toBeNull();
+    expect(queuedRows(container)).toHaveLength(2);
+  });
+
+  it('sends one Remove at a time, and says so while it is on its way', async () => {
+    const runner = heldRunner();
+    const { container } = await render(composer({ projection: waiting, runCommand: runner.run }));
+    const remove = removeIn(queuedRows(container)[1]);
+    await userEvent.click(remove);
+    await expect.poll(() => remove.getAttribute('aria-disabled')).toBe('true');
+    expect(container.ownerDocument.activeElement).toBe(remove);
+    // Pressed again while it is on its way, it sends nothing (a page's press, as Playwright waits
+    // for a button that says it is unavailable).
+    remove.click();
+    await frames();
+    expect(runner.commands).toHaveLength(1);
+    // The other message's Remove is its own.
+    expect(removeIn(queuedRows(container)[0]).getAttribute('aria-disabled')).toBe('false');
+    runner.settle(0);
+    await expect.poll(() => remove.getAttribute('aria-disabled')).toBe('false');
   });
 });
 

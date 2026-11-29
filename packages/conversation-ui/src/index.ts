@@ -45,5 +45,7 @@ export {
   composerFacts,
   MESSAGE_APPROVAL_DECISIONS,
   type PendingRequest,
+  QUEUED_WITHOUT_TEXT,
+  type QueuedMessage,
 } from './composer/facts.ts';
 export { DEFAULT_APPROVAL_OPTIONS } from './composer/RequestCards.tsx';
