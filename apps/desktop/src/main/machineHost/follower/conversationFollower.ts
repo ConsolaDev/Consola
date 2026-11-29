@@ -98,11 +98,18 @@ function firstMessageOf(projection: OrchestrationV2ThreadProjection): string | n
   return message?.role === 'user' && message.text.trim() !== '' ? message.text : null;
 }
 
-/** The title the host generated, once it has: not the seed it holds meanwhile, nor a rename. */
+/**
+ * The title the host generated, once it has: not the seed it holds meanwhile, nor a rename. A
+ * generated title is the one thing that sets `titleRenamed` to false (t3's orchestrator, as a
+ * title generation completes with a title); a rename sets it true, and a thread never titled has
+ * none. A regeneration someone asked for also says `renamed` in its outcome.
+ */
 function generatedTitleOf(projection: OrchestrationV2ThreadProjection): string | null {
   const { thread } = projection;
   if (thread.titleRenamed === true || (thread.titleRegeneration ?? null) !== null) return null;
-  return thread.lastTitleRegeneration?.status === 'renamed' ? thread.title : null;
+  return thread.titleRenamed === false || thread.lastTitleRegeneration?.status === 'renamed'
+    ? thread.title
+    : null;
 }
 
 /** The person's acts in the thread: messages they sent from a composer, and requests answered. */
