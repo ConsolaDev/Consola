@@ -51,7 +51,7 @@ const port = apiEnv.PORT || '3100';
 // ── Output ──────────────────────────────────────────────────────────────────────────────────
 
 const useColor = process.stdout.isTTY;
-const COLORS = { dev: 90, api: 36, web: 35, gateway: 32, runner: 33, tunnel: 34, relay: 31 };
+const COLORS = { dev: 90, api: 36, web: 35, gateway: 32, runner: 33, tunnel: 34, relay: 95 };
 
 function log(name, line) {
   const label = `[${name}]`.padEnd(9);
