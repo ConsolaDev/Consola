@@ -53,11 +53,11 @@ function probeTool(tool: ToolDefinition): ProbeTool {
  * `UpstreamFailed` is the relay's own fault and is thrown, unless the caller's `signal` ended the
  * probe, which reads as a server that did not answer in time.
  */
-function failed(error: unknown, signal: AbortSignal | undefined): ProbeAnswer {
+function failed(error: unknown, signal: AbortSignal): ProbeAnswer {
   if (error instanceof UpstreamFailed) {
     return { kind: ANSWERED_AS[error.kind], message: error.message };
   }
-  if (signal?.aborted === true) return { kind: 'unreachable', message: UPSTREAM_WORDS.timeout };
+  if (signal.aborted) return { kind: 'unreachable', message: UPSTREAM_WORDS.timeout };
   throw error;
 }
 
@@ -66,13 +66,18 @@ function failed(error: unknown, signal: AbortSignal | undefined): ProbeAnswer {
  * (`annotations.readOnlyHint === true`), and `toolsHash`, the hash the run door's live lists are
  * compared with (`toolsHash`, over the same parse). A list past the relay's limits is answered
  * `too_large` and neither kept nor passed on. The session with the server is ended before the
- * answer, within `LIMITS.closeMs`. `signal`, when given, bounds the whole probe.
+ * answer, within `LIMITS.closeMs`.
+ *
+ * `signal` bounds the whole probe, and is not optional: the API waits for an answer only so long
+ * (`RELAY_PROBE_TIMEOUT_MS`, 15 s), while connecting and listing each take up to
+ * `LIMITS.connectMs`, so the internal door passes `LIMITS.connectMs` for both, and the probe's
+ * answer, a timeout included, arrives while the API still listens.
  */
 export async function probe(
   open: UpstreamOpener,
   hash: Hasher,
   target: UpstreamTarget,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<ProbeAnswer> {
   let upstream: Upstream;
   try {

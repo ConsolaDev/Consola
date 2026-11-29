@@ -9,13 +9,13 @@ import {
   ListToolsResultSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { RequestId } from '@modelcontextprotocol/sdk/types.js';
+import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.js';
 import type { CallResult, Upstream, UpstreamOpener } from '../../application/ports.js';
 import { LIMITS } from '../../domain/limits.js';
 import { Refused } from '../../domain/refused.js';
 import { tallyTools } from '../../domain/tools.js';
 import type { ToolDefinition } from '../../domain/tools.js';
-import { UPSTREAM_WORDS, UpstreamFailed, tooLargeWords } from '../../domain/words.js';
+import { UPSTREAM_WORDS, UpstreamFailed, serverWords, tooLargeWords } from '../../domain/words.js';
 
 /**
  * The relay as an MCP client to a customer's server, over the MCP SDK's Streamable HTTP client
@@ -27,6 +27,10 @@ import { UPSTREAM_WORDS, UpstreamFailed, tooLargeWords } from '../../domain/word
  * - **No capabilities, no reconnecting.** The client declares none, so a server's sampling,
  *   elicitation and roots requests are answered "method not found" by the SDK itself; the
  *   transport never reconnects a stream (`maxRetries: 0`).
+ * - **A server is answered little.** The SDK answers each request a server puts in an answer (a
+ *   `ping`, or "method not found") with a POST of its own. At most `LIMITS.serverRequests` such
+ *   replies go to a server over a session, and the rest are answered here with nothing sent; an
+ *   answer that carries more than that many requests fails its own request.
  * - **Requests by `client.request`** with the SDK's result schemas, never its helpers.
  * - **Every failure is an `UpstreamFailed`** with fixed words, never the server's: the SDK's own
  *   errors quote what a server sent (an HTTP error's body), so none is passed on. Only the caller's
@@ -45,12 +49,17 @@ import { UPSTREAM_WORDS, UpstreamFailed, tooLargeWords } from '../../domain/word
  * - `list_changed` still arrives on the stream of a request's answer, where a server may send it,
  *   so it is kept as best-effort; Linear, for one, answers that GET 405 itself.
  *
- * **An answer that breaks off.** The SDK reads an event stream apart from the request it answers,
- * so a stream the guard cuts (past its cap or its time) or that breaks would leave the request
- * waiting for its time to run out, and one that carries what is not JSON-RPC only reaches
- * `onerror`. `watched` knows which request each answer is for (its JSON-RPC id), and hands the
- * SDK that request's error at once, carrying the failure (`BrokeOff`), so a request fails with
- * what happened, as soon as it does.
+ * So MCP's resumable streams (a server that ends a request's event stream after an event with an
+ * id, for the client to resume it by a GET with `Last-Event-ID`) cannot work here, by design: with
+ * no GET and no reconnecting, such an answer ends without answering, and fails its request.
+ *
+ * **An answer that does not answer.** The SDK reads an event stream apart from the request it
+ * answers, so a stream the guard cuts (past its cap or its time), that breaks, that ends without the
+ * answer, or that carries what is not JSON-RPC would leave the request to wait out its time.
+ * `watched` knows which request each answer is for (its JSON-RPC id), and hands the SDK that
+ * request's error, carrying the failure (`BrokeOff`): at once when the answer fails, one task
+ * after it ends (once the SDK has read its last event), so a request fails with what happened as
+ * soon as it does.
  */
 
 /** A request's answer that broke off, with why: the error the SDK is handed for that request. */
@@ -74,86 +83,174 @@ const NO_RECONNECTING = {
 const isObject = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The JSON-RPC id of the request a POST carries, or undefined for a notification or a reply. */
-function requestIdOf(body: unknown): RequestId | undefined {
-  if (typeof body !== 'string') return undefined;
+const isRequestId = (value: unknown): value is RequestId =>
+  typeof value === 'number' || typeof value === 'string';
+
+/**
+ * What a POST of the SDK's carries, read from its body: a request of the relay's (its id, and for
+ * `tools/list` its cursor), a reply of the relay's to a request of the server's, or something else
+ * (a notification).
+ */
+type Outgoing =
+  | { kind: 'request'; id: RequestId; page: { cursor: string | undefined } | null }
+  | { kind: 'reply' }
+  | { kind: 'other' };
+
+function outgoingOf(body: unknown): Outgoing {
+  if (typeof body !== 'string') return { kind: 'other' };
   let message: unknown;
   try {
     message = JSON.parse(body);
   } catch {
-    return undefined;
+    return { kind: 'other' };
   }
-  if (!isObject(message) || !('method' in message) || typeof message.method !== 'string') {
-    return undefined;
+  if (!isObject(message) || !('id' in message) || !isRequestId(message.id)) {
+    return { kind: 'other' };
   }
-  if (!('id' in message)) return undefined;
-  return typeof message.id === 'number' || typeof message.id === 'string' ? message.id : undefined;
+  if (!('method' in message)) return { kind: 'reply' };
+  if (typeof message.method !== 'string') return { kind: 'other' };
+  if (message.method !== 'tools/list') return { kind: 'request', id: message.id, page: null };
+  const params = 'params' in message && isObject(message.params) ? message.params : {};
+  const cursor =
+    'cursor' in params && typeof params.cursor === 'string' ? params.cursor : undefined;
+  return { kind: 'request', id: message.id, page: { cursor } };
 }
 
-/** `body`, read on demand, saying when it ends and how it fails. */
-function watch(
-  body: ReadableStream<Uint8Array>,
-  hooks: { ended(): void; failed(error: unknown): void },
-): ReadableStream<Uint8Array> {
+/** Whether a message from the server is a request of its own (it has a method and an id). */
+const isServerRequest = (message: JSONRPCMessage): boolean =>
+  'method' in message && 'id' in message && isRequestId(message.id);
+
+/** How a watched answer is heard: its bytes as they pass, its clean end, its failure. */
+type Hearing = { read(bytes: number): void; ended(): void; failed(error: unknown): void };
+
+/** An answer's body as the SDK reads it, and a way to stop it from outside. */
+type Watched = { stream: ReadableStream<Uint8Array>; stop(reason: unknown): void };
+
+/** `body`, read on demand and heard, and a way to stop it from outside (`stop`). */
+function watch(body: ReadableStream<Uint8Array>, hearing: Hearing): Watched {
   const reader = body.getReader();
-  return new ReadableStream<Uint8Array>(
+  let control: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let finished = false;
+  /** Runs `how` for the first way the answer finishes, and nothing for the others. */
+  const finish = (how: () => void): void => {
+    if (finished) return;
+    finished = true;
+    how();
+  };
+  const stream = new ReadableStream<Uint8Array>(
     {
+      start(controller) {
+        control = controller;
+      },
       async pull(controller) {
         let step: ReadableStreamReadResult<Uint8Array>;
         try {
           step = await reader.read();
         } catch (error) {
-          controller.error(error);
-          hooks.ended();
-          hooks.failed(error);
+          finish(() => {
+            controller.error(error);
+            hearing.failed(error);
+          });
           return;
         }
+        if (finished) return;
         if (step.done) {
-          controller.close();
-          hooks.ended();
+          finish(() => {
+            controller.close();
+            hearing.ended();
+          });
           return;
         }
+        hearing.read(step.value.byteLength);
         controller.enqueue(step.value);
       },
       async cancel(reason) {
-        hooks.ended();
+        finish(() => hearing.ended());
         await reader.cancel(reason).catch(() => undefined);
       },
     },
     { highWaterMark: 0 },
   );
+  return {
+    stream,
+    stop(reason) {
+      finish(() => control?.error(reason));
+      reader.cancel(reason).catch(() => undefined);
+    },
+  };
 }
 
 /** `signal`, ending too after `ms`. */
 const bounded = (signal: AbortSignal | null | undefined, ms: number): AbortSignal =>
   signal == null ? AbortSignal.timeout(ms) : AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 
+/** What a session knows of the answers to its requests while they are open. */
+type Session = {
+  /** The requests whose answer is being read, with how many requests of the server's it held. */
+  open: Map<RequestId, { serverRequests: number; stop(failure: UpstreamFailed): void }>;
+  /** The bytes each `tools/list` answer held, by the cursor it was asked with. */
+  pages: Map<string | undefined, { bytes: number }>;
+  /** The replies to a server's requests sent so far. */
+  replies: number;
+  /** Hands the SDK a request's error, carrying `failure`. */
+  fail(id: RequestId, failure: unknown): void;
+};
+
+/** What a request's answer that ends, or is let go, without answering fails with. */
+const endedUnanswered = () => new UpstreamFailed('unreachable', UPSTREAM_WORDS.closed);
+
 /**
  * The guard, as the SDK's transport is handed it: no standing GET stream, a DELETE bounded by
- * `LIMITS.closeMs`, and each request's answer watched, so one that breaks off fails its request
- * (`brokeOff`). `streaming` holds the requests whose answer is an event stream still open.
+ * `LIMITS.closeMs`, the replies to a server's requests held to their budget, and each request's
+ * answer watched, so one that fails, or ends without answering, fails its request.
  */
-function watched(
-  guarded: typeof fetch,
-  hooks: { brokeOff(id: RequestId, failure: unknown): void; streaming: Set<RequestId> },
-): typeof fetch {
+function watched(guarded: typeof fetch, session: Session): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const method = (init?.method ?? 'GET').toUpperCase();
     if (method === 'GET') return new Response(null, { status: 405 });
     if (method === 'DELETE') {
       return guarded(input, { ...init, signal: bounded(init?.signal, LIMITS.closeMs) });
     }
+    const outgoing = outgoingOf(init?.body);
+    if (outgoing.kind === 'reply') {
+      // The relay has nothing to tell a server: past the budget, a reply is answered here.
+      if (session.replies >= LIMITS.serverRequests) return new Response(null, { status: 202 });
+      session.replies += 1;
+      return guarded(input, init);
+    }
     const answer = await guarded(input, init);
-    const id = requestIdOf(init?.body);
     // An error status's body is read by the SDK only for its words, which it never passes on.
-    if (id === undefined || answer.body === null || !answer.ok) return answer;
-    const stream = (answer.headers.get('content-type') ?? '').includes('text/event-stream');
-    if (stream) hooks.streaming.add(id);
-    const body = watch(answer.body, {
-      ended: () => hooks.streaming.delete(id),
-      failed: (error) => hooks.brokeOff(id, error),
+    if (outgoing.kind !== 'request' || !answer.ok) return answer;
+    const { id } = outgoing;
+    if (answer.body === null) {
+      setTimeout(() => session.fail(id, endedUnanswered()), 0);
+      return answer;
+    }
+    const page = outgoing.page === null ? undefined : session.pages.get(outgoing.page.cursor);
+    const watching = watch(answer.body, {
+      read: (bytes) => {
+        if (page !== undefined) page.bytes += bytes;
+      },
+      ended: () => {
+        session.open.delete(id);
+        // One task on, once the SDK has read the answer's last event: if it held the answer,
+        // the request is settled and this finds nothing.
+        setTimeout(() => session.fail(id, endedUnanswered()), 0);
+      },
+      failed: (error) => {
+        session.open.delete(id);
+        session.fail(id, error);
+      },
     });
-    return new Response(body, { status: answer.status, headers: answer.headers });
+    session.open.set(id, {
+      serverRequests: 0,
+      stop: (failure) => {
+        session.open.delete(id);
+        session.fail(id, failure);
+        watching.stop(failure);
+      },
+    });
+    return new Response(watching.stream, { status: answer.status, headers: answer.headers });
   };
 }
 
@@ -198,11 +295,18 @@ const REFUSED_AT: Record<Stage, string> = {
 const serverSaid = (error: McpError): string => error.message.replace(/^MCP error -?\d+: /, '');
 
 /**
- * What a failed request was, in the relay's words. `ended`: the session had closed, which explains
- * only the errors closing causes (the SDK's `ConnectionClosed`, an abort), never one with a cause
- * of its own: the SDK closes the session itself as a handshake fails, before it throws.
+ * What a failed request was, in the relay's words. `closedByRelay`: the relay ended the session,
+ * which explains only the errors ending it causes (the SDK's `ConnectionClosed`, an abort), never
+ * one with a cause of its own. The SDK also ends a session itself as a handshake fails, before it
+ * throws, so its own ending explains nothing. `credentials` are what the server was sent, which
+ * its words never give back.
  */
-function failureOf(error: unknown, stage: Stage, ended: boolean): UpstreamFailed {
+function failureOf(
+  error: unknown,
+  stage: Stage,
+  closedByRelay: boolean,
+  credentials: readonly string[],
+): UpstreamFailed {
   const failure =
     error instanceof McpError && error.data instanceof BrokeOff ? error.data.failure : error;
   if (failure instanceof UpstreamFailed) return failure;
@@ -212,11 +316,12 @@ function failureOf(error: unknown, stage: Stage, ended: boolean): UpstreamFailed
     if (failure.code === ErrorCode.RequestTimeout) {
       return new UpstreamFailed('timeout', UPSTREAM_WORDS.timeout);
     }
-    if (ended && failure.code === ErrorCode.ConnectionClosed) {
-      return new UpstreamFailed('unreachable', UPSTREAM_WORDS.closed);
-    }
-    return new UpstreamFailed('server_error', REFUSED_AT[stage], serverSaid(failure));
+    if (closedByRelay && failure.code === ErrorCode.ConnectionClosed) return endedUnanswered();
+    const said = serverWords(serverSaid(failure), credentials);
+    return new UpstreamFailed('server_error', REFUSED_AT[stage], said);
   }
+  // What the SDK could not read: no JSON, no JSON-RPC, or not the answer MCP asks for.
+  if (isMalformed(failure)) return new UpstreamFailed('not_mcp', UPSTREAM_WORDS.notMcp);
   if (failure instanceof TypeError && failure.message.startsWith('fetch failed')) {
     const code = codeOf(failure);
     if (code === 'ECONNREFUSED') {
@@ -227,8 +332,9 @@ function failureOf(error: unknown, stage: Stage, ended: boolean): UpstreamFailed
     }
     return new UpstreamFailed('unreachable', UPSTREAM_WORDS.unreachable);
   }
-  if (ended) return new UpstreamFailed('unreachable', UPSTREAM_WORDS.closed);
-  // What the SDK refuses to read (no JSON, no JSON-RPC, a protocol it does not speak).
+  if (closedByRelay) return endedUnanswered();
+  // The SDK's other refusals of what a server said (a protocol version it does not speak, an
+  // empty handshake).
   return new UpstreamFailed('not_mcp', UPSTREAM_WORDS.notMcp);
 }
 
@@ -253,49 +359,56 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
     } catch {
       throw new UpstreamFailed('unreachable', UPSTREAM_WORDS.badAddress);
     }
-    let ended = false;
-    const streaming = new Set<RequestId>();
-    const client = new Client(CLIENT, { capabilities: {} });
-    const transport = new StreamableHTTPClientTransport(url, {
-      fetch: watched(guarded, {
-        streaming,
-        // Handed to the SDK as the server's error answer to that request, with the failure
-        // as its data: no server can send a `BrokeOff`.
-        brokeOff: (id, failure) => {
-          if (ended) return;
-          transport.onmessage?.({
-            jsonrpc: '2.0',
-            id,
-            error: {
-              code: ErrorCode.ConnectionClosed,
-              message: 'The answer broke off.',
-              data: new BrokeOff(failure),
-            },
-          });
-        },
-      }),
-      requestInit: { headers: target.headers },
-      reconnectionOptions: NO_RECONNECTING,
-    });
-    // Nothing is logged here: the SDK's errors can quote what a server sent. An event stream that
-    // carries what is not JSON-RPC fails the requests whose stream is open.
-    client.onerror = (error) => {
-      if (!isMalformed(error)) return;
-      const notMcp = new UpstreamFailed('not_mcp', UPSTREAM_WORDS.notMcp);
-      for (const id of [...streaming]) {
+    const credentials = Object.values(target.headers);
+    /** The SDK's session is over (it closed it, or the relay did): nothing more is handed it. */
+    let over = false;
+    /** The relay ended the session itself. */
+    let closedByRelay = false;
+    const session: Session = {
+      open: new Map(),
+      pages: new Map(),
+      replies: 0,
+      fail: (id, failure) => {
+        if (over) return;
+        // Handed to the SDK as the server's error answer to that request, with the failure as
+        // its data: no server can send a `BrokeOff`.
         transport.onmessage?.({
           jsonrpc: '2.0',
           id,
           error: {
             code: ErrorCode.ConnectionClosed,
-            message: 'Not JSON-RPC.',
-            data: new BrokeOff(notMcp),
+            message: 'The answer did not answer.',
+            data: new BrokeOff(failure),
           },
         });
+      },
+    };
+    const client = new Client(CLIENT, { capabilities: {} });
+    const transport = new StreamableHTTPClientTransport(url, {
+      fetch: watched(guarded, session),
+      requestInit: { headers: target.headers },
+      reconnectionOptions: NO_RECONNECTING,
+    });
+    // Heard before the SDK hears it (it calls a handler set before it connects first): a request
+    // of the server's counts against every answer open, as one of them carried it.
+    transport.onmessage = (message) => {
+      if (!isServerRequest(message)) return;
+      for (const answer of [...session.open.values()]) {
+        answer.serverRequests += 1;
+        if (answer.serverRequests > LIMITS.serverRequests) {
+          answer.stop(new UpstreamFailed('not_mcp', UPSTREAM_WORDS.tooManyRequests));
+        }
       }
     };
+    // Nothing is logged here: the SDK's errors can quote what a server sent. An event stream that
+    // carries what is not JSON-RPC fails the requests whose answer is open.
+    client.onerror = (error) => {
+      if (!isMalformed(error)) return;
+      const notMcp = new UpstreamFailed('not_mcp', UPSTREAM_WORDS.notMcp);
+      for (const answer of [...session.open.values()]) answer.stop(notMcp);
+    };
     client.onclose = () => {
-      ended = true;
+      over = true;
     };
 
     /** `work`, held to `ms` and the caller's `signal`, its failure in the relay's words. */
@@ -312,15 +425,39 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
       } catch (error) {
         if (callers?.aborted === true) throw callersOwn(callers);
         if (deadline.aborted) throw new UpstreamFailed('timeout', UPSTREAM_WORDS.timeout);
-        throw failureOf(error, stage, ended);
+        throw failureOf(error, stage, closedByRelay, credentials);
       }
+    };
+
+    /**
+     * Ends a session the server issued, by a DELETE of the relay's own within `LIMITS.closeMs`:
+     * the SDK's own `terminateSession` sends nothing once its transport is closed, as it is when a
+     * handshake fails.
+     */
+    const endIssuedSession = async (): Promise<void> => {
+      const issued = transport.sessionId;
+      if (issued === undefined) return;
+      // As the SDK's own requests carry them: its headers, then the credential's.
+      const headers = new Headers({ 'mcp-session-id': issued });
+      const version = transport.protocolVersion;
+      if (version !== undefined) headers.set('mcp-protocol-version', version);
+      for (const [name, value] of Object.entries(target.headers)) headers.set(name, value);
+      const answer = await guarded(url, {
+        method: 'DELETE',
+        headers,
+        signal: AbortSignal.timeout(LIMITS.closeMs),
+      }).catch(() => undefined);
+      await answer?.body?.cancel().catch(() => undefined);
     };
 
     // The handshake: `initialize`, then `notifications/initialized`, which no request option
     // bounds, so the transport is closed when the time runs out.
     try {
       await within(LIMITS.connectMs, signal, 'handshake', async (options) => {
-        const stop = () => void transport.close();
+        const stop = () => {
+          closedByRelay = true;
+          void transport.close();
+        };
         options.signal.addEventListener('abort', stop, { once: true });
         try {
           await client.connect(transport, options);
@@ -329,8 +466,9 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
         }
       });
     } catch (error) {
-      ended = true;
+      closedByRelay = true;
       await client.close().catch(() => undefined);
+      await endIssuedSession();
       throw error;
     }
 
@@ -342,17 +480,30 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
         return within(LIMITS.connectMs, callers, 'list', async (options) => {
           const tally = tallyTools();
           const tools: ToolDefinition[] = [];
+          const cursors = new Set<string>();
           let cursor: string | undefined;
           do {
-            const page = await client.request(
-              { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
-              ListToolsResultSchema,
-              options,
-            );
-            const problem = tally.add(page.tools);
-            if (problem !== null) throw new UpstreamFailed('too_large', tooLargeWords(problem));
-            for (const tool of page.tools) tools.push(tool);
-            cursor = page.nextCursor;
+            // What this page's answer holds as it arrives, counted toward the list's size.
+            const asked = cursor;
+            const page = { bytes: 0 };
+            session.pages.set(asked, page);
+            try {
+              const answer = await client.request(
+                { method: 'tools/list', params: asked === undefined ? {} : { cursor: asked } },
+                ListToolsResultSchema,
+                options,
+              );
+              const problem = tally.add(answer.tools, page.bytes);
+              if (problem !== null) throw new UpstreamFailed('too_large', tooLargeWords(problem));
+              for (const tool of answer.tools) tools.push(tool);
+              cursor = answer.nextCursor;
+            } finally {
+              session.pages.delete(asked);
+            }
+            if (cursor !== undefined) {
+              if (cursors.has(cursor)) throw new UpstreamFailed('not_mcp', UPSTREAM_WORDS.looped);
+              cursors.add(cursor);
+            }
           } while (cursor !== undefined);
           return tools;
         });
@@ -378,8 +529,8 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
         closing ??= (async () => {
           // A server that issued a session hears it end (`DELETE`, within `LIMITS.closeMs`);
           // then every request and stream still open is stopped.
-          if (!ended) await transport.terminateSession().catch(() => undefined);
-          ended = true;
+          if (!over) await transport.terminateSession().catch(() => undefined);
+          closedByRelay = true;
           await client.close().catch(() => undefined);
         })();
         return closing;
