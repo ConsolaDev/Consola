@@ -234,9 +234,9 @@ describe('decideNamedAttachments', () => {
       sizeBytes: 10,
     }));
     const fileById = new Map(files.map((file) => [file.id, file]));
-    expect(
-      decideNamedAttachments(files.slice(0, 100), (id) => fileById.get(id)),
-    ).toMatchObject({ ok: true });
+    expect(decideNamedAttachments(files.slice(0, 100), (id) => fileById.get(id))).toMatchObject({
+      ok: true,
+    });
     expect(decideNamedAttachments(files, (id) => fileById.get(id))).toMatchObject({
       ok: false,
     });

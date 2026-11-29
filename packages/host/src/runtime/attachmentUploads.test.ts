@@ -146,7 +146,11 @@ describe('AttachmentUploads', () => {
         const uploads = yield* makeAttachmentUploads(dir);
         const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
         const stored = yield* uploads.receive(
-          chunkOf(svg, 0, svg.length, { type: 'file', name: 'logo.svg', mimeType: 'image/svg+xml' }),
+          chunkOf(svg, 0, svg.length, {
+            type: 'file',
+            name: 'logo.svg',
+            mimeType: 'image/svg+xml',
+          }),
         );
         if (stored.status !== 'stored') throw new Error('not stored');
         expect(stored.attachment).toMatchObject({
@@ -163,7 +167,9 @@ describe('AttachmentUploads', () => {
           ok: true,
         });
         const path = resolveAttachmentPath({ attachmentsDir: dir, attachment: stored.attachment });
-        expect(path === null ? null : readFileSync(path, 'utf8')).toBe(new TextDecoder().decode(svg));
+        expect(path === null ? null : readFileSync(path, 'utf8')).toBe(
+          new TextDecoder().decode(svg),
+        );
       }),
     ));
 
@@ -340,7 +346,9 @@ describe('AttachmentUploads', () => {
       Effect.gen(function* () {
         const uploads = yield* makeAttachmentUploads(dir);
         const sent = yield* uploads.receive(chunkOf(png(100), 0, 100));
-        const unsent = yield* uploads.receive(chunkOf(png(120), 0, 120, { uploadId: OTHER_UPLOAD }));
+        const unsent = yield* uploads.receive(
+          chunkOf(png(120), 0, 120, { uploadId: OTHER_UPLOAD }),
+        );
         if (sent.status !== 'stored' || unsent.status !== 'stored') throw new Error('not stored');
         yield* uploads.sent([sent.attachment]);
         sentName = `${sent.attachment.id}.png`;

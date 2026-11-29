@@ -494,7 +494,7 @@ describe('the machine host', () => {
       }
 
       // A PNG in two chunks, sent by a raw client of the upload: none of the client's checks.
-      const bytes = new Uint8Array(1_000);
+      const bytes = new Uint8Array(1000);
       bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
       const upload = {
         threadId: ThreadId.make(spec.sessionId),
@@ -578,7 +578,9 @@ describe('the machine host', () => {
       // 1): that, and nothing else, is what ends the run.
       expect(await stopMachine(started)).toBe(1);
       const said = started.stderr().trim().split('\n');
-      expect(said.at(-1)).toMatch(/^consola-machine-host: Claude Agent SDK replay ended with \d+ unconsumed entries in scenario simple\.$/);
+      expect(said.at(-1)).toMatch(
+        /^consola-machine-host: Claude Agent SDK replay ended with \d+ unconsumed entries in scenario simple\.$/,
+      );
     },
     TEST_TIMEOUT_MS,
   );

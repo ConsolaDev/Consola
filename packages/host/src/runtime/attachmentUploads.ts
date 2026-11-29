@@ -294,7 +294,9 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
     receive: (chunk) =>
       lock.withPermits(1)(
         Effect.suspend(() =>
-          closed ? Effect.fail(failed('The session is closed: it takes no more uploads.')) : take(chunk),
+          closed
+            ? Effect.fail(failed('The session is closed: it takes no more uploads.'))
+            : take(chunk),
         ),
       ),
     resolve: (threadId, named) =>
