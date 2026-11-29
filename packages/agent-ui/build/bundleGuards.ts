@@ -23,7 +23,7 @@
  * - `thirdPartyNotices` writes `dist/THIRD-PARTY-NOTICES` from the modules the build actually
  *   bundled: one entry per package (t3code's copied `@t3tools/*` packages and the forks out of
  *   them, `@consola/conversation`, `@consola/harness-core` and the harnesses' client sides,
- *   `@consola/harness-acp-registry`, `-antigravity`, `-codex`, `-fx`, `-grok`, `-kiro`,
+ *   `@consola/harness-acp-registry`, `-antigravity`, `-claude`, `-codex`, `-fx`, `-grok`, `-kiro`,
  *   `-opencode`, `-pi`, `-muse` and `-cursor`, included), t3code's
  *   own for its copied code, and one for each third-party file bundled from t3's copy
  *   (`COPIED_MATERIAL`), each with its licence and its licence text. MIT, ISC and BSD require
@@ -50,11 +50,11 @@ const T3_TREE = fileURLToPath(new URL('../../../vendor/t3code/', import.meta.url
 const VENDORED_PACKAGE = /^(.*[\\/]vendor[\\/]t3code[\\/]packages[\\/][^\\/]+)[\\/]/;
 /**
  * The repository's own packages (`packages/<name>`), the forks out of t3code's copy among them
- * (`@consola/conversation`, `@consola/harness-core`, `@consola/harness-codex`,
- * `@consola/harness-opencode`, `@consola/harness-pi`, the ACP harnesses,
- * `@consola/harness-antigravity`, `@consola/harness-muse` and `@consola/harness-cursor`), which
- * a build reaches by their real path, not through a `node_modules`: so a harness's files are
- * found there (`refusedHarnessFile`).
+ * (`@consola/conversation`, `@consola/harness-core`, `@consola/harness-claude`,
+ * `@consola/harness-codex`, `@consola/harness-opencode`, `@consola/harness-pi`, the ACP harnesses,
+ * `@consola/harness-antigravity`, `@consola/harness-muse` and `@consola/harness-cursor`), which a
+ * build reaches by their real path, not through a `node_modules`: so a harness's files are found
+ * there (`refusedHarnessFile`).
  */
 const WORKSPACE_PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
 const OWN_PACKAGE = fileURLToPath(new URL('../', import.meta.url));

@@ -52,7 +52,7 @@ import {
   withMetrics,
 } from "../observability/Metrics.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
-import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ServerSettings from "../serverSettings.ts";

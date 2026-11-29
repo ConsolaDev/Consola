@@ -3,7 +3,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeAdapterV2 } from "@consola/harness-claude/server";
 import { CodexAdapterV2 } from "@consola/harness-codex/server";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
 import type * as CursorAgentSdk from "@consola/harness-cursor/server/CursorAgentSdk";

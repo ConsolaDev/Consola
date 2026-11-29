@@ -16,6 +16,7 @@ import { snapshotMcpApp } from "../mcpApps/McpAppSnapshot.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { resolveLocalOrigin } from "../startupAccess.ts";
 import * as DocumentText from "./DocumentText.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -35,6 +36,8 @@ export const layer = Layer.effect(
     );
     // Optional so hosts built without the preview layer still construct.
     const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
+    // Optional like the services above: without the desktop's monitor, harnesses read `ps`.
+    const nativeTelemetry = yield* Effect.serviceOption(NativeTelemetryClient);
     // Optional like the services above; without it the bundled policy still applies.
     const manifest = yield* Effect.serviceOption(ModelManifest.ModelManifest);
     const currentManifest = Option.match(manifest, {
@@ -72,17 +75,24 @@ export const layer = Layer.effect(
       }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),
-      // DocumentText owns the path-resolution span.
-      resolveExtractedTextPath: Effect.fnUntraced(
-        function* (path) {
-          return yield* DocumentText.resolveExtractedTextPath(path);
-        },
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-      ),
       // McpAppSnapshot owns the save's span.
       snapshotMcpApp: Effect.fnUntraced(
         function* (input) {
           return yield* snapshotMcpApp({ attachmentsDir: config.attachmentsDir, ...input });
+        },
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
+      ...Option.match(nativeTelemetry, {
+        onNone: () => ({}),
+        onSome: (monitor) =>
+          monitor.processIdentities === undefined
+            ? {}
+            : { processIdentities: monitor.processIdentities },
+      }),
+      // DocumentText owns the path-resolution span.
+      resolveExtractedTextPath: Effect.fnUntraced(
+        function* (path) {
+          return yield* DocumentText.resolveExtractedTextPath(path);
         },
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),

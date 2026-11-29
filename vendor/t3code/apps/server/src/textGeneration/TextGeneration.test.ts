@@ -13,7 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import { expect } from "vite-plus/test";
 
-import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";

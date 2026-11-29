@@ -24,7 +24,7 @@ const ANY_PACKAGE = '*';
 const NODE_BUILTINS = 'node:*';
 /**
  * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
- * package's `testing` entry (`@t3tools/provider-claude/testing`), and any `testkit` module of the
+ * package's `testing` entry (`@consola/harness-claude/testing`), and any `testkit` module of the
  * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
  * only. A kit is known by those names alone: a package that exports one under another name (a
  * harness's `fixtures` entry, say) extends `matches`'s `TEST_KITS` case in the same change.
@@ -121,13 +121,15 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
 ).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
 /**
  * The harnesses the host registers that have left the copy (MIT, forked out of t3's provider
- * packages, and Codex out of its lifted server): their drivers and run adapters, Node code,
- * each entry point read from its `exports` (none has a root). The rings that run t3's runtime may name them, as they name
+ * packages, and Claude and Codex out of its lifted server): their drivers and run adapters, Node
+ * code, each entry point read from its `exports` (none has a root). The rings that run t3's
+ * runtime may name them, as they name
  * harness-core's Node side, never `core`; an entry named `testing` stays a test kit
  * (`TEST_KITS`), refused outside `testing` and the tests.
  */
 const HARNESSES = [
   '@consola/harness-acp-registry',
+  '@consola/harness-claude',
   '@consola/harness-codex',
   '@consola/harness-opencode',
   '@consola/harness-pi',
@@ -449,7 +451,8 @@ const TESTED_MODULE: Readonly<Record<string, string>> = { 'bundle.test.ts': 'bin
  * The Consola packages `file` may import: its layer's, or, for a test, the layer of the module it
  * sits beside or tests (`bin.test.ts` and `bundle.test.ts` are `bin`'s; `boundary.test.ts` beside
  * no module takes none), and the test kit, `@consola/harness-testing`, as every test could name
- * t3's `provider-testing` before it left the copy.
+ * t3's `provider-testing` before it left the copy. A harness's own kit (its `testing` entry) is
+ * in its layer's list, where `TEST_KITS` refuses it to all but tests and `testing`.
  */
 function consolaAllowedIn(file: string): string[] {
   const module = TESTED_MODULE[file] ?? file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
@@ -562,12 +565,12 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '../core/pass.ts', true],
     ['runtime/x.ts', '@t3tools/contracts', true],
     ['runtime/x.ts', 'effect', true],
-    ['runtime/x.ts', '@t3tools/provider-claude/server', true],
+    ['runtime/x.ts', '@consola/harness-claude/server', true],
     ['runtime/x.ts', 't3/orchestration-v2/Orchestrator.ts', true],
     ['runtime/x.ts', 'node:path', true],
     ['runtime/x.ts', './drivers.ts', true],
     ['runtime/x.ts', '@consola/harness-testing/replayWorkspace', false],
-    ['runtime/x.ts', '@t3tools/provider-claude/testing', false],
+    ['runtime/x.ts', '@consola/harness-claude/testing', false],
     ['runtime/x.ts', '@t3tools/server-orchestration/testing', false],
     ['runtime/x.ts', 't3/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
     ['runtime/x.ts', 't3/mcp/McpSessionRegistry.testkit.ts', false],
@@ -577,13 +580,13 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@consola/acp-protocol/client', false],
     ['runtime/x.ts', '@consola/codex-protocol/replay', false],
     ['runtime/x.test.ts', '@consola/codex-protocol/replay', false],
-    ['runtime/x.test.ts', '@t3tools/provider-claude/testing', true],
-    ['adapters/x.ts', '@t3tools/provider-claude/testing', false],
+    ['runtime/x.test.ts', '@consola/harness-claude/testing', true],
+    ['adapters/x.ts', '@consola/harness-claude/testing', false],
     ['bin.ts', '@consola/harness-testing/replayGate', false],
     ['runtime/x.ts', '../testing/machine.ts', false],
     ['adapters/x.ts', '../testing/machine.ts', false],
     ['bin.ts', './testing/machine.ts', false],
-    ['testing/x.ts', '@t3tools/provider-claude/testing', true],
+    ['testing/x.ts', '@consola/harness-claude/testing', true],
     ['testing/x.ts', 'vite-plus/test', true],
     ['testing/x.ts', '../adapters/ws.ts', false],
     ['testing/x.ts', '../bin.ts', true],
@@ -727,6 +730,19 @@ describe('the dependency rule', () => {
       ].map((specifier): [string, string, boolean] => [file, specifier, false]),
     ),
     ['adapters/x.ts', '@consola/runner-protocol/dist/index.js', false],
+    // Claude as a harness, like the others: where t3's runtime runs, never in `core`, its replay
+    // kit in `testing` and the tests, each entry point by its own name.
+    ['core/x.ts', '@consola/harness-claude/client', false],
+    ['core/x.ts', '@consola/harness-claude/server', false],
+    ['adapters/x.ts', '@consola/harness-claude/server', true],
+    ['bin.ts', '@consola/harness-claude/server', true],
+    ['bin.ts', '@consola/harness-claude/testing', false],
+    ['testing/x.ts', '@consola/harness-claude/server', true],
+    ['runtime/x.test.ts', '@consola/harness-claude/server', true],
+    ['adapters/x.ts', '@consola/harness-claude/client', true],
+    ['main.ts', '@consola/harness-claude/server', false],
+    ['runtime/x.ts', '@consola/harness-claude', false],
+    ['runtime/x.ts', '@consola/harness-claude/src/server.ts', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],

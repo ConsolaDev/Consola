@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { CustomModelSetting } from "./model.ts";
@@ -173,6 +174,13 @@ export const IDLE_COMPACTION_MODES = [
   { value: "off", label: "Never" },
 ] as const;
 
+export const IdleCompactionMode = Schema.Literals(IDLE_COMPACTION_MODES.map((mode) => mode.value));
+export type IdleCompactionMode = typeof IdleCompactionMode.Type;
+
+// Shipped clients reject the whole server config unless `compactIdleThreads` is boolean.
+// Keep the mode in `idleCompaction`, but accept strings from older servers.
+export const LegacyCompactIdleThreads = Schema.Union([Schema.Boolean, IdleCompactionMode]);
+
 const INSTANCE_IDLE_COMPACTION_MODES = [
   { value: "default", label: "Use default" },
   ...IDLE_COMPACTION_MODES,
@@ -309,7 +317,8 @@ export type AgentFeedbackMode = typeof AgentFeedbackMode.Type;
 /**
  * The part of the server's settings a harness reads, through `ProviderHost` and a usage scan:
  * the configured instances, whether it checks for updates, how often its health is refreshed,
- * and the model favorites and preferences the ACP registry discovers models by.
+ * the model favorites and preferences the ACP registry discovers models by, and when Claude
+ * compacts an idle thread.
  * `ServerSettings` takes these fields from here, so the two cannot drift, and a harness never
  * sees the rest of the server's settings.
  */
@@ -337,8 +346,41 @@ export const ProviderHostSettings = Schema.Struct({
   providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /** When an idle thread is compacted, where no instance overrides it (`resolveIdleCompaction`). */
+  compactIdleThreads: LegacyCompactIdleThreads.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  idleCompaction: Schema.optionalKey(IdleCompactionMode),
 });
 export type ProviderHostSettings = typeof ProviderHostSettings.Type;
+
+type IdleCompactionSettings = Pick<ProviderHostSettings, "compactIdleThreads" | "idleCompaction">;
+
+/** The environment-wide idle compaction mode, from whichever field the settings carry. */
+export const globalIdleCompaction = (settings: IdleCompactionSettings): IdleCompactionMode =>
+  settings.idleCompaction ??
+  (typeof settings.compactIdleThreads === "string"
+    ? settings.compactIdleThreads
+    : settings.compactIdleThreads
+      ? "beforeCacheExpires"
+      : "onReturn");
+
+const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
+
+/** An instance's idle compaction mode: its own setting, else the environment's. */
+export const resolveIdleCompaction = (
+  settings: Pick<ProviderHostSettings, "providerInstances" | "compactIdleThreads" | "idleCompaction">,
+  instanceId: ProviderInstanceId,
+): IdleCompactionMode => {
+  const instance = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  const override = decodeClaudeSettings(instance?.config ?? {}).pipe(
+    Option.map((config) => config.idleCompaction),
+    Option.getOrElse(() => "default" as const),
+  );
+  return override === "default" ? globalIdleCompaction(settings) : override;
+};
 
 export const DEFAULT_PROVIDER_HOST_SETTINGS: ProviderHostSettings = Schema.decodeSync(
   ProviderHostSettings,

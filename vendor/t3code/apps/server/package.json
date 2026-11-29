@@ -15,13 +15,13 @@
     "test": "vp test run --config ./vitest.config.ts --dir ."
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.321",
     "@consola/acp-protocol": "workspace:*",
     "@consola/codex-protocol": "workspace:*",
     "@consola/conversation": "workspace:*",
     "@consola/harness-acp": "workspace:*",
     "@consola/harness-acp-registry": "workspace:*",
     "@consola/harness-antigravity": "workspace:*",
+    "@consola/harness-claude": "workspace:*",
     "@consola/harness-codex": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@consola/harness-cursor": "workspace:*",

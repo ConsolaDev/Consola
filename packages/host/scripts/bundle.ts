@@ -7,9 +7,10 @@
  *
  * - `dist/consola-host.mjs`: the host, one ESM file from the bin (`src/main.ts`), which listens for
  *   SIGTERM and SIGINT before it loads the program (`AGENTS.md`, "Signals").
- * - `dist/claude-history-worker.mjs`: t3's Claude history worker (`t3/claude-history-worker.ts`),
- *   which t3's Claude adapter runs as a process of its own, from beside the file it runs in
- *   (`./claude-history-worker.mjs`), to read a Claude conversation it resumes.
+ * - `dist/claude-history-worker.mjs`: Claude's history worker (`@consola/harness-claude`'s
+ *   `src/server/claude-history-worker.ts`), which Claude's adapter runs as a process of its own,
+ *   from beside the file it runs in (`./claude-history-worker.mjs`), to read a Claude conversation
+ *   it resumes.
  *
  * Each holds everything it runs but Node's own modules, so the two run from a folder of their own
  * (`/opt/consola` in the template), with these exceptions:
@@ -26,9 +27,11 @@
  *   runtime's module graph"), so those modules are stubbed (`CURSOR_STUBS`), and the build fails
  *   should `@cursor/sdk` still appear in what it wrote.
  *
- * The Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) is bundled, at the version the lockfile
- * resolves: neither file is published, and they live only in Consola's private template
- * (`AGENTS.md`, "Licensing").
+ * The Claude Agent SDK's JavaScript (`@anthropic-ai/claude-agent-sdk`, which `@consola/harness-claude`
+ * depends on) is bundled, at the version the lockfile resolves: neither file is published, and they
+ * live only in Consola's private template (`AGENTS.md`, "Licensing"). Its native Claude Code
+ * executables never are: the workspace never installs them (`pnpm-workspace.yaml`'s overrides),
+ * and the adapter runs the template's own `claude`.
  */
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -39,8 +42,16 @@ const DIST = join(PACKAGE, 'dist');
 /** Each file written, by name, from its entry. */
 const ENTRIES: Readonly<Record<string, string>> = {
   'consola-host': join(PACKAGE, 'src', 'main.ts'),
-  // The `t3` package is t3's server, lifted (`vendor/t3code/apps/server`).
-  'claude-history-worker': join(PACKAGE, 'node_modules', 't3', 'src', 'claude-history-worker.ts'),
+  // Claude's worker, a file of its package (not an entry point: nothing imports it).
+  'claude-history-worker': join(
+    PACKAGE,
+    'node_modules',
+    '@consola',
+    'harness-claude',
+    'src',
+    'server',
+    'claude-history-worker.ts',
+  ),
 };
 /** What esbuild says went into each file, and what each imports (`bundle.test.ts` reads it). */
 const METAFILE = join(DIST, 'consola-host.meta.json');

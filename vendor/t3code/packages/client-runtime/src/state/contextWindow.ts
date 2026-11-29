@@ -1,8 +1,10 @@
 import {
-  resolveIdleCompaction,
   type ServerSettings,
 } from "@t3tools/contracts";
-import { type ServerProvider } from "@consola/harness-core";
+import {
+  type ServerProvider,
+  resolveIdleCompaction,
+} from "@consola/harness-core";
 import {
   type ModelSelection,
   type OrchestrationV2ProviderTurn,
@@ -14,7 +16,7 @@ import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   COMPACTION_SUGGESTION_MIN_TOKENS,
   isClaudeResumeCompactionQuestion,
-} from "@t3tools/shared/claudeCompaction";
+} from "@consola/harness-claude/client";
 import * as DateTime from "effect/DateTime";
 
 import { resolvePendingHandoff } from "../handoff.ts";

@@ -179,6 +179,8 @@ describe('serverSdkGuard, in the package build', () => {
     // A sibling of a client file that no client file reaches: Cursor's usage limits read its usage
     // windows, which its client re-exports, but are its Node side.
     ['an absolute path', join(packages, 'harness-cursor', 'src', 'server', 'usageLimits.ts')],
+    // A sibling of Claude's client files that no client entry reaches.
+    ['a relative path', join(packages, 'harness-claude', 'src', 'server.ts')],
   ] as const) {
     it(`fails a build whose file imports a harness's Node side by ${spelling} (${file})`, {
       timeout: BUILD_TIMEOUT,
@@ -263,6 +265,8 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-opencode/settings',
       '@consola/harness-pi/client',
       '@consola/harness-pi/settings',
+      '@consola/harness-claude/client',
+      '@consola/harness-claude/settings',
       '@consola/harness-grok/client',
       '@consola/harness-acp-registry/settings',
       '@consola/conversation/mcpApp',
@@ -283,6 +287,9 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-pi/src/client.ts',
       '@consola/harness-grok/server/usage',
       '@consola/harness-kiro/testing',
+      '@consola/harness-claude/server',
+      '@consola/harness-claude/testing',
+      '@consola/harness-claude/claudeCompaction',
       '@consola/harness-acp-registry/server/AcpRegistrySupport',
       '@consola/harness-acp/server/adapter',
       '@consola/harness-testing/replayWorkspace',
@@ -314,6 +321,10 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-cursor', 'usageWindows.ts'),
       at('harness-cursor', 'settings.ts'),
       at('harness-muse', 'client.ts'),
+      // Claude's client reads its compaction words, a file of their own.
+      at('harness-claude', 'client.ts'),
+      at('harness-claude', 'claudeCompaction.ts'),
+      at('harness-claude', 'settings.ts'),
       join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
       join(packages, 'harness-pi', 'package.json'),
       '\0virtual:module',
@@ -338,6 +349,11 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-cursor', 'server.ts'),
       at('harness-cursor', 'testing.ts'),
       at('harness-muse', 'server', 'adapter.ts'),
+      at('harness-claude', 'server.ts'),
+      at('harness-claude', 'testing.ts'),
+      at('harness-claude', 'server', 'ClaudeAdapterV2.ts'),
+      at('harness-claude', 'server', 'ClaudeAdapterV2.testkit.ts'),
+      at('harness-claude', 'boundary.test.ts'),
       at('harness-testing', 'fakeCli.ts'),
       at('harness-testing', 'client.ts'),
       at('harness-testing', 'symlinks.ts'),

@@ -364,10 +364,6 @@
       "types": "./src/commandOutput.ts",
       "import": "./src/commandOutput.ts"
     },
-    "./claudeCompaction": {
-      "types": "./src/claudeCompaction.ts",
-      "import": "./src/claudeCompaction.ts"
-    },
     "./t3McpToolPresentationCopy": {
       "types": "./src/t3McpToolPresentationCopy.ts",
       "import": "./src/t3McpToolPresentationCopy.ts"

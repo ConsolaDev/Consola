@@ -101,10 +101,11 @@ selection) every ring may name, and whose Node side
 provider host, `HostProcess`) the rings that run t3's runtime may (`runtime`,
 `adapters`, `testing`, `bin.ts`), never `core`; the harnesses the host
 registers that have left the copy, `@consola/harness-acp-registry`,
-`@consola/harness-codex`, `@consola/harness-opencode` and `@consola/harness-pi`
-(MIT; Codex forked out of t3's lifted server, the others out of
-`provider-acp-registry`, `provider-opencode` and `provider-pi`:
-`packages/harness-acp-registry/AGENTS.md`, `packages/harness-codex/AGENTS.md`,
+`@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`
+and `@consola/harness-pi` (MIT; Claude and Codex forked out of t3's lifted
+server, the others out of `provider-acp-registry`, `provider-opencode` and
+`provider-pi`: `packages/harness-acp-registry/AGENTS.md`,
+`packages/harness-claude/AGENTS.md`, `packages/harness-codex/AGENTS.md`,
 `packages/harness-opencode/AGENTS.md`, `packages/harness-pi/AGENTS.md`), Node
 code which the same rings may name, never `core`, each entry point by its own
 name (`@consola/harness-codex/server`; none has a root), an entry named
@@ -121,7 +122,7 @@ point by its own name (`@consola/harness-testing/replayWorkspace`; it has no
 root), and which the host lists in `devDependencies` alone. A test file takes
 the list of the module it sits beside (`adapters/x.test.ts` `adapters`'s,
 `bin.test.ts` `bin`'s), or of the one it tests (`bundle.test.ts` `bin`'s,
-`TESTED_MODULE`), and the test kit. Each is its layer's `consola` list in
+`TESTED_MODULE`), and the test kits. Each is its layer's `consola` list in
 `LAYERS`, with a case in the table for every ring. No file names the runner
 (`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
 is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
@@ -137,8 +138,9 @@ wire, `@consola/conversation` (`packages/conversation/AGENTS.md`), and what ever
 harness builds on, `@consola/harness-core` (t3's `provider-core` with the harness
 parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host's
 names from t3's `contracts`, `shared` and `provider-core` that left them come from
-there, and the drivers of the ACP registry, OpenCode and Pi from the harness
-packages forked out of it, `@consola/harness-acp-registry`,
+there, and the drivers of the ACP registry, Claude, OpenCode and Pi from the
+harness packages forked out of it, `@consola/harness-acp-registry`,
+`@consola/harness-claude` (Claude's files left the lifted server for it),
 `@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
 `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3 again. From
 the next issue of project 42 on, the port forks t3's packages into Consola's
@@ -527,7 +529,8 @@ hydrates the session's guarded driver alone (`hostDriverFor`).
 `ThreadRuntimeOptions` is the state folder alone: there is no environment
 option. Each CLI inherits the host process's environment, as in t3, which is
 where it finds its own login. t3 reads that environment two ways. Claude's
-driver (`apps/server/src/provider/Drivers/ClaudeDriver.ts:132`) and
+driver (`packages/harness-claude/src/server/ClaudeDriver.ts`, `:132` at t3's
+`c1bc3845`) and
 `mergeProviderInstanceEnvironment` (OpenCode's and Pi's drivers;
 `packages/harness-core/src/server/instanceEnvironment.ts:9`) read
 `process.env` itself. Codex's and the ACP registry's drivers, the run adapters
@@ -604,7 +607,7 @@ provider snapshot's `auth.workspaceId`, and so the browser: t3 reads it for that
 only with usage access (`ClaudeDriver.ts:357`), which the host refuses.
 
 It also reads Claude's settings files for their `env` (`readClaudeSettingsEnv`,
-`provider/Drivers/ClaudeSkills.ts:756-781`: the user's `<configDir>/settings.json`
+`ClaudeSkills.ts:756-781`, `harness-claude`'s now: the user's `<configDir>/settings.json`
 and the managed settings, later files winning). Such an `env` may hold a
 secret, `ANTHROPIC_API_KEY` say: t3 reads each file whole, but decodes and keeps
 only `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_PLUGIN_DIRS`
@@ -640,7 +643,8 @@ configured `binaryPath`), its driver:
   `opencode --version`, `pi --version`); Codex's also starts
   `codex app-server -c thread_unload_delay_secs=0`;
 - for Claude, once `--version` answers, runs t3's capabilities probe
-  (`apps/server/src/provider/ClaudeProvider.ts:271-305`, `:489-640`): the Agent
+  (`ClaudeProvider.ts:271-305`, `:489-640` at t3's `c1bc3845`, in
+  `packages/harness-claude/src/server/` now): the Agent
   SDK starts `claude` with `persistSession: false`, `settings:
   { disableAllHooks: true }` (no hook runs, `SessionStart` included), the
   user, project and local setting sources (for slash commands), `allowedTools: []`,
@@ -676,7 +680,8 @@ as t3 has it do. Claude: `claude -p --output-format json --json-schema …
 settings are the instance's launch-argument settings with hooks off, and
 `--strict-mcp-config` is left out under a managed `managed-mcp.json`, as in the
 probe), the message on stdin, in the session's folder
-(`apps/server/src/textGeneration/ClaudeTextGeneration.ts:269-365`). Codex:
+(`packages/harness-claude/src/server/ClaudeTextGeneration.ts`, `:269-365` at t3's
+`c1bc3845`). Codex:
 `codex mcp list --json`, then `codex exec --ephemeral --skip-git-repo-check -s
 read-only …` (`CodexTextGeneration.ts`). Where t3 has no title
 generation for a harness (the ACP registry's is `makeUnsupportedTextGeneration`),
@@ -689,7 +694,8 @@ fallback to another provider's title model finds no other instance to use.
 A turn runs the person's CLI, as the person, in the session's folder. From t3's source:
 
 - **Claude loads the folder's settings and hooks, with no trust prompt.** A turn's Agent SDK
-  options (`apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts:2704-2786`) name no
+  options (`ClaudeAdapterV2.ts:2704-2786` at t3's `c1bc3845`, now
+  `packages/harness-claude/src/server/`) name no
   `settingSources`, which the SDK reads as all of them (`sdk.d.ts`: "When omitted, all sources
   are loaded"): user, project and local, so `.claude/settings.json` and
   `.claude/settings.local.json` in the folder, hooks included, as t3 itself resolves them
@@ -823,7 +829,9 @@ stubbed, and any request fails the test.
 
 The replay tests compose the same production orchestration through
 `layerForTests`, with one change: the host's guarded Claude driver whose
-adapter is t3's Claude replay adapter. Test kits (`@consola/harness-testing`, any `…/testing`
+adapter is Claude's replay adapter (`@consola/harness-claude/testing`'s
+`ClaudeReplayHarness.makeAdapter`, on the composition's own provider host). Test
+kits (`@consola/harness-testing`, any `…/testing`
 entry, any `testkit` module) are imported only from `*.test.ts` files and `src/testing/`;
 `boundary.test.ts` refuses them anywhere else. It knows a kit by those names alone
 (`TEST_KITS`): a package that exports one under another name (a harness's `fixtures` entry,
@@ -1081,10 +1089,11 @@ build it and its id), from a bundle rather than from source.
 - **The bundle.** `pnpm --filter @consola/host bundle` (`scripts/bundle.ts`,
   esbuild: platform `node`, format `esm`, target `node26`) writes
   `dist/consola-host.mjs`, one ESM file from the bin (`src/main.ts`), and
-  `dist/claude-history-worker.mjs` from t3's `claude-history-worker.ts`: t3's
-  Claude adapter runs that worker as a process of its own, from beside the file
-  it runs in (`./claude-history-worker.mjs`, as t3's own build lays it out), to
-  read a Claude conversation it resumes. It also writes esbuild's metafile,
+  `dist/claude-history-worker.mjs` from Claude's `claude-history-worker.ts`
+  (`@consola/harness-claude`'s `src/server/`, beside the adapter): Claude's
+  adapter runs that worker as a process of its own, from beside the file it runs
+  in (`./claude-history-worker.mjs`, as t3's own build lays it out), to read a
+  Claude conversation it resumes. It also writes esbuild's metafile,
   `dist/consola-host.meta.json`. Each file holds everything it runs but Node's
   own modules (and `ws`'s optional `bufferutil` and `utf-8-validate`, required
   inside a `try`), and none of the runner's code: no file of `@consola/runner`
@@ -1111,10 +1120,13 @@ build it and its id), from a bundle rather than from source.
     graph"). Each stub has the exports its importers read as they load, and
     throws if Cursor is ever used; a path with no stub fails the build, and so
     does any `@cursor/sdk` left in what it writes.
-  - **Bundled: the Claude Agent SDK.** It goes in at the version and with the
-    peers the lockfile resolves (0.3.321, `@anthropic-ai/sdk` 0.93.0), with no
-    native CLI of its own (the workspace's overrides drop those, and the host
-    always passes `pathToClaudeCodeExecutable`), where an install in the
+  - **Bundled: the Claude Agent SDK's JavaScript**, through
+    `@consola/harness-claude`, which depends on it. It goes in at the version
+    and with the peers the lockfile resolves (0.3.321, `@anthropic-ai/sdk`
+    0.93.0), with no native CLI of its own (the workspace's overrides drop
+    those, the host always passes `pathToClaudeCodeExecutable`, and
+    `bundle.test.ts` finds none of `@anthropic-ai/claude-agent-sdk-<platform>`
+    among the bundle's inputs), where an install in the
     template would resolve its peers again and fetch a native CLI nothing runs.
     So the bundle, like the template, is never published or released
     ("Licensing"); `bundle.test.ts` asserts the SDK is in it, so undoing this is

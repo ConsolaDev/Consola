@@ -1,8 +1,9 @@
-import { ClaudeSettings, isProviderDriverKind } from "@consola/harness-core";
+import { isProviderDriverKind } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import { antigravityClient } from "@consola/harness-antigravity/client";
 import { codexClient } from "@consola/harness-codex/client";
 import { acpRegistryClient } from "@consola/harness-acp-registry/client";
+import { claudeClient } from "@consola/harness-claude/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
 import { modelShortName } from "@consola/harness-core/modelShortName";
 import { cursorClient } from "@consola/harness-cursor/client";
@@ -26,13 +27,7 @@ export const openRouterIcon: ProviderIcon = {
 
 export const providerClients = makeProviderClientRegistry([
   codexClient,
-  {
-    driverKind: ProviderDriverKind.make("claudeAgent"),
-    label: "Claude",
-    modelFamilies: ["Claude "],
-    acpRegistryAgentIds: ["claude-acp"],
-    settingsSchema: ClaudeSettings,
-  },
+  claudeClient,
   cursorClient,
   grokClient,
   fxClient,

@@ -492,7 +492,7 @@ describe('the dependency rule', () => {
       [
         '@t3tools/contracts',
         '@t3tools/server-orchestration',
-        '@t3tools/provider-claude/server',
+        '@consola/harness-claude/server',
         't3',
         't3/orchestration-v2/Orchestrator.ts',
         '@anthropic-ai/claude-agent-sdk',

@@ -350,6 +350,65 @@ The patches t3 carried for their SDKs, `@muse-code__sdk@1.4.6.patch` and
 `pnpm-workspace.yaml` by package and version, so they apply to the forks'
 installs unchanged.
 
+### Claude as a harness: `@consola/harness-claude` (42.11, CON-179)
+
+Claude left the lifted server for `packages/harness-claude` (`@consola/harness-claude`,
+`packages/harness-claude/AGENTS.md`), MIT with t3's `LICENSE`, and the entry package that
+re-exported it, `packages/provider-claude` (its six files), is gone. Every Claude file of
+`apps/server/src` moved whole (`git mv`) into its `src/server/`, 43 of them:
+`orchestration-v2/Adapters/` (`ClaudeAdapterV2.ts` with its test and test kit,
+`ClaudeAgentSdkQueryRunner.test.ts`, `ClaudeTaskOutputTail`, `claudeWorkflowProgress`),
+`orchestration-v2/` (`unknownField.ts`, `workflowAgentAnswers.ts`, `workflowAgentTranscript.ts`,
+`workflowFileRead.ts`, which only Claude read), `provider/Claude*` and `provider/claude*`,
+`provider/Drivers/Claude*` and `claudeUsage.ts`, `claude-history-worker.ts`,
+`claudeHistoryWorker.ts`, `claudeModelOptions.ts`, `textGeneration/ClaudeTextGeneration.ts` and
+`process/SpawnWorker.ts` (only Claude spawns through it), with their tests. `shared`'s
+`claudeCompaction.ts` went too, to its `client` entry, and left `shared`'s `exports`.
+
+- **What the server shares with Claude went to `@consola/harness-core`**, one copy for every
+  harness and the server (`packages/harness-core/AGENTS.md`, "From t3's server"): whole,
+  `provider/ProviderInstallationGate.ts`, `processRunner.ts`, `provider/resetCreditCoordinator.ts`,
+  `orchestration-v2/Adapters/ProviderTextDeltaCoalescer.ts` and `provider/model-manifest.json`
+  (5 files); the part Claude read of `process/providerProcesses.ts` (the `ProviderProcesses`
+  reference), `provider/EventNdjsonLogger.ts` (what an event log keeps), `provider/ModelManifest.ts`
+  (the catalogs' schemas, `resolveProviderCatalog`, the bundled manifest) and
+  `provider/CodexMcpElicitation.ts` (`toMcpElicitationResponse`), each of which imports or
+  re-exports it from there; and `contracts`' `IdleCompactionMode`, `LegacyCompactIdleThreads`,
+  `globalIdleCompaction` and `resolveIdleCompaction`, with the two settings `ServerSettings` now
+  takes from `ProviderHostSettings` (`compactIdleThreads`, `idleCompaction`). Every importer
+  here (the server's, `shared`'s, `client-runtime`'s, `contracts`' own test) imports them from
+  `@consola/harness-core`, and `PortScanner.ts` takes `AGENT_THREAD_ENV` from its `ProviderHost`.
+- **Where Claude reached into the server, it asks the host's port.** `ProviderHost` gained
+  `snapshotMcpApp`, `processIdentities` and `AGENT_THREAD_ENV`, and `ProviderHostLive.ts` fills
+  the first two (from `mcpApps/McpAppSnapshot.ts` and the native telemetry client); Claude reads
+  the port for its folders, settings, attachments, MCP app saves and agent tracking, in place of
+  `config.ts`, `serverSettings.ts`, `attachmentStore.ts`, `DocumentText.ts`,
+  `McpAppSnapshot.ts`, `PortScanner.ts` and `NativeTelemetryClient.ts`.
+- **What stays here names Claude by its package.** `provider/builtInDrivers.ts`,
+  `ProviderOrchestrationAdapterInfrastructure.ts`, `orchestration-v2/ProviderTurnStartService.ts`,
+  `provider/ModelManifest.ts` (Claude's adapter check), `usage/UsageLimitSources.ts`,
+  `usage/cliproxyApi.ts` and `terminal/Manager.ts` import `@consola/harness-claude/server`, the
+  Claude fixtures' `input.ts` files `@consola/harness-claude/testing`; `t3`'s manifest names
+  `@consola/harness-claude` in place of the Claude Agent SDK, which no file left here imports.
+  The orchestration (42.14, CON-182) cuts those imports.
+- **The orchestrator's tests of Claude stay**, for the orchestration: the 35 replay scenarios
+  (`orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts`, with every
+  `fixtures/*/claude_*` file), now over `orchestration-v2/testkit/ClaudeOrchestratorReplayHarness.ts`,
+  Consola's, which puts `@consola/harness-claude/testing`'s replay adapter in a provider registry
+  on a host with this server's attachment store (what t3's test kit did inside Claude's), and
+  `orchestration-v2/testkit/ClaudeOrchestration.integration.test.ts`, Consola's, the two cases of
+  `ClaudeAdapterV2.test.ts` that need the server (the read-only allowlist against its MCP
+  toolkits, a todo list projected from task-tool frames).
+- So 48 of the lifted files have left `apps/server` (43 for harness-claude, 5 for harness-core,
+  two of which, the coalescer and the reset coordinator, Codex's fork moved too), and the two
+  files of Consola's above joined them. Claude's fork landed last of the harnesses so far: with
+  Antigravity's and Codex's gone too (below), the lifted tree holds 793 files under `src/`
+  (`git ls-files`), 787 lifted ones and six new (Codex's four and these two). One entry package
+  remains, `server-orchestration`. The 18 copied packages of the 31 still here hold 1,073 files.
+  `t3`'s test run is 21 files (15 of Claude's 16 test files left, one joined).
+- `client-runtime`'s `providerClients.ts` takes Claude's entry from `@consola/harness-claude/client`
+  (`claudeClient`), and its `state/contextWindow.ts`, like `agent-ui`'s
+  `MessagesTimeline.logic.ts`, takes the compaction words from there.
 ### Antigravity's harness: `@consola/harness-antigravity` (42.13, CON-181)
 
 The lifted server's twenty Antigravity files left `apps/server/src` whole
@@ -370,8 +429,8 @@ run (`scripts/acp-mock-agent.ts`), not into this folder. What else changed here:
 - `mcp/McpToolExposure.ts` is gone: it was lifted only because
   `AntigravityAcpSupport.ts` read its two tool names (`TOOL_SEARCH`,
   `TOOL_CALL`), which are now `@consola/harness-core/server/mcpSession`'s. The
-  lifted tree loses 21 files in all: 891 are left under `src/`, `scripts/` and
-  `schema/` (`git ls-files`).
+  lifted tree loses 21 files in all: 891 were left under `src/`, `scripts/` and
+  `schema/` (`git ls-files`), before Claude's and Codex's left too.
 - `provider/builtInDrivers.ts` imports `AntigravityDriver` from
   `@consola/harness-antigravity/server`; `policy/managedProviders.ts` and
   `settingsSecrets.ts` import `AntigravitySettings` from
@@ -466,10 +525,11 @@ host.
   coordinator), and the orchestration's tests that name Codex's capabilities
   (`ProjectionRecovery`, `ProjectionStore`, `ProviderSessionManager`).
 
-So, with Antigravity's 21 gone too (above), the lifted tree holds 837 files
+So, with Antigravity's 21 gone too (above), the lifted tree held 837 files
 under `src/` (910 at the last copy): 833 lifted ones and the four new files
 above. Of the 31 copied packages, the 18 still here (Muse's and Cursor's gone
-too, above) hold 1,074 files now that Codex's have left `shared` too.
+too, above) held 1,074 files now that Codex's have left `shared` too. Claude's
+fork (42.11, above) landed after it; its section gives the counts since.
 
 ## Copied packages
 
@@ -523,8 +583,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
 `provider-testing`, `provider-acp`, the four ACP providers, `provider-opencode`, `provider-pi`,
-`provider-muse` and `provider-cursor`), 18 of them are still here, holding 1,074 files now that
-the wire's and the harnesses' have left `contracts` and `shared` too.
+`provider-muse` and `provider-cursor`), 18 of them are still here, holding 1,073 files now that
+the wire's and the harnesses' have left `contracts` and `shared` too (Claude's
+`claudeCompaction.ts` the last, with `harness-claude`).
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -630,6 +691,9 @@ was here before it was forked out, above). The rules:
   and the tests pass with it.
 
 ### `@t3tools/provider-claude` (`packages/provider-claude`)
+
+Forked out, with the Claude files it re-exported: `@consola/harness-claude` (above). What
+follows is the package as it was at `c1bc3845`.
 
 Claude's adapter, driver and replay testkit, re-exported.
 
@@ -3625,9 +3689,11 @@ The packages the lifted server files brought in fail on macOS in the same way:
 ### The lifted server's tests
 
 They live in `apps/server/`, and `pnpm --filter t3 test` runs
-them all (51 files, 1,673 tests at `c1bc3845`); `pnpm --filter @t3tools/provider-claude test`
-runs the Claude ones (16 files, 725 tests) and
-`pnpm --filter @t3tools/provider-codex test` the Codex ones (20 files, 550
+them all (51 files, 1,673 tests at `c1bc3845`); the Claude ones (16 files, 725 tests) were the
+`provider-claude` entry package's own run until 42.11 (CON-179) removed that package: 15 of them run in
+`@consola/harness-claude` now (`pnpm --filter @consola/harness-claude test`, "Forked out of this
+folder", above), and the replay fixtures' one here, in `t3`'s run;
+`pnpm --filter @t3tools/provider-codex test` runs the Codex ones (20 files, 550
 tests, below) and `pnpm --filter @t3tools/server-orchestration test` the
 ingestion and projection ones (15 files, 398 tests, below). On macOS at the last
 copy: Claude 722 pass, 1 skipped and the two `ClaudeSkills` failures below (also at

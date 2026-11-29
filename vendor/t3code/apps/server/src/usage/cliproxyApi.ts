@@ -20,7 +20,7 @@ import {
   grokUsageResponseToLimits,
 } from "@consola/harness-grok/server";
 import { codexPlanLabel, codexRateLimitsToLimits } from "@consola/harness-codex/server";
-import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
+import { claudeUsageResponseToLimits } from "@consola/harness-claude/server";
 import { makeUnavailableUsageLimits } from "@consola/harness-core/server/usageLimits";
 
 /** A hub with its management key already read from wherever the setting keeps it. */

@@ -37,6 +37,14 @@ export interface McpAppSnapshotInput {
   readonly contents: ReadonlyArray<unknown>;
 }
 
+/** One process in the host's process table, with the start time that tells a reused pid apart. */
+export interface ProviderHostProcess {
+  readonly pid: number;
+  readonly ppid: number;
+  readonly pgid?: number | undefined;
+  readonly startTimeMicros?: number | undefined;
+}
+
 /** Which of an agent CLI's commands a user stop is about to signal (`watchAgentCommandStops`). */
 export interface AgentCommandStopWatcher {
   /** The variable the CLI sets on each command it starts, naming that command. */
@@ -89,6 +97,11 @@ export class ProviderHost extends Context.Service<
     readonly snapshotMcpApp?: (
       input: McpAppSnapshotInput,
     ) => Effect.Effect<McpAppReference | undefined, PlatformError.PlatformError>;
+    /**
+     * Every process on the machine, from a native monitor that reads them faster than `ps`, where
+     * the host has one (t3's desktop resource monitor, on macOS). Absent, a harness reads `ps`.
+     */
+    readonly processIdentities?: Effect.Effect<ReadonlyArray<ProviderHostProcess>, unknown>;
     /**
      * Removes a document `snapshotMcpApp` saved, by its attachment id, when the tool row it was
      * saved for settled before the harness could attach it (Codex's capture). Nothing to remove is

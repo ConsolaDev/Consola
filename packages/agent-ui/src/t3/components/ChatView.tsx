@@ -74,9 +74,11 @@ import * as Schema from "effect/Schema";
 import {
   type PreviewAnnotationPayload,
   type ScopedThreadRef,
-  resolveIdleCompaction,
 } from "@t3tools/contracts";
-import { type ServerProvider } from "@consola/harness-core";
+import {
+  type ServerProvider,
+  resolveIdleCompaction,
+} from "@consola/harness-core";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
