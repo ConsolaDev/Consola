@@ -11,6 +11,7 @@ import {
   agentRunRecord,
   agentRunStart,
   agentRunTitle,
+  FAILURE_WORDS,
 } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
@@ -48,7 +49,7 @@ type Firing = {
   automation: TeamAutomation;
   event: PullRequestEvent;
   /** Why the run may not start: its agents' servers that do not resolve, said in words. */
-  blockedBy?: string;
+  blockedBy: string | undefined;
 };
 
 const about = (event: GitHubEvent) =>
@@ -114,7 +115,8 @@ export async function startAgentRunsFor(
 }
 
 /**
- * The sentences of every problem with the servers the team's agents name, in agent order, joined;
+ * The sentences of every problem with the servers the team's agents name, in agent order, each
+ * once, joined (the failure's own words when none is said);
  * `undefined` when every server resolves (or no agent names one).
  */
 export async function connectionsProblem(
@@ -125,9 +127,12 @@ export async function connectionsProblem(
 ): Promise<string | undefined> {
   const { problems } = await ports.serversForRun(workspaceId, factoryId, team);
   if (problems.size === 0) return undefined;
-  return team.agents
-    .flatMap((agent) => (problems.get(agent.name) ?? []).map((problem) => problem.message))
-    .join(' ');
+  const sentences = team.agents.flatMap((agent) =>
+    (problems.get(agent.name) ?? []).map((problem) => problem.message),
+  );
+  // Each sentence once, first seen first: agents often share one ("not yet", a missing server).
+  const said = [...new Set(sentences)].join(' ');
+  return said === '' ? FAILURE_WORDS.connections_unresolved : said;
 }
 
 /**

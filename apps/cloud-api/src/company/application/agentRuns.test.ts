@@ -15,6 +15,7 @@ import {
   makeTestWorkspace,
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
+import { FAILURE_WORDS } from '../domain/agentRun.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
@@ -217,6 +218,36 @@ describe('an agent run waits for its servers', () => {
     await startAgentRunsFor(ports, eventOf());
     const [run] = await agentRunSessions();
     expect(run?.error).toBe(names.map((name) => `${name} cannot reach it.`).join(' '));
+  });
+
+  it('says a sentence several agents share once, in first-seen order', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
+    const names = team.agents.map((agent) => agent.name);
+    for (const name of names) {
+      serverProblems.set(name, [
+        unresolved('linear', 'Not yet.'),
+        unresolved('linear', `${name} is missing.`),
+      ]);
+    }
+    const { ports } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run?.error).toBe(`Not yet. ${names.map((name) => `${name} is missing.`).join(' ')}`);
+  });
+
+  it("falls back to the failure's words when the problems name no agent of the team", async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serverProblems.set('stranger', [unresolved('linear', 'Not yet.')]);
+    const { ports } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({
+      errorCode: 'connections_unresolved',
+      error: FAILURE_WORDS.connections_unresolved,
+    });
   });
 
   it('a team that names no server starts as before', async () => {
