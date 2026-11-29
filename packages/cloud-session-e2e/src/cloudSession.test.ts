@@ -530,7 +530,10 @@ const sandboxProcesses = (): number[] => {
 const noneAlive = (pids: readonly number[], what: string) =>
   waitFor(() => (pids.every((pid) => !isAlive(pid)) ? true : undefined), what);
 
-/** What the conversation's client was handed and wrote down: every pass, and every line it logged. */
+/**
+ * What the conversation's client was handed and wrote down: every pass, and every log entry of the
+ * program it ran in (the client's fibers and the test's), each whole, as JSON.
+ */
 type ClientSeen = { readonly passes: string[]; readonly logged: string[] };
 
 const clientSeen = (): ClientSeen => ({ passes: [], logged: [] });
@@ -577,9 +580,19 @@ const recordFromApp = (sessionId: string): ConversationRecordSource => ({
 });
 
 /**
+ * A logger that keeps every entry whole, as JSON (its message parts, its cause and its
+ * annotations), for the secret check, and prints nothing.
+ */
+const keepLogs = (seen: ClientSeen) =>
+  Logger.layer([Logger.make((entry) => seen.logged.push(Logger.formatJson.log(entry)))], {
+    mergeWithExisting: false,
+  });
+
+/**
  * The client's layers for the session's host at `address` (the sandbox's own, or the session's
  * gateway address with `gateway`), as a page provides them: its `WebSocket` and `fetch` (Node's
- * globals here), the app's pass route, and a logger that keeps every line for the secret check.
+ * globals here), the app's pass route and the page's `crypto` (a command's id). Every log of the
+ * program it is provided to, the client's own fibers and the test's alike, goes to `keepLogs`.
  */
 const clientLayer = (sessionId: string, address: string, gateway: boolean, seen: ClientSeen) =>
   EnvironmentSupervisor.layer(
@@ -601,11 +614,9 @@ const clientLayer = (sessionId: string, address: string, gateway: boolean, seen:
         Wakeups.layerNone,
         Socket.layerWebSocketConstructorGlobal,
         FetchHttpClient.layer,
-        Logger.layer([Logger.make(({ message }) => seen.logged.push(String(message)))], {
-          mergeWithExisting: false,
-        }),
       ),
     ),
+    Layer.provideMerge(Layer.merge(keepLogs(seen), SecureRandom.layerWebCrypto)),
   );
 
 /** The conversation's state once `holds` says so, waited for up to `WAIT_MS`. */
@@ -666,7 +677,8 @@ const chat = Effect.fn('chat')(function* (conversation: Conversation) {
 
 /**
  * Every secret the test made: none may show in what any app process, the gateway or the runner
- * printed, nor in what the conversation's client logged (`client`, when one connected).
+ * printed, nor in any entry logged where the conversation's client ran (`client`, when one
+ * connected): its message parts, its cause and its annotations.
  */
 const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSeen) => {
   const { runner, passPrivateKey, signedIn } = current();
@@ -848,9 +860,13 @@ describe('a cloud session', () => {
             .pipe(Effect.flip);
           expect(refused._tag).toBe('ConversationEndedError');
           // Its record is read from the app, which holds none: the host prints its record from
-          // 42.23 (CON-191). Until then the page keeps what it saw live, and reads again.
+          // 42.23 (CON-191), which turns this into `sealed`. Until then the page keeps what it saw
+          // live, and reads again. Whatever the first read brings (an answer, a failure, a sealed
+          // record) is compared at once.
           const ended = yield* stateWhere(conversation, "the record's first read", (state) => {
-            return state.record.kind === 'waiting' && state.record.answer !== null;
+            const { record } = state;
+            if (record.kind === 'not-read') return false;
+            return record.kind !== 'waiting' || record.answer !== null || record.error !== null;
           });
           expect(ended).toMatchObject({
             phase: 'ended',
@@ -859,12 +875,7 @@ describe('a cloud session', () => {
             projectionFrom: 'host',
           });
           expect(answerIn(ended)).toContain(ASSISTANT_TEXT);
-        }).pipe(
-          Effect.provide(
-            Layer.merge(clientLayer(id, hostUrl, false, client), SecureRandom.layerWebCrypto),
-          ),
-          Effect.scoped,
-        ),
+        }).pipe(Effect.provide(clientLayer(id, hostUrl, false, client)), Effect.scoped),
       );
 
       // The app told the runner, which stopped the sandbox: its replayed host is gone.
@@ -1148,12 +1159,7 @@ describe('a cloud session through the session gateway', () => {
           const probed = yield* request(HOST_WS_METHODS.serverProbe, {});
           const after = yield* SubscriptionRef.get(supervisor.state);
           return { answer, probed, before, after };
-        }).pipe(
-          Effect.provide(
-            Layer.merge(clientLayer(id, address, true, client), SecureRandom.layerWebCrypto),
-          ),
-          Effect.scoped,
-        ),
+        }).pipe(Effect.provide(clientLayer(id, address, true, client)), Effect.scoped),
       );
       expect(answers.answer).toContain(ASSISTANT_TEXT);
       expect(answers.probed).toBeDefined();
