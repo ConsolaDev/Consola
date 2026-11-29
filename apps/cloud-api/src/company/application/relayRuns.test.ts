@@ -348,6 +348,22 @@ describe('resolve', () => {
   });
 });
 
+describe('resolve across workspaces', () => {
+  it("answers ended for a token row of one workspace that names another's session, and reaches nothing", async () => {
+    const connectionId = await linear();
+    await sessions.insert(session('s1'));
+    await makeTestWorkspace(db, fakeMembership(), 'cobalt', [['person-dana', 'owner']]);
+    const { token } = await runsWith().mint({
+      workspaceId: 'cobalt',
+      sessionId: 's1',
+      factoryId: support.id,
+      servers: [{ name: 'linear', connectionId, tools: ['list_issues'] }],
+    });
+    expect(await resolve(token)).toEqual({ kind: 'ended' });
+    expect(reported).toEqual([]);
+  });
+});
+
 describe('recordCalls', () => {
   const call = (connectionId: string, overrides: Partial<RelayCall> = {}): RelayCall => ({
     workspaceId: W,
@@ -385,25 +401,74 @@ describe('recordCalls', () => {
     ]);
   });
 
-  it('notes a live tool list that differs from the checked one, the latest per connection', async () => {
+  // The checked list was read at NOW, so a call counts only when it started after it.
+  const after = (seconds: number) => new Date((NOW + seconds) * 1000).toISOString();
+
+  it('notes the newest live tool list per connection, whatever order the batch is in', async () => {
     const connectionId = await linear();
     await runOf(connectionId);
-    const later = '3'.repeat(64);
+    const newest = '3'.repeat(64);
     await runsWith().recordCalls([
-      call(connectionId, { liveHash: CHECKED_HASH }),
-      call(connectionId, { liveHash: later, startedAt: '2026-11-29T10:05:00.000Z' }),
-      call(connectionId, { liveHash: LIVE_HASH, startedAt: '2026-11-29T10:01:00.000Z' }),
+      call(connectionId, { liveHash: CHECKED_HASH, startedAt: after(10) }),
+      call(connectionId, { liveHash: newest, startedAt: after(300) }),
+      call(connectionId, { liveHash: LIVE_HASH, startedAt: after(60) }),
     ]);
-    expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBe(later);
+    expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBe(newest);
     const listed = await connections().list(eli());
     expect(listed.connections[0]?.tools?.changed).toBe(true);
   });
 
-  it('leaves the live hash alone when the server lists what was checked', async () => {
+  it('notes a live list equal to the checked one, which clears a changed mark', async () => {
     const connectionId = await linear();
     await runOf(connectionId);
-    await runsWith().recordCalls([call(connectionId, { liveHash: CHECKED_HASH })]);
+    const runs = runsWith();
+    await runs.recordCalls([call(connectionId, { liveHash: LIVE_HASH, startedAt: after(10) })]);
+    expect((await connections().list(eli())).connections[0]?.tools?.changed).toBe(true);
+    await runs.recordCalls([
+      call(connectionId, { liveHash: CHECKED_HASH, startedAt: after(20) }),
+    ]);
+    expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBe(CHECKED_HASH);
+    expect((await connections().list(eli())).connections[0]?.tools?.changed).toBe(false);
+  });
+
+  it('never lets an older batch overwrite a newer live hash', async () => {
+    const connectionId = await linear();
+    await runOf(connectionId);
+    const runs = runsWith();
+    await runs.recordCalls([call(connectionId, { liveHash: LIVE_HASH, startedAt: after(100) })]);
+    await runs.recordCalls([
+      call(connectionId, { liveHash: CHECKED_HASH, startedAt: after(50) }),
+    ]);
+    expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBe(LIVE_HASH);
+  });
+
+  it('does not mark a freshly checked connection changed by a call that started before the Check', async () => {
+    const connectionId = await linear();
+    await runOf(connectionId);
+    await runsWith().recordCalls([
+      call(connectionId, { liveHash: LIVE_HASH, startedAt: after(-30) }),
+    ]);
     expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBeNull();
+    expect((await connections().list(eli())).connections[0]?.tools?.changed).toBe(false);
+  });
+
+  it('records no call twice when the report is sent again after a failure', async () => {
+    const connectionId = await linear();
+    await runOf(connectionId);
+    // A note that cannot be applied fails the write after the calls were inserted: both roll back.
+    const report = [call(connectionId, { liveHash: LIVE_HASH, startedAt: after(10) })];
+    const broken: ConnectionStore = {
+      ...store,
+      recordCalls: (kept, notes) =>
+        store.recordCalls(kept, [
+          ...(notes ?? []),
+          { workspaceId: W, connectionId, liveHash: LIVE_HASH, seenAt: 'not a date' },
+        ]),
+    };
+    await expect(runsWith({ store: broken }).recordCalls(report)).rejects.toThrow();
+    expect(await db.select().from(mcpCalls)).toEqual([]);
+    await runsWith().recordCalls(report);
+    expect(await db.select().from(mcpCalls)).toHaveLength(1);
   });
 
   it('drops calls for a connection gone since, a session with no token, or a server the run was not given', async () => {
@@ -438,7 +503,7 @@ describe('recordCalls', () => {
       call(removed, { server: 'sentry' }),
       call(kept, { sessionId: 's-no-token' }),
       call(kept, { workspaceId: 'another-workspace' }),
-      call(notGiven, { server: 'docs', liveHash: LIVE_HASH }),
+      call(notGiven, { server: 'docs', liveHash: LIVE_HASH, startedAt: after(10) }),
     ]);
     const rows = await db.select().from(mcpCalls);
     expect(rows.map((r) => r.connectionId)).toEqual([kept]);

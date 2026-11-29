@@ -159,8 +159,11 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * Records the calls the relay reports, each with an id of its own and its run's factory. A
      * call is dropped, and counted in one report line, when its session has no token in its
      * workspace, the run was not given its connection, or the connection is gone. Of the calls
-     * kept, the latest live tool list per connection is noted when it differs from the checked one
-     * (`noteLiveHash`), so the connection's page says its server's tools changed. Throws when the
+kept, the newest live tool list per connection is noted (`noteLiveHash`), equal to the
+     * checked one or not, but only when its call started after both the last Check and the live
+     * note already kept: the connection's page says its server's tools changed while the two
+     * differ, and stops saying it when they match again. The calls and the notes are one
+     * transaction, so a report sent again after a failure records its calls once. Throws when the
      * database does not answer; the relay reports the calls again.
      */
     async recordCalls(calls: readonly RelayCall[]): Promise<void> {
@@ -176,18 +179,15 @@ export function createRelayRuns(ports: RelayRunPorts) {
       const known = new Map(
         await Promise.all(
           workspaceIds.map(async (workspaceId) => {
-            const [held, lists] = await Promise.all([
-              store.listMcp(workspaceId),
-              store.toolLists(workspaceId),
-            ]);
+            const held = await store.listMcp(workspaceId);
             const ids = new Set(held.map((connection) => connection.connectionId));
-            return [workspaceId, { ids, lists }] as const;
+            return [workspaceId, { ids }] as const;
           }),
         ),
       );
 
       const kept: McpCallRecord[] = [];
-      /** The latest live hash per connection, by workspace and connection. */
+      /** The newest live hash per connection, by workspace and connection. */
       const live = new Map<string, { call: RelayCall; liveHash: string }>();
       for (const call of calls) {
         const run = runs.get(runKey(call.workspaceId, call.sessionId));
@@ -200,18 +200,19 @@ export function createRelayRuns(ports: RelayRunPorts) {
         kept.push({ ...rest, callId: ports.ids.newId(), factoryId: run.factoryId });
         if (liveHash === null) continue;
         const key = runKey(call.workspaceId, call.connectionId);
-        const latest = live.get(key);
-        if (latest === undefined || call.startedAt >= latest.call.startedAt) {
+        const newest = live.get(key);
+        if (newest === undefined || Date.parse(call.startedAt) >= Date.parse(newest.call.startedAt)) {
           live.set(key, { call, liveHash });
         }
       }
 
-      await store.recordCalls(kept);
-      for (const { call, liveHash } of live.values()) {
-        const checked = known.get(call.workspaceId)?.lists.get(call.connectionId);
-        if (checked === undefined || liveHash === checked.toolsHash) continue;
-        await store.noteLiveHash(call.workspaceId, call.connectionId, liveHash, call.startedAt);
-      }
+      const notes = [...live.values()].map(({ call, liveHash }) => ({
+        workspaceId: call.workspaceId,
+        connectionId: call.connectionId,
+        liveHash,
+        seenAt: call.startedAt,
+      }));
+      await store.recordCalls(kept, notes);
       const dropped = calls.length - kept.length;
       if (dropped > 0) {
         ports.report(

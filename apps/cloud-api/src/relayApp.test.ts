@@ -372,13 +372,16 @@ it('answers a body that is no JSON with 415 and no-store, as the contract declar
 describe("the relay's calls", () => {
   it('records the calls and notes a changed live tool list', async () => {
     const run = await aRunningRun();
+    // A call counts for the live list only when it started after the Check that saved the connection.
+    const started = Date.now() + 1000;
+    const at = (offsetMs: number) => new Date(started + offsetMs).toISOString();
     const call = (overrides: Record<string, unknown>) => ({
       workspaceId: run.owner.workspaceId,
       sessionId: run.sessionId,
       connectionId: run.connectionId,
       server: 'tracker',
       tool: 'list_issues',
-      startedAt: '2026-11-29T10:00:00.000Z',
+      startedAt: at(0),
       durationMs: 120,
       outcome: 'ok',
       refusal: null,
@@ -394,7 +397,7 @@ describe("the relay's calls", () => {
           outcome: 'refused',
           refusal: 'not_granted',
           responseBytes: 0,
-          startedAt: '2026-11-29T10:00:01.000Z',
+          startedAt: at(1000),
         }),
       ],
     });

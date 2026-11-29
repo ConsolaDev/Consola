@@ -57,6 +57,11 @@ export type ConnectionStore = {
     connectionId: string,
     list: Omit<ToolList, 'liveHash'>,
   ): Promise<void>;
+  /**
+   * Notes the tool list a server gave live, as one conditional update: only when `seenAt` is later
+   * than both the checked list's `readAt` and the live note already kept. An equal hash is noted
+   * too, which clears a "changed" when a server's tools change back.
+   */
   noteLiveHash(
     workspaceId: string,
     connectionId: string,
@@ -71,10 +76,20 @@ export type ConnectionStore = {
   /** The connection with its secret, grants, tools and calls. */
   remove(workspaceId: string, connectionId: string): Promise<'removed' | 'not_found'>;
   /**
-   * Keeps calls agents made through the relay, in one write. A call whose connection is not
-   * there fails the whole write (its foreign key): the caller drops those first.
+   * Keeps calls agents made through the relay, and notes the live tool lists they carried
+   * (`noteLiveHash`'s rule), in one transaction: all or none, so a report sent again after a
+   * failure never records its calls twice. A call whose connection is not there fails the whole
+   * write (its foreign key): the caller drops those first.
    */
-  recordCalls(calls: readonly McpCallRecord[]): Promise<void>;
+  recordCalls(calls: readonly McpCallRecord[], notes?: readonly LiveHashNote[]): Promise<void>;
+};
+
+/** A live tool list's hash, as one connection's server gave it when a call started. */
+export type LiveHashNote = {
+  workspaceId: string;
+  connectionId: string;
+  liveHash: string;
+  seenAt: string;
 };
 
 /** Makes a run's relay token, and hashes one the relay presents. It never logs. */

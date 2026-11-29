@@ -222,6 +222,26 @@ describe('the connection store', () => {
     expect(await store.updateMcp(W, 'nope', { displayName: 'x' })).toBe('not_found');
   });
 
+  it('notes a live hash only when its call started after the Check and the live note kept', async () => {
+    await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
+    await store.saveTools(W, 'c1', {
+      tools: [tool('a')],
+      toolsHash: 'h1',
+      readAt: '2026-11-29T11:00:00.000Z',
+    });
+    const live = async () => (await store.toolLists(W)).get('c1')?.liveHash;
+    await store.noteLiveHash(W, 'c1', 'old', '2026-11-29T10:59:00.000Z');
+    expect(await live()).toBeNull();
+    await store.noteLiveHash(W, 'c1', 'h1', '2026-11-29T12:00:00.000Z');
+    expect(await live()).toBe('h1');
+    await store.noteLiveHash(W, 'c1', 'older', '2026-11-29T11:30:00.000Z');
+    expect(await live()).toBe('h1');
+    await store.noteLiveHash(W, 'c1', 'same-instant', '2026-11-29T12:00:00.000Z');
+    expect(await live()).toBe('h1');
+    await store.noteLiveHash(W, 'c1', 'h3', '2026-11-29T12:00:01.000Z');
+    expect(await live()).toBe('h3');
+  });
+
   it('keeps tool lists, the live hash and health', async () => {
     await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
     await store.insertMcp({ connection: connection('c2', 'linear'), secret: secret(), grants: [] });
