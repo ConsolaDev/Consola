@@ -213,10 +213,12 @@ function listenerFor(door: Door, name: string, log: Log): Server {
           `a request to the ${name} failed in the relay: ${error instanceof Error ? error.name : 'unknown'}`,
         );
         if (!outgoing.headersSent) {
-          outgoing.writeHead(500, {
-            'content-type': 'text/plain',
-            ...(incoming.complete ? {} : { connection: 'close' }),
-          });
+          outgoing.writeHead(
+            500,
+            incoming.complete
+              ? { 'content-type': 'text/plain' }
+              : { 'content-type': 'text/plain', connection: 'close' },
+          );
         }
         outgoing.end();
       });
