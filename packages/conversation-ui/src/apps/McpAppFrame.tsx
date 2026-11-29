@@ -32,24 +32,25 @@ import {
   MCP_APP_DEFAULT_HEIGHT,
   MCP_APP_FRAME_SANDBOX,
   MCP_APP_MAX_HEIGHT,
-  type McpAppReference,
 } from '@consola/conversation/mcpApp';
+import type { McpAppReference } from '@consola/conversation/mcpApp';
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import {
   decideMcpAppToolCall,
   makeMcpAppHost,
   McpAppHostRefusal,
-  type McpAppCallToolResult,
-  type McpAppHost,
-  type McpAppHostContext,
 } from '@consola/conversation-client/mcp-apps';
-import {
-  attachMcpAppDocumentLink,
-  type McpAppDocumentPort,
-} from '@consola/conversation-client/mcp-apps/document-link';
+import type {
+  McpAppCallToolResult,
+  McpAppHost,
+  McpAppHostContext,
+} from '@consola/conversation-client/mcp-apps';
+import { attachMcpAppDocumentLink } from '@consola/conversation-client/mcp-apps/document-link';
+import type { McpAppDocumentPort } from '@consola/conversation-client/mcp-apps/document-link';
 import type { McpAppCommand } from '@consola/conversation-client/state/mcp-apps';
 import { Button, useThemeContext } from '@radix-ui/themes';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { newCommandId, newMessageId } from '../composer/ids.ts';
 import { ItemHeader, ItemRow, Preformatted, Tag } from '../items/parts.tsx';
@@ -59,14 +60,14 @@ import { appDocumentAddress } from './documentAddress.ts';
 type DynamicToolItem = Extract<OrchestrationV2TurnItem, { readonly type: 'dynamic_tool' }>;
 
 /** How much of a tool call's arguments a question shows. */
-const MAX_ASK_DETAIL_CHARS = 4_000;
+const MAX_ASK_DETAIL_CHARS = 4000;
 /**
  * How long a question's yes stays disabled once it is drawn: an app can time its request to a
  * press the person was already making, and that press must not land on the yes.
  */
 export const ASK_ARMING_MS = 700;
 /** How soon after a question is answered an app may put another. */
-export const ASK_COOLDOWN_MS = 1_000;
+export const ASK_COOLDOWN_MS = 1000;
 
 /** A question the frame puts to the person before it acts for the app. */
 interface Ask {
@@ -106,12 +107,13 @@ const argumentsText = (args: unknown): string => {
     : text;
 };
 
+/** The tool's result, as the host stored it beside the app's reference (`{ t3McpApp, result }`). */
 const resultOf = (output: unknown): McpAppCallToolResult | undefined => {
-  if (typeof output !== 'object' || output === null) return undefined;
-  const result: unknown = Reflect.get(output, 'result');
-  return typeof result === 'object' && result !== null && Array.isArray(Reflect.get(result, 'content'))
-    ? (result as McpAppCallToolResult)
-    : undefined;
+  if (typeof output !== 'object' || output === null || !('result' in output)) return undefined;
+  const { result } = output;
+  if (typeof result !== 'object' || result === null || !('content' in result)) return undefined;
+  const { content } = result;
+  return Array.isArray(content) ? { ...result, content } : undefined;
 };
 
 const hostOfLink = (url: string): string => {
@@ -137,13 +139,14 @@ export function McpAppView({ item, app, appHost, plain }: McpAppViewProps) {
   const theme = useThemeContext().appearance === 'dark' ? 'dark' : 'light';
 
   // The address is asked once per opening: a new one would reload the app.
-  // oxlint-disable-next-line react/exhaustive-deps -- the address is asked once per opening, never again for a new embedding app.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the address is asked once per opening, never again for a new embedding app
   useEffect(() => {
     let current = true;
     void Promise.resolve()
       .then(() => appHost.documentUrl(app))
       .then(
-        (given) => (given === undefined ? undefined : appDocumentAddress(given, appHost.pageOrigin)),
+        (given) =>
+          given === undefined ? undefined : appDocumentAddress(given, appHost.pageOrigin),
         () => undefined,
       )
       .then((url) => {
@@ -159,6 +162,7 @@ export function McpAppView({ item, app, appHost, plain }: McpAppViewProps) {
     return () => {
       current = false;
     };
+    // oxlint-disable-next-line react/exhaustive-deps -- the address is asked once per opening, never again for a new embedding app.
   }, [opened]);
 
   if (stopped !== null) {
@@ -259,15 +263,26 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
   const asking = useRef<Ask | null>(null);
   const lastAnswerAt = useRef(Number.NEGATIVE_INFINITY);
   // What the bridge reads when the app asks, without rebuilding it (which would lose the app).
-  const latest = useRef({ item, appHost, theme, onStopped, width: 0, tool: undefined as unknown });
+  const latest = useRef<{
+    readonly item: DynamicToolItem;
+    readonly appHost: ConversationAppHost;
+    readonly theme: 'light' | 'dark';
+    readonly onStopped: (why: Stopped) => void;
+    readonly width: number;
+    readonly tool: unknown;
+  }>({ item, appHost, theme, onStopped, width: 0, tool: undefined });
   useLayoutEffect(() => {
     latest.current = { ...latest.current, item, appHost, theme, onStopped };
   });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the bridge belongs to this frame element; it reads what changes through `latest`
   const attachFrame = useCallback((frame: HTMLIFrameElement | null) => {
     if (frame === null) return undefined;
     const view = frame.ownerDocument.defaultView;
-    const target = () => ({ threadId: latest.current.item.threadId, itemId: latest.current.item.id });
+    const target = () => ({
+      threadId: latest.current.item.threadId,
+      itemId: latest.current.item.id,
+    });
 
     /** Runs an app's command, its failure in words the app is shown. */
     const run = async <C extends McpAppCommand>(command: C) => {
@@ -406,7 +421,7 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
       link.receive({
         source: event.source,
         data: event.data,
-        ports: event.ports as unknown as ReadonlyArray<McpAppDocumentPort>,
+        ports: event.ports as unknown as readonly McpAppDocumentPort[],
       });
     view?.addEventListener('message', onMessage);
 
@@ -441,6 +456,7 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
     return () => observer.disconnect();
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new appearance is what the app is told again, read through `latest`
   useEffect(() => {
     hostRef.current?.updateHostContext();
   }, [theme]);

@@ -88,8 +88,7 @@ export const replayClaudeDriver = (
   mcp?: ClaudeReplayMcp,
 ): AnyProviderDriver<HostDriversEnv> => ({
   ...hostClaudeDriver,
-  create: (input) =>
-    replayInstance(hostClaudeDriver.create(input), transcript, titleRequests, mcp),
+  create: (input) => replayInstance(hostClaudeDriver.create(input), transcript, titleRequests, mcp),
 });
 
 const replayInstance = Effect.fn('replayInstance')(function* <E, R>(

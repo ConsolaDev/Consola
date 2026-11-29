@@ -48,8 +48,10 @@ export const readReplayMcpApp = (file: string): ReplayMcpApp =>
 const isInitFrame = (frame: unknown): frame is Record<string, unknown> =>
   typeof frame === 'object' &&
   frame !== null &&
-  Reflect.get(frame, 'type') === 'system' &&
-  Reflect.get(frame, 'subtype') === 'init';
+  'type' in frame &&
+  frame.type === 'system' &&
+  'subtype' in frame &&
+  frame.subtype === 'init';
 
 /** `transcript`, its CLI saying it can draw MCP apps, as a CLI that supports them says. */
 export const withMcpAppCapabilities = (transcript: ReplayTranscript): ReplayTranscript => ({

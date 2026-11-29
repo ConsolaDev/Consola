@@ -31,9 +31,7 @@ export interface ConversationAppHost {
    * Undefined, or an address the view refuses (`appDocumentAddress`), and the tool is drawn as a
    * plain row.
    */
-  readonly documentUrl: (
-    app: McpAppReference,
-  ) => string | undefined | Promise<string | undefined>;
+  readonly documentUrl: (app: McpAppReference) => string | undefined | Promise<string | undefined>;
   /** Runs the app's commands: its tool calls, reads, context and messages. */
   readonly run: McpAppCommandRunner;
   /** The page's own origin, which the app reads as its host's (the document link's `origin`). */

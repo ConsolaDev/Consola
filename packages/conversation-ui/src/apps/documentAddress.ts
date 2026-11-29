@@ -7,7 +7,14 @@
  * in the page (`data:`, `blob:`, which carry the page's policy), the page's own blank document
  * (`about:`) or a file on disk.
  */
-const REFUSED_SCHEMES = new Set(['javascript:', 'data:', 'blob:', 'about:', 'file:', 'filesystem:']);
+const REFUSED_SCHEMES = new Set([
+  'javascript:',
+  'data:',
+  'blob:',
+  'about:',
+  'file:',
+  'filesystem:',
+]);
 
 /** The document's address, or undefined when it may not be drawn in a frame. */
 export function appDocumentAddress(address: string, pageOrigin: string): URL | undefined {

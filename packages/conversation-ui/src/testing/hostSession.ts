@@ -36,8 +36,12 @@ import {
 } from '@consola/host/src/testing/machine.ts';
 import type { TestProject } from 'vite-plus/test/node';
 
-import { COMPOSER_HOST_KEY, HOST_SESSION_KEY } from './hostSessionKey.ts';
-import type { ProvidedComposerHost, ProvidedHost } from './hostSessionKey.ts';
+import { MCP_APP_REPLAY_FIXTURE } from '@consola/host/src/testing/mcpAppReplay.ts';
+import { startAppDocumentServer } from './appDocuments.ts';
+import type { AppDocumentServer } from './appDocuments.ts';
+import { REPLAY_APP } from './apps.ts';
+import { APP_HOST_KEY, COMPOSER_HOST_KEY, HOST_SESSION_KEY } from './hostSessionKey.ts';
+import type { ProvidedAppHost, ProvidedComposerHost, ProvidedHost } from './hostSessionKey.ts';
 
 const HOST_SRC = join(
   dirname(createRequire(import.meta.url).resolve('@consola/host/package.json')),
@@ -47,9 +51,11 @@ const REPLAY_ENTRY = join(HOST_SRC, 'testing', 'replaySession.ts');
 const SEND_ENTRY = fileURLToPath(new URL('./sendFixtureMessage.ts', import.meta.url));
 const SESSION_ID = 'session-sprocket-conversation-ui';
 const COMPOSER_SESSION_ID = 'session-sprocket-conversation-ui-composer';
+const APP_SESSION_ID = 'session-sprocket-conversation-ui-app';
 const START_TIMEOUT_MS = 60_000;
 
 const hosts: ChildProcess[] = [];
+let appDocuments: AppDocumentServer | undefined;
 
 /** What the host prints on a line: its kind, and the port or pass it names. */
 interface PrintedLine {
@@ -92,13 +98,17 @@ const waitFor = <A>(promise: Promise<A>, what: string, output: () => string): Pr
   });
 
 /** Starts a replay host for `sessionId`, and answers once it printed its port and its pass. */
-async function startHost(env: NodeJS.ProcessEnv, sessionId: string): Promise<ProvidedHost> {
+async function startHost(
+  env: NodeJS.ProcessEnv,
+  sessionId: string,
+  fixture = 'simple',
+): Promise<ProvidedHost> {
   let stderr = '';
   const child = spawn(
     process.execPath,
     [
       REPLAY_ENTRY,
-      'simple',
+      fixture,
       'full-access',
       'session',
       '--dev',
@@ -204,20 +214,42 @@ export default async function setup(project: TestProject): Promise<() => Promise
   Object.assign(env, homeVariables(home), { PATH: pathWith(bin) });
   cleanUp = () => rmSync(root, { recursive: true, force: true });
 
-  const [timelineHost, composerHost, description] = await Promise.all([
+  // A third host replays an MCP app (`@consola/host`'s `testing/mcpAppReplay.ts`): its stand-in
+  // server, and a state folder of the test's, where the orchestration saves the app's document
+  // and the document server reads it.
+  const appState = join(root, 'app-state');
+  mkdirSync(appState, { recursive: true });
+  const appServerFile = join(root, 'mcp-app.json');
+  writeFileSync(appServerFile, JSON.stringify(REPLAY_APP));
+  const appEnv: NodeJS.ProcessEnv = {
+    ...env,
+    CONSOLA_TEST_MCP_APP: appServerFile,
+    CONSOLA_TEST_STATE_DIR: appState,
+  };
+  const [timelineHost, composerHost, appHost, description, documents] = await Promise.all([
     startHost(env, SESSION_ID),
     startHost(env, COMPOSER_SESSION_ID),
+    startHost(appEnv, APP_SESSION_ID, MCP_APP_REPLAY_FIXTURE),
     runSender(env, ['--describe']).then(readDescription),
+    startAppDocumentServer(appState),
   ]);
+  appDocuments = documents;
   // The fixture's first message, sent as t3's chat sends it, before any page follows the thread.
   const port = new URL(timelineHost.httpBaseUrl).port;
   await runSender(env, [port, timelineHost.pass, timelineHost.sessionId]);
+  const appPort = new URL(appHost.httpBaseUrl).port;
+  await runSender(env, [appPort, appHost.pass, appHost.sessionId, MCP_APP_REPLAY_FIXTURE]);
 
   const provide = project.provide as (key: string, value: unknown) => void;
   provide(HOST_SESSION_KEY, timelineHost);
   provide(COMPOSER_HOST_KEY, { ...composerHost, ...description } satisfies ProvidedComposerHost);
+  provide(APP_HOST_KEY, {
+    ...appHost,
+    appDocumentsOrigin: documents.origin,
+  } satisfies ProvidedAppHost);
 
   return async () => {
+    await appDocuments?.close();
     await Promise.all(
       hosts.map(async (running) => {
         if (running.exitCode !== null || running.signalCode !== null) return;

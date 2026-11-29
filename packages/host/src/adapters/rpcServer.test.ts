@@ -1060,10 +1060,16 @@ describe('serveHost', () => {
             const { client } = yield* connect();
             const target = { threadId: ThreadId.make(spec.sessionId), itemId: item.id };
             expect(
-              yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({ ...target, name: 'firecrawl_map' }),
+              yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({
+                ...target,
+                name: 'firecrawl_map',
+              }),
             ).toMatchObject({ callable: true, readOnly: true });
             expect(
-              yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({ ...target, name: 'firecrawl_crawl' }),
+              yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({
+                ...target,
+                name: 'firecrawl_crawl',
+              }),
             ).toMatchObject({ callable: true, readOnly: false });
             const answer = yield* client[MCP_APPS_WS_METHODS.mcpAppsCallTool]({
               ...target,
