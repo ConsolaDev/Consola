@@ -78,7 +78,10 @@ describe('readRelayCalls', () => {
     ['a start with an offset', { calls: [call({ startedAt: '2026-11-29T12:00:00.000+02:00' })] }],
     ['a day that does not exist', { calls: [call({ startedAt: '2026-02-30T10:00:00.000Z' })] }],
     ['a start before 2020', { calls: [call({ startedAt: '2019-12-31T23:59:59.999Z' })] }],
-    ['a start past five minutes ahead', { calls: [call({ startedAt: '2026-11-29T12:05:00.001Z' })] }],
+    [
+      'a start past five minutes ahead',
+      { calls: [call({ startedAt: '2026-11-29T12:05:00.001Z' })] },
+    ],
     ['a fraction of a millisecond', { calls: [call({ durationMs: 1.5 })] }],
     ['a negative size', { calls: [call({ responseBytes: -1 })] }],
     ['an outcome it does not know', { calls: [call({ outcome: 'exploded' })] }],

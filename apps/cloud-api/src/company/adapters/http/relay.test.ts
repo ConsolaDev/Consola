@@ -21,7 +21,10 @@ describe('describeFailure', () => {
 describe("the relay's routes when the database fails", () => {
   it('answers 503 and reports the failure by kind alone', async () => {
     const reported: string[] = [];
-    const app = createFrontDoor({ publicUrl: 'http://localhost', originExempt: [RELAY_RESOLVE_PATH, RELAY_CALLS_PATH] });
+    const app = createFrontDoor({
+      publicUrl: 'http://localhost',
+      originExempt: [RELAY_RESOLVE_PATH, RELAY_CALLS_PATH],
+    });
     const failure = Object.assign(new Error('params: sprocket-token-123'), { code: '08006' });
     registerRelayRoutes(app, {
       secret: SECRET,

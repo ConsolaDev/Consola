@@ -391,7 +391,12 @@ describe('check', () => {
     const relay = fakeProbe();
     const mcp = connectionsWith({ probe: relay.probe });
     const { connectionId } = await added(mcp, linear);
-    await store.noteLiveHash(W, connectionId, 'hash-live', new Date((NOW + 60) * 1000).toISOString());
+    await store.noteLiveHash(
+      W,
+      connectionId,
+      'hash-live',
+      new Date((NOW + 60) * 1000).toISOString(),
+    );
     expect((await mcp.list(eli())).connections[0]?.tools?.changed).toBe(true);
 
     relay.answers({ kind: 'tools', tools: [tool('get_issue', true)], toolsHash: 'hash-2' });

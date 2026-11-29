@@ -120,11 +120,7 @@ describe('the relay probe', () => {
     expect(read.tools[0]?.description).toHaveLength(10_000);
     await closeStandIn();
 
-    for (const tools of [
-      [tool('a'), tool('a')],
-      [tool('')],
-      [tool('n'.repeat(129))],
-    ]) {
+    for (const tools of [[tool('a'), tool('a')], [tool('')], [tool('n'.repeat(129))]]) {
       const reported: string[] = [];
       const at = await standIn(answered(tools));
       expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });

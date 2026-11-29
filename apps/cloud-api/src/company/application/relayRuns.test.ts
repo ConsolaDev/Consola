@@ -402,16 +402,16 @@ describe('recordCalls', () => {
   });
 
   // The checked list was read at NOW, so a call counts only when it started after it.
-  const after = (seconds: number) => new Date((NOW + seconds) * 1000).toISOString();
+  const later = (seconds: number) => new Date((NOW + seconds) * 1000).toISOString();
 
   it('notes the newest live tool list per connection, whatever order the batch is in', async () => {
     const connectionId = await linear();
     await runOf(connectionId);
     const newest = '3'.repeat(64);
     await runsWith().recordCalls([
-      call(connectionId, { liveHash: CHECKED_HASH, startedAt: after(10) }),
-      call(connectionId, { liveHash: newest, startedAt: after(300) }),
-      call(connectionId, { liveHash: LIVE_HASH, startedAt: after(60) }),
+      call(connectionId, { liveHash: CHECKED_HASH, startedAt: later(10) }),
+      call(connectionId, { liveHash: newest, startedAt: later(300) }),
+      call(connectionId, { liveHash: LIVE_HASH, startedAt: later(60) }),
     ]);
     expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBe(newest);
     const listed = await connections().list(eli());
@@ -422,11 +422,9 @@ describe('recordCalls', () => {
     const connectionId = await linear();
     await runOf(connectionId);
     const runs = runsWith();
-    await runs.recordCalls([call(connectionId, { liveHash: LIVE_HASH, startedAt: after(10) })]);
+    await runs.recordCalls([call(connectionId, { liveHash: LIVE_HASH, startedAt: later(10) })]);
     expect((await connections().list(eli())).connections[0]?.tools?.changed).toBe(true);
-    await runs.recordCalls([
-      call(connectionId, { liveHash: CHECKED_HASH, startedAt: after(20) }),
-    ]);
+    await runs.recordCalls([call(connectionId, { liveHash: CHECKED_HASH, startedAt: later(20) })]);
     expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBe(CHECKED_HASH);
     expect((await connections().list(eli())).connections[0]?.tools?.changed).toBe(false);
   });
@@ -435,10 +433,8 @@ describe('recordCalls', () => {
     const connectionId = await linear();
     await runOf(connectionId);
     const runs = runsWith();
-    await runs.recordCalls([call(connectionId, { liveHash: LIVE_HASH, startedAt: after(100) })]);
-    await runs.recordCalls([
-      call(connectionId, { liveHash: CHECKED_HASH, startedAt: after(50) }),
-    ]);
+    await runs.recordCalls([call(connectionId, { liveHash: LIVE_HASH, startedAt: later(100) })]);
+    await runs.recordCalls([call(connectionId, { liveHash: CHECKED_HASH, startedAt: later(50) })]);
     expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBe(LIVE_HASH);
   });
 
@@ -446,7 +442,7 @@ describe('recordCalls', () => {
     const connectionId = await linear();
     await runOf(connectionId);
     await runsWith().recordCalls([
-      call(connectionId, { liveHash: LIVE_HASH, startedAt: after(-30) }),
+      call(connectionId, { liveHash: LIVE_HASH, startedAt: later(-30) }),
     ]);
     expect((await store.toolLists(W)).get(connectionId)?.liveHash).toBeNull();
     expect((await connections().list(eli())).connections[0]?.tools?.changed).toBe(false);
@@ -456,7 +452,7 @@ describe('recordCalls', () => {
     const connectionId = await linear();
     await runOf(connectionId);
     // A note that cannot be applied fails the write after the calls were inserted: both roll back.
-    const report = [call(connectionId, { liveHash: LIVE_HASH, startedAt: after(10) })];
+    const report = [call(connectionId, { liveHash: LIVE_HASH, startedAt: later(10) })];
     const broken: ConnectionStore = {
       ...store,
       recordCalls: (kept, notes) =>
@@ -503,7 +499,7 @@ describe('recordCalls', () => {
       call(removed, { server: 'sentry' }),
       call(kept, { sessionId: 's-no-token' }),
       call(kept, { workspaceId: 'another-workspace' }),
-      call(notGiven, { server: 'docs', liveHash: LIVE_HASH, startedAt: after(10) }),
+      call(notGiven, { server: 'docs', liveHash: LIVE_HASH, startedAt: later(10) }),
     ]);
     const rows = await db.select().from(mcpCalls);
     expect(rows.map((r) => r.connectionId)).toEqual([kept]);

@@ -201,7 +201,10 @@ kept, the newest live tool list per connection is noted (`noteLiveHash`), equal 
         if (liveHash === null) continue;
         const key = runKey(call.workspaceId, call.connectionId);
         const newest = live.get(key);
-        if (newest === undefined || Date.parse(call.startedAt) >= Date.parse(newest.call.startedAt)) {
+        if (
+          newest === undefined ||
+          Date.parse(call.startedAt) >= Date.parse(newest.call.startedAt)
+        ) {
           live.set(key, { call, liveHash });
         }
       }

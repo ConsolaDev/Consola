@@ -348,7 +348,11 @@ describe("the relay's routes", () => {
       [postRelayCalls, RELAY_CALLS_PATH, { calls: Array.from({ length: 501 }, () => call) }],
       [postRelayResolve, RELAY_RESOLVE_PATH, { token: run.token, server: 'tracker', more: 1 }],
       [postRelayCalls, RELAY_CALLS_PATH, { calls: [], more: 1 }],
-      [postRelayCalls, RELAY_CALLS_PATH, { calls: [{ ...call, startedAt: '2019-01-01T00:00:00.000Z' }] }],
+      [
+        postRelayCalls,
+        RELAY_CALLS_PATH,
+        { calls: [{ ...call, startedAt: '2019-01-01T00:00:00.000Z' }] },
+      ],
       [postRelayCalls, RELAY_CALLS_PATH, { calls: [{ ...call, arguments: { query: 'x' } }] }],
     ] as const) {
       const answer = await post(path, body);
