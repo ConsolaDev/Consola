@@ -249,12 +249,19 @@ describe('setWorkspaceIcon', () => {
   it('is unavailable on any other answer', async () => {
     for (const api of [
       reply(400, { error: 'icon_unknown' }),
-      reply(403, { error: 'not_a_member' }),
-      reply(409, { error: 'no_active_workspace' }),
-      reply(409, { error: 'workspace_switched' }),
       reply(500, '<html>boom</html>'),
     ]) {
       expect(await setWorkspaceIcon('leaf', acme, api)).toEqual({ kind: 'unavailable' });
+    }
+  });
+
+  it('is switched when the session’s workspace is not the page’s, or the person left it', async () => {
+    for (const api of [
+      reply(409, { error: 'workspace_switched' }),
+      reply(409, { error: 'no_active_workspace' }),
+      reply(403, { error: 'not_a_member' }),
+    ]) {
+      expect(await setWorkspaceIcon('leaf', acme, api)).toEqual({ kind: 'switched' });
     }
   });
 });

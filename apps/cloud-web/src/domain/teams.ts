@@ -14,7 +14,7 @@ import type { components } from './apiContract';
 export type Team = components['schemas']['Team'];
 
 /** A member of the workspace, from the API: who they are, and their role. */
-export type WorkspaceMember = components['schemas']['WorkspaceMember'];
+export type WorkspaceMember = Omit<components['schemas']['ListedMember'], 'actions'>;
 
 /** What the API names as a problem with a team's name. */
 export type TeamProblem = components['schemas']['InvalidTeam']['problems'][number];

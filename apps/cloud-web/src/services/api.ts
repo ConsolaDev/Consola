@@ -172,6 +172,17 @@ export async function setWorkspaceIcon(
     if (response.status === 401) return { kind: 'signed-out' };
     if (response.status === 200 && data) return { kind: 'changed', workspace: data };
     if (response.status === 403 && error?.error === 'not_allowed') return { kind: 'not-allowed' };
+    // The caller's refusals, as `callerRefusalOf` reads them on a workspace's routes.
+    if (
+      response.status === 409 &&
+      (error?.error === 'workspace_switched' || error?.error === 'no_active_workspace')
+    ) {
+      return { kind: 'switched' };
+    }
+    if (response.status === 403 && error?.error === 'not_a_member') {
+      reportRemoved(workspace.id);
+      return { kind: 'switched' };
+    }
     return UNAVAILABLE;
   } catch {
     return UNAVAILABLE;
