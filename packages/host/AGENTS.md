@@ -1782,6 +1782,12 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   the process exits 0. With `--end-with-stdin` it does the same once its stdin ends: desktop main
   starts it with a pipe it never writes, which closes as main's process ends however it ends, so a
   Consola that crashed leaves no host holding the state folder's lock.
+- **It forgets how it was started.** Desktop main runs it on Electron's own Node with
+  `ELECTRON_RUN_AS_NODE=1`. `runMachineProcess` takes that out of the process's environment
+  before anything runs (`forgetLaunchVariables`, `LAUNCH_ONLY_VARIABLES`): Codex hands its
+  environment on whole, so `codex app-server` and every command its agent ran would get it, and an
+  Electron app among them (`electron .`, an editor) would run as plain Node and exit. A harness
+  that needs it for a child sets it itself, as Claude's history worker does.
 
 - **The rings.** `machine/core/` is pure: a harness record and the instances it becomes
   (`harnessRecord.ts`), main's requests (`requests.ts`) and the folder-trust rule

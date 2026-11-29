@@ -176,6 +176,15 @@ The script also holds five rules the package graph cannot see:
   `turbo.json` or `patches/` checks everything.
 - A push to main checks everything.
 
+The desktop's tests run the machine host's source (`src/main/machineHost/`:
+its open-request reader, its replay host, `conversation-client` over a
+relayed port), so the desktop lists `@consola/host`,
+`@consola/conversation-client` and `@consola/conversation` as
+devDependencies, and depends on `@consola/runner-protocol`. Turborepo counts
+those: a change to the host, any harness it registers, `harness-core`, the
+orchestration, `conversation` or `runner-protocol` runs the desktop's macOS
+jobs, both Desktop E2E shards, and the website, which follows the desktop.
+
 `CI`, the workflow's last job, is the one status check the main branch's
 ruleset requires. It passes when every job it waits on passed or was
 skipped. Desktop E2E runs but does not block a merge yet, because main has
@@ -773,7 +782,11 @@ binary as the person, so:
   `agentCwd`), its model, and the person's folder answer. No binary, folder,
   harness record or instance from the renderer reaches the host. A session
   with a tool policy, a conductor and a harness the host does not run are
-  refused in words.
+  refused in words. Every await of an open (a worktree's rebuild, the host
+  starting, the open itself) is a window in which the record moves on, so
+  each check after one runs the refusal again and holds the record to the
+  conversation and harness the open was built for: a session that changed
+  closes on the host what was opened for it.
 - **A port reaches one session.** Each port is one end of a
   `MessageChannelMain` whose other end main joins to the host's socket for
   that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
@@ -804,16 +817,29 @@ binary as the person, so:
 - **The host's process.** `process.execPath` with `ELECTRON_RUN_AS_NODE=1`,
   over the login environment, from the packaged app's
   `Resources/machine-host/` or, in development, `dev-resources/machine-host/`
-  (`pnpm run dev` stages it with `stage:machine-host`; rerun that after
-  changing the host). Its state folder is `<userData>/machine-host`, one host
-  per profile, which it locks and makes private itself; its socket is in a
-  short folder of its own under the user's temporary folder
+  (`pnpm run dev` stages it with `stage:machine-host`, and goes on without it
+  when staging fails; rerun that after changing the host). The host takes
+  `ELECTRON_RUN_AS_NODE` out of its own environment before it runs anything,
+  or every CLI and agent command would inherit it and an Electron app among
+  them would run as plain Node. Its state folder is `<userData>/machine-host`,
+  one host per profile, which it locks and makes private itself; its socket
+  is in a short folder of its own under the user's temporary folder
   (`machineHostFolders`), since a Unix socket's path holds 103 bytes. It gets
   `--end-with-stdin` and a pipe main never writes, so a Consola that crashed
   leaves no host holding the lock. One that ends unasked is started again
   after a growing pause, and each window's client asks for a new port and
-  follows its thread on from its last sequence. A test run starts only the
-  program `CONSOLA_TEST_MACHINE_HOST` names.
+  follows its thread on from its last sequence; one that ends before its
+  ready line five times in a row is let be until Consola starts again, and
+  `MachineHostProcess.problem` says why, in the host's own words from its
+  log. The log (`machine-host.log`) is the installed app's in
+  `~/Library/Logs/Consola/`, a development or test run's in its profile's
+  `logs/`, and moves to `machine-host.old.log` past 5 MiB. A test run starts
+  only the program `CONSOLA_TEST_MACHINE_HOST` names.
+- **`@consola/runner-protocol` loads only for conversations.** It is ESM,
+  which main's CommonJS loads with `require` (from inside `app.asar` once
+  packaged), so main never imports a value of it as its modules load:
+  `loadRunnerProtocol` loads it once, warmed by `setupConversations`, and a
+  failure stops only conversations, in words.
 - **Tests.** The machine host's tests in main read the host's and the
   conversation packages' TypeScript source (the host's open-request reader,
   the frame cap, a conversation run through `conversation-client` in a test
