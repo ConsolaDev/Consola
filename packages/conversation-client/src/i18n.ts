@@ -47,10 +47,10 @@ const numberText = (value: number): string =>
 const valueText = (value: MessageValues[string]): string =>
   value === undefined || value === null ? '' : String(value);
 
-/** The index of the brace that closes the one opened at `open`, quotes and nesting counted. */
-function closingBrace(text: string, open: number): number {
+/** The index of the brace that closes the one opened at `openAt`, quotes and nesting counted. */
+function closingBrace(text: string, openAt: number): number {
   let depth = 0;
-  for (let index = open; index < text.length; index += 1) {
+  for (let index = openAt; index < text.length; index += 1) {
     const char = text[index];
     if (char === "'" && (text[index + 1] === '{' || text[index + 1] === '}')) {
       const end = text.indexOf("'", index + 1);
@@ -71,12 +71,12 @@ function casesOf(text: string): ReadonlyArray<readonly [string, string]> {
   const cases: Array<readonly [string, string]> = [];
   let index = 0;
   while (index < text.length) {
-    const open = text.indexOf('{', index);
-    if (open === -1) break;
-    const key = text.slice(index, open).trim();
-    const close = closingBrace(text, open);
+    const openAt = text.indexOf('{', index);
+    if (openAt === -1) break;
+    const key = text.slice(index, openAt).trim();
+    const close = closingBrace(text, openAt);
     if (close === -1) break;
-    cases.push([key, text.slice(open + 1, close)]);
+    cases.push([key, text.slice(openAt + 1, close)]);
     index = close + 1;
   }
   return cases;

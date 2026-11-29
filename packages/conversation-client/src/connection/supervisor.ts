@@ -4,8 +4,9 @@
  * with backoff when a session is lost (almost at once the first time), probes a live session
  * when the app returns or the network changes instead of replacing a healthy socket, replaces a
  * socket that went silent while its host still answers, and parks on a blocked connection (a
- * refused pass) until the app retries. A request's session (`session`) and the state the view
- * shows (`state`) are `SubscriptionRef`s, as in t3.
+ * refused pass), with no attempt of its own, until the app retries (`retryNow`), a wake-up or a
+ * network change. A request's session (`session`) and the state the view shows (`state`) are
+ * `SubscriptionRef`s, as in t3.
  *
  * t3's routes are left behind with T3 Connect: a catalog entry's saved routes, the preference for
  * a better one, the routes a host reports and learns, the routes that refused this device, and

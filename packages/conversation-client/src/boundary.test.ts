@@ -22,7 +22,8 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * Nothing from `vendor/t3code` (no `@t3tools/*`), no other workspace package, no `node:` builtin,
  * no SDK, and no global that reaches the machine (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, the
- * clock, the timers, storage, `window`). The client does its I/O only through the services the
+ * clock, the timers, storage, `window`, and what else reaches the network or another page:
+ * `Image`, `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`, `BroadcastChannel`). The client does its I/O only through the services the
  * app hands in: `Socket.WebSocketConstructor` for its socket, `HttpClient.HttpClient` for the
  * host's routes before the socket, `SecureRandom` for a command's id, and Effect's own clock and
  * random for its timers and its backoff, which a test replaces. `TIMER_FILES` names the one file
@@ -186,6 +187,12 @@ const MACHINE_GLOBALS = [
   'global',
   'window',
   'self',
+  'open',
+  'postMessage',
+  'BroadcastChannel',
+  'Image',
+  'RTCPeerConnection',
+  'WebTransport',
 ];
 
 /**
