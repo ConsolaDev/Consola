@@ -16,3 +16,4 @@ export { classifyCodexManagedError } from "./server/CodexManagedErrors.ts";
 export { resolveCodexHomeLayout } from "./server/CodexHomeLayout.ts";
 export { codexPlanLabel } from "./server/CodexProvider.ts";
 export { codexRateLimitsToLimits } from "./server/codexUsageLimits.ts";
+export { codexFailureCode, codexOutcomeUnknown } from "./server/turnFailures.ts";

@@ -1,7 +1,7 @@
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import { isActiveRun } from 't3/orchestration-v2/CommandPolicy.ts';
+import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPolicy.ts';
 import type { AgentRunReport, HostLine, HostSessionStatus } from '@consola/runner-protocol';
 import { sameReport } from '../core/agentRun.ts';
 import type { AgentRunSession, ThreadHandle } from '../runtime/threadRuntime.ts';

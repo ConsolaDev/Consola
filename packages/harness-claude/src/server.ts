@@ -13,3 +13,4 @@ export { makeClaudeEnvironment } from "./server/ClaudeHome.ts";
 export * as ClaudeResetCredits from "./server/claudeResetCredits.ts";
 export { hasValidClaudeManifestAdapters } from "./server/ClaudeModelManifest.ts";
 export { claudeUsageResponseToLimits, windowLimitsModel } from "./server/claudeUsageLimits.ts";
+export { claudeRefusedBeforePrompt } from "./server/turnFailures.ts";

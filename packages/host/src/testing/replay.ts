@@ -16,11 +16,11 @@ import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
 import {
   ORCHESTRATOR_REPLAY_FIXTURES,
   ProviderReplayFixtures,
-} from '@t3tools/server-orchestration/testing';
+} from '@consola/orchestration/testing';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import { materializeReplayTranscriptRuntimeInstructions } from 't3/orchestration-v2/testkit/ReplayRuntimeInstructions.ts';
+import { materializeReplayTranscriptRuntimeInstructions } from '@consola/orchestration/orchestration-v2/testkit/ReplayRuntimeInstructions.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { hostDriverFor } from '../runtime/drivers.ts';
 import type { HostDriversEnv } from '../runtime/drivers.ts';

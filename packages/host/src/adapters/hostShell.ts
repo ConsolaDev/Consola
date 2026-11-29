@@ -31,9 +31,9 @@ import {
   shellStreamItemsFromInitialSnapshot,
   skipUnchangedThreadShells,
   toShellApplicationEvent,
-} from 't3/orchestration-v2/ShellStream.ts';
-import type { ShellApplicationEvent } from 't3/orchestration-v2/ShellStream.ts';
-import { rpcInitialItems } from 't3/rpcInitialItems.ts';
+} from '@consola/orchestration/orchestration-v2/ShellStream.ts';
+import type { ShellApplicationEvent } from '@consola/orchestration/orchestration-v2/ShellStream.ts';
+import { rpcInitialItems } from '@consola/orchestration/rpcInitialItems.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 
 /** t3's `toShellStream` (`ws.ts`): events are gathered for up to 50 ms, 512 at most, per row read. */

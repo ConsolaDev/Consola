@@ -18,9 +18,15 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 
 **No host registers it.** The host's harness list (`packages/host/src/runtime/drivers.ts`)
 is unchanged, and nothing offers Antigravity to the runner; that is a later
-step. t3's own `provider/builtInDrivers.ts`, still in the lifted server, lists
-its driver from `./server`, so the host's bundle carries this package's code as
-it carried the same files from the lifted tree before, without running it.
+step. Nothing the host bundles reaches it: t3's `provider/builtInDrivers.ts`,
+which listed its driver, went with 42.14 (CON-182), and the orchestration names
+no harness. Its `./testing` entry (`src/testing.ts`, for tests only: the
+fixtures and the harness `AntigravityProvider.test.ts` runs, in
+`server/AntigravityProvider.testkit.ts`, and `buildAntigravityModelsFromSession`)
+is what the orchestration's registry tests run Antigravity's provider on
+(`packages/orchestration/src/provider/ProviderRegistry.antigravity.test.ts`:
+the cases of t3's test that merge its snapshots through `mergeProviderSnapshot`,
+which 42.13 left out).
 
 ## Two sides
 

@@ -17,15 +17,18 @@ by 42.10 (Linear CON-178) of project 42 ("The t3 fork"), with Muse Code's
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
 
-The host does not register it, and its bundle holds none of it but stubs. t3's
-lifted server still reaches its Node side statically
-(`provider/builtInDrivers.ts` lists `CursorDriver`,
-`provider/ProviderOrchestrationAdapterInfrastructure.ts` merges the SDK's
-service and runner layers), so the host's bundle stubs every
-`@consola/harness-cursor/server*` its graph imports (`CURSOR_STUBS` in
+The host does not register it, and its bundle holds none of it. Until 42.14
+(CON-182), t3's lifted server reached its Node side statically
+(`provider/builtInDrivers.ts` listed `CursorDriver`,
+`provider/ProviderOrchestrationAdapterInfrastructure.ts` merged the SDK's
+service and runner layers), and the host's bundle stubbed those modules. The
+orchestration that took its place (`@consola/orchestration`) names no harness,
+its `boundary.test.ts` walking every chain, so nothing the host runs reaches
+this package: the host's bundle refuses any import of it (`refuseCursor` in
 `packages/host/scripts/bundle.ts`) and fails on any `@cursor/sdk` in what it
-writes (`packages/host/AGENTS.md`, "The Cursor SDK is in the runtime's module
-graph"). 42.14 (CON-182) cuts that chain: the orchestration names no harness.
+writes (`packages/host/AGENTS.md`, "No harness the host does not register is
+in its graph"). Its client side (`client`, `settings`) is still read in a browser, by t3's
+`client-runtime` and `@consola/conversation-client` (their `providerClients.ts`).
 
 ## The SDK is closed source
 

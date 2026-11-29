@@ -1,0 +1,62 @@
+{
+  "name": "@consola/orchestration",
+  "version": "0.1.13",
+  "private": true,
+  "description": "t3code's orchestration: turns harness events into a thread's record (orchestration-v2, its persistence, the git it runs, its MCP apps), naming no harness: the host hands it the drivers. A fork of what was left of t3code's lifted server.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
+    },
+    "./*": {
+      "types": "./src/*",
+      "import": "./src/*"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "@effect/platform-node": "4.1.6",
+    "@effect/platform-node-shared": "4.1.6",
+    "@ff-labs/fff-node": "0.11.0",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/secret-provider-core": "workspace:*",
+    "@t3tools/secret-provider-definitions": "workspace:*",
+    "@t3tools/secret-provider-onepassword": "workspace:*",
+    "@t3tools/shared": "workspace:*",
+    "@t3tools/source-control-azure-devops": "workspace:*",
+    "@t3tools/source-control-bitbucket": "workspace:*",
+    "@t3tools/source-control-core": "workspace:*",
+    "@t3tools/source-control-cursor-origin": "workspace:*",
+    "@t3tools/source-control-definitions": "workspace:*",
+    "@t3tools/source-control-forgejo": "workspace:*",
+    "@t3tools/source-control-gitcafe": "workspace:*",
+    "@t3tools/source-control-github": "workspace:*",
+    "@t3tools/source-control-gitlab": "workspace:*",
+    "@t3tools/source-control-tanstack-source": "workspace:*",
+    "@t3tools/ssh": "workspace:*",
+    "@t3tools/tailscale": "workspace:*",
+    "character-entities": "2.0.2",
+    "character-entities-legacy": "3.0.0",
+    "effect": "4.1.6",
+    "ffi-rs": "1.3.2"
+  },
+  "devDependencies": {
+    "@consola/codex-protocol": "workspace:*",
+    "@consola/harness-antigravity": "workspace:*",
+    "@consola/harness-claude": "workspace:*",
+    "@consola/harness-codex": "workspace:*",
+    "@consola/harness-testing": "workspace:*",
+    "@effect/vitest": "4.1.6",
+    "@t3tools/client-runtime": "workspace:*",
+    "@types/node": "24.12.4",
+    "typescript": "^5.9.3",
+    "vite-plus": "1.8.0"
+  }
+}

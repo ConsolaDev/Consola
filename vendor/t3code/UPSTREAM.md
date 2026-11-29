@@ -532,6 +532,54 @@ above. Of the 31 copied packages, the 18 still here (Muse's and Cursor's gone
 too, above) held 1,074 files now that Codex's have left `shared` too. Claude's
 fork (42.11, above) landed after it; its section gives the counts since.
 
+### The orchestration: `@consola/orchestration` (42.14, CON-182)
+
+What was left of t3's lifted server once Claude, Codex and Antigravity had left it is
+`packages/orchestration` (`@consola/orchestration`, `packages/orchestration/AGENTS.md`), MIT with
+t3's `LICENSE`. The whole tree (`apps/server/src`, with `scripts/` and `schema/`) moved there
+with `git mv`, at the same layout, so every relative import resolves as before, and
+`server-orchestration`'s test kit entry (`src/testing.ts`) became its `./testing`. So
+`vendor/t3code/apps/server` (the `t3` package, its `package.json`, `tsconfig.json` and
+`vitest.config.ts`) and `packages/server-orchestration` (its manifest, test selection and three
+entry files) are gone, and `pnpm-workspace.yaml` no longer lists `vendor/t3code/apps/*`. The
+"Lifted by Consola" section below describes the tree as it was at the last copy.
+
+- Every Effect key is `@consola/orchestration/…` where it was `t3/…` (the package's name keeps
+  effect-tsgo's `deterministicKeys` passing), and the host, the runner's boundary test and
+  agent-ui's version check name `@consola/orchestration/<path>.ts` and its `package.json` where
+  they named `t3/<path>.ts` and `apps/server/package.json`. Its `version` stays t3's `0.1.13`.
+- It names no harness: `provider/builtInDrivers.ts` is gone and hydration takes its drivers from
+  the host; the adapter infrastructure keeps only the id allocator (which cuts the chain from
+  `RunExecutionService.ts` to the Cursor SDK); and what t3's server knew of single harnesses
+  (Claude's refusals before a prompt, Codex's failure codes, an ACP agent's failed session
+  reload, Claude's manifest metadata, each harness's settings form, a terminal's harness
+  variables) comes through ports the host fills. `src/boundary.test.ts` walks every chain.
+- Gone with it: `runtimeLayer.ts`'s `layerProduction` (t3's server composition) and every file
+  only it reached, agent MCP sign-in (`mcpApps/McpSignIn.ts`, left behind by 42.50, CON-218),
+  the MCP toolkits no host serves, the usage hub (`usage/UsageLimitSources.ts`,
+  `cliproxyApi.ts`; its reset fallback stays as `usage/UsageLimitResetFallback.ts`), the dev
+  replay agent (`scripts/dev-replay-agent.ts`), `process/providerProcesses.ts`, and every other
+  file nothing reached from the host's imports, `./testing` and the tests.
+- New: `provider/ProviderRegistry.antigravity.test.ts`, the cases of t3's
+  `AntigravityProvider.test.ts` (at `c1bc3845`) that merge Antigravity's snapshots through the
+  registry, over `@consola/harness-antigravity`'s new `./testing` kit; the ports
+  (`orchestration-v2/ProviderTurnFailures.ts`, `provider/ProviderSettingsCatalog.ts`,
+  `ModelManifest.ts`'s `ModelManifestChecks`, `terminal/Manager.ts`'s
+  `TerminalProviderEnvironment`); `policy/managedProviders.test.ts` (a managed policy naming
+  drivers the host does not register is applied, those parts skipped with a warning, where t3
+  refused the whole file); and the package's own `vite.config.ts`, `tsconfig.json`,
+  `tsconfig.effect.json`, setup files (`src/testing/`) and boundary test.
+
+- One copied file changed: `packages/ssh/src/launcherTestHarness.ts`, whose launcher test runs
+  the server's `cli/sshHelper.ts` by path, now names it at
+  `../../packages/orchestration/src/cli/sshHelper.ts` (from this folder), where it moved. The
+  helper stays in the orchestration only for that test (42.54 takes both).
+
+So no lifted file is left in this folder: the package holds 726 files under `src/` (24 of them
+tests) where the tree held 793. Of the 31 copied packages, the 18 still here hold 1,073 files,
+as before; the three the lifted files pulled in (`ssh`, `tailscale`, `issue-tracker-jira`) stay,
+though nothing imports the Jira tracker any more (42.54, CON-222).
+
 ### The headless client: `@consola/conversation-client` (42.24, CON-192)
 
 `packages/conversation-client` (`@consola/conversation-client`, MIT with t3's
@@ -655,6 +703,9 @@ cache; without it Vite+ caches locally only), and the rest of `infra/` and
 app; nothing here loads them.
 
 ## Lifted by Consola
+
+Forked out since, whole: the lifted tree is `@consola/orchestration` ("The orchestration",
+above), and the entry packages are gone. What follows is the tree as it was at `c1bc3845`.
 
 t3 has not moved its Claude and Codex adapters out of its server yet ("Drivers
 not moved yet still live in provider/Drivers"). Consola lifts the server files

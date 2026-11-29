@@ -190,7 +190,7 @@ PATH=/usr/bin:/bin exec ps "$@"`,
 import * as Effect from "effect/Effect";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Command } from "effect/cli";
-import { sshHelperCommand } from ${JSON.stringify(NodePath.join(root, "apps/server/src/cli/sshHelper.ts"))};
+import { sshHelperCommand } from ${JSON.stringify(NodePath.join(root, "../../packages/orchestration/src/cli/sshHelper.ts"))};
 await Effect.runPromise(Command.runWith(sshHelperCommand, { version: "1.2.3" })(process.argv.slice(2)).pipe(Effect.provide(NodeServices.layer)));
 `,
       );

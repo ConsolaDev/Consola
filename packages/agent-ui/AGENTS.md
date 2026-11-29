@@ -635,6 +635,10 @@ not followed (`clientFilesIn`), so a client side may grow files of its own, as C
 windows beside its `client.ts` and Claude's compaction words (`claudeCompaction.ts`) beside its
 own, while a sibling none of them reaches is refused), and, as a last check on what the build
 resolved however it was named, the build fails as it loads such a file.
+t3's orchestration (`@consola/orchestration`, what a session's host runs) is Node code
+throughout, with no client side, so it is refused whole: any entry of it by name
+(`orchestrationImportAllowed`), and any file of `packages/orchestration`, its manifest included,
+by a path or as the build loads it (`refusedOrchestrationFile`).
 The guard
 is a top-level plugin (`enforce: 'pre'`) for the library and in `worker.plugins` for t3's
 workers: a plugin in `build.rolldownOptions.plugins` runs after Vite's resolver, which answers
