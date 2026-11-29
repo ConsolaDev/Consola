@@ -5,9 +5,11 @@
  * - `serverSdkGuard` fails the build, naming the importing file, on any import of the Cursor SDK
  *   or the Claude Agent SDK, subpaths included. Both are closed-source SDKs that
  *   Consola never hands out, and both are server code, so a browser bundle holding one is a
- *   mistake. It refuses `@consola/harness-core/server/…` the same way: a harness's Node side,
- *   which may import Node's builtins, while a browser reads only the package's contract side (its
- *   root, `client` and `shared/` entry points, which its boundary test holds to doing no I/O).
+ *   mistake. It refuses `@consola/harness-core/server/…` and every harness package's
+ *   `@consola/harness-<name>/server…` the same way: a harness's Node side, which may import Node's
+ *   builtins and its SDK, while a browser reads only harness-core's contract side (its root,
+ *   `client` and `shared/` entry points) and a harness's `client` and `settings` entry points,
+ *   which their boundary tests hold to doing no I/O.
  *   It must be asked before Vite's
  *   resolver, which answers an installed package first: a top-level plugin with
  *   `enforce: 'pre'` (and in `worker.plugins`), never in `build.rolldownOptions.plugins`. CI's
@@ -15,7 +17,8 @@
  *   dependency, say).
  * - `thirdPartyNotices` writes `dist/THIRD-PARTY-NOTICES` from the modules the build actually
  *   bundled: one entry per package (t3code's copied `@t3tools/*` packages and the forks out of
- *   them, `@consola/conversation` and `@consola/harness-core`, included), t3code's
+ *   them, `@consola/conversation`, `@consola/harness-core` and the harnesses' client sides,
+ *   `@consola/harness-opencode` and `@consola/harness-pi`, included), t3code's
  *   own for its copied code, and one for each third-party file bundled from t3's copy
  *   (`COPIED_MATERIAL`), each with its licence and its licence text. MIT, ISC and BSD require
  *   the copyright and permission notice to go with every copy, Apache-2.0 a copy of the licence,
@@ -33,14 +36,18 @@ import { SPDX_TEXTS } from './spdxTexts.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
 
 const SERVER_SDK = /^(@cursor\/sdk|@anthropic-ai\/claude-agent-sdk)(\/|$)/;
-/** harness-core's Node side: everything under its `server/` entry points. */
-const HARNESS_NODE_SIDE = /^@consola\/harness-core\/server(\/|$)/;
+/**
+ * A harness's Node side: everything under the `server` entry points of harness-core and of every
+ * harness package (`@consola/harness-opencode/server`, `@consola/harness-pi/server/usage`).
+ */
+const HARNESS_NODE_SIDE = /^@consola\/harness-[a-z0-9-]+\/server(\/|$)/;
 
 /** The message of a refused import. */
 export const refusedImport = (source: string, importer: string | undefined): string =>
   HARNESS_NODE_SIDE.test(source)
     ? `${importer ?? '(an entry)'} imports ${source}. A harness's Node side must not reach the ` +
-      `browser bundle, only harness-core's contract side (@consola/agent-ui AGENTS.md, "Build").`
+      `browser bundle, only harness-core's contract side and a harness's client side ` +
+      `(@consola/agent-ui AGENTS.md, "Build").`
     : `${importer ?? '(an entry)'} imports ${source}. A server SDK must not reach the browser ` +
       `bundle (@consola/agent-ui AGENTS.md, "Build").`;
 
@@ -63,7 +70,8 @@ const T3_TREE = fileURLToPath(new URL('../../../vendor/t3code/', import.meta.url
 const VENDORED_PACKAGE = /^(.*[\\/]vendor[\\/]t3code[\\/]packages[\\/][^\\/]+)[\\/]/;
 /**
  * The repository's own packages (`packages/<name>`), the forks out of t3code's copy among them
- * (`@consola/conversation`, `@consola/harness-core`), which a build reaches by their real path,
+ * (`@consola/conversation`, `@consola/harness-core`, `@consola/harness-opencode`,
+ * `@consola/harness-pi`), which a build reaches by their real path,
  * not through a `node_modules`.
  */
 const WORKSPACE_PACKAGES = fileURLToPath(new URL('../../', import.meta.url));

@@ -143,8 +143,11 @@ describe('serverSdkGuard, in the package build', () => {
   for (const source of [
     '@consola/harness-core/server/HostProcess',
     '@consola/harness-core/server/shell',
+    '@consola/harness-opencode/server',
+    '@consola/harness-opencode/server/OpenCodeRuntime',
+    '@consola/harness-pi/server/usage',
   ]) {
-    it(`fails a build whose file imports harness-core's Node side (${source})`, {
+    it(`fails a build whose file imports a harness's Node side (${source})`, {
       timeout: BUILD_TIMEOUT,
     }, async () => {
       const entry = join(root, `import-${source.replaceAll(/\W/g, '-')}.ts`);
@@ -210,9 +213,11 @@ describe('third-party notices', () => {
 
   it("gives a fork of t3code's code its own entry, under t3's notice", () => {
     const packages = fileURLToPath(new URL('../../', import.meta.url));
-    const [conversation, harnessCore] = noticesFor([
+    const [conversation, harnessCore, harnessOpenCode, harnessPi] = noticesFor([
       join(packages, 'conversation'),
       join(packages, 'harness-core'),
+      join(packages, 'harness-opencode'),
+      join(packages, 'harness-pi'),
     ]);
     expect([conversation?.name, conversation?.license, conversation?.text]).toEqual([
       '@consola/conversation',
@@ -221,6 +226,16 @@ describe('third-party notices', () => {
     ]);
     expect([harnessCore?.name, harnessCore?.license, harnessCore?.text]).toEqual([
       '@consola/harness-core',
+      'MIT',
+      T3_LICENSE,
+    ]);
+    expect([harnessOpenCode?.name, harnessOpenCode?.license, harnessOpenCode?.text]).toEqual([
+      '@consola/harness-opencode',
+      'MIT',
+      T3_LICENSE,
+    ]);
+    expect([harnessPi?.name, harnessPi?.license, harnessPi?.text]).toEqual([
+      '@consola/harness-pi',
       'MIT',
       T3_LICENSE,
     ]);
