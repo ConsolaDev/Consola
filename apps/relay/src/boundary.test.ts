@@ -40,6 +40,8 @@ type Layer = {
   noGlobals: string[];
   /** Modules it may import only by name, with the names it may not take. */
   byNameOnly?: Record<string, string[]>;
+  /** Modules it may import only by name, with the only names it may take. */
+  onlyNames?: Record<string, string[]>;
 };
 
 /** Globals that reach the machine, the network or the clock without an import. */
@@ -104,6 +106,9 @@ const NETWORK_BUILTINS = new Set([
 /** What of `node:http` makes requests, not listeners. */
 const HTTP_CLIENT = ['Agent', 'ClientRequest', 'get', 'globalAgent', 'request'];
 
+/** What of `node:crypto` the listeners use: the hash, and the comparison of two digests. */
+const CRYPTO_USED = ['createHash', 'timingSafeEqual'];
+
 const SDK = '@modelcontextprotocol/sdk';
 const NODE = 'node:*';
 
@@ -158,9 +163,11 @@ const LAYERS: Layer[] = [
   {
     at: 'adapters/node',
     reaches: ['domain', 'application', 'adapters/node'],
-    allows: ['node:http'],
+    // The listeners, and the hash and comparison of the secret and the tools (`hasher.ts`).
+    allows: ['node:http', 'node:crypto'],
     noGlobals: [...ENVIRONMENT_GLOBALS, ...NETWORK_GLOBALS],
     byNameOnly: { 'node:http': HTTP_CLIENT },
+    onlyNames: { 'node:crypto': CRYPTO_USED },
   },
   { at: 'config', reaches: ['domain'], allows: [], noGlobals: MACHINE_GLOBALS },
   {
@@ -187,7 +194,7 @@ const LAYERS: Layer[] = [
  * The layers whose first file is still to come (the relay is built in steps). The test below
  * fails once one of them exists, so a name leaves this list as its folder arrives.
  */
-const TO_COME = ['adapters/node', 'compose', 'main'];
+const TO_COME = ['compose', 'main'];
 
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test(?:-helpers)?\.(?:[cm]?[jt]s)$/.test(file);
@@ -338,6 +345,13 @@ const allowsBuiltin = (own: Layer | null, specifier: string): boolean => {
 /** What a layer takes of a module it may import by name only, past what it may take. */
 function byNameProblems(own: Layer | null, file: string, binding: Binding): string[] {
   const key = isBuiltin(binding.specifier) ? builtinOf(binding.specifier) : binding.specifier;
+  const only = own?.onlyNames?.[key];
+  if (only !== undefined) {
+    if (binding.names === 'whole') return [`${file} imports ${binding.specifier} whole`];
+    return binding.names
+      .filter((name) => !only.includes(name))
+      .map((name) => `${file} imports ${binding.specifier}'s ${name}`);
+  }
   const refused = own?.byNameOnly?.[key];
   if (refused === undefined) return [];
   if (binding.names === 'whole') return [`${file} imports ${binding.specifier} whole`];
@@ -462,6 +476,16 @@ describe('the rings', () => {
     ['adapters/node/x.ts', "import http from 'node:http';", 'node:http whole'],
     ['adapters/node/x.ts', "export * from 'node:http';", 'node:http whole'],
     ['adapters/node/x.ts', "export const h = () => import('node:http');", 'node:http whole'],
+    // …and of node:crypto only the hash and the comparison: nothing that makes a key or a token.
+    [
+      'adapters/node/x.ts',
+      "import { randomBytes } from 'node:crypto';",
+      "node:crypto's randomBytes",
+    ],
+    ['adapters/node/x.ts', "import { createSign } from 'crypto';", "crypto's createSign"],
+    ['adapters/node/x.ts', "import * as crypto from 'node:crypto';", 'node:crypto whole'],
+    ['adapters/mcp/x.ts', "import { createHash } from 'node:crypto';", 'imports node:crypto'],
+    ['application/x.ts', "import { createHash } from 'node:crypto';", 'imports node:crypto'],
     // …nor a global that connects.
     ['adapters/mcp/x.ts', 'export const go = () => fetch("https://x");', 'uses fetch'],
     ['adapters/mcp/x.ts', 'export const s = new EventSource("https://x");', 'uses EventSource'],
@@ -524,6 +548,12 @@ describe('the rings', () => {
       ),
     ).toEqual([]);
     expect(violationsOf('main.ts', "import { readFileSync } from 'node:fs';")).toEqual([]);
+    expect(
+      violationsOf(
+        'adapters/node/x.ts',
+        "import { createHash, timingSafeEqual } from 'node:crypto';",
+      ),
+    ).toEqual([]);
     expect(
       violationsOf(
         'testing/x.ts',

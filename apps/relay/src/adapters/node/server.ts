@@ -1,0 +1,250 @@
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Log } from '../../application/ports.js';
+
+/**
+ * The relay's two listeners on Node's HTTP server (`AGENTS.md`, "Two doors"): the run door, for
+ * sandboxes, and the internal door, for the API alone, each on a port of its own so a firewall
+ * can tell them apart. They only carry bytes: each request becomes a web-standard `Request` for
+ * its door's handler, and its `Response` is streamed back as it comes (an event stream stays open
+ * as long as its handler keeps it).
+ *
+ * - **A body is read up to its door's cap**, counted in bytes as it arrives: a `Content-Length`
+ *   past it is a 413 at once, with nothing read, and a body that passes it stops being read.
+ * - **A caller that hangs up** aborts its request's `signal`, and lets its answer go.
+ * - **A handler that fails** is a 500, and the log names the error's kind alone: its message can
+ *   quote what a server sent.
+ *
+ * Nothing here logs a header, a body or an answer.
+ */
+
+/** A door's handler: one request, its answer. */
+export type Handler = (request: Request) => Promise<Response>;
+
+/** One listener: where it listens, what answers it, and the most of a body it reads. */
+export type Door = { port: number; handle: Handler; maxBytes: number };
+
+export type Served = { runPort: number; internalPort: number; close(): Promise<void> };
+
+/** Where requests are said to arrive: a door reads a request's path and headers, never its host. */
+const ORIGIN = 'http://relay.invalid';
+
+/**
+ * A body's text, read up to `max` bytes: `too_large` past them (or past the listener's own cap),
+ * `unreadable` if it broke off.
+ */
+export type CappedBody = { kind: 'text'; text: string } | { kind: 'too_large' | 'unreadable' };
+
+/**
+ * Reads `request`'s body as text, counting its bytes as they arrive and stopping the moment they
+ * pass `max`: never more than `max` bytes are held, whatever the body says of itself.
+ */
+export async function readCapped(request: Request, max: number): Promise<CappedBody> {
+  const declared = Number(request.headers.get('content-length') ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > max) return { kind: 'too_large' };
+  const reader = request.body?.getReader();
+  if (reader === undefined) return { kind: 'text', text: '' };
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      size += step.value.byteLength;
+      if (size > max) {
+        await reader.cancel().catch(() => undefined);
+        return { kind: 'too_large' };
+      }
+      chunks.push(step.value);
+    }
+  } catch (error) {
+    // The listener ends a body past its cap with a `RangeError` (`bodyOf`).
+    return { kind: error instanceof RangeError ? 'too_large' : 'unreadable' };
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return { kind: 'text', text: new TextDecoder().decode(bytes) };
+}
+
+/** `incoming`'s body, as a stream that ends in an error past `max` bytes. */
+function bodyOf(incoming: IncomingMessage, max: number): ReadableStream<Uint8Array> {
+  let size = 0;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      incoming.on('data', (chunk: Buffer) => {
+        size += chunk.byteLength;
+        if (size > max) {
+          controller.error(new RangeError('The body is larger than the relay reads.'));
+          incoming.destroy();
+          return;
+        }
+        controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+        // Read on only as fast as the door does.
+        if ((controller.desiredSize ?? 0) <= 0) incoming.pause();
+      });
+      incoming.on('end', () => {
+        try {
+          controller.close();
+        } catch {
+          // Already ended in an error.
+        }
+      });
+      incoming.on('error', (error) => {
+        try {
+          controller.error(error);
+        } catch {
+          // Already ended.
+        }
+      });
+    },
+    pull() {
+      incoming.resume();
+    },
+    cancel() {
+      incoming.destroy();
+    },
+  });
+}
+
+/** The web-standard request for `incoming`, or null when its target is no path. */
+function requestOf(incoming: IncomingMessage, max: number, signal: AbortSignal): Request | null {
+  const target = incoming.url ?? '';
+  if (!target.startsWith('/')) return null;
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(incoming.headers)) {
+    if (value === undefined) continue;
+    for (const each of Array.isArray(value) ? value : [value]) headers.append(name, each);
+  }
+  const method = incoming.method ?? 'GET';
+  const init: RequestInit & { duplex?: 'half' } = { method, headers, signal };
+  if (method !== 'GET' && method !== 'HEAD') {
+    init.body = bodyOf(incoming, max);
+    init.duplex = 'half';
+  }
+  try {
+    return new Request(new URL(target, ORIGIN), init);
+  } catch {
+    return null;
+  }
+}
+
+/** Writes `response` to `outgoing`, its body as it comes, and lets it go if the caller leaves. */
+async function answer(outgoing: ServerResponse, response: Response): Promise<void> {
+  const headers: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    headers[name] = value;
+  });
+  outgoing.writeHead(response.status, headers);
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    outgoing.end();
+    return;
+  }
+  outgoing.on('close', () => {
+    void reader.cancel().catch(() => undefined);
+  });
+  // Every write is sent at once: an event stream's events must not wait in a buffer.
+  outgoing.flushHeaders();
+  try {
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      if (outgoing.destroyed) return;
+      if (!outgoing.write(step.value)) {
+        await new Promise<void>((drained) => {
+          const done = () => {
+            outgoing.off('drain', done);
+            outgoing.off('close', done);
+            drained();
+          };
+          outgoing.on('drain', done);
+          outgoing.on('close', done);
+        });
+      }
+    }
+    outgoing.end();
+  } catch {
+    outgoing.destroy();
+  }
+}
+
+/** A listener for one door. */
+function listenerFor(door: Door, name: string, log: Log): Server {
+  return createServer((incoming, outgoing) => {
+    const declared = Number(incoming.headers['content-length'] ?? Number.NaN);
+    if (Number.isFinite(declared) && declared > door.maxBytes) {
+      // Nothing of the body is read; the connection goes with the answer.
+      outgoing.writeHead(413, { 'content-type': 'text/plain', connection: 'close' });
+      outgoing.end('The body is larger than the relay reads.');
+      return;
+    }
+    const hungUp = new AbortController();
+    outgoing.on('close', () => {
+      if (!outgoing.writableFinished) hungUp.abort();
+    });
+    const request = requestOf(incoming, door.maxBytes, hungUp.signal);
+    if (request === null) {
+      outgoing.writeHead(400, { 'content-type': 'text/plain' }).end('Bad request.');
+      return;
+    }
+    door
+      .handle(request)
+      .then((response) => answer(outgoing, response))
+      .catch((error: unknown) => {
+        log(
+          `a request to the ${name} failed in the relay: ${error instanceof Error ? error.name : 'unknown'}`,
+        );
+        if (!outgoing.headersSent) outgoing.writeHead(500, { 'content-type': 'text/plain' });
+        outgoing.end();
+      });
+  });
+}
+
+const listen = (server: Server, port: number, host: string): Promise<number> =>
+  new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      const address = server.address();
+      resolve(typeof address === 'object' && address !== null ? address.port : port);
+    });
+  });
+
+const stop = (server: Server): Promise<void> =>
+  new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+
+/**
+ * Both doors, listening on `host`: the run door and the internal door on their own ports. Closing
+ * stops both and ends every connection still open (the caller ends its sessions first).
+ */
+export async function serveRelay(options: {
+  host: string;
+  run: Door;
+  internal: Door;
+  log: Log;
+}): Promise<Served> {
+  const run = listenerFor(options.run, 'run door', options.log);
+  const internal = listenerFor(options.internal, 'internal door', options.log);
+  const runPort = await listen(run, options.run.port, options.host);
+  let internalPort: number;
+  try {
+    internalPort = await listen(internal, options.internal.port, options.host);
+  } catch (error) {
+    await stop(run);
+    throw error;
+  }
+  return {
+    runPort,
+    internalPort,
+    close: async () => {
+      await Promise.all([stop(run), stop(internal)]);
+    },
+  };
+}
