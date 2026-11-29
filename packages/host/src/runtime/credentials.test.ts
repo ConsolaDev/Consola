@@ -16,7 +16,7 @@ import * as Result from 'effect/Result';
 import * as ClaudeResetCredits from 't3/provider/claudeResetCredits.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { withoutCliCredentials, withoutCliCredentialsDriver } from './credentials.ts';
-import { AcpRegistryDriver } from '@t3tools/provider-acp-registry/server';
+import { AcpRegistryDriver } from '@consola/harness-acp-registry/server';
 import { ClaudeDriver } from '@t3tools/provider-claude/server';
 import { CodexDriver } from '@t3tools/provider-codex/server';
 import { OpenCodeDriver } from '@t3tools/provider-opencode/server';

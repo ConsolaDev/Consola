@@ -1193,6 +1193,46 @@ importers:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
 
+  packages/harness-acp-registry:
+    dependencies:
+      '@consola/acp-protocol':
+        specifier: workspace:*
+        version: link:../acp-protocol
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../conversation
+      '@consola/harness-acp':
+        specifier: workspace:*
+        version: link:../harness-acp
+      '@consola/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 1.8.0
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+    devDependencies:
+      '@consola/harness-testing':
+        specifier: workspace:*
+        version: link:../harness-testing
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+
   packages/harness-core:
     dependencies:
       '@consola/conversation':
@@ -1202,6 +1242,117 @@ importers:
         specifier: 'catalog:'
         version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+
+  packages/harness-fx:
+    dependencies:
+      '@consola/acp-protocol':
+        specifier: workspace:*
+        version: link:../acp-protocol
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../conversation
+      '@consola/harness-acp':
+        specifier: workspace:*
+        version: link:../harness-acp
+      '@consola/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+    devDependencies:
+      '@consola/harness-testing':
+        specifier: workspace:*
+        version: link:../harness-testing
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+
+  packages/harness-grok:
+    dependencies:
+      '@consola/acp-protocol':
+        specifier: workspace:*
+        version: link:../acp-protocol
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../conversation
+      '@consola/harness-acp':
+        specifier: workspace:*
+        version: link:../harness-acp
+      '@consola/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+    devDependencies:
+      '@consola/harness-testing':
+        specifier: workspace:*
+        version: link:../harness-testing
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+
+  packages/harness-kiro:
+    dependencies:
+      '@consola/acp-protocol':
+        specifier: workspace:*
+        version: link:../acp-protocol
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../conversation
+      '@consola/harness-acp':
+        specifier: workspace:*
+        version: link:../harness-acp
+      '@consola/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+    devDependencies:
+      '@consola/harness-testing':
+        specifier: workspace:*
+        version: link:../harness-testing
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
@@ -1251,6 +1402,9 @@ importers:
       '@consola/conversation':
         specifier: workspace:*
         version: link:../conversation
+      '@consola/harness-acp-registry':
+        specifier: workspace:*
+        version: link:../harness-acp-registry
       '@consola/harness-core':
         specifier: workspace:*
         version: link:../harness-core
@@ -1263,9 +1417,6 @@ importers:
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../vendor/t3code/packages/contracts
-      '@t3tools/provider-acp-registry':
-        specifier: workspace:*
-        version: link:../../vendor/t3code/packages/provider-acp-registry
       '@t3tools/provider-claude':
         specifier: workspace:*
         version: link:../../vendor/t3code/packages/provider-claude
@@ -1416,9 +1567,21 @@ importers:
       '@consola/harness-acp':
         specifier: workspace:*
         version: link:../../../../packages/harness-acp
+      '@consola/harness-acp-registry':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-acp-registry
       '@consola/harness-core':
         specifier: workspace:*
         version: link:../../../../packages/harness-core
+      '@consola/harness-fx':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-fx
+      '@consola/harness-grok':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-grok
+      '@consola/harness-kiro':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-kiro
       '@effect/platform-node':
         specifier: 4.1.6
         version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
@@ -1437,21 +1600,9 @@ importers:
       '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-linear
-      '@t3tools/provider-acp-registry':
-        specifier: workspace:*
-        version: link:../../packages/provider-acp-registry
       '@t3tools/provider-cursor':
         specifier: workspace:*
         version: link:../../packages/provider-cursor
-      '@t3tools/provider-fx':
-        specifier: workspace:*
-        version: link:../../packages/provider-fx
-      '@t3tools/provider-grok':
-        specifier: workspace:*
-        version: link:../../packages/provider-grok
-      '@t3tools/provider-kiro':
-        specifier: workspace:*
-        version: link:../../packages/provider-kiro
       '@t3tools/provider-muse':
         specifier: workspace:*
         version: link:../../packages/provider-muse
@@ -1564,9 +1715,21 @@ importers:
       '@consola/conversation':
         specifier: workspace:*
         version: link:../../../../packages/conversation
+      '@consola/harness-acp-registry':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-acp-registry
       '@consola/harness-core':
         specifier: workspace:*
         version: link:../../../../packages/harness-core
+      '@consola/harness-fx':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-fx
+      '@consola/harness-grok':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-grok
+      '@consola/harness-kiro':
+        specifier: workspace:*
+        version: link:../../../../packages/harness-kiro
       '@pierre/diffs':
         specifier: 'catalog:'
         version: 1.7.0-beta.4(patch_hash=7edcdd484a99c7ec0b2667499c4cb21d113ec9bea1f8570c0b0a030d33bbf1cd)(@shikijs/themes@4.6.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -1576,21 +1739,9 @@ importers:
       '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../issue-tracker-linear
-      '@t3tools/provider-acp-registry':
-        specifier: workspace:*
-        version: link:../provider-acp-registry
       '@t3tools/provider-cursor':
         specifier: workspace:*
         version: link:../provider-cursor
-      '@t3tools/provider-fx':
-        specifier: workspace:*
-        version: link:../provider-fx
-      '@t3tools/provider-grok':
-        specifier: workspace:*
-        version: link:../provider-grok
-      '@t3tools/provider-kiro':
-        specifier: workspace:*
-        version: link:../provider-kiro
       '@t3tools/provider-muse':
         specifier: workspace:*
         version: link:../provider-muse
@@ -1734,49 +1885,6 @@ importers:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
 
-  vendor/t3code/packages/provider-acp-registry:
-    dependencies:
-      '@consola/conversation':
-        specifier: workspace:*
-        version: link:../../../../packages/conversation
-      '@consola/harness-acp':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-acp
-      '@consola/harness-core':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-core
-      '@noble/hashes':
-        specifier: 'catalog:'
-        version: 1.8.0
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
-    devDependencies:
-      '@consola/acp-protocol':
-        specifier: workspace:*
-        version: link:../../../../packages/acp-protocol
-      '@consola/harness-testing':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-testing
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.12.4
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-
   vendor/t3code/packages/provider-claude:
     dependencies:
       '@consola/harness-core':
@@ -1836,126 +1944,6 @@ importers:
         specifier: 'catalog:'
         version: 2.9.1
     devDependencies:
-      '@consola/harness-testing':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-testing
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.12.4
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-
-  vendor/t3code/packages/provider-fx:
-    dependencies:
-      '@consola/conversation':
-        specifier: workspace:*
-        version: link:../../../../packages/conversation
-      '@consola/harness-acp':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-acp
-      '@consola/harness-core':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-core
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
-    devDependencies:
-      '@consola/acp-protocol':
-        specifier: workspace:*
-        version: link:../../../../packages/acp-protocol
-      '@consola/harness-testing':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-testing
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.12.4
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-
-  vendor/t3code/packages/provider-grok:
-    dependencies:
-      '@consola/conversation':
-        specifier: workspace:*
-        version: link:../../../../packages/conversation
-      '@consola/harness-acp':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-acp
-      '@consola/harness-core':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-core
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
-    devDependencies:
-      '@consola/acp-protocol':
-        specifier: workspace:*
-        version: link:../../../../packages/acp-protocol
-      '@consola/harness-testing':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-testing
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.12.4
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-
-  vendor/t3code/packages/provider-kiro:
-    dependencies:
-      '@consola/conversation':
-        specifier: workspace:*
-        version: link:../../../../packages/conversation
-      '@consola/harness-acp':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-acp
-      '@consola/harness-core':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-core
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
-    devDependencies:
-      '@consola/acp-protocol':
-        specifier: workspace:*
-        version: link:../../../../packages/acp-protocol
       '@consola/harness-testing':
         specifier: workspace:*
         version: link:../../../../packages/harness-testing
