@@ -227,10 +227,13 @@ left unsealed only for that runner's id ("Copying a session's record out",
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing, and the record's lines go to that session's own copy instead
   ("Copying a session's record out", below). Once a session's end is said, a
-  later `ready` exposes nothing. A line is read up to
-  `CONVERSATION_RECORD_LINE_MAX_BYTES` (`MAX_LINE_BYTES`, the frame limit less
-  64 KiB), counted in bytes of UTF-8 as the pipe carries them, never in UTF-16
-  code units; a longer one is dropped whole.
+  later `ready` exposes nothing. A record line (one that starts
+  `{"type":"record-`, `RECORD_LINE_START`, as the host writes one: `type` its
+  first key) is read up to `CONVERSATION_RECORD_LINE_MAX_BYTES`
+  (`MAX_LINE_BYTES`, the frame limit less 64 KiB), and any other line up to
+  64 KiB (`MAX_OTHER_LINE_BYTES`), each counted in bytes of UTF-8 as the pipe
+  carries them, never in UTF-16 code units; a longer one is dropped whole (a
+  record line dropped so is one the copy did not take, and its seal says so).
   The lines are untrusted: the agent in the sandbox can print on the host's
   stdout, so any line may be its own. Each stream is read for its own
   sandbox's session alone, and a line moves nothing but that session. Only
@@ -416,13 +419,30 @@ runner's life).
   the record's contents: the cell does.
 - **Held until acknowledged.** Every message is held, as the JSON it was first
   sent as, until a `record.ack` (cumulative) covers it; the copy is done once
-  its seal's is. They go again, in order: after each `hello`; on a
-  `record.resend`, from its number, once per gap (a resend from the number the
-  cell last asked one from is ignored until an ack moves past it); and when an
-  answer is overdue, `RECORD_ANSWER_OVERDUE_MS` (30 s) after the oldest went,
-  the wait doubling with each overdue resend in a row up to
-  `RECORD_ANSWER_OVERDUE_MAX_MS` (5 min), and starting over once an ack moves
-  the copy. A `record.refused` drops the copy.
+  its seal's is. Pending items are held as their JSON too, and a batch's JSON
+  is put together from them, never parsed and written again.
+- **A budget out on a connection.** At most `RECORD_IN_FLIGHT_MAX_BYTES`
+  (16 MiB) of record messages are out on a connection and unanswered; the rest
+  wait, the copies oldest first and each copy's in order, and go as the cell's
+  answers free the budget (a message larger than it goes alone, once nothing
+  else is out). The cell reads every runner's messages in one queue and closes
+  a socket that has more than 32 MiB of frames waiting there
+  (`apps/cloud-api/AGENTS.md`, "The runner's socket"), so a backlog after a long
+  disconnect, or a cell that is slow, drains as the cell answers and never
+  lands in its queue whole. A close frees the budget: the next `hello` starts
+  it again.
+- **Sent again**, in order and within the budget: after each `hello` (all that
+  is held); on a `record.resend`, from its number, once per gap (a resend from
+  the number the cell last asked one from is ignored until an ack moves past
+  it); at once, a message the cell read and never answered, which shows when it
+  answers a message sent after it (the cell answers a socket's messages in the
+  order it read them: a store that failed, a copy that moved); and when an
+  answer is overdue: the cell has said nothing on this connection for
+  `RECORD_ANSWER_OVERDUE_MS` (30 s) since the later of the oldest message's last
+  send and its last answer, the wait doubling with each overdue resend of the
+  copy in a row up to `RECORD_ANSWER_OVERDUE_MAX_MS` (5 min), and starting over
+  once an ack moves the copy. A cell that answers, however slowly, is never
+  sent the remainder again. A `record.refused` drops the copy.
 - **Given up** (dropped, logged with the session's id) at the first of: its
   oldest unacknowledged message unacknowledged for
   `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time connected (a `hello` to the
@@ -431,7 +451,8 @@ runner's life).
   copy, more than `CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES` (256 MiB) held
   (unacknowledged messages and what is read and not yet batched), past which
   the oldest copies go, the one whose oldest unacknowledged message (or first
-  unbatched line) came first, each logged.
+  unbatched line) came first, each logged. What it holds is a running total,
+  never counted again.
 - **Listed while it is copied.** `hello`'s `copyingSessionIds` names every copy
   with a head that is not dropped, from its head (so before the session leaves
   `runningSessionIds`) until the cell acknowledges its seal. A dropped copy is
@@ -442,10 +463,26 @@ runner's life).
   restarted runner's `hello`, but only for records of sessions that runner
   started, by its `--runner-id` (cloud-api's `listUnsealed`). A runner that
   restarts under another id leaves its old sessions' records `copying` for
-  good, so keep the id stable across restarts. A provider's own stop (E2B's)
-  ends the host with no chance to print `record-done`, so a session the cell
-  stops there seals `unfinished` unless the host printed its last word
-  earlier (42.23's to decide).
+  good, so keep the id stable across restarts.
+
+  A copy dropped while its session runs (given up, refused, its own reader's
+  refusal, the holds' cap) is listed no more, but the cell seals what it holds
+  of it only as it judges the next `hello`, so until the socket next reconnects
+  the record reads `copying` at the cell. And the holds' cap goes oldest first:
+  while the cell is away, a flood of new copies (many sessions printing large
+  records at once) can push out honest older ones.
+
+  **A stop on E2B seals `unfinished`.** The runner stops a session's sandbox
+  with the provider's stop (`stopSandbox`, `sandbox.stop()`), and on E2B that
+  destroys the VM at once: the host never prints `record-done`, so the
+  commonest end, a person's Stop, seals the record `unfinished` though nothing
+  was lost. (The local provider sends the host SIGTERM, which is why the tests'
+  records seal whole.) The host cannot print its last word earlier: after
+  `record-done` nothing more of the record is taken. The fix is a graceful
+  stop: the runner asks the host to finish (a stop request the host answers by
+  printing `record-done`), waits a grace for that line, then stops the sandbox.
+  `@consola/sandbox` has only a hard stop and a command's `kill()` today; 42.23
+  (CON-191) is to add it.
 
 ## Tests
 

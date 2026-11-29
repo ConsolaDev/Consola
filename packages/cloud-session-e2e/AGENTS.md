@@ -66,7 +66,11 @@ holds; the real host prints its own from 42.23, CON-191). The app holds the
 session's record `copying` while it runs (`GET
 /api/cloud-sessions/{sessionId}/record`), and once a person stops it, sealed by
 the runner and whole: its head names the session's thread, its events are the
-stand-in's, and its end is the runner's.
+stand-in's, and its end is the runner's. It is whole because a local sandbox's
+stop sends the host SIGTERM, on which the stand-in prints its last word; E2B's
+stop destroys the sandbox first, so there the same stop seals `unfinished`
+until 42.23 (CON-191) makes the stop graceful (`packages/runner/AGENTS.md`,
+"Known limits").
 
 The gateway's case runs a session through the session gateway
 (`apps/session-gateway`, built: its `dist/main.js`). The app starts again on

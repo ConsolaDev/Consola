@@ -38,10 +38,21 @@ export const RUNNER_SOCKET_PATH = '/api/runner';
  */
 export const RUNNER_FRAME_LIMIT_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
 
-/** Why the app closes a runner's socket. A runner reconnects after either. */
+/**
+ * The most of one socket's frames the app holds read and not yet handled, in bytes, as they came:
+ * 32 MiB. Every socket's messages wait in one queue, and a record's batch can be 4 MiB, so past
+ * this the socket is closed (`RUNNER_SOCKET_CLOSE.backlogged`) rather than the queue left to grow
+ * with what one runner sends. A runner keeps at most 16 MiB of its records out unanswered
+ * (`@consola/runner`'s `RECORD_IN_FLIGHT_MAX_BYTES`), so an honest one never reaches it.
+ */
+export const RUNNER_QUEUED_MAX_BYTES = 32 * 1024 * 1024;
+
+/** Why the app closes a runner's socket. A runner reconnects after any but `replaced`. */
 export const RUNNER_SOCKET_CLOSE = {
   /** Another socket of the same runner said hello, and serves the workspace now. */
   replaced: 4000,
+  /** It sent more than the app holds queued for one socket (`RUNNER_QUEUED_MAX_BYTES`). */
+  backlogged: 4001,
   /** The app is stopping (1001, Going Away). */
   shuttingDown: 1001,
   /** The app could not judge the runner's hello (1011, Internal Error): its next one is. */
@@ -82,6 +93,10 @@ type Connection = {
    */
   replaced: boolean;
   closed: boolean;
+  /** What of its frames waits in the queue, read and not yet handled, in bytes as they came. */
+  queuedBytes: number;
+  /** Closed for sending more than the queue holds of one socket: what it sends after is dropped. */
+  backlogged: boolean;
 };
 
 const digest = (value: string): Buffer => createHash('sha256').update(value, 'utf8').digest();
@@ -123,7 +138,9 @@ function readFrame(data: unknown): ReadResult<RunnerMessage> {
  *   lands among the sessions it judges. Then each `session.stop` it asks for is sent.
  * - **One queue.** Every socket's messages are handled one at a time, in the order the app
  *   read them, whichever socket they came on: a later socket's `hello` is judged only once
- *   everything an earlier socket sent is applied or dropped.
+ *   everything an earlier socket sent is applied or dropped. At most `RUNNER_QUEUED_MAX_BYTES`
+ *   of one socket's frames wait in it, measured before they are parsed: past it the socket is
+ *   closed (`backlogged`, 4001) and what it sends after is never read.
  * - **Updates** reach `applyRunnerUpdate`, those of a socket that has since closed included,
  *   unless another socket's `hello` came first. What cannot be read is logged with its reason
  *   alone, never the frame, and dropped, unanswered; the socket stays open.
@@ -140,8 +157,11 @@ export function createRunnerSocket(deps: {
   /** Where each session's record is kept as its runner copies it out. */
   records: ConversationRecordStore;
   report?: (line: string) => void;
+  /** `RUNNER_QUEUED_MAX_BYTES` unless a test lowers it. */
+  queuedMaxBytes?: number;
 }): RunnerSocket {
   const { settings, ports } = deps;
+  const queuedMaxBytes = deps.queuedMaxBytes ?? RUNNER_QUEUED_MAX_BYTES;
   const report = deps.report ?? ((line: string) => console.error(line));
   const recordPorts: RecordCopyPorts = {
     sessions: ports.sessions,
@@ -321,6 +341,8 @@ export function createRunnerSocket(deps: {
       ready: false,
       replaced: false,
       closed: false,
+      queuedBytes: 0,
+      backlogged: false,
     };
     return {
       onOpen: (_event, socket) => {
@@ -329,12 +351,24 @@ export function createRunnerSocket(deps: {
       },
       onMessage: (event, socket) => {
         connection.socket = socket;
+        if (connection.backlogged) return;
+        // Measured before it is parsed: what waits is bounded as it came, per socket.
+        const bytes = typeof event.data === 'string' ? Buffer.byteLength(event.data, 'utf8') : 0;
+        if (connection.queuedBytes + bytes > queuedMaxBytes) {
+          connection.backlogged = true;
+          report(
+            `The cell closed a runner's socket that sent more than it holds queued (${queuedMaxBytes} bytes); the runner sends what was not answered again once it reconnects.`,
+          );
+          close(connection, RUNNER_SOCKET_CLOSE.backlogged, 'too much sent before it was answered');
+          return;
+        }
         const read = readFrame(event.data);
         if (!read.ok) {
           report(`The cell dropped a runner's message: ${read.reason}.`);
           return;
         }
         const message = read.value;
+        connection.queuedBytes += bytes;
         // A handler that throws must neither stop the later messages nor leave an unhandled
         // rejection (which ends the process): log the reason alone, never a body.
         queue = queue
@@ -349,6 +383,9 @@ export function createRunnerSocket(deps: {
             } catch {
               // Logging failed too: the socket still serves its next message.
             }
+          })
+          .finally(() => {
+            connection.queuedBytes -= bytes;
           });
       },
       onClose: () => {
