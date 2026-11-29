@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { MembershipWriteRefusal, MembershipWrites } from '../../application/ports.js';
 import { mayChangeRoleTo, mayTakeOut, wouldLeaveNoOwner } from '../../domain/memberRules.js';
 import type { WorkspaceRole } from '../../../shared/workspaceRole.js';
 import type { Database, Transaction } from './database.js';
+import type { InvitationHooks } from './invitationStore.js';
 import { roleOf } from './roleOf.js';
 import { schema } from './schema.js';
 
@@ -18,6 +19,40 @@ export type MembershipHooks = {
    */
   onLeft?: (tx: Transaction, left: LeftWorkspace) => Promise<void>;
 };
+
+/** What a removal also needs: to tell company of the invitations it cancels. */
+export type RemovalHooks = MembershipHooks & Pick<InvitationHooks, 'onInvitationClosed'>;
+
+/**
+ * Cancels the pending invitations to the person's address in the workspace, in the removal's
+ * transaction: one made in the gap before they joined would otherwise bring them back after it.
+ */
+async function cancelInvitationsTo(
+  tx: Transaction,
+  workspaceId: string,
+  personId: string,
+  hooks: RemovalHooks,
+): Promise<void> {
+  const [person] = await tx
+    .select({ email: schema.user.email })
+    .from(schema.user)
+    .where(eq(schema.user.id, personId));
+  if (!person) return;
+  const canceled = await tx
+    .update(schema.invitation)
+    .set({ status: 'canceled' })
+    .where(
+      and(
+        eq(schema.invitation.organizationId, workspaceId),
+        eq(schema.invitation.status, 'pending'),
+        eq(sql`lower(${schema.invitation.email})`, person.email.toLowerCase()),
+      ),
+    )
+    .returning({ id: schema.invitation.id });
+  for (const { id } of canceled) {
+    await hooks.onInvitationClosed?.(tx, { workspaceId, invitationId: id });
+  }
+}
 
 /** The facts a change is judged on, as the locked rows hold them. */
 type Locked = {
@@ -94,11 +129,11 @@ const ofThePerson = (workspaceId: string, personId: string) =>
  * read first, for its answers; these hold them whatever changed since. So an admin whose change
  * was judged on a member's role is refused once an owner has made that member an owner, and two
  * owners who demote or remove each other at once leave one owner. A removal calls `onLeft` inside
- * the same transaction.
+ * the same transaction, and cancels the pending invitations to the person's address there.
  */
 export function createMembershipWrites(
   db: Database,
-  hooks: MembershipHooks = {},
+  hooks: RemovalHooks = {},
 ): MembershipWrites {
   return {
     changeRole({ workspaceId, personId, role, by }) {
@@ -122,6 +157,7 @@ export function createMembershipWrites(
         if (refused) return refused;
         await tx.delete(schema.member).where(ofThePerson(workspaceId, personId));
         await hooks.onLeft?.(tx, { workspaceId, personId });
+        await cancelInvitationsTo(tx, workspaceId, personId, hooks);
         return 'removed' as const;
       });
     },

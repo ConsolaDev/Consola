@@ -353,3 +353,68 @@ describe("the membership writes' onLeft", () => {
     expect(heard).toEqual([]);
   });
 });
+
+describe('the invitations to a person who is removed', () => {
+  const invite = (id: string, workspaceId: string, email: string, status = 'pending') =>
+    db.insert(schema.invitation).values({
+      id,
+      organizationId: workspaceId,
+      email,
+      role: 'member',
+      status,
+      expiresAt: new Date('2099-01-01'),
+      inviterId: 'dana',
+      tokenHash: `hash-${id}`,
+    });
+  const statuses = async () =>
+    (
+      await db
+        .select({ id: schema.invitation.id, status: schema.invitation.status })
+        .from(schema.invitation)
+    ).sort((a, b) => a.id.localeCompare(b.id));
+
+  it("cancel in the removal's transaction, hooking each, and only that workspace's, to their address", async () => {
+    await member('acme', 'dana', 'owner');
+    await member('acme', 'lee', 'member');
+    await invite('a1', 'acme', 'LEE@sprocket.test');
+    await invite('a2', 'acme', 'sam@sprocket.test');
+    await invite('a3', 'acme', 'lee@sprocket.test', 'rejected');
+    await invite('s1', 'sprocket', 'lee@sprocket.test');
+    const closed: unknown[] = [];
+    const store = createMembershipWrites(db, {
+      onInvitationClosed: async (_tx, ids) => {
+        closed.push(ids);
+      },
+    });
+
+    expect(await store.remove({ workspaceId: 'acme', personId: 'lee', by: 'dana' })).toBe(
+      'removed',
+    );
+    expect(await statuses()).toEqual([
+      { id: 'a1', status: 'canceled' },
+      { id: 'a2', status: 'pending' },
+      { id: 'a3', status: 'rejected' },
+      { id: 's1', status: 'pending' },
+    ]);
+    expect(closed).toEqual([{ workspaceId: 'acme', invitationId: 'a1' }]);
+  });
+
+  it('cancel when the person leaves, and stay pending when the removal is refused', async () => {
+    await member('acme', 'dana', 'owner');
+    await member('acme', 'lee', 'member');
+    await invite('a1', 'acme', 'lee@sprocket.test');
+    await invite('a2', 'acme', 'dana@acme.test');
+
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'dana', by: 'dana' })).toBe(
+      'last-owner',
+    );
+    expect((await statuses()).map((row) => row.status)).toEqual(['pending', 'pending']);
+    expect(await writes.remove({ workspaceId: 'acme', personId: 'lee', by: 'lee' })).toBe(
+      'removed',
+    );
+    expect(await statuses()).toEqual([
+      { id: 'a1', status: 'canceled' },
+      { id: 'a2', status: 'pending' },
+    ]);
+  });
+});

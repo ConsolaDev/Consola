@@ -12,7 +12,7 @@ import type {
   Transaction as AccountsTransaction,
 } from '../accounts/adapters/persistence/database.js';
 import type { InvitationHooks } from '../accounts/adapters/persistence/invitationStore.js';
-import type { MembershipHooks } from '../accounts/adapters/persistence/membershipWrites.js';
+import type { RemovalHooks } from '../accounts/adapters/persistence/membershipWrites.js';
 import { schema as accountsSchema } from '../accounts/adapters/persistence/schema.js';
 import type { WorkspaceStoreHooks } from '../accounts/adapters/persistence/workspaceStore.js';
 import type {
@@ -152,7 +152,7 @@ export const workspaceOpening: WorkspaceStoreHooks = {
  *   in every team the invitation held, and lets go of the holds, so they join with their teams
  *   or not at all.
  */
-export const membershipChanges: MembershipHooks & InvitationHooks = {
+export const membershipChanges: RemovalHooks & InvitationHooks = {
   onLeft: (tx, left) => leaveWorkspace(inCompany(tx), left),
   onInvited: (tx, held) => holdInvitationTeams(inCompany(tx), held),
   onInvitationClosed: (tx, closed) => dropInvitationTeams(inCompany(tx), closed),

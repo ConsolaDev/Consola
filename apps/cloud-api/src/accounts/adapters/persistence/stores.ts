@@ -13,7 +13,7 @@ import { createInvitationStore } from './invitationStore.js';
 import type { InvitationHooks } from './invitationStore.js';
 import { createMembershipStore } from './membershipStore.js';
 import { createMembershipWrites } from './membershipWrites.js';
-import type { MembershipHooks } from './membershipWrites.js';
+import type { RemovalHooks } from './membershipWrites.js';
 import { createPeopleStore } from './peopleStore.js';
 import { createSessionStore } from './sessionStore.js';
 import { createWorkspaceStore } from './workspaceStore.js';
@@ -27,7 +27,7 @@ import type { WorkspaceStoreHooks } from './workspaceStore.js';
  */
 export function createDrizzleStores(
   db: Database,
-  hooks: WorkspaceStoreHooks & MembershipHooks & InvitationHooks = {},
+  hooks: WorkspaceStoreHooks & RemovalHooks & InvitationHooks = {},
 ): {
   workspaces: WorkspaceStore;
   memberships: MembershipStore;
