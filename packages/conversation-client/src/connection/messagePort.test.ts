@@ -13,6 +13,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -20,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Socket from "effect/socket/Socket";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as Connectivity from "./connectivity.ts";
 import * as MessagePortConnection from "./messagePort.ts";
@@ -171,6 +174,41 @@ describe("the MessagePort driver", () => {
       Effect.timeout(WAIT),
     );
   });
+
+  it.effect("gives up on a provider that never answers: the setup timeout, Retry and a close", () =>
+    Effect.gen(function* () {
+      // Main restarting the host, say: the provider is asked and never answers.
+      const asked = yield* Queue.unbounded<void>();
+      const interrupted = yield* Ref.make(0);
+      const port: MessagePortConnection.PortProvider = Queue.offer(asked, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Ref.update(interrupted, (count) => count + 1)),
+      );
+      yield* Effect.gen(function* () {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        yield* Queue.take(asked);
+
+        // The attempt's setup timeout ends the wait, and the supervisor backs off.
+        yield* TestClock.adjust("15 seconds");
+        const timedOut = yield* SubscriptionRef.changes(supervisor.state).pipe(
+          Stream.filter((state) => state.phase === "backoff"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        expect(timedOut.lastFailure).toMatchObject({ reason: "timeout" });
+        expect(yield* Ref.get(interrupted)).toBe(1);
+
+        // Retry asks again at once, and Retry during that ask starts over.
+        yield* supervisor.retryNow;
+        yield* Queue.take(asked);
+        yield* supervisor.retryNow;
+        yield* Queue.take(asked);
+        expect(yield* Ref.get(interrupted)).toBe(2);
+      }).pipe(Effect.provide(supervisorLayer(port)), Effect.scoped);
+      // Closing the supervisor's scope interrupted the last ask too.
+      expect(yield* Ref.get(interrupted)).toBe(3);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
 
   it.live("asks for a new port when the port closes, and when it errors", () => {
     const channels = makeChannels();

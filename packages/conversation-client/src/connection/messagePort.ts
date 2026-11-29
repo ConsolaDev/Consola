@@ -59,6 +59,11 @@ export interface HostPort {
  * Where ports come from: an effect that hands a new one, relayed to the host, asked for once per
  * attempt. Its failure is the attempt's, transient or blocked as the app words it (a host that is
  * restarting is transient; the supervisor retries with backoff).
+ *
+ * The ask is interruptible: the attempt's setup timeout, Retry, Disconnect and the supervisor's
+ * scope closing all stop an ask that has not answered (main restarting the host, say). A port
+ * that arrives after its ask was interrupted is nobody's, so the provider must close it then
+ * (an `Effect.callback` whose cleanup marks the ask abandoned, and closes the port when it comes).
  */
 export type PortProvider = Effect.Effect<HostPort, ConnectionAttemptError>;
 
@@ -219,9 +224,13 @@ export const makeMessagePortDriver = Effect.fn("ConnectionDriver.makeMessagePort
     const connect: ConnectionDriver["Service"]["connect"] = Effect.fnUntraced(
       function* (target, reportProgress) {
         yield* reportProgress({ stage: "preparing" });
-        // The attempt's scope closes the port, whether or not a session came up on it.
-        const port = yield* Effect.acquireRelease(options.port, (opened) =>
-          Effect.sync(() => opened.close()),
+        // The attempt's scope closes the port, whether or not a session came up on it. The ask
+        // itself is interruptible, or a provider that never answers would hold the attempt past
+        // its setup timeout, a Retry, a Disconnect and the scope's close.
+        const port = yield* Effect.acquireRelease(
+          options.port,
+          (opened) => Effect.sync(() => opened.close()),
+          { interruptible: true },
         );
         const prepared: PreparedConnection = {
           environmentId: target.environmentId,

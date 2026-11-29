@@ -169,7 +169,11 @@ renderer, whose main owns the machine host's Unix socket (42.37, CON-205).
 Main decides who may connect, so there is no pass, no ticket and no address:
 
 - **Each attempt** asks `port`, the app's provider, for a new port (its
-  failure is the attempt's, as a pass provider's is). Main opens the host's
+  failure is the attempt's, as a pass provider's is). The ask is
+  interruptible, so a provider that never answers (main restarting the host)
+  holds up neither the attempt's setup timeout nor Retry, Disconnect or the
+  supervisor's scope closing; a port that arrives after its ask was
+  interrupted is the provider's to close. Main opens the host's
   RPC socket for it (with the client's orchestration protocol and
   `frameParts=1`) and hands over one end of a `MessageChannel`, relaying every
   frame both ways as one message, a string, unchanged. The host's first config
