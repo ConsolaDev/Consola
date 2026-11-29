@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   chatMounted,
   keepsShownOn,
@@ -9,6 +9,7 @@ import type { CloudSession, CloudSessionPass, SessionAnswer } from '../domain/cl
 import { messageForPassAnswer } from '../domain/cloudSessionMessages';
 import type { MyWorkspace } from '../domain/workspace';
 import { cloudSessionsService } from '../services/cloudSessions';
+import { sweepOldChatLeftovers } from '../services/oldChatLeftovers';
 import { usePoll } from './usePoll';
 
 /** What reading one cloud session came to: not yet, the session, or why there is none. */
@@ -52,6 +53,8 @@ export type ChatConnect = {
 export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
   const [view, setView] = useState<SessionView>({ kind: 'loading' });
   const [access, setAccess] = useState<ChatAccess>({ kind: 'none' });
+  // What the chat before this one (t3's) kept in this browser goes, once per page load.
+  useEffect(() => sweepOldChatLeftovers(), []);
   // What the reads and the chat's renewal see as they start.
   const latest = useRef({ view, access });
   latest.current = { view, access };
