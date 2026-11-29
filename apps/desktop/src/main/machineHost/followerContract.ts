@@ -60,6 +60,13 @@ export interface FollowConversationOptions {
 }
 
 export interface ConversationFollower {
+  /**
+   * Sends the conversation a message on behalf of someone other than the person (a conductor's
+   * prompt): queued behind a running turn, never steering it and never answering a question it
+   * asks, and never counted as the person's act (`creationSource: 'mcp'`). Rejects, in words,
+   * when it could not be sent.
+   */
+  send(text: string): Promise<void>;
   /** Stops following: the client stops, and its port closes. The conversation runs on. */
   close(): void;
 }

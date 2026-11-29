@@ -214,7 +214,12 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     },
     relay: openRelay,
     follow: (options) =>
-      followerModule ? followerModule.followConversation(options) : { close: () => undefined },
+      followerModule
+        ? followerModule.followConversation(options)
+        : {
+            send: () => Promise.reject(new Error('Conversations are not followed in this build.')),
+            close: () => undefined,
+          },
   });
   if (followerModule) followers.start();
 

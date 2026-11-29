@@ -80,6 +80,24 @@ export class ConversationFollowers {
     return null;
   }
 
+  /**
+   * Sends a session's conversation a message (a conductor's prompt, `ConversationFollower.send`):
+   * false when nothing follows it (it is not open on the host), else true once it is on its way;
+   * a send that fails later is logged.
+   */
+  public send(sessionId: string, text: string): boolean {
+    for (const following of this.following.values()) {
+      if (following.sessionId !== sessionId) continue;
+      following.follower.send(text).catch((error: unknown) => {
+        this.log(
+          `A prompt to a conversation was not delivered: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+      return true;
+    }
+    return false;
+  }
+
   /** Stops every follower; the conversations run on. */
   public dispose(): void {
     this.stopListening?.();

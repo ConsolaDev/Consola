@@ -1942,6 +1942,11 @@ export function setupIpcHandlers(): boolean {
     getWorkspaces: () => workspaces.getAll(),
     launchSession: (workspaceId, fields) => launcher.launchSession(workspaceId, fields),
     queuePrompt: (instanceId, prompt) => {
+      // A conversation takes it through main's follower, queued behind whatever runs (42.38).
+      const located = findSessionByInstanceId(workspaces.getAll(), instanceId);
+      if (located?.session.onMachineHost) {
+        return conversations?.followers.send(located.session.id, prompt) ?? false;
+      }
       const terminal = manager.get(instanceId);
       if (!terminal || terminal.hasClaudeExited()) return false;
       terminal.queuePrompt(prompt);

@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from '@consola/conversation';
+import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import {
   latestExecutedRun,
@@ -18,8 +18,10 @@ import type {
   HostPort,
   PortProvider,
 } from '@consola/conversation-client/connection';
+import { startThreadTurn } from '@consola/conversation-client/operations';
 import { followThread } from '@consola/conversation-client/state/thread';
 import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -43,12 +45,15 @@ import type {
  * thread's own state stands where a terminal's screen and its CLI's hooks stand for a terminal.
  *
  * Bundled on its own (`scripts/bundle-follower.mjs`), since main's CommonJS cannot load the
- * client's TypeScript source; `followerContract.ts` is the seam. It sends the host nothing: no
- * command, no answer. Only the person answers a conversation.
+ * client's TypeScript source; `followerContract.ts` is the seam. It sends the host nothing of its
+ * own: no answer, no stop. Only the person answers a conversation. The one command it carries is
+ * a conductor's prompt (`send`), queued behind whatever runs.
  */
 
 /** How the client names the host in its sentences. */
 const HOST_LABEL = 'This conversation';
+/** How long a prompt main sends may take to reach the host. */
+const SEND_TIMEOUT = Duration.seconds(30);
 
 /** A run under way, as the composer counts one (`@consola/conversation-ui`'s `composerFacts`). */
 const ACTIVE_RUN: ReadonlySet<string> = new Set(['preparing', 'starting', 'running', 'waiting']);
@@ -246,6 +251,30 @@ export function followConversation(options: FollowConversationOptions): Conversa
   );
 
   return {
+    async send(text) {
+      if (closed) throw new Error('The conversation is no longer followed.');
+      // A first message seeds the thread's title, as the composer's does.
+      const first = last === null || !last.hasRuns;
+      await runtime.runPromise(
+        startThreadTurn({
+          threadId: ThreadId.make(options.hostSessionId),
+          message: {
+            messageId: MessageId.make(globalThis.crypto.randomUUID()),
+            role: 'user',
+            text,
+            attachments: [],
+          },
+          creationSource: 'mcp',
+          dispatchMode: 'queue',
+          ...(first ? { titleSeed: text } : {}),
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: SEND_TIMEOUT,
+            orElse: () => Effect.fail(new Error('The conversation did not take the message.')),
+          }),
+        ),
+      );
+    },
     close() {
       if (closed) return;
       closed = true;

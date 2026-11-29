@@ -174,6 +174,8 @@ interface Conversation {
   projection(): Promise<OrchestrationV2ThreadProjection | null>;
   /** The test window answers the pending approval. */
   decline(): Promise<void>;
+  /** A conductor's prompt, through main's follower (`ConversationFollowers.send`). */
+  prompt(text: string): boolean;
 }
 
 /** The usage the fake harness's CLI answers with: its five-hour window spent until `resetsAt`. */
@@ -462,6 +464,7 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
         }),
       );
     },
+    prompt: (text) => followers.send(session().id, text),
     projection: async () =>
       (await client.runPromise(SubscriptionRef.get(thread.state))).stream.projection,
     async decline() {
@@ -561,6 +564,33 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       await conversation.decline();
       await waitFor('the turn to finish', conversation.attention, (now) => now === 'done');
       expect(conversation.facts.at(-1)?.personActions).toBeGreaterThanOrEqual(2);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'takes a conductor’s prompt through main’s follower, never as the person’s act',
+    async () => {
+      const conversation = await openConversation('simple', 'full-access');
+      await waitFor(
+        'the first facts',
+        () => conversation.facts.length,
+        (count) => count > 0,
+      );
+      expect(conversation.prompt(conversation.text)).toBe(true);
+      await waitFor('the turn to finish', conversation.attention, (now) => now === 'done');
+      const projection = await conversation.projection();
+      expect(projection?.messages.find((message) => message.role === 'user')).toMatchObject({
+        text: conversation.text,
+        creationSource: 'mcp',
+      });
+      expect(conversation.facts.at(-1)?.personActions).toBe(0);
+      // Its first message seeded the thread's title, as the composer's does.
+      await waitFor(
+        'the generated title',
+        () => conversation.session().name,
+        (name) => name === projection?.thread.title && name !== standInName(conversation.text),
+      );
     },
     TEST_TIMEOUT_MS,
   );

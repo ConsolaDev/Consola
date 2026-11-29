@@ -946,7 +946,12 @@ socket is running any binary as the person, so:
   recorded before main began following it; the first message and title to
   the `SessionNamer`; the person's act to the `Snoozer`. `sessionStatus`
   reads a followed conversation's status before any terminal's, and one main
-  does not follow is `exited`, as a terminal that is not running is.
+  does not follow is `exited`, as a terminal that is not running is. The one
+  command a follower carries is a conductor's `send_prompt` to a conversation
+  in its group (`ConversationFollowers.send`): queued behind whatever runs
+  (`dispatchMode: 'queue'`), so it never steers a turn or answers a
+  question, and sent as `creationSource: 'mcp'`, so it is never the person's
+  act; a conversation not open on the host refuses it.
 - **Tests.** The machine host's tests in main read the host's and the
   conversation packages' TypeScript source (the host's open-request reader,
   the frame cap, a conversation run through `conversation-client` in a test

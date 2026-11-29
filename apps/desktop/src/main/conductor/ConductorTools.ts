@@ -28,7 +28,10 @@ export interface ConductorToolsDeps {
     workspaceId: string,
     fields: NewSessionFields & { initialPrompt?: string },
   ): Promise<Session>;
-  /** Enqueue on the session's guarded FIFO. False when no live terminal. */
+  /**
+   * Enqueue on the session's guarded FIFO, or a conversation's queue. False when it has no live
+   * terminal, or is a conversation not open on the machine host.
+   */
   queuePrompt(instanceId: string, prompt: string): boolean;
   getStatus(instanceId: string): ConductorSessionStatus;
 }
@@ -175,7 +178,9 @@ export class ConductorTools {
     if (!target) throw new Error(`Session ${args.sessionId} is not in your group.`);
 
     if (!this.deps.queuePrompt(target.instanceId, args.prompt)) {
-      throw new Error(`Session ${args.sessionId} has no live terminal; prompt not delivered.`);
+      throw new Error(
+        `Session ${args.sessionId} has no live terminal or open conversation; prompt not delivered.`,
+      );
     }
     return { queued: true };
   }

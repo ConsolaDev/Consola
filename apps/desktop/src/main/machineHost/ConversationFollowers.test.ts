@@ -36,6 +36,8 @@ function setup() {
   const relays: Array<{ sessionId: string; closed: boolean }> = [];
   const started: FollowConversationOptions[] = [];
   const closed: string[] = [];
+  const sent: string[] = [];
+  const logged: string[] = [];
   const told: Array<[string, ConversationFacts | null, number]> = [];
   let hostReady: () => Promise<string> = () => Promise.resolve('/tmp/consola-sprocket/host.sock');
   const followers = new ConversationFollowers({
@@ -49,8 +51,15 @@ function setup() {
     relay: async ({ sessionId }) => fakeRelay(sessionId, relays),
     follow: (options) => {
       started.push(options);
-      return { close: () => closed.push(options.hostSessionId) };
+      return {
+        send: async (text) => {
+          sent.push(`${options.hostSessionId}: ${text}`);
+          if (text === 'refused') throw new Error('The conversation did not take the message.');
+        },
+        close: () => closed.push(options.hostSessionId),
+      };
     },
+    log: (line) => logged.push(line),
     now: () => 42,
   });
   followers.onFacts((sessionId, facts, since) => told.push([sessionId, facts, since]));
@@ -64,6 +73,8 @@ function setup() {
     relays,
     started,
     closed,
+    sent,
+    logged,
     told,
     setHostReady: (ready: () => Promise<string>) => {
       hostReady = ready;
@@ -145,6 +156,21 @@ describe('ConversationFollowers', () => {
     asking.abort();
     await expect(port).rejects.toThrow('not open');
     expect(t.relays).toEqual([]);
+  });
+
+  it('sends a conductor’s prompt through the session’s follower, and refuses one nothing follows', async () => {
+    const t = setup();
+    t.opened.set('host-a', { sessionId: 'a' });
+    t.followers.start();
+    expect(t.followers.send('a', 'Run the catalog tests')).toBe(true);
+    expect(t.sent).toEqual(['host-a: Run the catalog tests']);
+    expect(t.followers.send('b', 'Anyone there?')).toBe(false);
+    // A send that fails later is logged.
+    expect(t.followers.send('a', 'refused')).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(t.logged).toEqual([
+      'A prompt to a conversation was not delivered: The conversation did not take the message.',
+    ]);
   });
 
   it('stops every follower when disposed, and hears no more changes', () => {
