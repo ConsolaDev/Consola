@@ -112,8 +112,7 @@ import of the server.
 
 ## Where each file came from
 
-Names, tags and schemas are t3's, unchanged but where listed here. t3's names
-stay until 42.51 (CON-219).
+Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-219) gave t3's names in it Consola's: identifiers and constants (`CONSOLA_MCP_TOOLS`, `CONSOLA_ORCHESTRATION_INSTRUCTIONS`, …), file names (`shared/consolaMcpToolPresentation.ts`), environment variables, messages and the instructions an agent is given. What keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and records hold. So do the credential owner `"t3"` on the wire (`credentialOwner`, read by t3's copied views) and the variables the copy reads in the same process (`T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`, `T3CODE_RELEASE_BASE_URL`).
 
 - **From `provider-core`, whole** (`git mv`, its history follows): `client.ts`,
   `modelShortName.ts` and `server/`, with their tests.

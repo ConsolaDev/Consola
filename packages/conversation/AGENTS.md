@@ -41,7 +41,16 @@ record's envelope is Consola's own code, MIT like the rest.
 
 Names, tags, schemas and files are t3's, unchanged but where listed here, so
 the wire is the same: a client of t3's speaks to a host built on this package.
-t3's names stay until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages, and the
+notes Consola puts before a message it did not take from the person (`[Consola:
+the agent in Consola thread … sent this message, not the user.]`, t3's `[T3
+Code: …]`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
+"Vendored t3code"): above all the MCP server t3's adapters give an agent
+(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
+records hold. `quoteMcpAppText` still escapes a line that opens as t3's note as
+well as Consola's, since histories and records hold t3's. Field names on the
+wire stay t3's (`t3McpApp` beside an app's tool result, the `<t3_context>`
+envelope), as a client of t3's reads them.
 
 - **From `contracts`, whole:** `assistantCitations.ts`, `baseSchemas.ts`,
   `chatAttachment.ts`, `checkpointDiff.ts`, `composerContext.ts`, `mcpApps.ts`,

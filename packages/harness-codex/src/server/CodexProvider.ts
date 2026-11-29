@@ -145,8 +145,9 @@ const CODEX_CONFIG_PROBE_TIMEOUT_MS = 3_000;
 const CODEX_CATALOG_REFRESH_POLL = "100 millis" as const;
 const CODEX_CLIENT_NAME = "Consola";
 /**
- * The client version Codex is told at `initialize`: t3's server version at the last copy
- * (`vendor/t3code/apps/server/package.json`), which it read from its own manifest.
+ * The client version Codex is told at `initialize`, beside Consola's name: t3's server version at
+ * the last copy (`vendor/t3code/apps/server/package.json`), which it read from its own manifest,
+ * the release of t3's code Consola runs.
  */
 export const CODEX_CLIENT_VERSION = "0.1.13";
 // Handshake plus account/models/skills requests can exceed the shared 10s probe budget.

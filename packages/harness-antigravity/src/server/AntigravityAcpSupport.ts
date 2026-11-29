@@ -36,8 +36,9 @@ import type { AntigravityAuthMethod } from "../settings.ts";
 
 /**
  * The version the runtime is told its client runs: t3's server version at the last copy
- * (`c1bc3845`), which t3 read from its server's `package.json`. The client keeps t3's name and
- * title (`t3-code`, "Consola") with it, until 42.51 renames what t3 named.
+ * (`c1bc3845`), which t3 read from its server's `package.json`. Since 42.51 the client is named
+ * Consola (`consola`, "Consola"); the version stays t3's, the release of t3's code Consola runs,
+ * which is what Antigravity's releases have been told by t3's clients.
  */
 const CONSOLA_CLIENT_VERSION = "0.1.13";
 

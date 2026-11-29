@@ -281,10 +281,12 @@ const PROVIDER_STATUS_DEBOUNCE = Duration.millis(200);
 const CLOSE_HANDSHAKE_TIMEOUT = Duration.seconds(5);
 
 /**
- * The version of the t3 server whose code this host runs, which `@consola/orchestration` keeps as
- * its own: `packages/orchestration/package.json` `version` (`rpcServer.test.ts` checks they agree).
+ * The host's own version, which its descriptor names as the server's (`serverVersion`):
+ * `packages/host/package.json` `version` (`rpcServer.test.ts` checks they agree). It was t3's
+ * server version until 42.51; the orchestration still keeps t3's as its own, which t3's model
+ * manifest rates harnesses by (`packages/orchestration/AGENTS.md`).
  */
-export const HOST_VERSION = '0.1.13';
+export const HOST_VERSION = '0.0.0';
 
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
@@ -358,7 +360,7 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  */
 export const hostEnvironment = (options: {
   readonly sessionId: string;
-  /** Whether it names this machine's platform and t3's server version (on loopback, say). */
+  /** Whether it names this machine's platform and the host's version (on loopback, say). */
   readonly namesMachine: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;

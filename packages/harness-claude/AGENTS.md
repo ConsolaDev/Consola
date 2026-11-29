@@ -169,8 +169,12 @@ Claude spawns through it). `src/claudeCompaction.ts` came from t3's `shared`.
   the port scanner's test layer, and `DEFAULT_PROVIDER_HOST_SETTINGS` where
   they took `contracts`' `DEFAULT_SERVER_SETTINGS`.
 
-t3's names (`CONSOLA_…`, `t3-claude-` temporary folders, `CONSOLA_THREAD_ID`)
-stay until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers (`CONSOLA_…`
+constants), messages, the variable an agent's commands are given
+(`CONSOLA_THREAD_ID`) and temporary folders' prefixes (`consola-claude-`). What
+keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored t3code"):
+above all the MCP server t3's adapters give an agent (`t3-code`) and its tools
+(`t3_thread_send`, …), which models are taught and records hold.
 
 ### What stayed with the orchestration
 

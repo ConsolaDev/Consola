@@ -73,8 +73,12 @@ these changes:
   `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json` (below);
   `src/boundary.test.ts` (below).
 
-Names, environment variables and messages are t3's (`CONSOLA_MCP_URL`,
-`CONSOLA_THREAD_ID`, `T3 Code`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and the
+variables Pi's extension reads (`CONSOLA_MCP_URL`, `CONSOLA_MCP_BEARER_TOKEN`,
+`CONSOLA_PI_RUNTIME_MODE`, `CONSOLA_THREAD_ID`), written by the same package.
+What keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored
+t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and
+its tools (`t3_thread_send`, …), which models are taught and records hold.
 
 ## The rule
 

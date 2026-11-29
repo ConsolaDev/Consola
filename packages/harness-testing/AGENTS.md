@@ -101,8 +101,11 @@ with these changes:
   harness-core has; `vite.config.ts`, `tsconfig.json` and
   `tsconfig.effect.json` (below); `src/boundary.test.ts` (below).
 
-Names and temporary folders' prefixes are t3's (`t3-provider-host-`,
-`T3 Code Test`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
+temporary folders' prefixes (`consola-provider-host-`). What keeps t3's name
+keeps it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP
+server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`,
+…), which models are taught and records hold.
 
 ## The rule
 

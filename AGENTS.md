@@ -585,7 +585,7 @@ names), and the composer (42.29), which sends, queues, stops and answers approva
 questions as the client's commands through a runner the app hands in, opening no connection
 itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler builds it);
 `packages/conversation-ui/AGENTS.md` says more. A fork keeps
-t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
+t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and, since 42.51 (CON-219), Consola's names, is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on what
 came out of t3:
@@ -632,6 +632,40 @@ A fork leaves `vendor/t3code/` for `packages/<name>` under `@consola/<name>`, st
 t3's `LICENSE`, keeps t3's toolchain (Effect 4, `effect-tsgo`, Vite+) and renames its Effect
 service keys to start with its package name (effect-tsgo's `deterministicKeys`). Every importer,
 in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
+Its other t3 names are Consola's since 42.51 (CON-219): identifiers and constants
+(`CONSOLA_MCP_TOOLS`, `HOST_VERSION`, …), file names, the variables the forks both set and read
+(`CONSOLA_THREAD_ID`, …), temporary folders' prefixes (`consola-…`), metrics, messages
+("Consola", never "T3 Code"), the notes before a message the person did not write
+(`[Consola: …]`), the client name a CLI is told and the host's environment route
+(`/.well-known/consola/environment`; the host also answers t3's, `/.well-known/t3/environment`,
+for t3's own client until it goes). A t3 name a fork keeps, keeps it for one of these reasons:
+
+- **Something outside the forks reads it.** The copy shares it in the same process (the
+  variables `T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`,
+  `T3CODE_RELEASE_BASE_URL`, `T3CODE_VERSION`, and those `t3.json`'s scripts get, such as
+  `T3_PROJECT_ROOT`); a client of t3's reads it on the wire (`t3McpApp` beside an app's tool
+  result, the `<t3_context>` envelope, the credential owner `"t3"`, the
+  `x-t3-orchestration-protocol` header); or t3's own services define it (its model manifest's
+  `t3CodeRange`, rated against the orchestration's `version`, `0.1.13`, t3's release, which the
+  version a CLI is told stays at too).
+- **A record or a model depends on it.** The MCP server t3's adapters give an agent (`t3-code`,
+  `t3_code`) and its tools (`t3_thread_send`, `delegate_task`, …): models are taught the names,
+  threads store them in their tool rows, the presentation reads them back, and factory-spec's
+  team prompt names `t3_thread_send`. Renaming them is a follow-up that serves new names and
+  reads the old (the desktop's own server is already `consola`). The same holds for
+  harness-acp's option ids (`_t3/session-mode`, `_t3/empty`), stored in model selections;
+  `refs/t3/orchestration-v2/checkpoints`, which a thread's checkpoints are found by; t3's
+  project files in a repository (`t3.json`, `.t3code/vcs.json`); and Antigravity's
+  `.t3-rule-copies.json`.
+- **It is t3's own product, which the plan leaves behind.** The orchestration's `cloud/`,
+  `cli/`, `device/`, `desktopUpdate/`, `telemetry/` and `serviceLauncher.ts` name t3's
+  services (t3.codes, its install script, its `t3` CLI, its launchd and systemd units, its
+  telemetry), as does `~/.t3`, t3's own state folder when none is given (both hosts give one).
+- **It names t3, not Consola.** t3's `LICENSE` and copyright, `UPSTREAM.md`, attribution in
+  comments ("t3's `ws.ts`"), the boundary tests' rules about the copy (`T3_COPY`,
+  `@t3tools/*`), t3's client in the host's tests (`testing/t3Client.ts`), the copy's own
+  imports (`@t3tools/*`, cut by 42.54, CON-222), and recordings made on t3's machines
+  (`/home/replay-user/t3code/…`).
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,

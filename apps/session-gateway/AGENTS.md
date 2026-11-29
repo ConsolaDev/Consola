@@ -64,7 +64,9 @@ In order (`application/gateway.ts`):
 2. **A preflight** (`OPTIONS`) is answered by the gateway, with what the host
    allows (t3's browser API CORS: any origin, no cookies), and never forwarded.
 3. **The pass.** Every request but the descriptor
-   (`GET /.well-known/t3/environment`) needs `Authorization: Bearer <pass>`,
+   (`GET /.well-known/consola/environment`; t3's `/.well-known/t3/environment`,
+   which the host still answers for t3's own client, is like any other request
+   here) needs `Authorization: Bearer <pass>`,
    as the host does (`packages/host/src/adapters/hostHttp.ts`). The gateway
    checks it itself, offline, before anything reaches the host: its
    signature with the API's public key (`PASS_PUBLIC_KEY`, EdDSA alone,

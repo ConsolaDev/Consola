@@ -27,9 +27,11 @@ gone. It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code
 (root `AGENTS.md`, "Licensing").
 
 `package.json`'s `version` is `0.1.13`, t3's server version at the last copy:
-the files that report the server's version read it (`../package.json`), and
-the host (`HOST_VERSION`) and agent-ui (`T3_APP_VERSION`) check theirs
-against it.
+the files that report the server's version read it (`../package.json`), t3's
+model manifest rates a harness's compatibility against it
+(`provider/providerCompatibility.ts`, `t3CodeRange`), and agent-ui
+(`T3_APP_VERSION`) checks its own against it. The host names its own version
+(`HOST_VERSION`, `packages/host/package.json`) since 42.51 (CON-219).
 
 ## It names no harness
 
@@ -210,6 +212,11 @@ pnpm --filter @consola/orchestration typecheck   # effect-tsgo tsrs --noEmit
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`) and `pnpm test` runs it. Biome, Oxlint and
 CodeQL skip it, as they skip the other forks, until 42.52 (CON-220)
-(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`). t3's
-names (`T3 Code`, `t3-` folders, `_t3/` option ids) stay until 42.51
-(CON-219).
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`). 42.51
+(CON-219) gave t3's names in it Consola's (identifiers, messages, metrics, temporary
+folders' prefixes, the variables the harnesses and it share). What keeps t3's
+name keeps it for a reason (root `AGENTS.md`, "Vendored t3code"): `_t3/` option
+ids, the MCP server `t3-code` and its tools, `t3.json`, `refs/t3/` checkpoints,
+the variables the copy reads too (`T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, …), and
+t3's own product areas, which the plan leaves behind (`cloud/`, `cli/`,
+`device/`, `desktopUpdate/`, `telemetry/`, `serviceLauncher.ts`).

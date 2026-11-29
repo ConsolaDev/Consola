@@ -492,10 +492,13 @@ const runTheTurn = (handle: ThreadHandle, prompt: OrchestrationV2Command) =>
 const userMessages = (handle: ThreadHandle) =>
   handle.snapshot().turnItems.filter((item) => item.type === 'user_message');
 
-it("names t3's server version, the orchestration's (packages/orchestration/package.json)", () => {
-  const serverPackage = new URL('../../../orchestration/package.json', import.meta.url);
-  const { version } = JSON.parse(readFileSync(serverPackage, 'utf8')) as { version: string };
+it("names the host's own version (packages/host/package.json), not t3's server's", () => {
+  const hostPackage = new URL('../../package.json', import.meta.url);
+  const { version } = JSON.parse(readFileSync(hostPackage, 'utf8')) as { version: string };
   expect(HOST_VERSION).toBe(version);
+  const orchestrationPackage = new URL('../../../orchestration/package.json', import.meta.url);
+  const t3 = JSON.parse(readFileSync(orchestrationPackage, 'utf8')) as { version: string };
+  expect(HOST_VERSION).not.toBe(t3.version);
 });
 
 describe('the session host, served over the core (listenSessionHost)', () => {
@@ -541,7 +544,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
     ['a loopback bind', { host: '127.0.0.1' }],
     ['localhost', { host: 'localhost' }],
     ['a dev host', { host: '127.0.0.1', dev: true }],
-  ])('names its platform and t3 version on %s', (_name, bind) => {
+  ])('names its platform and version on %s', (_name, bind) => {
     const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', ...bind });
     expect(environment.serverVersion).toBe(HOST_VERSION);
     expect(environment.platform.os).toBe(
