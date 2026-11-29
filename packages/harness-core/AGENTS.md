@@ -197,8 +197,12 @@ Every harness and everything that reads a harness's shapes imports it: the
 copied provider packages and lifted server under `vendor/t3code` (and
 `contracts` and `shared` themselves, for what left them),
 `client-runtime`, `@consola/host`, `@consola/harness-testing` (whose test
-provider host is this package's `ProviderHost`) and `@consola/agent-ui`'s copy
-of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
+provider host is this package's `ProviderHost`), the harnesses forked out of the
+copy (`@consola/harness-acp` and the four ACP harnesses on it,
+`@consola/harness-grok`, `harness-kiro`, `harness-fx` and
+`harness-acp-registry`, and `@consola/harness-opencode` and `harness-pi`) and
+`@consola/agent-ui`'s copy of t3's chat. Each depends on it
+(`"@consola/harness-core": "workspace:*"`).
 
 A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
 copy of t3's chat, which read its root and `shared/` entry points, and through
@@ -211,9 +215,14 @@ imports this package and the wire alone, and its `TestProviderHost` holds
 `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands
 others). Then `harness-acp` (42.7, CON-175, `packages/harness-acp/AGENTS.md`),
 the shared adapter the ACP harnesses build on, importing only this package,
-`conversation` and `acp-protocol`. Next are the other harnesses (CON-176 to
-CON-181), each importing only this package, `conversation`, its protocol and,
-for the ACP ones, `harness-acp`, whose tests run on `harness-testing`. A harness's `client` subpath
+`conversation` and `acp-protocol`. Then the four ACP harnesses on it (42.8,
+CON-176: `harness-grok`, `harness-kiro`, `harness-fx`, `harness-acp-registry`),
+the ACP registry's `learnedModelOptions` reading `ProviderHostSettings`; and
+OpenCode's and Pi's (42.9, CON-177: `harness-opencode`, `harness-pi`),
+importing only this package and `conversation`. Next are the other harnesses
+(CON-178 to CON-181), each importing only this package,
+`conversation`, its protocol and, for the ACP ones, `harness-acp`, whose tests
+run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness
 that reaches into t3's server (Claude's adapter reads `config.ts`,
 `serverSettings.ts`, `processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that

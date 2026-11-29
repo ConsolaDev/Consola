@@ -75,16 +75,17 @@ icons are each harness's own `client`).
   (`makeAcpNativeLoggerFactory`).
 - `stderr`: the tail of the agent's stderr, cleaned for a failure's message.
 
-Who imports it, by these entry points: `harness-antigravity` (42.13, CON-181,
-`packages/harness-antigravity/AGENTS.md`), Antigravity's files out of the lifted
-server; the four ACP harnesses still in the copy
-(`vendor/t3code/packages/provider-acp-registry`, `provider-fx`, `provider-grok`,
-`provider-kiro`), which become `harness-acp-registry`, `harness-fx`,
-`harness-grok` and `harness-kiro` in 42.8 (CON-176); and one more of the lifted
-server's own files, `mcp/delegatedTaskModes.ts` (`vendor/t3code/apps/server/src`).
-Each depends on it (`"@consola/harness-acp": "workspace:*"`). The host imports
-nothing of it itself; it reaches it through the ACP registry, which it registers
-(`@t3tools/provider-acp-registry/server` and its `AcpRegistrySupport`), and
+Who imports it, by these entry points: the four ACP harnesses,
+`@consola/harness-acp-registry`, `@consola/harness-fx`, `@consola/harness-grok`
+and `@consola/harness-kiro` (`packages/harness-<name>`, forked out of t3's
+`provider-acp-registry`, `provider-fx`, `provider-grok` and `provider-kiro` by
+42.8, CON-176); `@consola/harness-antigravity` (`packages/harness-antigravity`,
+the lifted server's Antigravity files, forked out by 42.13, CON-181); and one
+more of the lifted server's own files, `mcp/delegatedTaskModes.ts`
+(`vendor/t3code/apps/server/src`). Each depends on it
+(`"@consola/harness-acp": "workspace:*"`). The host imports nothing of it
+itself; it reaches it through the ACP registry, which it registers
+(`@consola/harness-acp-registry/server` and its `AcpRegistrySupport`), and
 through the lifted server it runs, whose built-in driver list
 (`provider/builtInDrivers.ts`, from `ProviderInstanceRegistryHydration.ts`)
 names the Antigravity (`@consola/harness-antigravity/server`), Grok, Kiro and
@@ -150,9 +151,10 @@ and each builds what it needs (a terminal runs Node itself,
 `process.execPath`).
 
 So an ACP harness that imports this package reaches nothing its own boundary
-test refuses: `harness-grok`, `harness-kiro`, `harness-fx`,
-`harness-acp-registry` (42.8) and `harness-antigravity` (42.13) may each import
-`harness-core`, `conversation`, `acp-protocol` and this package.
+test refuses: `harness-grok`, `harness-kiro`, `harness-fx` and
+`harness-acp-registry` (42.8) each import `harness-core`, `conversation`,
+`acp-protocol` and this package alone among workspace packages, and
+`harness-antigravity` (42.13) may.
 
 ## Toolchain and checks
 

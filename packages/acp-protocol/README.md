@@ -84,9 +84,10 @@ object that declares properties but omits `additionalProperties` stays closed (`
 5. Check this package and everything that imports it:
    `pnpm --filter @consola/acp-protocol typecheck`, `… test`, then
    `pnpm --filter @consola/harness-acp typecheck` and `… test` (the shared ACP adapter, forked
-   out of t3's `provider-acp`), then `pnpm run typecheck:vendor` and `pnpm run test:vendor`
-   (`provider-acp-registry`, `provider-fx`, `provider-grok`, `provider-kiro` and the lifted
-   server's Antigravity files, until they are forked too).
+   out of t3's `provider-acp`), the same for the four ACP harnesses on it
+   (`@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry`), then
+   `pnpm run typecheck:vendor` and `pnpm run test:vendor` (the lifted server's Antigravity
+   files, until they are forked too).
 6. Run `generate:check`, and commit the script, this README and `src/_generated` together.
 
 ## What changed from t3's copy
