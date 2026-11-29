@@ -183,7 +183,7 @@ describe('the relay', () => {
     const { relay, api } = await setUp();
     api.resolveDelayMs = 200;
     const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
-    const flood = Array.from({ length: LIMITS.resolvesInFlight * 2 }, (_, index) =>
+    const flood = Array.from({ length: 64 }, (_, index) =>
       post(
         url,
         { authorization: `Bearer ${forgedRunToken(`sprocket-made-up-${index}`)}` },

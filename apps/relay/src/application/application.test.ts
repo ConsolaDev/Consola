@@ -188,70 +188,6 @@ describe('the resolve cache', () => {
     expect(api.asked).toHaveLength(1);
   });
 
-  it('asks the API at most 32 times at once for keys it knows nothing of, the rest unavailable at once', async () => {
-    const clock = fakeClock();
-    const waiting: Array<(answer: ResolveAnswer) => void> = [];
-    const asked: string[] = [];
-    const api: ResolvePort = {
-      resolve(token) {
-        asked.push(token);
-        return new Promise((answer) => {
-          waiting.push(answer);
-        });
-      },
-      report: async () => 'recorded',
-    };
-    const cache = createResolveCache(api, clock, sha256);
-    const strangers = Array.from({ length: LIMITS.resolvesInFlight + 8 }, (_, index) =>
-      cache.resolve(`stranger-token-${index}`, SERVER),
-    );
-    expect(asked).toHaveLength(LIMITS.resolvesInFlight);
-    // The rest are answered at once, before any of the API's answers.
-    const settled = await Promise.race([
-      Promise.all(strangers.slice(LIMITS.resolvesInFlight)),
-      new Promise((later) => setTimeout(() => later('waited'), 50)),
-    ]);
-    expect(settled).toEqual(Array.from({ length: 8 }, () => ({ kind: 'unavailable' })));
-    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
-    await Promise.all(strangers);
-    // Once answered, they hold no ask: another stranger is asked.
-    void cache.resolve('stranger-token-late', SERVER);
-    expect(asked.at(-1)).toBe('stranger-token-late');
-    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
-  });
-
-  it('lets a key it holds an answer for ask past the cap, so a flood starves no live run', async () => {
-    const clock = fakeClock();
-    const waiting: Array<(answer: ResolveAnswer) => void> = [];
-    const asked: string[] = [];
-    let first = true;
-    const api: ResolvePort = {
-      resolve(token) {
-        asked.push(token);
-        if (first) {
-          first = false;
-          return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
-        }
-        return new Promise((answer) => {
-          waiting.push(answer);
-        });
-      },
-      report: async () => 'recorded',
-    };
-    const cache = createResolveCache(api, clock, sha256);
-    await cache.resolve(TOKEN, SERVER);
-    await clock.advance(LIMITS.resolveCacheMs);
-    for (let index = 0; index < LIMITS.resolvesInFlight; index += 1) {
-      void cache.resolve(`stranger-token-${index}`, SERVER);
-    }
-    expect(asked).toHaveLength(LIMITS.resolvesInFlight + 1);
-    const renewal = cache.resolve(TOKEN, SERVER);
-    expect(asked.at(-1)).toBe(TOKEN);
-    waiting.at(-1)?.({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
-    expect((await renewal).kind).toBe('resolved');
-    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
-  });
-
   it('keeps a 404 five seconds, for that server alone, and at most 1024 of them', async () => {
     const clock = fakeClock();
     const api = fakeApi((_token, server) =>
@@ -299,6 +235,34 @@ describe('the resolve cache', () => {
     await clock.advance(60_000);
     cache.sweep();
     expect(cache.size).toBe(0);
+  });
+
+  it('lets no run’s open asks hold back another run’s first one', async () => {
+    const clock = fakeClock();
+    const waiting: Array<(answer: ResolveAnswer) => void> = [];
+    const asked: string[] = [];
+    const api: ResolvePort = {
+      resolve(token, server) {
+        asked.push(`${token} ${server}`);
+        // One run's agent asks for made-up servers the API is slow to refuse.
+        if (token === TOKEN) {
+          return new Promise((answer) => {
+            waiting.push(answer);
+          });
+        }
+        return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+      },
+      report: async () => 'recorded',
+    };
+    const cache = createResolveCache(api, clock, sha256);
+    const held = Array.from({ length: LIMITS.sessionsPerRun }, (_, index) =>
+      cache.resolve(TOKEN, `made-up-${index}`),
+    );
+    const other = 'another-token-of-another-run-0123456789';
+    expect((await cache.resolve(other, SERVER)).kind).toBe('resolved');
+    expect(asked.at(-1)).toBe(`${other} ${SERVER}`);
+    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
+    await Promise.all(held);
   });
 
   it('passes reports through as they are', async () => {

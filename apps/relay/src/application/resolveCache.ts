@@ -19,13 +19,11 @@ import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './port
  *   nothing kept the answer is `unavailable`.
  * - **One ask at a time** for one token and server: requests that arrive while the API is being
  *   asked wait for that answer.
- * - **Made-up tokens cost the API little.** A 404 is kept `LIMITS.unknownKeptMs` (by the token's
- *   hash and the server, at most `LIMITS.unknownKept`, the oldest dropped first): it only refuses,
- *   so keeping it widens nothing. And at most `LIMITS.resolvesInFlight` asks are open at once for
- *   keys the API has not resolved lately; past them such a key is `unavailable` at once, without
- *   asking. A key it resolved within `LIMITS.idleSessionMs` (a live run renewing its answer, which
- *   it does just as the answer runs out) is never held back by that cap: it is remembered by the
- *   token's hash and the server alone, with no credential.
+ * - **A token nobody has costs the API one ask.** A 404 is kept `LIMITS.unknownKeptMs` (by the
+ *   token's hash and the server, at most `LIMITS.unknownKept`, the oldest dropped first): it only
+ *   refuses, so keeping it widens nothing. There is no cap on asks across runs: a made-up token
+ *   never reaches the cache (the run door checks its tag first), and one run's asks are bounded by
+ *   its sessions (`LIMITS.sessionsPerRun`), so no run's asks can hold back another's.
  *
  * Reports go through untouched.
  */
@@ -53,10 +51,6 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
   const asking = new Map<string, Promise<ResolveAnswer>>();
   /** The 404s kept, by the token's hash and the server, with when each was answered. */
   const unknownAt = new Map<string, number>();
-  /** Asks open for keys the API has not resolved lately. */
-  let strangers = 0;
-  /** When the API last resolved each key, by the token's hash and the server: no credential. */
-  const resolvedAt = new Map<string, number>();
   /** How many token ends there have been: an ask notes it as it starts. */
   let epoch = 0;
   /**
@@ -73,9 +67,6 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     const now = clock.now();
     for (const [key, entry] of kept) if (spent(entry, now)) kept.delete(key);
     for (const [key, at] of unknownAt) if (now - at >= LIMITS.unknownKeptMs) unknownAt.delete(key);
-    for (const [key, at] of resolvedAt) {
-      if (now - at >= LIMITS.idleSessionMs) resolvedAt.delete(key);
-    }
     for (const [token, end] of endedAt) {
       if (now - end.at >= LIMITS.resolveCacheMs) endedAt.delete(token);
     }
@@ -85,8 +76,6 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     epoch += 1;
     endedAt.set(token, { epoch, at: clock.now() });
     for (const key of [...kept.keys()]) if (tokenOf(key) === token) kept.delete(key);
-    const hashed = hash(token);
-    for (const key of [...resolvedAt.keys()]) if (tokenOf(key) === hashed) resolvedAt.delete(key);
   };
 
   const settle = (
@@ -105,7 +94,6 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     }
     switch (answer.kind) {
       case 'resolved': {
-        resolvedAt.set(keyOf(hash(token), server), now);
         const freshUntil = Math.min(answer.answer.untilMs, now + LIMITS.resolveCacheMs);
         if (freshUntil > now) kept.set(key, { answer: answer.answer, freshUntil });
         else kept.delete(key);
@@ -114,7 +102,6 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
       case 'unknown': {
         kept.delete(key);
         const unknownKey = keyOf(hash(token), server);
-        resolvedAt.delete(unknownKey);
         unknownAt.delete(unknownKey);
         unknownAt.set(unknownKey, now);
         // The oldest first: a map keeps the order its keys were set in.
@@ -161,15 +148,6 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
           unknownAt.delete(hashedKey);
         }
       }
-      // A key the API has not resolved lately asks only while few such asks are open.
-      const lastResolved = resolvedAt.get(hashedKey);
-      const stranger =
-        entry === undefined &&
-        (lastResolved === undefined || now - lastResolved >= LIMITS.idleSessionMs);
-      if (stranger && strangers >= LIMITS.resolvesInFlight) {
-        return Promise.resolve({ kind: 'unavailable' });
-      }
-      if (stranger) strangers += 1;
       const askedIn = epoch;
       const asked = port
         .resolve(token, server)
@@ -180,7 +158,6 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
         )
         .then((answer) => {
           asking.delete(key);
-          if (stranger) strangers -= 1;
           return settle(token, server, key, askedIn, answer);
         });
       asking.set(key, asked);
