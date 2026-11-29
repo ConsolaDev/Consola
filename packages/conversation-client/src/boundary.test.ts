@@ -58,10 +58,19 @@ const ALL = '*';
  * Add a module, or a member, only after reading what it reaches.
  */
 const EFFECT_MODULES: Readonly<Record<string, typeof ALL | readonly string[]>> = {
+  'effect/Array': ALL,
   'effect/Cause': ALL,
   'effect/Clock': ALL,
   'effect/Context': ALL,
-  'effect/DateTime': ['DateTime', 'Utc', 'formatIso', 'isLessThan', 'makeUnsafe', 'toEpochMillis'],
+  'effect/DateTime': [
+    'DateTime',
+    'Utc',
+    'formatIso',
+    'isLessThan',
+    'make',
+    'makeUnsafe',
+    'toEpochMillis',
+  ],
   'effect/Deferred': ALL,
   'effect/Duration': ALL,
   'effect/Effect': ALL,
