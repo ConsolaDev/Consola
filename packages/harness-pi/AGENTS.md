@@ -60,9 +60,11 @@ these changes:
 - `server/adapter.test.ts` read `client-runtime`'s `work-log/itemDetail.ts` by
   a relative path into the copy, for the text t3's client shows for a tool
   row (`turnItemOutputText`). A harness imports no client package, so it reads
-  `server/turnItemOutputText.testkit.ts` instead, a copy of that function's
-  `dynamic_tool` case with its helpers (**new**). The client's own stays in
-  `client-runtime` until `conversation-client` (42.24) takes it.
+  that function's `dynamic_tool` case where the client reads it too:
+  `@consola/harness-core/shared/toolOutputText` (`dynamicToolItemOutputText`),
+  moved there by 42.24 (CON-192), when `@consola/conversation-client` took
+  the rest of `turnItemOutputText`. (42.9 kept a copy beside the test,
+  `turnItemOutputText.testkit.ts`, which went then, so the two never drift.)
 - `package.json` is the package's own (its `@t3tools/contracts` and
   `@t3tools/shared` dependencies gone: no source file imported either).
 - **New:** `src/testing/`, the setup files t3's root test config ran for the

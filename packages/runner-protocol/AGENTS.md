@@ -370,7 +370,8 @@ spoils is its own session's alone.
   on. One comes for each message the cell read past the gap, so a runner
   resends once per gap: it ignores a `record.resend` from the number it last
   resent from until an ack moves past it (should that resend fail again, the
-  overdue probe below covers it: the resend that answers a probe is acted on).
+  overdue probe below covers it: it sends the message that resend asked for
+  once more, which the cell keeps, and later probes go on from there).
 - `record.refused` (`{ sessionId, sequence, reason }`, the judge's reason, at
   most `RECORD_REFUSAL_REASON_MAX` characters): the cell can never keep this
   record's copy. It keeps nothing more of it and seals what it holds at once,

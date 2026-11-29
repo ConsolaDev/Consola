@@ -450,18 +450,29 @@ runner's life).
 - **Probed when its ack is overdue.** A copy the cell has not acknowledged for
   `RECORD_ANSWER_OVERDUE_MS` (30 s), since the latest of its oldest message's
   last send, its last probe and the cell's last ack of it (never another
-  copy's answers, nor a resend the runner ignored), sends its newest message
-  out again, alone, and nothing else: the rest stay out, since a cell that was
-  only slow still holds them in its queue. The cell's answer says what it
-  holds: an ack of a message it holds, or a `record.resend` from the first it
-  lacks, which the runner acts on even from a number it asked from before, so
-  what a cell lost (a store that failed, a database that was down) goes again
-  at once. Each probe of a copy in a row doubles the wait, up to
+  copy's answers, nor a resend the runner ignored), sends one message out
+  again, alone, and nothing else: the rest stay out, since a cell that was
+  only slow still holds them in its queue. Which one: its newest out, whose
+  answer says what the cell holds (an ack of a message it holds, or a
+  `record.resend` from the first it lacks, which the runner acts on, so what a
+  cell lost, a store that failed or a database that was down, goes again at
+  once); or, while a resend the runner acted on is in force, the message that
+  resend asked for, which the cell answers with an ack, since it holds every
+  message below it. That resend stays in force: through a slow cell, its later
+  resends from that number answer the first sends it read past the gap while
+  what went again still waits in its queue, and acting on one would send all
+  of it a third time. Each probe of a copy in a row doubles the wait, up to
   `RECORD_ANSWER_OVERDUE_MAX_MS` (5 min), starting over once an ack moves the
-  copy. One copy is probed at a time on a connection, the oldest first, until
-  the cell answers about it, so a queue that does not move gets one message a
-  round, never one per copy, and never the window. A `record.refused` drops the
-  copy.
+  copy. One probe is out at a time on a connection, in rounds: a round ends
+  twice the wait after its probe, doubling with each probe in a row the cell
+  gives no answer about, up to the same five minutes (probes at 30 s, 90 s,
+  210 s, 450 s, then every five minutes), and an answer about the copy probed
+  starts them over. A probe the cell has given no answer about by its round's
+  end passes on, to the next copy whose ack is overdue after the one probed
+  last, the copies oldest first, coming round to that one last. So a copy
+  whose store always fails cannot keep the probe from one that lost only its
+  newest message, and a queue that does not move gets one message a round,
+  never one per copy, and never the window. A `record.refused` drops the copy.
 - **Given up** (dropped, logged with the session's id) at the first of: its
   oldest unacknowledged message unacknowledged for
   `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time connected (a `hello` to the
@@ -503,8 +514,22 @@ runner's life).
   `core/recordCopies.test.ts` plays the copies against such a cell
   ("against a cell that reads all of a runner's sockets in one queue": a
   stall of half a minute, four and twenty minutes, one with a reconnect in
-  it, a backlog through a slow cell, a store that failed once and a database
-  down for two minutes).
+  it, a backlog through a slow cell, a store that failed once, a database
+  down for two minutes, a store that failed once in a cell of 250 KiB/s whose
+  resends still wait in its queue when the probe goes, and a copy whose store
+  always fails beside one that lost only its seal). Through the slow cell one
+  message goes a third time, the probe, and its queue holds under two
+  windows; before the resend stayed in force, the whole window went a third
+  time and the queue reached 37 MiB.
+
+  The probe goes round the overdue copies one a round, so a copy that lost
+  only its newest message waits behind every overdue copy ahead of it in
+  turn: behind thirteen whose stores always fail, all overdue at once, it is
+  still probed within its hour (at 57.5 minutes), behind more it is given up
+  first. And when what a resend sent again is lost too, it takes two probes
+  to send it all once more: the first brings the message the resend asked
+  for, and half a minute after its ack the next brings the newest, whose
+  resend sends the rest again.
 
   **A stop on E2B seals `unfinished`.** The runner stops a session's sandbox
   with the provider's stop (`stopSandbox`, `sandbox.stop()`), and on E2B that
