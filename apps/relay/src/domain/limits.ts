@@ -65,6 +65,15 @@ export const LIMITS = {
   sessionsPerRun: 32,
   /** The longest the relay keeps the API's answer for a run's token. */
   resolveCacheMs: 60_000,
+  /**
+   * The most asks of the API at once for tokens the relay holds no answer for: past it, such a
+   * token is answered `unavailable` without asking, so a flood of made-up tokens costs the API no
+   * more than this, and a run whose answer is kept still asks.
+   */
+  resolvesInFlight: 32,
+  /** How long the relay keeps the API's 404 for a token on a server, and how many it keeps. */
+  unknownKeptMs: 5000,
+  unknownKept: 1024,
   /** How often the relay sends the API the calls it made, and how many at most each time. */
   reportEveryMs: 5000,
   reportBatch: 100,

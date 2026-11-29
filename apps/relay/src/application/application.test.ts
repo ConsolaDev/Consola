@@ -29,6 +29,7 @@ import type { RunSession } from './runDoor.js';
  * upstream a test writes, and a clock it moves by hand. Nothing here opens a socket.
  */
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const TOKEN = 'run-token-sprocket-0123456789abcdefghijklmnop';
 const SERVER = 'linear';
 
@@ -80,7 +81,7 @@ describe('the resolve cache', () => {
       answer: reach(clock.now() + 60_000),
     };
     const api = fakeApi(() => next);
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
 
     expect(await cache.resolve(TOKEN, SERVER)).toEqual(next);
     await clock.advance(LIMITS.resolveCacheMs - 1);
@@ -92,8 +93,12 @@ describe('the resolve cache', () => {
     next = { kind: 'unknown' };
     expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unknown' });
     expect(api.asked).toHaveLength(2);
-    // Nothing is kept now: even with the API down, the old answer is not served.
+    // The 404 is kept a few seconds, so a token nobody has costs the API one ask.
     next = { kind: 'unavailable' };
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unknown' });
+    expect(api.asked).toHaveLength(2);
+    // Past them nothing is kept: even with the API down, the old answer is not served.
+    await clock.advance(LIMITS.unknownKeptMs);
     expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unavailable' });
     expect(api.asked).toHaveLength(3);
   });
@@ -101,7 +106,7 @@ describe('the resolve cache', () => {
   it('keeps an answer no longer than its own until, nor than 60 seconds', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() + 10_000) }));
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     await cache.resolve(TOKEN, SERVER);
     await clock.advance(9999);
     await cache.resolve(TOKEN, SERVER);
@@ -112,7 +117,7 @@ describe('the resolve cache', () => {
 
     // An `until` far ahead (a clock that runs behind the API's) is kept 60 seconds at most.
     const later = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() + 3_600_000) }));
-    const capped = createResolveCache(later, clock);
+    const capped = createResolveCache(later, clock, sha256);
     await capped.resolve(TOKEN, SERVER);
     await clock.advance(LIMITS.resolveCacheMs);
     await capped.resolve(TOKEN, SERVER);
@@ -122,7 +127,7 @@ describe('the resolve cache', () => {
   it('asks again for an answer already past its until, keeping nothing', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() - 1) }));
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     expect((await cache.resolve(TOKEN, SERVER)).kind).toBe('resolved');
     await cache.resolve(TOKEN, SERVER);
     expect(api.asked).toHaveLength(2);
@@ -132,7 +137,7 @@ describe('the resolve cache', () => {
     const clock = fakeClock();
     let next: ResolveAnswer = { kind: 'resolved', answer: reach(clock.now() + 60_000) };
     const api = fakeApi(() => next);
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     await cache.resolve(TOKEN, SERVER);
     next = { kind: 'unavailable' };
     // Past its keeping and its until alike (they are the same minute): the API's silence
@@ -143,7 +148,7 @@ describe('the resolve cache', () => {
     // Kept for less than its until (the API's clock runs ahead): served until the until.
     const ahead = fakeApi(() => next);
     next = { kind: 'resolved', answer: reach(clock.now() + 90_000) };
-    const served = createResolveCache(ahead, clock);
+    const served = createResolveCache(ahead, clock, sha256);
     const first = await served.resolve(TOKEN, SERVER);
     next = { kind: 'unavailable' };
     await clock.advance(LIMITS.resolveCacheMs);
@@ -160,7 +165,7 @@ describe('the resolve cache', () => {
         ? { kind: 'ended' }
         : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
     );
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     await cache.resolve(TOKEN, SERVER);
     await cache.resolve(TOKEN, 'sentry');
     await cache.resolve('another-token-of-another-run-0123456789', 'sentry');
@@ -177,16 +182,110 @@ describe('the resolve cache', () => {
   it('asks once for a token many requests ask at the same time', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() + 60_000) }));
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     const answers = await Promise.all([1, 2, 3].map(() => cache.resolve(TOKEN, SERVER)));
     expect(answers.map((answer) => answer.kind)).toEqual(['resolved', 'resolved', 'resolved']);
     expect(api.asked).toHaveLength(1);
   });
 
+  it('asks the API at most 32 times at once for keys it knows nothing of, the rest unavailable at once', async () => {
+    const clock = fakeClock();
+    const waiting: Array<(answer: ResolveAnswer) => void> = [];
+    const asked: string[] = [];
+    const api: ResolvePort = {
+      resolve(token) {
+        asked.push(token);
+        return new Promise((answer) => {
+          waiting.push(answer);
+        });
+      },
+      report: async () => 'recorded',
+    };
+    const cache = createResolveCache(api, clock, sha256);
+    const strangers = Array.from({ length: LIMITS.resolvesInFlight + 8 }, (_, index) =>
+      cache.resolve(`stranger-token-${index}`, SERVER),
+    );
+    expect(asked).toHaveLength(LIMITS.resolvesInFlight);
+    // The rest are answered at once, before any of the API's answers.
+    const settled = await Promise.race([
+      Promise.all(strangers.slice(LIMITS.resolvesInFlight)),
+      new Promise((later) => setTimeout(() => later('waited'), 50)),
+    ]);
+    expect(settled).toEqual(Array.from({ length: 8 }, () => ({ kind: 'unavailable' })));
+    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
+    await Promise.all(strangers);
+    // Once answered, they hold no ask: another stranger is asked.
+    void cache.resolve('stranger-token-late', SERVER);
+    expect(asked.at(-1)).toBe('stranger-token-late');
+    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
+  });
+
+  it('lets a key it holds an answer for ask past the cap, so a flood starves no live run', async () => {
+    const clock = fakeClock();
+    const waiting: Array<(answer: ResolveAnswer) => void> = [];
+    const asked: string[] = [];
+    let first = true;
+    const api: ResolvePort = {
+      resolve(token) {
+        asked.push(token);
+        if (first) {
+          first = false;
+          return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+        }
+        return new Promise((answer) => {
+          waiting.push(answer);
+        });
+      },
+      report: async () => 'recorded',
+    };
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await clock.advance(LIMITS.resolveCacheMs);
+    for (let index = 0; index < LIMITS.resolvesInFlight; index += 1) {
+      void cache.resolve(`stranger-token-${index}`, SERVER);
+    }
+    expect(asked).toHaveLength(LIMITS.resolvesInFlight + 1);
+    const renewal = cache.resolve(TOKEN, SERVER);
+    expect(asked.at(-1)).toBe(TOKEN);
+    waiting.at(-1)?.({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+    expect((await renewal).kind).toBe('resolved');
+    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
+  });
+
+  it('keeps a 404 five seconds, for that server alone, and at most 1024 of them', async () => {
+    const clock = fakeClock();
+    const api = fakeApi((_token, server) =>
+      server === SERVER
+        ? { kind: 'unknown' }
+        : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
+    );
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await clock.advance(LIMITS.unknownKeptMs - 1);
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unknown' });
+    expect(api.asked).toHaveLength(1);
+    // Another server of the token is asked as ever.
+    expect((await cache.resolve(TOKEN, 'sentry')).kind).toBe('resolved');
+    await clock.advance(1);
+    await cache.resolve(TOKEN, SERVER);
+    expect(api.asked.filter((each) => each.server === SERVER)).toHaveLength(2);
+
+    // Past 1024 kept, the oldest goes first.
+    const many = fakeApi(() => ({ kind: 'unknown' }));
+    const bounded = createResolveCache(many, clock, sha256);
+    for (let index = 0; index <= LIMITS.unknownKept; index += 1) {
+      await bounded.resolve(`stranger-token-${index}`, SERVER);
+    }
+    await bounded.resolve('stranger-token-1', SERVER);
+    expect(many.asked).toHaveLength(LIMITS.unknownKept + 1);
+    await bounded.resolve('stranger-token-0', SERVER);
+    expect(many.asked).toHaveLength(LIMITS.unknownKept + 2);
+  });
+
   it('passes reports through as they are', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     api.answerReports('refused');
     expect(await cache.report([])).toBe('refused');
     expect(api.reported).toEqual([[]]);
@@ -211,7 +310,7 @@ describe('the resolve cache', () => {
       },
       report: async () => 'recorded',
     };
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     const a = cache.resolve(TOKEN, 'linear');
     // While A is asked, B learns the run ended.
     ended = true;
@@ -231,7 +330,7 @@ describe('the resolve cache', () => {
         ? { kind: 'unknown' }
         : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
     );
-    const cache = createResolveCache(api, clock);
+    const cache = createResolveCache(api, clock, sha256);
     await cache.resolve(TOKEN, SERVER);
     expect(await cache.resolve(TOKEN, 'sentry')).toEqual({ kind: 'unknown' });
     // A 404 is the one server's: `linear` is still kept, and not asked again.
@@ -348,7 +447,6 @@ describe('the reporter', () => {
   });
 });
 
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const KEY = 'sk-sprocket-0123456789';
 
 /** The server's tools, as the SDK's parse reads them: two read-only, two writes. */
@@ -408,7 +506,7 @@ function door(next: () => ResolveAnswer, clock: FakeClock = fakeClock()) {
   const ended: string[] = [];
   const changed: string[] = [];
   const runDoor = createRunDoor({
-    resolve: createResolveCache(api, clock),
+    resolve: createResolveCache(api, clock, sha256),
     open: server.open,
     hash: sha256,
     report: (each) => reports.push(each),
@@ -518,9 +616,14 @@ describe('the run door', () => {
     expect(session.ended).toBe(true);
     expect(run.ended).toEqual(['ended']);
     expect(run.server.closed).toBe(1);
-    // Nothing kept serves it: a new session for the token asks the API, which refuses it.
+    // Nothing kept serves it: a new session for the token is refused by the 404 kept, and
+    // after it by the API, asked again.
     const again = await run.runDoor.open(TOKEN, SERVER, run.events);
     expect(again).toEqual(new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)));
+    expect(run.api.asked).toHaveLength(2);
+    await clock.advance(LIMITS.unknownKeptMs);
+    const later = await run.runDoor.open(TOKEN, SERVER, run.events);
+    expect(later).toEqual(new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)));
     expect(run.api.asked).toHaveLength(3);
     expect(run.server.opened).toHaveLength(1);
   });

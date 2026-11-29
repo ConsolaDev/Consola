@@ -64,7 +64,7 @@ export async function startRelay(
   const api = createRelayApi({ apiUrl: config.apiUrl, secret: config.secret, log });
   const reporter = createReporter(api, clock, log);
   const door = createRunDoor({
-    resolve: createResolveCache(api, clock),
+    resolve: createResolveCache(api, clock, sha256),
     open,
     hash: sha256,
     report: (call) => reporter.add(call),

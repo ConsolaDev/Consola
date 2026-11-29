@@ -54,6 +54,8 @@ export type FakeApi = {
   failWith: number | undefined;
   /** Answers resolves with this body as it is, when set. */
   resolveBody: string | undefined;
+  /** Answers each resolve this many milliseconds late, when set: an API under load. */
+  resolveDelayMs: number | undefined;
   close(): Promise<void>;
 };
 
@@ -155,6 +157,7 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
     refusedSecrets: 0,
     failWith: undefined,
     resolveBody: undefined,
+    resolveDelayMs: undefined,
     close: async () => undefined,
   };
 
@@ -193,6 +196,9 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
         return;
       }
       api.asked.push({ token: body.token, server: body.server });
+      if (api.resolveDelayMs !== undefined) {
+        await new Promise((later) => setTimeout(later, api.resolveDelayMs));
+      }
       if (api.resolveBody !== undefined) {
         response.writeHead(200, { 'content-type': 'application/json' }).end(api.resolveBody);
         return;

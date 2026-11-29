@@ -178,6 +178,33 @@ describe('the relay', () => {
     await expect(agent(relay, runToken('sprocket-run-nobody-has'))).rejects.toThrow();
   });
 
+  it('a flood of made-up tokens asks the API at most a few at once', async () => {
+    const { relay, api } = await setUp();
+    api.resolveDelayMs = 500;
+    const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
+    const flood = 40;
+    const started = Date.now();
+    const answers = await Promise.all(
+      Array.from({ length: flood }, async (_, index) => {
+        const answer = await post(
+          url,
+          { authorization: `Bearer ${runToken(`sprocket-made-up-${index}`)}` },
+          INITIALIZE,
+        );
+        return { status: answer.status, at: Date.now() - started, body: await answer.text() };
+      }),
+    );
+    expect(api.asked.length).toBeLessThanOrEqual(LIMITS.resolvesInFlight);
+    const refused = answers.filter((each) => each.status === 503);
+    expect(refused).toHaveLength(flood - api.asked.length);
+    // Answered at once, in words, not after the API's half second.
+    for (const each of refused) {
+      expect(each.at).toBeLessThan(450);
+      expect(JSON.parse(each.body)).toMatchObject({ error: { message: RUN_WORDS.apiUnavailable } });
+    }
+    expect(answers.filter((each) => each.status === 401)).toHaveLength(api.asked.length);
+  });
+
   it('a session id under another token is 404', async () => {
     const { relay } = await setUp();
     const { transport } = await agent(relay);

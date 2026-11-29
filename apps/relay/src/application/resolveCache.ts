@@ -1,5 +1,5 @@
 import { LIMITS } from '../domain/limits.js';
-import type { Clock, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
+import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
 
 /**
  * The API's answers for run tokens, kept a short while so a session's every request does not ask
@@ -19,6 +19,11 @@ import type { Clock, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
  *   nothing kept the answer is `unavailable`.
  * - **One ask at a time** for one token and server: requests that arrive while the API is being
  *   asked wait for that answer.
+ * - **Made-up tokens cost the API little.** A 404 is kept `LIMITS.unknownKeptMs` (by the token's
+ *   hash and the server, at most `LIMITS.unknownKept`, the oldest dropped first): it only refuses,
+ *   so keeping it widens nothing. And at most `LIMITS.resolvesInFlight` asks are open at once for
+ *   keys with nothing kept; past them such a key is `unavailable` at once, without asking. A key
+ *   with an answer kept (a live run renewing it) is never held back by that cap.
  *
  * Reports go through untouched.
  */
@@ -32,9 +37,13 @@ const SWEEP_PAST = 256;
 const keyOf = (token: string, server: string): string => `${token}\n${server}`;
 const tokenOf = (key: string): string => key.slice(0, key.lastIndexOf('\n'));
 
-export function createResolveCache(port: ResolvePort, clock: Clock): ResolvePort {
+export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher): ResolvePort {
   const kept = new Map<string, Kept>();
   const asking = new Map<string, Promise<ResolveAnswer>>();
+  /** The 404s kept, by the token's hash and the server, with when each was answered. */
+  const unknownAt = new Map<string, number>();
+  /** Asks open for keys with nothing kept. */
+  let strangers = 0;
   /** How many token ends there have been: an ask notes it as it starts. */
   let epoch = 0;
   /**
@@ -61,6 +70,7 @@ export function createResolveCache(port: ResolvePort, clock: Clock): ResolvePort
 
   const settle = (
     token: string,
+    server: string,
     key: string,
     askedIn: number,
     answer: ResolveAnswer,
@@ -80,9 +90,18 @@ export function createResolveCache(port: ResolvePort, clock: Clock): ResolvePort
         if (kept.size + endedAt.size > SWEEP_PAST) sweep(now);
         return answer;
       }
-      case 'unknown':
+      case 'unknown': {
         kept.delete(key);
+        const unknownKey = keyOf(hash(token), server);
+        unknownAt.delete(unknownKey);
+        unknownAt.set(unknownKey, now);
+        // The oldest first: a map keeps the order its keys were set in.
+        for (const oldest of unknownAt.keys()) {
+          if (unknownAt.size <= LIMITS.unknownKept) break;
+          unknownAt.delete(oldest);
+        }
         return answer;
+      }
       case 'ended':
         endToken(token);
         return answer;
@@ -100,24 +119,40 @@ export function createResolveCache(port: ResolvePort, clock: Clock): ResolvePort
   return {
     resolve(token, server) {
       const key = keyOf(token, server);
+      const now = clock.now();
       const entry = kept.get(key);
-      if (entry !== undefined && clock.now() < entry.freshUntil) {
+      if (entry !== undefined && now < entry.freshUntil) {
         return Promise.resolve({ kind: 'resolved', answer: entry.answer });
       }
       const pending = asking.get(key);
       if (pending !== undefined) return pending;
+      if (entry === undefined) {
+        const unknownKey = keyOf(hash(token), server);
+        const answeredAt = unknownAt.get(unknownKey);
+        if (answeredAt !== undefined) {
+          if (now - answeredAt < LIMITS.unknownKeptMs) return Promise.resolve({ kind: 'unknown' });
+          unknownAt.delete(unknownKey);
+        }
+      }
+      // A key with nothing kept asks only while few such asks are open.
+      const stranger = entry === undefined;
+      if (stranger && strangers >= LIMITS.resolvesInFlight) {
+        return Promise.resolve({ kind: 'unavailable' });
+      }
+      if (stranger) strangers += 1;
       const askedIn = epoch;
-      const asked = port.resolve(token, server).then(
-        (answer) => {
-          asking.delete(key);
-          return settle(token, key, askedIn, answer);
-        },
-        () => {
+      const asked = port
+        .resolve(token, server)
+        .then(
+          (answer) => answer,
           // The port never throws; one that does is the API not answering.
+          (): ResolveAnswer => ({ kind: 'unavailable' }),
+        )
+        .then((answer) => {
           asking.delete(key);
-          return settle(token, key, askedIn, { kind: 'unavailable' });
-        },
-      );
+          if (stranger) strangers -= 1;
+          return settle(token, server, key, askedIn, answer);
+        });
       asking.set(key, asked);
       return asked;
     },
