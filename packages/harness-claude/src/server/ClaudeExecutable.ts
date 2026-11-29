@@ -33,6 +33,35 @@ function isExistingFile(filePath: string): boolean {
   }
 }
 
+/**
+ * The Claude Code executable a harness runs when its settings name none: the person's own
+ * `claude`, found on the PATH. The Agent SDK is always handed one (`pathToClaudeCodeExecutable`),
+ * since without it the SDK looks for its own Claude Code executable, which Consola never installs
+ * or ships.
+ */
+export const CLAUDE_DEFAULT_BINARY = "claude";
+
+/**
+ * Whether `binaryPath` names no executable this environment can run: a path that is no executable
+ * file, or a name no folder on the PATH holds. Asked only once Claude Code failed to start, so a
+ * turn can say the CLI is missing rather than that it exited.
+ */
+export const claudeExecutableIsMissing = Effect.fn("claudeExecutableIsMissing")(function* (
+  binaryPath: string,
+  environment: NodeJS.ProcessEnv,
+): Effect.fn.Return<boolean> {
+  const platform = yield* HostProcess.Platform;
+  const resolveExecutable = yield* SpawnExecutableResolution;
+  const resolved = yield* Effect.promise(async () => {
+    try {
+      return await resolveExecutable(binaryPath, platform, environment);
+    } catch {
+      return binaryPath;
+    }
+  });
+  return resolved === undefined;
+});
+
 export const ClaudeExecutableFileCheck = Context.Reference<ExecutableFileCheck>(
   "@consola/harness-claude/server/ClaudeExecutable/ClaudeExecutableFileCheck",
   {

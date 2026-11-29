@@ -9,8 +9,11 @@ import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
 import * as Effect from "effect/Effect";
 
+import { ClaudeCodeNotFoundError } from "./ClaudeAdapterV2.ts";
 import {
+  CLAUDE_DEFAULT_BINARY,
   ClaudeExecutableFileCheck,
+  claudeExecutableIsMissing,
   claudeProgramReader,
   claudeProgramWasReplaced,
   resolveClaudeSdkExecutablePath,
@@ -150,4 +153,42 @@ describe("claudeProgramReader", () => {
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );
+});
+
+describe("claudeExecutableIsMissing", () => {
+  const makeBin = Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const bin = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-missing-" });
+    const claude = NodePath.join(bin, "claude");
+    NodeFS.writeFileSync(claude, "#!/bin/sh\n", { mode: 0o755 });
+    return { bin, claude };
+  });
+
+  it.effect("finds the person's own claude on the PATH or at its path, and nothing else", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { bin, claude } = yield* makeBin;
+        expect(yield* claudeExecutableIsMissing(CLAUDE_DEFAULT_BINARY, { PATH: bin })).toBe(false);
+        expect(yield* claudeExecutableIsMissing(claude, { PATH: "" })).toBe(false);
+        expect(yield* claudeExecutableIsMissing(CLAUDE_DEFAULT_BINARY, { PATH: "/nonexistent" })).toBe(
+          true,
+        );
+        expect(yield* claudeExecutableIsMissing(NodePath.join(bin, "nope"), { PATH: bin })).toBe(true);
+        // A file that cannot be run is no executable either.
+        NodeFS.chmodSync(claude, 0o644);
+        expect(yield* claudeExecutableIsMissing(claude, { PATH: "" })).toBe(true);
+      }),
+    ).pipe(Effect.provideService(HostProcess.Platform, "darwin"), Effect.provide(NodeServices.layer)),
+  );
+
+  it("says in words that Claude Code is not installed, and what to do", () => {
+    expect(new ClaudeCodeNotFoundError({ binaryPath: "claude", cause: null }).message).toBe(
+      "Claude Code is not installed on the PATH (no `claude` there). Install Claude Code, or set this harness's binary path to your `claude`, then send the message again.",
+    );
+    expect(
+      new ClaudeCodeNotFoundError({ binaryPath: "/opt/sprocket/bin/claude", cause: null }).message,
+    ).toBe(
+      "Claude Code is not installed at /opt/sprocket/bin/claude. Install Claude Code, or set this harness's binary path to your `claude`, then send the message again.",
+    );
+  });
 });

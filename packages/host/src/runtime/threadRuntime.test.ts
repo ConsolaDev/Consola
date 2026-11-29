@@ -561,7 +561,8 @@ describe('ThreadRuntime', () => {
       REPLAY_TIMEOUT_MS,
     );
 
-    // Review Focus 1: a missing CLI ends in the thread as a failure, never as a spinner.
+    // Review Focus 1: a missing CLI ends in the thread as a failure, never as a spinner, and says
+    // in words that Claude Code is not there (42.34, CON-202).
     it.each([
       [
         'a binary path that does not exist',
@@ -574,11 +575,17 @@ describe('ThreadRuntime', () => {
           },
         },
         false,
+        'Claude Code is not installed at /nonexistent/sprocket/bin/claude.',
       ],
-      ['no claude on the PATH', {}, true],
+      [
+        'no claude on the PATH',
+        {},
+        true,
+        'Claude Code is not installed on the PATH (no `claude` there).',
+      ],
     ] as const)(
       'missing CLI (%s): the run fails with an error item within 5 s',
-      (_case, settings, noClaudeOnPath) => {
+      (_case, settings, noClaudeOnPath, words) => {
         if (noClaudeOnPath) machine.withoutCli('claude');
         return withHostSession(settings, ({ spec, handle }) =>
           Effect.gen(function* () {
@@ -595,10 +602,10 @@ describe('ThreadRuntime', () => {
             );
 
             expect(statuses(projection)).toEqual(['failed']);
-            // The adapter's own error for a CLI that never started, not some other failure.
+            // The adapter's own words for a CLI that is not there, not some other failure.
             const error = projection.turnItems.find((item) => item.type === 'error');
-            expect(error?.type === 'error' && error.failure.message).toMatch(
-              /^Claude Code process exited with code \d+ before it started\./,
+            expect(error?.type === 'error' && error.failure.message).toBe(
+              `${words} Install Claude Code, or set this harness's binary path to your \`claude\`, then send the message again.`,
             );
             // No `claude` ran at all: neither the fake nor the developer's own.
             expect(machine.calls().filter((call) => call.cli === 'claude')).toEqual([]);
