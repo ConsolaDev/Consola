@@ -8,7 +8,7 @@ import {
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   WS_METHODS,
   WsRpcGroup,
-} from '@t3tools/contracts';
+} from '@consola/orchestration/serverWire.ts';
 import { ProviderSetupError } from '@consola/harness-core';
 import {
   EnvironmentId,
@@ -26,7 +26,7 @@ import type {
   ServerAuthDescriptor,
   ServerConfig,
   ServerConfigStreamEvent,
-} from '@t3tools/contracts';
+} from '@consola/orchestration/serverWire.ts';
 import type { ServerProvider } from '@consola/harness-core';
 import type {
   OrchestrationV2Command,

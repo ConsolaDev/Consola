@@ -1,4 +1,4 @@
-import { TerminalNotRunningError } from '@t3tools/contracts';
+import { TerminalNotRunningError } from '@consola/orchestration/serverWire.ts';
 import { EnvironmentId } from '@consola/conversation';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as SecureRandom from 'effect/crypto/SecureRandom';

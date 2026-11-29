@@ -243,6 +243,19 @@ const LAYERS: Layer[] = [
  */
 const NEVER = ['@consola/*'];
 
+/**
+ * t3's copy (`vendor/t3code`: its packages and its lifted server, `t3`), which no file imports:
+ * what the host runs is Consola's packages, and what they still take from the copy is theirs to
+ * cut (42.54). One exception until 42.33: t3's client (`@t3tools/client-runtime`), which
+ * `testing/t3Client.ts` and the tests connect with, as `@consola/agent-ui`'s chat does.
+ */
+const T3_COPY = ['@t3tools/*', 't3'];
+const T3_CLIENT = '@t3tools/client-runtime';
+
+/** Whether `file` (a test, or in the `testing` ring) may import t3's client. */
+const mayUseT3Client = (file: string): boolean =>
+  isTestFile(file) || layerOf(file.replace(SOURCE_EXTENSION, ''))?.at === 'testing';
+
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test\.(?:[cm]?[jt]s|tsx)$/.test(file);
 
@@ -495,6 +508,9 @@ function violationsOf(file: string, source: string): string[] {
       const reached = layerOf(target);
       return !reached || !own?.reaches.includes(reached.at);
     }
+    if (T3_COPY.some((pattern) => matches(pattern, specifier))) {
+      return !(packageName(specifier) === T3_CLIENT && mayUseT3Client(file));
+    }
     if (
       NEVER.some((pattern) => matches(pattern, specifier)) &&
       !consolaAllowedIn(file).some((entry) =>
@@ -567,7 +583,7 @@ describe('the dependency rule', () => {
   // One case for each rule in LAYERS and NEVER, spelled as a plain import.
   it.each([
     ['core/x.ts', './pass.ts', true],
-    ['core/x.ts', '@t3tools/contracts', true],
+    ['core/x.ts', '@t3tools/contracts', false],
     ['core/x.ts', 'node:crypto', false],
     ['core/x.ts', 'node:fs', false],
     ['core/x.ts', 'effect/process', false],
@@ -579,7 +595,20 @@ describe('the dependency rule', () => {
     ['core/x.ts', './y.test.ts', false],
     ['core/x.ts', '../../../desktop/src/x.ts', false],
     ['runtime/x.ts', '../core/pass.ts', true],
-    ['runtime/x.ts', '@t3tools/contracts', true],
+    ['runtime/x.ts', '@t3tools/contracts', false],
+    // t3's copy: no ring names it, tests included, but t3's client in `testing` and the tests;
+    // what the host took from it comes from the orchestration (`serverWire.ts`, `config.ts`).
+    ['runtime/x.ts', '@t3tools/shared/FeatureFlags', false],
+    ['runtime/x.ts', '@t3tools/source-control-core/server/SourceControlRateLimit', false],
+    ['adapters/x.ts', '@t3tools/contracts', false],
+    ['bin.ts', 't3/orchestration-v2/Orchestrator.ts', false],
+    ['runtime/x.test.ts', '@t3tools/contracts', false],
+    ['testing/x.ts', '@t3tools/shared/testing/symlinks', false],
+    ['testing/x.ts', '@t3tools/client-runtime/rpc', true],
+    ['adapters/x.test.ts', '@t3tools/client-runtime/authorization', true],
+    ['adapters/x.ts', '@t3tools/client-runtime/rpc', false],
+    ['bin.ts', '@t3tools/client-runtime/rpc', false],
+    ['adapters/x.ts', '@consola/orchestration/serverWire.ts', true],
     ['runtime/x.ts', 'effect', true],
     ['runtime/x.ts', '@consola/harness-claude/server', true],
     ['runtime/x.ts', '@consola/orchestration/orchestration-v2/Orchestrator.ts', true],
@@ -867,5 +896,19 @@ describe('the dependency rule', () => {
     expect(violationsOf('core/x.ts', 'const m = await import(name);')).toEqual([
       'core/x.ts imports <non-literal specifier>',
     ]);
+  });
+});
+
+describe('the package', () => {
+  const manifest = JSON.parse(readFileSync(join(SRC, '../package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+    devDependencies: Record<string, string>;
+  };
+
+  it('depends on nothing of t3’s copy, and develops against t3’s client alone', () => {
+    const fromCopy = (names: Record<string, string>) =>
+      Object.keys(names).filter((name) => T3_COPY.some((pattern) => matches(pattern, name)));
+    expect(fromCopy(manifest.dependencies)).toEqual([]);
+    expect(fromCopy(manifest.devDependencies)).toEqual([T3_CLIENT]);
   });
 });

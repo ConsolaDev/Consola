@@ -25,9 +25,6 @@
     "@consola/orchestration": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "@effect/platform-node": "catalog:",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*",
-    "@t3tools/source-control-core": "workspace:*",
     "effect": "catalog:",
     "jose": "6.2.10",
     "ws": "8.23.0"

@@ -41,7 +41,7 @@ import {
   EnvironmentAuthInvalidError,
   EnvironmentResourceNotFoundError,
   ExecutionEnvironmentDescriptor,
-} from '@t3tools/contracts';
+} from '@consola/orchestration/serverWire.ts';
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -51,7 +51,7 @@ import {
   OrchestrationV2ShellResumable,
   OrchestrationV2ThreadBoundedSnapshot,
 } from '@consola/conversation';
-import type { ServerAuthDescriptor } from '@t3tools/contracts';
+import type { ServerAuthDescriptor } from '@consola/orchestration/serverWire.ts';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';

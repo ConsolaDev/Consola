@@ -3,7 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { serverProviderDeltas, WS_METHODS } from '@t3tools/contracts';
+import { serverProviderDeltas, WS_METHODS } from '@consola/orchestration/serverWire.ts';
 import {
   CommandId,
   MessageId,
