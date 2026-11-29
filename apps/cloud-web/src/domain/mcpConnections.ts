@@ -152,3 +152,130 @@ export function changesOf(connection: McpConnection, draft: McpDraft): McpChange
   if (draft.apiKey !== '') change.apiKey = draft.apiKey;
   return change;
 }
+
+/** A factory as the pages name it: its id and its name. */
+export type FactoryName = { id: string; name: string };
+
+/** A new connection's form: nothing typed, the key in `Authorization: Bearer`, read for its own. */
+export function newMcpDraft(owner: Owner): McpDraft {
+  return {
+    name: '',
+    displayName: '',
+    url: '',
+    header: '',
+    scheme: 'bearer',
+    apiKey: '',
+    owner,
+    grants: owner.kind === 'factory' ? [{ factoryId: owner.factoryId, access: 'read' }] : [],
+  };
+}
+
+/**
+ * The form an edit starts from: the connection as it is, with no key (an empty key keeps it) and
+ * the default header left blank, so `changesOf` finds nothing until the person changes something.
+ */
+export function draftOf(connection: McpConnection): McpDraft {
+  const bearer = connection.header === 'authorization' && connection.scheme === 'bearer';
+  return {
+    name: connection.name,
+    displayName: connection.displayName,
+    url: connection.url,
+    header: bearer ? '' : connection.header,
+    scheme: connection.scheme,
+    apiKey: '',
+    owner: connection.owner,
+    grants: connection.grants.map((grant) => ({ ...grant })),
+  };
+}
+
+const NAME_MAX = 64;
+
+/**
+ * A name for files, from the name shown: lowercase words joined by dashes, starting with a letter,
+ * at most 64 characters, as `MCP_SERVER_NAME_PATTERN` takes it; nothing when there is none to make
+ * (or only `consola`, which is Consola's own).
+ */
+export function suggestMcpName(displayName: string): string {
+  const name = displayName
+    .toLowerCase()
+    .normalize('NFKD')
+    .replaceAll(/\p{M}/gu, '')
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== '')
+    .join('-')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, NAME_MAX)
+    .replace(/-+$/, '');
+  return name === 'consola' ? '' : name;
+}
+
+/** How the key is sent: `Authorization: Bearer <key>`, or in another header. */
+export type HeaderChoice = 'bearer' | 'other';
+
+export function headerChoiceOf(draft: Pick<McpDraft, 'header' | 'scheme'>): HeaderChoice {
+  const header = draft.header.trim().toLowerCase();
+  return (header === '' || header === 'authorization') && draft.scheme === 'bearer'
+    ? 'bearer'
+    : 'other';
+}
+
+/**
+ * The form with the key sent another way. Bearer is the API's default header; another header
+ * carries the key as it is, under the name the person types (kept when it is already that).
+ */
+export function withHeaderChoice(draft: McpDraft, choice: HeaderChoice): McpDraft {
+  if (choice === 'bearer') return { ...draft, header: '', scheme: 'bearer' };
+  if (headerChoiceOf(draft) === 'other') return draft;
+  return { ...draft, header: '', scheme: 'raw' };
+}
+
+/**
+ * What the dialog says is wrong before sending: the API's rules (`checkMcpDraft`), and a header
+ * to name when the key goes in another one.
+ */
+export function mcpFormProblems(draft: McpDraft, editing: boolean): McpProblems {
+  const problems = checkMcpDraft(draft, editing);
+  if (headerChoiceOf(draft) === 'other' && draft.header.trim() === '' && !problems.header) {
+    problems.header = 'Name the header the key goes in, like `x-api-key`.';
+  }
+  return problems;
+}
+
+/** The form with another owner: a workspace connection is granted to none, a factory's own reads. */
+export function withOwner(draft: McpDraft, owner: Owner): McpDraft {
+  if (owner.kind === 'workspace') return { ...draft, owner, grants: [] };
+  return { ...draft, owner, grants: [{ factoryId: owner.factoryId, access: 'read' }] };
+}
+
+/** The access a factory has in `grants`, or null when it has none. */
+export function accessOf(grants: McpDraft['grants'], factoryId: string): McpAccess | null {
+  return grants.find((grant) => grant.factoryId === factoryId)?.access ?? null;
+}
+
+/** The form with a factory's access set, in its place, or taken back (`null`). */
+export function withAccess(draft: McpDraft, factoryId: string, access: McpAccess | null): McpDraft {
+  const held = draft.grants.some((grant) => grant.factoryId === factoryId);
+  const grants =
+    access === null
+      ? draft.grants.filter((grant) => grant.factoryId !== factoryId)
+      : held
+        ? draft.grants.map((grant) =>
+            grant.factoryId === factoryId ? { factoryId, access } : grant,
+          )
+        : [...draft.grants, { factoryId, access }];
+  return { ...draft, grants };
+}
+
+/** Whether two sets of grants differ, whatever their order. */
+export function grantsChanged(before: McpDraft['grants'], after: McpDraft['grants']): boolean {
+  if (before.length !== after.length) return true;
+  return before.some((grant) => accessOf(after, grant.factoryId) !== grant.access);
+}
+
+/** Whether saving the edit form would change the connection or who may use it. */
+export function editChanges(connection: McpConnection, draft: McpDraft): boolean {
+  return (
+    Object.keys(changesOf(connection, draft)).length > 0 ||
+    grantsChanged(connection.grants, draft.grants)
+  );
+}

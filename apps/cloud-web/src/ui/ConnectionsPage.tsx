@@ -59,6 +59,7 @@ import type {
   GitHubConnection,
   GitHubResult,
 } from '../domain/connections';
+import { factoryNamer } from '../domain/mcpConnectionMessages';
 import { slackConnected } from '../domain/slack';
 import type { SlackConnectionsAnswer, SlackResult } from '../domain/slack';
 import { isSlackSuccess, messageForSlackResult } from '../domain/slackMessages';
@@ -74,6 +75,9 @@ import { onPageVisibilityChange } from '../services/pageVisibility';
 import { slackService } from '../services/slack';
 import { takeSlackResult } from '../services/slackAddress';
 import './ConnectionsPage.css';
+import { McpConnectionDialog } from './McpConnectionDialog';
+import type { McpDialogMode } from './McpConnectionDialog';
+import { McpAvailable, McpConnected, useMcpConnections } from './McpConnections';
 import type { SectionProps } from './sections';
 import { ServiceMark } from './serviceMarks';
 import { SlackConnection } from './SlackConnection';
@@ -99,6 +103,11 @@ function rise(index: number): CSSProperties {
  *
  * Slack (CON-144) is one app per factory, set up in each factory's Settings: here it lists the
  * factories with an app and the person's own linked Slack accounts (`SlackConnection`).
+ *
+ * MCP servers (CON-228) are connected here by address and API key, for the workspace or one
+ * factory: each connection a row in Connected (`McpConnected`), and the MCP server row with Add
+ * in Available (`McpAvailable`). Their dialog (`McpConnectionDialog`) sits at the page's root, so
+ * it stays open while the list behind it is read again.
  */
 export function ConnectionsPage({ workspace }: SectionProps) {
   const [arrival] = useState(() => ({
@@ -118,6 +127,8 @@ export function ConnectionsPage({ workspace }: SectionProps) {
   const [slackNoticeOpen, setSlackNoticeOpen] = useState(true);
   const [state, setState] = useState<ConnectionsState | null>(null);
   const [slack, setSlack] = useState<SlackConnectionsAnswer | null>(null);
+  const mcp = useMcpConnections(workspace.id);
+  const [mcpDialog, setMcpDialog] = useState<McpDialogMode | null>(null);
   const latest = useRef(0);
   const lastReadAt = useRef<number | null>(null);
   const latestSlack = useRef(0);
@@ -175,6 +186,9 @@ export function ConnectionsPage({ workspace }: SectionProps) {
   const github = state?.kind === 'loaded' ? state.connections : null;
   const githubConnected = github !== null && github.github.installations.length > 0;
   const slackIsConnected = slack !== null && slackConnected(slack);
+  const mcpListed = mcp.state?.answer.kind === 'loaded' ? mcp.state.answer.connections : null;
+  const mcpIsConnected = mcpListed !== null && mcpListed.connections.length > 0;
+  const factories = mcp.state?.factories ?? null;
 
   const gitHubEntry = github && (
     <GitHubService
@@ -196,30 +210,66 @@ export function ConnectionsPage({ workspace }: SectionProps) {
       onChanged={loadSlack}
     />
   );
-  const anyConnected = githubConnected || slackIsConnected;
+  // MCP servers sit in both groups, as the design sketches them: each connection in Connected,
+  // and the MCP server row, with Add, always in Available.
+  const mcpConnectedEntry = mcpListed !== null && mcpIsConnected && (
+    <McpConnected
+      workspaceId={workspaceId}
+      connections={mcpListed}
+      nameOf={factoryNamer(factories)}
+      onEdit={(connection) => setMcpDialog({ kind: 'edit', connection })}
+      onShow={mcp.show}
+      onChanged={mcp.reload}
+    />
+  );
+  const mcpAvailableEntry = mcp.state && (
+    <McpAvailable
+      load={mcp.state}
+      onAdd={() => setMcpDialog({ kind: 'add' })}
+      onRetry={mcp.reload}
+    />
+  );
+  const anyConnected = githubConnected || slackIsConnected || mcpIsConnected;
 
   // A disconnected account or an unlinked one leaves with the button that had the keyboard, and
   // its service may move to another group as it does: the keyboard goes to the heading of the
   // group it sits in now, rather than falling out of the dialog.
   const githubCount = github?.github.installations.length ?? null;
   const slackCount = slack?.kind === 'listed' ? slack.links.length : null;
-  const lastCounts = useRef({ github: githubCount, slack: slackCount });
+  const mcpCount = mcpListed?.connections.length ?? null;
+  const lastCounts = useRef({ github: githubCount, slack: slackCount, mcp: mcpCount });
   const headingFor = (isConnected: boolean) => (isConnected ? connectedHeading : availableHeading);
-  const giveFocus = useEffectEvent((service: 'github' | 'slack') => {
+  const giveFocus = useEffectEvent((service: 'github' | 'slack' | 'mcp') => {
     const lost = document.activeElement === null || document.activeElement === document.body;
     if (!lost) return;
-    headingFor(service === 'github' ? githubConnected : slackIsConnected).current?.focus();
+    const connected =
+      service === 'github'
+        ? githubConnected
+        : service === 'slack'
+          ? slackIsConnected
+          : mcpIsConnected;
+    headingFor(connected).current?.focus();
   });
   useEffect(() => {
     const last = lastCounts.current;
-    lastCounts.current = { github: githubCount, slack: slackCount };
+    lastCounts.current = { github: githubCount, slack: slackCount, mcp: mcpCount };
     const fewer = (now: number | null, before: number | null) =>
       now !== null && before !== null && now < before;
     if (fewer(githubCount, last.github)) giveFocus('github');
     else if (fewer(slackCount, last.slack)) giveFocus('slack');
-  }, [githubCount, slackCount]);
+    else if (fewer(mcpCount, last.mcp)) giveFocus('mcp');
+  }, [githubCount, slackCount, mcpCount]);
+  // The MCP dialog closing takes the keyboard back to what opened it; an Edit whose row went
+  // meanwhile (removed in another tab) leaves it to the heading of the group MCP is in now.
+  const mcpDialogOpen = mcpDialog !== null;
+  const wasMcpDialogOpen = useRef(false);
+  useEffect(() => {
+    if (wasMcpDialogOpen.current && !mcpDialogOpen) giveFocus('mcp');
+    wasMcpDialogOpen.current = mcpDialogOpen;
+  }, [mcpDialogOpen]);
   const githubAvailable = github !== null && !githubConnected;
   const slackAvailable = slack !== null && !slackIsConnected;
+  const mcpAvailable = mcp.state !== null;
 
   return (
     <div className="settings-section connections">
@@ -270,7 +320,7 @@ export function ConnectionsPage({ workspace }: SectionProps) {
         />
       )}
 
-      {state === null || slack === null ? (
+      {state === null || slack === null || mcp.state === null ? (
         <Loading />
       ) : (
         <>
@@ -281,9 +331,10 @@ export function ConnectionsPage({ workspace }: SectionProps) {
               </h3>
               {githubConnected && gitHubEntry}
               {slackIsConnected && slackEntry}
+              {mcpConnectedEntry}
             </div>
           )}
-          {(githubAvailable || slackAvailable || state.kind !== 'loaded') && (
+          {(githubAvailable || slackAvailable || mcpAvailable || state.kind !== 'loaded') && (
             <div className="connections-group">
               <h3 ref={availableHeading} tabIndex={-1} className="connections-group-label">
                 Available
@@ -291,12 +342,24 @@ export function ConnectionsPage({ workspace }: SectionProps) {
               {state.kind !== 'loaded' && <LoadFailed onRetry={load} />}
               {githubAvailable && gitHubEntry}
               {slackAvailable && slackEntry}
+              {mcpAvailableEntry}
             </div>
           )}
         </>
       )}
 
       <LaterGroup />
+
+      {mcpDialog !== null && (
+        <McpConnectionDialog
+          workspace={{ id: workspaceId }}
+          mode={mcpDialog}
+          factories={factories}
+          relayConfigured={mcpListed?.relayConfigured}
+          onSaved={mcp.reload}
+          onClose={() => setMcpDialog(null)}
+        />
+      )}
     </div>
   );
 }

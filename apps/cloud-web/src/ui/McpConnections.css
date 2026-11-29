@@ -1,0 +1,620 @@
+/* MCP connections (CON-228): their rows on Settings › Connections, which sit in the page's own
+   lists (`ConnectionsPage.css`), the Add and Edit dialog, drawn as New factory's
+   (`NewFactoryDialog.css`, `.factory-dialog`), and a factory's section, drawn as its Slack
+   section is. Every class here is `mcp-`. Nothing here moves but what the pages already move. */
+
+/* A name as files and servers say it: a connection's, a tool's, an agent's. */
+.mcp-code {
+  padding: 1px 5px;
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-sm);
+  background: var(--color-background);
+  color: var(--gray-12);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-normal);
+  white-space: nowrap;
+}
+
+.mcp-mono {
+  font-family: var(--font-mono);
+}
+
+.mcp-quiet {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+/* A connection's health in a word or two: green once its tools were read, yellow while it waits
+   on someone, red when its key was refused. A literal radius: Radix's --radius-full is 0 inside
+   its theme. */
+.mcp-status {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--gray-a6);
+  border-radius: 999px;
+  color: var(--gray-a10);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.mcp-status[data-health="ok"] {
+  border-color: var(--green-a7);
+  color: var(--green-11);
+}
+
+.mcp-status[data-health="unreachable"],
+.mcp-status[data-health="needs_reconnect"] {
+  border-color: var(--amber-a7);
+  color: var(--amber-11);
+}
+
+.mcp-status[data-health="refused"] {
+  border-color: var(--red-a7);
+  color: var(--red-11);
+}
+
+/* The sentence under a connection that is not ok, in its status's colour. */
+.mcp-health {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: var(--gray-a11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.mcp-health svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.mcp-health[data-health="unreachable"],
+.mcp-health[data-health="needs_reconnect"] {
+  color: var(--amber-11);
+}
+
+.mcp-health[data-health="refused"] {
+  color: var(--red-11);
+}
+
+.mcp-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--amber-11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.mcp-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ---- Settings › Connections: a row per connection ---- */
+
+.mcp-row {
+  align-items: start;
+  row-gap: 10px;
+}
+
+.mcp-row[data-asking] {
+  background: var(--red-a2);
+}
+
+.mcp-row .connections-text {
+  gap: 3px;
+}
+
+.mcp-url {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its status over its actions, at the row's right. */
+.mcp-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.mcp-actions {
+  margin: 0 -8px 0 0;
+}
+
+.mcp-actions .connections-ghost:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mcp-actions .connections-ghost:disabled:hover {
+  background: none;
+  color: var(--gray-a10);
+}
+
+/* Remove's question, a Check's outcome and a failure, under the row's text. */
+.mcp-row-body {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2 / -1;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mcp-note {
+  margin: 0;
+  padding-inline: 2px;
+}
+
+/* The tools a check read, folded under the row. */
+.mcp-tools {
+  margin-top: 4px;
+  font-size: var(--font-size-sm);
+}
+
+.mcp-tools summary {
+  width: fit-content;
+  color: var(--gray-a10);
+  cursor: pointer;
+}
+
+.mcp-tools summary:hover {
+  color: var(--gray-12);
+}
+
+.mcp-tools summary:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+.mcp-tools[open] summary {
+  margin-bottom: 8px;
+}
+
+.mcp-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.mcp-tool-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mcp-tool-list .mcp-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mcp-tool-kind {
+  flex-shrink: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-xs);
+}
+
+.mcp-tool-kind[data-kind="write"] {
+  color: var(--amber-11);
+}
+
+/* ---- The dialog ---- */
+
+.mcp-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.mcp-dialog .hint {
+  line-height: var(--line-height-normal);
+}
+
+.mcp-dialog .input[readonly] {
+  color: var(--text-2);
+  cursor: default;
+}
+
+.mcp-dialog .input[readonly]:focus {
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+
+/* Choices in a row: how the key is sent, a factory's own access. */
+.mcp-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.mcp-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-md);
+  cursor: pointer;
+}
+
+.mcp-choice input {
+  margin: 0;
+  accent-color: var(--accent-9);
+}
+
+.mcp-subfield {
+  margin-top: 6px;
+  padding-left: 22px;
+}
+
+.mcp-owner {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* The factories a workspace connection is granted to, each None, Read or Read and write. */
+.mcp-grants {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  list-style: none;
+}
+
+.mcp-grants > li + li {
+  border-top: 1px solid var(--gray-a4);
+}
+
+.mcp-grant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 8px 8px 12px;
+  border: none;
+}
+
+/* The legend sits in the row as its label: floated, a legend leaves the fieldset's border. */
+.mcp-grant-name {
+  float: left;
+  overflow: hidden;
+  max-width: 100%;
+  padding: 0;
+  font-size: var(--font-size-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-segments {
+  display: flex;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.mcp-segments label {
+  position: relative;
+  padding: 3px 10px;
+  border-radius: 4px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mcp-segments label:hover {
+  color: var(--text);
+}
+
+.mcp-segments label[data-checked] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.mcp-segments label:has(input:focus-visible) {
+  outline: 2px solid var(--cyan);
+  outline-offset: -1px;
+}
+
+/* The radio itself is the whole segment, and unseen. */
+.mcp-segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mcp-dialog fieldset:disabled label {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* What the dialog shows once saved. */
+.mcp-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: var(--font-size-md);
+}
+
+.mcp-saved p {
+  margin: 0;
+}
+
+.mcp-saved .mcp-tool-list {
+  max-height: 320px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+}
+
+.mcp-saved .actions {
+  margin-top: 4px;
+}
+
+/* ---- A factory's section ---- */
+
+.mcp-factory {
+  display: flex;
+  flex-direction: column;
+}
+
+.mcp-factory > * + * {
+  border-top: 1px solid var(--gray-a4);
+}
+
+.mcp-factory-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 14px 18px;
+}
+
+.mcp-factory-tile {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--gray-a5);
+  border-radius: 9px;
+  background: var(--color-background);
+  color: var(--gray-12);
+}
+
+.mcp-factory-description {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.mcp-factory-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 16px;
+  font-size: var(--font-size-md);
+}
+
+.mcp-factory-body p {
+  margin: 0;
+}
+
+.mcp-factory-foot {
+  padding-block: 8px;
+}
+
+.mcp-factory-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mcp-factory-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-factory-connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  padding: 12px 18px;
+}
+
+.mcp-factory-connection + .mcp-factory-connection {
+  border-top: 1px solid var(--gray-a4);
+}
+
+/* A workspace connection the factory's own overrides: listed, and quieter. */
+.mcp-factory-connection[data-shadowed] .mcp-factory-name,
+.mcp-factory-connection[data-shadowed] .mcp-code {
+  color: var(--text-2);
+}
+
+.mcp-factory-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mcp-factory-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-factory-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-factory-subhead {
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.mcp-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  height: 30px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--gray-a10);
+  font-size: var(--font-size-md);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mcp-ghost:hover {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.mcp-ghost:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 1px;
+}
+
+/* Each agent that names servers: its name, its servers, then what keeps it from them. */
+.mcp-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-agent {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 14px;
+}
+
+.mcp-agent-name {
+  justify-self: start;
+}
+
+.mcp-agent-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-agent-servers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.mcp-agent-servers li .mcp-quiet {
+  overflow-wrap: anywhere;
+}
+
+.mcp-agent-servers li:not([data-connected]) .mcp-quiet {
+  color: var(--amber-11);
+}
+
+.mcp-problems {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-problems li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--amber-11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.mcp-problems svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.mcp-problems .mcp-code {
+  color: inherit;
+}
+
+@media (max-width: 640px) {
+  .mcp-aside {
+    grid-column: 2;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .mcp-actions {
+    margin: 0 0 0 -8px;
+  }
+
+  .mcp-factory-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .mcp-factory-head .button {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .mcp-agent {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mcp-problems {
+    grid-column: 1;
+  }
+}

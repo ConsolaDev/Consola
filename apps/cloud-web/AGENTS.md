@@ -68,7 +68,11 @@ The app is built in layers, and imports point inward only.
   "Sessions"); Slack as a connection (`slack.ts`: a factory's app, its states
   and setup steps, `checkSlackCredentials`, `isSlackAddress`, the callback's
   results, the link page's hash and `linkPageView`, and the answers) and its
-  sentences (`slackMessages.ts`; see "Slack"); where the
+  sentences (`slackMessages.ts`; see "Slack"); MCP connections
+  (`mcpConnections.ts`: the contract's types, `checkMcpDraft`, `changesOf`
+  and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
+  `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`) and their
+  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); where the
   running source is (`source.ts`); and how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
   and a settings page
@@ -86,7 +90,8 @@ The app is built in layers, and imports point inward only.
   workspace's calls the API, naming the workspace and reading the caller's
   refusals; `teams.ts`: `teamsService`;
   `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
-  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`), Better
+  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`;
+  `mcpConnections.ts`: `mcpConnectionsService`), Better
   Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`), the
   clipboard (`clipboard.ts`: `copyText`) and the address bar
   (`signInRedirect.ts`: `takeSignInErrorCode`; `address.ts`: `currentHash`,
@@ -119,9 +124,11 @@ The app is built in layers, and imports point inward only.
   and a factory's pages, `FactoryView.tsx` with `FactoryDefinitionPage` (its
   `FactoryFileTree`, `EditorTabs`, `CodeEditor`, `ProblemsPanel` and the
   edits it keeps while the person is away, `factoryDrafts.ts`),
-  `FactorySettingsPage` with `FactorySlackSection`, and `SourceChoice`), Settings
+  `FactorySettingsPage` with `FactorySlackSection` and `FactoryMcpSection`, and
+  `SourceChoice`), Settings
   (`SettingsDialog.tsx`, its pages in `settingsPages.tsx`: `GeneralPage.tsx`
-  with `WorkspaceIconPicker`, `ConnectionsPage.tsx`, and `TeamsPage.tsx` with
+  with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with `McpConnections.tsx`
+  and `McpConnectionDialog.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in card) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`). A screen asks a
@@ -426,6 +433,9 @@ lists its factories, drawn as the desktop app draws its sidebar.
   `PATCH /api/factories/{factoryId}` with its one field. There is no delete.
 - **Slack** (`FactorySlackSection`, under Settings; see "Slack") is the
   factory's own Slack app.
+- **MCP servers** (`FactoryMcpSection`, under Slack; see "MCP connections")
+  are the servers the factory's agents may use and what their files ask of
+  them.
 - **New factory** is a dialog over the dashboard (`NewFactoryDialog`, a
   native modal `<dialog>` drawn as the desktop's dialogs): a name
   (`checkFactoryName`, the API's rule), the team that owns it (chosen for
@@ -838,6 +848,7 @@ under a topbar of their own.
   (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`,
+  `ui/McpConnections.css`,
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
   `ui/TeamsPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
@@ -1061,6 +1072,46 @@ plainly (`not-configured`).
   function of who is signed in, their workspaces, the link and the confirm.
   Leaving it replaces its entry with the dashboard (`leaveSlackLink`), so back
   does not return to a link that has done its work.
+
+## MCP connections
+
+Remote MCP servers an owner or admin connects by address and API key, for
+the workspace or one factory (CON-228, the Linear design "Cloud · Design: MCP
+connections for agents in sandboxes", §5.5). The API is the authority on
+everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
+`mcpConnectionsService`, which names the workspace as every service does. No
+answer holds a key, and the page never keeps one.
+
+- **On Settings › Connections** (`ui/McpConnections.tsx`) each connection the
+  person sees is a row in Connected: its name and the name files use, whose it
+  is and its tools (`connectionMeta`, `toolsSummary`), its address, who it is
+  granted to (`grantsWords`), its health in words, "The server’s tools changed
+  since they were checked" when they did, and the tools folded under it; for
+  owners and admins (`canManage`), Check, Edit and Remove, which asks first,
+  in place. The MCP server row sits in Available whatever is connected, with
+  Add for owners and admins and `MCP_ASK_HINT` for anyone else. Check is off,
+  saying why once, on a server with no relay (`relayConfigured`). The page
+  reads the factories beside the connections (`factoriesService`), to name
+  them and to offer them as owners and grants; the API already left out what
+  a member may not see, and the page guesses nothing.
+- **The dialog** (`ui/McpConnectionDialog.tsx`, a native modal `<dialog>`
+  drawn as New factory's, at the page's root so a reload behind it never
+  closes it): the name, the name in files (suggested, `suggestMcpName`), the
+  address, the API key (a password field, write-only: empty in an edit keeps
+  it), how the key is sent (`Authorization: Bearer`, or another header), the
+  owner, and who may use it (each factory None, Read or Read and write, none
+  by default; a factory's own Read or Read and write, Read by default). An
+  edit sends only what changed (`changesOf`), then the grants when they did,
+  so the API reads the server again only when its address, header or key
+  changed. Once saved it shows the tools the relay read, which are read-only,
+  or the health that says why not. Escape closes it alone, never Settings.
+- **A factory's section** (`ui/FactoryMcpSection.tsx`, under its Slack): the
+  connections it may use, with the access its grant gives, a workspace one its
+  own of the same name overrides listed as not used (`shadowed`); then each
+  agent that names a server, what each server gives it and its problems in
+  the API's words. Add there makes the factory's own; the rest is done in
+  Settings › Connections, and the section reads itself again as Settings
+  closes.
 
 ## Adding a feature
 

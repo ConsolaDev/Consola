@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { changesOf, checkMcpDraft } from './mcpConnections';
+import {
+  accessOf,
+  changesOf,
+  checkMcpDraft,
+  draftOf,
+  editChanges,
+  grantsChanged,
+  headerChoiceOf,
+  mcpFormProblems,
+  newMcpDraft,
+  suggestMcpName,
+  withAccess,
+  withHeaderChoice,
+  withOwner,
+} from './mcpConnections';
 import type { McpConnection, McpDraft } from './mcpConnections';
 import {
   healthWords,
@@ -138,5 +152,120 @@ describe('changesOf', () => {
     expect(
       changesOf({ ...connection, header: 'x-api-key' }, { ...form, header: 'x-api-key' }),
     ).toEqual({});
+  });
+});
+
+describe('the dialog’s form', () => {
+  const connection: McpConnection = {
+    connectionId: 'c-1',
+    name: 'tracker',
+    displayName: 'Tracker',
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    owner: { kind: 'workspace' },
+    health: 'ok',
+    tools: null,
+    grants: [{ factoryId: 'f-desk', access: 'read' }],
+  };
+
+  it('starts a workspace connection granted to none, and a factory’s own with read', () => {
+    expect(newMcpDraft({ kind: 'workspace' })).toMatchObject({
+      name: '',
+      apiKey: '',
+      header: '',
+      scheme: 'bearer',
+      owner: { kind: 'workspace' },
+      grants: [],
+    });
+    expect(newMcpDraft({ kind: 'factory', factoryId: 'f-desk' }).grants).toEqual([
+      { factoryId: 'f-desk', access: 'read' },
+    ]);
+  });
+
+  it('starts an edit from the connection, with no key, and changes nothing by itself', () => {
+    const form = draftOf(connection);
+    expect(form).toMatchObject({ name: 'tracker', apiKey: '', header: '' });
+    expect(form.grants).toEqual(connection.grants);
+    expect(form.grants).not.toBe(connection.grants);
+    expect(changesOf(connection, form)).toEqual({});
+    const raw = { ...connection, header: 'x-api-key', scheme: 'raw' as const };
+    expect(changesOf(raw, draftOf(raw))).toEqual({});
+    const rawAuthorization = { ...connection, scheme: 'raw' as const };
+    expect(draftOf(rawAuthorization).header).toBe('authorization');
+    expect(changesOf(rawAuthorization, draftOf(rawAuthorization))).toEqual({});
+  });
+
+  it('suggests a name for files from the name shown', () => {
+    expect(suggestMcpName('Linear')).toBe('linear');
+    expect(suggestMcpName('  Sprocket Tracker (EU) ')).toBe('sprocket-tracker-eu');
+    expect(suggestMcpName('Café Ops')).toBe('cafe-ops');
+    expect(suggestMcpName('42 Docs')).toBe('docs');
+    expect(suggestMcpName('Consola')).toBe('');
+    expect(suggestMcpName('')).toBe('');
+    expect(suggestMcpName('a'.repeat(80))).toHaveLength(64);
+  });
+
+  it('reads and sets how the key is sent', () => {
+    const form = newMcpDraft({ kind: 'workspace' });
+    expect(headerChoiceOf(form)).toBe('bearer');
+    const other = withHeaderChoice(form, 'other');
+    expect(other).toMatchObject({ header: '', scheme: 'raw' });
+    expect(headerChoiceOf(other)).toBe('other');
+    expect(headerChoiceOf({ ...form, header: 'x-api-key' })).toBe('other');
+    expect(withHeaderChoice({ ...other, header: 'x-api-key' }, 'bearer')).toMatchObject({
+      header: '',
+      scheme: 'bearer',
+    });
+    expect(withHeaderChoice({ ...other, header: 'x-api-key' }, 'other').header).toBe('x-api-key');
+  });
+
+  it('asks for the header’s name when the key goes in another', () => {
+    const form = { ...newMcpDraft({ kind: 'workspace' }), ...draft };
+    expect(mcpFormProblems(withHeaderChoice(form, 'other'), false).header).toContain('header');
+    expect(
+      mcpFormProblems({ ...withHeaderChoice(form, 'other'), header: 'x-api-key' }, false),
+    ).toEqual({});
+    expect(mcpFormProblems(form, false)).toEqual({});
+  });
+
+  it('changes the owner with its grants', () => {
+    const form = withAccess(newMcpDraft({ kind: 'workspace' }), 'f-desk', 'write');
+    expect(form.grants).toEqual([{ factoryId: 'f-desk', access: 'write' }]);
+    const own = withOwner(form, { kind: 'factory', factoryId: 'f-call' });
+    expect(own.grants).toEqual([{ factoryId: 'f-call', access: 'read' }]);
+    expect(withOwner(own, { kind: 'workspace' }).grants).toEqual([]);
+  });
+
+  it('grants, changes and takes back a factory’s access', () => {
+    let form = newMcpDraft({ kind: 'workspace' });
+    form = withAccess(form, 'f-desk', 'read');
+    form = withAccess(form, 'f-call', 'write');
+    expect(accessOf(form.grants, 'f-desk')).toBe('read');
+    expect(accessOf(form.grants, 'f-none')).toBeNull();
+    form = withAccess(form, 'f-desk', 'write');
+    expect(form.grants).toEqual([
+      { factoryId: 'f-desk', access: 'write' },
+      { factoryId: 'f-call', access: 'write' },
+    ]);
+    form = withAccess(form, 'f-call', null);
+    expect(form.grants).toEqual([{ factoryId: 'f-desk', access: 'write' }]);
+  });
+
+  it('tells grants that changed from grants in another order', () => {
+    const a = [
+      { factoryId: 'f-desk', access: 'read' as const },
+      { factoryId: 'f-call', access: 'write' as const },
+    ];
+    expect(grantsChanged(a, [...a].reverse())).toBe(false);
+    expect(grantsChanged(a, a.slice(1))).toBe(true);
+    expect(grantsChanged(a, [{ ...a[0], access: 'write' }, a[1]])).toBe(true);
+  });
+
+  it('says whether an edit would change anything', () => {
+    const form = draftOf(connection);
+    expect(editChanges(connection, form)).toBe(false);
+    expect(editChanges(connection, { ...form, apiKey: 'sk-new' })).toBe(true);
+    expect(editChanges(connection, withAccess(form, 'f-desk', 'write'))).toBe(true);
   });
 });
