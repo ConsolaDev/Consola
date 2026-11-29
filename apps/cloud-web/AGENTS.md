@@ -82,7 +82,11 @@ The app is built in layers, and imports point inward only.
   `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
   `mcpDialogClosed`) and their
-  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); where the
+  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); a running
+  session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
+  `isGatewayAddress`, `ChatConnection`, `ModelChoice`, `shownModel`) and the
+  page's image policy (`contentSecurity.ts`: `APP_IMAGE_SOURCES`,
+  `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`); where the
   running source is (`source.ts`); and how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
   and a settings page
@@ -100,7 +104,10 @@ The app is built in layers, and imports point inward only.
   workspace's calls the API, naming the workspace and reading the caller's
   refusals; `teams.ts`: `teamsService`;
   `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
-  `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
+  `cloudSessions.ts`: `cloudSessionsService`; `sessionChat.ts`:
+  `openSessionChat`, a running session's chat over `@consola/conversation-client`
+  (see "Sessions"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
+  chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
   `mcpConnections.ts`: `mcpConnectionsService`), Better
   Auth's client (`authClient.ts`: `signInWith` a provider, `sendSignInCode`,
@@ -119,7 +126,9 @@ The app is built in layers, and imports point inward only.
   convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
   `runPagePrefs.ts`, what this browser keeps of a run's page;
   `definitionBanner.ts`, whether the definition's banner was hidden). A service
-  answers in domain types and sentences, never in a library's own.
+  answers in domain types and sentences, never in a library's own, but one:
+  `sessionChat.ts` hands the page the client's own `ConversationState`, which
+  `@consola/conversation-ui` draws as it is.
 - `src/ui/` holds the React screens (`App.tsx` and the cards beside it:
   `SignInScreen` with `SignInMethods`, `CodeField` and `useSignInMethods`
   (see "Signing in"), `ProfileCard`, `CreateWorkspaceCard`, the one-time link from
@@ -131,7 +140,8 @@ The app is built in layers, and imports point inward only.
   with the list and a run's page (see "Runs"), and `SessionsSection.tsx` with
   `SessionsList`, `NewSessionPage` and `SessionPage`, which holds its session
   through `useCloudSession` and shows it with `SessionConversation`, whose
-  chat, `SessionChat`, loads only for a running session, and whose agent run
+  chat, `SessionChat` (with the per-session drafts of `composerDrafts.ts`),
+  loads only for a running session, and whose agent run
   shows `AgentRunReport` (see "Sessions"; a run's Conversation tab holds an
   agent run's session the same way), and its
   Factories group
@@ -149,6 +159,9 @@ The app is built in layers, and imports point inward only.
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`). A screen asks a
   service and shows what comes back. It does not fetch, touch the address or
   know Better Auth.
+- `build/` holds the build's own code (`thirdPartyNotices.ts`, which
+  `vite.config.ts` loads): it runs in Node as the page is built, is in no
+  layer and never in the page.
 - The entry wires the page. `src/main.tsx` mounts `ui/App` inside Radix's
   `Theme` and follows the system's colour scheme, and `src/env.d.ts` declares
   the build constant (`__CONSOLA_COMMIT__`) that `vite.config.ts` defines.
@@ -165,14 +178,24 @@ The app is built in layers, and imports point inward only.
 - `services` imports `domain` and `services`, and packages, but never `ui`,
   `react`, `react-dom`, `@radix-ui/*` or a `node:` builtin.
   `better-auth/react` is allowed there: it is Better Auth's client for the
-  browser, and `authClient.ts` is the one file that uses it. It refers to no
-  `fetch` or `XMLHttpRequest`: the API is reached only through `createApi`'s
-  client, typed by the contract, so a call with types written by hand fails
-  the boundary test.
+  browser, and `authClient.ts` is the one file that uses it. So are
+  `@consola/conversation-client` and the wire it speaks,
+  `@consola/conversation` (both MIT, no I/O of their own): `sessionChat.ts`
+  holds a running session's chat with them, and `effect` is its runtime. It
+  refers to no `fetch` or `XMLHttpRequest`: the API is reached only through
+  `createApi`'s client, typed by the contract, so a call with types written by
+  hand fails the boundary test. The session's host is no API: the client
+  reaches it with Effect's `FetchHttpClient` and `Socket`, the page's own
+  `fetch` and `WebSocket`, which this app's code never names. Effect's
+  network entries (`effect/http*`, `effect/socket`, `effect/rpc`,
+  `effect/workers`) are `sessionChat.ts`'s alone (`ONLY_IN`), so no other
+  service can call the API around `createApi`.
 - `ui` imports `domain`, `services`, `ui`, `react`, `@radix-ui/themes`,
   CodeMirror (`@codemirror/*` and `@lezer/*`, the definition's editor, in
-  `CodeEditor.tsx`) and `@consola/agent-ui` with its stylesheet (the chat, in
-  `SessionChat.tsx`), never `better-auth`. It refers to no `fetch`, `history`, `location`,
+  `CodeEditor.tsx`) and `@consola/conversation-ui` with its stylesheet (the
+  chat's view, in `SessionChat.tsx`, and its draft's types in
+  `composerDrafts.ts`), never `better-auth`, `effect` or the chat's client,
+  so it opens no socket. It refers to no `fetch`, `history`, `location`,
   `localStorage`, `sessionStorage`, `XMLHttpRequest` or `WebSocket`, directly
   or through `window`. The build constants are compile-time values, not I/O,
   so `Footer.tsx` may read them.
@@ -183,9 +206,11 @@ The app is built in layers, and imports point inward only.
   `WorkspaceSwitcher.tsx`).
   `domain` and `main.tsx` call none.
 - No file imports another app or a workspace package (`@consola/*`), but
-  `ui`, which imports `@consola/agent-ui` (the chat, MIT, which imports
-  nothing of an app's), and `domain`, which imports `@consola/factory-spec`.
-  No other layer imports either, and no test does.
+  `ui`, which imports `@consola/conversation-ui` (the chat's view, which opens
+  no connection), `services`, which import `@consola/conversation-client` and
+  `@consola/conversation` (the chat's connection), and `domain`, which imports
+  `@consola/factory-spec`. No other layer imports any of them, and no test
+  does. None of them imports anything of an app's.
 - Test files (`*.test.ts`) are exempt from the layer rules (the never-import
   list still applies), because they wire real pieces together the way the
   entry does.
@@ -580,7 +605,7 @@ the factory's orchestrator; the automations it starts are its children.
   agent run is a request whose `conversation` names its session (see
   "Sessions", "Agent runs"): its Conversation tab holds that session as the
   session's page does (`useCloudSession` and `SessionConversation`, shared by
-  both), the chat, `AgentChat` (`@consola/agent-ui`), in a frame of its own
+  both), the chat (`SessionChat`, see "Sessions"), in a frame of its own
   while the session runs (`.run-session[data-running]`), the chat holding the
   request as its first message, and the runner's report of the agents it
   dispatched above it; once the session has ended, the request as it was
@@ -685,22 +710,65 @@ id, and every status is the API's.
   the runner's message as it came, or the sentence for the API's code
   (`runner_restarted`, `runner_unreachable`, `runner_failed`, and an agent
   run's four: see "Agent runs"), never a code.
-- **The chat** (`ui/SessionChat.tsx`) is `AgentChat` with its stylesheet,
-  which styles nothing outside it (`packages/agent-ui/AGENTS.md`). It fills
-  `.session-chat-frame`, the rest of the window under the warning, and scrolls
-  its conversation inside it; it shows no header of its own, since the page's
-  names the session. agent-ui's `AgentChat.layout.browser.test.tsx` mounts it
-  in this page's elements and CSS (`ui/Sessions.css` too). It is most
-  of the app's weight, so `SessionPage` loads it only for a running session
-  (`React.lazy`), and a chunk that cannot load says so in its place. The page
-  asks the API for a pass (`POST /api/cloud-sessions/{sessionId}/pass`) once
-  it reads the session running, and the chat connects straight to the host
-  the pass names (an `http(s)` origin, or the pass is not used). Its
-  `onPassExpired` asks the API again only while the session runs
-  (`shouldRenewPass`); a 404 rejects it, and the page reads the session at once.
+- **The chat** (`ui/SessionChat.tsx`) is `@consola/conversation-ui`'s
+  `ConversationTimeline` and, below it, its `ConversationComposer`, with the
+  package's stylesheet, inside the page's Radix `Theme`. It fills
+  `.session-chat-frame`, the rest of the window under the warning
+  (`.session-conversation`: the timeline takes what the composer leaves and
+  scrolls inside it); it shows no header of its own, since the page's names
+  the session. The view and the client are most of the app's weight, so
+  `SessionConversation` loads it only for a running session (`React.lazy`),
+  and a chunk that cannot load is logged, then says so in its place
+  (`CHAT_NOT_LOADED_WORDS`).
+- **The connection is the services'** (`services/sessionChat.ts`,
+  `openSessionChat`): the page asks the API for a pass (`POST
+  /api/cloud-sessions/{sessionId}/pass`) once it reads the session running,
+  and opens the chat with it; closing the chat (it unmounts) ends the runtime,
+  the socket with it. The client (`HostConnection.layerWebSocket`) signs in
+  at the address the pass names, with `gateway` set when the address is the
+  session gateway's (`isGatewayAddress`: a first label of a session's id and
+  the API's 20-hex tag, since the pass answer does not say), so it refuses
+  another session's gateway address, and plain `http:` off loopback, before
+  any pass is sent. The first pass is handed over once; every later one
+  (renewal, a refused ticket, a reconnect) is asked of the API as the client
+  wants it, only while the session runs (`shouldRenewPass`), and an answer of
+  none (a 404) has the page read the session at once. The client follows the
+  thread (`openLiveConversation`, its record read through
+  `getCloudSessionRecord`'s typed answer, handed in as it is, though nothing
+  reads it until 42.32, CON-200, says the session ended), and the composer's
+  commands run through it (`composerCommand` with `conversation.command`), so
+  `ui` holds no socket and no runtime. The runtime provides the page's
+  `crypto` (`SecureRandom`, a command's id).
+- **What the chat says of its connection** (`ChatConnection`): nothing while
+  it connects or is up (the timeline says "Loading the conversation…" or
+  "Reconnecting…" itself); the client's words and "Trying again…" while it
+  backs off; its words and Try again (`retryNow`) once it is blocked (a pass
+  or an address refused). Each failure is logged once, in the client's
+  words, which name the host as `This session` (`CHAT_HOST_LABEL`) and never
+  hold a pass or an address.
+- **The composer** sends the person's messages and answers; its draft (the
+  text, and a message the host has not confirmed, with its ids) is held per
+  session in the page's memory (`ui/composerDrafts.ts`), so leaving the page
+  and coming back finds it, and a resend keeps its ids. The model picker is
+  the page's, beside it: the models the session's harness offers on its host
+  (its config's providers, `modelsOf`: the thread's own provider only, since a
+  session keeps its harness), showing the thread's model until the person
+  picks another (`shownModel`), which goes with the next message
+  (`modelSelection`). Images in the conversation load from no origin
+  (`CONVERSATION_IMAGE_ORIGINS`), and the page's content security policy
+  (`img-src`, `contentSecurity.ts`) holds the same behind the view's own
+  policy, with the app's own sources (avatars) beside it.
+- **What the chat before kept in the browser goes.** t3's chat
+  (`@consola/agent-ui`) left its IndexedDB databases (its connection catalog,
+  `t3code:connection-runtime`, with expired passes and cached snapshots, among
+  them) and its `t3code:*` and `consola-agent-ui:*` keys; the session's page
+  sweeps them once per page load (`sweepOldChatLeftovers`, from
+  `useCloudSession`). A store that refuses is skipped, with a warning.
 - **A session that ends while its page is open**: the read that finds it
-  stopped or failed unmounts the chat (`chatMounted`), which drops its
-  connection and its pass; no pass is asked for again, and nothing reconnects.
+  stopped or failed unmounts the chat (`chatMounted`), which closes its
+  connection; no pass is asked for again, and nothing reconnects. Its stored
+  record replacing the live view is 42.32 (CON-200), which keeps the
+  conversation open across the end (`conversation.ended`) instead.
 - **A read that fails keeps the page only for a while** (`keepsShownOn`):
   while the API is out (`unavailable`) the list and a session stay as last
   read, saying when. Signed out, with another
@@ -736,10 +804,19 @@ in the Slack thread). Every member opens and may stop one.
   characters) and its phase beside its status.
 - The service reads `origin` strictly (the page links what it names) and the
   report leniently: one it cannot read is none, and the session still shows.
-- **The chat's notices ship with the build.** Vite bundles agent-ui's built
-  `dist/` (`turbo` builds it before any of this app's tasks, `dev` included),
-  and `vite.config.ts` writes its `THIRD-PARTY-NOTICES` and `LICENSE` to
-  `agent-ui/` in this app's `dist/`, as that package asks of an embedder.
+- **The bundle's notices ship with the build** (`build/thirdPartyNotices.ts`,
+  a plugin of `vite.config.ts`, ported from agent-ui's): `dist/THIRD-PARTY-NOTICES`
+  has an entry for every package the bundle's modules come from, npm's (React,
+  Radix, CodeMirror, Effect, the chat's Markdown, the fonts…) and the
+  workspace's forks under t3's notice (`@consola/conversation`,
+  `@consola/conversation-client`, `@consola/harness-core`) alike: its name
+  and version, its licence, and its text (its own `LICENSE`, `COPYING` or
+  `NOTICE` files, or, for a package that ships none, the SPDX MIT or ISC text
+  with the copyright its readme, its `author` or `KNOWN_COPYRIGHTS` names).
+  Consola's own AGPL packages have none: they are the app's own code, whose
+  source the page links to. The build fails on a package whose licence is not
+  known or that has no text to carry, a workspace package with no `LICENSE`
+  included.
 
 The section needs the API running with a runner connected (`pnpm dev:cloud`,
 and `apps/cloud-api/AGENTS.md`, "The runner's socket").
@@ -1288,4 +1365,14 @@ names the workspace, where to send from (`createTeamsService({ fetch,
 baseUrl })`, `loadConnections(workspace, { fetch, baseUrl })`), so the test
 sees the header it sends. One stand-in `fetch` answers every route the
 service calls. `signInRedirect.test.ts` stands in for `window` just for the
-test. Screens are checked by running the app (`pnpm dev:cloud`).
+test. `sessionChat.test.ts` also opens a chat for real, over Node's own
+`WebSocket`, `fetch` and `crypto`, at addresses the client refuses (plain
+`http:` off loopback, another session's gateway address: blocked, no pass
+asked) or cannot reach (retrying); a chat against a real host is the cloud
+session end-to-end test's (`packages/cloud-session-e2e`), which drives
+`conversation-client` as these services do. `ui/composerDrafts.test.ts`
+reads the drafts' store, with no React; `oldChatLeftovers.test.ts` sweeps
+stand-in stores; `build/thirdPartyNotices.test.ts` writes the notices of
+package folders it makes, and fails as the build does on each kind of
+missing licence. Screens are checked by running the
+app (`pnpm dev:cloud`).

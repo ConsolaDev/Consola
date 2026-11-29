@@ -235,17 +235,19 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         // Teardown sends an interrupt per open stream, and a write to a closed
         // socket waits out the client's 1s interrupt timeout before reconnecting.
         // Requests still go through, so they fail with the protocol error.
-        Effect.map((protocol) => ({
-          ...protocol,
-          send: (clientId, request, transferables) =>
+        // `send` is typed as the protocol's own, so an app whose typecheck reads this source
+        // (cloud-web's `tsc`) types its parameters without inferring them through `map`.
+        Effect.map((protocol) => {
+          const send: typeof protocol.send = (clientId, request, transferables) =>
             request._tag === "Request"
               ? Effect.sync(() => {
                   awaitingReply = true;
                 }).pipe(Effect.andThen(protocol.send(clientId, request, transferables)))
               : Deferred.isDoneUnsafe(disconnected)
                 ? Effect.void
-                : protocol.send(clientId, request, transferables),
-        })),
+                : protocol.send(clientId, request, transferables);
+          return { ...protocol, send };
+        }),
       ),
     ).pipe(
       Layer.provide(
