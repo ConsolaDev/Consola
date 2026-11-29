@@ -49,11 +49,13 @@ export interface ReplayHost {
  * Starts a replay host for `sessionId` in the caller's scope, which stops it (SIGTERM) and checks
  * the machine's CLI calls as it closes. With `passPublicKeyFile` (an Ed25519 public key, SPKI PEM)
  * it is no `--dev` host: it takes the passes that key's private half signs, as a cloud session's
- * host takes the cell's, and prints no pass of its own.
+ * host takes the cell's, and prints no pass of its own. With `paceMs`, each of the fixture's
+ * recorded frames waits that long before it is emitted (`CONSOLA_TEST_REPLAY_PACE_MS`), so a turn
+ * streams for a while.
  */
 export const startReplayHost = Effect.fn('startReplayHost')(function* (
   sessionId: string,
-  options: { readonly passPublicKeyFile?: string } = {},
+  options: { readonly passPublicKeyFile?: string; readonly paceMs?: number } = {},
 ) {
   const keyed = options.passPublicKeyFile !== undefined;
   const root = mkdtempSync(join(tmpdir(), 'consola-conversation-client-host-'));
@@ -66,6 +68,7 @@ export const startReplayHost = Effect.fn('startReplayHost')(function* (
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of cliVariablesIn(env)) delete env[name];
   Object.assign(env, homeVariables(home), { PATH: pathWith(bin) });
+  if (options.paceMs !== undefined) env.CONSOLA_TEST_REPLAY_PACE_MS = String(options.paceMs);
 
   const child = spawn(
     process.execPath,

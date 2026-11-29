@@ -11,7 +11,10 @@
  * names it, or its first frame would not match the recording. With
  * `CONSOLA_TEST_SESSION_STOP=hangs`, the session's thread never finishes closing, as a provider
  * session whose stop hangs; with `CONSOLA_TEST_EVENT_STREAM=ends`, the stream that keeps the
- * thread's snapshot current ends at once (`endEventsAfter`).
+ * thread's snapshot current ends at once (`endEventsAfter`); with
+ * `CONSOLA_TEST_REPLAY_PACE_MS=<n>`, each recorded frame waits n ms before it is emitted
+ * (`afterMs`), so a turn streams for a while (`@consola/conversation-client`'s `gateway.test.ts`
+ * swaps its socket mid-turn).
  */
 import type { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
@@ -23,6 +26,20 @@ import { loadReplay, replayClaudeDriver, withState } from './replay.ts';
 const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
 const stopHangsForTests = process.env.CONSOLA_TEST_SESSION_STOP === 'hangs';
 const eventStreamEnds = process.env.CONSOLA_TEST_EVENT_STREAM === 'ends';
+const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
+
+/** `transcript` with every recorded frame waiting `paceMs` before it is emitted. */
+const paced = <T extends { readonly entries: ReadonlyArray<{ readonly type: string }> }>(
+  transcript: T,
+): T =>
+  paceMs > 0
+    ? ({
+        ...transcript,
+        entries: transcript.entries.map((entry) =>
+          entry.type === 'emit_inbound' ? { ...entry, afterMs: paceMs } : entry,
+        ),
+      } as T)
+    : transcript;
 
 /** `runtime`, its threads' close hanging: each `open` leaves a finalizer that never returns. */
 const withHangingStop = (
@@ -47,7 +64,7 @@ runHostProcess(
     return yield* withState((stateDir) =>
       sessionCommand([...argv, '--cwd', cwd, '--state-dir', stateDir], (options) => {
         const runtime = ThreadRuntime.layerForTests(options, {
-          drivers: [replayClaudeDriver(transcript)],
+          drivers: [replayClaudeDriver(paced(transcript))],
           ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }),
           ...(eventStreamEnds ? { endEventsAfter: 0 } : {}),
         });
