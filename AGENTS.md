@@ -819,7 +819,9 @@ binary as the person, so:
   the frame cap, a conversation run through `conversation-client` in a test
   window, `machineConversation.test.ts`), which main's CommonJS resolution
   cannot, so `tsconfig.main.json` leaves them out and
-  `tsconfig.machine-tests.json` checks them.
+  `tsconfig.machine-tests.json` checks them. The desktop E2E
+  `machine-host.spec.ts` runs the port's whole way in the real app, over a
+  stand-in host (`tests/fixtures/machine-host.cjs`).
 
 ### Pages Live in One Place
 
