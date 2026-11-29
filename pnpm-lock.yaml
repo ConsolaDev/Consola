@@ -1050,6 +1050,9 @@ importers:
       '@consola/conversation':
         specifier: workspace:*
         version: link:../conversation
+      '@consola/conversation-client':
+        specifier: workspace:*
+        version: link:../conversation-client
       '@consola/host':
         specifier: workspace:*
         version: link:../host
@@ -1068,9 +1071,6 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.17
         version: 0.5.17
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../../vendor/t3code/packages/contracts
       '@types/node':
         specifier: 'catalog:'
         version: 24.12.4
