@@ -154,7 +154,9 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   CON-236): t3's is built as its layer is, and building it probes the `codex`
   on the `PATH` (`reuseLocal`). The lazy one answers its managed folder and
   its compatibility (the host's policy, which an unmanaged Codex alone reads)
-  without building it, and builds it once, in its layer's scope, for the rest.
+  without building it, and builds it once for the rest, in a fiber of its
+  layer's scope: a caller that is interrupted only stops waiting, so no build
+  is left half done (an install it started still running) for a second one.
 - The client version Codex is told at `initialize` is a constant,
   `CODEX_CLIENT_VERSION` (`0.1.13`, t3's server version at the last copy,
   which it read from the server's `package.json`).

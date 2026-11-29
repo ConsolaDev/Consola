@@ -1084,18 +1084,22 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
  * `codex app-server --help`), so a host that may run Codex runs no `codex` until it is asked.
  * The managed folder and the compatibility policy read nothing of the machine, so they answer
  * without building it: an unmanaged Codex instance reads only its compatibility, and never
- * builds it. The service is built once, with the services and scope this was made with.
+ * builds it. The service is built once, with the services this was made with, in a fiber of
+ * this scope's own: a caller that is interrupted only stops waiting, so a build never stops
+ * half done (an install it started still running) for a second build to prune.
  */
 export const makeLazyCodexInstallation = Effect.fn("makeLazyCodexInstallation")(function* (
   options: CodexInstallationOptions,
 ) {
   const host = yield* ProviderHost.ProviderHost;
   const path = yield* Path.Path;
+  const scope = yield* Effect.scope;
   const services =
     yield* Effect.context<Effect.Services<ReturnType<typeof makeCodexInstallation>>>();
-  const built = yield* Effect.cached(
-    makeCodexInstallation(options).pipe(Effect.provideContext(services)),
+  const building = yield* Effect.cached(
+    Effect.forkIn(makeCodexInstallation(options).pipe(Effect.provideContext(services)), scope),
   );
+  const built = Effect.flatMap(building, Fiber.join);
   return CodexInstallation.of({
     managedDirectory: managedDirectoryIn(path, options.baseDir),
     resolve: Effect.fn("LazyCodexInstallation.resolve")(function* () {
