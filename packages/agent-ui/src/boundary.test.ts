@@ -83,7 +83,7 @@ describe('the licence boundary', () => {
     expect(crossing(own, '../../../apps/desktop/src/shared/constants.ts')).toBe(
       'imports a path under apps/ (AGPL)',
     );
-    expect(crossing(own, '../../host/src/bin.ts')).toBe('imports @consola/host (AGPL)');
+    expect(crossing(own, '../../host/src/session/bin.ts')).toBe('imports @consola/host (AGPL)');
     expect(crossing(own, '~/components/ChatView')).toBeNull();
     expect(crossing(own, './index.ts')).toBeNull();
     // src/testing/ is for the tests: shipped code that imports it carries @consola/host in.
