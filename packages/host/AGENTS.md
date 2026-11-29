@@ -106,7 +106,11 @@ needs it yet, and no core ring may reach it.
   `CONSOLA_TEST_STATE_DIR` (where the orchestration saves the app's document,
   `userdata/attachments/<id>.html`); `rpcServer.test.ts` and
   `@consola/conversation-ui`'s browser tests (`src/testing/hostSession.ts`)
-  use both.
+  use both. `rpcServer.test.ts` also sends an MCP app's message (`context.app`)
+  over the socket, as `@consola/conversation-client`'s `sendAppMessage` does,
+  against a `simple` replay whose recorded prompt is replaced by the exact
+  text Claude must be offered (the line naming the app, then the app's words
+  fenced and quoted): the replay fails the turn on any other offer.
 
   `@consola/agent-ui`'s browser tests use it too, by path, so a change here can
   break them: their global setup (`packages/agent-ui/src/testing/hostSession.ts`)
