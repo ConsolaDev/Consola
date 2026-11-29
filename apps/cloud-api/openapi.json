@@ -2523,6 +2523,129 @@
         "additionalProperties": false,
         "description": "Exactly these two fields: a body naming anything else, a workspace above all, is refused."
       },
+      "CloudSessionRecord": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": false,
+            "description": "Consola holds no part of a record for the session: none was copied out yet, or none ever will be."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "copying"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": false,
+            "description": "The runner is copying the record out, and has not sealed it yet."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "sealed"
+                ]
+              },
+              "sealedBy": {
+                "type": "string",
+                "enum": [
+                  "runner",
+                  "consola"
+                ],
+                "description": "`runner`: its runner sealed it. `consola`: Consola sealed it itself, for a copy it refused (`refusal`) or one no runner will seal (its runner restarted, or gave the copy up), with what it held."
+              },
+              "refusal": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why Consola refused the copy and sealed it, such as the size cap; null when it refused nothing."
+              },
+              "record": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "The record, as its sealer wrote it: `@consola/runner-protocol`'s frame (`format`, `version`, `threadId`, `startedAt`, `events`, `appDocuments`, `endedAt`, `cutOff`), whose `events` only a reader of a conversation's items opens (`@consola/conversation`'s envelope). Its `cutOff` says whether it is whole. Consola never opens it."
+              },
+              "droppedAppDocuments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DroppedAppDocument"
+                }
+              }
+            },
+            "required": [
+              "state",
+              "sealedBy",
+              "refusal",
+              "record",
+              "droppedAppDocuments"
+            ],
+            "additionalProperties": false,
+            "description": "The whole record, sealed."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unreadable"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why: names the field, never what it held."
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "description": "Sealed, but its parts could not be put together into a record."
+          }
+        ],
+        "description": "An ended session's record, as its runner copied it out of the sandbox: none, being copied, sealed, or unreadable."
+      },
+      "DroppedAppDocument": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "Its place among the documents the record's batches named, from 0."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why: names the field, never what it held."
+          }
+        },
+        "required": [
+          "index",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "description": "An MCP app document the record leaves out, as its reader would: its tool shows as a plain row."
+      },
       "CloudSessionPass": {
         "type": "object",
         "properties": {
@@ -7795,6 +7918,163 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CloudSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller sees no such session: none, another person's or another workspace's, as if it did not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-sessions/{sessionId}/record": {
+      "get": {
+        "summary": "The record of one of the caller's own cloud sessions, or of one of the workspace's agent runs",
+        "description": "What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. Read it again while it is `none` or `copying`; a `sealed` or `unreadable` record never changes.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session's record, as Consola holds it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudSessionRecord"
                 }
               }
             }

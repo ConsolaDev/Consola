@@ -1002,3 +1002,140 @@ describe('the dependency rule', () => {
     ]);
   });
 });
+
+/**
+ * The packages that read or drive a conversation's items: the conversation's own
+ * (`@consola/conversation`, `@consola/conversation-client`, `@consola/conversation-ui`…), t3's
+ * orchestration, every harness (`@consola/harness-*`), the agent CLIs' own protocols and the chat
+ * a page mounts. The app keeps an ended session's record as opaque JSON and reads only its frame,
+ * with `@consola/runner-protocol` (`company/domain/sessionRecord.ts`), so a new kind of item needs
+ * no deploy of the app. None may be imported from any file, tests included, by any spelling, nor
+ * be a dependency of the app or of a workspace package it depends on. A name ending in `-*` names
+ * every package whose name starts so.
+ */
+const CONVERSATION_PACKAGES = [
+  '@consola/conversation',
+  '@consola/conversation-*',
+  '@consola/orchestration',
+  '@consola/orchestration-*',
+  '@consola/harness-*',
+  '@consola/acp-protocol',
+  '@consola/codex-protocol',
+  '@consola/agent-ui',
+];
+
+/** Their folders in the workspace, so a path into one is refused as the package is. */
+const CONVERSATION_FOLDERS =
+  /(?:^|\/)packages\/(?:conversation(?:-[^/]+)?|orchestration(?:-[^/]+)?|harness-[^/]+|acp-protocol|codex-protocol|agent-ui)(?:\/|$)/;
+
+/** Whether `specifier` names one of `CONVERSATION_PACKAGES`, or a path into one's folder. */
+function readsConversations(specifier: string): boolean {
+  if (CONVERSATION_FOLDERS.test(specifier)) return true;
+  const name = packageName(specifier);
+  return CONVERSATION_PACKAGES.some((pattern) =>
+    pattern.endsWith('-*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern,
+  );
+}
+
+type Manifest = { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+
+/** Every workspace package's manifest, by its name: each folder in `apps/` and `packages/`. */
+function workspaceManifests(): Map<string, Manifest> {
+  const root = join(SRC, '..', '..', '..');
+  const manifests = new Map<string, Manifest>();
+  for (const group of ['apps', 'packages']) {
+    for (const entry of readdirSync(join(root, group), { withFileTypes: true })) {
+      const path = join(root, group, entry.name, 'package.json');
+      if (!existsSync(path)) continue;
+      const manifest = JSON.parse(readFileSync(path, 'utf8')) as Manifest & { name: string };
+      manifests.set(manifest.name, manifest);
+    }
+  }
+  return manifests;
+}
+
+/**
+ * Every package the app depends on, its development dependencies included, and every package a
+ * workspace package among them depends on in turn, at runtime.
+ */
+function dependencyClosure(): Set<string> {
+  const manifests = workspaceManifests();
+  const app = manifests.get('@consola/cloud-api');
+  if (!app) throw new Error('the app has no manifest');
+  const seen = new Set<string>();
+  const visit = (names: string[]): void => {
+    for (const name of names) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      visit(Object.keys(manifests.get(name)?.dependencies ?? {}));
+    }
+  };
+  visit([...Object.keys(app.dependencies ?? {}), ...Object.keys(app.devDependencies ?? {})]);
+  return seen;
+}
+
+describe('no conversation package', () => {
+  it('is imported by any file, tests included', () => {
+    const imports = sourceFiles().flatMap((file) =>
+      importsOf(readFileSync(join(SRC, file), 'utf8'), file)
+        .filter(readsConversations)
+        .map((specifier) => `${file} imports ${specifier}`),
+    );
+    expect(imports).toEqual([]);
+  });
+
+  it('is a dependency of the app, or of a workspace package it depends on', () => {
+    const closure = dependencyClosure();
+    expect(closure).toContain('@consola/runner-protocol');
+    expect(closure).toContain('@consola/factory-spec');
+    expect([...closure].filter(readsConversations)).toEqual([]);
+  });
+
+  it('is among the packages the app may import', () => {
+    expect([...SHARED_PACKAGES].filter(readsConversations)).toEqual([]);
+  });
+
+  it('is missed among the packages the workspace holds', () => {
+    const packages = [...workspaceManifests().keys()].filter(readsConversations);
+    expect(packages).toEqual(
+      expect.arrayContaining([
+        '@consola/agent-ui',
+        '@consola/conversation',
+        '@consola/harness-core',
+        '@consola/harness-testing',
+      ]),
+    );
+    expect(packages).not.toContain('@consola/runner-protocol');
+  });
+
+  it.each([
+    '@consola/conversation',
+    '@consola/conversation/conversationRecord',
+    '@consola/conversation-client',
+    '@consola/conversation-ui/styles.css',
+    '@consola/orchestration',
+    '@consola/harness-core',
+    '@consola/harness-claude',
+    '@consola/harness-testing/replay',
+    '@consola/codex-protocol',
+    '../../../../packages/conversation/src/conversationRecord.js',
+    '../../../packages/harness-codex/src/index.js',
+  ])('escapes the check, nor the dependency rule anywhere, as %s', (specifier) => {
+    expect(readsConversations(specifier)).toBe(true);
+    for (const file of ['compose.ts', 'company/domain/x.ts', 'company/adapters/http/x.test.ts']) {
+      expect(violationsOf(file, `import x from '${specifier}';`)).toEqual([
+        `${file} imports ${specifier}`,
+      ]);
+    }
+  });
+
+  it.each([
+    '@consola/runner-protocol',
+    '@consola/factory-spec',
+    'conversation',
+    './conversationRecords.js',
+    '../persistence/conversationRecords.js',
+  ])('is %s', (specifier) => {
+    expect(readsConversations(specifier)).toBe(false);
+  });
+});
