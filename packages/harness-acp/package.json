@@ -59,6 +59,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",

@@ -7,9 +7,9 @@ const setupFile = (name: string): string =>
 // The package's tests are plain files under src/. They ran under t3's root config
 // (`vendor/t3code/vite.config.ts`) before the fork, so this keeps its test settings, as
 // harness-core's and harness-testing's do: a node environment, its timeouts, the timers it fakes,
-// no retries, and its setup files, copied into src/testing/ (a long temporary folder on Windows,
-// no provider credential or T3 state from the shell that runs them). t3's third, which unsets an
-// inherited GIT_DIR, is left out: nothing here runs git.
+// no retries, and its setup files, in src/testing/ (a long temporary folder on Windows, no
+// provider credential or T3 state from the shell that runs them, no inherited GIT_DIR, unset by
+// harness-testing's gitRepositoryEnv).
 export default defineConfig({
   test: {
     environment: 'node',
@@ -36,6 +36,6 @@ export default defineConfig({
         'cancelIdleCallback',
       ],
     },
-    setupFiles: [setupFile('longTempDir.ts'), setupFile('providerEnv.ts')],
+    setupFiles: [setupFile('longTempDir.ts'), setupFile('providerEnv.ts'), setupFile('gitEnv.ts')],
   },
 });

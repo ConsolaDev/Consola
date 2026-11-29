@@ -20,8 +20,8 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * Every Effect key it declares starts with the package's name. Tests (and `testing/`, their setup)
  * may also import the package's `devDependencies`, and of the workspace's test kits only
- * `@consola/harness-testing`; no file, tests included, leaves `src/`, and no source file imports
- * test code.
+ * `@consola/harness-testing` (the setup's `gitEnv.ts` reads its `gitRepositoryEnv`); no file,
+ * tests included, leaves `src/`, and no source file imports test code.
  */
 
 const SRC = import.meta.dirname;
@@ -33,7 +33,7 @@ const WORKSPACE_ALLOWED = [
   '@consola/conversation',
   '@consola/harness-core',
 ];
-/** The workspace package tests may import besides, once listed in `devDependencies`. */
+/** The workspace package tests and their setup may import besides, a devDependency. */
 const WORKSPACE_ALLOWED_IN_TESTS = ['@consola/harness-testing'];
 /** The other packages a source file may import, by their names or any module of theirs. */
 const PACKAGES_ALLOWED = ['diff', 'effect'];
@@ -308,6 +308,9 @@ describe('the package is the shared ACP adapter, over harness-core, the wire and
     ['server/clientTerminals.test.ts', 'node:os', true],
     ['server/clientTerminals.test.ts', '@consola/harness-testing/fakeCli', true],
     ['testing/longTempDir.ts', '@consola/harness-core/server/HostProcess', true],
+    ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
+    ['testing/gitEnv.ts', '@consola/harness-testing/src/gitRepositoryEnv.ts', false],
+    ['testing/gitEnv.ts', '@t3tools/shared/testing/gitRepositoryEnv', false],
     ['server/adapter.test.ts', 'jose', false],
     ['server/adapter.test.ts', '@t3tools/shared', false],
     ['server/adapter.test.ts', '@consola/harness-grok/server', false],

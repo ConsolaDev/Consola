@@ -90,11 +90,12 @@ these changes:
   it among the devDependencies, though the source imports it);
   `contracts` and `shared` are gone, and `@effect/platform-node`, which only
   tests use, stays a devDependency.
-- **New:** `src/testing/`, copies of two of the setup files t3's root test
-  config ran for the package (`longTempDir.ts`, `providerEnv.ts`; its third,
-  `gitEnv.ts`, is left out: nothing here runs git), as harness-core has;
-  `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json` (below);
-  `src/boundary.test.ts` (below).
+- **New:** `src/testing/`, the setup files t3's root test config ran for the
+  package: copies of `longTempDir.ts` and `providerEnv.ts`, as harness-core
+  has, and `gitEnv.ts`, which unsets an inherited `GIT_DIR` with
+  `@consola/harness-testing/gitRepositoryEnv` rather than another copy of
+  `shared`'s; `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json`
+  (below); `src/boundary.test.ts` (below).
 
 Names, tags, error classes and log labels are t3's until 42.51 (CON-219).
 
@@ -117,9 +118,10 @@ Names, tags, error classes and log labels are t3's until 42.51 (CON-219).
   that exist, each under its own name, with no root.
 
 Tests and `src/testing/` may also import the package's `devDependencies` and,
-of the workspace's test kits, `@consola/harness-testing` (list it in
-`devDependencies` first). None does today: `provider-acp`'s tests never used
-`provider-testing`, and each builds what it needs (a terminal runs Node itself,
+of the workspace's test kits, `@consola/harness-testing`, a devDependency (CI's
+`lint` job fails a package that lists it anywhere else). Today only the setup
+reads it (`gitEnv.ts`): `provider-acp`'s tests never used `provider-testing`,
+and each builds what it needs (a terminal runs Node itself,
 `process.execPath`).
 
 So an ACP harness that imports this package reaches nothing its own boundary
