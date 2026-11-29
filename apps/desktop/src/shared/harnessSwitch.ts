@@ -39,3 +39,13 @@ export interface HarnessSwitchResult {
   mode: HarnessSwitchMode;
   summary: string;
 }
+
+/**
+ * Whether a session offers Switch harness: an interactive session in a terminal. A conductor
+ * stays on its harness, and a conversation on the machine host (`onMachineHost`, 42.39) has no
+ * terminal to move and no transcript under its id to carry, so neither is offered the switch.
+ * Main refuses both in words, should one ask (`HarnessSwitcher`).
+ */
+export function offersHarnessSwitch(session: Pick<Session, 'kind' | 'onMachineHost'>): boolean {
+  return session.kind === 'interactive' && session.onMachineHost !== true;
+}
