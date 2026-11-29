@@ -86,6 +86,29 @@ describe('checkMcpDraft', () => {
     expect(checkMcpDraft({ ...draft, name: 'consola' }, false).name).toContain('`consola`');
   });
 
+  it('refuses the headers the relay sets itself, as the API does', () => {
+    for (const header of ['content-type', 'Accept', 'last-event-id', 'proxy-authorization']) {
+      expect(checkMcpDraft({ ...draft, header }, false).header).toBe(
+        `Consola sets \`${header.toLowerCase()}\` itself: name another header.`,
+      );
+    }
+    expect(checkMcpDraft({ ...draft, header: 'X-Api-Key' }, false)).toEqual({});
+  });
+
+  it('refuses a key the relay could not send, as the API does', () => {
+    for (const apiKey of [
+      'sk-\u00a0sprocket',
+      'sk-\u200bsprocket',
+      'sk-sprocket\u00e9',
+      'sk-\u0000a',
+    ]) {
+      expect(checkMcpDraft({ ...draft, apiKey }, false).apiKey).toBe(
+        'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.',
+      );
+    }
+    expect(checkMcpDraft({ ...draft, apiKey: 'sk sprocket\t1~' }, false)).toEqual({});
+  });
+
   it('checks the key: a line break, its length, and empty only when editing', () => {
     expect(checkMcpDraft({ ...draft, apiKey: 'a\nb' }, false).apiKey).toContain('line break');
     expect(checkMcpDraft({ ...draft, apiKey: 'a'.repeat(4097) }, false).apiKey).toContain('4096');

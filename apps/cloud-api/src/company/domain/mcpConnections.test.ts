@@ -104,6 +104,10 @@ describe('mcpDraftProblems', () => {
       'mcp-protocol-version',
       'proxy-authorization',
       'bad header',
+      // The relay sets these on the requests it sends: a credential named so never reaches it.
+      'content-type',
+      'Accept',
+      'last-event-id',
     ]) {
       expect(mcpDraftProblems({ ...draft, header }, strict).map((p) => p.field)).toContain(
         'header',
@@ -117,6 +121,28 @@ describe('mcpDraftProblems', () => {
       expect(mcpDraftProblems({ ...draft, apiKey }, strict).map((p) => p.field)).toContain(
         'apiKey',
       );
+    }
+  });
+
+  it('refuses a key the relay could not send: anything but visible ASCII, space and tab', () => {
+    for (const apiKey of [
+      'lin_api_\u00a0sprocket',
+      'lin_api_\u200bsprocket',
+      'lin_api_sprocket\u00e9',
+      'lin_api_\u0000sprocket',
+      'lin_api_\u001bsprocket',
+      'lin_api_\u007fsprocket',
+    ]) {
+      expect(mcpDraftProblems({ ...draft, apiKey }, strict)).toEqual([
+        {
+          field: 'apiKey',
+          message:
+            'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.',
+        },
+      ]);
+    }
+    for (const apiKey of ['lin_api_sprocket~!@#$%^&*()', 'sprocket key\twith tab and space']) {
+      expect(mcpDraftProblems({ ...draft, apiKey }, strict)).toEqual([]);
     }
   });
 
@@ -206,7 +232,7 @@ describe('resolveAgentServers', () => {
   it('gives a bare name the read-only tools of the checked list', () => {
     const out = resolveAgentServers([{ name: 'linear' }], [avail('linear', 'read', linear)]);
     expect(out).toEqual({
-      resolved: [{ name: 'linear', connectionId: 'c-linear', tools: ['get_issue'] }],
+      resolved: [{ name: 'linear', connectionId: 'c-linear', tools: ['get_issue'], bare: true }],
       problems: [],
     });
   });
@@ -217,6 +243,7 @@ describe('resolveAgentServers', () => {
       [avail('linear', 'write', linear)],
     );
     expect(out.resolved[0]?.tools).toEqual(['get_issue', 'save_comment']);
+    expect(out.resolved[0]?.bare).toBe(false);
     expect(out.problems).toEqual([]);
   });
 

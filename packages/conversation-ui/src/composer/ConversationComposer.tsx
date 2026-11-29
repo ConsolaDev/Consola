@@ -1,0 +1,335 @@
+/**
+ * Where the person writes, below the timeline: it sends a message, queues one while a turn runs,
+ * stops a running turn, and answers what a turn waits on (an approval, an agent's questions), each
+ * as one of `conversation-client`'s commands through the runner the app hands in (`runner.ts`). It
+ * opens no connection, and the host checks every command again: one it does not offer is refused,
+ * and the composer shows the host's words.
+ *
+ * - **Keys.** Enter sends, Shift+Enter breaks the line, and Enter while an input method composes
+ *   a character is the method's, as the desktop's prompt composer reads them.
+ * - **The keyboard.** It never takes the keyboard as it mounts unless the app says the person asked
+ *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, a request
+ *   once it is answered), the keyboard moves to the message box rather than to the page. A button
+ *   whose command is on its way, or that has nothing to send, is `aria-disabled`, never
+ *   `disabled`, which would drop the keyboard to the page.
+ * - **Text.** The person's message is sent as the text they typed, in a `<textarea>`: it is never
+ *   read or drawn as HTML. One over t3's length limit is refused before it is sent (`tooLong`).
+ * - **Ids.** Each message and command id is the composer's own (`ids.ts`). A message that was not
+ *   confirmed (the host refused it, or did not answer within 60 seconds) stays in the box with the
+ *   reason, and sending it again unchanged sends the same command and message ids, so a message
+ *   the host did take runs once; an edit makes it a new message. The app may hold the draft
+ *   (`draft.ts`), so both survive the view unmounting.
+ * - **Ended.** A conversation whose session has ended, or one read from its stored record, shows
+ *   no composer, only a line saying so.
+ * - **Not offered here:** attachments (the host stores none, and a message's images inside one
+ *   socket frame would pass the frame's limit: they need an upload path of their own), `@`
+ *   mentions of models or threads (a session's host serves its one thread, and a model picker is
+ *   the app's), and steering a running turn.
+ */
+import type {
+  ModelSelection,
+  OrchestrationV2ThreadProjection,
+  ThreadId,
+} from '@consola/conversation';
+import type { StartThreadTurnInput } from '@consola/conversation-client/operations';
+import { resolveComposerDispatchMode } from '@consola/conversation-client/state/composer-dispatch';
+import type { ConversationPhase } from '@consola/conversation-client/state/conversation';
+import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
+import { Button } from '@radix-ui/themes';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
+
+import { EMPTY_DRAFT, confirmed, refused, sent, tooLong, typed } from './draft.ts';
+import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
+import { composerFacts } from './facts.ts';
+import type { PendingRequest } from './facts.ts';
+import { newCommandId, newMessageId } from './ids.ts';
+import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
+import type { ComposerCommandRunner } from './runner.ts';
+import { useCommand } from './runner.ts';
+import { unavailable } from './unavailable.ts';
+
+/** What the line says where a conversation that has ended would have its composer. */
+export const ENDED_LINE =
+  'This conversation has ended: it can be read, but it takes no more messages.';
+
+export interface ConversationComposerProps {
+  /** The thread the session's host serves (`ConversationState.threadId`). */
+  readonly threadId: ThreadId;
+  /** The thread as `conversation-client` holds it (`ConversationState.stream.projection`). */
+  readonly projection: OrchestrationV2ThreadProjection | null;
+  /**
+   * Where the conversation stands (`ConversationState.phase`): `live` by default; `ended` or
+   * `stored` shows no composer.
+   */
+  readonly phase?: ConversationPhase | undefined;
+  /** How following the host stands, while live (`ConversationState.thread`). */
+  readonly status?: ConversationThreadStatus | null | undefined;
+  /** Runs each command on the conversation's host (`ComposerCommandRunner`). */
+  readonly runCommand: ComposerCommandRunner;
+  /** The model the next message runs on, when the app lets the person pick one; else the thread's. */
+  readonly modelSelection?: ModelSelection | undefined;
+  /**
+   * The draft, when the app holds it (per session, so it outlives the view): the box's text and
+   * the message not yet confirmed. Left out, the composer holds its own, lost as it unmounts.
+   */
+  readonly draft?: ComposerDraft | undefined;
+  /**
+   * Each change to the draft, as an updater of the draft the app holds when it is called: a send
+   * that settles after the view unmounted calls it too. With `draft`, the app applies it.
+   */
+  readonly onDraftChange?: ((update: DraftUpdate) => void) | undefined;
+  /** Takes the keyboard as it mounts. Only when the person asked for it (a new conversation). */
+  readonly autoFocus?: boolean | undefined;
+  /** The message box's name for a screen reader. */
+  readonly 'aria-label'?: string | undefined;
+}
+
+/**
+ * Moves the keyboard to `target` when the element `node` holds goes away while the keyboard is in
+ * it: run as the element's layout effect is cleaned up, before React removes it from the page.
+ */
+function useReturnsFocus(node: RefObject<HTMLElement | null>, target: () => void): void {
+  useLayoutEffect(() => {
+    const element = node.current;
+    return () => {
+      if (element?.contains(element.ownerDocument.activeElement) === true) target();
+    };
+  }, [node, target]);
+}
+
+/** Something that goes away on its own (a request once answered, Stop once the turn ends). */
+function Removable({
+  children,
+  className,
+  onRemovedWithFocus,
+}: {
+  readonly children: ReactNode;
+  readonly className: string;
+  readonly onRemovedWithFocus: () => void;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+  useReturnsFocus(node, onRemovedWithFocus);
+  return (
+    <div className={className} ref={node}>
+      {children}
+    </div>
+  );
+}
+
+function RequestCard({
+  request,
+  threadId,
+  runCommand,
+}: {
+  readonly request: PendingRequest;
+  readonly threadId: ThreadId;
+  readonly runCommand: ComposerCommandRunner;
+}) {
+  return request.kind === 'approval' ? (
+    <ApprovalCard request={request} runCommand={runCommand} threadId={threadId} />
+  ) : (
+    <QuestionsCard request={request} runCommand={runCommand} threadId={threadId} />
+  );
+}
+
+/** What the queue's heading says. */
+function queueHeading(count: number, held: boolean): string {
+  if (held) {
+    return count === 1
+      ? 'Held since the turn was stopped: it runs with the next message you send'
+      : `${count} held since the turn was stopped: they run with the next message you send`;
+  }
+  return count === 1 ? 'Queued for after this turn' : `${count} queued for after this turn`;
+}
+
+export function ConversationComposer({
+  threadId,
+  projection,
+  phase = 'live',
+  status,
+  runCommand,
+  modelSelection,
+  draft: heldDraft,
+  onDraftChange,
+  autoFocus = false,
+  'aria-label': ariaLabel = 'Message',
+}: ConversationComposerProps) {
+  const facts = useMemo(() => composerFacts(projection), [projection]);
+  const [ownDraft, setOwnDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
+  const draft = heldDraft ?? ownDraft;
+  const holdsOwnDraft = heldDraft === undefined;
+  const changeDraft = useCallback(
+    (update: DraftUpdate) => {
+      if (holdsOwnDraft) setOwnDraft(update);
+      onDraftChange?.(update);
+    },
+    [holdsOwnDraft, onDraftChange],
+  );
+  // Said once a send is refused for its length, until the person types again.
+  const [lengthRefused, setLengthRefused] = useState(false);
+  const message = useCommand(runCommand);
+  const stop = useCommand(runCommand);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const hintId = useId();
+  const focusBox = useCallback(() => box.current?.focus(), []);
+  // Read as it mounts only: a later change of `autoFocus` takes nothing.
+  const focusOnMount = useRef(autoFocus);
+
+  useEffect(() => {
+    // The person asked for the composer: it takes the keyboard once, as it mounts.
+    if (focusOnMount.current) box.current?.focus();
+  }, []);
+
+  if (phase !== 'live') {
+    return (
+      <div className="consola-conversation cui-composer" data-composer="ended">
+        <p className="cui-composer-ended">{ENDED_LINE}</p>
+      </div>
+    );
+  }
+
+  const text = draft.text.trim();
+  const ready = projection !== null && status !== 'failed';
+  const canSend = ready && text.length > 0 && !message.busy;
+  const resending = draft.unconfirmed !== null && draft.unconfirmed.text === text;
+  const lengthProblem = lengthRefused ? tooLong(text) : null;
+
+  /** The message for `body`, as the host will be sent it: new ids, and how it runs now. */
+  const messageFor = (body: string): UnconfirmedMessage => {
+    let command: StartThreadTurnInput = {
+      threadId,
+      commandId: newCommandId(),
+      message: { messageId: newMessageId(), role: 'user', text: body, attachments: [] },
+      dispatchMode: resolveComposerDispatchMode({
+        running: facts.running,
+        alternateModifier: false,
+        activeTurnDefault: 'queue',
+      }),
+    };
+    if (facts.firstMessage) command = { ...command, titleSeed: body };
+    if (modelSelection !== undefined) command = { ...command, modelSelection };
+    return { text: body, command, reason: null };
+  };
+
+  const submit = async () => {
+    if (!canSend) return;
+    if (tooLong(text) !== null) {
+      setLengthRefused(true);
+      return;
+    }
+    // The same text again, unconfirmed, is the same message: the very command, its ids included.
+    const sending =
+      draft.unconfirmed !== null && draft.unconfirmed.text === text
+        ? draft.unconfirmed
+        : messageFor(text);
+    // This view's own `changeDraft`: the draft the message was sent from, even once unmounted.
+    const settle = changeDraft;
+    settle(sent(sending));
+    const outcome = await message.send({ type: 'send-message', input: sending.command });
+    if (outcome.sent) settle(confirmed(sending));
+    else if (outcome.reason !== null) settle(refused(sending, outcome.reason));
+  };
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submit();
+    focusBox();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // The input method's Enter picks a character; it sends nothing.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void submit();
+    }
+  };
+
+  const interrupt = () => {
+    if (projection === null) return;
+    void stop.send({
+      type: 'interrupt',
+      input: { threadId, projection, commandId: newCommandId() },
+    });
+  };
+
+  const refusal = draft.unconfirmed?.reason ?? null;
+
+  return (
+    <div className="consola-conversation cui-composer" data-composer="live">
+      {facts.requests.map((request) => (
+        <Removable
+          className="cui-composer-removable"
+          key={request.item.requestId}
+          onRemovedWithFocus={focusBox}
+        >
+          <RequestCard request={request} runCommand={runCommand} threadId={threadId} />
+        </Removable>
+      ))}
+      {facts.queued.length === 0 ? null : (
+        <section aria-label="Queued messages" className="cui-composer-queue">
+          <div className="cui-item-detail">
+            {queueHeading(facts.queued.length, facts.queueHeld)}
+          </div>
+          <ol className="cui-composer-queued">
+            {facts.queued.map((item) => (
+              <li className="cui-composer-queued-message" key={item.id}>
+                {item.text}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <form aria-busy={message.busy} className="cui-composer-form" onSubmit={onSubmit}>
+        <textarea
+          aria-describedby={hintId}
+          aria-label={ariaLabel}
+          className="cui-composer-input"
+          onChange={(event) => {
+            changeDraft(typed(event.currentTarget.value));
+            setLengthRefused(false);
+          }}
+          onKeyDown={onKeyDown}
+          placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
+          readOnly={message.busy}
+          ref={box}
+          rows={2}
+          value={draft.text}
+        />
+        {refusal === null && lengthProblem === null ? null : (
+          <div className="cui-composer-error" role="alert">
+            {lengthProblem ?? refusal}
+          </div>
+        )}
+        {stop.error === null ? null : (
+          <div className="cui-composer-error" role="alert">
+            {stop.error}
+          </div>
+        )}
+        <div className="cui-composer-actions">
+          <span className="cui-composer-hint" id={hintId}>
+            Enter sends, Shift+Enter starts a new line.
+          </span>
+          {facts.running ? (
+            <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
+              <Button
+                {...unavailable(stop.busy)}
+                color="gray"
+                onClick={interrupt}
+                size="2"
+                type="button"
+                variant="soft"
+              >
+                Stop
+              </Button>
+            </Removable>
+          ) : null}
+          <Button {...unavailable(!canSend)} size="2" type="submit">
+            {resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send'}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

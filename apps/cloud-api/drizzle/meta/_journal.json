@@ -57,6 +57,13 @@
       "when": 1795926352868,
       "tag": "0007_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795938703190,
+      "tag": "0008_relay_token",
+      "breakpoints": true
     }
   ]
 }

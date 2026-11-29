@@ -7072,6 +7072,262 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/relay/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a run token reaches on a server, for the relay
+         * @description The relay asks for every MCP session it opens for a run, and again once its answer's `until` passes. The grant is read again at every ask: a grant removed or a connection deleted since answers `not_found`, and a grant lowered to read takes the write tools away. Nothing the run was not given as it started is ever added. The connection's health is not asked. The secret is checked before the body is read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RelayResolveRequest"];
+                };
+            };
+            responses: {
+                /** @description The run reaches the server. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RelayResolve"];
+                    };
+                };
+                /** @description A body of another shape. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <RELAY_SECRET>`, another secret, or no relay configured. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "relay_refused";
+                        };
+                    };
+                };
+                /** @description A token the app did not make, a server the run was not given, a connection gone or no longer granted to the run's factory, or none of the run's tools left under the checked list and the grant as they are now. The relay drops what it kept for the token. */
+                404: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The run's session ended: its token reaches nothing more. The relay drops what it kept for the token. */
+                410: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "ended";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The connection's key does not open (sealed under a key the app no longer has, or with no `CONNECTION_SECRETS_KEY`), so the connection reads `needs_reconnect`; or the database does not answer. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/relay/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The calls agents made through the relay
+         * @description The relay reports every few seconds. A call whose run, or whose connection, the app does not hold is dropped, not refused. A live tool list that differs from the connection's checked one is noted, so its page says the server's tools changed. The secret is checked before the body is read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RelayCalls"];
+                };
+            };
+            responses: {
+                /** @description Recorded. */
+                204: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not exactly `{ calls }`, each exactly a call, or more than 500 of them. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <RELAY_SECRET>`, another secret, or no relay configured. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "relay_refused";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The relay reports them again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -8374,6 +8630,59 @@ export interface components {
                 sessionId: string;
                 /** @description The person whose pass opened it: the pass's `sub`. */
                 personId: string;
+            }[];
+        };
+        /** @description Where a run reaches a server, with what credential and which tools. */
+        RelayResolve: {
+            /** @description The run's cloud session. */
+            sessionId: string;
+            workspaceId: string;
+            /** @description The factory the run is of. */
+            factoryId: string;
+            /** @description The connection the server resolved to. */
+            connectionId: string;
+            /** @description The server's address, as its connection holds it. */
+            url: string;
+            /** @description The headers that carry the connection's credential, to add to every request to `url`. Never logged, and never sent to a sandbox. */
+            headers: {
+                [key: string]: string;
+            };
+            /** @description The tools the run may call on this server: those it was given as it started (from the connection's checked tool list, the agents' files and the grant), narrowed by the grant as it is now, so a grant lowered to read keeps only the read-only ones. Never empty. The relay lists and admits these alone. */
+            tools: string[];
+            /** @description How long the relay may keep this answer, at most 60 seconds from now; then it asks again. */
+            until: string;
+        };
+        /** @description What a run token reaches on one server. */
+        RelayResolveRequest: {
+            /** @description The run's token, as its agent's CLI presented it to the relay. */
+            token: string;
+            /** @description The server's name, as the agent's file writes it and the relay's path holds it. */
+            server: string;
+        };
+        /** @description Calls agents made through the relay, never their arguments or results. */
+        RelayCalls: {
+            /** @description At most 500; a relay holding more reports them in more calls. */
+            calls: {
+                workspaceId: string;
+                /** @description The run's cloud session. */
+                sessionId: string;
+                connectionId: string;
+                /** @description The server's name, as the agent's file writes it. */
+                server: string;
+                /** @description The tool the agent called, at most 128 characters; null for a request that named none (a list), or a name MCP does not allow, which the relay reports as null. */
+                tool: string | null;
+                /** @description When the call started, as an ISO date. */
+                startedAt: string;
+                /** @description How long it took, in whole milliseconds. */
+                durationMs: number;
+                /** @enum {string} */
+                outcome: "ok" | "tool_error" | "refused" | "upstream_unreachable" | "timeout" | "too_large";
+                /** @description Why the relay refused it, as a `snake_case` code, when `outcome` is `refused`. */
+                refusal: string | null;
+                /** @description The size of what came back, in bytes. */
+                responseBytes: number;
+                /** @description The SHA-256, in hex, of the tool list this request read live, hashed as the probe hashes a checked one, dated by the list's `startedAt`; null for any other request. A hash on a call (`tool` set) is not noted. */
+                liveHash: string | null;
             }[];
         };
     };

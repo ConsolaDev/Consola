@@ -32,6 +32,8 @@ import {
   MCP_CONNECTION_ROUTES,
   registerMcpConnectionRoutes,
 } from './company/adapters/http/mcpConnections.js';
+import { RELAY_ROUTES, registerRelayRoutes } from './company/adapters/http/relay.js';
+import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
 import {
   registerSlackEventRoutes,
@@ -44,6 +46,9 @@ import { createRunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { createSlackStores } from './company/adapters/persistence/slackStores.js';
 import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
+import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
+import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
+import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
 import { linkTokens } from './company/adapters/slack/linkTokens.js';
 import { createSlackApi } from './company/adapters/slack/slackApi.js';
@@ -51,6 +56,7 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
+import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
@@ -66,7 +72,8 @@ import type { AppDatabase } from './persistence/database.js';
 
 /**
  * Every route the app serves through its contract, in the order `composeApi` registers them:
- * accounts', company's, GitHub's, Slack's, MCP connections', the session gateway's and the ring's health check.
+ * accounts', company's, GitHub's, Slack's, MCP connections', the session gateway's, the relay's and
+ * the ring's health check.
  * `openapi.test.ts` checks that the composed app serves these and nothing else but
  * `OUTSIDE_THE_CONTRACT`.
  */
@@ -78,6 +85,7 @@ export const ROUTES = [
   ...SLACK_EVENT_ROUTES,
   ...MCP_CONNECTION_ROUTES,
   ...GATEWAY_ROUTES,
+  ...RELAY_ROUTES,
   ...RING_ROUTES,
 ];
 
@@ -85,15 +93,18 @@ export const ROUTES = [
  * The paths Consola's origin check does not guard (`createFrontDoor`): every path under
  * Better Auth's `/api/auth/`, whose routes check their own trusted origins (`PUBLIC_URL`), as
  * they did before the apps merged; GitHub's webhook deliveries, exactly that path; every
- * factory's Slack events, under `SLACK_EVENTS_PATH_PREFIX`; and the session gateway's check of its
- * sockets, exactly that path. The last three carry no cookie and no Origin: the first two are
- * signed, and the gateway presents its secret.
+ * factory's Slack events, under `SLACK_EVENTS_PATH_PREFIX`; the session gateway's check of its
+ * sockets, exactly that path; and the relay's resolve and calls, exactly those paths. All but the
+ * first carry no cookie and no Origin: GitHub's and Slack's are signed, and the gateway and the
+ * relay present their secrets.
  */
 export const ORIGIN_EXEMPT = [
   '/api/auth/',
   GITHUB_WEBHOOK_PATH,
   SLACK_EVENTS_PATH_PREFIX,
   GATEWAY_SOCKET_CHECK_PATH,
+  RELAY_RESOLVE_PATH,
+  RELAY_CALLS_PATH,
 ] as const;
 
 /**
@@ -254,11 +265,20 @@ export async function composeApi(
       }),
   };
 
-  // MCP connections: the routes manage them, and the runs of agent teams read what resolves.
+  // MCP connections: the routes manage them, and the runs of agent teams read what resolves. A
+  // server's tools are read by the relay's internal door, the app's one call out for MCP, and
+  // only with a relay configured; with none, a connection is saved `unchecked`.
+  const connectionStore = createConnectionStore(db.company);
+  const boundSealer = config.connectionSecretsKey
+    ? createBoundSealer(config.connectionSecretsKey)
+    : null;
+  const { relay } = config;
   const mcpConnections = createMcpConnections({
-    store: createConnectionStore(db.company),
-    sealer: config.connectionSecretsKey ? createBoundSealer(config.connectionSecretsKey) : null,
-    probe: null,
+    store: connectionStore,
+    sealer: boundSealer,
+    probe: relay
+      ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
+      : null,
     teams: company.teams,
     factories: company.factories,
     clock: systemClock,
@@ -383,8 +403,8 @@ export async function composeApi(
     log: console,
   });
 
-  // MCP connections. The probe stays null until the relay is wired in (a later change), so a
-  // connection is saved `unchecked` and a check answers 503 `relay_not_configured`.
+  // MCP connections. With no relay configured, a connection is saved `unchecked` and a check
+  // answers 503 `relay_not_configured`.
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
 
   // The session gateway, which is no person and presents its secret: where a running session's
@@ -398,6 +418,26 @@ export async function composeApi(
       addresses: config.sandboxHosts,
       report,
     },
+  });
+
+  // The relay, which is no person and presents its secret: what a run's token reaches on a server,
+  // with its credential, and the calls agents made through it. Step 7 mints each run's token,
+  // tagged under the relay's secret so the relay refuses a made-up one by itself.
+  const relayTokens = createRelayTokens(relay?.secret ?? null);
+  registerRelayRoutes(app, {
+    secret: relay?.secret ?? null,
+    runs: createRelayRuns({
+      store: connectionStore,
+      tokens: createRelayTokenStore(db.company),
+      tokenMaker: relayTokens,
+      sessions,
+      sealer: boundSealer,
+      clock: systemClock,
+      ids: randomIds,
+      report,
+    }),
+    hashOf: relayTokens.hashOf,
+    report,
   });
 
   registerHealthRoute(app, [

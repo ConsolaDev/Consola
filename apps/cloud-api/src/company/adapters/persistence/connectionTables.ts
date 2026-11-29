@@ -1,7 +1,8 @@
 // The connection tables in the company part (CON-226): what a workspace or a factory connects to
-// (an MCP server today), the secret it holds sealed, the factories granted it, the tools it lists
-// and the calls an agent made through it. Each carries its workspace's id. A person is their id and
-// no more, with no foreign key. A secret is sealed text (`BoundSealer`), never the secret itself.
+// (an MCP server today), the secret it holds sealed, the factories granted it, the tools it lists,
+// the calls an agent made through it, and each run's token for the relay (CON-227). Each carries
+// its workspace's id. A person is their id and no more, with no foreign key. A secret is sealed
+// text (`BoundSealer`), never the secret itself, and a token is its hash.
 
 import { sql } from 'drizzle-orm';
 import {
@@ -16,7 +17,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { ConnectionAccess, ConnectionHealth } from '../../domain/mcpConnections.js';
 import type { Sealed } from '../../domain/slack.js';
-import { factories } from './tables.js';
+import { cloudSessions, factories } from './tables.js';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 
@@ -153,7 +154,8 @@ export const mcpCalls = pgTable(
     factoryId: text('factory_id').notNull(),
     connectionId: text('connection_id').notNull(),
     server: text('server').notNull(),
-    tool: text('tool').notNull(),
+    /** Null for a request the relay refused before it named a tool. */
+    tool: text('tool'),
     startedAt: at('started_at').notNull(),
     durationMs: integer('duration_ms').notNull(),
     outcome: text('outcome').notNull(),
@@ -168,5 +170,31 @@ export const mcpCalls = pgTable(
       foreignColumns: [connections.workspaceId, connections.connectionId],
     }).onDelete('cascade'),
     index('mcp_call_connection_idx').on(table.workspaceId, table.connectionId, table.startedAt),
+  ],
+);
+
+/**
+ * A run's token for the relay: its SHA-256 alone, never the token, one per session, and what the
+ * run was given when it started, as JSON text (`{ factoryId, servers }`: each server's name, the
+ * connection it resolved to and the tools it may call). It goes with its session. There is no
+ * `revoked_at`: a session that ended is the revocation, which the relay hears as 410.
+ */
+export const relayTokens = pgTable(
+  'relay_token',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    servers: text('servers').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'relay_token_pk', columns: [table.workspaceId, table.sessionId] }),
+    uniqueIndex('relay_token_hash').on(table.tokenHash),
+    foreignKey({
+      name: 'relay_token_session_fk',
+      columns: [table.sessionId],
+      foreignColumns: [cloudSessions.id],
+    }).onDelete('cascade'),
   ],
 );

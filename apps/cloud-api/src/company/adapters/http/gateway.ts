@@ -1,4 +1,4 @@
-import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync } from 'node:crypto';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -10,6 +10,7 @@ import {
   gatewayAddressOf,
 } from '../../domain/sessionGateway.js';
 import { getGatewayRoute, postGatewaySocketCheck } from './gatewayContract.js';
+import { secretAdmission } from './secretAdmission.js';
 
 /** Every route `registerGatewayRoutes` registers. */
 export const GATEWAY_ROUTES = [getGatewayRoute, postGatewaySocketCheck];
@@ -22,23 +23,11 @@ export const GATEWAY_CHECK_MAX_BYTES = 256 * 1024;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
-const digest = (value: string): Buffer => createHash('sha256').update(value, 'utf8').digest();
-
 /**
  * Whether `authorization` carries the gateway's secret (`Bearer <GATEWAY_SECRET>`), compared as
- * SHA-256 hashes in constant time, as the runner's is, so neither its contents nor its length
- * shows in how long a refusal takes. With no secret configured, nothing is admitted.
+ * SHA-256 hashes in constant time, as the runner's is (`secretAdmission`).
  */
-export function gatewayAdmission(secret: string | null): (authorization?: string) => boolean {
-  const expected = secret === null ? null : digest(secret);
-  return (authorization) => {
-    if (expected === null) return false;
-    const presented = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1];
-    // Compared even when nothing was presented, so a refusal takes as long either way.
-    const matches = timingSafeEqual(digest(presented ?? ''), expected);
-    return matches && presented !== undefined;
-  };
-}
+export const gatewayAdmission = secretAdmission;
 
 /**
  * Each session's gateway address (`SESSION_GATEWAY_URL`, `gatewayAddressOf`), its label signed

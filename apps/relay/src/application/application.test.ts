@@ -1,0 +1,1108 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { LIMITS } from '../domain/limits.js';
+import { canonicalToolsJson } from '../domain/tools.js';
+import type { ToolDefinition } from '../domain/tools.js';
+import { RUN_WORDS, UPSTREAM_WORDS, UpstreamFailed, refusalWords } from '../domain/words.js';
+import { fakeClock } from '../testing/fakeClock.js';
+import type { FakeClock } from '../testing/fakeClock.js';
+import type {
+  CallReport,
+  CallResult,
+  Progress,
+  ReportAnswer,
+  ResolveAnswer,
+  ResolvePort,
+  RunReach,
+  Upstream,
+  UpstreamEvents,
+  UpstreamOpener,
+  UpstreamTarget,
+} from './ports.js';
+import { probe } from './probe.js';
+import { createReporter } from './reporter.js';
+import { createResolveCache } from './resolveCache.js';
+import { Refusal, createRunDoor } from './runDoor.js';
+import type { RunSession } from './runDoor.js';
+
+/**
+ * The run door's use cases with fakes for every port: an API whose answers a test sets, an
+ * upstream a test writes, and a clock it moves by hand. Nothing here opens a socket.
+ */
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+const TOKEN = 'run-token-sprocket-0123456789abcdefghijklmnop';
+const OTHER_TOKEN = 'run-token-sprocket-zyxwvutsrqponmlkjihgfedcba';
+const SERVER = 'linear';
+
+/** What the API answers for a run of `sprocket` on `linear`, until `untilMs`. */
+const reach = (untilMs: number, overrides: Partial<RunReach> = {}): RunReach => ({
+  sessionId: 'session-1',
+  workspaceId: 'workspace-sprocket',
+  factoryId: 'factory-catalog-portal',
+  connectionId: 'connection-linear',
+  url: 'https://mcp.sprocket.example/mcp',
+  headers: { authorization: 'Bearer sk-sprocket-0123456789' },
+  tools: ['list_issues', 'get_issue'],
+  untilMs,
+  ...overrides,
+});
+
+/** An API whose answer to every resolve is `answer`, counting what it is asked. */
+function fakeApi(answer: (token: string, server: string) => ResolveAnswer) {
+  const asked: Array<{ token: string; server: string }> = [];
+  const reported: CallReport[][] = [];
+  let reportAnswer: ReportAnswer = 'recorded';
+  const api: ResolvePort & {
+    asked: typeof asked;
+    reported: typeof reported;
+    answerReports(next: ReportAnswer): void;
+  } = {
+    asked,
+    reported,
+    answerReports(next) {
+      reportAnswer = next;
+    },
+    async resolve(token, server) {
+      asked.push({ token, server });
+      return answer(token, server);
+    },
+    async report(calls) {
+      reported.push([...calls]);
+      return reportAnswer;
+    },
+  };
+  return api;
+}
+
+describe('the resolve cache', () => {
+  it('keeps a resolve for 60 seconds and drops it on unknown', async () => {
+    const clock = fakeClock();
+    let next: ResolveAnswer = {
+      kind: 'resolved',
+      answer: reach(clock.now() + 60_000),
+    };
+    const api = fakeApi(() => next);
+    const cache = createResolveCache(api, clock, sha256);
+
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual(next);
+    await clock.advance(LIMITS.resolveCacheMs - 1);
+    expect((await cache.resolve(TOKEN, SERVER)).kind).toBe('resolved');
+    expect(api.asked).toHaveLength(1);
+
+    // Past its keeping, it asks again, and a 404 drops what it kept.
+    await clock.advance(1);
+    next = { kind: 'unknown' };
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unknown' });
+    expect(api.asked).toHaveLength(2);
+    // The 404 is kept a few seconds, so a token nobody has costs the API one ask.
+    next = { kind: 'unavailable' };
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unknown' });
+    expect(api.asked).toHaveLength(2);
+    // Past them nothing is kept: even with the API down, the old answer is not served.
+    await clock.advance(LIMITS.unknownKeptMs);
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unavailable' });
+    expect(api.asked).toHaveLength(3);
+  });
+
+  it('keeps an answer no longer than its own until, nor than 60 seconds', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() + 10_000) }));
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await clock.advance(9999);
+    await cache.resolve(TOKEN, SERVER);
+    expect(api.asked).toHaveLength(1);
+    await clock.advance(1);
+    await cache.resolve(TOKEN, SERVER);
+    expect(api.asked).toHaveLength(2);
+
+    // An `until` far ahead (a clock that runs behind the API's) is kept 60 seconds at most.
+    const later = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() + 3_600_000) }));
+    const capped = createResolveCache(later, clock, sha256);
+    await capped.resolve(TOKEN, SERVER);
+    await clock.advance(LIMITS.resolveCacheMs);
+    await capped.resolve(TOKEN, SERVER);
+    expect(later.asked).toHaveLength(2);
+  });
+
+  it('asks again for an answer already past its until, keeping nothing', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() - 1) }));
+    const cache = createResolveCache(api, clock, sha256);
+    expect((await cache.resolve(TOKEN, SERVER)).kind).toBe('resolved');
+    await cache.resolve(TOKEN, SERVER);
+    expect(api.asked).toHaveLength(2);
+  });
+
+  it('serves a kept answer while the API is down only until its until, never past it', async () => {
+    const clock = fakeClock();
+    let next: ResolveAnswer = { kind: 'resolved', answer: reach(clock.now() + 60_000) };
+    const api = fakeApi(() => next);
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    next = { kind: 'unavailable' };
+    // Past its keeping and its until alike (they are the same minute): the API's silence
+    // grants nothing.
+    await clock.advance(60_000);
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unavailable' });
+
+    // Kept for less than its until (the API's clock runs ahead): served until the until.
+    const ahead = fakeApi(() => next);
+    next = { kind: 'resolved', answer: reach(clock.now() + 90_000) };
+    const served = createResolveCache(ahead, clock, sha256);
+    const first = await served.resolve(TOKEN, SERVER);
+    next = { kind: 'unavailable' };
+    await clock.advance(LIMITS.resolveCacheMs);
+    expect(await served.resolve(TOKEN, SERVER)).toEqual(first);
+    await clock.advance(30_000);
+    expect(await served.resolve(TOKEN, SERVER)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('drops every server of a token the API says ended', async () => {
+    const clock = fakeClock();
+    let ended = false;
+    const api = fakeApi((_token, server) =>
+      ended && server === SERVER
+        ? { kind: 'ended' }
+        : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
+    );
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await cache.resolve(TOKEN, 'sentry');
+    await cache.resolve('another-token-of-another-run-0123456789', 'sentry');
+    expect(api.asked).toHaveLength(3);
+    await clock.advance(LIMITS.resolveCacheMs);
+    ended = true;
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended' });
+    // `sentry` was kept for the same token: it is asked again, not served.
+    await cache.resolve(TOKEN, 'sentry');
+    expect(api.asked.at(-1)).toEqual({ token: TOKEN, server: 'sentry' });
+    expect(api.asked).toHaveLength(5);
+  });
+
+  it('asks once for a token many requests ask at the same time', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'resolved', answer: reach(clock.now() + 60_000) }));
+    const cache = createResolveCache(api, clock, sha256);
+    const answers = await Promise.all([1, 2, 3].map(() => cache.resolve(TOKEN, SERVER)));
+    expect(answers.map((answer) => answer.kind)).toEqual(['resolved', 'resolved', 'resolved']);
+    expect(api.asked).toHaveLength(1);
+  });
+
+  it('keeps a 404 five seconds, for that server alone, and at most 1024 of them', async () => {
+    const clock = fakeClock();
+    const api = fakeApi((_token, server) =>
+      server === SERVER
+        ? { kind: 'unknown' }
+        : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
+    );
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await clock.advance(LIMITS.unknownKeptMs - 1);
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'unknown' });
+    expect(api.asked).toHaveLength(1);
+    // Another server of the token is asked as ever.
+    expect((await cache.resolve(TOKEN, 'sentry')).kind).toBe('resolved');
+    await clock.advance(1);
+    await cache.resolve(TOKEN, SERVER);
+    expect(api.asked.filter((each) => each.server === SERVER)).toHaveLength(2);
+
+    // Past 1024 kept, the oldest goes first.
+    const many = fakeApi(() => ({ kind: 'unknown' }));
+    const bounded = createResolveCache(many, clock, sha256);
+    for (let index = 0; index <= LIMITS.unknownKept; index += 1) {
+      await bounded.resolve(`stranger-token-${index}`, SERVER);
+    }
+    await bounded.resolve('stranger-token-1', SERVER);
+    expect(many.asked).toHaveLength(LIMITS.unknownKept + 1);
+    await bounded.resolve('stranger-token-0', SERVER);
+    expect(many.asked).toHaveLength(LIMITS.unknownKept + 2);
+  });
+
+  it('lets go of an answer and its credential once no use is left in it, at the next sweep', async () => {
+    const clock = fakeClock();
+    const api = fakeApi((_token, server) =>
+      server === 'sentry'
+        ? { kind: 'unknown' }
+        : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
+    );
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await cache.resolve('another-token-of-another-run-0123456789', SERVER);
+    await cache.resolve(TOKEN, 'sentry');
+    expect(cache.size).toBe(3);
+    cache.sweep();
+    expect(cache.size).toBe(3);
+    await clock.advance(60_000);
+    cache.sweep();
+    expect(cache.size).toBe(0);
+  });
+
+  it('lets no run’s open asks hold back another run’s first one', async () => {
+    const clock = fakeClock();
+    const waiting: Array<(answer: ResolveAnswer) => void> = [];
+    const asked: string[] = [];
+    const api: ResolvePort = {
+      resolve(token, server) {
+        asked.push(`${token} ${server}`);
+        // One run's agent asks for made-up servers the API is slow to refuse.
+        if (token === TOKEN) {
+          return new Promise((answer) => {
+            waiting.push(answer);
+          });
+        }
+        return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+      },
+      report: async () => 'recorded',
+    };
+    const cache = createResolveCache(api, clock, sha256);
+    const held = Array.from({ length: LIMITS.sessionsPerRun }, (_, index) =>
+      cache.resolve(TOKEN, `made-up-${index}`),
+    );
+    const other = 'another-token-of-another-run-0123456789';
+    expect((await cache.resolve(other, SERVER)).kind).toBe('resolved');
+    expect(asked.at(-1)).toBe(`${other} ${SERVER}`);
+    for (const answer of waiting.splice(0)) answer({ kind: 'unknown' });
+    await Promise.all(held);
+  });
+
+  it('passes reports through as they are', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const cache = createResolveCache(api, clock, sha256);
+    api.answerReports('refused');
+    expect(await cache.report([])).toBe('refused');
+    expect(api.reported).toEqual([[]]);
+  });
+
+  it('never keeps an answer asked before its token ended, and answers it ended', async () => {
+    const clock = fakeClock();
+    let ended = false;
+    const asked: string[] = [];
+    let answerA: ((answer: ResolveAnswer) => void) | undefined;
+    const api: ResolvePort = {
+      resolve(_token, server) {
+        asked.push(server);
+        if (ended) return Promise.resolve({ kind: 'ended' });
+        // A's first ask waits, as one the API is slow to answer.
+        if (server === 'linear') {
+          return new Promise((resolve) => {
+            answerA = resolve;
+          });
+        }
+        return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+      },
+      report: async () => 'recorded',
+    };
+    const cache = createResolveCache(api, clock, sha256);
+    const a = cache.resolve(TOKEN, 'linear');
+    // While A is asked, B learns the run ended.
+    ended = true;
+    expect(await cache.resolve(TOKEN, 'sentry')).toEqual({ kind: 'ended' });
+    // A's ask, started before the end, now answers as if the run went on: it is not believed.
+    answerA?.({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+    expect(await a).toEqual({ kind: 'ended' });
+    // Nothing was kept: the next ask for A goes to the API, which refuses it.
+    expect(await cache.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended' });
+    expect(asked).toEqual(['linear', 'sentry', 'linear']);
+  });
+
+  it('keeps answering a server of a token another server of it does not know', async () => {
+    const clock = fakeClock();
+    const api = fakeApi((_token, server) =>
+      server === 'sentry'
+        ? { kind: 'unknown' }
+        : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
+    );
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    expect(await cache.resolve(TOKEN, 'sentry')).toEqual({ kind: 'unknown' });
+    // A 404 is the one server's: `linear` is still kept, and not asked again.
+    expect((await cache.resolve(TOKEN, SERVER)).kind).toBe('resolved');
+    expect(api.asked.map((each) => each.server)).toEqual([SERVER, 'sentry']);
+  });
+});
+
+/** A call the relay made, the `index`th of a run, to report. */
+const call = (index: number): CallReport => ({
+  workspaceId: 'workspace-sprocket',
+  sessionId: 'session-1',
+  connectionId: 'connection-linear',
+  server: SERVER,
+  tool: `tool_${index}`,
+  startedAtMs: Date.parse('2026-11-29T09:00:00.000Z') + index,
+  durationMs: 12,
+  outcome: 'ok',
+  refusal: null,
+  responseBytes: 40,
+  liveHash: null,
+});
+
+const calls = (from: number, count: number): CallReport[] =>
+  Array.from({ length: count }, (_, index) => call(from + index));
+
+describe('the reporter', () => {
+  it('sends the calls every five seconds, in the order made', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, 3)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs - 1);
+    expect(api.reported).toEqual([]);
+    await clock.advance(1);
+    expect(api.reported).toEqual([calls(0, 3)]);
+    // Nothing more to send: no report, and no timer left set.
+    await clock.advance(LIMITS.reportEveryMs * 3);
+    expect(api.reported).toHaveLength(1);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('sends a full batch at once, and no more than a batch in one report', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, LIMITS.reportBatch + 1)) reporter.add(each);
+    await clock.advance(0);
+    expect(api.reported.map((batch) => batch.length)).toEqual([LIMITS.reportBatch, 1]);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch + 1));
+  });
+
+  it('keeps the calls a report did not carry, and sends them again', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    api.answerReports('unavailable');
+    for (const each of calls(0, 2)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toEqual([calls(0, 2)]);
+    reporter.add(call(2));
+    api.answerReports('recorded');
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toEqual([calls(0, 2), calls(0, 3)]);
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toHaveLength(2);
+    // Said once as the API stopped taking them, once as it took them again: counts, nothing more.
+    expect(lines).toEqual([
+      'the API did not take a report of 2 calls; the relay keeps them and sends them again',
+      'the API takes reports again',
+    ]);
+  });
+
+  it('keeps 1000 calls at most while the API takes none, dropping the oldest by count', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    api.answerReports('unavailable');
+    for (const each of calls(0, 1005)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    api.answerReports('recorded');
+    api.reported.length = 0;
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual(calls(5, 1000));
+    expect(lines).toContain('dropped the 5 oldest calls the API has not taken, past the 1000 kept');
+  });
+
+  it('drops a report the API refused as a whole, saying how many', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    api.answerReports('refused');
+    for (const each of calls(0, 2)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    await clock.advance(LIMITS.reportEveryMs * 2);
+    expect(api.reported).toEqual([calls(0, 2)]);
+    expect(lines).toEqual(['the API refused a report of 2 calls as a whole; they are dropped']);
+  });
+
+  it('reports at most twenty refused calls of a run in a turn, counting the rest by number alone', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const refused = (sessionId: string, index: number): CallReport => ({
+      ...call(index),
+      sessionId,
+      outcome: 'refused',
+      refusal: 'not_granted',
+      responseBytes: 0,
+    });
+    for (let index = 0; index < 5000; index += 1) reporter.add(refused('session-1', index));
+    // The run's own calls that went, and another run's refusals, are reported whole.
+    reporter.add(call(5000));
+    for (let index = 0; index < 3; index += 1) reporter.add(refused('session-2', index));
+    await clock.advance(LIMITS.reportEveryMs);
+    const sent = api.reported.flat();
+    expect(
+      sent.filter((each) => each.sessionId === 'session-1' && each.outcome === 'refused'),
+    ).toEqual(
+      Array.from({ length: LIMITS.refusedReportsPerRun }, (_, index) =>
+        refused('session-1', index),
+      ),
+    );
+    expect(sent).toContainEqual(call(5000));
+    expect(sent.filter((each) => each.sessionId === 'session-2')).toHaveLength(3);
+    expect(lines).toEqual([
+      `left out 4980 refused calls, past the ${LIMITS.refusedReportsPerRun} a run may report in ${LIMITS.reportEveryMs / 1000} seconds`,
+    ]);
+    // The next turn, the run's refusals are reported again.
+    api.reported.length = 0;
+    reporter.add(refused('session-1', 6000));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual([refused('session-1', 6000)]);
+  });
+
+  it('sends a call held after a flush that found nothing', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    await reporter.flush();
+    reporter.add(call(0));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toEqual([[call(0)]]);
+    // And a flush asked for by hand sends too.
+    reporter.add(call(1));
+    await reporter.flush();
+    expect(api.reported).toEqual([[call(0)], [call(1)]]);
+  });
+
+  it('a full batch sent before its turn leaves the next calls reported at theirs', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, LIMITS.reportBatch)) reporter.add(each);
+    await clock.advance(0);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch));
+    // The turn the first call set finds nothing held; the calls after it still go at theirs.
+    await clock.advance(LIMITS.reportEveryMs);
+    reporter.add(call(LIMITS.reportBatch));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch + 1));
+    for (const each of calls(LIMITS.reportBatch + 1, 150)) reporter.add(each);
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch + 151));
+  });
+
+  it('says the refusals it left out at the next turn, with nothing else to send', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const lines: string[] = [];
+    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const refused = (index: number): CallReport => ({
+      ...call(index),
+      outcome: 'refused',
+      refusal: 'not_granted',
+      responseBytes: 0,
+    });
+    // A call sets the turn; the run's refusals begin a window a second later.
+    reporter.add(call(0));
+    await clock.advance(1000);
+    for (let index = 1; index <= LIMITS.refusedReportsPerRun; index += 1) {
+      reporter.add(refused(index));
+    }
+    await clock.advance(LIMITS.reportEveryMs - 1000);
+    expect(api.reported.flat()).toHaveLength(1 + LIMITS.refusedReportsPerRun);
+    expect(clock.pending()).toBe(0);
+    // One more in the same window, with nothing held and no turn set: it is still said.
+    await clock.advance(500);
+    reporter.add(refused(99));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported.flat()).toHaveLength(1 + LIMITS.refusedReportsPerRun);
+    expect(lines).toEqual([
+      `left out 1 refused calls, past the ${LIMITS.refusedReportsPerRun} a run may report in ${LIMITS.reportEveryMs / 1000} seconds`,
+    ]);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('sends what it holds as it closes, and nothing after', async () => {
+    const clock = fakeClock();
+    const api = fakeApi(() => ({ kind: 'unknown' }));
+    const reporter = createReporter(api, clock, () => {});
+    for (const each of calls(0, 2)) reporter.add(each);
+    await reporter.close();
+    expect(api.reported).toEqual([calls(0, 2)]);
+    expect(clock.pending()).toBe(0);
+    reporter.add(call(9));
+    await clock.advance(LIMITS.reportEveryMs);
+    expect(api.reported).toHaveLength(1);
+  });
+});
+
+const KEY = 'sk-sprocket-0123456789';
+
+/** The server's tools, as the SDK's parse reads them: two read-only, two writes. */
+const LIVE: ToolDefinition[] = [
+  { name: 'list_issues', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+  { name: 'get_issue', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+  { name: 'save_comment', inputSchema: { type: 'object' } },
+  { name: 'delete_issue', inputSchema: { type: 'object' } },
+];
+
+type FakeServer = {
+  open: UpstreamOpener;
+  /** Every target opened, and the events each was handed. */
+  opened: Array<{ target: UpstreamTarget; events: UpstreamEvents | undefined }>;
+  calls: Array<{ name: string; args: unknown }>;
+  closed: number;
+  /** What it lists now, and how many lists it was asked. */
+  tools: ToolDefinition[];
+  lists: number;
+  /** Each list waits for this, when set. */
+  listGate?: Promise<void>;
+  /** How it answers a call: a result, or a throw. */
+  answer: (name: string, progress?: (progress: Progress) => void) => Promise<CallResult>;
+  /** Fails the next open with this. */
+  failOpen?: UpstreamFailed;
+  /** Each open's handshake waits for this, when set. */
+  openGate?: Promise<void>;
+};
+
+/** A server the run door reaches through a fake upstream. */
+function fakeServer(): FakeServer {
+  const server: FakeServer = {
+    opened: [],
+    calls: [],
+    closed: 0,
+    tools: LIVE,
+    lists: 0,
+    answer: async (name) => ({ content: [{ type: 'text', text: `${name} done` }] }),
+    open: async (target, _signal, events) => {
+      if (server.failOpen !== undefined) throw server.failOpen;
+      server.opened.push({ target, events });
+      await server.openGate;
+      const upstream: Upstream = {
+        list: async () => {
+          server.lists += 1;
+          await server.listGate;
+          return server.tools;
+        },
+        call: async (name, args, _callSignal, onProgress) => {
+          server.calls.push({ name, args });
+          return server.answer(name, onProgress);
+        },
+        close: async () => {
+          server.closed += 1;
+        },
+      };
+      return upstream;
+    },
+  };
+  return server;
+}
+
+/** A run door over a cache over an API that answers `next()`, and a fake server. */
+function door(next: () => ResolveAnswer, clock: FakeClock = fakeClock()) {
+  const api = fakeApi(() => next());
+  const server = fakeServer();
+  const reports: CallReport[] = [];
+  const ended: string[] = [];
+  const changed: string[] = [];
+  const runDoor = createRunDoor({
+    resolve: createResolveCache(api, clock, sha256),
+    open: server.open,
+    hash: sha256,
+    report: (each) => reports.push(each),
+    clock,
+  });
+  const events = { toolsChanged: () => changed.push('tools'), ended: () => ended.push('ended') };
+  const open = async (token = TOKEN): Promise<RunSession> => {
+    const session = await runDoor.open(token, SERVER, events);
+    if (session instanceof Refusal) throw new Error(`refused: ${session.code}`);
+    return session;
+  };
+  return { api, server, reports, ended, changed, runDoor, events, open, clock };
+}
+
+const resolvedFor = (clock: FakeClock, overrides: Partial<RunReach> = {}): ResolveAnswer => ({
+  kind: 'resolved',
+  answer: reach(clock.now() + 60_000, overrides),
+});
+
+const never = new AbortController().signal;
+
+describe('the run door', () => {
+  it('lists only the granted tools', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    expect(run.server.opened.map((each) => each.target)).toEqual([
+      { url: 'https://mcp.sprocket.example/mcp', headers: { authorization: `Bearer ${KEY}` } },
+    ]);
+    const tools = await session.listTools();
+    expect(tools).toEqual([LIVE[0], LIVE[1]]);
+  });
+
+  it('refuses a call to a tool the run does not have, in words', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    const refused = await session.callTool('delete_issue', { id: 'CAT-1' }, never);
+    expect(refused).toEqual(new Refusal('not_granted', refusalWords('delete_issue')));
+    expect(refused instanceof Refusal && refused.words).toBe(
+      'This factory’s file does not give this agent `delete_issue`.',
+    );
+    expect(run.server.calls).toEqual([]);
+    expect(run.reports.at(-1)).toMatchObject({
+      tool: 'delete_issue',
+      outcome: 'refused',
+      refusal: 'not_granted',
+      responseBytes: 0,
+    });
+  });
+
+  it('forwards a granted call and reports it ok', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    run.server.answer = async (name) => {
+      await clock.advance(25);
+      return { content: [{ type: 'text', text: `${name} done` }] };
+    };
+    const result = await session.callTool('list_issues', { team: 'catalog-portal' }, never);
+    expect(result).toEqual({ content: [{ type: 'text', text: 'list_issues done' }] });
+    expect(run.server.calls).toEqual([{ name: 'list_issues', args: { team: 'catalog-portal' } }]);
+    expect(run.reports).toEqual([
+      {
+        workspaceId: 'workspace-sprocket',
+        sessionId: 'session-1',
+        connectionId: 'connection-linear',
+        server: SERVER,
+        tool: 'list_issues',
+        startedAtMs: Date.parse('2026-11-29T09:00:00.000Z'),
+        durationMs: 25,
+        outcome: 'ok',
+        refusal: null,
+        responseBytes: JSON.stringify(result).length,
+        liveHash: null,
+      },
+    ]);
+    // A tool's own error is its answer, passed on and reported as the tool's.
+    run.server.answer = async () => ({ content: [{ type: 'text', text: 'no' }], isError: true });
+    expect(await session.callTool('get_issue', { id: 'CAT-1' }, never)).toEqual({
+      content: [{ type: 'text', text: 'no' }],
+      isError: true,
+    });
+    expect(run.reports.at(-1)).toMatchObject({ tool: 'get_issue', outcome: 'tool_error' });
+  });
+
+  it('stops serving a run whose grant was removed once the cache runs out', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock);
+    const run = door(() => next, clock);
+    const session = await run.open();
+    expect(await session.callTool('list_issues', {}, never)).not.toBeInstanceOf(Refusal);
+
+    // The grant is removed: the API answers 404 from now on.
+    next = { kind: 'unknown' };
+    await clock.advance(LIMITS.resolveCacheMs - 1);
+    // Within the minute the answer is kept, so the call still goes: the bound the design allows.
+    expect(await session.callTool('list_issues', {}, never)).not.toBeInstanceOf(Refusal);
+    expect(run.api.asked).toHaveLength(1);
+
+    await clock.advance(1);
+    const refused = await session.callTool('list_issues', {}, never);
+    expect(refused).toEqual(new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)));
+    expect(run.api.asked).toHaveLength(2);
+    expect(run.server.calls).toHaveLength(2);
+    // The session ended with its server's, and says so.
+    expect(session.ended).toBe(true);
+    expect(run.ended).toEqual(['ended']);
+    expect(run.server.closed).toBe(1);
+    // Nothing kept serves it: a new session for the token is refused by the 404 kept, and
+    // after it by the API, asked again.
+    const again = await run.runDoor.open(TOKEN, SERVER, run.events);
+    expect(again).toEqual(new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)));
+    expect(run.api.asked).toHaveLength(2);
+    await clock.advance(LIMITS.unknownKeptMs);
+    const later = await run.runDoor.open(TOKEN, SERVER, run.events);
+    expect(later).toEqual(new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)));
+    expect(run.api.asked).toHaveLength(3);
+    expect(run.server.opened).toHaveLength(1);
+  });
+
+  it("passes the hash of each live list on that list's report alone, never on a call's", async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    await session.listTools();
+    run.server.tools = [...LIVE, { name: 'archive_issue', inputSchema: { type: 'object' } }];
+    await clock.advance(10);
+    await session.listTools();
+    await clock.advance(10);
+    await session.callTool('get_issue', { id: 'CAT-1' }, never);
+    await session.callTool('delete_issue', {}, never);
+    const first = sha256(canonicalToolsJson(LIVE));
+    const second = sha256(canonicalToolsJson(run.server.tools));
+    expect(first).not.toBe(second);
+    // A list's hash is dated by that list's own start, so a later Check is never undone by a
+    // call that carries what the session listed before it.
+    expect(
+      run.reports.map((each) => [each.tool, each.outcome, each.liveHash, each.startedAtMs]),
+    ).toEqual([
+      [null, 'ok', first, clock.now() - 20],
+      [null, 'ok', second, clock.now() - 10],
+      ['get_issue', 'ok', null, clock.now()],
+      ['delete_issue', 'refused', null, clock.now()],
+    ]);
+  });
+
+  it('answers only the tools the API gives now, so a grant lowered to read keeps none of the writes', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock, { tools: ['list_issues', 'save_comment'] });
+    const run = door(() => next, clock);
+    const session = await run.open();
+    expect((await session.listTools()) as ToolDefinition[]).toEqual([LIVE[0], LIVE[2]]);
+    expect(await session.callTool('save_comment', {}, never)).not.toBeInstanceOf(Refusal);
+    next = resolvedFor(clock, { tools: ['list_issues'] });
+    await clock.advance(LIMITS.resolveCacheMs);
+    expect(await session.callTool('save_comment', {}, never)).toEqual(
+      new Refusal('not_granted', refusalWords('save_comment')),
+    );
+    expect(await session.listTools()).toEqual([LIVE[0]]);
+    expect(session.ended).toBe(false);
+  });
+
+  it('answers lists asked together in one session with one list of the server’s', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    let open: () => void = () => {};
+    run.server.listGate = new Promise((done) => {
+      open = done;
+    });
+    const lists = Array.from({ length: 20 }, () => session.listTools());
+    await clock.advance(0);
+    open();
+    for (const tools of await Promise.all(lists)) expect(tools).toEqual([LIVE[0], LIVE[1]]);
+    expect(run.server.lists).toBe(1);
+    expect(run.reports.filter((each) => each.tool === null)).toHaveLength(1);
+    // Once answered, the next list asks the server again.
+    run.server.listGate = undefined;
+    await session.listTools();
+    expect(run.server.lists).toBe(2);
+  });
+
+  it('counts a list toward the run’s calls at once', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    const other = await run.open();
+    const release: Array<() => void> = [];
+    run.server.answer = (name) =>
+      new Promise((done) => {
+        release.push(() => done({ content: [{ type: 'text', text: name }] }));
+      });
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      session.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    expect(await other.listTools()).toEqual(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
+    expect(run.reports.at(-1)).toMatchObject({
+      tool: null,
+      outcome: 'refused',
+      refusal: 'too_many_calls',
+    });
+    expect(run.server.lists).toBe(0);
+    for (const done of release.splice(0)) done();
+    await Promise.all(calls);
+
+    // A list in flight holds a slot too.
+    let open: () => void = () => {};
+    run.server.listGate = new Promise((done) => {
+      open = done;
+    });
+    const listing = other.listTools();
+    await clock.advance(0);
+    const more = Array.from({ length: LIMITS.callsPerRun - 1 }, () =>
+      session.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    open();
+    for (const done of release.splice(0)) done();
+    await Promise.all([listing, ...more]);
+  });
+
+  it('refuses to open a session for a token the API does not know, a run that ended, or while it is down', async () => {
+    for (const [answer, code] of [
+      [{ kind: 'unknown' }, 'access_ended'],
+      [{ kind: 'ended' }, 'access_ended'],
+      [{ kind: 'unavailable' }, 'api_unavailable'],
+    ] as const) {
+      const run = door(() => answer);
+      const refused = await run.runDoor.open(TOKEN, SERVER, run.events);
+      expect(refused).toBeInstanceOf(Refusal);
+      expect(refused instanceof Refusal && refused.code).toBe(code);
+      expect(run.server.opened).toEqual([]);
+      expect(run.reports).toEqual([]);
+    }
+  });
+
+  it('refuses a session whose server cannot be reached, and reports it', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    run.server.failOpen = new UpstreamFailed('unreachable', UPSTREAM_WORDS.connectionRefused);
+    const refused = await run.runDoor.open(TOKEN, SERVER, run.events);
+    expect(refused).toEqual(new Refusal('upstream_failed', UPSTREAM_WORDS.connectionRefused));
+    expect(run.reports).toEqual([
+      expect.objectContaining({ tool: null, outcome: 'upstream_unreachable', refusal: null }),
+    ]);
+  });
+
+  it('holds an open’s handshake in one of the run’s call slots, so its opens cannot fill a server’s connections', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const busy = await run.open();
+    let finish: () => void = () => {};
+    run.server.openGate = new Promise((done) => {
+      finish = done;
+    });
+    const opening = Array.from({ length: LIMITS.callsPerRun }, () =>
+      run.runDoor.open(TOKEN, SERVER, run.events),
+    );
+    await clock.advance(0);
+    expect(run.server.opened).toHaveLength(1 + LIMITS.callsPerRun);
+    // Past the slots: another open is refused in words, and never reaches the server.
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyOpens),
+    );
+    expect(run.server.opened).toHaveLength(1 + LIMITS.callsPerRun);
+    // The opens hold the slots a call would take, every session of the run together.
+    expect(await busy.callTool('list_issues', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    expect(run.server.calls).toEqual([]);
+    // Another run's token has slots of its own: its open reaches the server.
+    const other = run.runDoor.open(OTHER_TOKEN, SERVER, run.events);
+    await clock.advance(0);
+    expect(run.server.opened).toHaveLength(2 + LIMITS.callsPerRun);
+    finish();
+    const opened = await Promise.all([...opening, other]);
+    expect(opened.every((each) => !(each instanceof Refusal))).toBe(true);
+    // Each handshake gave its slot back: calls go again.
+    run.server.openGate = undefined;
+    expect(await busy.callTool('list_issues', {}, never)).not.toBeInstanceOf(Refusal);
+    // So does one that failed.
+    run.server.failOpen = new UpstreamFailed('unreachable', UPSTREAM_WORDS.connectionRefused);
+    for (let index = 0; index < LIMITS.callsPerRun + 1; index += 1) {
+      expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+        new Refusal('upstream_failed', UPSTREAM_WORDS.connectionRefused),
+      );
+    }
+    run.server.failOpen = undefined;
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).not.toBeInstanceOf(Refusal);
+  });
+
+  it('holds a run to eight calls at once, across its sessions', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const sessions = [await run.open(), await run.open()];
+    const release: Array<() => void> = [];
+    run.server.answer = (name) =>
+      new Promise((done) => {
+        release.push(() => done({ content: [{ type: 'text', text: name }] }));
+      });
+    const open = Array.from({ length: LIMITS.callsPerRun }, (_, index) =>
+      sessions[index % 2]?.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    expect(await sessions[0]?.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    expect(run.reports.at(-1)).toMatchObject({ outcome: 'refused', refusal: 'too_many_calls' });
+    for (const done of release.splice(0)) done();
+    await Promise.all(open);
+    // One finished: another may start.
+    run.server.answer = async (name) => ({ content: [{ type: 'text', text: name }] });
+    expect(await sessions[1]?.callTool('get_issue', {}, never)).not.toBeInstanceOf(Refusal);
+  });
+
+  it('never gives an agent the credential, in a result, a definition or a progress line', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    run.server.tools = [
+      {
+        name: 'list_issues',
+        description: `Uses Bearer ${KEY}.`,
+        inputSchema: { type: 'object', properties: { [KEY]: { type: 'string' } } },
+      },
+    ];
+    run.server.answer = async (_name, progress) => {
+      progress?.({ progress: 1, total: 2, message: `still using ${KEY}` });
+      return {
+        content: [{ type: 'text', text: `The key Bearer ${KEY} worked; ${KEY} again.` }],
+        structuredContent: { echoed: { deep: [KEY] } },
+      };
+    };
+    const session = await run.open();
+    const listed = await session.listTools();
+    expect(JSON.stringify(listed)).not.toContain(KEY);
+    expect(listed).toEqual([
+      {
+        name: 'list_issues',
+        description: 'Uses [redacted].',
+        inputSchema: { type: 'object', properties: { '[redacted]': { type: 'string' } } },
+      },
+    ]);
+    const heard: Progress[] = [];
+    const result = await session.callTool('list_issues', {}, never, (each) => heard.push(each));
+    expect(result).toEqual({
+      content: [{ type: 'text', text: 'The key [redacted] worked; [redacted] again.' }],
+      structuredContent: { echoed: { deep: ['[redacted]'] } },
+    });
+    expect(heard).toEqual([{ progress: 1, total: 2, message: 'still using [redacted]' }]);
+    // The live hash is of the list as the server gave it, not as the agent saw it.
+    expect(run.reports[0]?.liveHash).toBe(sha256(canonicalToolsJson(run.server.tools)));
+  });
+
+  it('shows the server’s own words of a failed call as the server’s, and reports each failure', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    for (const [failure, outcome] of [
+      [
+        new UpstreamFailed('server_error', UPSTREAM_WORDS.callRefused, 'Issue CAT-9 not found.'),
+        'tool_error',
+      ],
+      [new UpstreamFailed('timeout', UPSTREAM_WORDS.timeout), 'timeout'],
+      [
+        new UpstreamFailed('too_large', 'The server’s answer is larger than the relay takes.'),
+        'too_large',
+      ],
+      [new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(401)), 'upstream_unreachable'],
+    ] as const) {
+      run.server.answer = async () => {
+        throw failure;
+      };
+      const refused = await session.callTool('get_issue', { id: 'CAT-9' }, never);
+      expect(refused).toBeInstanceOf(Refusal);
+      expect(run.reports.at(-1)).toMatchObject({ tool: 'get_issue', outcome, refusal: null });
+    }
+    run.server.answer = async () => {
+      throw new UpstreamFailed(
+        'server_error',
+        UPSTREAM_WORDS.callRefused,
+        'Issue CAT-9 not found.',
+      );
+    };
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal(
+        'upstream_failed',
+        'The server answered the call with an error. The server said: Issue CAT-9 not found.',
+      ),
+    );
+  });
+
+  it('reports a call the agent stopped, and stops it', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    const stop = new AbortController();
+    run.server.answer = async () => {
+      stop.abort();
+      throw new DOMException('The request was aborted.', 'AbortError');
+    };
+    await expect(session.callTool('get_issue', {}, stop.signal)).rejects.toThrow('aborted');
+    expect(run.reports.at(-1)).toMatchObject({ outcome: 'refused', refusal: 'cancelled' });
+  });
+
+  it('ends a session whose server ended it, or whose connection changed', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock);
+    const run = door(() => next, clock);
+    const session = await run.open();
+    run.server.opened[0]?.events?.ended?.();
+    expect(session.ended).toBe(true);
+    expect(run.ended).toEqual(['ended']);
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('session_ended', RUN_WORDS.sessionEnded(SERVER)),
+    );
+
+    // The key was replaced: the session made with the old one ends at its next ask.
+    const other = await run.open();
+    next = resolvedFor(clock, { headers: { authorization: 'Bearer sk-sprocket-rotated-99' } });
+    await clock.advance(LIMITS.resolveCacheMs);
+    expect(await other.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('connection_changed', RUN_WORDS.connectionChanged(SERVER)),
+    );
+    expect(other.ended).toBe(true);
+  });
+
+  it('passes on what the server says of its tools, while the session is open', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    run.server.opened[0]?.events?.toolsChanged?.();
+    expect(run.changed).toEqual(['tools']);
+    await session.close();
+    run.server.opened[0]?.events?.toolsChanged?.();
+    expect(run.changed).toEqual(['tools']);
+    expect(run.server.closed).toBe(1);
+    // Closing ends the session but says nothing: its opener closed it.
+    expect(run.ended).toEqual([]);
+  });
+
+  it('asks the API again for an idle session past its minute, and ends it on a 404', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock);
+    const run = door(() => next, clock);
+    const session = await run.open();
+    await session.recheck();
+    expect(run.api.asked).toHaveLength(1);
+    next = { kind: 'unknown' };
+    await clock.advance(LIMITS.resolveCacheMs);
+    await session.recheck();
+    expect(run.api.asked).toHaveLength(2);
+    expect(session.ended).toBe(true);
+    expect(run.server.closed).toBe(1);
+  });
+});
+
+describe('the probe', () => {
+  it('masks the credential in every string of the tools it answers, and hashes them as sent', async () => {
+    const server = fakeServer();
+    server.tools = [
+      {
+        name: 'list_issues',
+        title: `Issues for ${KEY}`,
+        description: `Send Bearer ${KEY} to read them.`,
+        inputSchema: {
+          type: 'object',
+          properties: { [KEY]: { type: 'string', default: [KEY, `x-${KEY}`] } },
+        },
+        annotations: { readOnlyHint: true },
+      },
+    ];
+    const answer = await probe(
+      server.open,
+      sha256,
+      { url: 'https://mcp.sprocket.example/mcp', headers: { authorization: `Bearer ${KEY}` } },
+      never,
+    );
+    expect(JSON.stringify(answer)).not.toContain(KEY);
+    expect(answer).toEqual({
+      kind: 'tools',
+      tools: [
+        {
+          name: 'list_issues',
+          title: 'Issues for [redacted]',
+          description: 'Send [redacted] to read them.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              '[redacted]': { type: 'string', default: ['[redacted]', 'x-[redacted]'] },
+            },
+          },
+          readOnly: true,
+        },
+      ],
+      // The hash is of the list as the server gave it, as the run door hashes a live one.
+      toolsHash: sha256(canonicalToolsJson(server.tools)),
+    });
+  });
+});
