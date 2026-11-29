@@ -11,12 +11,15 @@
  * array: node's arguments before the session command's flags (`@consola/cloud-session-e2e` names
  * `@consola/host`'s `src/testing/replaySession.ts` and its fixture, so its sandboxes run the real
  * host). With `CONSOLA_TEST_SANDBOX_STOP=hangs`, no sandbox's stop ever returns, as a provider
- * that hangs; with `CONSOLA_TEST_SANDBOX_CREATE=hangs`, no sandbox's create does.
+ * that hangs; with `CONSOLA_TEST_SANDBOX_STOP=kills`, a sandbox's stop ends what it runs at once
+ * (SIGKILL), as E2B's destroys a sandbox; with `CONSOLA_TEST_SANDBOX_CREATE=hangs`, no sandbox's
+ * create returns.
  */
 import { runnerCommand, runRunnerProcess } from '../bin.ts';
 import { LocalProvider } from './localProvider.ts';
 
 const stopHangsForTests = process.env.CONSOLA_TEST_SANDBOX_STOP === 'hangs';
+const stopKillsForTests = process.env.CONSOLA_TEST_SANDBOX_STOP === 'kills';
 const createHangsForTests = process.env.CONSOLA_TEST_SANDBOX_CREATE === 'hangs';
 
 /** The session host a test names, or none: the stand-in. */
@@ -39,6 +42,7 @@ runRunnerProcess(
     async () =>
       new LocalProvider({
         stopHangsForTests,
+        stopKillsForTests,
         createHangsForTests,
         ...(host === undefined ? {} : { sessionHost: host }),
       }),

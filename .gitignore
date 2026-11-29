@@ -12,6 +12,9 @@ playwright-report/
 
 # electron-builder output
 release/
+# The machine host as the desktop build stages it (apps/desktop/scripts/machine-host-pack.mjs)
+apps/desktop/prod-resources/
+apps/desktop/dev-resources/
 
 # Superpowers agent scratch (brainstorm ports/tokens, sdd run artefacts)
 .superpowers/

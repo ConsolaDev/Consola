@@ -46,6 +46,7 @@ import '@consola/conversation-ui/styles.css';
       modelSelection={picked}           // optional: the app's model picker; else the thread's
       draft={draftOf(sessionId)}        // optional: the app holds it per session (below)
       onDraftChange={(update) => setDraftOf(sessionId, update)}
+      allowAttachments                  // default false: only where the host stores uploads
       autoFocus={personAskedForIt}      // default false
     />
   </div>
@@ -65,9 +66,10 @@ const runCommand: ComposerCommandRunner = (command) =>
   runtime.runPromise(conversation.command(composerCommand(command)));
 ```
 
-The draft (`ComposerDraft`: the box's text, and the message the host has not
-confirmed, as the command that was sent) is the composer's own unless the app
-passes `draft`. An app that unmounts the view while the session runs on (the
+The draft (`ComposerDraft`: the box's text, the files attached, and the
+message the host has not confirmed, as the command that was sent) is the
+composer's own unless the app passes `draft`; `isEmptyDraft` says when an app
+holding drafts may let one go. An app that unmounts the view while the session runs on (the
 desktop does on every tab switch) holds it per session, so the text survives
 and a message sent again after a lost confirmation keeps its ids.
 `onDraftChange` is handed an updater (`DraftUpdate`), as React's `setState`
@@ -224,13 +226,19 @@ on one.
 `composer/ConversationComposer.tsx`, below the timeline. What it shows is read
 from the projection (`composer/facts.ts`, `composerFacts`): whether a turn runs
 (a run preparing, starting, running or waiting), the messages waiting in the
-queue (the timeline leaves them out until their turn starts), and the requests
-a turn waits on, once each (an approval or an agent's questions whose item
-still waits and whose runtime request is still pending).
+queue, and the requests a turn waits on, once each (an approval or an agent's
+questions whose item still waits and whose runtime request is still pending).
+A queued message is a queued run and its message, with no turn item until its
+turn starts (the host's `threadRuntime.test.ts` checks that shape), so the
+queue is read from the projection's `runs` and `messages`, as t3's chat lists
+it (`getUserQueuedThreadRuns`): every queued run, by its queue position, but
+one carrying a subagent's report or a provider's notification, each with the
+run that carries it (`QueuedMessage`).
 
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
-  `answer-questions`), imported as a type only, since `operations` reaches the
+  `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
+  type only, since `operations` reaches the
   socket client; the app's runner (`ComposerCommandRunner`) runs it and settles
   once the host took it. Nothing else of the client's is run here: the
   composer reads `state/composer-dispatch` (a message queues while a turn
@@ -240,7 +248,9 @@ still waits and whose runtime request is still pending).
 - **A refusal shows the host's words** (`refusalText`: the error's marked text,
   else its `message`), under the message box or the request it answers; the
   host refuses any command it does not offer, and a conversation that has
-  ended refuses every one with its own sentence.
+  ended refuses every one with its own sentence. A refusal to run the queue
+  shows under the queue's heading, and one to remove a message under that
+  message.
 - **The composer names every id** (`composer/ids.ts`, a UUID from the page's
   `getRandomValues`, so none can take the host's own `consola-host:` prefix). A
   message the host did not confirm (refused, or not answered within the
@@ -249,7 +259,8 @@ still waits and whose runtime request is still pending).
   did take runs once; an edit makes it a new message. The draft holds that
   command (`composer/draft.ts`), so the same holds across a remount when the
   app keeps the draft. The same answer to a request pressed again keeps its
-  id; another answer gets a new one. A stop is a new command each time.
+  id; another answer gets a new one. A stop, Run now and Remove are each a new
+  command each time: once the host took one, what it acted on goes.
 - **Sending.** Enter sends (the text trimmed, never empty), Shift+Enter breaks
   the line, and Enter while an input method composes is the method's, as the
   desktop's prompt composer reads keys. While a turn runs, a message queues
@@ -263,6 +274,22 @@ still waits and whose runtime request is still pending).
   characters) is refused before it is sent, saying it is too long (`tooLong`),
   rather than reaching the host as a frame too large for its socket. The text
   is a `<textarea>`'s, sent as typed and never drawn as HTML.
+- **The queue.** Each queued message the person sent has Remove
+  (`remove-queued-message`, by the run that carries it: `queued-run.cancel`),
+  while a turn runs and once a stop held it, described by its own text for a
+  screen reader. Once the host took a Remove, the row sends nothing more
+  until it goes. A message the host queued itself (an agent run's report of
+  an agent it dispatched, or a follow-up it fenced: a message id under
+  `HOST_MESSAGE_PREFIX`, the host's `HOST_ID_PREFIX`, which `facts.test.ts`
+  holds it to) is listed, since it runs too, with `NOT_REMOVABLE_NOTE` in
+  Remove's place (`QueuedMessage.own`): the host refuses to remove or start
+  one (`QueuedRunRefused`). A held queue has Run now beside its heading
+  (`resume-queue` with no run named: `queue.resume`, which lets every queued
+  run go and starts the first, the rest after it in order). The host offers
+  `queued-run.start` too (one run of the queue, out of its order, only once
+  the stopped turn has ended), which the composer does not send. The host
+  words t3's refusals of these where t3 names what Consola does not offer
+  (its `hostRefusalWords`).
 - **Requests are answered in place,** above the message box. An approval
   shows Approve and Decline as buttons and its other answers under "More", as
   t3's chat does: the provider's own answers, each with its warning, or t3's
@@ -279,8 +306,10 @@ still waits and whose runtime request is still pending).
   agent's: a command as text, a question as untrusted Markdown.
 - **The keyboard.** The composer never takes it as it mounts unless the app
   says the person asked (`autoFocus`, read once). When what holds it goes away
-  (Stop once the turn ends, a request once it is answered) it moves to the
-  message box, from the going element's layout cleanup, before React removes
+  (Stop once the turn ends, a request once it is answered, Run now once the
+  queue runs, a queued message once it is removed or its turn starts) it moves
+  to the message box, from the going element's layout cleanup, before React
+  removes
   it. Pressing Send leaves it in the box. A button whose command is on its way,
   or that has nothing to send, says so with `aria-disabled` and looks it
   through Radix Themes' `data-disabled` styles (`composer/unavailable.ts`; a
@@ -288,12 +317,32 @@ still waits and whose runtime request is still pending).
   the page.
 - **Ended.** `phase` `ended` or `stored` draws no composer, only
   `ENDED_LINE`.
-- **Not offered:** attachments (the host stores none, `startThreadTurn` sends
-  only attachments a host already holds, and a message's images inside the one
-  socket frame would pass its 16 MiB limit, at the gateway too: they need an
-  upload path of their own, CON-232), resuming or removing held queued
-  messages (the host offers neither `queue.resume` nor `queued-run.cancel`
-  yet, CON-231), `@` mentions (a session's host serves its one
+- **Attachments**, where the app says the host stores uploads
+  (`allowAttachments`, off by default; `composer/attachments.tsx`, CON-232):
+  Attach opens the page's file picker, and a file pasted into the box or
+  dropped on the composer is taken too (text pasted with it goes into the box).
+  Each file is checked as it is attached with the wire's rules
+  (`attachmentRefusal`, `attachmentsRefusal`: too large, images too large
+  together, more than 128 MiB in all, an empty file), and one refused is said
+  under the box, never attached. A file is sent as an image when it is PNG,
+  JPEG, GIF or WebP, else as a file; a pasted one with no name is
+  `pasted image.png` or `pasted file`.
+  The list above the box shows each by its name and size, as text, with
+  Remove (the keyboard goes back to the box); an image shows a preview from a
+  `blob:` URL of its own file, made and released in its own effect and drawn
+  only through `attachmentPreviewAllowed`. The draft holds the files
+  (`ComposerAttachment`, with the `uploadId` made as it was attached), the
+  message carries each to upload (`toUpload`, read a chunk at a time), and
+  `conversation-client` uploads them before the message. A message of
+  attachments alone may be sent; the same text with the same attachments,
+  unconfirmed, is the same command again, and removing or adding one makes it
+  a new message.
+- **Not offered:** attachments in an answer to a question (the wire carries
+  them, `attachmentsByQuestionId`, and the host checks them, but no card
+  offers them), editing a queued message or making it a steer (the host
+  offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
+  Remove it and write it again), `@`
+  mentions (a session's host serves its one
   thread, so a thread mention names nothing it knows, and a model picker is the
   app's, which hands the model in as `modelSelection`), and steering a running
   turn.
@@ -327,7 +376,12 @@ Consola's window, and it can show text someone else wrote.
   draws only an absolute address on another origin than the page's and none of
   the schemes that would hand the frame the page's own (`javascript:`,
   `data:`, `blob:`, `about:`, `file:`: `appDocumentAddress`); anything else,
-  or no address, is the plain tool row.
+  or no address, is the plain tool row. The address is asked once each time
+  an app's frame opens, and again, by a row that shows no app (still asking,
+  or a plain row for want of a document), when the embedding app hands in a
+  new host: cloud-web makes one once an ended session's record is sealed, so
+  the apps of a chat kept across the end draw without a reload. An app drawn
+  is never reloaded for a new host.
 - **The frame** is `sandbox="allow-scripts allow-forms"`
   (`MCP_APP_FRAME_SANDBOX`), never `allow-same-origin`: its document's origin
   is opaque, so it reads none of the page's cookies, storage or DOM, and it
@@ -479,7 +533,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   policy (origins, addresses not written out in full, only a simple `srcset`,
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
   previews), a link's host, the rows and the composer's facts (a running turn,
-  the queue, requests once each, dropped once answered, and how a request the
+  the queue by its runs and in their order, without what is not the person's,
+  requests once each, dropped once answered, and how a request the
   provider cannot take live is answered, a recovered question included).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
@@ -532,7 +587,15 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a message over the length limit is refused before it is sent; a draft the
   app holds survives a remount mid-send, keeps its reason, resends by the same
   ids and empties once a send that settled while the view was gone is taken;
-  a held queue says its messages run with the next one; approvals (Approve and
+  a held queue says its messages run now or with the next one; Run now lets a
+  held queue go (no run named), says the host's words when it refuses, and
+  gives the keyboard to the message box once the queue runs; Remove takes a
+  message out by its run, while a turn runs or once a stop held the queue, and
+  sends nothing more once the host took it, and a message the host queued
+  itself has none, one
+  press at a time, with the host's words under the message it would not
+  remove, and gives the keyboard to the message box once the message goes (the
+  last one, and the queue with it, too); approvals (Approve and
   Decline, the rest under More, t3's answers and the provider's, with
   warnings) and questions (a choice, or the person's words) are answered in
   place, those the provider no longer waits on too (a refusal only, for an

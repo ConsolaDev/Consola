@@ -186,6 +186,11 @@ export interface ConversationState {
   readonly phase: ConversationPhase;
   /** How following the host stands (`followThread`), while live; null once ended, or stored. */
   readonly thread: ConversationThreadStatus | null;
+  /**
+   * What the host said when it refused the thread (`thread` is `failed`), in its words, while
+   * live; null otherwise. `followAgain` asks the host again.
+   */
+  readonly error: string | null;
   readonly record: ConversationRecordState;
   /**
    * Where the projection came from: the host, or the record. A sealed record replaces what was
@@ -211,6 +216,11 @@ export interface Conversation {
   readonly ended: Effect.Effect<void>;
   /** Reads the record again now (a person's Retry): once the session has ended, else nothing. */
   readonly readRecordNow: Effect.Effect<void>;
+  /**
+   * Follows the thread on its host again now (a person's Try again once the host refused it):
+   * while live, else nothing.
+   */
+  readonly followAgain: Effect.Effect<void>;
   /**
    * Runs one of `operations`' commands on the session's host, while the conversation is live;
    * once its session has ended it fails with `ConversationEndedError`, and nothing is sent.
@@ -252,6 +262,7 @@ export function withSealedRecord(
     ...current,
     phase: "stored",
     thread: null,
+    error: null,
     record,
     ...(holdsWhatWasSeen ? { stream: stored, projectionFrom: "record" as const } : {}),
   };
@@ -313,6 +324,7 @@ const make = Effect.fnUntraced(function* (
     threadId,
     phase: endedAt === undefined ? "live" : "ended",
     thread: endedAt === undefined && live !== undefined ? "loading" : null,
+    error: null,
     record:
       endedAt === undefined ? { kind: "not-read" } : { kind: "waiting", answer: null, error: null },
     projectionFrom: null,
@@ -440,6 +452,8 @@ const make = Effect.fnUntraced(function* (
             : {
                 ...current,
                 thread: current.phase === "live" ? followed.status : null,
+                error:
+                  current.phase === "live" && followed.status === "failed" ? followed.error : null,
                 stream: followed.stream,
                 projectionFrom: followed.stream.projection === null ? null : "host",
               },
@@ -457,6 +471,7 @@ const make = Effect.fnUntraced(function* (
             ...current,
             phase: "ended",
             thread: null,
+            error: null,
             record: { kind: "waiting", answer: null, error: null },
           }
         : current,
@@ -470,6 +485,11 @@ const make = Effect.fnUntraced(function* (
 
   const readRecordNow = Effect.gen(function* () {
     if (yield* Deferred.isDone(graceEnds)) yield* Queue.offer(wakeups, undefined);
+  });
+  const followAgain = Effect.gen(function* () {
+    if (live !== undefined && (yield* SubscriptionRef.get(state)).phase === "live") {
+      yield* live.thread.resubscribe;
+    }
   });
 
   const command = <A, E, R>(
@@ -501,7 +521,15 @@ const make = Effect.fnUntraced(function* (
     Stream.changes,
   );
 
-  return { threadId, state, projections, ended, readRecordNow, command } satisfies Conversation;
+  return {
+    threadId,
+    state,
+    projections,
+    ended,
+    readRecordNow,
+    followAgain,
+    command,
+  } satisfies Conversation;
 });
 
 /**

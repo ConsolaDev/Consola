@@ -20,3 +20,6 @@ function uuid(): string {
 export const newCommandId = (): CommandId => CommandId.make(uuid());
 
 export const newMessageId = (): MessageId => MessageId.make(uuid());
+
+/** An attachment's upload: named as it is attached, so a message sent again uploads it once. */
+export const newUploadId = (): string => uuid();

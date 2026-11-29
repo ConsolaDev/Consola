@@ -14,6 +14,11 @@ export * as CodexInstallation from "./server/CodexInstallation.ts";
 export * as CodexManagedTokenBroker from "./server/CodexManagedTokenBroker.ts";
 export { classifyCodexManagedError } from "./server/CodexManagedErrors.ts";
 export { resolveCodexHomeLayout } from "./server/CodexHomeLayout.ts";
-export { codexPlanLabel } from "./server/CodexProvider.ts";
+export { codexPlanLabel, probeCodexCliVersion } from "./server/CodexProvider.ts";
+export {
+  codexTrustedFolders,
+  readCodexFolderTrust,
+  type CodexFolderTrust,
+} from "./server/CodexFolderTrust.ts";
 export { codexRateLimitsToLimits } from "./server/codexUsageLimits.ts";
 export { codexFailureCode, codexOutcomeUnknown } from "./server/turnFailures.ts";

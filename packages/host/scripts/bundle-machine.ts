@@ -20,11 +20,14 @@
  * Code executables (the workspace's overrides never install them). The SDK runs the person's own
  * `claude`: Claude's adapter always passes `pathToClaudeCodeExecutable`, the harness record's
  * binary or the one on the `PATH`. `@ff-labs/fff-node` and `ffi-rs` are external too, as in the
- * session host's bundle (t3 requires them at run time from beside the bundle).
+ * session host's bundle (t3 requires them at run time from beside the bundle). What is external is
+ * `MACHINE_RUN_TIME_PACKAGES`, and `scripts/stage-machine.ts` lays the bundle out beside them, as
+ * the installer carries it.
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as esbuild from 'esbuild';
+import { MACHINE_RUN_TIME_PACKAGES } from './stage-machine.ts';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const DIST = join(PACKAGE, 'dist', 'machine');
@@ -41,15 +44,6 @@ const ENTRIES: Readonly<Record<string, string>> = {
   ),
 };
 const METAFILE = join(DIST, 'consola-machine-host.meta.json');
-/**
- * What the bundle loads from the `node_modules` beside it: the Claude Agent SDK's JavaScript,
- * which the installer carries, and t3's run-time packages.
- */
-export const MACHINE_RUN_TIME_PACKAGES = [
-  '@anthropic-ai/claude-agent-sdk',
-  '@ff-labs/fff-node',
-  'ffi-rs',
-];
 
 const CURSOR_SDK = '@cursor/sdk';
 const CURSOR_HARNESS = /^@consola\/harness-cursor(?:\/.*)?$/;

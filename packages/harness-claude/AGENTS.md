@@ -31,9 +31,48 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   prompt t3's turn start named itself, which the host hands the orchestration),
   `hasValidClaudeManifestAdapters` (the model manifest's check of Claude's
   adapter metadata), `claudeUsageResponseToLimits` and `windowLimitsModel`
-  (the usage limit sources'). Node code, and the SDK with it.
+  (the usage limit sources'), and what the machine host's folder-trust rule
+  reads of Claude (`server/ClaudeFolderTrust.ts`, CON-234):
+  `readClaudeFolderTrust` (whether Claude Code's own record, the config
+  folder's `.claude.json`, trusts a folder, walked as Claude Code walks it and
+  "untrusted" wherever it is not sure) and `readClaudeFolderFiles` (what
+  Claude Code would load as a folder's own, relative to it: `CLAUDE_FOLDER_FILES`
+  in the folder, a worktree's main checkout's `.claude/settings.local.json`,
+  the project memory of the folders above it up to `/`, `CLAUDE_MEMORY_FILES`,
+  and their skills up to the repository's root, never the home folder's own
+  `.claude`, which is the user's), and `claudeLaunchArgPathsInFolder`
+  (`server/ClaudeLaunchArgPaths.ts`: the values of an instance's launch
+  arguments that could make Claude Code read or write inside the working
+  folder, parsed as the adapter parses them, `parseCliArgs` with
+  `claudeLaunchArgParseOptions` and the `--add-dir` and `--plugin-dir` readers,
+  for the flags Claude Code 2.1.332's `--help` lists that read or write a file:
+  `--settings`, `--agents`, `--mcp-config`, `--system-prompt-file`,
+  `--append-system-prompt-file`, `--debug-file`, `--add-dir`, `--plugin-dir`.
+  It fails closed: it keeps only an absolute path, a `~/` one where the adapter
+  reads the file itself, and, for the three flags that take one, a JSON object
+  that opens with `{` and that `JSON.parse` reads whole, as every reader of
+  them does; an array, JSON that does not parse, a relative path and a bare or
+  empty value are named). Node code,
+  and the SDK with it.
 - `./settings` (`src/settings.ts`): `ClaudeSettings`, which harness-core
-  defines with the other built-in harnesses' settings.
+  defines with the other built-in harnesses' settings. Its hidden
+  `settingSources` names the Claude Code setting sources an instance loads
+  (absent, all three): the adapter hands them to the SDK for every turn
+  (`makeClaudeQueryOptions`, where a `--setting-sources` launch argument then
+  never reaches the CLI), title generation passes `--setting-sources`, the
+  capability probe hands them to the SDK too (`probeClaudeCapabilities`, the
+  machine's and a folder's: a folder's settings run commands as Claude Code
+  reads them, its `apiKeyHelper` and with Bedrock `awsAuthRefresh` and
+  `awsCredentialExport`, with hooks disabled, as CON-234's review saw with
+  Claude Code 2.1.332; `ClaudeCapabilitiesProbe.test.ts` checks it with a
+  stand-in CLI), and the adapter's and driver's own reads of settings
+  (`claudeResolvedSettingSources`: mode availability, the subagent cache TTL,
+  model routes; the settings files a turn's env overrides are read from,
+  `settingsFilesByPrecedence`; and the skills the composer lists,
+  `discoverClaudeSkills`, none of the folder's on an instance that loads
+  neither `project` nor `local`) read those alone. The machine host sets `["user"]` on an
+  instance for folders the person said no to, which then loads nothing from
+  the folder (`packages/host/AGENTS.md`, "Folder trust").
 - `./client` (`src/client.ts`): what a view reads of Claude, browser-safe (no
   Node module, no SDK, nothing of `server/` or `testing`): `claudeClient`, its
   label, model families and settings form (`defineProviderClient`; t3's entry
@@ -107,19 +146,34 @@ itself when a test hands `makeAdapter` a stand-in (`ClaudeReplayMcp`: its
 status, resource reads, tool calls and permission rules), and `holdOpen`
 keeps the CLI's session open after the recording's last frame, as a live CLI
 waits, so an app's calls find it running (`@consola/host`'s
-`testing/mcpAppReplay.ts`).
+`testing/mcpAppReplay.ts`). `onOutbound` sees every frame the adapter sends
+the SDK before it is checked against the recording, so a test reads a prompt
+that is not the recording's (`@consola/host`'s machine-host test finds an
+uploaded image's block in it).
 
 ### The Claude Agent SDK
 
 `@anthropic-ai/claude-agent-sdk` is closed source: an ordinary npm dependency
-of this package, never copied into anything Consola hands out (root
-`AGENTS.md`, "Licensing"; `LICENSE-EXCEPTION`). The session host's bundle holds
-its JavaScript (`packages/host/scripts/bundle.ts`), which is allowed: the
-template is Consola's own. Its native Claude Code executables never ship: the
-workspace never installs them (`pnpm-workspace.yaml`'s overrides), the driver
-always passes `pathToClaudeCodeExecutable` (the person's or the template's own
-`claude`), and the host's `bundle.test.ts` finds none of them among the
-bundle's inputs. No browser bundle holds it: a browser reads `./client` alone.
+of this package (root `AGENTS.md`, "Licensing"; `LICENSE-EXCEPTION`). The
+desktop installer carries its JavaScript beside the machine host's bundle, as
+an ordinary production dependency (`packages/host/scripts/stage-machine.ts`,
+42.34), and the session host's bundle holds it inline
+(`packages/host/scripts/bundle.ts`), which only Consola's own template may do.
+Its native Claude Code executables never ship: the workspace never installs
+them (`pnpm-workspace.yaml`'s overrides), the adapter always hands the SDK
+`pathToClaudeCodeExecutable` (`makeClaudeQueryOptions`: the instance's
+`binaryPath`, else `CLAUDE_DEFAULT_BINARY`, the person's or the template's own
+`claude` on the `PATH`; left unset, the SDK would look for its own), the host's
+`bundle.test.ts` finds none of them among the bundle's inputs, and the desktop
+build fails on one in the app. A turn whose CLI failed to start because its
+executable is not there (`claudeExecutableIsMissing`, asked only then) fails
+with `ClaudeCodeNotFoundError`, which says Claude Code is not installed on the
+`PATH`, or at the binary path, and what to do (harness-core's `failure.ts`
+shows its message). A script entry (`isClaudeScriptEntry`: `.js`, `.mjs` and
+the others the SDK runs through node, such as npm's `cli.js`) is there when it
+is a file, read from the session's folder, since it is neither executable nor
+on `PATHEXT`. No browser bundle holds it: a browser reads `./client`
+alone.
 
 The adapter reads a conversation it resumes in a worker of its own
 (`src/server/claude-history-worker.ts`, beside the adapter, as

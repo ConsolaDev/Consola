@@ -278,7 +278,8 @@ Each part is built in rings, and imports point inward only.
     It is the only code that names a cipher (`src/boundary.test.ts`,
     `SEALING`);
   - `token/` is jose: the `PassSigner`, on the app's pass key, with the public
-    half it derives (`passSigner.ts`);
+    half it derives, and the `AppDocumentGrantSigner`, app documents' grants
+    on the same key under a `typ` of their own (`passSigner.ts`);
   - `clock/` is the machine's clock, the `Clock`;
   - `runner/` is the `RunnerChannel`, how the app reaches a workspace's
     runner: the runner's socket, a route of its own on `@hono/node-ws`
@@ -508,7 +509,8 @@ header. The workspace is the session's active one, and the role is read from
   events (`POST /api/slack/events/{factoryId}`, signed with the factory's
   signing secret, below, "Requests from Slack"), the runner's socket
   (`GET /api/runner`, behind the runner's secret) and the session gateway's
-  routes (`GET /api/gateway/sessions/{sessionId}/route` and
+  routes (`GET /api/gateway/sessions/{sessionId}/route`,
+  `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}` and
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
   session gateway"), the relay's (`POST /api/relay/resolve` and
   `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
@@ -1437,8 +1439,10 @@ runner through the `RunnerChannel` port.
   `GET /api/cloud-sessions/{sessionId}/record` (`getCloudSessionRecord`,
   below, "An ended session's record"),
   `POST /api/cloud-sessions/{sessionId}/stop` (`postCloudSessionStop`, 202)
-  and `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
-  below, "Passes"). They answer codes: `no_runner` (503),
+  `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
+  below, "Passes") and
+  `POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`
+  (`postCloudSessionAppDocumentAddress`, below, "The session gateway"). They answer codes: `no_runner` (503),
   `repository_not_offered`, `harness_not_offered` and `invalid_request`
   (400), `not_found` (404), and a start's body not sent as JSON 415
   `unsupported_media_type`, as every route that takes JSON. The body is
@@ -1485,13 +1489,17 @@ runner through the `RunnerChannel` port.
   host address is never lost to a status that moved meanwhile, and is dropped
   only once the row has ended.
 - **Passes** (`POST /api/cloud-sessions/{sessionId}/pass`, `issuePass`)
-  answer `{ pass, hostUrl, expiresAt }` for a `running` session the caller
-  sees (their own, or an agent run) whose host has reported its address;
-  anything else is 404 `not_found`, and an app with no pass key is 503
-  `no_runner`. With a gateway configured, `hostUrl` is the session's gateway
-  address, never its sandbox's, and so is every session answer's `hostUrl`
-  (`shownSession`; below, "The session gateway"). Every answer the route gives is `Cache-Control: no-store` (the
-  contract declares the header); the caller check's answers come before it.
+  answer `{ pass, hostUrl, via, expiresAt }` for a `running` session the
+  caller sees (their own, or an agent run) whose host has reported its
+  address; anything else is 404 `not_found`, and an app with no pass key is
+  503 `no_runner`. With a gateway configured, `hostUrl` is the session's
+  gateway address, never its sandbox's, and so is every session answer's
+  `hostUrl` (`shownAddress`, `shownSession`; below, "The session gateway").
+  `via` says which the pass names, from the same choice: `gateway`, or `host`
+  for the address the runner reported when there is no gateway, so the web
+  app never reads it from the address. Every answer the route gives is
+  `Cache-Control: no-store` (the contract declares the header); the caller
+  check's answers come before it.
   The pass is a compact JWS, EdDSA, `typ` `PASS_TYPE`, over the protocol's
   `passClaims` (`aud` `PASS_AUDIENCE`, `sub` the person, `ws`, `sid`, `iat`,
   `exp`), for `PASS_LIFETIME_SECONDS` (the protocol's cap, 300 s);
@@ -1802,7 +1810,8 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   own connection has one for its own factory too, so every lookup reads grants
   alone), `connection_tools` (the checked tool list), `mcp_call` (one
   call an agent made: which, when, how long and how it ended, never its
-  arguments or result; `tool` null for a request that named none) and
+  arguments or result; `tool` null for a request that named none: a list, or
+  an MCP app's document the relay read) and
   `relay_token` (a run's token for the relay, by its hash; below, "The
   relay").
 - **The key is sealed for its row** (`createBoundSealer`, sealing v2):
@@ -1952,8 +1961,18 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   `consola`), why the app refused the copy if it did (`refusal`), and the
   record as the JSON text its sealer wrote (`record`, with the app documents
   it leaves out in `dropped_app_documents`), or why its parts could not be put
-  together (`unreadable`); and `conversation_record_batch`, the part each batch
-  carried, as JSON text, until the seal. Text, never `json` or `jsonb`, which
+  together (`unreadable`); `conversation_record_batch`, the part each batch
+  carried, as JSON text, until the seal; and
+  the MCP app documents a sealed record keeps beside it (42.46, CON-214), in
+  two tables: `conversation_record_app_document_content`, a row per distinct
+  document of the record (`sha256`, `bytes`, and its bytes, `content`, `bytea`,
+  since a document may hold NUL), and `conversation_record_app_document`, a row
+  per entry it keeps (`attachment_id`, `sha256`, the declared `csp` as JSON
+  text or null), which refers to its bytes by their hash. t3 saves a fresh
+  document under a new id on every call of an app's tool, so an app called
+  often makes many entries of the same bytes, kept once. Both are written with
+  the seal, in runs a statement can bind (Postgres takes at most 65,535
+  parameters), and gone with the record. Text, never `json` or `jsonb`, which
   refuse the `\u0000` escape an event can hold. Check constraints hold the
   rules on the row as a backstop.
 - **Whose.** A message counts only for a session the app holds as that
@@ -1972,7 +1991,21 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
     being compared. A record whose parts cannot be put together is sealed
     `unreadable` all the same, and its seal refused: the app could never keep
     it. The app documents the record leaves out are logged, by place and
-    reason, and kept with it;
+    reason, and kept with it. A document's bytes come in the parts' chunks
+    (`appDocumentChunks`), which the seal gathers by hash
+    (`gatherAppDocumentTexts`) and checks against each entry, the length and
+    the SHA-256 (`keepAppDocuments`, with `RecordCopyPorts.sha256`, the runner
+    socket's `node:crypto`), each hash's text measured and hashed once however
+    many entries name it: an entry whose bytes did not come, did not come
+    whole or are not its own is left out and named, and so is one past the
+    1,000 entries or the 100 distinct documents a record keeps
+    (`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX`,
+    `CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX`), so an agent that
+    prints entries by the hundred thousand still seals a record, and what the
+    seal writes is bounded by the record's own bytes. Every entry the record
+    keeps is kept, and each distinct document's bytes once, in the seal's
+    transaction. The log line names the first ten left out and counts the
+    rest. The bytes are opaque: nothing reads the HTML;
   - `repeat`: the ack of the last message held; `ahead`, a gap: a
     `record.resend` from the next it takes, never a refusal;
   - `refuse`: what the copy holds is sealed at once (`sealWith`: `too-large`
@@ -2079,7 +2112,8 @@ reached at an address of its own, and the browser never sees its sandbox's.
   address.
 - **What a browser is given.** With a gateway, a pass's `hostUrl` and every
   session answer's (`shownSession`: start, list, read, stop) are the session's
-  gateway address, never its sandbox's; a session with no gateway address gets
+  gateway address, never its sandbox's, and the pass says so (`via:
+  'gateway'`; `host` with no gateway); a session with no gateway address gets
   no pass (404). The row keeps the sandbox's, for the route and the app's own
   calls.
 - **The routes** (`company/adapters/http/gatewayContract.ts`, served by
@@ -2099,6 +2133,23 @@ reached at an address of its own, and the browser never sees its sandbox's.
     the headers cannot be opened or the database does not answer. It says
     nothing of who may use the route: the gateway checks every request's pass
     for the session itself, offline, with the pass key's public half.
+  - `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}?personId=…`
+    (`gatewayAppDocument`, 42.46, CON-214; 42.45, CON-213): 200
+    `GatewayAppDocument` (`{ attachmentId, sha256, bytes, csp?, text }`) for a
+    document a sealed record of the session keeps beside it, the copy its
+    runner carried out of the sandbox, read back from its bytes as the text
+    they were made from, to serve `personId` (the `sub` of the grant the
+    gateway checked); 404 `not_found` for a person who no longer sees the
+    session or is no longer a member of its workspace, read live as a
+    socket's check reads them (`maySeeAppDocument`: the session need not run),
+    and for none (no sealed record, a document left out, another id, and an
+    id no record keeps, holding U+0000 or a lone surrogate or past
+    `CONVERSATION_RECORD_ID_MAX`, which never reaches the database: a text
+    column would refuse it, and a 503 is one the gateway retries); 400 with
+    no `personId`; 503 when the database does not answer. It is the one
+    place a saved document leaves the app, and only to the gateway, which
+    checks the text against `sha256` before it serves it on the session's app
+    origin, never from the sandbox.
   - `POST /api/gateway/sockets/check` (`checkGatewaySockets`), outside the
     origin check (`ORIGIN_EXEMPT`): `{ sockets: [{ sessionId, personId }] }`,
     at most `GATEWAY_SOCKET_CHECKS_MAX` (500), read by `readSocketChecks` (400
@@ -2110,11 +2161,38 @@ reached at an address of its own, and the browser never sees its sandbox's.
     workspace. The sessions are read in one query (`findMany`). The gateway
     closes every socket answered `false`, and keeps them all while this does
     not answer (503).
+- **App documents' addresses** (42.45, CON-213). `APP_DOCUMENTS_URL`,
+  optional and only beside both gateway settings (`config.ts` refuses it
+  alone, and on the very host of `SESSION_GATEWAY_URL`), is where the gateway
+  serves saved documents, each session's on an origin of its own
+  (`http://{session}.apps.localhost:3200` in development; in production a
+  registrable domain of its own, as user content is served, so no cookie of
+  the web app's domain reaches it), its label the session's gateway label
+  (`gatewayAddresses` on that template). A person's page asks
+  `POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`
+  (`appDocumentAddress`, `sessionRecords.ts`), behind `requireCaller` and the
+  origin check, since each answer signs a new grant: 200 `{ url, expiresAt }`
+  for a session the caller sees (`findSeen`) whose sealed record keeps the
+  document (`hasAppDocument`, its bytes unread): `appDocumentUrl` of the
+  session's app origin, the attachment id and a grant of
+  `APP_DOCUMENT_GRANT_SECONDS` (60, the protocol's cap) for the caller and
+  that one document (`appDocumentGrantClaims`), signed with the pass key under
+  `APP_DOCUMENT_GRANT_TYPE` (`passSigner.ts`'s `grants`), which no session's
+  host takes for a pass; 404 `not_found` for anything else, a live session
+  included (its documents are in its sandbox alone until its record is
+  sealed); 503 `no_app_origin` with no `APP_DOCUMENTS_URL` or no pass key.
+  Every answer is `Cache-Control: no-store`. A frame loads by address alone,
+  so the grant rides in the URL; it opens only that document, which the frame
+  holds already, for a minute.
 - **Tests.** `src/gatewayApp.test.ts` drives the routes through `composeApi`
   with a runner on a real socket reporting a host and its headers;
   `application/gateway.test.ts`, `application/hostHeaders.test.ts` and
   `domain/sessionGateway.test.ts` the rules; `cloudSessions.test.ts` the seal
-  and the addresses a page is given.
+  and the addresses a page is given; `application/sessionRecords.test.ts` the
+  documents the gateway is served, for whom, and `adapters/http/cloudSessions.test.ts`
+  a document's address. `gatewayApp.test.ts` also drives a document's address
+  and grant through the app to the gateway's route, and a removed person's
+  refusal at both.
 
 ## The relay
 

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
+import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
 import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
@@ -53,6 +54,7 @@ function setup() {
     sessionSecrets: secrets,
     addresses: { suffixes: ['e2b.app'], local: false },
     report: (line) => reported.push(line),
+    records: createConversationRecordStore(db),
   };
   /** Records `row`, with its host's headers sealed as a runner's update would leave them. */
   const holds = async (row: CloudSession, headers: Record<string, string> = HEADERS) => {

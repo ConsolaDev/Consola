@@ -603,6 +603,27 @@ describe('the session host, served over the core (listenSessionHost)', () => {
             cwd: '/srv/sprocket/elsewhere',
           }).pipe(Effect.flip);
           expect(elsewhere).toMatchObject({ _tag: 'ProviderSetupError', operation: 'refresh' });
+          // Another instance's probe of the session's own folder, or any refresh of it, is
+          // refused too: the probe loads that instance's setting sources, not the thread's.
+          for (const input of [
+            { instanceId: ProviderInstanceId.make('nofolder-claudeAgent'), cwd: spec.cwd },
+            { instanceId: ProviderInstanceId.make('nofolder-claudeAgent') },
+            { instanceId: ProviderInstanceId.make('nofolder-claudeAgent'), limitsOnly: true },
+          ]) {
+            const another = yield* client[WS_METHODS.serverRefreshProviders](input).pipe(
+              Effect.flip,
+            );
+            expect(another).toMatchObject({
+              _tag: 'ProviderSetupError',
+              operation: 'refresh',
+              detail: `This session runs on ${handle.server.instanceId}; it refreshes no other instance.`,
+            });
+          }
+          // A folder that is not the session's is refused whether or not an instance is named.
+          const unnamed = yield* client[WS_METHODS.serverRefreshProviders]({
+            cwd: '/srv/sprocket/elsewhere',
+          }).pipe(Effect.flip);
+          expect(unnamed).toMatchObject({ _tag: 'ProviderSetupError', operation: 'refresh' });
 
           // t3's `withProviderStatusDeltas`: a snapshot passes, provider lists become deltas
           // from the list the client last received.

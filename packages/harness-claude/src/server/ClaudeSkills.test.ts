@@ -377,6 +377,28 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
     }),
   );
 
+  it.effect("lists none of the folder's skills on an instance that loads the user's source alone", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const configDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-skills-" });
+      const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-workspace-" });
+      yield* writeSkill(path.join(configDir, "skills"), "mine", "---\nname: mine\n---\n");
+      yield* writeSkill(
+        path.join(workspace, ".claude", "skills"),
+        "catalog-portal-deploy",
+        "---\nname: catalog-portal-deploy\n---\n",
+      );
+      const names = (settingSources?: ReadonlyArray<"user" | "project" | "local">) =>
+        discoverClaudeSkills(
+          { homePath: configDir, ...(settingSources === undefined ? {} : { settingSources }) },
+          workspace,
+        ).pipe(Effect.map((skills) => skills.map((skill) => skill.name).sort()));
+      assert.deepEqual(yield* names(), ["catalog-portal-deploy", "mine"]);
+      assert.deepEqual(yield* names(["user"]), ["mine"]);
+    }),
+  );
+
   it.effect("uses the native cache root, root-skill fallback and manifest path boundaries", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

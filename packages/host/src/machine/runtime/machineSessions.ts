@@ -7,16 +7,25 @@
  * Closing it closes its thread's handle first (no command is taken from then on, and its sockets
  * close: `ThreadHandle.closed`), then lets its provider sessions go (t3's `detach`, which ends a
  * CLI no other thread uses); its thread stays in the record.
+ *
+ * Every open keeps the folder-trust rule (`machine/core/folderTrust.ts`): a session loads its
+ * folder's own settings only where its CLI's record trusts the folder or the person said yes
+ * (`folderAnswer`), opens on the record's instance that loads nothing from the folder where they
+ * said no, and is refused with the question to put to them where neither is known.
  */
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import { ThreadId } from '@consola/conversation';
+import { FOLDER_QUESTION_TYPE } from '@consola/runner-protocol';
 import type { RuntimeMode } from '@consola/conversation';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProviderSessionManager from '@consola/orchestration/orchestration-v2/ProviderSessionManager.ts';
@@ -33,13 +42,40 @@ import {
 } from '../../runtime/threadRuntime.ts';
 import type { Composition, CompositionLayer, ThreadHandle } from '../../runtime/threadRuntime.ts';
 import type { CompositionOptions } from '../../runtime/orchestration.ts';
-import { harnessInstanceOf, modelSelectionOn } from '../core/harnessRecord.ts';
+import {
+  argumentsIntoFolderReason,
+  decideCliGate,
+  decideFolder,
+  decideHeldFolder,
+  folderQuestion,
+  folderQuestionReason,
+} from '../core/folderTrust.ts';
+import type { FolderSettings } from '../core/folderTrust.ts';
+import {
+  folderSettingsOfInstance,
+  harnessInstanceOf,
+  machineHarnessOf,
+  modelSelectionOn,
+} from '../core/harnessRecord.ts';
 import type { HarnessInstance } from '../core/harnessRecord.ts';
 import type { OpenRequest, OpenSessionView } from '../core/requests.ts';
+import { argumentsIntoFolder, cliTrustsFolder, cliVersion, folderLoads } from './folderTrust.ts';
 
-/** A request the machine host does not carry out, and why, in words. */
+/**
+ * A request the machine host does not carry out, and why, in words; and, when it waits for the
+ * person's answer for the folder, the question to put to them (`@consola/runner-protocol`'s
+ * `FolderQuestion`).
+ */
 export class MachineRefused extends Schema.TaggedError<MachineRefused>()('MachineRefused', {
   reason: Schema.String,
+  question: Schema.optionalKey(
+    Schema.Struct({
+      type: Schema.Literal(FOLDER_QUESTION_TYPE),
+      cwd: Schema.String,
+      harnessId: Schema.String,
+      loads: Schema.Array(Schema.String),
+    }),
+  ),
 }) {
   override get message(): string {
     return this.reason;
@@ -56,8 +92,11 @@ export class MachineStartFailed extends Schema.TaggedError<MachineStartFailed>()
   }
 }
 
-/** An open session: what the list answers, and its thread. */
-export type MachineSession = OpenSessionView & { readonly handle: ThreadHandle };
+/** An open session: what the list answers, what it takes of its folder, and its thread. */
+export type MachineSession = OpenSessionView & {
+  readonly folderSettings: FolderSettings;
+  readonly handle: ThreadHandle;
+};
 
 export interface MachineSessions {
   /**
@@ -190,9 +229,11 @@ const makeSessions = (
 
     const close = (sessionId: string) => lock.withPermits(1)(closeEntry(sessionId));
 
-    // Why the record's thread of the session may not open as `request` asks, or null: the record
-    // keeps the thread's instance (the harness record's, `harness-<id>`) and its folder's project.
-    const recordedElsewhere = (request: OpenRequest, instance: HarnessInstance) =>
+    // The record's thread of the session, if it holds one: what the record's instance it is on
+    // takes of its folder, or why it may not open as `request` asks. The record keeps the
+    // thread's instance (one of the harness record's: `harness-<id>` or `nofolder-<id>`) and its
+    // folder's project.
+    const recordedOn = (request: OpenRequest) =>
       Effect.gen(function* () {
         const thread = yield* orchestrator.getThreadShell(ThreadId.make(request.sessionId));
         if (thread === null) return null;
@@ -202,13 +243,18 @@ const makeSessions = (
           onNone: () => 'a folder it no longer has',
           onSome: (project) => project.workspaceRoot,
         });
-        if (thread.providerInstanceId !== instance.instanceId) {
-          return `Session ${request.sessionId} is recorded on ${thread.providerInstanceId} in ${recordedRoot}, not on ${instance.instanceId}.`;
+        const held = folderSettingsOfInstance(request.harness, thread.providerInstanceId);
+        if (held === null) {
+          return {
+            refused: `Session ${request.sessionId} is recorded on ${thread.providerInstanceId} in ${recordedRoot}, not on harness ${request.harness.id}.`,
+          };
         }
         if (Option.isNone(folderProject) || folderProject.value.id !== thread.projectId) {
-          return `Session ${request.sessionId} is recorded in ${recordedRoot}, not in ${request.cwd}.`;
+          return {
+            refused: `Session ${request.sessionId} is recorded in ${recordedRoot}, not in ${request.cwd}.`,
+          };
         }
-        return null;
+        return { held };
       }).pipe(
         Effect.mapError(
           (cause) =>
@@ -216,27 +262,136 @@ const makeSessions = (
         ),
       );
 
+    const fileSystem = Context.get(context, FileSystem.FileSystem);
+    const path = Context.get(context, Path.Path);
+    const spawner = Context.get(context, ChildProcessSpawner.ChildProcessSpawner);
+    const withFiles = <A>(effect: Effect.Effect<A, never, FileSystem.FileSystem | Path.Path>) =>
+      effect.pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+
+    // What the session takes of its folder, by the folder-trust rule, given what it is open or
+    // recorded on (`held`); or the refusal, with the question for the person where the rule
+    // waits for their answer. A conversation that began without its folder's settings goes on
+    // without them, so its CLI's record is not read.
+    // A CLI's version as its binary last answered it, by its path: asked again only once the
+    // binary changed (its modification time or size), so reopening never waits on it.
+    const versions = new Map<string, { readonly stamp: string; readonly version: string | null }>();
+    const versionOf = Effect.fn('MachineSessions.versionOf')(function* (
+      record: OpenRequest['harness'],
+    ) {
+      const binary = record.binaryPath;
+      const stamp =
+        binary === undefined || !binary.startsWith('/')
+          ? null
+          : yield* fileSystem.stat(binary).pipe(
+              Effect.map((info) =>
+                JSON.stringify([
+                  Option.getOrUndefined(info.mtime)?.getTime(),
+                  Number(info.size),
+                  record.configDir ?? '',
+                ]),
+              ),
+              Effect.orElseSucceed(() => null),
+            );
+      const cached = binary === undefined ? undefined : versions.get(binary);
+      if (stamp !== null && cached?.stamp === stamp) return cached.version;
+      const version = yield* cliVersion(record).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      if (binary !== undefined && stamp !== null) versions.set(binary, { stamp, version });
+      return version;
+    });
+
+    const folderSettingsFor = Effect.fn('MachineSessions.folderSettingsFor')(function* (
+      request: OpenRequest,
+      held: FolderSettings | null,
+      alreadyOpen = false,
+    ) {
+      const known = machineHarnessOf(request.harness);
+      if ('refused' in known) return yield* new MachineRefused({ reason: known.refused });
+      const cliTrusts =
+        held === 'none' ? false : yield* withFiles(cliTrustsFolder(request.harness, request.cwd));
+      // A CLI that keeps an untrusted folder out itself is counted on only from the version whose
+      // gate was seen; an older one opens only where its record trusts the folder. A session
+      // already open passed it as it opened.
+      if (
+        known.folderGate === 'cli' &&
+        known.cliGateSince !== undefined &&
+        !cliTrusts &&
+        !alreadyOpen
+      ) {
+        const gate = decideCliGate({
+          harnessId: request.harness.id,
+          cwd: request.cwd,
+          since: known.cliGateSince,
+          cliTrusts,
+          version: yield* versionOf(request.harness),
+        });
+        if (gate !== 'holds') return yield* new MachineRefused({ reason: gate.refused });
+      }
+      const decision = decideHeldFolder(
+        decideFolder({
+          gate: known.folderGate,
+          cliTrusts,
+          ...(request.folderAnswer === undefined ? {} : { answer: request.folderAnswer }),
+        }),
+        held,
+        request.sessionId,
+      );
+      if ('refused' in decision) return yield* new MachineRefused({ reason: decision.refused });
+      if ('ask' in decision) {
+        // The folder by its real path, which main keys the person's answer by: an open through a
+        // link to it, or by another spelling of it, finds the same answer; what it loads is read
+        // from there too, as the CLI sees its working folder.
+        const folder = yield* fileSystem
+          .realPath(request.cwd)
+          .pipe(Effect.orElseSucceed(() => request.cwd));
+        const loads = yield* withFiles(folderLoads(request.harness, folder));
+        return yield* new MachineRefused({
+          reason: folderQuestionReason(folder, request.harness.id),
+          question: folderQuestion(folder, request.harness.id, loads),
+        });
+      }
+      return decision.settings;
+    });
+
     const openSession = (request: OpenRequest) =>
       lock.withPermits(1)(
         Effect.gen(function* () {
           const existing = open.get(request.sessionId);
           if (existing !== undefined) {
             if (
-              existing.session.harnessId === request.harness.id &&
-              existing.session.cwd === request.cwd
+              existing.session.harnessId !== request.harness.id ||
+              existing.session.cwd !== request.cwd
             ) {
-              return existing.session;
+              return yield* new MachineRefused({
+                reason: `Session ${request.sessionId} is open on harness ${existing.session.harnessId} in ${existing.session.cwd}.`,
+              });
             }
+            // As it is, where the folder-trust rule lets it go on.
+            yield* folderSettingsFor(request, existing.session.folderSettings, true);
+            return existing.session;
+          }
+          const known = machineHarnessOf(request.harness);
+          if ('refused' in known) return yield* new MachineRefused({ reason: known.refused });
+          // After a restart the record may hold the thread: it opens only on the harness and in
+          // the folder it was recorded on, as an open session does, on the instance it is on.
+          const recorded = yield* recordedOn(request);
+          if (recorded !== null && 'refused' in recorded) {
+            return yield* new MachineRefused({ reason: recorded.refused });
+          }
+          const folderSettings = yield* folderSettingsFor(request, recorded?.held ?? null);
+          // On the instance that loads nothing of the folder, no argument may bring its files in.
+          const intoFolder = folderSettings === 'none' ? argumentsIntoFolder(request.harness) : [];
+          if (intoFolder.length > 0) {
             return yield* new MachineRefused({
-              reason: `Session ${request.sessionId} is open on harness ${existing.session.harnessId} in ${existing.session.cwd}.`,
+              reason: argumentsIntoFolderReason(request.harness.id, intoFolder),
             });
           }
-          const instance = harnessInstanceOf(request.harness);
+          const instance = harnessInstanceOf(request.harness, folderSettings);
           if ('refused' in instance) return yield* new MachineRefused({ reason: instance.refused });
-          // After a restart the record may hold the thread: it opens only on the harness and in
-          // the folder it was recorded on, as an open session does.
-          const recorded = yield* recordedElsewhere(request, instance);
-          if (recorded !== null) return yield* new MachineRefused({ reason: recorded });
           yield* writeInstance(instance);
           const spec: SessionSpec = {
             sessionId: request.sessionId,
@@ -247,7 +402,10 @@ const makeSessions = (
           const scope = yield* Scope.fork(machineScope);
           const { handle } = yield* openSessionIn(context, spec, NOTHING_ADDED, {
             runtimeMode,
-            titles: 'project',
+            // Many sessions on many instances: each thread titles on its own
+            // (`ThreadTitleModel`), and no session's open moves the composition's text model.
+            textModel: 'none',
+            stop: 'commands',
           }).pipe(
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
@@ -255,7 +413,9 @@ const makeSessions = (
           const session: MachineSession = {
             sessionId: request.sessionId,
             harnessId: request.harness.id,
+            instanceId: instance.instanceId,
             cwd: request.cwd,
+            folderSettings,
             handle,
           };
           open.set(request.sessionId, { session, scope });

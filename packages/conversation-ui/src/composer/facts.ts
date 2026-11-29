@@ -1,19 +1,20 @@
 /**
  * What the composer reads from the thread's projection (`ConversationThreadState.stream.projection`):
  * whether a turn runs (so a message queues and Stop is offered), the messages waiting in the queue
- * (which the timeline leaves out until their turn starts, `timeline/rows.ts`), and what a turn
- * waits on the person for: an approval, or an agent's questions. The timeline draws those as read
- * only; answering them is the composer's.
+ * (queued runs and their messages, which the timeline does not draw until their turn starts), and
+ * what a turn waits on the person for: an approval, or an agent's questions. The timeline draws
+ * those as read only; answering them is the composer's.
  */
 import type {
+  MessageId,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
   ProviderApprovalDecision,
+  RunId,
 } from '@consola/conversation';
 import { createOrchestrationV2TurnItemVisibility } from '@consola/conversation/orchestrationV2Timeline';
 
 import type { ItemOf } from '../items/messages.tsx';
-import { isQueuedMessage } from '../timeline/rows.ts';
 
 /**
  * How a pending request is answered. Both answerable kinds go through the host the same way
@@ -50,14 +51,41 @@ export type PendingRequest =
       readonly answerable: Answerable;
     };
 
+/** A message the person queued behind a turn, as the host holds it: a queued run and its message. */
+export interface QueuedMessage {
+  /** The queued run that carries it: what Remove names (`queued-run.cancel`). */
+  readonly runId: RunId;
+  readonly messageId: MessageId;
+  /** As the person wrote it, drawn as text. */
+  readonly text: string;
+  /** A stop held it (`queueHeld`). */
+  readonly held: boolean;
+  /**
+   * It is a message a person sent (by an id of the client's), not one the host dispatched itself
+   * (`HOST_MESSAGE_PREFIX`: an agent run's report of an agent it dispatched, or a follow-up it
+   * fenced), which the host refuses to remove or start (its `decideQueuedRun`).
+   */
+  readonly own: boolean;
+}
+
+/**
+ * The prefix of every message id the host dispatches itself (`@consola/host`'s `HOST_ID_PREFIX`,
+ * which `facts.test.ts` holds this to). A client's ids are UUIDs (`ids.ts`), so none takes it.
+ */
+export const HOST_MESSAGE_PREFIX = 'consola-host:';
+
+/** What a queued message reads as when the projection does not hold its message. */
+export const QUEUED_WITHOUT_TEXT = 'A queued message';
+
 export interface ComposerFacts {
   /** A turn is under way (preparing, starting, running, or waiting on the person). */
   readonly running: boolean;
   /** The person's messages waiting for the running turn to end, in the order they will run. */
-  readonly queued: ReadonlyArray<ItemOf<'user_message'>>;
+  readonly queued: readonly QueuedMessage[];
   /**
    * The queue is held: a stop holds it (`interruptThreadTurn`), and the orchestrator lets it go
-   * with the person's next message, which runs after it.
+   * with the person's next message, which runs after it, or when the person runs it now
+   * (`queue.resume`).
    */
   readonly queueHeld: boolean;
   /** What the thread waits on the person for, oldest first, one entry per request. */
@@ -77,6 +105,35 @@ const NO_FACTS: ComposerFacts = {
 const ACTIVE_RUN = new Set(['preparing', 'starting', 'running', 'waiting']);
 const WAITING_ITEM = new Set(['pending', 'waiting', 'running']);
 
+/**
+ * The person's queued messages, in the order they will run, as t3's chat lists them
+ * (`getUserQueuedThreadRuns`, ordered by queue position): every queued run but one carrying a
+ * subagent's report or a provider's notification, which waits in the queue too but is not the
+ * person's message. A queued message has no turn item until its turn starts: it is a run and a
+ * message.
+ */
+function queuedMessages(projection: OrchestrationV2ThreadProjection): QueuedMessage[] {
+  const messages = new Map(projection.messages.map((message) => [message.id, message]));
+  return projection.runs
+    .filter((run) => {
+      if (run.status !== 'queued') return false;
+      const message = messages.get(run.userMessageId);
+      return message?.delegatedCompletion === undefined && message?.notification === undefined;
+    })
+    .sort(
+      (left, right) =>
+        (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal) ||
+        left.ordinal - right.ordinal,
+    )
+    .map((run) => ({
+      runId: run.id,
+      messageId: run.userMessageId,
+      text: messages.get(run.userMessageId)?.text ?? QUEUED_WITHOUT_TEXT,
+      held: run.queueHeld === true,
+      own: !run.userMessageId.startsWith(HOST_MESSAGE_PREFIX),
+    }));
+}
+
 const answerableBy = (request: OrchestrationV2RuntimeRequest | undefined): Answerable => {
   // A request the projection does not list yet is the provider's live one.
   if (request === undefined) return { by: 'live' };
@@ -95,7 +152,6 @@ export function composerFacts(projection: OrchestrationV2ThreadProjection | null
     items,
   });
   const requestsById = new Map(projection.runtimeRequests.map((request) => [request.id, request]));
-  const queued: Array<ItemOf<'user_message'>> = [];
   const requests: PendingRequest[] = [];
   const seen = new Set<string>();
   /** Whether a request item still waits for its answer, counted once per request. */
@@ -108,7 +164,6 @@ export function composerFacts(projection: OrchestrationV2ThreadProjection | null
   };
   for (const item of items) {
     if (!visible(item)) continue;
-    if (item.type === 'user_message' && isQueuedMessage(item)) queued.push(item);
     if (item.type === 'approval_request' && stillAsked(item)) {
       requests.push({
         kind: 'approval',
@@ -131,10 +186,11 @@ export function composerFacts(projection: OrchestrationV2ThreadProjection | null
       });
     }
   }
+  const queued = queuedMessages(projection);
   return {
     running: projection.runs.some((run) => ACTIVE_RUN.has(run.status)),
     queued,
-    queueHeld: projection.runs.some((run) => run.status === 'queued' && run.queueHeld === true),
+    queueHeld: queued.some((message) => message.held),
     requests,
     firstMessage: projection.runs.length === 0,
   };

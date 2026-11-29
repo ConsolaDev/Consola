@@ -11,7 +11,12 @@ import { LIMITS } from '../../domain/limits.js';
 import { Refused } from '../../domain/refused.js';
 import { canonicalToolsJson } from '../../domain/tools.js';
 import { UPSTREAM_WORDS, UpstreamFailed, tooLargeWords } from '../../domain/words.js';
-import { STUB_REFUSAL_BODY, STUB_TOOLS, startStubMcpServer } from '../../testing/stubMcpServer.js';
+import {
+  STUB_BOARD,
+  STUB_REFUSAL_BODY,
+  STUB_TOOLS,
+  startStubMcpServer,
+} from '../../testing/stubMcpServer.js';
 import type { StubMcpServer, StubOptions } from '../../testing/stubMcpServer.js';
 import { guardedFetch } from '../net/guardedFetch.js';
 import type { GuardOptions, Lookup } from '../net/guardedFetch.js';
@@ -607,6 +612,36 @@ describe('the upstream', () => {
       upstream.call('get_issue', { id: 'CAT-9' }, new AbortController().signal),
     );
     expect(failure.serverSaid).toBe('The key [redacted] is not valid for [redacted].');
+  });
+
+  it('reads an app’s document from the server, its policy and all', async () => {
+    const board = {
+      mimeType: 'text/html;profile=mcp-app',
+      text: '<p>board</p>',
+      _meta: { ui: { csp: { connectDomains: ['https://api.catalog-portal.example'] } } },
+    };
+    const server = await stub({ documents: { [STUB_BOARD]: board } });
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} });
+    closers.push(() => upstream.close());
+    expect(await upstream.read(STUB_BOARD, new AbortController().signal)).toEqual({
+      contents: [{ uri: STUB_BOARD, ...board }],
+    });
+    expect(server.reads).toEqual([STUB_BOARD]);
+  });
+
+  it('holds a read to the guard: its error the server’s, and a document past the cap refused', async () => {
+    const server = await stub({
+      documents: { [STUB_BOARD]: { text: 'b'.repeat(LIMITS.messageBytes) } },
+    });
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} });
+    closers.push(() => upstream.close());
+    const missing = await failureOf(
+      upstream.read('ui://catalog-portal/other.html', new AbortController().signal),
+    );
+    expect([missing.kind, missing.message]).toEqual(['server_error', UPSTREAM_WORDS.readRefused]);
+    expect(missing.serverSaid).toBe('Resource not found');
+    const large = await failureOf(upstream.read(STUB_BOARD, new AbortController().signal));
+    expect(large.kind).toBe('too_large');
   });
 
   it('leaves a call the caller stops to the caller', async () => {

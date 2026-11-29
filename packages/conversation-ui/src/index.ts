@@ -33,18 +33,24 @@ export {
 } from './composer/ConversationComposer.tsx';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
 export {
+  type ComposerAttachment,
   type ComposerDraft,
   type DraftUpdate,
   EMPTY_DRAFT,
+  isEmptyDraft,
   tooLong,
   type UnconfirmedMessage,
 } from './composer/draft.ts';
+export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';
 export {
   type Answerable,
   type ComposerFacts,
   composerFacts,
   MESSAGE_APPROVAL_DECISIONS,
   type PendingRequest,
+  HOST_MESSAGE_PREFIX,
+  QUEUED_WITHOUT_TEXT,
+  type QueuedMessage,
 } from './composer/facts.ts';
 export { DEFAULT_APPROVAL_OPTIONS } from './composer/RequestCards.tsx';
 export type { ConversationAppHost, McpAppCommandRunner } from './apps/appHost.ts';

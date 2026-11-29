@@ -609,7 +609,13 @@ describe("consola-runner and a session's record", () => {
         const runner = yield* startRunner(
           LOCAL_RUNNER,
           ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          { ...RUNNER_ENV, CONSOLA_TEST_SESSION_HOST: RECORDING_HOST },
+          // A sandbox's stop ends the host at once, as E2B's does: the record is whole only
+          // because the runner asks the host to finish first.
+          {
+            ...RUNNER_ENV,
+            CONSOLA_TEST_SESSION_HOST: RECORDING_HOST,
+            CONSOLA_TEST_SANDBOX_STOP: 'kills',
+          },
         );
         expect(yield* cell.next).toMatchObject({ type: 'hello', copyingSessionIds: [] });
         const sessionId = 'session-sprocket-runner-rec';
@@ -631,7 +637,8 @@ describe("consola-runner and a session's record", () => {
         });
         cell.send({ type: 'record.ack', sessionId, sequence: 0 });
 
-        // The cell's stop: the host's last word, then the seal, the end the runner's own.
+        // The cell's stop: the host asked to finish, its last word, then the sandbox's stop and
+        // the seal, the end the runner's own.
         cell.send({ type: 'session.stop', sessionId });
         const [seal, ...rest] = yield* untilEnd(cell, sessionId);
         expect(seal).toMatchObject({

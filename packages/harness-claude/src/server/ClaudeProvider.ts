@@ -49,6 +49,7 @@ import {
 } from "@consola/harness-core/server/snapshotProbe";
 import { resolveClaudeSdkExecutablePath } from "./ClaudeExecutable.ts";
 import {
+  claudeSettingSources,
   claudeSignedOutMessage,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
@@ -232,12 +233,6 @@ const CAPABILITIES_PROBE_TIMEOUT_MS = 25_000;
 // Native CLI startup on Windows can exceed the shared probe deadline.
 const CLAUDE_VERSION_CHECK_TIMEOUT_MS = 20_000;
 
-const CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES = [
-  "user",
-  "project",
-  "local",
-] as const satisfies ReadonlyArray<SettingSource>;
-
 /**
  * The SDK's own spawn stats the executable and hands libuv the workspace as cwd, so a mount
  * that stops answering freezes the server. `env` enters the cwd and finds the CLI in the child.
@@ -275,6 +270,12 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
   readonly spawnVia: "env" | "launcher-thread" | undefined;
+  /**
+   * The instance's own setting sources (`claudeSettingSources`): a folder's settings can run
+   * commands as Claude Code reads them (its `apiKeyHelper`, and with Bedrock its `awsAuthRefresh`
+   * and `awsCredentialExport`), hooks or not, so the probe loads no source its turns do not.
+   */
+  readonly settingSources: ReadonlyArray<SettingSource>;
 }): ClaudeQueryOptions {
   return {
     ...(input.spawnVia === "env" ? { spawnClaudeCodeProcess: spawnClaudeProbeThroughEnv } : {}),
@@ -284,7 +285,7 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
     persistSession: false,
     pathToClaudeCodeExecutable: input.executablePath,
     abortController: input.abortController,
-    settingSources: [...CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES],
+    settingSources: [...input.settingSources],
     // Keep settings for slash-command discovery, but disable hooks so health checks do not run SessionStart repeatedly.
     settings: { disableAllHooks: true },
     allowedTools: [],
@@ -533,6 +534,7 @@ const probeClaudeCapabilities = (
             cwd,
             managedMcpConfig,
             spawnVia,
+            settingSources: claudeSettingSources(claudeSettings),
           }),
         });
         const init = await q.initializationResult();

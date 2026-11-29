@@ -1,6 +1,7 @@
 import type { HostHeaders } from '@consola/runner-protocol';
 import {
   badGateway,
+  documentNotFound,
   notFound,
   passRefused,
   preflight,
@@ -15,9 +16,13 @@ import type { PassClaims, PassRefusal } from '../domain/pass.js';
 import { kindOf, PASS_PARAM, SOCKET_PATH, TICKET_PARAM, TICKET_PATH } from '../domain/requests.js';
 import { sessionOfHost } from '../domain/sessionHost.js';
 import type { SessionAddress } from '../domain/sessionHost.js';
+import { appDocumentServer } from './appDocuments.js';
+import type { AppDocumentSettings } from './appDocuments.js';
 import type {
   AddressTags,
+  AppDocuments,
   Clock,
+  GrantVerifier,
   Log,
   PassVerifier,
   SessionApi,
@@ -34,6 +39,10 @@ export type GatewayPorts = {
   passes: PassVerifier;
   addresses: AddressTags;
   upstream: Upstream;
+  /** Ended sessions' saved app documents, from the API (42.45, CON-213). */
+  documents: AppDocuments;
+  /** App documents' grants, checked offline with the API's pass key. */
+  grants: GrantVerifier;
   clock: Clock;
   log: Log;
 };
@@ -44,6 +53,12 @@ export type GatewaySettings = {
   /** Bounds a test sets apart from the defaults (`domain/limits.ts`). */
   routes?: Partial<RouteBookLimits>;
   bodyMaxBytes?: number;
+  /**
+   * Saved app documents (42.45, CON-213): the host name every session's app origin ends with
+   * (`hostSuffixOf` of `APP_DOCUMENTS_URL`: `.apps.localhost`) and the web app's origin, which
+   * alone may frame one. Without it, no app origin is served.
+   */
+  appDocuments?: (AppDocumentSettings & { hostSuffix: string }) | undefined;
 };
 
 /**
@@ -181,6 +196,10 @@ function missing(lookup: Exclude<Lookup, { kind: 'route' }>): Response {
  *    at all is the gateway's own `502`, so nothing of the provider reaches the browser, and the
  *    route is asked again next time. A ticket the host issues is noted with the pass's person.
  *
+ * A request at a session's app origin (`settings.appDocuments`, the same label under the app
+ * documents' host name) is a saved MCP app document's and nothing else's: `appDocumentServer`
+ * answers it, behind a grant, and it never reaches a host (42.45, CON-213).
+ *
  * A socket's upgrade is the host's `/ws`, at a verified address, with a ticket the gateway saw
  * issued (`TICKET_PARAM`), never a pass; it is served from the route held (a ticket was issued
  * through it), never asking the API, relayed for the ticket's person, and held, so the sockets'
@@ -193,6 +212,13 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
   const ticketAsks = ticketRequests(ports.clock);
   const refused = revocations(ports.clock);
   const watch = socketWatch(ports, { revoke: refused.revoke, forget: routes.forget });
+  const documents =
+    settings.appDocuments === undefined
+      ? null
+      : {
+          hostSuffix: settings.appDocuments.hostSuffix,
+          server: appDocumentServer(ports, settings.appDocuments),
+        };
 
   const nowSeconds = () => Math.floor(ports.clock.nowMs() / 1000);
 
@@ -221,6 +247,13 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    // A session's app origin serves its saved documents and nothing else, never its host. A label
+    // holds no dot, so a host is one origin's or the other's, whichever suffix ends the other.
+    const appOrigin = documents === null ? null : sessionOfHost(url.hostname, documents.hostSuffix);
+    if (documents !== null && appOrigin !== null) {
+      const tagged = await ports.addresses.verify(appOrigin.sessionId, appOrigin.tag);
+      return tagged ? documents.server.serve(request, appOrigin) : documentNotFound();
+    }
     const address = await addressOf(url);
     if (address === null) return notFound();
     const { sessionId } = address;

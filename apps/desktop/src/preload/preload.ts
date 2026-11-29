@@ -27,6 +27,8 @@ import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/s
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
 import type { OpenInAPI } from '../shared/openIn';
+import { CONVERSATION_PORT_MESSAGE } from '../shared/machineConversation';
+import type { ConversationAPI } from '../shared/machineConversation';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   TerminalCreateOptions,
@@ -782,5 +784,27 @@ contextBridge.exposeInMainWorld('openInAPI', {
   list: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_IN_LIST),
   open: (request) => ipcRenderer.invoke(IPC_CHANNELS.OPEN_IN_OPEN, request),
 } satisfies OpenInAPI);
+
+contextBridge.exposeInMainWorld('conversationAPI', {
+  openPort: (sessionId, requestId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_OPEN_PORT, sessionId, requestId),
+  answerFolder: (sessionId, answer) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER, sessionId, answer),
+} satisfies ConversationAPI);
+
+// Electron's bridge cannot pass a MessagePort, so a conversation's port goes on to the page from
+// the window itself (`window.postMessage`), which the renderer's bridge checks
+// (`event.source === window`): a frame inside the page (an MCP app's) cannot pose as it.
+ipcRenderer.on(IPC_CHANNELS.CONVERSATION_PORT, (event, message: { requestId?: unknown } | null) => {
+  const [port] = event.ports;
+  if (!port) return;
+  if (typeof message?.requestId !== 'string') {
+    port.close();
+    return;
+  }
+  window.postMessage({ type: CONVERSATION_PORT_MESSAGE, requestId: message.requestId }, '*', [
+    port,
+  ]);
+});
 
 // Session storage types

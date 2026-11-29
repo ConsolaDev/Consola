@@ -9,7 +9,15 @@ import {
   reportedTool,
 } from './calls.js';
 import { LIMITS } from './limits.js';
-import { canonicalJson, canonicalToolsJson, onlyGranted, tallyTools, toolsHash } from './tools.js';
+import {
+  APP_DOCUMENT_URI_CHARS,
+  appOf,
+  canonicalJson,
+  canonicalToolsJson,
+  onlyGranted,
+  tallyTools,
+  toolsHash,
+} from './tools.js';
 import type { ToolDefinition } from './tools.js';
 import {
   UPSTREAM_FAILURES,
@@ -125,6 +133,55 @@ describe('a server’s tools', () => {
       ),
     ).toEqual(['list_issues', 'delete_issue']);
     expect(onlyGranted([LIST_ISSUES], [])).toEqual([]);
+  });
+});
+
+describe('a tool’s MCP app', () => {
+  const tool = (meta?: ToolDefinition['_meta']): ToolDefinition =>
+    meta === undefined
+      ? { name: 'show_board', inputSchema: { type: 'object' } }
+      : { name: 'show_board', inputSchema: { type: 'object' }, _meta: meta };
+
+  it('reads the document a tool names, by the extension’s key or the deprecated flat one', () => {
+    const board = 'ui://catalog-portal/board.html';
+    expect(appOf(tool({ ui: { resourceUri: board } })).document).toBe(board);
+    expect(appOf(tool({ 'ui/resourceUri': board })).document).toBe(board);
+    // The extension's key first, as `@consola/conversation` reads it.
+    expect(appOf(tool({ ui: { resourceUri: board }, 'ui/resourceUri': 'ui://x/y' })).document).toBe(
+      board,
+    );
+  });
+
+  it('names no document for a tool with none, another scheme, or an address past the cap', () => {
+    for (const meta of [
+      undefined,
+      {},
+      { ui: 'ui://catalog-portal/board.html' },
+      { ui: { resourceUri: 'https://catalog-portal.example/board.html' } },
+      { ui: { resourceUri: 42 } },
+      { ui: { resourceUri: `ui://${'x'.repeat(APP_DOCUMENT_URI_CHARS)}` } },
+    ]) {
+      expect(appOf(tool(meta)).document).toBeNull();
+    }
+    const longest = `ui://${'x'.repeat(APP_DOCUMENT_URI_CHARS - 5)}`;
+    expect(appOf(tool({ ui: { resourceUri: longest } })).document).toBe(longest);
+  });
+
+  it('counts a tool as only an app’s when it says who may call it and leaves the model out', () => {
+    for (const visibility of [['app'], [], 'app', 'model', {}, ['APP', 'Model']]) {
+      expect(appOf(tool({ ui: { visibility } })).appOnly).toBe(true);
+    }
+    for (const meta of [
+      undefined,
+      { ui: {} },
+      { ui: { visibility: null } },
+      { ui: { visibility: ['model'] } },
+      { ui: { visibility: ['app', 'model'] } },
+      // A `ui` that is no object says nothing of who may call the tool.
+      { ui: ['app'] },
+    ]) {
+      expect(appOf(tool(meta)).appOnly).toBe(false);
+    }
   });
 });
 

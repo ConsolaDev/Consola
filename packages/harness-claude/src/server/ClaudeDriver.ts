@@ -62,6 +62,7 @@ import {
   type ProviderSnapshotSettings,
 } from "@consola/harness-core/server/snapshotSettings";
 import {
+  claudeResolvedSettingSources,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
   mergeClaudeProcessEnvironment,
@@ -175,7 +176,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const modelRoutes = yield* makeClaudeCodeModelRoutes(
       (cwd) =>
         resolveClaudeModelSettingsKey(
-          customHome ? ["project", "local"] : ["user", "project", "local"],
+          claudeResolvedSettingSources(effectiveConfig, customHome),
           cwd,
         ).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),

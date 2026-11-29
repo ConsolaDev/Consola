@@ -127,11 +127,17 @@ export type SessionUpdate = {
  * are the documents: the record's reader reads each document then, leaving out one it cannot keep
  * and naming it (`droppedAppDocuments`), so no batch is ever refused for a document. A field a part
  * does not name is left out, as the record's reader leaves one out.
+ *
+ * `appDocumentChunks` are the documents' bytes (`ConversationRecordAppDocumentChunk`), which are
+ * not the record's: the cell gathers them by hash as it puts the record together
+ * (`gatherAppDocumentTexts`) and keeps each document beside the record once it has checked it
+ * against its entry. A part from before 42.46 (CON-214) has none.
  */
 export type ConversationRecordPart = {
   readonly head?: ConversationRecordHead;
   readonly events: readonly unknown[];
   readonly appDocuments: readonly unknown[];
+  readonly appDocumentChunks?: readonly unknown[];
 };
 
 /**
@@ -402,15 +408,27 @@ function readPart(
   if (!Object.hasOwn(value, 'appDocuments')) return refused('`part` has no `appDocuments`');
   const { appDocuments } = value;
   if (!Array.isArray(appDocuments)) return refused('`part.appDocuments` is not a list');
+  // Kept only when the part has them, so a part read again is the JSON it was.
+  const withChunks = Object.hasOwn(value, 'appDocumentChunks');
+  const { appDocumentChunks } = value;
+  if (withChunks && !Array.isArray(appDocumentChunks)) {
+    return refused('`part.appDocumentChunks` is not a list');
+  }
+  const chunks = withChunks ? { appDocumentChunks: [...(appDocumentChunks as unknown[])] } : {};
   const withHead = Object.hasOwn(value, 'head');
   if (sequence > 0) {
     if (withHead) return refused('`part.head` comes in the first batch alone (`sequence` 0)');
-    if (events.length === 0 && appDocuments.length === 0) {
-      return refused('`part` holds no event and no document');
+    if (
+      events.length === 0 &&
+      appDocuments.length === 0 &&
+      (chunks.appDocumentChunks?.length ?? 0) === 0
+    ) {
+      return refused('`part` holds no event, no document and no chunk of one');
     }
     return read({
       events: [...(events as unknown[])],
       appDocuments: [...(appDocuments as unknown[])],
+      ...chunks,
     });
   }
   if (!withHead) return refused("`part` has no `head`: the first batch carries the record's head");
@@ -423,6 +441,7 @@ function readPart(
     head: head.value,
     events: [...(events as unknown[])],
     appDocuments: [...(appDocuments as unknown[])],
+    ...chunks,
   });
 }
 

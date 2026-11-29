@@ -1,0 +1,220 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { BrowserWindow, MessageChannelMain, app } from 'electron';
+import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import { IPC_CHANNELS } from '../../shared/constants';
+import type { Harness } from '../../shared/harness';
+import { CONVERSATION_REQUEST_ID } from '../../shared/machineConversation';
+import type {
+  ConversationFolderAnswerResult,
+  ConversationPortAnswer,
+} from '../../shared/machineConversation';
+import type { Session, Workspace } from '../../shared/workspace';
+import { guardedIpc } from '../guardedIpc';
+import { getLoginEnv } from '../LoginEnvironment';
+import { JsonStateFile } from '../state/JsonStateFile';
+import { exposeToTests, isTest } from '../test-mode';
+import { getWorkspaceFor } from '../window-manager';
+import { ConversationService, hostSessionIdOf } from './ConversationService';
+import type { ConversationWindow } from './ConversationService';
+import { FolderAnswerStore } from './FolderAnswerStore';
+import type { FolderAnswersStateFile } from './FolderAnswerStore';
+import { machineHostFolders, machineHostLogFile, machineHostProgram } from './hostProgram';
+import { MachineHostProcess } from './MachineHostProcess';
+import { loadRunnerProtocol, machineHostCalls } from './machineHostClient';
+import { openRelay } from './relay';
+import type { RelayPort } from './relay';
+
+/**
+ * The Electron side of the machine host: it starts the host as Consola starts, stops it as
+ * Consola quits, and answers the two calls a window makes (`conversation:open-port`,
+ * `conversation:answer-folder`), each registered through `guardedIpc`, so only a Consola
+ * window's main frame reaches them. A port goes to that frame alone (`senderFrame.postMessage`),
+ * one end of a `MessageChannelMain` whose other end main relays to the host (`relay.ts`).
+ */
+
+/** The longest session id a window may name: the host's own limit. */
+const SESSION_ID_MAX = 200;
+
+export interface ConversationRecordsAccess {
+  workspaces: { getAll(): Workspace[]; onChange(listener: (all: Workspace[]) => void): () => void };
+  harnesses: { getAll(): Harness[] };
+  /** Rebuilds a removed worktree before anything starts in it (`WorktreeRebuilder`). */
+  prepareFolder(workspace: Workspace, session: Session): Promise<void>;
+  /** Whether a session's terminal is running now: a terminal session never opens on the host. */
+  terminalRunning(instanceId: string): boolean;
+}
+
+export interface Conversations {
+  service: ConversationService;
+  host: MachineHostProcess;
+  /** A window left its workspace: its ports close. */
+  detachWindow(contentsId: number): void;
+  dispose(): void;
+}
+
+function windowOf(
+  contents: WebContents,
+  frame: IpcMainInvokeEvent['senderFrame'],
+): ConversationWindow {
+  // Read once, while it is alive: a destroyed contents throws on `.id`.
+  const id = contents.id;
+  return {
+    id,
+    workspaceId: () => {
+      if (contents.isDestroyed()) return undefined;
+      const window = BrowserWindow.fromWebContents(contents);
+      return window ? getWorkspaceFor(window) : undefined;
+    },
+    deliver: (requestId, port) => {
+      const transferred = port as Electron.MessagePortMain;
+      if (!frame || frame.isDestroyed()) {
+        transferred.close();
+        return;
+      }
+      frame.postMessage(IPC_CHANNELS.CONVERSATION_PORT, { requestId }, [transferred]);
+    },
+  };
+}
+
+/** Adapts Electron's `MessagePortMain` to what a relay uses. */
+function relayPortOf(port: Electron.MessagePortMain): RelayPort {
+  return {
+    postMessage: (message) => port.postMessage(message),
+    start: () => port.start(),
+    close: () => port.close(),
+    on: (event, listener) =>
+      event === 'message'
+        ? port.on('message', (message) => listener({ data: message.data }))
+        : port.on('close', () => listener({ data: undefined })),
+  };
+}
+
+export function setupConversations(records: ConversationRecordsAccess): Conversations {
+  const userData = app.getPath('userData');
+  const folders = machineHostFolders({
+    userData,
+    tmpdir: os.tmpdir(),
+    uid: typeof process.getuid === 'function' ? process.getuid() : 0,
+  });
+  const host = new MachineHostProcess({
+    program: () =>
+      machineHostProgram({
+        packaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        appPath: app.getAppPath(),
+        execPath: process.execPath,
+        isTest,
+        testProgram: process.env.CONSOLA_TEST_MACHINE_HOST,
+        exists: (file) => fs.existsSync(file),
+      }),
+    stateDir: folders.stateDir,
+    socketPath: folders.socketPath,
+    env: getLoginEnv,
+    logFile: machineHostLogFile({
+      installed: app.isPackaged && !isTest,
+      logs: app.getPath('logs'),
+      userData,
+    }),
+  });
+  // `@consola/runner-protocol` (ESM) is loaded now, never as main's modules load: should
+  // `require` fail on it inside `app.asar`, only conversations stop, and say why.
+  void loadRunnerProtocol().catch((error: unknown) =>
+    console.error(`[conversations] ${error instanceof Error ? error.message : String(error)}`),
+  );
+  const answers = new FolderAnswerStore(
+    new JsonStateFile<FolderAnswersStateFile>(path.join(userData, 'folder-answers.json')),
+  );
+  answers.load();
+
+  const locate = (sessionId: string) => {
+    for (const workspace of records.workspaces.getAll()) {
+      const session = workspace.sessions.find((candidate) => candidate.id === sessionId);
+      if (session) return { workspace, session };
+    }
+    return undefined;
+  };
+  const service = new ConversationService({
+    host,
+    calls: machineHostCalls,
+    locate,
+    harness: (harnessId) => records.harnesses.getAll().find((harness) => harness.id === harnessId),
+    answers,
+    realpath: (folder) => fs.promises.realpath(folder),
+    prepareFolder: records.prepareFolder,
+    terminalRunning: records.terminalRunning,
+    channel: () => {
+      const { port1, port2 } = new MessageChannelMain();
+      return { local: relayPortOf(port1), remote: port2 };
+    },
+    relay: openRelay,
+  });
+
+  const stopEndingWithHost = host.onExit(() => service.hostEnded());
+  const stopPruning = records.workspaces.onChange((all) => {
+    const live = new Map<string, string>();
+    for (const workspace of all) {
+      for (const session of workspace.sessions) live.set(session.id, hostSessionIdOf(session));
+    }
+    void service.prune(live);
+  });
+
+  // A window's ports close with it.
+  const watched = new Set<number>();
+  const watch = (contents: WebContents, id: number) => {
+    if (watched.has(id)) return;
+    watched.add(id);
+    contents.once('destroyed', () => {
+      watched.delete(id);
+      service.detachWindow(id);
+    });
+  };
+
+  guardedIpc.handle(
+    IPC_CHANNELS.CONVERSATION_OPEN_PORT,
+    async (event, sessionId: unknown, requestId: unknown): Promise<ConversationPortAnswer> => {
+      if (
+        typeof sessionId !== 'string' ||
+        sessionId.length > SESSION_ID_MAX ||
+        typeof requestId !== 'string' ||
+        !CONVERSATION_REQUEST_ID.test(requestId)
+      ) {
+        return {
+          status: 'refused',
+          reason: 'A port is asked for by a session id and a request id.',
+        };
+      }
+      const window = windowOf(event.sender, event.senderFrame);
+      watch(event.sender, window.id);
+      return service.openPort(window, sessionId, requestId);
+    },
+  );
+  guardedIpc.handle(
+    IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER,
+    async (event, sessionId: unknown, answer: unknown): Promise<ConversationFolderAnswerResult> => {
+      if (typeof sessionId !== 'string' || (answer !== 'yes' && answer !== 'no')) {
+        return { status: 'refused', reason: 'An answer names a session and says yes or no.' };
+      }
+      return service.answerFolder(windowOf(event.sender, event.senderFrame), sessionId, answer);
+    },
+  );
+
+  host.start();
+  // Quitting stops the host: SIGTERM now, and its stdin pipe closes as Consola's process ends.
+  const stopHost = () => void host.stop();
+  app.on('will-quit', stopHost);
+  if (isTest) exposeToTests('machineHost', { pid: () => host.pid, status: () => host.status });
+
+  return {
+    service,
+    host,
+    detachWindow: (contentsId) => service.detachWindow(contentsId),
+    dispose: () => {
+      stopEndingWithHost();
+      stopPruning();
+      guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_OPEN_PORT);
+      guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER);
+    },
+  };
+}

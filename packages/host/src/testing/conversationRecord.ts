@@ -1,6 +1,9 @@
 // What the tests of an ended session's record share (`@consola/conversation/conversationRecord`):
-// the record a session's stored events make, read back and folded as a client folds the live
-// stream, to compare with what a client watching the session folded.
+// the record a session's stored events make, or the one its host printed on stdout as a runner
+// copies it, read back and folded as a client folds the live stream, to compare with what a
+// client watching the session folded.
+// @effect-diagnostics nodeBuiltinImport:off - A test checks a document's digest as the cell does.
+import { createHash } from 'node:crypto';
 import { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { OrchestrationV2ThreadStreamItem } from '@consola/conversation';
 import {
@@ -8,6 +11,22 @@ import {
   encodeConversationRecord,
   readConversationRecord,
 } from '@consola/conversation/conversationRecord';
+import {
+  conversationRecordEnd,
+  cutOffForHostCopy,
+  gatherAppDocumentTexts,
+  keepAppDocuments,
+  readHostLine,
+  sealConversationRecordParts,
+} from '@consola/runner-protocol';
+import type {
+  ConversationRecordAppDocument,
+  ConversationRecordCutOff,
+  DroppedAppDocument,
+  ConversationRecordHead,
+  HostLine,
+  HostRecordDone,
+} from '@consola/runner-protocol';
 import {
   applyThreadStreamItem,
   initialThreadStreamState,
@@ -96,3 +115,124 @@ export const storedProjection = Effect.fn('storedProjection')(function* (
   if (!read.ok) return yield* Effect.die(new Error(read.reason));
   return foldThreadStream(conversationRecordStream(read.value));
 });
+
+/** A session's record as its host printed it, read line by line as a runner reads it. */
+export type PrintedRecord = {
+  /** The `record-head`'s head, if the first record line was one. */
+  readonly head: ConversationRecordHead | null;
+  /** Each `record-event`'s event, in order, before `record-done`. */
+  readonly events: readonly unknown[];
+  /** Each `record-app-document`'s entry, in order, before `record-done`. */
+  readonly appDocuments: readonly unknown[];
+  /** Each `record-app-document-chunk`'s chunk, in order, before `record-done`. */
+  readonly appDocumentChunks: readonly unknown[];
+  /** What `record-done` said, or null before it. */
+  readonly done: HostRecordDone | null;
+  /** The record lines after `record-done`, which a runner does not take. */
+  readonly after: readonly HostLine[];
+  /**
+   * Whether the lines came in the protocol's order: the head first, then events (each document's
+   * entry and chunks after one), then done.
+   */
+  readonly inOrder: boolean;
+};
+
+/**
+ * The record lines among `printed` (stdout's lines, each with its newline or without), read as a
+ * runner reads them: each must be one JSON object on one line with its `type` first, which a
+ * runner reads up to the record's line cap (`{"type":"record-`), and one `readHostLine` takes.
+ * Throws on one that is not.
+ */
+export const printedRecord = (printed: readonly string[]): PrintedRecord => {
+  let head: ConversationRecordHead | null = null;
+  const events: unknown[] = [];
+  const appDocuments: unknown[] = [];
+  const appDocumentChunks: unknown[] = [];
+  let done: HostRecordDone | null = null;
+  const after: HostLine[] = [];
+  let inOrder = true;
+  let index = 0;
+  for (const each of printed) {
+    const text = each.endsWith('\n') ? each.slice(0, -1) : each;
+    if (!text.startsWith('{"type":"record-')) continue;
+    if (text.includes('\n')) throw new Error('a record line holds a newline');
+    const read = readHostLine(JSON.parse(text));
+    if (!read.ok) throw new Error(`a record line the runner refuses: ${read.reason}`);
+    const line = read.value;
+    if (done !== null) after.push(line);
+    else if (line.type === 'record-head') {
+      if (index > 0) inOrder = false;
+      head = line.head;
+    } else if (line.type === 'record-event') {
+      if (head === null) inOrder = false;
+      events.push(line.event);
+    } else if (line.type === 'record-app-document') {
+      if (events.length === 0) inOrder = false;
+      appDocuments.push(line.document);
+    } else if (line.type === 'record-app-document-chunk') {
+      if (appDocuments.length === 0) inOrder = false;
+      appDocumentChunks.push(line.chunk);
+    } else if (line.type === 'record-done') {
+      if (head === null) inOrder = false;
+      done = { copy: line.copy, events: line.events, appDocuments: line.appDocuments };
+    } else inOrder = false;
+    index += 1;
+  }
+  return { head, events, appDocuments, appDocumentChunks, done, after, inOrder };
+};
+
+/**
+ * The record a runner seals from what the host printed (its end's `cutOff` by
+ * `cutOffForHostCopy`, as the runner writes it), carried as JSON, read back and folded: what a
+ * client reading the stored record shows. Throws when the seal or the reader refuses it.
+ */
+export const sealedPrintedRecord = (
+  printed: PrintedRecord,
+): {
+  readonly cutOff: ConversationRecordCutOff | null;
+  readonly projection: OrchestrationV2ThreadProjection | null;
+  /** The documents the record keeps, and the ones the seal left out, as the cell seals them. */
+  readonly appDocuments: readonly ConversationRecordAppDocument[];
+  readonly droppedAppDocuments: readonly DroppedAppDocument[];
+  /** The text of each document kept, by its attachment id, as the cell keeps it beside the record. */
+  readonly documents: ReadonlyMap<string, string>;
+} => {
+  if (printed.head === null) throw new Error('the host printed no record head');
+  const cutOff = cutOffForHostCopy(printed.done, {
+    events: printed.events.length,
+    appDocuments: printed.appDocuments.length,
+  });
+  // The documents' bytes, gathered and checked as the cell does before it keeps them.
+  const parts = [
+    {
+      head: printed.head,
+      events: printed.events,
+      appDocuments: printed.appDocuments,
+      appDocumentChunks: printed.appDocumentChunks,
+    },
+  ];
+  const sha256Of = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+  const keeper = keepAppDocuments(gatherAppDocumentTexts(parts), sha256Of);
+  const seal = sealConversationRecordParts({
+    parts,
+    end: conversationRecordEnd({ endedAt: DateTime.formatIso(DateTime.nowUnsafe()), cutOff }),
+    documentProblem: keeper.problem,
+  });
+  if (!seal.ok) throw new Error(`the seal refuses the record: ${seal.reason}`);
+  // Carried and kept as JSON text, as the runner sends it and the cell serves it.
+  const carried = JSON.stringify(seal.value.record);
+  const read = readConversationRecord(JSON.parse(carried));
+  if (!read.ok) throw new Error(`the reader refuses the record: ${read.reason}`);
+  const documents = new Map<string, string>();
+  for (const document of read.value.appDocuments) {
+    const text = keeper.kept.get(document.sha256);
+    if (text !== undefined) documents.set(document.attachmentId, text);
+  }
+  return {
+    cutOff,
+    projection: foldThreadStream(conversationRecordStream(read.value)),
+    appDocuments: read.value.appDocuments,
+    droppedAppDocuments: seal.value.droppedAppDocuments,
+    documents,
+  };
+};

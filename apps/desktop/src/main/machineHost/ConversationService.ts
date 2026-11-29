@@ -1,0 +1,441 @@
+import type { FolderQuestion } from '@consola/runner-protocol';
+import type { Harness } from '../../shared/harness';
+import type {
+  ConversationFolderAnswer,
+  ConversationFolderAnswerResult,
+  ConversationPortAnswer,
+} from '../../shared/machineConversation';
+import type { Session, Workspace } from '../../shared/workspace';
+import type {
+  MachineHarnessRecord,
+  MachineHostCalls,
+  MachineOpenAnswer,
+  MachineOpenRequest,
+} from './machineHostClient';
+import type { Relay, RelayPort } from './relay';
+
+/**
+ * A session's conversation on the machine host, as main hands it to a window (42.37, CON-205).
+ *
+ * Reaching the host's socket is running any binary as the person: an open names its harness
+ * record whole, and the host runs that record's binary with the person's user, environment and
+ * login. So the window names a session and nothing else. Main finds the session in its own
+ * records, checks the window holds that session's workspace, and builds the open itself: the
+ * harness record the session runs on (`machineHarnessRecord`), the folder it launches in
+ * (`sessionFolder`), its model, and the person's answer for that folder (`FolderAnswerStore`).
+ * Only then does it open the host's socket for that one session and hand the window a port to it
+ * (`relay.ts`), so the port reaches no other session.
+ *
+ * Folder trust (CON-234): an open in a folder the harness's CLI does not trust, with no answer,
+ * comes back as a question, which the window shows the person (`question`); main keeps it for the
+ * session, and the answer (`answerFolder`) is recorded under the folder's real path, which every
+ * later open there sends. A no closes every session open in that folder that loads its settings
+ * (`harness-<id>`): the host judges an answer only as a session opens, and a conversation that
+ * began loading the folder is then refused, in words, as it reopens. A refusal without a question
+ * is final.
+ *
+ * The conversation outlives its ports: a port closing ends only its socket, and the session runs
+ * on in the host until it is deleted (`prune`) or Consola quits.
+ */
+
+/** The desktop's drivers the machine host runs (`@consola/host`'s `MACHINE_HARNESSES`). */
+export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex'];
+
+/** The prefix of the instance a session runs on when it loads its folder's own settings. */
+const FOLDER_LOADING_INSTANCE = 'harness-';
+
+/**
+ * The session's id on the machine host: its conversation's, so a conversation the record replaces
+ * (a fresh one, a harness switch) is a new thread there, never the old one reopened elsewhere.
+ */
+export function hostSessionIdOf(session: Pick<Session, 'claudeSessionId'>): string {
+  return session.claudeSessionId;
+}
+
+/** The record the host runs a session on: the harness's launch fields, from main's own record. */
+export function machineHarnessRecord(harness: Harness): MachineHarnessRecord {
+  return {
+    id: harness.id,
+    driverId: harness.driverId,
+    ...(harness.binaryPath ? { binaryPath: harness.binaryPath } : {}),
+    ...(harness.configDir ? { configDir: harness.configDir } : {}),
+    extraArgs: [...harness.extraArgs],
+  };
+}
+
+/** The folder a session launches in: its own checkout, else its scope's. Never `agentCwd`. */
+export function sessionFolder(workspace: Workspace, session: Session): string | undefined {
+  if (session.cwd) return session.cwd;
+  return workspace.scopes.find((scope) => scope.id === session.scopeId)?.path;
+}
+
+/**
+ * Why a session cannot be a conversation on the machine host, in words; null when it can.
+ *
+ * A session that has run in a terminal (`hasStarted`), or has one running now, is a terminal
+ * session, and stays one until it is closed (CON-204): its conversation is the CLI's transcript,
+ * which the host never reads, and a thread opened beside it would be a second agent in its folder.
+ */
+export function conversationRefusal(
+  session: Session,
+  harness: Harness | undefined,
+  terminalRunning = false,
+): string | null {
+  if (session.toolPolicy || session.automation) {
+    return "A session with a tool policy runs in a terminal, under its policy, never on the Mac's machine host.";
+  }
+  if (session.kind === 'conductor') return 'A conductor runs in a terminal.';
+  if (session.hasStarted || terminalRunning) {
+    return 'This session runs in a terminal, and stays one until it is closed.';
+  }
+  if (!harness) return "This session's harness is gone.";
+  if (!MACHINE_DRIVERS.includes(harness.driverId)) {
+    return `Conversations do not run on ${harness.driverId} yet.`;
+  }
+  return null;
+}
+
+/** A window, as the service sees it: its web contents' id, its workspace, and its delivery. */
+export interface ConversationWindow {
+  readonly id: number;
+  /** The workspace the window holds now (main's registry), or none. */
+  workspaceId(): string | null | undefined;
+  /** Hands the window the port's far end under the ask's id (the main frame's `postMessage`). */
+  deliver(requestId: string, port: unknown): void;
+}
+
+export interface ConversationServiceDeps {
+  /** The machine host's socket, once it is ready; rejects in words when it is not there. */
+  host: { ready(): Promise<string> };
+  calls: MachineHostCalls;
+  /** The session with this id, and the workspace that holds it, from main's records. */
+  locate(sessionId: string): { workspace: Workspace; session: Session } | undefined;
+  /** The harness record with this id, archived ones included. */
+  harness(harnessId: string): Harness | undefined;
+  answers: {
+    get(realPath: string): ConversationFolderAnswer | undefined;
+    set(realPath: string, answer: ConversationFolderAnswer): void;
+  };
+  realpath(folder: string): Promise<string>;
+  /** Whether the session's terminal (by its `instanceId`) is running now (`TerminalManager`). */
+  terminalRunning?(instanceId: string): boolean;
+  /** Makes the session's folder exist: a worktree a cleanup rule removed is rebuilt. Throws in words. */
+  prepareFolder(workspace: Workspace, session: Session): Promise<void>;
+  /** A new channel: the end main keeps, and the far end a window is handed. */
+  channel(): { local: RelayPort; remote: unknown };
+  relay(options: { socketPath: string; sessionId: string; port: RelayPort }): Promise<Relay>;
+  log?: (line: string) => void;
+}
+
+/** A session main opened on the host: whose it is, its folder's real path, its instance. */
+interface Opened {
+  sessionId: string;
+  folder: string;
+  instanceId: string;
+}
+
+/** A question the host put for a session's folder, waiting for the person. */
+interface Pending {
+  folder: string;
+  question: FolderQuestion;
+}
+
+/** What an open was built for: the session's conversation on the host, and its harness. */
+interface Asked {
+  hostSessionId: string;
+  harnessId: string;
+}
+
+/** Why a check failed, in words, and whether it is the session's own or only the window's. */
+interface Problem {
+  reason: string;
+  ofSession: boolean;
+}
+
+/** A session whose conversation or harness changed while its open was under way. */
+export const CONVERSATION_CHANGED =
+  "This session's conversation changed while it opened: ask again.";
+
+const refused = (reason: string) => ({ status: 'refused', reason }) as const;
+const unavailable = (reason: string) => ({ status: 'unavailable', reason }) as const;
+
+/** A failed check as the window's answer: a changed conversation is "ask again", the rest final. */
+const gaveUp = (problem: Problem): ConversationPortAnswer =>
+  problem.reason === CONVERSATION_CHANGED ? unavailable(problem.reason) : refused(problem.reason);
+
+const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export class ConversationService {
+  /** Main's open sessions on the host, by their host id: forgotten when the host ends. */
+  private readonly opened = new Map<string, Opened>();
+  private readonly pending = new Map<string, Pending>();
+  private readonly relaysByWindow = new Map<number, Set<Relay>>();
+  private readonly relaysBySession = new Map<string, Set<Relay>>();
+
+  constructor(private readonly deps: ConversationServiceDeps) {}
+
+  /** Opens the session's conversation on the host and hands `window` a port to it, or says why not. */
+  public async openPort(
+    window: ConversationWindow,
+    sessionId: string,
+    requestId: string,
+  ): Promise<ConversationPortAnswer> {
+    let found = this.check(window, sessionId);
+    if ('reason' in found) return refused(found.reason);
+    if (found.session.removedWorktree) {
+      try {
+        await this.deps.prepareFolder(found.workspace, found.session);
+      } catch (error) {
+        return refused(words(error));
+      }
+      found = this.check(window, sessionId);
+      if ('reason' in found) return refused(found.reason);
+    }
+    const { workspace, session, harness } = found;
+    // What the open is built for: every check after an await holds the record to it.
+    const asked: Asked = { hostSessionId: hostSessionIdOf(session), harnessId: harness.id };
+    const { hostSessionId } = asked;
+    const cwd = sessionFolder(workspace, session);
+    if (!cwd) return refused("This session's folder is gone.");
+    let folder: string;
+    try {
+      folder = await this.deps.realpath(cwd);
+    } catch {
+      return refused(`This session's folder is not there: ${cwd}`);
+    }
+
+    let socketPath: string;
+    try {
+      socketPath = await this.deps.host.ready();
+    } catch (error) {
+      return unavailable(words(error));
+    }
+    // The awaits above are a window: the session deleted, a terminal started in it, its
+    // conversation replaced, or the window gone elsewhere, opens nothing.
+    const before = this.check(window, sessionId, asked);
+    if ('reason' in before) return gaveUp(before);
+    const answer = this.deps.answers.get(folder);
+    const open: MachineOpenRequest = {
+      sessionId: hostSessionId,
+      cwd,
+      harness: machineHarnessRecord(harness),
+      ...(session.model ? { model: session.model } : {}),
+      ...(answer ? { folderAnswer: answer } : {}),
+    };
+    let opened: MachineOpenAnswer;
+    try {
+      opened = await this.deps.calls.open(socketPath, open);
+    } catch (error) {
+      return unavailable(`The machine host could not open the conversation: ${words(error)}`);
+    }
+    if (opened.status === 'question') {
+      if (opened.question.cwd !== folder) {
+        this.log(`The host asked for ${opened.question.cwd}; main keeps the answer for ${folder}.`);
+      }
+      this.pending.set(sessionId, { folder, question: opened.question });
+      const { cwd: questioned, harnessId, loads } = opened.question;
+      return { status: 'question', question: { cwd: questioned, harnessId, loads: [...loads] } };
+    }
+    if (opened.status === 'refused') return refused(opened.reason);
+    if (opened.session.sessionId !== hostSessionId || opened.session.harnessId !== harness.id) {
+      await this.closeOnHost(socketPath, opened.session.sessionId);
+      return refused('The machine host opened another session than the one asked for.');
+    }
+    // The open took a while too. A session that is no longer this conversation closes on the host
+    // at once: a terminal now runs in it (CON-204), or a newer conversation replaced it.
+    const after = this.check(window, sessionId, asked);
+    if ('reason' in after && after.ofSession) {
+      await this.closeOnHost(socketPath, hostSessionId);
+      return gaveUp(after);
+    }
+    this.pending.delete(sessionId);
+    this.opened.set(hostSessionId, { sessionId, folder, instanceId: opened.session.instanceId });
+    if ('reason' in after) return gaveUp(after);
+
+    const { local, remote } = this.deps.channel();
+    let relay: Relay;
+    try {
+      relay = await this.deps.relay({ socketPath, sessionId: hostSessionId, port: local });
+    } catch (error) {
+      return unavailable(words(error));
+    }
+    const last = this.check(window, sessionId, asked);
+    if ('reason' in last) {
+      relay.close();
+      if (last.ofSession) {
+        this.opened.delete(hostSessionId);
+        await this.closeOnHost(socketPath, hostSessionId);
+      }
+      return gaveUp(last);
+    }
+    this.track(window.id, sessionId, relay);
+    window.deliver(requestId, remote);
+    return { status: 'port' };
+  }
+
+  /**
+   * The person's answer to the folder question last put for this session, recorded for the
+   * folder's real path. A no closes every session open there that loads the folder's settings.
+   */
+  public async answerFolder(
+    window: ConversationWindow,
+    sessionId: string,
+    answer: ConversationFolderAnswer,
+  ): Promise<ConversationFolderAnswerResult> {
+    if (answer !== 'yes' && answer !== 'no') return refused('The answer must be yes or no.');
+    const held = this.heldBy(window, sessionId);
+    if ('reason' in held) return refused(held.reason);
+    const pending = this.pending.get(sessionId);
+    if (!pending) return refused('No folder question is waiting for this session.');
+    this.deps.answers.set(pending.folder, answer);
+    // Every question for this folder is answered now.
+    for (const [id, other] of this.pending) {
+      if (other.folder === pending.folder) this.pending.delete(id);
+    }
+    if (answer === 'no') await this.closeFolderLoading(pending.folder);
+    return { status: 'answered' };
+  }
+
+  /** A window closed or left its workspace: its ports close (their sessions run on). */
+  public detachWindow(windowId: number): void {
+    const relays = this.relaysByWindow.get(windowId);
+    if (!relays) return;
+    for (const relay of [...relays]) relay.close();
+    this.relaysByWindow.delete(windowId);
+  }
+
+  /**
+   * Closes, on the host and in every window, each session main opened whose record is gone, or
+   * whose conversation the record replaced (another host id now). `live` maps each session that
+   * exists to its host id.
+   */
+  public async prune(live: ReadonlyMap<string, string>): Promise<void> {
+    for (const sessionId of [...this.pending.keys()]) {
+      if (!live.has(sessionId)) this.pending.delete(sessionId);
+    }
+    const gone = [...this.opened].filter(
+      ([hostSessionId, opened]) => live.get(opened.sessionId) !== hostSessionId,
+    );
+    for (const sessionId of this.relaysBySession.keys()) {
+      if (!live.has(sessionId)) this.closeRelaysOf(sessionId);
+    }
+    if (gone.length === 0) return;
+    const socketPath = await this.deps.host.ready().catch(() => null);
+    for (const [hostSessionId, opened] of gone) {
+      this.opened.delete(hostSessionId);
+      this.closeRelaysOf(opened.sessionId);
+      if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
+    }
+  }
+
+  /** The host ended: nothing main opened is open any more (its sockets closed with it). */
+  public hostEnded(): void {
+    this.opened.clear();
+  }
+
+  /** The sessions main has open on the host, by host id (for main's own followers, later). */
+  public openSessions(): ReadonlyMap<string, Readonly<Opened>> {
+    return this.opened;
+  }
+
+  private async closeFolderLoading(folder: string): Promise<void> {
+    const loading = [...this.opened].filter(
+      ([, opened]) =>
+        opened.folder === folder && opened.instanceId.startsWith(FOLDER_LOADING_INSTANCE),
+    );
+    if (loading.length === 0) return;
+    const socketPath = await this.deps.host.ready().catch(() => null);
+    for (const [hostSessionId, opened] of loading) {
+      this.opened.delete(hostSessionId);
+      this.closeRelaysOf(opened.sessionId);
+      if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
+    }
+  }
+
+  private async closeOnHost(socketPath: string, hostSessionId: string): Promise<void> {
+    try {
+      await this.deps.calls.close(socketPath, hostSessionId);
+    } catch (error) {
+      this.log(`Could not close session ${hostSessionId} on the machine host: ${words(error)}`);
+    }
+  }
+
+  /**
+   * The session as main's records hold it now, with its harness, when `window` holds its
+   * workspace and it may be a conversation on the host (`conversationRefusal`, run again on every
+   * check); with `asked`, also only while it still names the conversation and harness an open was
+   * built for. Else why not, in words, and whether that is the session's own (so that what was
+   * opened for it goes) or only the window's.
+   */
+  private check(
+    window: ConversationWindow,
+    sessionId: string,
+    asked?: Asked,
+  ): { workspace: Workspace; session: Session; harness: Harness } | Problem {
+    const located = this.deps.locate(sessionId);
+    if (!located) return { reason: 'There is no such session.', ofSession: true };
+    const { workspace, session } = located;
+    const harness = this.deps.harness(session.harnessId);
+    const refusal = conversationRefusal(
+      session,
+      harness,
+      this.deps.terminalRunning?.(session.instanceId) ?? false,
+    );
+    const changed =
+      asked !== undefined &&
+      (hostSessionIdOf(session) !== asked.hostSessionId || session.harnessId !== asked.harnessId);
+    const sessionProblem = refusal ?? (changed ? CONVERSATION_CHANGED : null);
+    if (window.workspaceId() !== workspace.id) {
+      return {
+        reason: "That session is not in this window's workspace.",
+        ofSession: sessionProblem !== null,
+      };
+    }
+    if (sessionProblem !== null) return { reason: sessionProblem, ofSession: true };
+    if (!harness) return { reason: "This session's harness is gone.", ofSession: true };
+    return { workspace, session, harness };
+  }
+
+  /** The session, when `window` holds the workspace it is in; else why not, in words. */
+  private heldBy(
+    window: ConversationWindow,
+    sessionId: string,
+  ): { workspace: Workspace; session: Session } | { reason: string } {
+    const located = typeof sessionId === 'string' ? this.deps.locate(sessionId) : undefined;
+    if (!located) return { reason: 'There is no such session.' };
+    if (window.workspaceId() !== located.workspace.id) {
+      return { reason: "That session is not in this window's workspace." };
+    }
+    return located;
+  }
+
+  private track(windowId: number, sessionId: string, relay: Relay): void {
+    const byWindow = this.relaysByWindow.get(windowId) ?? new Set<Relay>();
+    byWindow.add(relay);
+    this.relaysByWindow.set(windowId, byWindow);
+    const bySession = this.relaysBySession.get(sessionId) ?? new Set<Relay>();
+    bySession.add(relay);
+    this.relaysBySession.set(sessionId, bySession);
+    void relay.closed.then(() => {
+      byWindow.delete(relay);
+      if (byWindow.size === 0 && this.relaysByWindow.get(windowId) === byWindow) {
+        this.relaysByWindow.delete(windowId);
+      }
+      bySession.delete(relay);
+      if (bySession.size === 0 && this.relaysBySession.get(sessionId) === bySession) {
+        this.relaysBySession.delete(sessionId);
+      }
+    });
+  }
+
+  private closeRelaysOf(sessionId: string): void {
+    const relays = this.relaysBySession.get(sessionId);
+    if (!relays) return;
+    for (const relay of [...relays]) relay.close();
+    this.relaysBySession.delete(sessionId);
+  }
+
+  private log(line: string): void {
+    (this.deps.log ?? ((text: string) => console.warn(`[conversations] ${text}`)))(line);
+  }
+}

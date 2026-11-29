@@ -25,6 +25,7 @@ const session: CloudSession = {
 const pass: CloudSessionPass = {
   pass: 'pass-1',
   hostUrl: 'https://7420-sandbox.e2b.test',
+  via: 'host',
   expiresAt: 1_795_000_300,
 };
 
@@ -444,7 +445,7 @@ describe('issuePass', () => {
       'https://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f.sessions.sprocket.test',
       'http://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f.sessions.localhost:3200',
     ]) {
-      const body = { ...pass, hostUrl };
+      const body = { ...pass, hostUrl, via: 'gateway' };
       const { service } = harness({ [PASS]: { status: 200, body } });
       expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'issued', pass: body });
     }
@@ -455,5 +456,51 @@ describe('issuePass', () => {
       const { service } = harness({ [PASS]: { status: 200, body: { ...pass, hostUrl } } });
       expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
     }
+  });
+
+  it('is unavailable for a pass that does not say where its address leads', async () => {
+    const { via: _via, ...unsaid } = pass;
+    for (const body of [unsaid, { ...pass, via: 'sandbox' }, { ...pass, via: null }]) {
+      const { service } = harness({ [PASS]: { status: 200, body } });
+      expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
+    }
+  });
+});
+
+describe('appDocumentAddress', () => {
+  const ADDRESS = 'POST /api/cloud-sessions/cs-1/app-documents/mcp-app%2F1/address';
+  const url = 'http://cs-1-0123456789abcdef0123.apps.localhost:3200/mcp-app%2F1?grant=g.h.i';
+
+  it("asks anew for the document's address, in the page's workspace, and answers it", async () => {
+    const { service, seen } = harness({
+      [ADDRESS]: { status: 200, body: { url, expiresAt: 1060 } },
+    });
+    expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBe(url);
+    expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBe(url);
+    expect(seen.map((each) => [each.method, each.workspace])).toEqual([
+      ['POST', ACME.id],
+      ['POST', ACME.id],
+    ]);
+  });
+
+  it('answers none for a document not kept, a deployment that serves none, or anything else', async () => {
+    for (const answer of [
+      { status: 404, body: { error: 'not_found' } },
+      { status: 503, body: { error: 'no_app_origin' } },
+      { status: 401, body: { error: 'signed_out' } },
+      { status: 200, body: { url: 'javascript:alert(1)', expiresAt: 1060 } },
+      { status: 200, body: { url: 7420, expiresAt: 1060 } },
+      { status: 200, body: { expiresAt: 1060 } },
+    ]) {
+      const { service } = harness({ [ADDRESS]: answer });
+      expect(await service.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBeUndefined();
+    }
+    const away = createCloudSessionsService({
+      baseUrl: 'http://web.test',
+      fetch: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    expect(await away.appDocumentAddress(ACME, 'cs-1', 'mcp-app/1')).toBeUndefined();
   });
 });

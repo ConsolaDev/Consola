@@ -10,11 +10,12 @@
  * run named, a checkpoint by its ordinal, stopping the provider sessions) takes the projection the
  * client follows (`state/thread.ts`) rather than asking for one. Left behind with t3's sidebar and
  * projects: creating, launching, archiving, settling, pinning, snoozing and visiting threads,
- * their metadata, side chats, forks and merges, guest shares, and uploading attachments (the host
- * stores no asset), with what they reached of `contracts` and `shared`.
+ * their metadata, side chats, forks and merges, and guest shares, with what they reached of
+ * `contracts` and `shared`. Attachments go up before the message that names them, in chunks of
+ * their own (`uploadMessageAttachments`, CON-232), never inside the message's frame.
  */
 import { msg } from "../i18n.ts";
-import { translatableMessage } from "../errors/translatable.ts";
+import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -37,12 +38,22 @@ import {
   type RuntimeRequestId,
   type ThreadId,
 } from "@consola/conversation";
+import {
+  ATTACHMENT_UPLOAD_CHUNK_MAX_BYTES,
+  ATTACHMENT_UPLOAD_WS_METHODS,
+  attachmentsRefusal,
+} from "@consola/conversation/attachmentUpload";
+import type {
+  AttachmentUploadProgress,
+  StoredChatAttachment,
+} from "@consola/conversation/attachmentUpload";
 import { derivePendingBackgroundWork } from "../shared/orchestrationV2PendingBackgroundWork.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -78,8 +89,11 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
     readonly messageId: MessageId;
     readonly role: "user";
     readonly text: string;
-    /** Attachments the host already stores; this client uploads none. */
-    readonly attachments: ReadonlyArray<ChatAttachment>;
+    /**
+     * What the message carries: attachments the host already stores, and files to upload, which
+     * go up first (`uploadMessageAttachments`) and are named by what the host stored.
+     */
+    readonly attachments: ReadonlyArray<MessageAttachment>;
     readonly context?: import("@consola/conversation").OrchestrationMessageContext;
     readonly idleCompaction?: import("@consola/conversation").OrchestrationV2IdleCompaction;
   };
@@ -230,6 +244,155 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
   return yield* resend ? resendAfterSocketLoss(attempt) : attempt;
 });
 
+// An attachment's upload, before the message that names it (CON-232). t3's client persisted a
+// message's images inside one request and left files to an HTTP route; a session's host takes
+// neither, so the bytes go up in chunks over the conversation's own connection
+// (`@consola/conversation/attachmentUpload`), each a request of its own far under the frame's cap,
+// through the session gateway with the session's pass or over the port the desktop relays to its
+// machine host. The message then names what the host stored, by its id.
+//
+// What may be attached is checked first (`attachmentsRefusal`: a file too large, images too large
+// together, an empty file), and a refusal is said before anything is sent. The upload is named by
+// the caller (`uploadId`), as a command is, so a message sent again uploads nothing the host
+// already stored: it answers the same attachment for the same id.
+
+/**
+ * A file to upload, as the app holds it: what it is, and a way to read its bytes, so a large file
+ * is read a chunk at a time rather than held whole (a page's `File`:
+ * `read: (offset, length) => file.slice(offset, offset + length).arrayBuffer()`).
+ */
+export interface AttachmentToUpload {
+  /** A version 4 UUID the caller makes and keeps with the message, as it keeps its `commandId`. */
+  readonly uploadId: string;
+  readonly type: "image" | "file";
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  /** `length` bytes from `offset`. */
+  readonly read: (offset: number, length: number) => Promise<Uint8Array>;
+}
+
+/** An attachment a message carries: one the host already stores, or one to upload first. */
+export type MessageAttachment = ChatAttachment | AttachmentToUpload;
+
+export const isAttachmentToUpload = (attachment: MessageAttachment): attachment is AttachmentToUpload =>
+  "uploadId" in attachment && "read" in attachment;
+
+/** What may not be attached was not sent: the reason, said before anything left the client. */
+export class AttachmentRefusedError extends Schema.TaggedError<AttachmentRefusedError>()(
+  "AttachmentRefusedError",
+  {
+    message: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
+  },
+) {}
+
+// A chunk is far smaller than a message, so a minute without an answer is a host that is stuck.
+const CHUNK_TIMEOUT = "60 seconds";
+
+/**
+ * Uploads `attachment` for `threadId`, chunk by chunk, and answers what the host stored. A host
+ * that does not offer uploads (an older bundle) is said in words, never as its defect.
+ */
+export const uploadAttachment = Effect.fn("EnvironmentCommands.uploadAttachment")(function* (
+  threadId: ThreadId,
+  attachment: AttachmentToUpload,
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const host = supervisor.target.label;
+  const stuck = (sentence: ReturnType<typeof msg>) =>
+    new EnvironmentRpcUnavailableError({
+      environmentId: supervisor.target.environmentId,
+      ...translatableMessage(sentence),
+    });
+  const description = {
+    threadId,
+    uploadId: attachment.uploadId,
+    name: attachment.name,
+    sizeBytes: attachment.sizeBytes,
+    ...(attachment.type === "image"
+      ? { type: "image" as const, mimeType: attachment.mimeType.toLowerCase() as never }
+      : { type: "file" as const, mimeType: attachment.mimeType }),
+  };
+  // The first request sends no bytes: it asks how much the host holds, so a message sent again
+  // uploads nothing twice.
+  let offset = 0;
+  let data: Uint8Array = new Uint8Array(0);
+  for (;;) {
+    const sent = data.length;
+    const chunk = request(ATTACHMENT_UPLOAD_WS_METHODS.upload, {
+      ...description,
+      offset,
+      data,
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: CHUNK_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            stuck(msg("{host} did not confirm a part of an attachment within 60 seconds.", { host })),
+          ),
+      }),
+      Effect.catchDefect((defect) =>
+        typeof defect === "object" && defect !== null && "_tag" in defect && defect._tag === "NotOfferedByHost"
+          ? Effect.fail(stuck(msg("{host} does not take attachments.", { host })))
+          : Effect.die(defect),
+      ),
+    );
+    // A chunk lost with its socket goes again on the next one: the host answers how far it got.
+    const progress: AttachmentUploadProgress = yield* resendAfterSocketLoss(chunk);
+    if (progress.status === "stored") return progress.attachment;
+    const received = progress.receivedBytes;
+    if (received >= attachment.sizeBytes || (sent > 0 && received === offset)) {
+      return yield* stuck(msg("{host} stopped taking an attachment part-way.", { host }));
+    }
+    offset = received;
+    const length = Math.min(ATTACHMENT_UPLOAD_CHUNK_MAX_BYTES, attachment.sizeBytes - offset);
+    data = yield* Effect.tryPromise({
+      try: () => attachment.read(offset, length),
+      catch: () =>
+        new AttachmentRefusedError(
+          translatableMessage(
+            msg('"{name}" could not be read, so it was not sent.', { name: attachment.name }),
+          ),
+        ),
+    });
+    if (data.length !== length) {
+      return yield* new AttachmentRefusedError(
+        translatableMessage(
+          msg('"{name}" changed while it was attached. Attach it again.', { name: attachment.name }),
+        ),
+      );
+    }
+  }
+});
+
+/**
+ * The attachments a message names, every one the host stores: refused as a whole, before anything
+ * is sent, when one of them may not be attached; otherwise each to upload uploaded in turn.
+ */
+export const uploadMessageAttachments = Effect.fn("EnvironmentCommands.uploadMessageAttachments")(
+  function* (threadId: ThreadId, attachments: ReadonlyArray<MessageAttachment>) {
+    const refusal = attachmentsRefusal(
+      attachments.map((attachment) => ({
+        type: attachment.type === "image" ? "image" : "file",
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+      })),
+    );
+    if (refusal !== undefined) return yield* new AttachmentRefusedError({ message: refusal });
+    const stored: ChatAttachment[] = [];
+    for (const attachment of attachments) {
+      stored.push(
+        isAttachmentToUpload(attachment)
+          ? ((yield* uploadAttachment(threadId, attachment)) satisfies StoredChatAttachment)
+          : attachment,
+      );
+    }
+    return stored;
+  },
+);
+
 export const setThreadRuntimeMode = Effect.fn("EnvironmentCommands.setThreadRuntimeMode")(
   function* (input: SetThreadRuntimeModeInput) {
     return yield* dispatch({
@@ -259,7 +422,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   input: StartThreadTurnInput,
 ) {
   const commandId = yield* allocateCommandId(input);
-  const attachments = input.message.attachments;
+  const attachments = yield* uploadMessageAttachments(input.threadId, input.message.attachments);
   const context = input.message.context;
   const resend = input.resendAfterSocketLoss ?? true;
 
@@ -538,12 +701,18 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
  * runs it with `composerCommand`, through `Conversation.command`. The composer names every
  * `commandId` itself, so a retry it offers (after the 60-second timeout, or a lost socket the
  * client gave up resending on) runs the same command again, never a second one.
+ *
+ * Besides a message, a stop and the answers to what a turn waits on, it lets the queue behind a
+ * turn go (`resume-queue`: the queue a stop held, `queue.resume`, or with `runId` one run of it,
+ * `queued-run.start`) and removes a queued message (`remove-queued-message`, `queued-run.cancel`).
  */
 export type ComposerCommand =
   | { readonly type: "send-message"; readonly input: StartThreadTurnInput }
   | { readonly type: "interrupt"; readonly input: InterruptThreadTurnInput }
   | { readonly type: "answer-approval"; readonly input: RespondToThreadApprovalInput }
-  | { readonly type: "answer-questions"; readonly input: RespondToThreadUserInputInput };
+  | { readonly type: "answer-questions"; readonly input: RespondToThreadUserInputInput }
+  | { readonly type: "resume-queue"; readonly input: ResumeThreadQueueInput }
+  | { readonly type: "remove-queued-message"; readonly input: CancelQueuedRunInput };
 
 /** Runs the operation a composer's command names, with its input (`ComposerCommand`). */
 export const composerCommand = Effect.fn("EnvironmentCommands.composerCommand")(function* (
@@ -558,5 +727,9 @@ export const composerCommand = Effect.fn("EnvironmentCommands.composerCommand")(
       return yield* respondToThreadApproval(command.input);
     case "answer-questions":
       return yield* respondToThreadUserInput(command.input);
+    case "resume-queue":
+      return yield* resumeThreadQueue(command.input);
+    case "remove-queued-message":
+      return yield* cancelQueuedRun(command.input);
   }
 });

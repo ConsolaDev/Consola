@@ -44,6 +44,15 @@ export function gatewayAddressOf(template: string, sessionId: string, tag: strin
 }
 
 /**
+ * Where an address the app hands a browser leads (a pass's `via`): `gateway`, the session's
+ * gateway address, which the gateway checks every request's pass against; `host`, the address its
+ * runner reported, when the deployment has no gateway. The browser takes the address as it is
+ * told, so a page that hears `gateway` refuses an address that does not name the session.
+ */
+export const HOST_VIAS = ['gateway', 'host'] as const;
+export type HostVia = (typeof HOST_VIAS)[number];
+
+/**
  * The most sockets one check may ask about: a gateway asks about every socket it holds in one
  * call, every few seconds, and holds more in more calls.
  */
@@ -100,4 +109,19 @@ export function maySocketStay(
 ): boolean {
   if (session === null || session.status !== 'running' || !isMember) return false;
   return isSeenBy(session, { workspaceId: session.workspaceId, personId: check.personId });
+}
+
+/**
+ * Whether the gateway may serve `personId` a saved app document of `session`'s record (42.45,
+ * CON-213): the person still sees the session (their own, or one of the workspace's agent runs,
+ * `isSeenBy`) and is still a member of its workspace, as a socket's check reads them, live. The
+ * session need not run: its documents are kept once its record is sealed, after it ended.
+ */
+export function maySeeAppDocument(
+  session: CloudSession | null,
+  personId: string,
+  isMember: boolean,
+): boolean {
+  if (session === null || !isMember) return false;
+  return isSeenBy(session, { workspaceId: session.workspaceId, personId });
 }

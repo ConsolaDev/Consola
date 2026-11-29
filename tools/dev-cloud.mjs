@@ -114,6 +114,11 @@ function gatewayEnv() {
     API_URL: `http://127.0.0.1:${port}`,
     PASS_PUBLIC_KEY: publicKey,
     PORT: gatewayPort,
+    // Saved MCP app documents, each session's on an origin of its own, framed by the web app
+    // alone: both or neither, as the API sets APP_DOCUMENTS_URL.
+    ...(apiEnv.APP_DOCUMENTS_URL
+      ? { APP_DOCUMENTS_URL: apiEnv.APP_DOCUMENTS_URL, WEB_URL: apiEnv.PUBLIC_URL ?? '' }
+      : {}),
   };
 }
 

@@ -176,6 +176,15 @@ The script also holds five rules the package graph cannot see:
   `turbo.json` or `patches/` checks everything.
 - A push to main checks everything.
 
+The desktop's tests run the machine host's source (`src/main/machineHost/`:
+its open-request reader, its replay host, `conversation-client` over a
+relayed port), so the desktop lists `@consola/host`,
+`@consola/conversation-client` and `@consola/conversation` as
+devDependencies, and depends on `@consola/runner-protocol`. Turborepo counts
+those: a change to the host, any harness it registers, `harness-core`, the
+orchestration, `conversation` or `runner-protocol` runs the desktop's macOS
+jobs, both Desktop E2E shards, and the website, which follows the desktop.
+
 `CI`, the workflow's last job, is the one status check the main branch's
 ruleset requires. It passes when every job it waits on passed or was
 skipped. Desktop E2E runs but does not block a merge yet, because main has
@@ -247,6 +256,7 @@ packages' tests use. Before changing it, or adding a provider, read
 - `sessionTitles/` - Names sessions automatically: `SessionNamer`, title text and prompts
 - `worktreeCleanup/` - Removes Consola's worktrees when their work is done, and rebuilds them: `policy.judge`, `WorktreeExecutor`, `WorktreeRebuilder`, the sweep
 - `browser/` - The in-app browser's tabs and pages, and the agent's tools on them: `BrowserService`, `guestPolicy`, `PageDriver` over `CdpRelay`, `browserTools`
+- `machineHost/` - Starts the machine host and relays each window's port to one session's socket: `MachineHostProcess`, `ConversationService`, `relay`, `FolderAnswerStore`
 
 ### Renderer Organization
 - `components/` - React components with co-located `styles.css`
@@ -333,14 +343,32 @@ settings), adding it to its own calls to a host (a follow-up). The gateway is
 a fourth caller that is no person: it presents `GATEWAY_SECRET` to the API's
 gateway routes (`GET /api/gateway/sessions/{sessionId}/route`, a running
 session's host and its headers; `POST /api/gateway/sockets/check`, which
-sockets may stay open, answered from `member` live), checks every request's
+sockets may stay open, answered from `member` live;
+`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`, an ended
+session's saved MCP app document, the copy the runner carried out with its
+record, for the person a grant names, answered only while they still see the
+session, from `member` live), checks every request's
 pass itself, offline, with the public half of the pass key, forwards the
 bytes with the sandbox's headers added, and closes within seconds a socket
-whose session ended or whose person lost access. Its core uses web-standard
+whose session ended or whose person lost access. It also serves those saved
+documents (42.45, CON-213), each session's on an origin of its own
+(`APP_DOCUMENTS_URL`, `<id>-<tag>.apps.<domain>`), never the session's address
+or the web app's: a page asks the API for a document's address
+(`POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`),
+which carries a grant of a minute for that person and that document, signed
+with the pass key under a `typ` and `aud` of its own (`runner-protocol`'s
+`appDocumentGrantClaims`), since a frame loads by address alone; the gateway
+checks the grant offline, the document against its hash, and answers it with
+`mcpAppDocumentResponse` (the tool's stored policy, framed by `WEB_URL`, the
+web app's origin, alone). Its core uses web-standard
 `Request`, `Response` and WebCrypto alone (its `boundary.test.ts`), so it can
 move to a Cloudflare Worker; it imports no workspace package but
-`@consola/runner-protocol`. With no gateway configured, a pass names the
-sandbox's own address, which no browser can reach.
+`@consola/runner-protocol` and, in its `application` alone,
+`@consola/conversation/mcpApp` (one pure module). With no gateway configured, a pass names the
+sandbox's own address, which no browser can reach. A pass says which it names
+(`via`: `gateway` or `host`), and the web app takes the gateway's at its word:
+an address the pass says is the gateway's that does not name the session is
+refused before the pass is sent.
 
 A cloud run's agents reach the MCP servers their factory connects only
 through the relay (`apps/relay`, its own `AGENTS.md`), the gateway's mirror:
@@ -351,7 +379,10 @@ It holds no database and no keys: it asks the API's relay routes
 what a run's token reaches, and every connection it makes goes through one
 guard (`adapters/net/guardedFetch.ts`: https only, public addresses only,
 the address checked the address connected, no redirect, a size and a time).
-It imports no workspace package.
+An MCP app goes through it as its agent does: it reads only the `ui://`
+document of a tool the run was given, from that tool's server, holds the
+app's calls to the run's grant, and refuses a tool only an app may call
+(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package.
 
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four
@@ -555,7 +586,8 @@ browser-safe `client` entry (Claude's label and settings form) and a replay kit 
 imports no workspace package but `harness-core` and `conversation`, and no file of the
 orchestration (its `boundary.test.ts`); the orchestrator's replay scenarios stay with the
 orchestration, over its `testing` kit. The SDK is an ordinary dependency of it: the session host's
-bundle holds its JavaScript, never its native executables, and no browser bundle holds it. And
+bundle holds its JavaScript and the desktop installer carries it beside the machine host's (42.34),
+never its native executables, and no browser bundle holds it. And
 `packages/orchestration` (`@consola/orchestration`, MIT, t3's `LICENSE`), t3's orchestration (42.14): what was left of t3's lifted server
 (`vendor/t3code/apps/server`, gone with `server-orchestration`) cut down to `orchestration-v2`,
 its persistence, the git it runs and its MCP apps, which turns harness events into the thread's
@@ -573,7 +605,7 @@ the MCP app host; since 42.27, an ended session read from its stored record, thr
 app hands in), with the pass the app's provider hands in held in memory, renewed before it
 runs out and sent only to an https origin, http on loopback, or the session gateway's address
 for the session (42.25), or, with no pass, over a `MessagePort` the app relays to its host, as
-the desktop's main will to the machine host (42.26), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
+the desktop's main does to the machine host (42.26, 42.37), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
 which goes with it (42.55). It loads in a browser, importing no workspace package but
 `conversation`, `harness-core`'s contract side and each harness's `client` and `settings`,
 and reaching the machine only through the socket, HTTP client or port the app hands in (its
@@ -581,7 +613,8 @@ and reaching the machine only through the socket, HTTP client or port the app ha
 it, and `agent-ui` does not move onto it. That one is no fork but Consola's own view (42.28),
 which Biome and Oxlint check: the timeline, every item kind drawn from the client's projection,
 each as untrusted Markdown (GitHub's allowlist for raw HTML, images only from origins the app
-names), and the composer (42.29), which sends, queues, stops and answers approvals and
+names), and the composer (42.29), which sends, queues, stops, attaches files (uploaded
+in chunks before the message that names them, CON-232) and answers approvals and
 questions as the client's commands through a runner the app hands in, opening no connection
 itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler builds it);
 `packages/conversation-ui/AGENTS.md` says more. A fork keeps
@@ -596,7 +629,7 @@ CON-185): the session host (`src/session/`, with an entry and a bundle of its ow
 CON-186), which runs one session and serves t3's RPC behind a session pass, and the machine
 host (`src/machine/`, `consola-machine-host`, 42.19, CON-187), many sessions on a Mac over one
 composition, its record t3's SQLite file in Consola's state folder, served on a Unix socket only
-the person's user can open (`0600`), which desktop main will start and relay (CON-205). The
+the person's user can open (`0600`), which desktop main starts and relays (CON-205, "Conversations Run on the Machine Host"). The
 Consola packages it imports are
 `@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core`,
 `@consola/orchestration` and the harnesses it registers that have left the copy
@@ -701,6 +734,7 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, and the person's folder answers
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
@@ -778,6 +812,91 @@ textures and contexts) and three scroll fixes in xterm. The runtime reads the
 minified `lib/` files; each hunk is repeated in `src/` so the patch can be
 read. Bumping either package means carrying the patch over or dropping what
 upstream fixed.
+
+### Conversations Run on the Machine Host
+
+A session's conversation can run on the machine host (`@consola/host`'s
+`consola-machine-host`, many sessions in one process) rather than in a
+terminal; the session pane draws one from 42.39 (CON-207) on. Main starts
+the host as Consola starts and stops it at quit (`main/machineHost/`);
+the renderer reaches a session's conversation only through a `MessagePort`
+main relays to the host's Unix socket. Reaching that socket is running any
+binary as the person, so:
+
+- **The renderer names a session, nothing else.** `conversation:open-port`
+  takes a session id and a request id. Main finds the session in its own
+  records, checks the asking window holds its workspace, and builds the open
+  itself (`ConversationService`): the harness record whole
+  (`machineHarnessRecord`), the folder it launches in (`sessionFolder`, never
+  `agentCwd`), its model, and the person's folder answer. No binary, folder,
+  harness record or instance from the renderer reaches the host. A session
+  with a tool policy, a conductor and a harness the host does not run are
+  refused in words. Every await of an open (a worktree's rebuild, the host
+  starting, the open itself) is a window in which the record moves on, so
+  each check after one runs the refusal again and holds the record to the
+  conversation and harness the open was built for: a session that changed
+  closes on the host what was opened for it.
+- **A port reaches one session.** Each port is one end of a
+  `MessageChannelMain` whose other end main joins to the host's socket for
+  that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
+  unchanged. Main's cap is the memory guard: a frame over
+  `SOCKET_FRAME_MAX_BYTES` either way closes the relay (the renderer copies a
+  message before it can measure it). Either end closing closes the other; the
+  session runs on until its record goes (`prune`, which also closes a
+  conversation a harness switch or a fresh start replaced) or Consola quits.
+  A window that closes or changes workspace loses its ports.
+- **The port comes from main and nowhere else.** Electron's bridge cannot
+  pass a port, so main posts it to the asking main frame
+  (`senderFrame.postMessage`), and the preload hands it on with
+  `window.postMessage`. `conversationBridge` takes only a message whose
+  `source` is the window itself, of the preload's type and its own ask's id:
+  an MCP app's frame posts to the same window. A port that comes after its
+  ask was given up is closed.
+- **Folder trust (CON-203, CON-234).** An open in a folder its CLI does not
+  trust, with no answer, comes back as the host's question, which the window
+  puts to the person (`conversation:answer-folder`). Main keeps the answer
+  in `folder-answers.json` by the folder's real path, never in a CLI's file,
+  and sends it with every open there. A no closes every session main has open
+  in that folder that loads its settings (`harness-<id>`), since the host
+  judges an answer only as a session opens. A refusal without a question is
+  final.
+- **Terminal sessions stay terminals (CON-204).** A session that has run in a
+  terminal (`hasStarted`), or has one running now, is never opened on the
+  host: its conversation is the CLI's transcript.
+- **The host's process.** `process.execPath` with `ELECTRON_RUN_AS_NODE=1`,
+  over the login environment, from the packaged app's
+  `Resources/machine-host/` or, in development, `dev-resources/machine-host/`
+  (`pnpm run dev` stages it with `stage:machine-host`, and goes on without it
+  when staging fails; rerun that after changing the host). The host takes
+  `ELECTRON_RUN_AS_NODE` out of its own environment before it runs anything,
+  or every CLI and agent command would inherit it and an Electron app among
+  them would run as plain Node. Its state folder is `<userData>/machine-host`,
+  one host per profile, which it locks and makes private itself; its socket
+  is in a short folder of its own under the user's temporary folder
+  (`machineHostFolders`), since a Unix socket's path holds 103 bytes. It gets
+  `--end-with-stdin` and a pipe main never writes, so a Consola that crashed
+  leaves no host holding the lock. One that ends unasked is started again
+  after a growing pause, and each window's client asks for a new port and
+  follows its thread on from its last sequence; one that ends before its
+  ready line five times in a row is let be until Consola starts again, and
+  `MachineHostProcess.problem` says why, in the host's own words from its
+  log. The log (`machine-host.log`) is the installed app's in
+  `~/Library/Logs/Consola/`, a development or test run's in its profile's
+  `logs/`, and moves to `machine-host.old.log` past 5 MiB. A test run starts
+  only the program `CONSOLA_TEST_MACHINE_HOST` names.
+- **`@consola/runner-protocol` loads only for conversations.** It is ESM,
+  which main's CommonJS loads with `require` (from inside `app.asar` once
+  packaged), so main never imports a value of it as its modules load:
+  `loadRunnerProtocol` loads it once, warmed by `setupConversations`, and a
+  failure stops only conversations, in words.
+- **Tests.** The machine host's tests in main read the host's and the
+  conversation packages' TypeScript source (the host's open-request reader,
+  the frame cap, a conversation run through `conversation-client` in a test
+  window, `machineConversation.test.ts`), which main's CommonJS resolution
+  cannot, so `tsconfig.main.json` leaves them out and
+  `tsconfig.machine-tests.json` checks them. The desktop E2E
+  `machine-host.spec.ts` runs the port's whole way in the real app, over a
+  stand-in host (`tests/fixtures/machine-host.cjs`).
 
 ### Pages Live in One Place
 
@@ -1913,6 +2032,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, and the person's answer to a folder question
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 
@@ -1936,22 +2056,41 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
 - **Dependencies must be AGPL-compatible**: MIT, ISC, BSD, Apache-2.0,
   MPL-2.0, LGPL and GPL-3.0 are; GPL-2.0-only is not. CI checks every
   installed dependency's declared licence against the list in
-  `.github/scripts/check-licenses.mjs`. Its `NOT_SHIPPED` names the
-  closed-source agent SDKs below, each with what keeps it out of everything
-  Consola hands out.
+  `.github/scripts/check-licenses.mjs`. Its `CLOSED_SOURCE_SDKS` names the
+  closed-source agent SDKs below and their platform packages, each with what
+  installs it and where it goes.
 - **Closed-source agent SDKs are ordinary dependencies**: the Claude Agent
   SDK and the Cursor SDK (`@consola/harness-cursor`'s), which the harnesses
-  drive. Their licence never
-  blocks a release, a harness or a feature. The one rule:
-  Consola never puts a copy of one inside something it hands to other
-  people (the desktop installer, a published package, a browser bundle).
-  Where one of those needs an SDK, it installs it from npm on the machine
-  that runs it. Consola's own deployments (the runner, the
-  `consola-session` template on Consola's E2B account) may bundle them.
-  `LICENSE-EXCEPTION`, an additional permission under AGPL section 7, lets
-  anyone combine Consola with them and pass the result on without their
-  source. A new closed-source SDK joins `NOT_SHIPPED` and
-  `LICENSE-EXCEPTION`'s list in the same commit.
+  drive, each a dependency of its harness package. Their licence never
+  blocks a release, a harness or a feature, and they ship as t3code's and
+  Orca's desktop apps ship them (decided 2026-11-28, 42.34, CON-202): the
+  desktop installer carries the JavaScript of each SDK the machine host
+  loads, as an ordinary production dependency beside its bundle
+  (`Contents/Resources/machine-host/node_modules`, "Build Outputs"), so
+  nothing downloads on the person's Mac. Today that is the Claude Agent SDK
+  alone: no host registers Cursor's harness, so nothing loads its SDK and no
+  build carries it. It joins when a host registers that harness, which takes
+  more than a line: the host must depend on `@consola/harness-cursor`, its
+  bundles must stop refusing it (`refuseCursor`, and the check after the
+  build that fails on `@cursor/sdk`), and the SDK must join
+  `MACHINE_RUN_TIME_PACKAGES` (`packages/host/scripts/stage-machine.ts`).
+  Three things never ship:
+  - the Claude Agent SDK's own Claude Code executables
+    (`@anthropic-ai/claude-agent-sdk-<platform>`): `pnpm-workspace.yaml`'s
+    overrides never install them, Claude's harness always hands the SDK the
+    person's own `claude` (`pathToClaudeCodeExecutable`), and the desktop
+    build fails if one is anywhere in the app;
+  - an SDK in a browser bundle: a browser reads only a harness's `client`
+    and `settings` (`@consola/agent-ui`'s bundle guard);
+  - a copy inside a published package, which declares the SDK as a
+    dependency instead.
+
+  Consola's own deployments (the runner, the `consola-session` template on
+  Consola's E2B account) may bundle them inline. `LICENSE-EXCEPTION`, an
+  additional permission under AGPL section 7, lets anyone combine Consola
+  with them and pass the result on without their source. A new
+  closed-source SDK joins `CLOSED_SOURCE_SDKS` and `LICENSE-EXCEPTION`'s
+  list in the same commit.
 
 Outside contributions need a signed CLA (`CLA.md`, checked by
 `.github/workflows/cla.yml`). It is what keeps relicensing — a commercial
@@ -1974,6 +2113,26 @@ license, an MIT carve-out — possible, so never bypass it.
 - Main: `dist/main/main/index.js`
 - Preload: `dist/preload/preload/preload.js`
 - Renderer: `dist/renderer/`
+- Machine host (the packaged app only, 42.34): `Contents/Resources/machine-host/`, outside the
+  asar archive, holding `@consola/host`'s machine host bundle (`consola-machine-host.mjs`,
+  `claude-history-worker.mjs`) and, as real files in `node_modules/`, the packages it loads from
+  beside it (the Claude Agent SDK's JavaScript, `@ff-labs/fff-node`, `ffi-rs` and their native
+  builds for the app's architecture). `pnpm run package` builds the bundle
+  (`build:machine-host`), and electron-builder's `beforePack` stages it once per architecture into
+  `prod-resources/machine-host/<arch>/` (`scripts/machine-host-pack.mjs`, over
+  `packages/host/scripts/stage-machine.ts`, which takes each package from the workspace's own
+  install and downloads nothing), which `extraResources` copies in. A stage for an architecture
+  whose native builds the install lacks stops, naming the install that adds them: the release
+  workflow installs both Macs' (`pnpm install --frozen-lockfile --cpu=arm64,x64`). It fails
+  closed: an optional package neither installed nor in the lockfile stops it too, unless the
+  lockfile's overrides drop it with `'-'`. `afterPack` fails the build on Claude Code anywhere in
+  the app, the asar archive included (any `@anthropic-ai/claude-agent-sdk-<platform>` or
+  `@anthropic-ai/claude-code`, by folder or by a `package.json`'s `name`, and a `cli.js` in the
+  SDK's folder); on a machine host that is not there whole, which means every package the stage
+  plans for the architecture (`planMachineStage`), the native builds among them; and on a native
+  build in it for another architecture (each Mach-O's header, and any ELF). In development,
+  `pnpm run dev` lays out the same stage in `dev-resources/machine-host/` (`stage:machine-host`,
+  gitignored), which main starts from ("Conversations Run on the Machine Host").
 
 ## Documents Live in Linear
 

@@ -10,6 +10,10 @@
  * reaches the sandbox, as none reaches a provider's. It reads the session's id, pass key and idle
  * minutes from the variables the runner gives a sandbox, as the template's start script does, and
  * listens on a free port of loopback, which `exposePort` answers as `http://127.0.0.1:<port>`.
+ * The template's finish script (`consola-session-finish`, `SESSION_FINISH_ARGV`) sends the session
+ * host SIGTERM, as the template's does, and answers 1 when no host runs; a sandbox's stop sends
+ * SIGTERM to what still runs that was not asked to finish, or SIGKILL with `stopKillsForTests`,
+ * as a provider that ends a sandbox at once (E2B) would.
  *
  * `bin.test.ts` runs a runner on it (`localRunner.ts`), and so does `@consola/cloud-session-e2e`,
  * against the built cell. It need not pass the whole sandbox contract; `sandboxesFrom` takes its
@@ -30,7 +34,7 @@ import type {
   SandboxProvider,
 } from '@consola/sandbox';
 import { SESSION_TEMPLATE } from '@consola/runner-protocol';
-import { SESSION_START_ARGV } from '../core/runnerDecisions.ts';
+import { SESSION_FINISH_ARGV, SESSION_START_ARGV } from '../core/runnerDecisions.ts';
 
 /**
  * The runner's secret variables (`core/runnerDecisions.ts`), for a test outside this package that
@@ -95,6 +99,11 @@ export type LocalProviderOptions = {
   readonly stopHangsForTests?: boolean;
   /** No sandbox's create ever returns, as a provider whose network call hangs. */
   readonly createHangsForTests?: boolean;
+  /**
+   * A sandbox's stop ends what it runs at once (SIGKILL), as E2B's destroys a sandbox, so a host
+   * that was not asked to finish first prints nothing more.
+   */
+  readonly stopKillsForTests?: boolean;
 };
 
 export class LocalProvider implements SandboxProvider {
@@ -124,6 +133,7 @@ export class LocalProvider implements SandboxProvider {
       { ...options.env },
       this.options.sessionHost ?? STAND_IN_HOST,
       this.options.stopHangsForTests === true,
+      this.options.stopKillsForTests === true,
     );
     this.handles.set(record.id, sandbox);
     return sandbox;
@@ -144,11 +154,17 @@ export class LocalProvider implements SandboxProvider {
   }
 }
 
-/** A command still running, and whether the runner ended it (so its end is a signal's, null). */
+/**
+ * A command still running, whether the runner ended it (so its end is a signal's, null), and
+ * whether it is the session's host, which the finish script signals.
+ */
 type Running = {
   readonly child: ChildProcess;
   readonly ended: Promise<number | null>;
+  readonly isSessionHost: boolean;
   killed: boolean;
+  /** Sent SIGTERM by the finish script: it is finishing, and a stop sends it nothing more. */
+  finishing: boolean;
 };
 
 class LocalSandbox implements ProviderSandbox {
@@ -158,18 +174,34 @@ class LocalSandbox implements ProviderSandbox {
   private readonly running = new Set<Running>();
   private readonly sessionHost: readonly string[];
   private readonly stopHangs: boolean;
+  private readonly stopKills: boolean;
 
   constructor(
     record: LocalSandboxRecord,
     env: Readonly<Record<string, string>>,
     sessionHost: readonly string[],
     stopHangs: boolean,
+    stopKills: boolean,
   ) {
     this.id = record.id;
     this.record = record;
     this.env = env;
     this.sessionHost = sessionHost;
     this.stopHangs = stopHangs;
+    this.stopKills = stopKills;
+  }
+
+  /** The finish script's work: SIGTERM to the session's host, if one runs. Answers its exit code. */
+  private finishSessionHost(): number {
+    const host = [...this.running].find(
+      (entry) =>
+        entry.isSessionHost && entry.child.exitCode === null && entry.child.signalCode === null,
+    );
+    if (host === undefined) return 1;
+    host.killed = true;
+    host.finishing = true;
+    host.child.kill('SIGTERM');
+    return 0;
   }
 
   get stopped(): boolean {
@@ -193,6 +225,10 @@ class LocalSandbox implements ProviderSandbox {
       command.argv.length === SESSION_START_ARGV.length &&
       command.argv.every((arg, index) => arg === SESSION_START_ARGV[index]);
     const isPrintenv = command.argv.length === 1 && command.argv[0] === 'printenv';
+    const isFinish =
+      command.argv.length === SESSION_FINISH_ARGV.length &&
+      command.argv.every((arg, index) => arg === SESSION_FINISH_ARGV[index]);
+    const finished = isFinish ? this.finishSessionHost() : null;
     const keyFile = this.pathOf('pass-public-key.pem');
     if (isSessionStart) writeFileSync(keyFile, env.CONSOLA_PASS_PUBLIC_KEY ?? '');
     // `printenv` prints the command's variables, a line each, as a sandbox's would. Anything else
@@ -217,10 +253,12 @@ class LocalSandbox implements ProviderSandbox {
             '-e',
             'for (const [name, value] of Object.entries(process.env)) process.stdout.write(`${name}=${value}\\n`);',
           ]
-        : [
-            '-e',
-            `process.stderr.write(${JSON.stringify(`${command.argv[0]}: not found\n`)}); process.exit(127)`,
-          ];
+        : finished !== null
+          ? ['-e', `process.exit(${finished})`]
+          : [
+              '-e',
+              `process.stderr.write(${JSON.stringify(`${command.argv[0]}: not found\n`)}); process.exit(127)`,
+            ];
     const child = spawn(process.execPath, argv, {
       cwd: this.record.folder,
       env,
@@ -237,7 +275,9 @@ class LocalSandbox implements ProviderSandbox {
       ended: new Promise<number | null>((resolve) => {
         resolveEnded = resolve;
       }),
+      isSessionHost: isSessionStart,
       killed: false,
+      finishing: false,
     };
     // `close` comes once its output is all read, so every chunk reaches a listener first.
     child.on('close', (code, signal) =>
@@ -282,11 +322,14 @@ class LocalSandbox implements ProviderSandbox {
     if (this.stopHangs) return new Promise<void>(() => undefined);
     if (this.record.stopped) return;
     this.record.stopped = true;
-    // The session host stops on SIGTERM within its own grace, as a sandbox's would be stopped.
+    // The session host stops on SIGTERM within its own grace, as a sandbox's would be stopped;
+    // one the finish script signalled is finishing already. With `stopKillsForTests`, everything
+    // ends at once, as in a sandbox its provider destroys.
     const ending = [...this.running].map(async (entry) => {
       if (entry.child.exitCode === null && entry.child.signalCode === null) {
         entry.killed = true;
-        entry.child.kill('SIGTERM');
+        if (this.stopKills) entry.child.kill('SIGKILL');
+        else if (!entry.finishing) entry.child.kill('SIGTERM');
       }
       await entry.ended;
     });

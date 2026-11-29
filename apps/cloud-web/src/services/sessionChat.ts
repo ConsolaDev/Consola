@@ -16,18 +16,25 @@ import type {
 } from '@consola/conversation-client/connection';
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import { composerCommand } from '@consola/conversation-client/operations';
+import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
+import type {
+  McpAppCommand,
+  McpAppCommandAnswers,
+} from '@consola/conversation-client/state/mcp-apps';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { HOST_WS_METHODS, subscribe } from '@consola/conversation-client/rpc';
 import type { HostConfigStreamEvent } from '@consola/conversation-client/rpc';
 import {
   ConversationRecordReadError,
   openLiveConversation,
+  openStoredConversation,
 } from '@consola/conversation-client/state/conversation';
 import type {
   Conversation,
   ConversationRecordSource,
   ConversationState,
 } from '@consola/conversation-client/state/conversation';
+import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -39,26 +46,36 @@ import * as Socket from 'effect/socket/Socket';
 import type { CloudSessionPass, PassAnswer } from '../domain/cloudSession';
 import { CHAT_UNREACHABLE_WORDS, messageForPassAnswer } from '../domain/cloudSessionMessages';
 import { messageForRefusal } from '../domain/refusal';
-import { isGatewayAddress } from '../domain/sessionChat';
-import type { ChatConnection, ModelChoice } from '../domain/sessionChat';
+import { recordNoticeOf, throughGateway } from '../domain/sessionChat';
+import type { ChatConnection, ModelChoice, RecordNotice } from '../domain/sessionChat';
 import type { ApiOptions } from './api';
 import { createCloudSessionsService } from './cloudSessions';
 import { UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
 /*
- * A running session's chat: the one connection to its host, through `@consola/conversation-client`,
- * which `ui/SessionChat.tsx` draws with `@consola/conversation-ui` and never touches itself.
+ * A session's chat: the one connection to its host while it runs, through
+ * `@consola/conversation-client`, and its conversation read from the record the API keeps once it
+ * has ended, which `ui/SessionChat.tsx` draws with `@consola/conversation-ui` and never touches
+ * itself.
  *
  * It signs in with the pass the page asked for as it read the session running, at the address
- * that pass names (the session gateway's, `isGatewayAddress`), and asks the API for a new one each
- * time the client wants one (renewal, a refused ticket, a reconnect), only while the session runs.
+ * that pass names (the session gateway's unless its `via` says the host's own, `throughGateway`),
+ * and asks the API for a new one each time the client wants one (renewal, a refused ticket, a
+ * reconnect), only while the session runs.
  * It follows the session's thread (`openLiveConversation`), runs the composer's commands through
  * it, and reads the host's models for the page's picker. The client reaches the host itself, with
  * the page's `WebSocket` and `fetch` (Effect's `Socket` and `FetchHttpClient`): the host is not
  * the API, whose calls (the pass, the record) still go through `createApi`'s typed client.
  *
+ * Once the page reads the session ended (`ended`), the host is let go and the same conversation
+ * is read from the session's record, which replaces what was seen live once it is sealed and
+ * holds as much: the conversation on screen stays as it was. A session that had ended before the
+ * page held its chat is read from its record alone (`openStoredSessionChat`), with no host, no
+ * pass and no connection.
+ *
  * What it hands the page is the client's own state (`ConversationState`), since
- * `@consola/conversation-ui` draws exactly that, beside the connection, in domain words.
+ * `@consola/conversation-ui` draws exactly that, beside the connection and where the record
+ * stands, in domain words.
  */
 
 type Workspace = { id: string };
@@ -71,6 +88,8 @@ export type SessionChatView = {
   /** The conversation as the client holds it, drawn as it is; null until it is opened. */
   readonly conversation: ConversationState | null;
   readonly connection: ChatConnection;
+  /** Where the ended session's record stands, in words; null while it runs, or once it shows whole. */
+  readonly record: RecordNotice | null;
   /** The models the session's harness offers on its host, for the next message. */
   readonly models: readonly ModelChoice[];
   /** The model the thread runs on, once it is loaded. */
@@ -84,11 +103,28 @@ export type SessionChat = {
   readonly subscribe: (onChange: () => void) => () => void;
   /** The composer's runner: one of its commands, run on the host through the conversation. */
   readonly runCommand: (command: ComposerCommand) => Promise<{ readonly sequence: number }>;
+  /**
+   * An MCP app's runner (42.45, CON-213): one of an app's commands, run on the host through the
+   * conversation as the composer's are, so an ended conversation runs none.
+   */
+  readonly runAppCommand: <C extends McpAppCommand>(
+    command: C,
+  ) => Promise<McpAppCommandAnswers[C['type']]>;
   /** The selection for a model the picker offers, by its slug; undefined for one it does not. */
   readonly modelSelection: (slug: string) => ModelSelection | undefined;
   /** Tries to connect again now: the person's Try again, for a connection that is blocked. */
   readonly retry: () => void;
-  /** Lets the host go: the socket closes, and no pass is asked for again. */
+  /** Follows the thread again now: the person's Try again, for a thread the host refused. */
+  readonly followAgain: () => void;
+  /**
+   * Says the session has ended (the page read it so): the host is let go, no pass is asked for
+   * again, and the conversation stays open, read from its record until that is sealed or the
+   * client's grace passes. Only the first call counts.
+   */
+  readonly ended: () => void;
+  /** Reads the record again now: the person's Try again, once the session has ended. */
+  readonly readRecordNow: () => void;
+  /** Lets the conversation go: the socket closes, the record's reads stop, and no pass is asked for. */
   readonly close: () => void;
 };
 
@@ -105,6 +141,7 @@ export type SessionChatOptions = {
 
 const CONNECTING: ChatConnection = { kind: 'connecting' };
 const CONNECTED: ChatConnection = { kind: 'connected' };
+const NO_CONNECTION: ChatConnection = { kind: 'none' };
 
 /** The failure the client is handed for an answer that gave no pass, in the page's words. */
 export function passFailureOf(
@@ -223,9 +260,100 @@ export function modelsOf(
   return provider?.models.map((model) => ({ slug: model.slug, name: model.name })) ?? [];
 }
 
+/** What both kinds of chat hold: the view and who listens to it, and the conversation once open. */
+function chatHolder(first: SessionChatView) {
+  let view = first;
+  const listeners = new Set<() => void>();
+  let closed = false;
+  let opened: (conversation: Conversation) => void = () => {};
+  let refused: (reason: Error) => void = () => {};
+  const conversation = new Promise<Conversation>((resolve, reject) => {
+    opened = resolve;
+    refused = reject;
+  });
+  // A command sent before the conversation opened, or after the chat closed, fails, not hangs.
+  conversation.catch(() => {});
+  return {
+    view: () => view,
+    show(next: Partial<SessionChatView>) {
+      if (closed) return;
+      view = { ...view, ...next };
+      for (const listener of listeners) listener();
+    },
+    subscribe(onChange: () => void) {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+    conversation,
+    opened: (open: Conversation) => opened(open),
+    isClosed: () => closed,
+    close() {
+      closed = true;
+      listeners.clear();
+      refused(new Error('The chat was closed.'));
+    },
+  };
+}
+
+type ChatHolder = ReturnType<typeof chatHolder>;
+
+/** What the view shows of a conversation's state: it, its model, and its record's standing. */
+function shownOf(
+  state: ConversationState,
+): Pick<SessionChatView, 'conversation' | 'record' | 'threadModel'> {
+  return {
+    conversation: state,
+    record: recordNoticeOf(state.record, state.projectionFrom),
+    threadModel: state.stream.projection?.thread.modelSelection.model ?? null,
+  };
+}
+
+/** Runs one of the conversation's own effects once it is open, unless the chat has closed. */
+function onceOpen<R>(
+  holder: ChatHolder,
+  runtime: ManagedRuntime.ManagedRuntime<R, never>,
+  effect: (conversation: Conversation) => Effect.Effect<void>,
+): void {
+  if (holder.isClosed()) return;
+  void holder.conversation
+    .then((open) => (holder.isClosed() ? undefined : runtime.runPromise(effect(open))))
+    .catch(() => {});
+}
+
+/** One of the composer's commands, run through the conversation, which refuses it once ended. */
+function runThrough<R>(
+  holder: ChatHolder,
+  runtime: ManagedRuntime.ManagedRuntime<R | SecureRandom.SecureRandom, never>,
+  command: ComposerCommand,
+): Promise<{ readonly sequence: number }> {
+  if (holder.isClosed()) return Promise.reject(new Error('The chat was closed.'));
+  return holder.conversation.then((open) =>
+    runtime.runPromise(open.command(composerCommand(command))),
+  );
+}
+
+/**
+ * One of an MCP app's commands (42.45, CON-213), run through the conversation as the composer's
+ * are, so an ended conversation refuses it in its own words.
+ */
+function runAppThrough<R, C extends McpAppCommand>(
+  holder: ChatHolder,
+  runtime: ManagedRuntime.ManagedRuntime<R | SecureRandom.SecureRandom, never>,
+  command: C,
+): Promise<McpAppCommandAnswers[C['type']]> {
+  if (holder.isClosed()) return Promise.reject(new Error('The chat was closed.'));
+  return holder.conversation.then((open) =>
+    runtime.runPromise(open.command(mcpAppCommand(command))),
+  );
+}
+
 /**
  * Opens a running session's chat: the client's layers over the page's `WebSocket`, `fetch` and
- * `crypto` (a command's id), in a runtime of its own that `close` ends.
+ * `crypto` (a command's id), in a runtime of its own that `close` ends. Once the page reads the
+ * session ended it says so (`ended`): the host is let go, no pass is asked for again, and the
+ * conversation stays open, read from its record and switched to it once it is sealed.
  */
 export function openSessionChat(
   workspace: Workspace,
@@ -245,7 +373,7 @@ export function openSessionChat(
       Layer.provide(
         HostConnection.layerWebSocket({
           httpBaseUrl: first.hostUrl,
-          gateway: isGatewayAddress(first.hostUrl),
+          gateway: throughGateway(first),
           pass,
         }),
       ),
@@ -261,28 +389,25 @@ export function openSessionChat(
     ),
   );
 
-  let view: SessionChatView = {
+  const holder = chatHolder({
     conversation: null,
     connection: CONNECTING,
+    record: null,
     models: [],
     threadModel: null,
-  };
+  });
+  const { show } = holder;
   let providers: HostProviders = [];
-  const listeners = new Set<() => void>();
-  let closed = false;
-
-  const show = (next: Partial<SessionChatView>) => {
-    if (closed) return;
-    view = { ...view, ...next };
-    for (const listener of listeners) listener();
-  };
-  const thread = () => view.conversation?.stream.projection?.thread;
+  // Once the page said the session ended there is no host left, and the connection says nothing.
+  let ended = false;
+  const thread = () => holder.view().conversation?.stream.projection?.thread;
   const showModels = () => show({ models: modelsOf(providers, thread()?.providerInstanceId) });
 
   // A failure is logged as it first shows, and again only once it says something else: the
   // client's words, which hold no pass and no address.
   let logged: string | null = null;
   const onConnection = (state: SupervisorConnectionState) => {
+    if (ended) return;
     const connection = connectionOf(state);
     if (connection.kind === 'retrying' || connection.kind === 'blocked') {
       const line = `A session's chat could not connect (${connection.kind}): ${connection.words}`;
@@ -291,19 +416,9 @@ export function openSessionChat(
     } else if (connection.kind === 'connected') {
       logged = null;
     }
-    if (connection.kind !== view.connection.kind || !sameWords(connection, view.connection)) {
-      show({ connection });
-    }
+    const shown = holder.view().connection;
+    if (connection.kind !== shown.kind || !sameWords(connection, shown)) show({ connection });
   };
-
-  let opened: (conversation: Conversation) => void = () => {};
-  let refused: (reason: Error) => void = () => {};
-  const conversation = new Promise<Conversation>((resolve, reject) => {
-    opened = resolve;
-    refused = reject;
-  });
-  // A command sent before the conversation opened, or after the chat closed, fails, not hangs.
-  conversation.catch(() => {});
 
   runtime.runFork(
     Effect.gen(function* () {
@@ -327,15 +442,12 @@ export function openSessionChat(
       const live = yield* openLiveConversation(ThreadId.make(sessionId), {
         source: recordSourceOf(workspace, sessionId, options.api),
       });
-      opened(live);
+      holder.opened(live);
       yield* SubscriptionRef.changes(live.state).pipe(
         Stream.runForEach((state) =>
           Effect.sync(() => {
             const before = thread();
-            show({
-              conversation: state,
-              threadModel: state.stream.projection?.thread.modelSelection.model ?? null,
-            });
+            show(shownOf(state));
             if (thread()?.providerInstanceId !== before?.providerInstanceId) showModels();
           }),
         ),
@@ -344,15 +456,10 @@ export function openSessionChat(
   );
 
   return {
-    view: () => view,
-    subscribe(onChange) {
-      listeners.add(onChange);
-      return () => listeners.delete(onChange);
-    },
-    runCommand: (command) =>
-      closed
-        ? Promise.reject(new Error('The chat was closed.'))
-        : conversation.then((live) => runtime.runPromise(live.command(composerCommand(command)))),
+    view: holder.view,
+    subscribe: holder.subscribe,
+    runCommand: (command) => runThrough(holder, runtime, command),
+    runAppCommand: (command) => runAppThrough(holder, runtime, command),
     modelSelection(slug) {
       const current = thread();
       if (current === undefined) return undefined;
@@ -362,7 +469,7 @@ export function openSessionChat(
       return provider && model ? { instanceId: provider.instanceId, model: model.slug } : undefined;
     },
     retry() {
-      if (closed) return;
+      if (holder.isClosed() || ended) return;
       runtime.runFork(
         Effect.gen(function* () {
           const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -370,11 +477,80 @@ export function openSessionChat(
         }),
       );
     },
+    followAgain: () => onceOpen(holder, runtime, (live) => live.followAgain),
+    ended() {
+      if (holder.isClosed() || ended) return;
+      ended = true;
+      show({ connection: NO_CONNECTION });
+      onceOpen(holder, runtime, (live) => live.ended);
+    },
+    readRecordNow: () => onceOpen(holder, runtime, (live) => live.readRecordNow),
     close() {
-      if (closed) return;
-      closed = true;
-      listeners.clear();
-      refused(new Error('The chat was closed.'));
+      if (holder.isClosed()) return;
+      holder.close();
+      void runtime.dispose();
+    },
+  };
+}
+
+export type StoredSessionChatOptions = {
+  /** When the session ended, in the API's epoch seconds; null when it gave none. */
+  endedAt: number | null;
+  /** Where the API's calls go: a test's `fetch` and address. */
+  api?: ApiOptions;
+};
+
+/**
+ * Opens the chat of a session that had ended before the page held one: no host, no pass and no
+ * connection, only its conversation, read from the record the API keeps
+ * (`openStoredConversation`) for the client's grace from the session's end. It takes no command.
+ * A session the API gives no end time counts the grace from now.
+ */
+export function openStoredSessionChat(
+  workspace: Workspace,
+  sessionId: string,
+  options: StoredSessionChatOptions,
+): SessionChat {
+  // A command's id is the page's `crypto`'s, though the conversation refuses every command.
+  const runtime = ManagedRuntime.make(SecureRandom.layerWebCrypto);
+  const holder = chatHolder({
+    conversation: null,
+    connection: NO_CONNECTION,
+    record: null,
+    models: [],
+    threadModel: null,
+  });
+  const endedAt = DateTime.makeUnsafe(
+    options.endedAt === null ? Date.now() : options.endedAt * 1000,
+  );
+
+  runtime.runFork(
+    Effect.gen(function* () {
+      const stored = yield* openStoredConversation(ThreadId.make(sessionId), {
+        source: recordSourceOf(workspace, sessionId, options.api),
+        endedAt,
+      });
+      holder.opened(stored);
+      yield* SubscriptionRef.changes(stored.state).pipe(
+        Stream.runForEach((state) => Effect.sync(() => holder.show(shownOf(state)))),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  return {
+    view: holder.view,
+    subscribe: holder.subscribe,
+    // Refused in the conversation's own words: its session has ended.
+    runCommand: (command) => runThrough(holder, runtime, command),
+    runAppCommand: (command) => runAppThrough(holder, runtime, command),
+    modelSelection: () => undefined,
+    retry: () => {},
+    followAgain: () => {},
+    ended: () => {},
+    readRecordNow: () => onceOpen(holder, runtime, (stored) => stored.readRecordNow),
+    close() {
+      if (holder.isClosed()) return;
+      holder.close();
       void runtime.dispose();
     },
   };

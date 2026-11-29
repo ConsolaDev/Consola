@@ -313,6 +313,11 @@ export async function composeApi(
     publicUrl: config.publicUrl,
   });
 
+  // Saved app documents, which the gateway serves on an origin of their own (42.45, CON-213):
+  // with its app origin configured and a pass key to sign their grants with, else none.
+  const appDocumentsAt = gateway?.appDocumentsTemplate ?? null;
+  const appDocumentOrigins =
+    gateway && appDocumentsAt !== null ? gatewayAddresses(appDocumentsAt, gateway.secret) : null;
   registerCompanyRoutes(app, {
     whoIsAsking,
     membership,
@@ -321,6 +326,13 @@ export async function composeApi(
     runs: company.runs,
     cloudSessions,
     records: company.conversationRecords,
+    appDocuments:
+      appDocumentOrigins && passKey
+        ? {
+            origins: { originOf: (sessionId) => appDocumentOrigins.addressOf(sessionId) },
+            grants: passKey.grants,
+          }
+        : null,
   });
 
   registerGitHubRoutes(app, {
@@ -426,6 +438,7 @@ export async function composeApi(
       sessionSecrets,
       addresses: config.sandboxHosts,
       report,
+      records: company.conversationRecords,
     },
   });
 
