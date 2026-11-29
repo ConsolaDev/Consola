@@ -237,13 +237,15 @@ export const makeReplayDriver = (
 
 /**
  * Codex's adapter on its default instance, over an app-server that replays `transcript` (through
- * `driver`, when a test drives it), with the replay host (`makeReplayProviderHost`): what a
- * replay through the orchestration registers as the Codex adapter. Its services live in the
- * caller's scope; the orchestration's MCP provider sessions are the caller's to give.
+ * `driver`, when a test drives it), on `host` (the replay host, `layerReplayProviderHost`, when
+ * absent): what a replay through the orchestration registers as the Codex adapter, on a host with
+ * the orchestration's own MCP app store. Its services live in the caller's scope; the
+ * orchestration's MCP provider sessions are the caller's to give.
  */
 export const replayAdapter = (input: {
   readonly transcript: CodexReplay.CodexAppServerReplayTranscript;
   readonly driver?: CodexReplay.CodexAppServerReplayDriver;
+  readonly host?: typeof layerReplayProviderHost;
 }) =>
   Effect.gen(function* () {
     const layerReplay =
@@ -272,7 +274,7 @@ export const replayAdapter = (input: {
     const services = yield* Layer.build(
       Layer.mergeAll(
         layerReplayClientFactory,
-        layerReplayProviderHost,
+        input.host ?? layerReplayProviderHost,
         IdAllocator.layer,
         NodeCrypto.layer,
       ).pipe(Layer.provideMerge(NodeServices.layer)),
