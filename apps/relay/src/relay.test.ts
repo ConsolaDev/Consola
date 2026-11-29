@@ -1,0 +1,377 @@
+import { createHash } from 'node:crypto';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { McpError } from '@modelcontextprotocol/sdk/types.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Clock } from './application/ports.js';
+import { startRelay, systemClock } from './compose.js';
+import type { RunningRelay } from './compose.js';
+import type { RelayConfig } from './config.js';
+import { LIMITS } from './domain/limits.js';
+import { canonicalToolsJson } from './domain/tools.js';
+import { RUN_WORDS, refusalWords } from './domain/words.js';
+import { RELAY_SECRET, startFakeApi } from './testing/fakeApi.js';
+import type { FakeApi, FakeReach } from './testing/fakeApi.js';
+import { fakeClock } from './testing/fakeClock.js';
+import { STUB_TOOLS, startStubMcpServer } from './testing/stubMcpServer.js';
+import type { StubMcpServer, StubOptions } from './testing/stubMcpServer.js';
+
+/**
+ * The relay end to end, as it runs: built by `startRelay` on ports of its own, asking a stand-in
+ * for the API's relay routes, reaching a stub MCP server on loopback, and driven by the SDK's
+ * client as an agent's CLI drives it. Nothing reaches the network.
+ */
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+/** A run's token, as the API makes one: 32 bytes in base64url. */
+const runToken = (seed: string): string =>
+  Buffer.from(seed.padEnd(32, '.').slice(0, 32)).toString('base64url');
+const TOKEN = runToken('sprocket-run-catalog-portal-1');
+const OTHER = runToken('sprocket-run-catalog-portal-2');
+const KEY = 'Bearer sk-sprocket-0123456789';
+
+const closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  // In the order made, backwards: agents, then the relay, then what it reached.
+  for (const close of closers.splice(0).reverse()) await close();
+});
+
+async function stub(options: StubOptions = {}): Promise<StubMcpServer> {
+  const server = await startStubMcpServer({
+    key: { header: 'authorization', value: KEY },
+    ...options,
+  });
+  closers.push(() => server.close());
+  return server;
+}
+
+const reachOf = (server: StubMcpServer, overrides: Partial<FakeReach> = {}): FakeReach => ({
+  sessionId: 'session-1',
+  workspaceId: 'workspace-sprocket',
+  factoryId: 'factory-catalog-portal',
+  connectionId: 'connection-linear',
+  url: server.url,
+  headers: { authorization: KEY },
+  tools: ['list_issues', 'get_issue'],
+  ...overrides,
+});
+
+/** The relay, the API it asks and a stub server, with `token` reaching it as `linear`. */
+async function setUp(
+  options: { stub?: StubOptions; clock?: Clock; reach?: Partial<FakeReach> } = {},
+) {
+  const server = await stub(options.stub);
+  const clock = options.clock ?? systemClock;
+  const api: FakeApi = await startFakeApi({ now: () => clock.now() });
+  closers.push(() => api.close());
+  api.runs.set(TOKEN, {
+    servers: new Map([['linear', reachOf(server, options.reach)]]),
+    ended: false,
+  });
+  api.runs.set(OTHER, {
+    servers: new Map([['linear', reachOf(server, { sessionId: 'session-2' })]]),
+    ended: false,
+  });
+  const lines: string[] = [];
+  const config: RelayConfig = {
+    secret: RELAY_SECRET,
+    apiUrl: api.apiUrl,
+    host: '127.0.0.1',
+    runPort: 0,
+    internalPort: 0,
+    allowLoopback: true,
+  };
+  const relay: RunningRelay = await startRelay(config, {
+    log: (line) => lines.push(line),
+    clock,
+  });
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    await relay.close();
+  };
+  closers.push(stop);
+  return { server, api, relay, lines, stop };
+}
+
+/** An agent's CLI on the run door, with a run's token. */
+async function agent(relay: RunningRelay, token = TOKEN, name = 'linear') {
+  const transport = new StreamableHTTPClientTransport(
+    new URL(`http://127.0.0.1:${relay.runPort}/mcp/${name}`),
+    { requestInit: { headers: { authorization: `Bearer ${token}` } } },
+  );
+  const client = new Client({ name: 'claude-code', version: '0.0.0' }, { capabilities: {} });
+  await client.connect(transport);
+  closers.push(() => client.close());
+  return { client, transport };
+}
+
+async function mcpErrorOf(work: Promise<unknown>): Promise<McpError> {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof McpError) return error;
+    throw error;
+  }
+  throw new Error('expected an MCP error');
+}
+
+const INITIALIZE = {
+  jsonrpc: '2.0',
+  id: 0,
+  method: 'initialize',
+  params: {
+    protocolVersion: '2025-11-25',
+    capabilities: {},
+    clientInfo: { name: 'claude-code', version: '0.0.0' },
+  },
+};
+
+const post = (url: string, headers: Record<string, string>, body: unknown) =>
+  fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+
+describe('the relay', () => {
+  it('an agent with a token sees and calls only its tools', async () => {
+    const { relay, server } = await setUp();
+    const { client } = await agent(relay);
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(['list_issues', 'get_issue']);
+    expect(tools[0]).toEqual(STUB_TOOLS.list_issues);
+
+    expect(await client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } })).toEqual({
+      content: [{ type: 'text', text: 'get_issue done' }],
+    });
+    for (const name of ['save_comment', 'delete_issue']) {
+      const refused = await mcpErrorOf(client.callTool({ name, arguments: { id: 'CAT-1' } }));
+      expect(refused.message).toBe(`MCP error -32602: ${refusalWords(name)}`);
+    }
+    // The server saw the one call it was given, with the credential the relay added.
+    expect(server.calls).toEqual([{ name: 'get_issue', arguments: { id: 'CAT-1' } }]);
+    expect(server.requests.every((request) => request.headers.authorization === KEY)).toBe(true);
+  });
+
+  it('a wrong token is 401', async () => {
+    const { relay, api } = await setUp();
+    const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
+    const tried: Array<Record<string, string>> = [
+      {},
+      { authorization: `Bearer ${runToken('sprocket-run-nobody-has')}` },
+      { authorization: 'Bearer not-a-token' },
+    ];
+    for (const headers of tried) {
+      const answer = await post(url, headers, INITIALIZE);
+      expect(answer.status).toBe(401);
+      expect(answer.headers.get('www-authenticate')).toBeNull();
+    }
+    // The token of the right shape was asked of the API, once; the others never were.
+    expect(api.asked.map((each) => each.token)).toEqual([runToken('sprocket-run-nobody-has')]);
+    // The SDK's own client is refused the same way.
+    await expect(agent(relay, runToken('sprocket-run-nobody-has'))).rejects.toThrow();
+  });
+
+  it('a session id under another token is 404', async () => {
+    const { relay } = await setUp();
+    const { transport } = await agent(relay);
+    const list = { jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} };
+    const headers = {
+      'mcp-session-id': transport.sessionId ?? '',
+      'mcp-protocol-version': '2025-11-25',
+    };
+    const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
+    expect((await post(url, { ...headers, authorization: `Bearer ${OTHER}` }, list)).status).toBe(
+      404,
+    );
+    const sentry = `http://127.0.0.1:${relay.runPort}/mcp/sentry`;
+    expect(
+      (await post(sentry, { ...headers, authorization: `Bearer ${TOKEN}` }, list)).status,
+    ).toBe(404);
+    const own = await post(url, { ...headers, authorization: `Bearer ${TOKEN}` }, list);
+    expect(own.status).toBe(200);
+    await own.body?.cancel();
+  });
+
+  it('answers the agent’s server/discover at once, so it falls back to initialize', async () => {
+    const { relay } = await setUp();
+    const started = Date.now();
+    const answer = await post(
+      `http://127.0.0.1:${relay.runPort}/mcp/linear`,
+      { authorization: `Bearer ${TOKEN}`, 'mcp-protocol-version': '2026-07-28' },
+      { jsonrpc: '2.0', id: 0, method: 'server/discover', params: {} },
+    );
+    expect(answer.status).toBe(400);
+    expect(Date.now() - started).toBeLessThan(2000);
+    await agent(relay);
+  });
+
+  it('a stub that redirects gives the agent upstream_unreachable', async () => {
+    const redirecting = await stub({ redirectTo: '/mcp' });
+    const { relay, api } = await setUp({ reach: { url: `${redirecting.origin}/elsewhere` } });
+    const answer = await post(
+      `http://127.0.0.1:${relay.runPort}/mcp/linear`,
+      { authorization: `Bearer ${TOKEN}` },
+      INITIALIZE,
+    );
+    expect(answer.status).toBe(502);
+    expect(await answer.json()).toEqual({
+      jsonrpc: '2.0',
+      id: 0,
+      error: {
+        code: -32_000,
+        message:
+          'The server answered with a redirect, which the relay never follows. Connect it by the address it redirects to.',
+      },
+    });
+    // The redirect's target was never asked.
+    expect(redirecting.requests.map((request) => request.path)).toEqual(['/elsewhere']);
+    await relayFlushed(relay);
+    expect(api.calls).toEqual([
+      expect.objectContaining({ tool: null, outcome: 'upstream_unreachable', liveHash: null }),
+    ]);
+  });
+
+  it('the internal door probes with the relay’s secret and refuses without it', async () => {
+    const { relay, server } = await setUp();
+    const url = `http://127.0.0.1:${relay.internalPort}/internal/probe`;
+    const body = { url: server.url, headers: { authorization: KEY } };
+    for (const authorization of [undefined, 'Bearer wrong', `Bearer ${RELAY_SECRET}x`]) {
+      const refused = await post(url, authorization === undefined ? {} : { authorization }, body);
+      expect(refused.status).toBe(401);
+    }
+    const answer = await post(url, { authorization: `Bearer ${RELAY_SECRET}` }, body);
+    expect(answer.status).toBe(200);
+    const read = (await answer.json()) as {
+      kind: string;
+      tools: Array<{ name: string; readOnly: boolean }>;
+      toolsHash: string;
+    };
+    expect(read.kind).toBe('tools');
+    expect(read.tools.map(({ name, readOnly }) => [name, readOnly])).toEqual([
+      ['list_issues', true],
+      ['get_issue', true],
+      ['save_comment', false],
+      ['delete_issue', false],
+    ]);
+    expect(read.toolsHash).toMatch(/^[0-9a-f]{64}$/);
+    // The internal door is not the run door's: neither answers the other's path.
+    expect(
+      (
+        await post(
+          `http://127.0.0.1:${relay.runPort}/internal/probe`,
+          { authorization: `Bearer ${RELAY_SECRET}` },
+          body,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await post(
+          `http://127.0.0.1:${relay.internalPort}/mcp/linear`,
+          { authorization: `Bearer ${TOKEN}` },
+          INITIALIZE,
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  it('the API received a report for every call', async () => {
+    const { relay, api, server } = await setUp();
+    const { client } = await agent(relay);
+    const { tools } = await client.listTools();
+    await client.callTool({ name: 'list_issues', arguments: {} });
+    await mcpErrorOf(client.callTool({ name: 'delete_issue', arguments: {} }));
+    await relayFlushed(relay);
+    const live = await liveHashOf(server);
+    expect(tools).toHaveLength(2);
+    expect(
+      api.calls.map(({ tool, outcome, refusal, liveHash }) => [tool, outcome, refusal, liveHash]),
+    ).toEqual([
+      [null, 'ok', null, live],
+      ['list_issues', 'ok', null, live],
+      ['delete_issue', 'refused', 'not_granted', live],
+    ]);
+    for (const each of api.calls) {
+      expect(each).toMatchObject({
+        workspaceId: 'workspace-sprocket',
+        sessionId: 'session-1',
+        connectionId: 'connection-linear',
+        server: 'linear',
+      });
+      expect(new Date(each.startedAt).toISOString()).toBe(each.startedAt);
+    }
+  });
+
+  it('never hands the agent the credential, and passes a call’s progress on', async () => {
+    const { relay } = await setUp({
+      stub: {
+        onCall: async (_call, tell) => {
+          await tell.progress(1, 2, `using ${KEY}`);
+          return { content: [{ type: 'text', text: `The key ${KEY} worked.` }] };
+        },
+      },
+    });
+    const { client } = await agent(relay);
+    const heard: Array<{ progress: number; message?: string }> = [];
+    const result = await client.callTool({ name: 'list_issues', arguments: {} }, undefined, {
+      onprogress: (progress) =>
+        heard.push({ progress: progress.progress, message: progress.message }),
+    });
+    expect(result).toEqual({ content: [{ type: 'text', text: 'The key [redacted] worked.' }] });
+    expect(heard).toEqual([{ progress: 1, message: 'using [redacted]' }]);
+  });
+
+  it('stops an agent whose grant was removed within the minute it keeps an answer', async () => {
+    const clock = fakeClock(Date.now());
+    const { relay, api } = await setUp({ clock });
+    // Ten seconds in, so the minute the answer is kept ends between two of the relay's sweeps
+    // (every 30 s), and the agent's own call is what finds the grant gone.
+    await clock.advance(10_000);
+    const { client, transport } = await agent(relay);
+    await client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } });
+    // The grant goes: the API answers 404 for the token on `linear` from now on.
+    api.runs.get(TOKEN)?.servers.delete('linear');
+    await clock.advance(LIMITS.resolveCacheMs - 1000);
+    await client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } });
+    expect(api.asked).toHaveLength(1);
+    await clock.advance(1000);
+    const refused = await mcpErrorOf(
+      client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } }),
+    );
+    expect(refused.message).toContain(RUN_WORDS.accessEnded('linear'));
+    // The session is over: under its id, the next request is a 404, and a new one a 401.
+    await new Promise((settled) => setTimeout(settled, 50));
+    const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
+    const after = await post(
+      url,
+      { authorization: `Bearer ${TOKEN}`, 'mcp-session-id': transport.sessionId ?? '' },
+      { jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} },
+    );
+    expect(after.status).toBe(404);
+    expect((await post(url, { authorization: `Bearer ${TOKEN}` }, INITIALIZE)).status).toBe(401);
+  });
+});
+
+/** Waits for the relay's reporter to send what it holds (it sends every five seconds). */
+async function relayFlushed(relay: RunningRelay): Promise<void> {
+  await relay.flush();
+}
+
+/** The hash of the stub's whole list, as the relay reads it live. */
+async function liveHashOf(server: StubMcpServer): Promise<string> {
+  const transport = new StreamableHTTPClientTransport(new URL(server.url), {
+    requestInit: { headers: { authorization: KEY } },
+  });
+  const client = new Client({ name: 'hash', version: '0.0.0' }, { capabilities: {} });
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  await client.close();
+  return sha256(canonicalToolsJson(tools));
+}

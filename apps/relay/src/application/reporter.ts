@@ -24,6 +24,8 @@ export const KEEP_AT_MOST = 1000;
 export type Reporter = {
   /** Holds one more call for the next report. */
   add(call: CallReport): void;
+  /** Sends what is held now, without waiting for its turn (a report not taken waits for it). */
+  flush(): Promise<void>;
   /** Sends what is held now, then stops: the calls go once, or are said lost by count. */
   close(): Promise<void>;
 };
@@ -105,6 +107,8 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
       if (!failing && held.length >= LIMITS.reportBatch) void flush();
       else turn();
     },
+
+    flush: () => flush(),
 
     async close() {
       closed = true;

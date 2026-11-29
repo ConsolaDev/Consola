@@ -140,8 +140,12 @@ const json = (response: ServerResponse, status: number, value: unknown): void =>
   response.end(JSON.stringify(value));
 };
 
-/** Starts the fake API on `127.0.0.1`, on a port of its own. */
-export async function startFakeApi(): Promise<FakeApi> {
+/**
+ * Starts the fake API on `127.0.0.1`, on a port of its own. `now` is its clock, for the `until`
+ * it answers (a minute from now): a test that moves the relay's clock moves the API's with it.
+ */
+export async function startFakeApi(options: { now?: () => number } = {}): Promise<FakeApi> {
+  const now = options.now ?? (() => Date.now());
   const runs = new Map<string, FakeRun>();
   const api: FakeApi = {
     apiUrl: '',
@@ -203,7 +207,7 @@ export async function startFakeApi(): Promise<FakeApi> {
         json(response, 404, { error: 'not_found' });
         return;
       }
-      json(response, 200, { ...reach, until: new Date(Date.now() + 60_000).toISOString() });
+      json(response, 200, { ...reach, until: new Date(now() + 60_000).toISOString() });
       return;
     }
     if (request.method === 'POST' && request.url === '/api/relay/calls') {

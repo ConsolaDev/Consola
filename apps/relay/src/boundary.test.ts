@@ -190,12 +190,6 @@ const LAYERS: Layer[] = [
   },
 ];
 
-/**
- * The layers whose first file is still to come (the relay is built in steps). The test below
- * fails once one of them exists, so a name leaves this list as its folder arrives.
- */
-const TO_COME = ['compose', 'main'];
-
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test(?:-helpers)?\.(?:[cm]?[jt]s)$/.test(file);
 const NON_LITERAL = '<non-literal specifier>';
@@ -570,9 +564,7 @@ describe('the rings', () => {
       expect.arrayContaining(['src/**/*.test.ts', 'src/**/*.test-helpers.ts', 'src/testing/**']),
     );
     for (const layer of LAYERS) {
-      if (TO_COME.includes(layer.at)) continue;
       expect([layer.at, exists(layer.at)]).toEqual([layer.at, true]);
     }
-    expect(TO_COME.filter(exists)).toEqual([]);
   });
 });
