@@ -127,7 +127,9 @@ const DEV_DEPENDENCIES = Object.keys(packageJson.devDependencies ?? {});
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 /** Test code: a test, a test kit tests import, or what the tests run (`testing/`). */
 const isTestCode = (file: string): boolean =>
-  /\.(?:test|testkit)\.(?:[cm]?[jt]s|tsx)$/.test(file) || file.startsWith('testing/');
+  /\.(?:test|testkit)\.(?:[cm]?[jt]s|tsx)$/.test(file) ||
+  file.startsWith('testing/') ||
+  file === 'testing.ts';
 const isClientFile = (file: string): boolean => CLIENT_FILES.includes(file);
 
 /** Stand-in for an import whose specifier is not a plain string, which nothing can check. */
@@ -422,13 +424,19 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
     expect(DEV_DEPENDENCIES).toContain(HARNESS_TESTING);
   });
 
-  it('exports its client, settings and server entry points, source files that exist, and no root', () => {
-    expect(Object.keys(packageJson.exports).sort()).toEqual(['./client', './server', './settings']);
+  it('exports its client, settings, server and testing entry points, source files that exist, and no root', () => {
+    expect(Object.keys(packageJson.exports).sort()).toEqual([
+      './client',
+      './server',
+      './settings',
+      './testing',
+    ]);
     for (const [entry, target] of Object.entries(packageJson.exports)) {
       expect(target.types, entry).toBe(target.import);
       expect(target.import, entry).toMatch(/^\.\/src\/.+\.ts$/);
       const file = target.import.slice('./src/'.length);
-      expect(isTestCode(file), entry).toBe(false);
+      // The testing entry is the test kit, for tests only; every other entry is source.
+      expect(isTestCode(file), entry).toBe(entry === './testing');
       expect(existsSync(join(SRC, file)), entry).toBe(true);
       expect(entry, entry).toBe(`./${file.replace(SOURCE_EXTENSION, '')}`);
     }

@@ -49,6 +49,7 @@
   },
   "devDependencies": {
     "@consola/codex-protocol": "workspace:*",
+    "@consola/harness-antigravity": "workspace:*",
     "@consola/harness-claude": "workspace:*",
     "@consola/harness-codex": "workspace:*",
     "@consola/harness-testing": "workspace:*",

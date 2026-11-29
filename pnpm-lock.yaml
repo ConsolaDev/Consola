@@ -1840,6 +1840,9 @@ importers:
       '@consola/codex-protocol':
         specifier: workspace:*
         version: link:../codex-protocol
+      '@consola/harness-antigravity':
+        specifier: workspace:*
+        version: link:../harness-antigravity
       '@consola/harness-claude':
         specifier: workspace:*
         version: link:../harness-claude
