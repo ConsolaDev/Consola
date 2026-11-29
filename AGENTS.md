@@ -709,6 +709,19 @@ checks for before using). A new API, or a new member of one, must land there
 too, or the site breaks: its Vercel build does not typecheck, so CI's
 `pnpm --filter @consola/website typecheck` is what notices.
 
+The demo has no machine host, so its conversation sessions draw recorded
+threads. Its Vite config (`demoConversations`) resolves every import of the
+renderer's `services/sessionConversation.ts` to a stand-in
+(`apps/website/demo/conversation/`) that hands the renderer's own pane a
+projection held in the page's memory: no port, no socket, no client
+connection. A message is answered with a line saying no agent runs there, and
+an approval's answer finishes its turn. The stand-in is typed by the live
+module, so a change to what that module exports breaks the website's
+typecheck or build, and a build that replaced nothing fails. The build also
+fails on any page that holds an agent SDK, a Node module or the client's
+connection (`refuseModules`). A new package the pane imports joins
+`.vercelignore`, which uploads the packages the demo bundles from source.
+
 ### Labs Hide What Has Not Shipped
 
 A lab is a section that shows only on a computer that turns it on, in
@@ -883,8 +896,9 @@ socket is running any binary as the person, so:
   `loadRunnerProtocol` loads it once, warmed by `setupConversations`, and a
   failure stops only conversations, in words.
 - **The pane** (`components/Conversation/`, loaded only when a conversation is
-  shown, `React.lazy`, so a window of terminals and the website's demo never
-  load its client) draws it with `@consola/conversation-ui`'s timeline and
+  shown, `React.lazy`, so a window of terminals never loads its client, and
+  the website's demo draws it over recorded threads, with no client: "Electron
+  IPC Bridge Pattern") draws it with `@consola/conversation-ui`'s timeline and
   composer, inside the renderer's Radix `<Theme>`, from the client
   `services/sessionConversation.ts` holds (`@consola/conversation-client`'s
   `MessagePortConnection` over `conversationBridge.openPort`, a target that

@@ -63,6 +63,27 @@ export function session(
     lastActiveAt: now,
   };
 }
+/**
+ * A session that is a conversation on the machine host, as every session a window makes is now.
+ * It draws the recorded thread `conversation/threads.ts` keeps under its id; like main's, it is
+ * never marked started.
+ */
+function conversation(
+  workspaceId: string,
+  id: string,
+  name: string,
+  groupId: string,
+  harnessId: string,
+  minutesAgo: number,
+): Session {
+  return {
+    ...session(workspaceId, id, name, groupId, harnessId),
+    hasStarted: false,
+    onMachineHost: true,
+    createdAt: now - minutesAgo * 60_000,
+    lastActiveAt: now - minutesAgo * 60_000,
+  };
+}
 export const workspaces: Workspace[] = [
   {
     id: 'acme',
@@ -160,6 +181,54 @@ export const workspaces: Workspace[] = [
     sessions: [
       session('personal', 'landing', 'Build the landing page', 'weekend', 'codex-personal'),
       session('personal', 'weekend-ideas', 'Explore weekend ideas', 'ideas', 'codex-personal'),
+    ],
+    createdAt: now,
+    updatedAt: now,
+  },
+  {
+    id: 'sprocket',
+    name: 'Sprocket',
+    icon: 'zap',
+    defaultHarnessId: 'claude-work',
+    provider: { id: 'github', accountLogin: 'alex-work', org: 'sprocket' },
+    scopes: [
+      {
+        id: 'sprocket-repo',
+        name: 'catalog-portal',
+        path: '/demo/sprocket/catalog-portal',
+        isGitRepo: true,
+        createdAt: now,
+      },
+    ],
+    groups: [{ id: 'catalog', name: 'catalog', emoji: '🛒', createdAt: now }],
+    labels: [],
+    actions: [],
+    sectionDefaults: {},
+    sessions: [
+      conversation(
+        'sprocket',
+        'ship-search-fix',
+        'Ship the search fix',
+        'catalog',
+        'claude-work',
+        6,
+      ),
+      conversation(
+        'sprocket',
+        'flaky-search',
+        'Fix the flaky search test',
+        'catalog',
+        'claude-work',
+        42,
+      ),
+      conversation(
+        'sprocket',
+        'catalog-cache',
+        'Explain the catalog cache',
+        'catalog',
+        'claude-work',
+        95,
+      ),
     ],
     createdAt: now,
     updatedAt: now,

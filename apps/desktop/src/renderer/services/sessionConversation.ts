@@ -46,7 +46,9 @@ import type { HeldConversation } from './conversationRegistry';
  * client of `@consola/conversation-client` per session, over the port main relays to the host
  * (`conversationBridge`), which the pane draws with `@consola/conversation-ui` and never touches
  * itself. It is the desktop's `services/sessionChat.ts`, as cloud-web has it, over a port in place
- * of a socket and a pass.
+ * of a socket and a pass. The website's demo, which has no host, builds the renderer with a
+ * stand-in in this module's place (`apps/website/demo/conversation/sessionConversation.ts`), so
+ * what the renderer imports from here, the stand-in exports too.
  *
  * - **The window names a session, nothing else.** Each attempt asks main for a port by the
  *   session's id; main builds the open from its own records. The target is the session's thread

@@ -12,9 +12,11 @@
     "typecheck": "pnpm --filter @consola/factory-spec build && pnpm --filter @consola/automation-engine build && tsc --noEmit"
   },
   "devDependencies": {
+    "@consola/conversation": "workspace:*",
     "@playwright/test": "^1.62.1",
     "@types/react": "^19.2.10",
     "@types/react-dom": "^19.2.3",
+    "effect": "catalog:",
     "typescript": "^5.9.3",
     "vite": "^7.3.7"
   },
