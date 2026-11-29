@@ -10,7 +10,9 @@ import type {
  * A session's conversation on the machine host: the one place the renderer reaches
  * `window.conversationAPI`. It asks main for a port to the session's conversation (main builds
  * the open from its own records and relays the port to the host's socket for that session) and
- * takes the port the preload posts to the window.
+ * takes the port the preload posts to the window; and it asks where an MCP app's saved document
+ * is served for this window (`appDocumentAddress`), by the session and the attachment its tool
+ * row names, never a path.
  *
  * - **The port must come from main.** A frame inside the page (an MCP app's) can post to the
  *   window too, so only a message whose source is the window itself, of the preload's type and
@@ -150,5 +152,15 @@ export const conversationBridge = {
     answer: ConversationFolderAnswer,
   ): Promise<ConversationFolderAnswerResult> {
     return window.conversationAPI.answerFolder(sessionId, answer);
+  },
+
+  /**
+   * Where the session's saved MCP app document `attachmentId` is served for this window (main's
+   * own scheme, with a short grant for this window, that session and that document), or
+   * undefined when there is none to draw: its tool is then a plain row.
+   */
+  async appDocumentAddress(sessionId: string, attachmentId: string): Promise<string | undefined> {
+    const address = await window.conversationAPI.appDocumentAddress(sessionId, attachmentId);
+    return typeof address === 'string' ? address : undefined;
   },
 };

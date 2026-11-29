@@ -1,7 +1,8 @@
 /**
- * What desktop main asks of the machine host over its socket, before any conversation: the paths
- * (`MACHINE_SESSIONS_PATH`) and the readers of their bodies. Main is the only client: the socket
- * is `0600` in a `0700` folder, so no credential travels (`machine/adapters/machineServer.ts`).
+ * What desktop main asks of the machine host over its socket, beside the conversations
+ * themselves: the paths (`MACHINE_SESSIONS_PATH`, and an open session's saved app documents
+ * under it) and the readers of their bodies. Main is the only client: the socket is `0600` in a
+ * `0700` folder, so no credential travels (`machine/adapters/machineServer.ts`).
  */
 import { isFolderAnswer } from '@consola/runner-protocol';
 import type { FolderAnswer } from '@consola/runner-protocol';
@@ -11,6 +12,12 @@ import type { HarnessRecord } from './harnessRecord.ts';
 /** `GET` lists the open sessions, `POST` opens one; `DELETE <path>/<id>` closes one. */
 export const MACHINE_SESSIONS_PATH = '/machine/sessions';
 
+/**
+ * `GET <MACHINE_SESSIONS_PATH>/<session id>/<APP_DOCUMENTS_SEGMENT>/<attachment id>`: an MCP app's
+ * document the orchestration saved for that open session's thread (42.43, CON-211).
+ */
+export const APP_DOCUMENTS_SEGMENT = 'app-documents';
+
 /** The query parameter of `GET /ws` that names the open session a socket is served. */
 export const SESSION_QUERY_PARAM = 'session';
 
@@ -19,6 +26,13 @@ export const MACHINE_REQUEST_MAX_BYTES = 64 * 1024;
 
 /** A session id: what the desktop makes (a UUID), or any id of these characters. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
+
+/**
+ * An attachment id as a path names it: what t3's attachment store makes (`<thread>-<uuid>`, maybe
+ * `-<extension>`), or any id of these characters. Whether it names a document is the thread's to
+ * say (`machine/core/appDocuments.ts`).
+ */
+const ATTACHMENT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,199}$/;
 
 /**
  * Opening a session: its id, its folder, the harness record it runs on, if any its model, and, if
@@ -85,4 +99,22 @@ export function sessionIdOfPath(pathname: string): string | null {
   // Session ids need no escaping, so a path is taken as written: `%` is no character of one.
   const id = pathname.slice(prefix.length);
   return isSessionId(id) ? id : null;
+}
+
+/** An app document a `GET` names (`<MACHINE_SESSIONS_PATH>/<id>/app-documents/<attachment id>`). */
+export type AppDocumentPath = {
+  readonly sessionId: string;
+  readonly attachmentId: string;
+};
+
+/** The app document a path names, or null for another path. Ids need no escaping. */
+export function appDocumentOfPath(pathname: string): AppDocumentPath | null {
+  const prefix = `${MACHINE_SESSIONS_PATH}/`;
+  if (!pathname.startsWith(prefix)) return null;
+  const parts = pathname.slice(prefix.length).split('/');
+  if (parts.length !== 3 || parts[1] !== APP_DOCUMENTS_SEGMENT) return null;
+  const [sessionId = '', , attachmentId = ''] = parts;
+  return isSessionId(sessionId) && ATTACHMENT_ID.test(attachmentId)
+    ? { sessionId, attachmentId }
+    : null;
 }

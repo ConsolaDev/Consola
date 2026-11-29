@@ -742,7 +742,7 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
-- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, and the person's folder answers
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, and an MCP app's document address
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
@@ -937,10 +937,66 @@ socket is running any binary as the person, so:
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
   `img-src`, which adds only `blob:` for the composer's previews of the
-  person's own files); attachments are on (the host stores uploads); MCP
-  apps draw as plain tool rows until main serves their documents (42.43).
+  person's own files); attachments are on (the host stores uploads); an MCP
+  app is drawn in its tool's place, from the document main serves (below).
   Mounting it takes the keyboard into the composer, as a terminal's pane
   does; `keyboardToConversation` finds it there too.
+- **An MCP app's document is main's to serve (42.43, CON-211).** It is
+  untrusted HTML, which the machine host saved for the session's thread
+  (`userdata/attachments` in its state folder, shared by every session), and
+  the host has no port. So the pane hands the timeline an app host
+  (`ConversationPane`'s `appHostOf`) whose `documentUrl` asks main for an
+  address each time an app's frame opens (`conversation:app-document-address`,
+  by the session and the attachment id its tool row names, never a path),
+  whose commands run through the conversation (`runAppCommand`,
+  `mcpAppCommand`), and whose `pageOrigin` is the page's. Main
+  (`machineHost/appDocuments.ts`) gives an address only to a window that
+  holds the session's workspace and has its conversation open (a port main
+  relays to it, `ConversationService.isOpenIn`), for a document the host has
+  for that thread: `consola-app://<label>/<attachment id>?grant=<64 hex>`, on
+  `MCP_APP_DOCUMENT_SCHEME`, a privileged standard and secure scheme
+  registered in `index.ts` and handled on the windows' own session alone (the
+  in-app browser's partitions do not handle it), one origin per session
+  (`appDocumentLabel`, a hash of its id), and a grant of
+  `APP_DOCUMENT_GRANT_MS` (a minute) for that session's document. The grant
+  is a bearer token within its minute, checked for liveness on each load:
+  Electron's handler cannot tell who loads an address, so whoever loads it
+  in that minute gets the document, and every load checks the grant names
+  its origin and path and that the window it was made for still has the
+  session open, then asks the host again
+  (`GET /machine/sessions/<host id>/app-documents/<attachment id>`, which
+  answers only a document a tool row of that session's thread names and
+  whose id is one the orchestration saved for that thread, never another
+  thread's, an image or an upload, as
+  `mcpAppDocumentResponse` answers it: the bootstraps, the frame's sandbox and
+  the policy the tool declared). Main serves the body, that policy (refused
+  unless it starts with the sandbox) and `APP_DOCUMENT_HEADERS`, nothing else:
+  no `frame-ancestors` (the `file://` page cannot be named in one) and no
+  CORS. The frame is `conversation-ui`'s, sandboxed without
+  `allow-same-origin`, so every document runs at an opaque origin of its own
+  (no cookie, storage or DOM of the page's or another document's, its own
+  session's included), with no popup and no top navigation; the preload does
+  not run in it, and `guardedIpc` refuses a subframe besides. The page's
+  policy lets frames load `consola-app:` alone (`frame-src` in
+  `renderer/index.html`), and that is what holds an app's frame to the
+  scheme: Chromium checks the page's `frame-src` on every navigation of the
+  child frame, one the frame starts itself (a link, its own `location`) and
+  every redirect included, so a move anywhere else (`http(s)`, `data:`,
+  `blob:`, a redirect off the scheme) fails with `ERR_BLOCKED_BY_CSP` before
+  a request is made (seen on Electron 43). It is load-bearing: widening
+  `frame-src` would let any app put any web page in its frame
+  (`renderer/pagePolicy.test.ts` fails if it allows more, and
+  `mcp-app.spec.ts` sees the page's policy refuse an app's link out, with no
+  request made). A move it
+  lets through, to another `consola-app:` address, is refused unless its
+  grant was made for that address; main adds no navigation guard of its own.
+  Either way the view stops an app that leaves its page and takes the frame
+  away. Nothing in the
+  renderer listens to the page's messages but `conversationBridge`, which
+  checks `event.source`; any listener added must too, since an app can post
+  to the window. Apps open no link yet (`openLink` is not given).
+  `mcp-app.spec.ts` draws one in the real app over the host's MCP app
+  replay.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -985,6 +1041,12 @@ socket is running any binary as the person, so:
   conversation, still called New Session, rather than delete it as empty;
   then a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
+  `mcp-app.spec.ts` runs the same host over its MCP app replay
+  (`CONSOLA_E2E_REPLAY`, `CONSOLA_TEST_MCP_APP`), whose app's document is a
+  probe: drawn from main's scheme at an opaque origin, it reads no cookie,
+  storage, page or bridge, opens no popup and does not move the window; main
+  serves it with its tool's policy, on the windows' session alone; and a
+  link off its document stops it.
 
 ### Pages Live in One Place
 
@@ -2133,7 +2195,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
-- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, and the person's answer to a folder question
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, and where an MCP app's saved document is served for the window (`conversation:app-document-address`)
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 

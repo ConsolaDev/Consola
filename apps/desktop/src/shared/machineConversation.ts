@@ -17,6 +17,15 @@ export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex'];
  */
 export const CONVERSATION_IMAGE_ORIGINS: readonly string[] = [];
 
+/**
+ * The scheme an MCP app's saved document is served on, by main alone (42.43, CON-211): a
+ * privileged standard scheme of its own, so a document's origin is never the renderer's page's
+ * or any web page's, and only the window's own session can load it (the in-app browser's pages
+ * are in partitions of their own). Its addresses are main's to make
+ * (`conversationAPI.appDocumentAddress`); the renderer never names a path.
+ */
+export const MCP_APP_DOCUMENT_SCHEME = 'consola-app';
+
 /** How the preload hands the renderer a port: `window.postMessage` with this `type`. */
 export const CONVERSATION_PORT_MESSAGE = 'consola:conversation-port';
 
@@ -73,4 +82,11 @@ export interface ConversationAPI {
     sessionId: string,
     answer: ConversationFolderAnswer,
   ) => Promise<ConversationFolderAnswerResult>;
+  /**
+   * Where an MCP app's document the session's thread drew is served for this window
+   * (`MCP_APP_DOCUMENT_SCHEME`, with a grant of a minute for this window, that session and that
+   * document), or null when there is none to draw: the window has no conversation of that session
+   * open, or its thread saved no such document. Asked each time an app's frame opens.
+   */
+  appDocumentAddress: (sessionId: string, attachmentId: string) => Promise<string | null>;
 }
