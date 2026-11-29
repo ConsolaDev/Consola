@@ -181,6 +181,39 @@ describe('HostLineBuffer', () => {
     expect(buffer.push('"}\n{"type":"ready","port":3}\n')).toEqual(['{"type":"ready","port":3}']);
   });
 
+  it('reads a record line of megabytes in small chunks in time that grows with its length, not its square', () => {
+    const start = `${RECORD_LINE_START}event","event":"`;
+    const line = `${start}${'x'.repeat(4_000_000 - start.length - 2)}"}`;
+    const buffer = new HostLineBuffer();
+    const began = performance.now();
+    let read: string[] = [];
+    for (let at = 0; at < line.length; at += 512) {
+      read = read.concat(buffer.push(line.slice(at, at + 512)));
+    }
+    read = read.concat(buffer.push('\n'));
+    const took = performance.now() - began;
+    expect(read).toEqual([line]);
+    // A line grown and read again at every chunk took about two seconds here.
+    expect(took).toBeLessThan(100);
+  });
+
+  it('keeps the 64 KiB of any other line however small the chunks it comes in', () => {
+    const shell = '{"type":"title","title":""}';
+    const title = `${shell.slice(0, -2)}${'t'.repeat(MAX_OTHER_LINE_BYTES - shell.length)}"}`;
+    const inChunks = (text: string, size: number) => {
+      const buffer = new HostLineBuffer();
+      let read: string[] = [];
+      for (let at = 0; at < text.length; at += size) {
+        read = read.concat(buffer.push(text.slice(at, at + size)));
+      }
+      return read.concat(buffer.push('\n{"type":"ready","port":4}\n'));
+    };
+    for (const size of [1, 7, 512]) {
+      expect(inChunks(title, size)).toEqual([title, '{"type":"ready","port":4}']);
+      expect(inChunks(`${title}x`, size)).toEqual(['{"type":"ready","port":4}']);
+    }
+  });
+
   it('counts a line in bytes of UTF-8, never in UTF-16 code units', () => {
     // Three bytes each (U+20AC), and four for a character outside the BMP (two code units).
     const buffer = new HostLineBuffer({ otherMaxBytes: 12 });

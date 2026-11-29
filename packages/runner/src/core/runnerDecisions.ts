@@ -226,13 +226,24 @@ export const RECORD_LINE_START = '{"type":"record-';
  * `recordMaxBytes` (`MAX_LINE_BYTES`), any other up to `otherMaxBytes` (`MAX_OTHER_LINE_BYTES`). A
  * line is measured in bytes of UTF-8, as the pipe carries it and the host counts what it prints,
  * never in UTF-16 code units, which count a character of three bytes as one.
+ *
+ * Each chunk costs its own length, however long the line grows: the line's pieces are kept apart
+ * and joined once, at its newline, and its kind is decided once, by its first
+ * `RECORD_LINE_START.length` characters, and kept until then. A string grown chunk by chunk and
+ * read again at each one would be copied whole every time, and a record line of megabytes read in
+ * small chunks would hold the runner (and every session's pong) for seconds.
  */
 export class HostLineBuffer {
   private readonly recordMaxBytes: number;
   private readonly otherMaxBytes: number;
-  private partial = '';
-  /** `partial`'s length in bytes of UTF-8. */
+  /** The line read so far, in the pieces it came in. */
+  private pieces: string[] = [];
+  /** The line's length so far, in bytes of UTF-8. */
   private partialBytes = 0;
+  /** The line's first characters, until there are `RECORD_LINE_START.length` of them. */
+  private start = '';
+  /** The most the line may take, once its start has decided its kind; null until then. */
+  private max: number | null = null;
   /** Dropping a line that grew too long, until its newline. */
   private skipping = false;
 
@@ -244,7 +255,7 @@ export class HostLineBuffer {
   /**
    * The most a line that starts with `start` may take: a record line's, or any other's. A start
    * still shorter than `RECORD_LINE_START` that could become one is given the record line's, for
-   * now, and measured again as it grows.
+   * now: so short a line is far under either.
    */
   private maxFor(start: string): number {
     const maybeRecord =
@@ -252,6 +263,24 @@ export class HostLineBuffer {
         ? RECORD_LINE_START.startsWith(start)
         : start.startsWith(RECORD_LINE_START);
     return maybeRecord ? this.recordMaxBytes : this.otherMaxBytes;
+  }
+
+  /** Adds `piece` to the line, and decides its kind once its start has come. */
+  private add(piece: string): void {
+    if (piece === '') return;
+    this.pieces.push(piece);
+    this.partialBytes += utf8Length(piece);
+    if (this.max === null) {
+      this.start += piece.slice(0, RECORD_LINE_START.length - this.start.length);
+      if (this.start.length === RECORD_LINE_START.length) this.max = this.maxFor(this.start);
+    }
+  }
+
+  private reset(): void {
+    this.pieces = [];
+    this.partialBytes = 0;
+    this.start = '';
+    this.max = null;
   }
 
   push(chunk: string): string[] {
@@ -266,21 +295,20 @@ export class HostLineBuffer {
         this.skipping = false;
         continue;
       }
-      const joined = `${this.partial}${piece}`;
-      const joinedBytes = this.partialBytes + utf8Length(piece);
-      this.partial = '';
-      this.partialBytes = 0;
+      this.add(piece);
+      const joined = this.pieces.join('');
+      const joinedBytes = this.partialBytes;
+      const max = this.max ?? this.maxFor(this.start);
+      this.reset();
       const line = joined.endsWith('\r') ? joined.slice(0, -1) : joined;
       const bytes = line === joined ? joinedBytes : joinedBytes - 1;
-      if (bytes <= this.maxFor(line) && line.trim() !== '') lines.push(line);
+      if (bytes <= max && line.trim() !== '') lines.push(line);
     }
     if (!this.skipping) {
-      this.partial += rest;
-      this.partialBytes += utf8Length(rest);
+      this.add(rest);
       // One byte over: the carriage return a line may end in before its newline is not its own.
-      if (this.partialBytes > this.maxFor(this.partial) + 1) {
-        this.partial = '';
-        this.partialBytes = 0;
+      if (this.partialBytes > (this.max ?? this.maxFor(this.start)) + 1) {
+        this.reset();
         this.skipping = true;
       }
     }
