@@ -25,8 +25,10 @@ neither is ever published, shared or released (root `AGENTS.md`, "Licensing").
   beside it, `/opt/consola/claude-history-worker.mjs` (from
   `@consola/harness-claude`), which Claude's adapter runs as a process of its
   own to read a conversation it resumes. Both
-  are ESM files from `pnpm --filter @consola/host bundle` (`scripts/bundle.ts`),
-  each holding all it runs but Node's own modules and two packages t3 requires
+  are ESM files of the session host's bundle, `dist/session/`, from
+  `pnpm --filter @consola/host bundle` (`scripts/bundle.ts`, built from the
+  session host's own entry, `src/session/main.ts`, so it holds no other
+  program's code), each holding all it runs but Node's own modules and two packages t3 requires
   at run time from beside it: `@ff-labs/fff-node` (t3's workspace file search,
   which the host loads as it starts) and `ffi-rs` (its native bridge). Both
   are installed here, at the versions the workspace runs the bundle with, and
@@ -130,7 +132,7 @@ pnpm exec turbo run build --filter=@consola/host^...   # the host's dependencies
 pnpm --filter @consola/host template:build
 ```
 
-`template:build` bundles the host, stages this folder in
+`template:build` bundles the session host, stages this folder in
 `packages/host/dist/sandbox-template/` with the two bundled files and the
 fff-node patch, and builds it with `@consola/sandbox/e2b`'s builder
 (`scripts/build-template.ts`). The key is
