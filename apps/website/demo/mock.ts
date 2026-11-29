@@ -938,6 +938,17 @@ export function installMock() {
     ],
     open: async () => ({ ok: true }),
   };
+  // The demo runs no machine host: a conversation is never there to reach.
+  const conversationAPI: Window['conversationAPI'] = {
+    openPort: async () => ({
+      status: 'unavailable',
+      reason: 'The demo runs no conversations.',
+    }),
+    answerFolder: async () => ({
+      status: 'refused',
+      reason: 'The demo runs no conversations.',
+    }),
+  };
   // The demo has no secrets: no automation names one, and nothing is bound.
   const secretsAPI: Window['secretsAPI'] = {
     list: async () => ({ secrets: [] }),
@@ -968,6 +979,7 @@ export function installMock() {
     secretsAPI,
     browserAPI,
     openInAPI,
+    conversationAPI,
     labsAPI,
   };
   Object.assign(window, bridge);

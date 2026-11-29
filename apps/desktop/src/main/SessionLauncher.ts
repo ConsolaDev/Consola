@@ -393,6 +393,12 @@ export class SessionLauncher {
     const workspace = this.workspaces.getAll().find((candidate) => candidate.id === workspaceId);
     const session = workspace?.sessions.find((candidate) => candidate.id === sessionId);
     if (!workspace || !session) throw new Error('That session no longer exists.');
+    // Its prompt would be typed into a terminal, which a conversation never gets (42.39).
+    if (session.onMachineHost) {
+      throw new Error(
+        "This session's conversation runs on the Mac's machine host; send it the message there.",
+      );
+    }
     const { cwd, notice } = await this.resolveFolder(workspace, session);
 
     const live = this.terminals.get(session.instanceId);

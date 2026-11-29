@@ -143,6 +143,9 @@ export class HarnessSwitcher {
 
   /** The harness to switch to, if the person could pick it. */
   private target(session: Session, targetHarnessId: string): Harness {
+    if (session.onMachineHost) {
+      throw new Error("A conversation on the Mac's machine host cannot switch harness yet.");
+    }
     const target = this.deps.harnesses
       .getAll()
       .find((candidate) => candidate.id === targetHarnessId);

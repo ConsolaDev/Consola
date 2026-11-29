@@ -4,6 +4,7 @@ import { HomeView, ContentView, WorkspaceEmptyView } from '../Views';
 import { InboxView } from '../Inbox';
 import { AutomationsView } from '../Automations';
 import { labsBridge } from '../../services/labsBridge';
+import { useConversationHousekeeping } from '../Conversation';
 
 export function MainContent() {
   const activeWorkspaceId = useNavigationStore((state) => state.activeWorkspaceId);
@@ -12,6 +13,9 @@ export function MainContent() {
   const workspace = useWorkspaceStore((state) =>
     state.workspaces.find((candidate) => candidate.id === activeWorkspaceId),
   );
+  // The conversations this window holds outlive their panes, but not their sessions or its
+  // workspace: the rest are let go.
+  useConversationHousekeeping(workspace);
 
   // No workspace selected - show home/welcome
   if (!activeWorkspaceId || !workspace) {

@@ -1763,8 +1763,9 @@ own the same way.
 
 The machine host runs the person's conversations on their own Mac, many sessions in one process,
 for the desktop (42.19, CON-187). Desktop main starts it with Electron's Node, from the person's
-login environment, and is its one client (42.37, CON-205); it ends when Consola quits (outliving
-the app is CON-6). It is the core with four settings of its own:
+login environment, and is its one client (42.37, CON-205, `apps/desktop/src/main/machineHost/`);
+it ends when Consola quits (outliving the app is CON-6). It is the core with four settings of its
+own:
 
 | | session host | machine host |
 | --- | --- | --- |
@@ -1774,8 +1775,13 @@ the app is CON-6). It is the core with four settings of its own:
 | What goes out | the lines on stdout the runner reads | nothing: one ready line for main |
 
 ```
-consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>]
+consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>] [--end-with-stdin]
 ```
+
+- **It ends with its parent.** SIGTERM or SIGINT closes every session, then the composition, and
+  the process exits 0. With `--end-with-stdin` it does the same once its stdin ends: desktop main
+  starts it with a pipe it never writes, which closes as main's process ends however it ends, so a
+  Consola that crashed leaves no host holding the state folder's lock.
 
 - **The rings.** `machine/core/` is pure: a harness record and the instances it becomes
   (`harnessRecord.ts`), main's requests (`requests.ts`) and the folder-trust rule

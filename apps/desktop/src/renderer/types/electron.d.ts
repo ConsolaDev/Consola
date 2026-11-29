@@ -9,6 +9,7 @@ import type {
 import type { AppUpdateAPI } from '../../shared/appUpdates';
 import type { BrowserAPI, TerminalLinkRule } from '../../shared/browser';
 import type { OpenInAPI } from '../../shared/openIn';
+import type { ConversationAPI } from '../../shared/machineConversation';
 import type { Labs } from '../../shared/labs';
 import type { AttentionChange, AttentionState } from '../../shared/attention';
 import type {
@@ -142,6 +143,8 @@ declare global {
     usageLimitsAPI?: UsageLimitsAPI;
     gitAPI: GitAPI;
     openInAPI: OpenInAPI;
+    /** A session's conversation on the machine host: reached through `conversationBridge`. */
+    conversationAPI: ConversationAPI;
     /** Which hidden features this computer turned on: read through `labsBridge`. */
     labsAPI: Labs;
   }

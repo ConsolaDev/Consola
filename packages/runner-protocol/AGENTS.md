@@ -74,7 +74,7 @@ package's top-level `main` and `types`, never `exports` or a subpath: so
 `package.json` names the root entry both ways, and main imports everything
 from the root (`@consola/runner-protocol`), which re-exports every module. At
 run time Electron's Node loads this ESM package with `require` (seen with
-Electron 43's Node 24.22.1). Once desktop main depends on it (CON-205), a
+Electron 43's Node 24.22.1). Desktop main depends on it (CON-205), so a
 change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks

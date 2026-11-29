@@ -498,6 +498,9 @@ importers:
       '@consola/factory-spec':
         specifier: workspace:*
         version: link:../../packages/factory-spec
+      '@consola/runner-protocol':
+        specifier: workspace:*
+        version: link:../../packages/runner-protocol
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -612,6 +615,9 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1(supports-color@10.2.2)
+      ws:
+        specifier: 8.23.0
+        version: 8.23.0
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -619,6 +625,18 @@ importers:
         specifier: ^5.0.11
         version: 5.0.11(@types/react@19.2.10)(react@19.2.4)(use-sync-external-store@1.7.0(react@19.2.4))
     devDependencies:
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../../packages/conversation
+      '@consola/conversation-client':
+        specifier: workspace:*
+        version: link:../../packages/conversation-client
+      '@consola/conversation-ui':
+        specifier: workspace:*
+        version: link:../../packages/conversation-ui
+      '@consola/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@electron/asar':
         specifier: 3.4.1
         version: 3.4.1
@@ -640,12 +658,18 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.10)
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       '@vitejs/plugin-react':
         specifier: ^5.1.3
         version: 5.1.3(supports-color@10.2.2)(vite@7.3.8(@types/node@20.19.31)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
       concurrently:
         specifier: ^10.0.5
         version: 10.0.5
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
       electron:
         specifier: ^43.8.12
         version: 43.8.12(supports-color@10.2.2)
