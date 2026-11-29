@@ -419,9 +419,15 @@ importers:
       '@codemirror/view':
         specifier: ^6.43.15
         version: 6.43.15
-      '@consola/agent-ui':
+      '@consola/conversation':
         specifier: workspace:*
-        version: link:../../packages/agent-ui
+        version: link:../../packages/conversation
+      '@consola/conversation-client':
+        specifier: workspace:*
+        version: link:../../packages/conversation-client
+      '@consola/conversation-ui':
+        specifier: workspace:*
+        version: link:../../packages/conversation-ui
       '@consola/factory-spec':
         specifier: workspace:*
         version: link:../../packages/factory-spec
@@ -443,6 +449,9 @@ importers:
       better-auth:
         specifier: 1.7.27
         version: 1.7.27(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@types/pg@8.23.1)(@types/sql.js@1.4.11)(kysely@0.29.9)(pg@8.23.1)(sql.js@1.15.0))(pg@8.23.1)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(vitest@4.1.12)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
       lucide-react:
         specifier: ^0.563.0
         version: 0.563.0(react@19.2.4)

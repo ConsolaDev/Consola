@@ -1,9 +1,11 @@
 import { WORKSPACE_NAME_MAX, WORKSPACE_SLUG_MAX } from './workspace';
 import type { CreateWorkspaceAnswer, SwitchWorkspaceAnswer, WorkspaceProblem } from './workspace';
 import { messageForRefusal } from './refusal';
+import type { CodeRefusal, SendCodeAnswer } from './signIn';
 import type { SetIconAnswer } from './workspaceIcons';
 
-const NEEDS_VERIFIED_EMAIL = 'Consola Cloud needs a Google account with a verified email address.';
+const NEEDS_VERIFIED_EMAIL =
+  'Consola Cloud needs an account with a verified email address. Verify it there, or use another way to sign in.';
 const NOT_ANSWERING = 'Consola Cloud’s service isn’t answering. Try again in a moment.';
 
 /** The sentence for a sign-in or sign-out call that failed, resolved with an error or thrown. */
@@ -16,17 +18,53 @@ export function messageForActionFailure(failure: unknown): string {
   return NOT_ANSWERING;
 }
 
-/** The sentence for the `?error=` code Google's sign-in came back with. */
+/**
+ * The sentence for the `?error=` code a sign-in with Google or GitHub came back with. The code
+ * does not say which it was, so neither does the sentence.
+ */
 export function messageForSignInError(code: string | null): string | null {
   if (code === null) return null;
   switch (code) {
     case 'access_denied':
-      return 'Google sign-in was cancelled.';
+      return 'Sign-in was cancelled. Pick a way to sign in when you’re ready.';
     case 'unable_to_create_user':
     case 'email_not_verified':
+    case 'email_not_found':
       return NEEDS_VERIFIED_EMAIL;
+    case 'account_not_linked':
+      return 'That address already has a Consola Cloud account. Sign in the way you did before, then try again.';
     default:
-      return 'Google sign-in didn’t finish. Try again.';
+      return 'Sign-in didn’t finish. Try again.';
+  }
+}
+
+/** The sentence for an emailed code that was not sent. */
+export function messageForSendCodeRefusal(
+  reason: Extract<SendCodeAnswer, { kind: 'refused' }>['reason'],
+): string {
+  switch (reason) {
+    case 'invalid-email':
+      return 'Enter an email address like name@company.com.';
+    case 'too-many-requests':
+      return 'Too many codes asked for. Wait a minute and try again.';
+    case 'unavailable':
+      return NOT_ANSWERING;
+  }
+}
+
+/** The sentence for an emailed code that did not sign the person in, and what to do next. */
+export function messageForCodeRefusal(reason: CodeRefusal): string {
+  switch (reason) {
+    case 'wrong':
+      return 'That code isn’t right. Check the email and type it again.';
+    case 'expired':
+      return 'That code has expired. Send a new one.';
+    case 'too-many-tries':
+      return 'Too many wrong codes. Send a new one.';
+    case 'too-many-requests':
+      return 'Too many sign-in attempts. Wait a minute and try again.';
+    case 'unavailable':
+      return NOT_ANSWERING;
   }
 }
 

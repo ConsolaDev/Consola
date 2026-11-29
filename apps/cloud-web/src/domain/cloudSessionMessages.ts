@@ -64,6 +64,17 @@ export const CONNECTING_WORDS = 'Connecting to the session…';
 /** The chat's code did not arrive (a new version of the app was deployed meanwhile, say). */
 export const CHAT_NOT_LOADED_WORDS = 'The chat couldn’t be loaded. Reload the page to try again.';
 
+/** A failure of the chat's connection the client gave no words for. */
+export const CHAT_UNREACHABLE_WORDS = 'The session couldn’t be reached.';
+
+/** The chat's connection failed, and tries again by itself: the client's words for why, then that. */
+export function chatRetryingWords(failure: string): string {
+  return `${failure} Trying again…`;
+}
+
+/** The label of the picker of the model the next message runs on. */
+export const MODEL_PICKER_LABEL = 'Model';
+
 type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness'>;
 
 /**

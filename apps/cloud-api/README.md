@@ -1,16 +1,18 @@
 # Consola Cloud: cloud-api
 
 Consola Cloud's API: one app, with one database. It holds the accounts
-(Google sign-in, sessions, the workspaces people make and who is in each) and
+(sign-in with Google, GitHub or an emailed code, sessions, the workspaces
+people make and who is in each) and
 what each workspace holds: its teams, its factories with their files,
 versioned, the runs of those factories, the GitHub App installations it
 connects and the events GitHub sends for them, and the cloud sessions its
 runner runs in sandboxes. The web app is `apps/cloud-web`; the browser only
 talks to the web app, which proxies `/api` to this service.
 
-Sign-in is open to any Google account with a verified email, and anyone signed
-in can make workspaces. It is for local use only, until a later round limits it
-to the company.
+Sign-in is open to anyone with a verified email address, through Google, GitHub
+(when its sign-in app is configured) or a code emailed to them (when email is),
+and anyone signed in can make workspaces. It is for local use only, until a
+later round limits it to the company.
 
 Every route is in `openapi.json`, generated from the routes themselves, but
 Better Auth's own (`/api/auth/*`) and the runner's socket, a WebSocket
@@ -45,6 +47,35 @@ either of them made is not migrated. Start fresh:
    - Authorised JavaScript origin: `http://localhost:5175`
    - Authorised redirect URI: `http://localhost:5175/api/auth/callback/google`
 4. Put the client ID and secret into `apps/cloud-api/.env` (next section).
+
+## Sign in with GitHub, or with an emailed code
+
+Google is always offered. The sign-in page offers the other two ways when the
+API is set up for them (`GET /api/sign-in/methods` says which), and marks the
+one a browser last signed in with ("Last used", from a cookie the API sets once
+a sign-in succeeds). A person whose verified address is the same on two ways is
+one account.
+
+**GitHub** needs a GitHub OAuth app of its own, apart from Consola's GitHub
+App (which connects a workspace's repositories; "Connect GitHub", below):
+
+1. GitHub, Settings, Developer settings, OAuth Apps, New OAuth App.
+   - Homepage URL: `http://localhost:5175`
+   - Authorization callback URL: `http://localhost:5175/api/auth/callback/github`
+2. Generate a client secret.
+3. Put both into `apps/cloud-api/.env` as `GITHUB_SIGN_IN_CLIENT_ID` and
+   `GITHUB_SIGN_IN_CLIENT_SECRET`, both or neither.
+
+A GitHub account signs in only with a verified email address, its primary one
+unless its public one is verified.
+
+**An emailed code** needs email, as invitations do: `RESEND_API_KEY` and
+`EMAIL_FROM` ("The session gateway" table, below). The code has six digits and
+works once, for ten minutes and three wrong tries; the database keeps only its
+hash. The first sign-in with one makes the account, named as typed on the
+sign-up form, or by the part of the address before the `@`. Resend's test
+address `delivered@resend.dev` takes an email and delivers it to nobody, which
+shows the page's code step without sending anyone a code.
 
 ## Run
 
@@ -420,7 +451,7 @@ Two variables in `.env`, both or neither:
 | --- | --- |
 | `GATEWAY_SECRET` | What the gateway presents to the API's gateway routes, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The gateway's `GATEWAY_SECRET` holds the same value; it also signs each session's address. |
 | `SESSION_GATEWAY_URL` | Where a session is reached on the gateway, with `{session}` as the first label of its host: `http://{session}.sessions.localhost:3200` here, which every browser sends to this machine with no DNS. |
-| `RESEND_API_KEY` | Resend's API key, which sends the invitations' email. Set it with `EMAIL_FROM`, both or neither; with neither, no email is sent. |
+| `RESEND_API_KEY` | Resend's API key, which sends the invitations' email and the sign-in codes. Set it with `EMAIL_FROM`, both or neither; with neither, no email is sent, and nobody signs in with a code. |
 | `EMAIL_FROM` | The sender of those emails, an address Resend has verified: `Consola <invites@example.com>`. |
 
 With both, a pass's `hostUrl` and every session's answer name its gateway
@@ -496,4 +527,4 @@ pnpm --filter @consola/cloud-api test
 pnpm --filter @consola/cloud-api typecheck
 ```
 
-The tests run on PGlite, and sign people in without Google.
+The tests run on PGlite, and sign people in without Google, GitHub or Resend.

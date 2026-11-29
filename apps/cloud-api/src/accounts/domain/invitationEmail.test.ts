@@ -19,7 +19,7 @@ describe('invitationEmail', () => {
         'Cleo invited you to join Sprocket on Consola as a member.',
         'Join Sprocket: https://app.example/invite/abc',
         'This invite expires on 5 December 2026.',
-        "If you weren't expecting this, you can ignore it. Consola never asks for a password; you join by signing in with Google at app.example.",
+        "If you weren't expecting this, you can ignore it. Consola never asks for a password; you join by signing in at app.example.",
       ].join('\n\n'),
     );
   });

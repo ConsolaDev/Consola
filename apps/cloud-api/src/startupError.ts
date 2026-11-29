@@ -30,6 +30,7 @@ function secretsOf(config: CloudConfig): string[] {
     config.authSecret,
     config.google.clientSecret,
     config.github?.clientSecret ?? '',
+    config.githubSignIn?.clientSecret ?? '',
     config.githubWebhookSecret ?? '',
     config.connectionSecretsKey ?? '',
   ];
@@ -54,9 +55,9 @@ function secretsOf(config: CloudConfig): string[] {
 
 /**
  * One plain line for a failure while the API starts: the error's own words, never the database
- * address or its password, `BETTER_AUTH_SECRET`, the Google or GitHub client secret, the webhook
- * secret, the runner's secret, the pass key, the connection and session secrets keys, the
- * gateway's secret or the relay's.
+ * address or its password, `BETTER_AUTH_SECRET`, the Google or GitHub client secrets (the GitHub
+ * App's and the sign-in app's), the webhook secret, the runner's secret, the pass key, the
+ * connection and session secrets keys, the gateway's secret or the relay's.
  */
 export function describeStartupFailure(error: unknown, config: CloudConfig): string {
   const message =

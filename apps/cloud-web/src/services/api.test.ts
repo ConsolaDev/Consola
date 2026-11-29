@@ -7,6 +7,7 @@ import {
   loadConnections,
   loadGitHubChoice,
   loadMe,
+  loadSignInMethods,
   loadWorkspaces,
   setWorkspaceIcon,
   startGitHubConnect,
@@ -76,6 +77,24 @@ const rejects = createApi({
   fetch: async () => {
     throw new TypeError('Failed to fetch');
   },
+});
+
+describe('loadSignInMethods', () => {
+  it('is the ways the API offers, in the page’s order', async () => {
+    expect(await loadSignInMethods(reply(200, { methods: ['google', 'github', 'email'] }))).toEqual(
+      ['google', 'github', 'email'],
+    );
+    expect(await loadSignInMethods(reply(200, { methods: ['google', 'email'] }))).toEqual([
+      'google',
+      'email',
+    ]);
+  });
+
+  it('is Google alone when the API cannot say', async () => {
+    expect(await loadSignInMethods(reply(500, { error: 'boom' }))).toEqual(['google']);
+    expect(await loadSignInMethods(reply(200, { methods: 'google' }))).toEqual(['google']);
+    expect(await loadSignInMethods(rejects)).toEqual(['google']);
+  });
 });
 
 describe('loadMe', () => {

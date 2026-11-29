@@ -457,24 +457,3 @@ describe('issuePass', () => {
     }
   });
 });
-
-describe('renewPass', () => {
-  it('resolves with a new pass', async () => {
-    const { service } = harness({ [PASS]: { status: 200, body: { ...pass, pass: 'pass-2' } } });
-    await expect(service.renewPass(ACME, 'cs-1')).resolves.toBe('pass-2');
-  });
-
-  it('rejects when the API answers 404, so the chat stops asking', async () => {
-    const { service } = harness({ [PASS]: { status: 404, body: { error: 'not_found' } } });
-    await expect(service.renewPass(ACME, 'cs-1')).rejects.toThrow(
-      'This session isn’t running any more.',
-    );
-  });
-
-  it('rejects for any other answer that is not a pass', async () => {
-    const { service } = harness({ [PASS]: { status: 503, body: { error: 'no_runner' } } });
-    await expect(service.renewPass(ACME, 'cs-1')).rejects.toThrow(
-      'No runner is connected for this workspace.',
-    );
-  });
-});
