@@ -110,3 +110,18 @@ export function maySocketStay(
   if (session === null || session.status !== 'running' || !isMember) return false;
   return isSeenBy(session, { workspaceId: session.workspaceId, personId: check.personId });
 }
+
+/**
+ * Whether the gateway may serve `personId` a saved app document of `session`'s record (42.45,
+ * CON-213): the person still sees the session (their own, or one of the workspace's agent runs,
+ * `isSeenBy`) and is still a member of its workspace, as a socket's check reads them, live. The
+ * session need not run: its documents are kept once its record is sealed, after it ended.
+ */
+export function maySeeAppDocument(
+  session: CloudSession | null,
+  personId: string,
+  isMember: boolean,
+): boolean {
+  if (session === null || !isMember) return false;
+  return isSeenBy(session, { workspaceId: session.workspaceId, personId });
+}

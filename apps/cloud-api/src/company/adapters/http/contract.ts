@@ -1432,3 +1432,52 @@ export const postCloudSessionPass = createRoute({
     503: noRunner('Consola has no pass key here, and so no runner (`no_runner`).'),
   },
 });
+
+export const CloudSessionAppDocumentAddress = z
+  .strictObject({
+    url: z.string().openapi({
+      description:
+        "Where the page's frame loads the document: the session gateway's app origin for this session (never the page's, never a session's gateway address), the attachment id, and a grant for the caller and this one document. The document is served there with the policy its tool declared.",
+    }),
+    expiresAt: z.number().int().openapi({
+      description:
+        'When the grant expires, in epoch seconds: its `exp`, a minute on. A frame that opens again asks for another.',
+    }),
+  })
+  .openapi('CloudSessionAppDocumentAddress');
+
+export const postCloudSessionAppDocumentAddress = createRoute({
+  method: 'post',
+  path: '/api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address',
+  summary:
+    'Where the page may load an MCP app document of an ended session the caller sees: their own, or an agent run of the workspace',
+  description:
+    "For a document the session's sealed record keeps (the copy its runner carried out of the sandbox), never one fetched from the sandbox. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs: `requireCaller`'s and the origin check's.",
+  request: {
+    params: z.object({
+      sessionId: SessionId,
+      attachmentId: z.string().openapi({ param: { name: 'attachmentId', in: 'path' } }),
+    }),
+  },
+  responses: {
+    ...changeFailures,
+    200: {
+      ...json(CloudSessionAppDocumentAddress, "The document's address, with its grant."),
+      headers: noStore,
+    },
+    404: {
+      ...json(
+        failure('not_found'),
+        'The caller sees no such session, or its record keeps no document under that id: none sealed, one left out of it, another id. The tool shows as a plain row.',
+      ),
+      headers: noStore,
+    },
+    503: {
+      ...json(
+        failure('no_app_origin'),
+        'This deployment serves no app documents: no `APP_DOCUMENTS_URL`, or no pass key to sign a grant with.',
+      ),
+      headers: noStore,
+    },
+  },
+});

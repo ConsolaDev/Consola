@@ -102,8 +102,9 @@ export function registerGatewayRoutes(
 
   app.openapi({ ...getGatewayAppDocument, middleware: [admitted] }, async (c) => {
     const { sessionId, attachmentId } = c.req.valid('param');
+    const { personId } = c.req.valid('query');
     try {
-      const answer = await gatewayAppDocument(deps.ports, sessionId, attachmentId);
+      const answer = await gatewayAppDocument(deps.ports, sessionId, attachmentId, personId);
       if (answer.kind === 'not_found') {
         return c.json({ error: 'not_found' } as const, 404, NO_STORE);
       }

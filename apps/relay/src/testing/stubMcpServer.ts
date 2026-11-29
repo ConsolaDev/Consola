@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  ReadResourceRequestSchema,
   isInitializeRequest,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
@@ -20,7 +21,15 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
  * server sends is then exactly what a test wrote.
  */
 
-/** The fixed set: two read-only tools and two writes, as Linear names them. */
+/** The `ui://` document of the board's MCP app, which `show_board` and `move_card` name. */
+export const STUB_BOARD = 'ui://catalog-portal/board.html';
+
+/**
+ * The fixed set: two read-only tools and two writes, as Linear names them; and, listed only when a
+ * test chooses them, an MCP app (the MCP Apps extension, SEP-1865): `show_board`, read-only, draws
+ * the board (`STUB_BOARD`), and `move_card`, a write, is for the board's app alone
+ * (`visibility: ["app"]`).
+ */
 export const STUB_TOOLS = {
   list_issues: {
     name: 'list_issues',
@@ -55,11 +64,24 @@ export const STUB_TOOLS = {
     description: 'Deletes an issue of `catalog-portal`.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
+  show_board: {
+    name: 'show_board',
+    description: 'Shows the board of `catalog-portal`.',
+    inputSchema: { type: 'object' },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: STUB_BOARD } },
+  },
+  move_card: {
+    name: 'move_card',
+    description: 'Moves a card on the board of `catalog-portal`.',
+    inputSchema: { type: 'object', properties: { card: { type: 'string' } } },
+    _meta: { ui: { resourceUri: STUB_BOARD, visibility: ['app'] } },
+  },
 } satisfies Record<string, Tool>;
 
 export type StubToolName = keyof typeof STUB_TOOLS;
 
-/** The fixed set's names, in the order it lists them. */
+/** The fixed set's names, in the order it lists them: the app's tools only when chosen. */
 export const STUB_TOOL_NAMES: readonly StubToolName[] = [
   'list_issues',
   'get_issue',
@@ -68,6 +90,9 @@ export const STUB_TOOL_NAMES: readonly StubToolName[] = [
 ];
 
 export type StubCall = { name: string; arguments: object };
+
+/** A resource the stub serves (`resources/read`), as one item of a read's `contents`. */
+export type StubDocument = { mimeType?: string; text: string; _meta?: object };
 
 /** What a call's handler may tell its caller on the call's own answer, before the result. */
 export type StubTell = {
@@ -107,6 +132,11 @@ export type StubOptions = {
   listDelayMs?: number;
   /** Answers 401, with a body, to any request whose `header` is not `value`. */
   key?: { header: string; value: string };
+  /**
+   * Declares `resources` and serves these by their address (`resources/read`); any other address
+   * is MCP's "resource not found" (-32002). With none, it declares no resources.
+   */
+  documents?: Record<string, StubDocument>;
 };
 
 /** One request the stub received: its method, path, headers, and its JSON-RPC method if any. */
@@ -123,6 +153,8 @@ export type StubMcpServer = {
   origin: string;
   requests: StubRequest[];
   calls: StubCall[];
+  /** The address of every resource it was asked to read, in order. */
+  reads: string[];
   /** The sessions it ended because a client asked (`DELETE`). */
   ended: string[];
   /** Forgets every session, as a server that restarted: a request under one's id is a 404. */
@@ -172,6 +204,7 @@ const rpcMethodOf = (body: unknown): string | null =>
 export async function startStubMcpServer(options: StubOptions = {}): Promise<StubMcpServer> {
   const requests: StubRequest[] = [];
   const calls: StubCall[] = [];
+  const reads: string[] = [];
   const ended: string[] = [];
   const sessions = new Map<string, StreamableHTTPServerTransport>();
   /** Every session's transport, forgotten or not, for `close`. */
@@ -181,8 +214,26 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
   const serverFor = (): McpServer => {
     const mcp = new McpServer(
       { name: 'sprocket-stub', version: '0.0.0' },
-      { capabilities: { tools: { listChanged: true } } },
+      {
+        capabilities:
+          options.documents === undefined
+            ? { tools: { listChanged: true } }
+            : { tools: { listChanged: true }, resources: {} },
+      },
     );
+    const documents = options.documents;
+    if (documents !== undefined) {
+      mcp.server.setRequestHandler(ReadResourceRequestSchema, (request) => {
+        const { uri } = request.params;
+        reads.push(uri);
+        const document = Object.hasOwn(documents, uri) ? documents[uri] : undefined;
+        // MCP's "resource not found", in words of its own (an `McpError` would put its code first).
+        if (document === undefined) {
+          throw Object.assign(new Error('Resource not found'), { code: -32_002 });
+        }
+        return { contents: [{ uri, ...document }] };
+      });
+    }
     mcp.server.setRequestHandler(ListToolsRequestSchema, async (request) => {
       if (options.listDelayMs !== undefined) {
         await new Promise((later) => setTimeout(later, options.listDelayMs));
@@ -278,6 +329,7 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
     origin,
     requests,
     calls,
+    reads,
     ended,
     forget() {
       sessions.clear();

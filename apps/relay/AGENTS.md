@@ -29,7 +29,8 @@ API's database, keys or tenants.
   `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`.
   Per MCP session the relay is an MCP server to the agent's CLI and an MCP
   client to the server, never a byte pipe: it lists and admits only the tools
-  the run was given, and reports every call.
+  the run was given, reads only the MCP app documents of those tools ("MCP
+  apps"), and reports every call.
 - **The internal door** (`INTERNAL_PORT`, 3301), for the API alone, never
   exposed to the internet: `POST /internal/probe` with
   `Authorization: Bearer <RELAY_SECRET>`, which connects to a server with the
@@ -157,7 +158,8 @@ loopback only where `allowLoopback` would let the relay go there anyway.
 client to a customer's server: the SDK's `Client` over its Streamable HTTP
 transport, which is always handed the guard's `fetch`, never left to fall
 back on the global one. It gives the use cases an `Upstream`
-(`application/ports.ts`): `list`, `call` and `close`.
+(`application/ports.ts`): `list`, `call`, `read` (`resources/read`, which
+the run door asks only for an MCP app's document) and `close`.
 
 - **No capabilities, no reconnecting.** The client declares none, so a
   server's sampling, elicitation and roots requests are answered "method not
@@ -226,8 +228,9 @@ back on the global one. It gives the use cases an `Upstream`
   asked again (no `DELETE` either), and the run door ends the agent's session
   too, so its CLI opens another.
 - **Its own times.** Connecting (the handshake) takes at most
-  `LIMITS.connectMs`, a whole list as long again, a call `LIMITS.callMs`,
-  and ending a session (`DELETE`) `LIMITS.closeMs`; a caller's `signal`
+  `LIMITS.connectMs`, a whole list as long again and an app's document read
+  as long, a call `LIMITS.callMs`, and ending a session (`DELETE`)
+  `LIMITS.closeMs`; a caller's `signal`
   bounds them further. A handshake that fails after the server issued a
   session ends it too, with a `DELETE` of the relay's own (the SDK's sends
   nothing once its transport is closed).
@@ -315,9 +318,10 @@ session, a 401 marking the server failed):
   (`onlyGranted`): the relay applies no hint itself. A call to any other tool
   is refused with a JSON-RPC error whose message is `refusalWords(tool)`
   alone (a plain `Error` with a `code`: an `McpError` would put "MCP error
-  -32602:" before it), and never sent. Every other method (`resources/*`,
-  `prompts/*`, `completion/*`, `logging/setLevel`) is the SDK's "method not
-  found": the server declares `tools` alone.
+  -32602:" before it), and never sent. The server declares `tools` and
+  `resources` (with nothing more), for an MCP app's document alone ("MCP
+  apps"); every other method (`resources/subscribe`, `prompts/*`,
+  `completion/*`, `logging/setLevel`) is the SDK's "method not found".
 - **Every list and call asks the API again**, through the resolve cache
   (`application/resolveCache.ts`): an answer is kept until
   `min(until, now + LIMITS.resolveCacheMs)`, a 404 drops it (for that
@@ -366,13 +370,15 @@ session, a 401 marking the server failed):
   is a 404 and it opens another. Closing a session ends its server's
   (`DELETE`, within `LIMITS.closeMs`); stopping the relay closes them all, and
   waits for it.
-- **Every list and call is reported** (`application/reporter.ts`, to
+- **Every list, call and read is reported** (`application/reporter.ts`, to
   `POST /api/relay/calls`): its outcome (an upstream failure's by
   `OUTCOME_OF`; a refusal's code; a call the agent stopped is `refused`,
   `cancelled`), duration and size, a list with `tool: null` and the hash of
   the list it read (dated by its start, so a call made after a Check never
   brings back a list read before it), a call with its tool named as MCP
-  allows or null and no hash. Every
+  allows or null and no hash, and an app's document read with `tool: null`
+  and no hash (the API's `mcp_call` has no column for what a request read,
+  so there a read and a failed list look alike). Every
   `LIMITS.reportEveryMs` or `LIMITS.reportBatch`; a report the API did not
   take is kept and sent again (at most 1000 kept, the oldest dropped by
   count), one it refused as a whole (400) dropped by count. Refusals come at
@@ -380,6 +386,73 @@ session, a 401 marking the server failed):
   `LIMITS.refusedReportsPerRun` (20) of them in `LIMITS.reportEveryMs`; the
   rest are left out and said in one log line, by number alone, and never push
   another run's calls out of the reports every run shares.
+
+## MCP apps
+
+A tool can draw its own interface in the conversation (the MCP Apps
+extension, SEP-1865): its `_meta.ui.resourceUri` names a `ui://` document,
+which the session's host reads through the agent's CLI's own MCP connection
+(Claude's `mcp_read_resource`, `packages/harness-claude/AGENTS.md`, "MCP
+apps") and saves, and the app calls tools back through the same connection
+(the CLI's `mcp_call`). In a cloud run that connection is the run door's, so
+an app reaches its server only as its agent does (Linear CON-212; "Cloud ·
+Research: MCP connections for agents in sandboxes", principle 13):
+
+- **A granted tool's app passes as the server wrote it.** A list passes each
+  definition whole, `_meta` included, so the CLI sees a tool's
+  `_meta.ui.resourceUri`. `appOf` (`domain/tools.ts`) reads it as
+  `@consola/conversation`'s `mcpAppToolResourceUri` does: the extension's
+  key or the deprecated flat `ui/resourceUri`, a `ui://` address of at most
+  `APP_DOCUMENT_URI_CHARS`.
+- **The one read is a granted tool's document.** `resources/read` is admitted
+  only for a `ui://` address that a tool of the session's last list names,
+  among those the API gives the run now. It goes to the server the session
+  reaches, never another address, through the guard and held to its cap
+  (`LIMITS.messageBytes`: a document past about 4 MiB fails, and the tool
+  stays a plain row), within `LIMITS.connectMs`, in one of the run's
+  `LIMITS.callsPerRun` slots, with the credential masked in what comes back,
+  and reported. Any other address (another document of the server, the
+  document of a tool the run was not given, anything not `ui://`) is refused
+  in words (`RUN_WORDS.notAnAppDocument`) and never sent. The door lists no
+  resource and no template (`resources/list` and `resources/templates/list`
+  answer empty, asking the server nothing): an agent's CLI learns its tools'
+  documents from the tools.
+- **An app's calls are the agent's.** The relay cannot tell them apart: both
+  are `tools/call` on the CLI's one session, and anything in the sandbox
+  could claim either. So an app's call is held to the run's grant as the
+  agent's own is: the API's tools (a write only where the file names it and
+  the grant is `write`), refused in words otherwise, and reported as a call
+  of its tool. Asking the person before a write is the host's (the CLI's
+  `mcp_call` can check permissions); the relay knows no person.
+- **A tool only an app may call is refused.** `appOf`'s `appOnly`: its
+  `_meta.ui.visibility` is declared and does not name `"model"` (`["app"]`,
+  `[]` or any other value). Whether a grant reaches those is the research's
+  open question, which no design has answered yet, so none does: such a tool
+  is left out of every list, though the API names it, and a call to it is
+  refused in words (`RUN_WORDS.appOnly`, code `app_only`), never sent. The
+  host's own check (`McpAppRequests`, which refuses a tool hidden from the
+  app) then finds it in no list.
+- **The session's last list decides both.** The door keeps, per session,
+  which granted tools are only an app's and which documents the others name,
+  from its last list. A session that has not listed lists first (a shared
+  list, reported as any), so a client that calls or reads before it lists is
+  held to the same rule. A CLI lists as it connects, so this costs nothing in
+  practice.
+
+Not done here, and why:
+
+- **A document is not pinned by hash** with the tool definitions. Pinning is
+  not built for definitions either (the design's non-goals), and the
+  document's pinning waits for it (Linear CON-250). The probe's `toolsHash`
+  covers a tool's `_meta`, so a changed `resourceUri` or `visibility` reads
+  as a changed tool, but the document's bytes are not hashed.
+- **A call is not logged with the app as its caller.** The owner dropped this
+  on 2026-11-29: the relay cannot verify who made a call, and a label the
+  sandbox sets itself would mislead.
+- **A read and a failed list look alike in `mcp_call`**: both are
+  `tool: null` with no hash. Nothing reads `mcp_call` yet. A view of a run's
+  calls will need a `kind` column (and the field in `RelayCall`) to tell
+  them apart.
 
 ## The internal door
 
@@ -501,11 +574,15 @@ budget; that only the guard connects (a name its lookup puts on a private
 address, a redirect within the server's origin, no standing GET); that a
 probe without a signal does not typecheck; the session ended, and a call's
 result, its tool's error, the server's MCP error (the credential redacted)
-and the caller's own abort. `domain/domain.test.ts` holds the canonical JSON,
+and the caller's own abort, and an app's document read through the guard (its
+policy kept, the server's error its own, a document past the cap refused).
+`domain/domain.test.ts` holds the canonical JSON,
 the limits (the API's, read from its reader), the depth, the words, the
 cleaning of a server's, the credential masked everywhere (keys,
-`__proto__`, 100 000 levels), the run token's shape and a credential's
-headers. `upstream.test.ts` also holds the run door's part: progress passed
+`__proto__`, 100 000 levels), the run token's shape, a credential's
+headers and what a tool's `_meta` says of its app (`appOf`: its document by
+either key, none past the cap or of another scheme, and which visibilities
+leave the model out). `upstream.test.ts` also holds the run door's part: progress passed
 on, a changed list heard, a session the server ended (and no `DELETE` for
 it), and a broken event failing only its own request while another call's
 answer is open, and events split anywhere (1, 3 and 7 bytes at a time).
@@ -523,15 +600,22 @@ after the 404, each live list's hash, a grant lowered to read, eight calls
 at once, the credential masked in a result, a definition and a progress
 line, the server's own words, a call stopped, a session its server ended or
 whose connection changed, a recheck, lists asked together answered by one,
-a list counted toward the calls, an open's handshake holding a slot), and
-the probe (the credential masked in its tools, the hash of the list as sent).
+a list counted toward the calls, an open's handshake holding a slot), the
+run door for an MCP app (a granted tool's app passed and its document read
+from its server and reported, by either key; every other read refused in
+words and unsent; a tool only an app may call left out and refused; a
+session that never listed listing first; an app's call held to the grant; a
+read stopped once the grant of its tool goes; the credential masked in a
+document; a read held to the run's calls; a failed read in the relay's
+words), and the probe (the credential masked in its tools, the hash of the list as sent).
 `adapters/mcp/runServer.test.ts` drives
 the run server in process with the SDK's own client: the path, a bare 401, a
 token of another shape or a forged tag before its body, the door or a slot,
 a JSON-RPC batch refused, a session checked before its body, an initialize's 64 KiB, a body past the
 cap by its length and in chunks, a session's larger cap, a session its
 server ended as it opened, the 400 before `initialize`, 502 and 503, refusals in
-words alone, method not found, progress and a changed list, a session under
+words alone, method not found, an app's document read and no resource
+listed, progress and a changed list, a session under
 another token or server, a session the door ended, the idle sweep, the
 sessions of a run (initializes that come together included) and closing.
 `adapters/node/node.test.ts` holds the hash, the secret compared as two
@@ -546,5 +630,9 @@ forged tag never asked of the API), a flood of forged tokens that stops no
 minted one, a session under another token, `server/discover`, a redirect,
 the internal door, lists asked together reaching the server once, a report
 for every call, the credential masked and progress passed on, a grant
-removed, a run that ended mid-session, and an idle session the sweep ends. `config.test.ts` and `boundary.test.ts` hold the
+removed, a run that ended mid-session, an idle session the sweep ends, and
+an MCP app end to end (its tool passed with its `_meta.ui`, its document read
+from the server connected with the credential masked, its calls held to the
+grant, a tool only it may call refused, every other read refused and unsent,
+each reported; and a server that serves no document). `config.test.ts` and `boundary.test.ts` hold the
 rest.

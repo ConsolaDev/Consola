@@ -2,6 +2,18 @@
  * What a runner and its cell, the cloud app, agree on. It holds only `export … from`.
  */
 export {
+  APP_DOCUMENT_GRANT_AUDIENCE,
+  APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS,
+  APP_DOCUMENT_GRANT_PARAM,
+  APP_DOCUMENT_GRANT_TYPE,
+  type AppDocumentGrant,
+  type AppDocumentGrantClaims,
+  appDocumentGrantClaims,
+  appDocumentOfPath,
+  appDocumentUrl,
+  readAppDocumentGrantClaims,
+} from './appDocumentGrant.js';
+export {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_FILES_MAX_BYTES,
   AGENT_RUN_PROMPT_MAX,

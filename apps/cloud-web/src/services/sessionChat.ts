@@ -16,6 +16,11 @@ import type {
 } from '@consola/conversation-client/connection';
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import { composerCommand } from '@consola/conversation-client/operations';
+import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
+import type {
+  McpAppCommand,
+  McpAppCommandAnswers,
+} from '@consola/conversation-client/state/mcp-apps';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { HOST_WS_METHODS, subscribe } from '@consola/conversation-client/rpc';
 import type { HostConfigStreamEvent } from '@consola/conversation-client/rpc';
@@ -98,6 +103,13 @@ export type SessionChat = {
   readonly subscribe: (onChange: () => void) => () => void;
   /** The composer's runner: one of its commands, run on the host through the conversation. */
   readonly runCommand: (command: ComposerCommand) => Promise<{ readonly sequence: number }>;
+  /**
+   * An MCP app's runner (42.45, CON-213): one of an app's commands, run on the host through the
+   * conversation as the composer's are, so an ended conversation runs none.
+   */
+  readonly runAppCommand: <C extends McpAppCommand>(
+    command: C,
+  ) => Promise<McpAppCommandAnswers[C['type']]>;
   /** The selection for a model the picker offers, by its slug; undefined for one it does not. */
   readonly modelSelection: (slug: string) => ModelSelection | undefined;
   /** Tries to connect again now: the person's Try again, for a connection that is blocked. */
@@ -323,6 +335,21 @@ function runThrough<R>(
 }
 
 /**
+ * One of an MCP app's commands (42.45, CON-213), run through the conversation as the composer's
+ * are, so an ended conversation refuses it in its own words.
+ */
+function runAppThrough<R, C extends McpAppCommand>(
+  holder: ChatHolder,
+  runtime: ManagedRuntime.ManagedRuntime<R | SecureRandom.SecureRandom, never>,
+  command: C,
+): Promise<McpAppCommandAnswers[C['type']]> {
+  if (holder.isClosed()) return Promise.reject(new Error('The chat was closed.'));
+  return holder.conversation.then((open) =>
+    runtime.runPromise(open.command(mcpAppCommand(command))),
+  );
+}
+
+/**
  * Opens a running session's chat: the client's layers over the page's `WebSocket`, `fetch` and
  * `crypto` (a command's id), in a runtime of its own that `close` ends. Once the page reads the
  * session ended it says so (`ended`): the host is let go, no pass is asked for again, and the
@@ -432,6 +459,7 @@ export function openSessionChat(
     view: holder.view,
     subscribe: holder.subscribe,
     runCommand: (command) => runThrough(holder, runtime, command),
+    runAppCommand: (command) => runAppThrough(holder, runtime, command),
     modelSelection(slug) {
       const current = thread();
       if (current === undefined) return undefined;
@@ -514,6 +542,7 @@ export function openStoredSessionChat(
     subscribe: holder.subscribe,
     // Refused in the conversation's own words: its session has ended.
     runCommand: (command) => runThrough(holder, runtime, command),
+    runAppCommand: (command) => runAppThrough(holder, runtime, command),
     modelSelection: () => undefined,
     retry: () => {},
     followAgain: () => {},

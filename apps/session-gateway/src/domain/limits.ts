@@ -98,3 +98,17 @@ export const ADDRESS_LOOKUP_BURST = 20;
 
 /** The most sockets one check asks the API about, as the API takes them. */
 export const SOCKET_CHECK_BATCH = 500;
+
+/**
+ * App documents asked for per person (a grant's `sub`), across sessions: this many a second, in
+ * bursts of `DOCUMENT_REQUEST_BURST`; past them, 429. A conversation drawn from its record asks for
+ * one per app it shows, at once, and a grant opens one document.
+ */
+export const DOCUMENT_REQUESTS_PER_SECOND = 2;
+export const DOCUMENT_REQUEST_BURST = 16;
+
+/**
+ * The most app documents the gateway reads from the API at once, across everyone: each can be a
+ * few megabytes held while it is checked; past it, 503, and the frame is opened again.
+ */
+export const DOCUMENT_READS_MAX = 16;

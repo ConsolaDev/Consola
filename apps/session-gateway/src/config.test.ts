@@ -29,6 +29,7 @@ describe('loadConfig', () => {
       addressTemplate: 'http://{session}.sessions.localhost:3200',
       hostSuffix: '.sessions.localhost',
       passPublicKey: PUBLIC_JWK,
+      appDocuments: null,
       port: 3200,
       host: '127.0.0.1',
     });
@@ -55,6 +56,39 @@ describe('loadConfig', () => {
     ]);
     expect(problems.join('\n')).not.toContain('short secret');
     expect(problems.join('\n')).not.toContain('d-of-the-key');
+  });
+
+  it("reads the app documents' origin and the web app's, both or neither", () => {
+    expect(
+      loadConfig({
+        ...valid,
+        APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200/',
+        WEB_URL: 'http://localhost:5175/',
+      }).appDocuments,
+    ).toEqual({
+      template: 'http://{session}.apps.localhost:3200',
+      hostSuffix: '.apps.localhost',
+      webOrigin: 'http://localhost:5175',
+    });
+    expect(
+      problemsOf({ ...valid, APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200' }),
+    ).toEqual([expect.stringMatching(/^WEB_URL: /)]);
+    expect(problemsOf({ ...valid, WEB_URL: 'http://localhost:5175' })).toEqual([
+      expect.stringMatching(/^APP_DOCUMENTS_URL: is required when WEB_URL is set/),
+    ]);
+    expect(
+      problemsOf({
+        ...valid,
+        APP_DOCUMENTS_URL: 'http://{session}.sessions.localhost:3200',
+        WEB_URL: 'http://localhost:5175',
+      }),
+    ).toEqual([expect.stringMatching(/^APP_DOCUMENTS_URL: must name another host/)]);
+    expect(
+      problemsOf({ ...valid, APP_DOCUMENTS_URL: 'http://apps.localhost', WEB_URL: 'ftp://web' }),
+    ).toEqual([
+      expect.stringMatching(/^APP_DOCUMENTS_URL: must be/),
+      expect.stringMatching(/^WEB_URL: /),
+    ]);
   });
 
   it('needs the secret, and a key with no private part', () => {

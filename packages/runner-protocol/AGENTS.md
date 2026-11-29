@@ -27,6 +27,17 @@ each other, written once so that no side keeps its own copy:
 - the session pass both sides check: `PASS_AUDIENCE`, `PASS_TYPE` (the JWS
   `typ`), `PASS_MAX_LIFETIME_SECONDS`, `PassClaims`, `passClaims` (builds the
   claims, throws on a grant the reader would refuse) and `readPassClaims`;
+- an MCP app document's grant (`src/appDocumentGrant.ts`, 42.45, CON-213),
+  which the cloud app signs and the session gateway checks before it serves an
+  ended session's saved document on its app origin: `APP_DOCUMENT_GRANT_TYPE`
+  and `APP_DOCUMENT_GRANT_AUDIENCE`, a pass's neither, so no pass is ever read
+  as a grant nor a grant as a pass; `APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS`
+  (60); `AppDocumentGrantClaims` (`aud`, `sub` the person, `sid` the session,
+  `att` the attachment id, `iat`, `exp`), built by `appDocumentGrantClaims` and
+  read by `readAppDocumentGrantClaims`; and the address it rides in, since a
+  frame loads by address alone: `appDocumentUrl` (the origin, the attachment
+  id as the path's one segment, the grant in `APP_DOCUMENT_GRANT_PARAM`) and
+  `appDocumentOfPath`, which reads the id back;
 - the lines a session's host prints on its stdout, `HostLine`, read with
   `readHostLine` ("The host's lines", below);
 - the start script's own line, `StartScriptLine` (`exit` with `clone-failed`),
@@ -68,7 +79,9 @@ change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
-skew applies to `iat` only) and `sid`.
+skew applies to `iat` only) and `sid`. A grant is signed and checked the same
+way, by the cell and the session gateway, which also checks `att` against the
+path.
 
 The cloud app's `company` part, the runner, the host and the session gateway
 import it, from any layer (`company`'s `domain` and `application` included);
