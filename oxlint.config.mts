@@ -26,6 +26,7 @@ export default defineConfig({
     'packages/acp-protocol/**',
     'packages/codex-protocol/**',
     'packages/conversation/**',
+    'packages/conversation-client/**',
     'packages/harness-acp/**',
     'packages/harness-acp-registry/**',
     'packages/harness-antigravity/**',

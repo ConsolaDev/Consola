@@ -1,15 +1,14 @@
-// What t3's client shows as a tool row's output, for the adapter's tests: a copy of the
-// `dynamic_tool` case of `turnItemOutputText` in t3's client-runtime
-// (`vendor/t3code/packages/client-runtime/src/work-log/itemDetail.ts`, at t3's c1bc3845, its
-// helpers verbatim), which `adapter.test.ts` read by a relative path into the copy before the
-// fork. A harness imports no client package, so its test keeps this copy; the client's own
-// stays in client-runtime until `conversation-client` (42.24) takes it.
+/**
+ * The text a conversation shows for a tool row's output: the `dynamic_tool` case of t3's
+ * `turnItemOutputText` and the helpers it reads (`client-runtime`'s `work-log/itemDetail.ts`, at
+ * t3's c1bc3845), moved here by 42.24 (CON-192) so the client that draws the row
+ * (`@consola/conversation-client`'s `work-log/itemDetail.ts`) and a harness's tests that check
+ * what the row will say (`@consola/harness-pi`'s `adapter.test.ts`) read the same function: a
+ * harness imports no client package. It does no I/O.
+ */
 import type { OrchestrationV2TurnItem } from "@consola/conversation";
 import { MCP_APP_OUTPUT_KEY } from "@consola/conversation/mcpApp";
-import {
-  mcpToolResultOutput,
-  toolOutputImageBlocks,
-} from "@consola/harness-core/shared/toolOutput";
+import { mcpToolResultOutput, toolOutputImageBlocks } from "./toolOutput.ts";
 
 type DynamicToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 
@@ -17,6 +16,11 @@ const MAX_TEXT_BLOCK_DEPTH = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A value the host summarized in place of a long one (`truncated` with its `summary`). */
+export function isSummarizedToolValue(value: unknown): boolean {
+  return isRecord(value) && value.truncated === true && typeof value.summary === "string";
 }
 
 function textFromBlocks(
@@ -67,6 +71,19 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** Whether a tool's text is JSON: one document, documents a blank line apart, or JSON lines. */
+export function isJsonToolText(text: string): boolean {
+  if (parseJson(text) !== undefined) return true;
+  const trimmed = text.trim();
+  const documents = trimmed.split(/\n\s*\n/);
+  if (documents.length > 1 && documents.every((part) => parseJson(part) !== undefined)) {
+    return true;
+  }
+  return trimmed
+    .split(/\n\s*/)
+    .every((line) => /^[[{]/.test(line) && parseJson(line) !== undefined);
+}
+
 // Strings match whole so numbers inside them are skipped. Scan only parsed JSON: every string closes.
 const JSON_STRING_OR_NUMBER = /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g;
 
@@ -95,10 +112,10 @@ function prettyJsonText(text: string): string {
   }
   const lines = trimmed.split("\n").filter((line) => line.trim());
   const documents = lines.map((line) => parseJson(line.trim()));
-  if (documents.some((document) => document === undefined) || hasLossyJsonNumber(trimmed)) {
+  if (documents.some((part) => part === undefined) || hasLossyJsonNumber(trimmed)) {
     return text;
   }
-  return documents.map((document) => JSON.stringify(document, null, 2)).join("\n\n");
+  return documents.map((part) => JSON.stringify(part, null, 2)).join("\n\n");
 }
 
 function formatJsonValue(value: unknown): string | null {
@@ -114,7 +131,11 @@ function formatJsonValue(value: unknown): string | null {
   return json;
 }
 
-function formatToolValue(
+/**
+ * A tool value as a row shows it: its text blocks' text (JSON pretty-printed when that is safe),
+ * an image block as `[image]` unless it is previewed, else the value as JSON; null for nothing.
+ */
+export function formatToolValue(
   value: unknown,
   hasImagePreview = false,
   previewedImageBlocks = toolOutputImageBlocks(value),
@@ -136,7 +157,7 @@ function dynamicToolOutputText(item: DynamicToolItem): string | null {
   return formatToolValue(isRecord(result) ? mcpToolResultOutput(result) : result, false, []);
 }
 
-/** The text t3's client shows for a tool row's output (its `dynamic_tool` case). */
-export function turnItemOutputText(item: DynamicToolItem): string | null {
+/** The text a tool row shows for its output: t3's `turnItemOutputText`, its `dynamic_tool` case. */
+export function dynamicToolItemOutputText(item: DynamicToolItem): string | null {
   return item.outputOmitted === true ? null : dynamicToolOutputText(item);
 }

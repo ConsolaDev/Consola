@@ -485,7 +485,7 @@ describe("the package is Pi's harness, over harness-core and the wire", () => {
     ['server/driver.test.ts', '@effect/platform-node/NodeServices', true],
     ['testing/gitEnv.ts', '@consola/harness-core/server/HostProcess', true],
     ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
-    ['server/adapter.test.ts', './turnItemOutputText.testkit.ts', true],
+    ['server/adapter.test.ts', '@consola/harness-core/shared/toolOutputText', true],
     ['server/adapter.test.ts', '@earendil-works/pi-coding-agent', false],
     ['server/adapter.test.ts', '../../../client-runtime/src/work-log/itemDetail.ts', false],
     ['server/driver.test.ts', '@consola/harness-testing/src/TestProviderHost.ts', false],

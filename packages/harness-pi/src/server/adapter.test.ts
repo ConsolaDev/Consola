@@ -58,7 +58,7 @@ import {
 import { makePiRpcConnection, type PiRpcRecord } from "./rpc.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 import { PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
-import { turnItemOutputText } from "./turnItemOutputText.testkit.ts";
+import { dynamicToolItemOutputText as turnItemOutputText } from "@consola/harness-core/shared/toolOutputText";
 
 const layerTest = Layer.mergeAll(
   NodeServices.layer,

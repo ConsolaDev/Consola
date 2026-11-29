@@ -295,7 +295,8 @@ those dependencies, is the one edit this fork made to what stays here.
   which read `client-runtime`'s `work-log/itemDetail.ts` by a relative path
   into this folder (`turnItemOutputText`), reads a copy of that function's
   `dynamic_tool` case beside it (`turnItemOutputText.testkit.ts`), which
-  `client-runtime` keeps.
+  `client-runtime` keeps. Since 42.24 (below) it reads that case from
+  `@consola/harness-core/shared/toolOutputText` instead, and the copy is gone.
 - OpenCode's Effect keys start with `@consola/harness-opencode/` (t3's with
   `@t3tools/provider-opencode/`); Pi declares none.
 - OpenCode's driver is t3's byte for byte, so its OpenCode Go read stays
@@ -530,6 +531,37 @@ under `src/` (910 at the last copy): 833 lifted ones and the four new files
 above. Of the 31 copied packages, the 18 still here (Muse's and Cursor's gone
 too, above) held 1,074 files now that Codex's have left `shared` too. Claude's
 fork (42.11, above) landed after it; its section gives the counts since.
+
+### The headless client: `@consola/conversation-client` (42.24, CON-192)
+
+`packages/conversation-client` (`@consola/conversation-client`, MIT with t3's
+`LICENSE`, `packages/conversation-client/AGENTS.md`) is a fork of
+`client-runtime`'s thread path: sign-in with a pass, reconnect, resume from
+the last sequence, resend by `commandId`, the presentation helpers
+(`work-log/`, the tool summaries, turn item presentation, pending user input)
+and the MCP app host (`mcpApps/host.ts`). Unlike the forks above, its files
+were copied, not moved: `client-runtime` stays here whole and unchanged,
+because `@consola/agent-ui`'s copy of t3's web chat still uses the parts the
+fork drops (device, voice input, relay, preview, workflows, zip, T3 Connect's
+MCP approval, the sidebar's state), and it goes with `agent-ui` (42.55,
+CON-223, then 42.54, CON-222). So no count in this file changes:
+`client-runtime`'s 474 files under `src/` are all still here.
+
+- The fork imports no `@t3tools` package: what its files read of `contracts`
+  comes from `@consola/conversation` and `@consola/harness-core`, or is
+  declared beside it with t3's tags and wire (`rpc/hostWire.ts`: the session's
+  `subscribeServerConfig` and `server.probe`, the socket ticket); four small
+  helpers of `shared` are copied (`commandOutput`, `formatTokens`, a context
+  chip's display text, `orchestrationV2PendingBackgroundWork`), and gt-i18n
+  gives way to an English formatter of its own (`i18n.ts`).
+- One helper moved where both sides read it: the `dynamic_tool` case of
+  `work-log/itemDetail.ts`' `turnItemOutputText` is
+  `@consola/harness-core/shared/toolOutputText` now, which the fork's
+  `itemDetail.ts` and `@consola/harness-pi`'s adapter test read, so Pi's copy
+  beside its test (`turnItemOutputText.testkit.ts`, 42.9, above) is gone.
+  `client-runtime`'s own `itemDetail.ts` keeps its copy until it goes.
+- Its Effect keys start with `@consola/conversation-client/` (t3's with
+  `@t3tools/client-runtime/`).
 
 ## Copied packages
 

@@ -270,6 +270,9 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-grok/client',
       '@consola/harness-acp-registry/settings',
       '@consola/conversation/mcpApp',
+      // The headless client (42.24) is no harness package: a browser may hold it whole.
+      '@consola/conversation-client/connection',
+      '@consola/conversation-client/work-log/presentation',
       'effect/Schema',
     ]) {
       expect(harnessImportAllowed(source), source).toBe(true);
@@ -326,6 +329,8 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-claude', 'claudeCompaction.ts'),
       at('harness-claude', 'settings.ts'),
       join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
+      join(packages, 'conversation-client', 'src', 'connection', 'supervisor.ts'),
+      join(packages, 'conversation-client', 'src', 'providerClients.ts'),
       join(packages, 'harness-pi', 'package.json'),
       '\0virtual:module',
     ]) {

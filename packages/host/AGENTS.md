@@ -80,6 +80,17 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   Run `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after
   changing any of these, or the session command.
 
+  `@consola/conversation-client`'s tests (`packages/conversation-client`) use
+  it too, by path: its `vite.config.ts` takes `setup.ts` as its setup file,
+  its `src/testing/replayHost.ts` imports `machine.ts` (`writeFakeClis`,
+  `readCalls`, `cliVariablesIn`, `homeVariables`, `pathWith`) and spawns
+  `replaySession.ts` with node (`simple full-access session --dev --session-id
+  … --harness claude --port 0`, signing in with the `dev-pass` it prints), and
+  its `src/conversation.test.ts` imports `replay.ts` (`loadReplay`). Its
+  typecheck reads these modules too. Run
+  `pnpm --filter @consola/conversation-client test` after changing any of
+  these, or the session command.
+
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
