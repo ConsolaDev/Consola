@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 5174",
     "build": "vite build",
+    "check:browser-bundle": "node ../../tools/closed-source-sdks.mjs dist",
     "test": "playwright test",
     "capture:demo": "node scripts/capture-demo.cjs",
     "preview": "vite preview --port 5174",

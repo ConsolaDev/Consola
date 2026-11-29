@@ -31,6 +31,17 @@ const CLOUD_API = '@consola/cloud-api';
 const CLOUD_WEB = '@consola/cloud-web';
 const SESSION_GATEWAY = '@consola/session-gateway';
 const RELAY = '@consola/relay';
+const CONVERSATION_UI = '@consola/conversation-ui';
+
+/**
+ * Where the closed-source agent SDKs may go (tools/closed-source-sdks.mjs),
+ * with its types, which belongs to no package: every browser build reads it
+ * by path, for the guard it runs and the check of what it wrote. A change to
+ * it checks each of those builds (the website's through the desktop's rule).
+ * ci-scope.test.mjs checks no other package reads it.
+ */
+export const SDK_RULES = ['tools/closed-source-sdks.mjs', 'tools/closed-source-sdks.d.mts'];
+export const SDK_RULES_READERS = [CLOUD_WEB, DESKTOP, WEBSITE, CONVERSATION_UI];
 
 /**
  * The folder of the copied t3code packages (vendor/t3code/UPSTREAM.md). They
@@ -94,6 +105,9 @@ export function scope({ event, changedFiles, affected, all, vendored = [] }) {
     return plan(all, vendored, `\`${trigger}\` changed, and every package's checks depend on it.`);
   }
   const packages = new Set(affected);
+  if (changedFiles.some((file) => SDK_RULES.includes(file))) {
+    for (const reader of SDK_RULES_READERS) packages.add(reader);
+  }
   // The website's demo is the desktop's renderer, imported by path. Its
   // package.json cannot declare that: Vercel uploads the site without
   // `packages/` (`.vercelignore`), so a workspace dependency would not install.
