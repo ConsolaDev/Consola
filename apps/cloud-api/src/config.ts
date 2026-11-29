@@ -56,6 +56,21 @@ export type GatewayConfig = {
 };
 
 /**
+ * The relay (`apps/relay`), which carries a cloud run's MCP calls out to the servers its factory
+ * connects, with their credentials: the secret it presents to the app's relay routes and the app
+ * presents to its internal door, where its run door is, and where its internal door is. None is
+ * set without the others. The secret is never logged.
+ */
+export type RelayConfig = {
+  /** `RELAY_SECRET`: what the relay presents (`Authorization: Bearer`), and the app presents it. */
+  secret: string;
+  /** `RELAY_URL`: the run door's origin, which a run's sandbox reaches (step 7 hands it out). */
+  url: string;
+  /** `RELAY_INTERNAL_URL`: the internal door's origin, the one address the app calls for MCP. */
+  internalUrl: string;
+};
+
+/**
  * Which session host addresses the app calls itself (a follow-up): the host names a session's host
  * may be under, and whether its runner's sandboxes run on this machine. The rule that reads them is
  * company's `hostAddressAllowed`.
@@ -90,6 +105,11 @@ export type CloudConfig = {
    * names the session's host as its runner reported it.
    */
   gateway: GatewayConfig | null;
+  /**
+   * Null when none of the relay's settings is set: then no relay is admitted, and an MCP
+   * connection is saved `unchecked`, its check answering `relay_not_configured`.
+   */
+  relay: RelayConfig | null;
   /**
    * Null when neither of `RESEND_API_KEY` and `EMAIL_FROM` is set: then no invitation email is
    * sent. The key is never logged.
@@ -172,6 +192,10 @@ type RunnerSetting = (typeof RUNNER_SETTINGS)[number];
 const GATEWAY_SETTINGS = ['GATEWAY_SECRET', 'SESSION_GATEWAY_URL'] as const;
 type GatewaySetting = (typeof GATEWAY_SETTINGS)[number];
 
+/** The relay's three settings, which go together. */
+const RELAY_SETTINGS = ['RELAY_SECRET', 'RELAY_URL', 'RELAY_INTERNAL_URL'] as const;
+type RelaySetting = (typeof RELAY_SETTINGS)[number];
+
 /** The email settings, which go together. */
 const EMAIL_SETTINGS = ['RESEND_API_KEY', 'EMAIL_FROM'] as const;
 type EmailSetting = (typeof EMAIL_SETTINGS)[number];
@@ -224,6 +248,24 @@ function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>
 /** One problem for each gateway setting missing beside the other; none when both or none are. */
 function gatewaySettingProblems(values: Record<GatewaySetting, string | undefined>): string[] {
   return togetherProblems(GATEWAY_SETTINGS, values, 'a gateway needs both, or neither');
+}
+
+/** One problem for each relay setting missing beside one that is set; none when all or none are. */
+function relaySettingProblems(values: Record<RelaySetting, string | undefined>): string[] {
+  return togetherProblems(RELAY_SETTINGS, values, 'a relay needs all three, or none');
+}
+
+/**
+ * One problem when `RELAY_SECRET` is the very value of another caller's secret: the gateway faces
+ * the internet and the runner a sandbox, and a shared value would let either use the relay's
+ * routes. Never quotes a value.
+ */
+function relaySecretProblems(input: Record<string, string | undefined>): string[] {
+  const relay = input.RELAY_SECRET;
+  if (relay === undefined) return [];
+  return (['GATEWAY_SECRET', 'RUNNER_SECRET'] as const)
+    .filter((name) => input[name] === relay)
+    .map((name) => `RELAY_SECRET: must not be the same value as ${name}: make one for each`);
 }
 
 /** One problem for each email setting missing beside the other; none when both or none are. */
@@ -322,6 +364,31 @@ const rawEnv = z.object({
       'must be printable ASCII with no spaces, since the gateway sends it in a header',
     )
     .optional(),
+  // No message quotes the value: it is a secret.
+  RELAY_SECRET: z
+    .string()
+    .min(MIN_RUNNER_SECRET_LENGTH, `must be at least 32 characters (${MAKE_A_SECRET})`)
+    .regex(
+      HEADER_SAFE,
+      'must be printable ASCII with no spaces, since the relay and the API send it in a header',
+    )
+    .optional(),
+  RELAY_URL: z
+    .string()
+    .refine(
+      (value) => originOf(value) !== null,
+      'must be an http or https address with no path, query or fragment',
+    )
+    .transform((value) => originOf(value) as string)
+    .optional(),
+  RELAY_INTERNAL_URL: z
+    .string()
+    .refine(
+      (value) => originOf(value) !== null,
+      'must be an http or https address with no path, query or fragment',
+    )
+    .transform((value) => originOf(value) as string)
+    .optional(),
   SESSION_GATEWAY_URL: z
     .string()
     .transform((value, context) => {
@@ -348,6 +415,7 @@ const OPTIONAL = [
   'PORT',
   ...RUNNER_SETTINGS,
   ...GATEWAY_SETTINGS,
+  ...RELAY_SETTINGS,
   ...EMAIL_SETTINGS,
   'CONNECTION_SECRETS_KEY',
   'SLACK_PUBLIC_URL',
@@ -477,6 +545,12 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     GATEWAY_SECRET: input.GATEWAY_SECRET,
     SESSION_GATEWAY_URL: input.SESSION_GATEWAY_URL,
   });
+  const relayMissing = relaySettingProblems({
+    RELAY_SECRET: input.RELAY_SECRET,
+    RELAY_URL: input.RELAY_URL,
+    RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
+  });
+  const relayShared = relaySecretProblems(input);
   const emailMissing = emailSettingProblems({
     RESEND_API_KEY: input.RESEND_API_KEY,
     EMAIL_FROM: input.EMAIL_FROM,
@@ -488,6 +562,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     !result.success ||
     runnerMissing.length > 0 ||
     gatewayMissing.length > 0 ||
+    relayMissing.length > 0 ||
+    relayShared.length > 0 ||
     emailMissing.length > 0 ||
     !github.ok ||
     !webhookSecret.ok ||
@@ -498,6 +574,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...issues.map((issue) => `${String(issue.path[0])}: ${issue.message}`),
       ...runnerMissing,
       ...gatewayMissing,
+      ...relayMissing,
+      ...relayShared,
       ...emailMissing,
       ...(github.ok ? [] : github.problems),
       ...(webhookSecret.ok ? [] : [webhookSecret.problem]),
@@ -512,6 +590,9 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     SESSION_SECRETS_KEY: sessionSecretsKey,
     GATEWAY_SECRET: gatewaySecret,
     SESSION_GATEWAY_URL: addressTemplate,
+    RELAY_SECRET: relaySecret,
+    RELAY_URL: relayUrl,
+    RELAY_INTERNAL_URL: relayInternalUrl,
     RESEND_API_KEY: resendApiKey,
     EMAIL_FROM: emailFrom,
   } = parsed;
@@ -534,6 +615,10 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     gateway:
       gatewaySecret !== undefined && addressTemplate !== undefined
         ? { secret: gatewaySecret, addressTemplate }
+        : null,
+    relay:
+      relaySecret !== undefined && relayUrl !== undefined && relayInternalUrl !== undefined
+        ? { secret: relaySecret, url: relayUrl, internalUrl: relayInternalUrl }
         : null,
     email:
       resendApiKey !== undefined && emailFrom !== undefined

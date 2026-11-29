@@ -14,7 +14,8 @@ app (`apps/cloud-web`) reaches it through the web app's own origin, since Vite
 proxies `/api` here; a workspace's runner reaches it over the runner's socket;
 GitHub reaches it with the App's webhooks; the session gateway
 (`apps/session-gateway`) asks it where a session's host is (below, "The
-session gateway").
+session gateway"); the relay (`apps/relay`) asks it what a run's token
+reaches, and reports its calls (below, "The relay").
 
 It holds two kinds of data, in two parts of the app (below):
 
@@ -40,7 +41,7 @@ boundary between them and the two rules are what keep it so.
 src/
   shared/       the regions and the workspace roles: plain TypeScript, no I/O
   accounts/     domain/ application/ adapters/{auth,persistence,http}
-  company/      domain/ application/ adapters/{persistence,http,github,slack,sealing,token,runner,clock}
+  company/      domain/ application/ adapters/{persistence,http,github,slack,sealing,token,runner,clock,host,relay}
   compose.ts  main.ts  config.ts  startupError.ts  seed.ts    the composition ring
   http/         the ring's front door (frontDoor.ts) and health check (health.ts)
   persistence/  the ring's one database and its migrations (database.ts)
@@ -202,7 +203,9 @@ Each part is built in rings, and imports point inward only.
   purpose may have and whether GitHub granted it (`gitHubTokens.ts`:
   `TOKEN_PURPOSES`, `scopeFor`, `grantedAsAsked`), and Slack (`slack.ts`: a
   factory's app and its states, the manifest, the credentials check, the
-  "Add to Slack" state, one-time links). It is plain TypeScript,
+  "Add to Slack" state, one-time links), MCP connections (`mcpConnections.ts`)
+  and the relay (`relay.ts`: a run's `RelayRun`, `RelayResolve` and
+  `RelayCall`, `readRelayCalls`, `toolsUnderGrant`). It is plain TypeScript,
   with no I/O, and no package but the two shared ones (below).
 - `company/application/` holds the use cases: `checkHealth`; the teams' in
   `teams.ts`; the factories' in `factories.ts` (`factoryTemplates` too); the
@@ -230,8 +233,12 @@ Each part is built in rings, and imports point inward only.
   use cases are `getSlackApp`, `saveSlackCredentials`, `startSlackInstall`,
   `finishSlackInstall` and `disconnectSlack` (`slackApps.ts`), and
   `requestSlackLink`, `linkedPersonOf`, `viewSlackLink`, `confirmSlackLink`,
-  `listMySlackLinks` and `unlinkSlack` (`slackLinks.ts`). A use case
-  is a plain function that takes its ports first.
+  `listMySlackLinks` and `unlinkSlack` (`slackLinks.ts`). MCP connections'
+  are `createMcpConnections` (`mcpConnections.ts`) and the relay's
+  `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
+  (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
+  and the `RelayTokenStore`). A use case is a plain function that takes its
+  ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
   - `persistence/` is Drizzle: the tables (`tables.ts`, GitHub's
     `github_installation`, `github_token_mint` and `github_event` in
@@ -278,7 +285,10 @@ Each part is built in rings, and imports point inward only.
   - `host/` is the `HostChannel`, how the app reaches a running session's
     host, over `fetch`, at the address its runner reported, with the headers
     its sandbox needs (`hostChannel.ts`), to an address the deployment calls
-    (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`; below, "Agent runs").
+    (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`; below, "Agent runs");
+  - `relay/` is the `RelayProbe`, the relay's internal door over `fetch`, at
+    `RELAY_INTERNAL_URL` alone (`relayProbe.ts`), and a run's relay tokens
+    with `node:crypto` (`relayTokens.ts`; below, "The relay").
 
 ### The composition ring
 
@@ -330,7 +340,7 @@ Each part is built in rings, and imports point inward only.
   configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
   client secrets, the webhook secret, the database's address and any password
   in it, `RUNNER_SECRET`, `PASS_PRIVATE_KEY`, `CONNECTION_SECRETS_KEY`,
-  `SESSION_SECRETS_KEY` and `GATEWAY_SECRET`.
+  `SESSION_SECRETS_KEY`, `GATEWAY_SECRET` and `RELAY_SECRET`.
 - `src/config.ts` parses the environment, `REGION` included (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
@@ -378,7 +388,10 @@ Each part is built in rings, and imports point inward only.
       `jose`: it is handed the pass key's public half as a string, and never
       signs;
     - `adapters/host` never imports `hono`, a database library or `jose`: it
-      is handed a signed pass, and calls the host with `fetch`.
+      is handed a signed pass, and calls the host with `fetch`;
+    - `adapters/relay` never imports `hono`, a database library or `jose`: it
+      calls the relay's internal door with `fetch`, and makes tokens with
+      `node:crypto`.
 - The ring's folders have rules of their own. `http/` imports neither part,
   only `shared/`, and no database, auth or token library: the front door and
   the health check are handed what they need. `persistence/` imports only
@@ -493,8 +506,11 @@ header. The workspace is the session's active one, and the role is read from
   (`GET /api/runner`, behind the runner's secret) and the session gateway's
   routes (`GET /api/gateway/sessions/{sessionId}/route` and
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
-  session gateway"), and an invite's preview (`GET /api/invitations/{token}`,
-  the token is the secret, below, "Invites") take no `requireCaller` and no `x-consola-workspace`,
+  session gateway"), the relay's (`POST /api/relay/resolve` and
+  `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
+  and an invite's preview (`GET /api/invitations/{token}`, the token is the
+  secret, below, "Invites") take no `requireCaller` and no
+  `x-consola-workspace`,
   since no page calls them through the client. A new one needs a reason as
   good, and the company suite's "every route" test has to name it
   (`OPEN_ROUTES`).
@@ -598,7 +614,10 @@ signature is what is checked ("Webhooks"); and every factory's Slack events,
 under `/api/slack/events/` (`SLACK_EVENTS_PATH_PREFIX`), signed the same way
 ("Requests from Slack"); and the session gateway's check of its sockets,
 `POST /api/gateway/sockets/check` (`GATEWAY_SOCKET_CHECK_PATH`), which carries
-the gateway's secret and no cookie ("The session gateway"). `src/accountsApp.test.ts` pins
+the gateway's secret and no cookie ("The session gateway"); and the relay's
+resolve and calls, `POST /api/relay/resolve` and `POST /api/relay/calls`
+(`RELAY_RESOLVE_PATH`, `RELAY_CALLS_PATH`), which carry the relay's secret
+and no cookie ("The relay"). `src/accountsApp.test.ts` pins
 accounts' route list, so a new route is added there on purpose.
 
 ## A workspace is born whole
@@ -1701,9 +1720,11 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   `connection_grant` (a connection granted to a factory, `read` or `write`: a
   workspace connection's grants name the factories it reaches, and a factory's
   own connection has one for its own factory too, so every lookup reads grants
-  alone), `connection_tools` (the checked tool list) and `mcp_call` (one
+  alone), `connection_tools` (the checked tool list), `mcp_call` (one
   call an agent made: which, when, how long and how it ended, never its
-  arguments or result).
+  arguments or result; `tool` null for a request that named none) and
+  `relay_token` (a run's token for the relay, by its hash; below, "The
+  relay").
 - **The key is sealed for its row** (`createBoundSealer`, sealing v2):
   `v2.<keyId>.<iv>.<ciphertext>.<tag>`, AES-256-GCM under
   `CONNECTION_SECRETS_KEY` with the binding `sealBinding`
@@ -1723,8 +1744,9 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   `mcpServers:` resolve against that list alone (`resolveAgentServers`): a
   server not connected, a list never read, a tool the list lacks, or a write
   tool without a `write` grant is a problem (`ServerProblem`), never a guess.
-  With no relay, a check is 503 `relay_not_configured` and a connection stays
-  `unchecked`.
+  The relay reads them when a connection is saved and on Check, with a relay
+  configured (below, "The relay"). With no relay, a check is 503
+  `relay_not_configured` and a connection stays `unchecked`.
 - **A run is refused while `MCP_IN_CLOUD_RUNS` is off.** The constant stays
   `false` until cloud runs reach MCP servers, so `agentServerProblems` adds
   `not_in_cloud_runs_yet` for every agent that names any server. A run starts
@@ -2014,6 +2036,119 @@ reached at an address of its own, and the browser never sees its sandbox's.
   `domain/sessionGateway.test.ts` the rules; `cloudSessions.test.ts` the seal
   and the addresses a page is given.
 
+## The relay
+
+A cloud run's agents reach the MCP servers their factory connects only through
+the relay (`apps/relay`, its own `AGENTS.md`), an app of its own beside the
+session gateway that holds no database and no key ("Cloud · Design: MCP
+connections for agents in sandboxes", §5.3,
+https://linear.app/consola/document/cloud-design-mcp-connections-for-agents-in-sandboxes-5f3c741fa1cd).
+It asks this app, per run, what the run may reach and with which credential,
+and reports every call. This app never connects to a server itself: its one
+call out for MCP is the relay's internal door.
+
+- **Configuration.** `RELAY_SECRET` (at least 32 printable characters with no
+  space, as the gateway's), `RELAY_URL` (the run door's origin, which step 7
+  hands a run's sandbox) and `RELAY_INTERNAL_URL` (the internal door's origin)
+  go together: all three, or none, or the app refuses to start. With none, no
+  relay is admitted, there is no probe, and an MCP connection is saved
+  `unchecked`, its check 503 `relay_not_configured`. `describeStartupFailure`
+  hides the secret. `RELAY_SECRET` must not equal `GATEWAY_SECRET` or
+  `RUNNER_SECRET` (the app refuses to start), or the internet-facing gateway
+  could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
+  be https or on a private network: the probe's body carries a customer's key.
+  `RELAY_SECRET` is also the root of every run token's tag (below, "A run's
+  token"), so changing it makes the relay refuse every live run's token: this
+  app and the relay change it together, and live sessions lose their
+  servers.
+- **The probe** (`adapters/relay/relayProbe.ts`, `createRelayProbe`, the
+  `RelayProbe` port): `POST <RELAY_INTERNAL_URL>/internal/probe` with
+  `Authorization: Bearer <RELAY_SECRET>` and `{ url, headers }` (the server's
+  address and the headers that carry its key), answered 200 with a probe
+  answer as JSON (`readProbeAnswer`): `{ kind: 'tools', tools: [{ name,
+  title?, description?, inputSchema, readOnly }], toolsHash }`, a SHA-256 in
+  hex, or `{ kind: 'unreachable' | 'refused' | 'not_mcp' | 'too_large',
+  message }`. No redirect is followed, the answer is read up to 4 MiB, the
+  call gives up after `RELAY_PROBE_TIMEOUT_MS` (15 s), and every failure is
+  `relay_unavailable`, reported in one line that quotes nothing the relay
+  sent.
+- **A run's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
+  `createRelayTokens`): `base64url(random || tag)`, 48 bytes in 64 letters,
+  where `random` is 32 random bytes and `tag` the first 16 bytes of
+  HMAC-SHA256 of them under `HMAC-SHA256(RELAY_SECRET, "consola relay run
+  token v1")` (`relayTokenOf`). The relay holds the secret too, so it refuses
+  a made-up token by its tag alone, before it reads a body or asks this app:
+  a flood of made-up tokens never reaches `resolve`. (The design says "32
+  random bytes, base64url"; the tag is the controller's addition, 2026-11-29.)
+  `relayTokens.test.ts` holds a test vector the relay's own test holds too, so
+  the two cannot drift. With no relay configured none is made. It is made by
+  `createRelayRuns`'s `mint` as a run starts (step 7 calls it; the tests do
+  now), and kept as the SHA-256 of the whole token alone,
+  one per session (`relay_token_pk`, and `relay_token_hash` unique), with what
+  the run was given, as JSON: `{ factoryId, servers: [{ name, connectionId,
+  tools, bare }] }`, what `serversForRun` resolved (`bare` when the file named
+  the server with no tools), read back strictly: a row of another shape reaches
+  nothing. It goes with its session. There
+  is no `revoked_at`: a session that ended is the revocation.
+- **The routes** (`company/adapters/http/relayContract.ts`, served by
+  `relay.ts`, `RELAY_ROUTES`). The relay is no person: each route checks
+  `Authorization: Bearer <RELAY_SECRET>` first, as route middleware, as
+  SHA-256 hashes compared with `timingSafeEqual` (`relayAdmission`, the
+  gateway's `secretAdmission`), so a refusal takes as long whatever was
+  presented; anything else, or no relay configured, is 401 `relay_refused`
+  with `WWW-Authenticate: Bearer`. They take no session and no
+  `x-consola-workspace` (the company suite's `OPEN_ROUTES`), both POSTs sit
+  outside the origin check (`ORIGIN_EXEMPT`), a body over
+  `RELAY_RESOLVE_MAX_BYTES` (16 KiB) or `RELAY_CALLS_MAX_BYTES` (1 MiB) is 413
+  `too_large`, and every answer is `Cache-Control: no-store`. Nothing logs the
+  secret, a token, a key or the headers.
+  - `POST /api/relay/resolve` `{ token, server }` (`resolve`, on the token's
+    hash): 200 `RelayResolve` `{ sessionId, workspaceId, factoryId,
+    connectionId, url, headers, tools, until }` when, in this order: the token
+    is one the app made (else 404 `not_found`); its session has not ended,
+    `starting` or `running` (else 410 `ended`); the run was given the server;
+    its connection is still there and still granted to the run's factory
+    (`availableToFactory`: a factory's own connection has its own grant); some
+    of the run's tools are left under the checked list and the grant as they
+    are now (`toolsUnderGrant`: only the run's tools the list still has, so
+    raising a grant gives nothing new, and none while no list is read, as after
+    an address edit whose probe listed nothing; a `read` grant, or a server
+    the file named bare, keeps only those the list marks read-only, so a grant
+    lowered mid-run, or a Check that finds a tool writes, takes the write tools
+    away), each else 404; the key opens under `sealBinding` (else 503 `unavailable`, and
+    the connection reads `needs_reconnect`; with no `CONNECTION_SECRETS_KEY`,
+    503 and nothing changes). `headers` are `credentialHeaders(settings,
+    key)`; `until` is now plus `RELAY_ANSWER_SECONDS` (60), the longest the
+    relay keeps the answer. The connection's health is not asked: it is the
+    last check's word. A database that does not answer is 503.
+  - `POST /api/relay/calls` `{ calls }` (`recordCalls`): at most
+    `RELAY_CALLS_MAX` (500), each exactly a `RelayCall` (`readRelayCalls`; 400
+    `invalid_request` otherwise), answered 204. Each call kept is an
+    `mcp_call` row with an id of the app's own and the run's factory; one
+    whose session has no token in its workspace, whose connection the run was
+    not given, or whose connection is gone is dropped and counted in one
+    report line, never refused. A call's `tool` is null when the request named
+    none (a list). Only a list's report carries a `liveHash`, the hash of the
+    list it read, dated by its `startedAt`; a hash on a call is not noted, since
+    it would be its session's last list, read before it. Of the lists kept, the
+    newest per connection is noted (`noteLiveHash`, equal hashes too) as one
+    conditional update, only when it started after both the last Check
+    (`read_at`) and the live note kept (`live_seen_at`), in the same
+    transaction as the calls: the connection's page says its server's tools
+    changed while the two hashes differ, and a batch reported late never
+    overwrites a newer note. A call's `startedAt` is
+    ISO 8601 UTC with milliseconds, from 2020 to five minutes ahead. Bodies are
+    strict objects, and a 400 or 415 is `no-store` on every route
+    (`frontDoor.ts`). A database that does not answer is 503 (the report line
+    names the error's class and SQLSTATE, nothing else), and the relay reports
+    them again.
+- **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,
+  with the internal door stood in for by a `node:http` server on loopback;
+  `application/relayRuns.test.ts` the use cases on the real stores;
+  `adapters/relay/relayProbe.test.ts` the probe against a stand-in;
+  `domain/relay.test.ts` the report's reader; and
+  `adapters/http/secretAdmission.test.ts` the constant-time comparison.
+
 ## Slack
 
 Each factory has a Slack app of its own, so each has its own name and
@@ -2151,6 +2286,8 @@ against the contract:
   through the use case;
 - `src/slackApp.test.ts`: a factory's Slack app, its callback and the links,
   with Slack behind `fetch`;
+- `src/relayApp.test.ts`: the relay's resolve and calls, with its internal
+  door stood in for on loopback;
 - `src/companyApp.test.ts`: teams, factories, runs, approvals and cloud
   sessions. Its "every route" test asks every route the app has without a
   session and expects 401 from all but the ones that need none

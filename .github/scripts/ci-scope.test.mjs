@@ -32,14 +32,27 @@ test('a push to main checks everything', () => {
   );
 });
 
-test('a change to the cloud API checks the web app and the session gateway too, whose API types are generated from it', () => {
+test('a change to the cloud API checks the web app, the session gateway and the relay too, whose API types are generated from it', () => {
   for (const file of ['apps/cloud-api/openapi.json', 'apps/cloud-api/src/main.ts']) {
     assert.deepEqual(checks(pr([file], ['@consola/cloud-api'])), {
       desktop: false,
       website: false,
-      packages: ['@consola/cloud-api', '@consola/cloud-web', '@consola/session-gateway'],
+      packages: [
+        '@consola/cloud-api',
+        '@consola/cloud-web',
+        '@consola/relay',
+        '@consola/session-gateway',
+      ],
     });
   }
+});
+
+test('a change to the relay alone checks only the relay', () => {
+  assert.deepEqual(checks(pr(['apps/relay/src/config.ts'], ['@consola/relay'])), {
+    desktop: false,
+    website: false,
+    packages: ['@consola/relay'],
+  });
 });
 
 test('a change to the desktop checks the website too, whose demo is its renderer', () => {

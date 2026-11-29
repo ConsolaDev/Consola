@@ -71,7 +71,12 @@ export type AvailableConnection = {
   tools: ToolList | null;
 };
 
-export type ResolvedServer = { name: string; connectionId: string; tools: string[] };
+/**
+ * A server an agent names, as resolved for a run: its connection and the tools it may call.
+ * `bare` when the file named the server with no tools (its read-only tools, then): a bare name
+ * never gives a tool that writes, so a later Check that marks one writing takes it away.
+ */
+export type ResolvedServer = { name: string; connectionId: string; tools: string[]; bare: boolean };
 
 export type ServerProblemCode =
   | 'not_connected'
@@ -89,15 +94,30 @@ const MAX_DISPLAY_NAME_CHARS = 100;
 const HEADER_PATTERN = /^[a-z0-9-]{1,64}$/;
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
+/**
+ * The headers the relay sets itself on what it sends (`apps/relay`'s `isCredentialHeaders`
+ * refuses the same names): a credential named so would never reach the server.
+ */
 const OWN_HEADERS = new Set([
   'host',
   'content-length',
+  'content-type',
+  'accept',
   'cookie',
   'connection',
   'transfer-encoding',
   'mcp-session-id',
   'mcp-protocol-version',
+  'last-event-id',
 ]);
+/**
+ * What a key may hold: what the relay sends in a header's value (visible ASCII, space and tab).
+ * A key pasted with a no-break or zero-width space, or any other character, would fail every
+ * check as the relay being down.
+ */
+const KEY_CHARACTERS = /^[\t\x20-\x7e]*$/;
+const KEY_CHARACTER_WORDS =
+  'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.';
 
 const NAME_WORDS = 'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
 const CONSOLA_WORDS = "`consola` is Consola's own tools; name this server something else.";
@@ -164,6 +184,8 @@ export function mcpDraftProblems(draft: McpDraft, policy: { loopback: boolean })
   if (draft.apiKey === '') problems.push({ field: 'apiKey', message: 'Enter the API key.' });
   else if (/[\r\n]/.test(draft.apiKey)) {
     problems.push({ field: 'apiKey', message: 'A key is one line: remove the line break.' });
+  } else if (!KEY_CHARACTERS.test(draft.apiKey)) {
+    problems.push({ field: 'apiKey', message: KEY_CHARACTER_WORDS });
   } else if (draft.apiKey.length > MAX_KEY_CHARS) {
     problems.push({
       field: 'apiKey',
@@ -269,7 +291,9 @@ export function resolveAgentServers(
             `\`${name}\` has no read-only tools: name the tools this agent may use.`,
           ),
         );
-      } else resolved.push({ name, connectionId: connection.connectionId, tools: readOnly });
+      } else {
+        resolved.push({ name, connectionId: connection.connectionId, tools: readOnly, bare: true });
+      }
       continue;
     }
     let clean = true;
@@ -296,7 +320,12 @@ export function resolveAgentServers(
       }
     }
     if (clean) {
-      resolved.push({ name, connectionId: connection.connectionId, tools: [...server.tools] });
+      resolved.push({
+        name,
+        connectionId: connection.connectionId,
+        tools: [...server.tools],
+        bare: false,
+      });
     }
   }
   return { resolved, problems };

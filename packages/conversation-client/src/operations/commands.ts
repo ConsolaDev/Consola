@@ -530,3 +530,33 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
   });
 });
+
+/**
+ * What a conversation's composer asks of its thread (`@consola/conversation-ui`'s
+ * `ConversationComposer`), as data: a view that may not load this module (it reaches the socket
+ * client) names the operation and its input by type alone, and the app that holds the connection
+ * runs it with `composerCommand`, through `Conversation.command`. The composer names every
+ * `commandId` itself, so a retry it offers (after the 60-second timeout, or a lost socket the
+ * client gave up resending on) runs the same command again, never a second one.
+ */
+export type ComposerCommand =
+  | { readonly type: "send-message"; readonly input: StartThreadTurnInput }
+  | { readonly type: "interrupt"; readonly input: InterruptThreadTurnInput }
+  | { readonly type: "answer-approval"; readonly input: RespondToThreadApprovalInput }
+  | { readonly type: "answer-questions"; readonly input: RespondToThreadUserInputInput };
+
+/** Runs the operation a composer's command names, with its input (`ComposerCommand`). */
+export const composerCommand = Effect.fn("EnvironmentCommands.composerCommand")(function* (
+  command: ComposerCommand,
+) {
+  switch (command.type) {
+    case "send-message":
+      return yield* startThreadTurn(command.input);
+    case "interrupt":
+      return yield* interruptThreadTurn(command.input);
+    case "answer-approval":
+      return yield* respondToThreadApproval(command.input);
+    case "answer-questions":
+      return yield* respondToThreadUserInput(command.input);
+  }
+});
