@@ -45,6 +45,7 @@ export {
   composerFacts,
   MESSAGE_APPROVAL_DECISIONS,
   type PendingRequest,
+  HOST_MESSAGE_PREFIX,
   QUEUED_WITHOUT_TEXT,
   type QueuedMessage,
 } from './composer/facts.ts';

@@ -265,21 +265,29 @@ run that carries it (`QueuedMessage`).
   (`dispatchMode: 'queue'`) and Stop interrupts the turn (`interruptThreadTurn`
   with the projection). A stop holds the queue, as t3's does, and the
   orchestrator lets the held messages go with the person's next message, which
-  runs after them, so the queue then says so.
-- **The queue.** Each queued message has Remove (`remove-queued-message`, by
-  the run that carries it: `queued-run.cancel`), while a turn runs and once a
-  stop held it, described by its own text for a screen reader. A held queue
-  has Run now beside its heading (`resume-queue` with no run named:
-  `queue.resume`, which lets every queued run go and starts the first, the
-  rest after it in order). The host offers `queued-run.start` too (one run of
-  the queue, out of its order, only once the stopped turn has ended), which
-  the composer does not send. A thread's first message seeds
+  runs after them, so the queue then says so. A thread's first message seeds
   its title (`titleSeed`), as t3's chat sends it. Nothing is sent before the
   thread's first projection, or once the host refused the thread, and a
   message over t3's limit (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`, 120,000
   characters) is refused before it is sent, saying it is too long (`tooLong`),
   rather than reaching the host as a frame too large for its socket. The text
   is a `<textarea>`'s, sent as typed and never drawn as HTML.
+- **The queue.** Each queued message the person sent has Remove
+  (`remove-queued-message`, by the run that carries it: `queued-run.cancel`),
+  while a turn runs and once a stop held it, described by its own text for a
+  screen reader. Once the host took a Remove, the row sends nothing more
+  until it goes. A message the host queued itself (an agent run's report of
+  an agent it dispatched, or a follow-up it fenced: a message id under
+  `HOST_MESSAGE_PREFIX`, the host's `HOST_ID_PREFIX`, which `facts.test.ts`
+  holds it to) is listed, since it runs too, with `NOT_REMOVABLE_NOTE` in
+  Remove's place (`QueuedMessage.own`): the host refuses to remove or start
+  one (`QueuedRunRefused`). A held queue has Run now beside its heading
+  (`resume-queue` with no run named: `queue.resume`, which lets every queued
+  run go and starts the first, the rest after it in order). The host offers
+  `queued-run.start` too (one run of the queue, out of its order, only once
+  the stopped turn has ended), which the composer does not send. The host
+  words t3's refusals of these where t3 names what Consola does not offer
+  (its `hostRefusalWords`).
 - **Requests are answered in place,** above the message box. An approval
   shows Approve and Decline as buttons and its other answers under "More", as
   t3's chat does: the provider's own answers, each with its warning, or t3's
@@ -556,7 +564,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a held queue says its messages run now or with the next one; Run now lets a
   held queue go (no run named), says the host's words when it refuses, and
   gives the keyboard to the message box once the queue runs; Remove takes a
-  message out by its run, while a turn runs or once a stop held the queue, one
+  message out by its run, while a turn runs or once a stop held the queue, and
+  sends nothing more once the host took it, and a message the host queued
+  itself has none, one
   press at a time, with the host's words under the message it would not
   remove, and gives the keyboard to the message box once the message goes (the
   last one, and the queue with it, too); approvals (Approve and

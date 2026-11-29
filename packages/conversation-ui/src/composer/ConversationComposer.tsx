@@ -146,10 +146,15 @@ function queueHeading(count: number, held: boolean): string {
   return count === 1 ? 'Queued for after this turn' : `${count} queued for after this turn`;
 }
 
+/** What a queued message the host sent itself says in place of Remove. */
+export const NOT_REMOVABLE_NOTE = 'Sent by the agent run';
+
 /**
  * A message waiting in the queue, with Remove (`queued-run.cancel`, by the queued run that carries
- * it). Once the host removed it, or its turn started, it goes, and the keyboard on its Remove goes
- * to the message box.
+ * it) when it is the person's own; one the host sent itself (an agent run's report or follow-up)
+ * says so instead, since the host refuses to remove it. Once the host took its Remove, the row
+ * sends nothing more; once the host removed it, or its turn started, it goes, and the keyboard on
+ * its Remove goes to the message box.
  */
 function QueuedRow({
   queued,
@@ -165,12 +170,16 @@ function QueuedRow({
   const node = useRef<HTMLLIElement>(null);
   useReturnsFocus(node, onRemovedWithFocus);
   const remove = useCommand(runCommand);
+  // Taken: the row goes with the projection's next update, and a press meanwhile sends nothing.
+  const [removed, setRemoved] = useState(false);
   const textId = useId();
-  const onRemove = () => {
-    void remove.send({
+  const onRemove = async () => {
+    if (removed) return;
+    const outcome = await remove.send({
       type: 'remove-queued-message',
       input: { threadId, runId: queued.runId, commandId: newCommandId() },
     });
+    if (outcome.sent) setRemoved(true);
   };
   return (
     <li className="cui-composer-queued-message" ref={node}>
@@ -178,17 +187,23 @@ function QueuedRow({
         <span className="cui-composer-queued-text" id={textId}>
           {queued.text}
         </span>
-        <Button
-          {...unavailable(remove.busy)}
-          aria-describedby={textId}
-          color="gray"
-          onClick={onRemove}
-          size="1"
-          type="button"
-          variant="ghost"
-        >
-          Remove
-        </Button>
+        {queued.own ? (
+          <Button
+            {...unavailable(remove.busy || removed)}
+            aria-describedby={textId}
+            color="gray"
+            onClick={() => {
+              void onRemove();
+            }}
+            size="1"
+            type="button"
+            variant="ghost"
+          >
+            Remove
+          </Button>
+        ) : (
+          <span className="cui-composer-hint">{NOT_REMOVABLE_NOTE}</span>
+        )}
       </div>
       {remove.error === null ? null : (
         <div className="cui-composer-error" role="alert">

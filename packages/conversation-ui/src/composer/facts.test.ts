@@ -1,4 +1,4 @@
-import { RunId } from '@consola/conversation';
+import { MessageId, RunId } from '@consola/conversation';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -10,7 +10,8 @@ import {
   threadWith,
 } from '../testing/composer.ts';
 import { assistantMessage, userMessage } from '../testing/items.ts';
-import { composerFacts, QUEUED_WITHOUT_TEXT } from './facts.ts';
+import { HOST_ID_PREFIX } from '@consola/host/src/core/commandPolicy.ts';
+import { composerFacts, HOST_MESSAGE_PREFIX, QUEUED_WITHOUT_TEXT } from './facts.ts';
 
 describe('composerFacts', () => {
   it('reads nothing from no thread, and a first message from a thread with no run', () => {
@@ -52,12 +53,14 @@ describe('composerFacts', () => {
         messageId: sooner.message.id,
         text: 'Then run the whole suite',
         held: false,
+        own: true,
       },
       {
         runId: RunId.make('run-sprocket-3'),
         messageId: later.message.id,
         text: 'And open a pull request',
         held: false,
+        own: true,
       },
     ]);
     expect(facts.queueHeld).toBe(false);
@@ -107,6 +110,23 @@ describe('composerFacts', () => {
     const queued = queuedMessage('run-sprocket-2', 2, 'Then run the whole suite');
     const facts = composerFacts(threadWith([], { runs: [runOf('running'), queued.run] }));
     expect(facts.queued.map((message) => message.text)).toEqual([QUEUED_WITHOUT_TEXT]);
+  });
+
+  it("lists a message the host queued itself, an agent run's report, as not the person's own", () => {
+    const queued = queuedMessage('run-sprocket-2', 2, 'Report from agent `reviewer`: looks good.');
+    const reportId = MessageId.make(`${HOST_MESSAGE_PREFIX}message:thread-sprocket:report:run-1`);
+    const report = {
+      run: { ...queued.run, userMessageId: reportId },
+      message: { ...queued.message, id: reportId },
+    };
+    const facts = composerFacts(threadWith([], { runs: [runOf('running')], queued: [report] }));
+    expect(facts.queued.map(({ text, own }) => ({ text, own }))).toEqual([
+      { text: 'Report from agent `reviewer`: looks good.', own: false },
+    ]);
+  });
+
+  it("knows the host's prefix by the host's own constant", () => {
+    expect(HOST_MESSAGE_PREFIX).toBe(HOST_ID_PREFIX);
   });
 
   it('says when a stop held the queue', () => {

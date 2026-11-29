@@ -60,7 +60,19 @@ export interface QueuedMessage {
   readonly text: string;
   /** A stop held it (`queueHeld`). */
   readonly held: boolean;
+  /**
+   * It is a message a person sent (by an id of the client's), not one the host dispatched itself
+   * (`HOST_MESSAGE_PREFIX`: an agent run's report of an agent it dispatched, or a follow-up it
+   * fenced), which the host refuses to remove or start (its `decideQueuedRun`).
+   */
+  readonly own: boolean;
 }
+
+/**
+ * The prefix of every message id the host dispatches itself (`@consola/host`'s `HOST_ID_PREFIX`,
+ * which `facts.test.ts` holds this to). A client's ids are UUIDs (`ids.ts`), so none takes it.
+ */
+export const HOST_MESSAGE_PREFIX = 'consola-host:';
 
 /** What a queued message reads as when the projection does not hold its message. */
 export const QUEUED_WITHOUT_TEXT = 'A queued message';
@@ -118,6 +130,7 @@ function queuedMessages(projection: OrchestrationV2ThreadProjection): QueuedMess
       messageId: run.userMessageId,
       text: messages.get(run.userMessageId)?.text ?? QUEUED_WITHOUT_TEXT,
       held: run.queueHeld === true,
+      own: !run.userMessageId.startsWith(HOST_MESSAGE_PREFIX),
     }));
 }
 

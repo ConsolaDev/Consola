@@ -11,6 +11,7 @@
  */
 import {
   CommandId,
+  MessageId,
   OrchestrationV2DispatchCommandError,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   RunId,
@@ -34,7 +35,7 @@ import {
 import { FIXTURE_THREAD, userMessage } from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
-import { ConversationComposer, ENDED_LINE } from './ConversationComposer.tsx';
+import { ConversationComposer, ENDED_LINE, NOT_REMOVABLE_NOTE } from './ConversationComposer.tsx';
 import type { ConversationComposerProps } from './ConversationComposer.tsx';
 import { EMPTY_DRAFT } from './draft.ts';
 import type { ComposerDraft } from './draft.ts';
@@ -326,7 +327,7 @@ describe('the queue behind a turn', () => {
 
   it("shows the host's words when it will not run the queue, and keeps Run now", async () => {
     const runner = recordingRunner(async () => {
-      throw refusal('Continue the limited thread before resuming its queue.');
+      throw refusal('This thread stopped on a usage limit, so its queue cannot run yet.');
     });
     const { container } = await render(composer({ projection: held, runCommand: runner.run }));
     const runNow = buttonNamed(container, 'Run now');
@@ -336,7 +337,7 @@ describe('the queue behind a turn', () => {
       .poll(
         () => container.querySelector('[aria-label="Queued messages"] [role="alert"]')?.textContent,
       )
-      .toBe('Continue the limited thread before resuming its queue.');
+      .toBe('This thread stopped on a usage limit, so its queue cannot run yet.');
     expect(buttonNamed(container, 'Run now')).toBeDefined();
     // A press again is a new command, as a stop is.
     await userEvent.click(runNow);
@@ -412,15 +413,54 @@ describe('the queue behind a turn', () => {
 
   it("shows the host's words under a message it will not remove, and keeps the message", async () => {
     const runner = recordingRunner(async () => {
-      throw refusal('Run run-sprocket-3 is not queued.');
+      throw refusal('That message is no longer queued.');
     });
     const { container } = await render(composer({ projection: waiting, runCommand: runner.run }));
     await userEvent.click(removeIn(queuedRows(container)[1]));
     await expect
       .poll(() => queuedRows(container)[1]?.querySelector('[role="alert"]')?.textContent)
-      .toBe('Run run-sprocket-3 is not queued.');
+      .toBe('That message is no longer queued.');
     expect(queuedRows(container)[0]?.querySelector('[role="alert"]')).toBeNull();
     expect(queuedRows(container)).toHaveLength(2);
+  });
+
+  it('sends nothing more from a message whose Remove the host took, until the message goes', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection: waiting, runCommand: runner.run }));
+    const remove = removeIn(queuedRows(container)[1]);
+    await userEvent.click(remove);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    // The projection has not caught up yet: the row is still there, and says it is done.
+    await expect.poll(() => remove.getAttribute('aria-disabled')).toBe('true');
+    remove.click();
+    await frames();
+    expect(runner.commands).toHaveLength(1);
+    expect(queuedRows(container)[1]?.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('offers no Remove on a message the host queued itself, and says who sent it', async () => {
+    const runner = recordingRunner();
+    const report = queuedMessage('run-sprocket-4', 4, 'Report from agent `reviewer`: looks good.');
+    const reportId = MessageId.make('consola-host:message:thread-sprocket:report:run-1');
+    const { container } = await render(
+      composer({
+        projection: threadWith([first], {
+          runs: [runOf('running')],
+          queued: [
+            second,
+            {
+              run: { ...report.run, userMessageId: reportId },
+              message: { ...report.message, id: reportId },
+            },
+          ],
+        }),
+        runCommand: runner.run,
+      }),
+    );
+    const [mine, theHosts] = queuedRows(container);
+    expect(removeIn(mine)).toBeDefined();
+    expect(theHosts?.querySelector('button')).toBeNull();
+    expect(theHosts?.textContent).toContain(NOT_REMOVABLE_NOTE);
   });
 
   it('sends one Remove at a time, and says so while it is on its way', async () => {
@@ -437,7 +477,8 @@ describe('the queue behind a turn', () => {
     expect(runner.commands).toHaveLength(1);
     // The other message's Remove is its own.
     expect(removeIn(queuedRows(container)[0]).getAttribute('aria-disabled')).toBe('false');
-    runner.settle(0);
+    // Refused, it can be pressed again.
+    runner.settle(0, refusal('That message is no longer queued.'));
     await expect.poll(() => remove.getAttribute('aria-disabled')).toBe('false');
   });
 });
