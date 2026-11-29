@@ -105,6 +105,17 @@ const LAYERS: Layer[] = [
  */
 const NEVER = ['@consola/*'];
 
+/**
+ * Entries one file alone may import. Effect's HTTP client, sockets, RPC and workers reach the
+ * network (or another thread) around `createApi`'s typed client, so only the chat's connection to
+ * its session's host (`services/sessionChat.ts`, the page's `fetch` and `WebSocket` through
+ * Effect's) may import them: another service that did could call the API with types written by
+ * hand.
+ */
+const ONLY_IN: ReadonlyArray<{ readonly entries: RegExp; readonly file: string }> = [
+  { entries: /^effect\/(http|http-api|socket|rpc|workers)(\/|$)/, file: 'services/sessionChat' },
+];
+
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test\.(?:[cm]?[jt]s|tsx)$/.test(file);
 
@@ -278,6 +289,8 @@ function violationsOf(file: string, source: string): string[] {
       return test || !own?.allows?.some((pattern) => matches(pattern, specifier));
     }
     if (test) return false;
+    const only = ONLY_IN.find(({ entries }) => entries.test(specifier));
+    if (only) return file.replace(SOURCE_EXTENSION, '') !== only.file;
     return own?.refuses.some((pattern) => matches(pattern, specifier)) ?? false;
   };
 
@@ -413,6 +426,18 @@ describe('the dependency rule', () => {
     ['services/x.ts', '@consola/conversation-client/state/conversation', true],
     ['services/x.ts', '@consola/conversation', true],
     ['services/x.ts', 'effect/Effect', true],
+    // Effect's network entries are the chat's connection's alone, so no other service reaches the
+    // API around `createApi`.
+    ['services/sessionChat.ts', 'effect/http/FetchHttpClient', true],
+    ['services/sessionChat.ts', 'effect/socket/Socket', true],
+    ['services/cloudSessions.ts', 'effect/http/FetchHttpClient', false],
+    ['services/x.ts', 'effect/http/HttpClient', false],
+    ['services/x.ts', 'effect/http-api/HttpApiClient', false],
+    ['services/x.ts', 'effect/socket/Socket', false],
+    ['services/x.ts', 'effect/rpc/RpcClient', false],
+    ['services/x.ts', 'effect/workers/Worker', false],
+    ['services/x.ts', 'effect/http', false],
+    ['services/x.test.ts', 'effect/socket/Socket', true],
     ['ui/x.tsx', '@consola/conversation-client/connection', false],
     ['ui/x.tsx', '@consola/conversation-client/operations', false],
     ['ui/x.tsx', '@consola/conversation', false],
