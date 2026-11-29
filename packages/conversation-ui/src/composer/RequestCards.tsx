@@ -5,7 +5,11 @@
  * (`runner.ts`), and a refusal shows the host's words under the card.
  *
  * Everything the request carries is the agent's or the provider's text: a command is drawn as
- * text, a question as untrusted Markdown, the options' labels as text.
+ * text, a question as untrusted Markdown (with the image policy of the `ConversationViewContext`
+ * around the composer: by default, no images), the options' labels as text.
+ *
+ * A press while an answer is on its way sends nothing (`useCommand`): its button says so with
+ * `aria-disabled` rather than `disabled`, which would drop the keyboard off the button to the page.
  */
 import type {
   CommandId,
@@ -20,41 +24,39 @@ import {
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
 } from '@consola/conversation-client/state/pending-user-input';
-import { Button } from '@radix-ui/themes';
+import { Button, DropdownMenu, Text } from '@radix-ui/themes';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { Preformatted } from '../items/parts.tsx';
 import { REQUEST_KINDS } from '../items/requests.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
-import type { Answerable, PendingRequest } from './facts.ts';
+import { MESSAGE_APPROVAL_DECISIONS } from './facts.ts';
+import type { PendingRequest } from './facts.ts';
 import { newCommandId } from './ids.ts';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
+import { unavailable } from './unavailable.ts';
 
-/** The answers t3's chat offers when the provider names none, in its order. */
+/**
+ * The answers t3's chat offers when the provider names none. `cancel` declines and stops the turn
+ * too (Claude's adapter answers it with `interrupt: true`), so it says so.
+ */
 export const DEFAULT_APPROVAL_OPTIONS: readonly ProviderApprovalOption[] = [
-  { decision: 'cancel', label: 'Cancel' },
   { decision: 'decline', label: 'Decline' },
-  { decision: 'acceptForSession', label: 'Always allow this session' },
   { decision: 'accept', label: 'Approve' },
+  { decision: 'acceptForSession', label: 'Always allow this session' },
+  { decision: 'cancel', label: 'Decline and stop' },
 ];
+
+/** The answers drawn as buttons, as t3's chat draws them; the rest are under "More". */
+const PRIMARY_DECISIONS: ReadonlySet<ProviderApprovalDecision> = new Set(['decline', 'accept']);
 
 interface CardProps<K extends PendingRequest['kind']> {
   readonly request: Extract<PendingRequest, { kind: K }>;
   readonly threadId: ThreadId;
   readonly runCommand: ComposerCommandRunner;
 }
-
-/** Why a request cannot be answered here, in words, or null when it can. */
-function notHere(answerable: Answerable): string | null {
-  if (answerable.by === 'composer') return null;
-  if (answerable.by === 'message') return 'Answer it in your next message.';
-  return `It can no longer be answered: ${answerable.reason}`;
-}
-
-// A press while an answer is on its way sends nothing (`useCommand`): its button says so with
-// `aria-disabled` rather than `disabled`, which would drop the keyboard off the button to the page.
 
 /**
  * The id a retry of the same answer keeps: the host runs a command id once, so pressing the same
@@ -68,15 +70,29 @@ function useAttemptId(): (key: string) => CommandId {
   };
 }
 
+function RefusalLine({ error }: { readonly error: string | null }) {
+  return error === null ? null : (
+    <div className="cui-composer-error" role="alert">
+      {error}
+    </div>
+  );
+}
+
 export function ApprovalCard({ request, threadId, runCommand }: CardProps<'approval'>) {
   const { item, answerable } = request;
   const { busy, error, send } = useCommand(runCommand);
   const attemptId = useAttemptId();
   const titleId = useId();
   const warningId = useId();
-  const options =
+  const offered =
     item.options !== undefined && item.options.length > 0 ? item.options : DEFAULT_APPROVAL_OPTIONS;
-  const why = notHere(answerable);
+  // The provider stopped waiting: only a refusal is left to give.
+  const options =
+    answerable.by === 'message'
+      ? offered.filter((option) => MESSAGE_APPROVAL_DECISIONS.has(option.decision))
+      : offered;
+  const primary = options.filter((option) => PRIMARY_DECISIONS.has(option.decision));
+  const more = options.filter((option) => !PRIMARY_DECISIONS.has(option.decision));
   const answer = (decision: ProviderApprovalDecision) =>
     void send({
       type: 'answer-approval',
@@ -94,39 +110,76 @@ export function ApprovalCard({ request, threadId, runCommand }: CardProps<'appro
       {item.appName === undefined ? null : <div className="cui-item-detail">{item.appName}</div>}
       {item.prompt?.trim() ? <Preformatted text={item.prompt} /> : null}
       {item.reason?.trim() ? <div className="cui-muted">{item.reason}</div> : null}
-      {why === null ? (
-        <div className="cui-composer-request-actions">
-          {options.map((option, index) => (
-            <span className="cui-composer-option" key={option.decision}>
-              <Button
-                aria-describedby={
-                  option.warning === undefined ? undefined : `${warningId}-${index}`
-                }
-                {...(option.decision === 'accept' ? {} : { color: 'gray' as const })}
-                aria-disabled={busy}
-                onClick={() => answer(option.decision)}
-                size="1"
-                type="button"
-                variant={option.decision === 'accept' ? 'solid' : 'soft'}
-              >
-                {option.label}
-              </Button>
-              {option.warning === undefined ? null : (
-                <span className="cui-muted" id={`${warningId}-${index}`}>
-                  {option.warning}
-                </span>
-              )}
-            </span>
-          ))}
-        </div>
+      {answerable.by === 'nobody' ? (
+        <div className="cui-muted">It can no longer be answered: {answerable.reason}</div>
       ) : (
-        <div className="cui-muted">{why}</div>
+        <>
+          {answerable.by === 'message' ? (
+            <div className="cui-muted">
+              The agent stopped waiting for this answer, so it can only be declined.
+            </div>
+          ) : null}
+          <div className="cui-composer-request-actions">
+            {primary.map((option) => (
+              <span className="cui-composer-option" key={option.decision}>
+                <Button
+                  aria-describedby={
+                    option.warning === undefined ? undefined : `${warningId}-${option.decision}`
+                  }
+                  {...unavailable(busy)}
+                  {...(option.decision === 'accept' ? {} : { color: 'gray' as const })}
+                  onClick={() => answer(option.decision)}
+                  size="1"
+                  type="button"
+                  variant={option.decision === 'accept' ? 'solid' : 'soft'}
+                >
+                  {option.label}
+                </Button>
+                {option.warning === undefined ? null : (
+                  <span className="cui-muted" id={`${warningId}-${option.decision}`}>
+                    {option.warning}
+                  </span>
+                )}
+              </span>
+            ))}
+            {more.length === 0 ? null : (
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger>
+                  <Button
+                    {...unavailable(busy)}
+                    aria-label="More answers"
+                    color="gray"
+                    size="1"
+                    type="button"
+                    variant="ghost"
+                  >
+                    More
+                    <DropdownMenu.TriggerIcon />
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content size="1">
+                  {more.map((option) => (
+                    <DropdownMenu.Item
+                      key={option.decision}
+                      onSelect={() => answer(option.decision)}
+                      textValue={option.label}
+                    >
+                      {/* The menu is drawn in a portal, outside the composer's styles. */}
+                      <Text>{option.label}</Text>
+                      {option.warning === undefined ? null : (
+                        <Text color="gray" ml="2" size="1">
+                          {option.warning}
+                        </Text>
+                      )}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            )}
+          </div>
+        </>
       )}
-      {error === null ? null : (
-        <div className="cui-composer-error" role="alert">
-          {error}
-        </div>
-      )}
+      <RefusalLine error={error} />
     </fieldset>
   );
 }
@@ -149,11 +202,11 @@ export function QuestionsCard({ request, threadId, runCommand }: CardProps<'ques
       ),
     ),
   );
-  const why = notHere(answerable);
+  const closed = answerable.by === 'nobody';
   const answers = buildPendingUserInputAnswers(item.questions, drafts);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (answers === null || why !== null) return;
+    if (answers === null || closed || busy) return;
     void send({
       type: 'answer-questions',
       input: {
@@ -187,7 +240,7 @@ export function QuestionsCard({ request, threadId, runCommand }: CardProps<'ques
             ),
           }));
         return (
-          <fieldset className="cui-composer-question" disabled={why !== null} key={question.id}>
+          <fieldset className="cui-composer-question" disabled={closed} key={question.id}>
             <legend className="cui-item-label">{question.header}</legend>
             <Markdown text={question.question} />
             {question.options.map((option) => {
@@ -231,20 +284,23 @@ export function QuestionsCard({ request, threadId, runCommand }: CardProps<'ques
           </fieldset>
         );
       })}
-      {why === null ? (
-        <div className="cui-composer-request-actions">
-          <Button aria-disabled={busy} disabled={answers === null} size="1" type="submit">
-            Send the answer
-          </Button>
-        </div>
+      {answerable.by === 'nobody' ? (
+        <div className="cui-muted">It can no longer be answered: {answerable.reason}</div>
       ) : (
-        <div className="cui-muted">{why}</div>
+        <>
+          {answerable.by === 'message' ? (
+            <div className="cui-muted">
+              The agent stopped waiting for this answer: it goes to the agent as your next message.
+            </div>
+          ) : null}
+          <div className="cui-composer-request-actions">
+            <Button {...unavailable(answers === null || busy)} size="1" type="submit">
+              Send the answer
+            </Button>
+          </div>
+        </>
       )}
-      {error === null ? null : (
-        <div className="cui-composer-error" role="alert">
-          {error}
-        </div>
-      )}
+      <RefusalLine error={error} />
     </form>
   );
 }

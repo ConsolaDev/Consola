@@ -9,13 +9,16 @@
  *   a character is the method's, as the desktop's prompt composer reads them.
  * - **The keyboard.** It never takes the keyboard as it mounts unless the app says the person asked
  *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, a request
- *   once it is answered), the keyboard moves to the message box rather than to the page.
+ *   once it is answered), the keyboard moves to the message box rather than to the page. A button
+ *   whose command is on its way, or that has nothing to send, is `aria-disabled`, never
+ *   `disabled`, which would drop the keyboard to the page.
  * - **Text.** The person's message is sent as the text they typed, in a `<textarea>`: it is never
- *   read or drawn as HTML.
+ *   read or drawn as HTML. One over t3's length limit is refused before it is sent (`tooLong`).
  * - **Ids.** Each message and command id is the composer's own (`ids.ts`). A message that was not
  *   confirmed (the host refused it, or did not answer within 60 seconds) stays in the box with the
  *   reason, and sending it again unchanged sends the same command and message ids, so a message
- *   the host did take runs once; an edit makes it a new message.
+ *   the host did take runs once; an edit makes it a new message. The app may hold the draft
+ *   (`draft.ts`), so both survive the view unmounting.
  * - **Ended.** A conversation whose session has ended, or one read from its stored record, shows
  *   no composer, only a line saying so.
  * - **Not offered here:** attachments (the host stores none, and a message's images inside one
@@ -29,19 +32,22 @@ import type {
   ThreadId,
 } from '@consola/conversation';
 import type { StartThreadTurnInput } from '@consola/conversation-client/operations';
+import { resolveComposerDispatchMode } from '@consola/conversation-client/state/composer-dispatch';
 import type { ConversationPhase } from '@consola/conversation-client/state/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
-import { resolveComposerDispatchMode } from '@consola/conversation-client/state/composer-dispatch';
 import { Button } from '@radix-ui/themes';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 
+import { EMPTY_DRAFT, confirmed, refused, sent, tooLong, typed } from './draft.ts';
+import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
 import { composerFacts } from './facts.ts';
 import type { PendingRequest } from './facts.ts';
 import { newCommandId, newMessageId } from './ids.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
+import { unavailable } from './unavailable.ts';
 
 /** What the line says where a conversation that has ended would have its composer. */
 export const ENDED_LINE =
@@ -63,16 +69,20 @@ export interface ConversationComposerProps {
   readonly runCommand: ComposerCommandRunner;
   /** The model the next message runs on, when the app lets the person pick one; else the thread's. */
   readonly modelSelection?: ModelSelection | undefined;
+  /**
+   * The draft, when the app holds it (per session, so it outlives the view): the box's text and
+   * the message not yet confirmed. Left out, the composer holds its own, lost as it unmounts.
+   */
+  readonly draft?: ComposerDraft | undefined;
+  /**
+   * Each change to the draft, as an updater of the draft the app holds when it is called: a send
+   * that settles after the view unmounted calls it too. With `draft`, the app applies it.
+   */
+  readonly onDraftChange?: ((update: DraftUpdate) => void) | undefined;
   /** Takes the keyboard as it mounts. Only when the person asked for it (a new conversation). */
   readonly autoFocus?: boolean | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
-}
-
-/** A message the composer sent, kept with its ids until the host confirms it. */
-interface Outgoing {
-  readonly text: string;
-  readonly input: StartThreadTurnInput;
 }
 
 /**
@@ -123,6 +133,16 @@ function RequestCard({
   );
 }
 
+/** What the queue's heading says. */
+function queueHeading(count: number, held: boolean): string {
+  if (held) {
+    return count === 1
+      ? 'Held since the turn was stopped: it runs with the next message you send'
+      : `${count} held since the turn was stopped: they run with the next message you send`;
+  }
+  return count === 1 ? 'Queued for after this turn' : `${count} queued for after this turn`;
+}
+
 export function ConversationComposer({
   threadId,
   projection,
@@ -130,12 +150,24 @@ export function ConversationComposer({
   status,
   runCommand,
   modelSelection,
+  draft: heldDraft,
+  onDraftChange,
   autoFocus = false,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
-  const [draft, setDraft] = useState('');
-  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  const [ownDraft, setOwnDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
+  const draft = heldDraft ?? ownDraft;
+  const holdsOwnDraft = heldDraft === undefined;
+  const changeDraft = useCallback(
+    (update: DraftUpdate) => {
+      if (holdsOwnDraft) setOwnDraft(update);
+      onDraftChange?.(update);
+    },
+    [holdsOwnDraft, onDraftChange],
+  );
+  // Said once a send is refused for its length, until the person types again.
+  const [lengthRefused, setLengthRefused] = useState(false);
   const message = useCommand(runCommand);
   const stop = useCommand(runCommand);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -157,13 +189,15 @@ export function ConversationComposer({
     );
   }
 
+  const text = draft.text.trim();
   const ready = projection !== null && status !== 'failed';
-  const text = draft.trim();
   const canSend = ready && text.length > 0 && !message.busy;
+  const resending = draft.unconfirmed !== null && draft.unconfirmed.text === text;
+  const lengthProblem = lengthRefused ? tooLong(text) : null;
 
-  /** The message for `text`, as the host will be sent it: new ids, and how it runs now. */
-  const messageFor = (body: string): Outgoing => {
-    let input: StartThreadTurnInput = {
+  /** The message for `body`, as the host will be sent it: new ids, and how it runs now. */
+  const messageFor = (body: string): UnconfirmedMessage => {
+    let command: StartThreadTurnInput = {
       threadId,
       commandId: newCommandId(),
       message: { messageId: newMessageId(), role: 'user', text: body, attachments: [] },
@@ -173,20 +207,28 @@ export function ConversationComposer({
         activeTurnDefault: 'queue',
       }),
     };
-    if (facts.firstMessage) input = { ...input, titleSeed: body };
-    if (modelSelection !== undefined) input = { ...input, modelSelection };
-    return { text: body, input };
+    if (facts.firstMessage) command = { ...command, titleSeed: body };
+    if (modelSelection !== undefined) command = { ...command, modelSelection };
+    return { text: body, command, reason: null };
   };
 
   const submit = async () => {
     if (!canSend) return;
+    if (tooLong(text) !== null) {
+      setLengthRefused(true);
+      return;
+    }
     // The same text again, unconfirmed, is the same message: the very command, its ids included.
-    const sending = outgoing?.text === text ? outgoing : messageFor(text);
-    setOutgoing(sending);
-    const sent = await message.send({ type: 'send-message', input: sending.input });
-    if (!sent) return;
-    setOutgoing(null);
-    setDraft((current) => (current.trim() === sending.text ? '' : current));
+    const sending =
+      draft.unconfirmed !== null && draft.unconfirmed.text === text
+        ? draft.unconfirmed
+        : messageFor(text);
+    // This view's own `changeDraft`: the draft the message was sent from, even once unmounted.
+    const settle = changeDraft;
+    settle(sent(sending));
+    const outcome = await message.send({ type: 'send-message', input: sending.command });
+    if (outcome.sent) settle(confirmed(sending));
+    else if (outcome.reason !== null) settle(refused(sending, outcome.reason));
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -212,6 +254,8 @@ export function ConversationComposer({
     });
   };
 
+  const refusal = draft.unconfirmed?.reason ?? null;
+
   return (
     <div className="consola-conversation cui-composer" data-composer="live">
       {facts.requests.map((request) => (
@@ -226,11 +270,7 @@ export function ConversationComposer({
       {facts.queued.length === 0 ? null : (
         <section aria-label="Queued messages" className="cui-composer-queue">
           <div className="cui-item-detail">
-            {facts.queueHeld
-              ? 'Held since the turn was stopped'
-              : facts.queued.length === 1
-                ? 'Queued for after this turn'
-                : `${facts.queued.length} queued for after this turn`}
+            {queueHeading(facts.queued.length, facts.queueHeld)}
           </div>
           <ol className="cui-composer-queued">
             {facts.queued.map((item) => (
@@ -247,19 +287,19 @@ export function ConversationComposer({
           aria-label={ariaLabel}
           className="cui-composer-input"
           onChange={(event) => {
-            setDraft(event.currentTarget.value);
-            message.clearError();
+            changeDraft(typed(event.currentTarget.value));
+            setLengthRefused(false);
           }}
           onKeyDown={onKeyDown}
           placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
           readOnly={message.busy}
           ref={box}
           rows={2}
-          value={draft}
+          value={draft.text}
         />
-        {message.error === null ? null : (
+        {refusal === null && lengthProblem === null ? null : (
           <div className="cui-composer-error" role="alert">
-            {message.error}
+            {lengthProblem ?? refusal}
           </div>
         )}
         {stop.error === null ? null : (
@@ -274,7 +314,7 @@ export function ConversationComposer({
           {facts.running ? (
             <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
               <Button
-                aria-disabled={stop.busy}
+                {...unavailable(stop.busy)}
                 color="gray"
                 onClick={interrupt}
                 size="2"
@@ -285,12 +325,8 @@ export function ConversationComposer({
               </Button>
             </Removable>
           ) : null}
-          <Button disabled={!canSend} size="2" type="submit">
-            {message.error !== null && outgoing?.text === text
-              ? 'Send again'
-              : facts.running
-                ? 'Queue'
-                : 'Send'}
+          <Button {...unavailable(!canSend)} size="2" type="submit">
+            {resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send'}
           </Button>
         </div>
       </form>

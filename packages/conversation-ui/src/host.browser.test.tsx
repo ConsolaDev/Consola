@@ -186,7 +186,9 @@ describe('a replay host', () => {
       [...container.querySelectorAll('button')].find((button) => button.textContent === 'Send');
     await userEvent.fill(box, composerHost.text);
     // Sending waits for the thread's first projection.
-    await expect.poll(() => send()?.disabled, { timeout: 30_000 }).toBe(false);
+    await expect
+      .poll(() => send()?.getAttribute('aria-disabled'), { timeout: 30_000 })
+      .toBe('false');
     await userEvent.keyboard('{Enter}');
 
     await expect

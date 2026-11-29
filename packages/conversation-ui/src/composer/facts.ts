@@ -8,20 +8,35 @@
 import type {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
+  ProviderApprovalDecision,
 } from '@consola/conversation';
 import { createOrchestrationV2TurnItemVisibility } from '@consola/conversation/orchestrationV2Timeline';
 
 import type { ItemOf } from '../items/messages.tsx';
 import { isQueuedMessage } from '../timeline/rows.ts';
 
-/** How a pending request can be answered from here. */
+/**
+ * How a pending request is answered. Both answerable kinds go through the host the same way
+ * (`runtime-request.respond`); they differ in what the orchestrator does with the answer.
+ */
 export type Answerable =
-  /** Through the host, now. */
-  | { readonly by: 'composer' }
-  /** By the next message the person sends (the provider takes the answer as a message). */
+  /** The provider waits for the answer: every answer it offers is taken. */
+  | { readonly by: 'live' }
+  /**
+   * The provider stopped waiting (an asynchronous question, such as Codex's, or any request still
+   * pending when the host restarted, which recovery turns into this), so the orchestrator sends
+   * the answer on as the person's next message. A question takes any answer; an approval only a
+   * refusal (`MESSAGE_APPROVAL_DECISIONS`), since nothing is left to approve.
+   */
   | { readonly by: 'message' }
   /** Not at all: the provider cannot take an answer any more, for `reason`. */
   | { readonly by: 'nobody'; readonly reason: string };
+
+/** The answers an approval the provider no longer waits on takes (t3's orchestrator's rule). */
+export const MESSAGE_APPROVAL_DECISIONS: ReadonlySet<ProviderApprovalDecision> = new Set([
+  'decline',
+  'cancel',
+]);
 
 export type PendingRequest =
   | {
@@ -41,8 +56,8 @@ export interface ComposerFacts {
   /** The person's messages waiting for the running turn to end, in the order they will run. */
   readonly queued: ReadonlyArray<ItemOf<'user_message'>>;
   /**
-   * The queue is held: a stop holds it (`interruptThreadTurn`), and only a resume, which a
-   * session's host does not offer yet, lets it run.
+   * The queue is held: a stop holds it (`interruptThreadTurn`), and the orchestrator lets it go
+   * with the person's next message, which runs after it.
    */
   readonly queueHeld: boolean;
   /** What the thread waits on the person for, oldest first, one entry per request. */
@@ -64,9 +79,9 @@ const WAITING_ITEM = new Set(['pending', 'waiting', 'running']);
 
 const answerableBy = (request: OrchestrationV2RuntimeRequest | undefined): Answerable => {
   // A request the projection does not list yet is the provider's live one.
-  if (request === undefined) return { by: 'composer' };
+  if (request === undefined) return { by: 'live' };
   const capability = request.responseCapability;
-  if (capability.type === 'live') return { by: 'composer' };
+  if (capability.type === 'live') return { by: 'live' };
   if (capability.type === 'message') return { by: 'message' };
   return { by: 'nobody', reason: capability.reason };
 };

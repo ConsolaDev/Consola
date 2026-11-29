@@ -29,14 +29,18 @@ export function refusalText(failure: unknown): string {
   return errorDisplayMessage(failure) ?? 'It was not sent, and no reason was given.';
 }
 
+/** What became of a command: taken, refused (`reason`), or not sent since one was on its way. */
+export type SendOutcome =
+  | { readonly sent: true }
+  | { readonly sent: false; readonly reason: string | null };
+
 export interface CommandState {
   /** A command is on its way. */
   readonly busy: boolean;
   /** What the last command's refusal said, until the next one is sent. */
   readonly error: string | null;
-  /** Sends `command`, one at a time: whether the host took it. */
-  readonly send: (command: ComposerCommand) => Promise<boolean>;
-  readonly clearError: () => void;
+  /** Sends `command`, one at a time. */
+  readonly send: (command: ComposerCommand) => Promise<SendOutcome>;
 }
 
 /** One action's commands: sent one at a time, with the words of the last refusal kept. */
@@ -46,17 +50,18 @@ export function useCommand(runCommand: ComposerCommandRunner): CommandState {
   // A second press before the first has re-rendered must not send twice.
   const inFlight = useRef(false);
   const send = useCallback(
-    async (command: ComposerCommand): Promise<boolean> => {
-      if (inFlight.current) return false;
+    async (command: ComposerCommand): Promise<SendOutcome> => {
+      if (inFlight.current) return { sent: false, reason: null };
       inFlight.current = true;
       setBusy(true);
       setError(null);
       try {
         await runCommand(command);
-        return true;
+        return { sent: true };
       } catch (failure: unknown) {
-        setError(refusalText(failure));
-        return false;
+        const reason = refusalText(failure);
+        setError(reason);
+        return { sent: false, reason };
       } finally {
         inFlight.current = false;
         setBusy(false);
@@ -64,6 +69,5 @@ export function useCommand(runCommand: ComposerCommandRunner): CommandState {
     },
     [runCommand],
   );
-  const clearError = useCallback(() => setError(null), []);
-  return { busy, error, send, clearError };
+  return { busy, error, send };
 }

@@ -3,12 +3,20 @@
  * `host.browser.test.tsx`'s): Enter sends the text as typed and Shift+Enter breaks the line; a
  * message queues while a turn runs, the queue is shown, and Stop interrupts; a refusal shows the
  * host's words, and sending again unchanged sends the same ids; approvals and questions are
- * answered in place; an ended conversation shows only a line; the keyboard is never taken on
+ * answered in place, those the provider no longer waits on included; a message over the length
+ * limit is refused before it is sent; a draft the app holds outlives the view, a send that settles
+ * meanwhile included; an ended conversation shows only a line; the keyboard is never taken on
  * mount unless asked, and comes back to the message box when what held it goes away.
  */
-import { CommandId, OrchestrationV2DispatchCommandError } from '@consola/conversation';
+import {
+  CommandId,
+  OrchestrationV2DispatchCommandError,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  RunId,
+} from '@consola/conversation';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
+import { useState } from 'react';
 import { describe, expect, it } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser';
 
@@ -27,6 +35,8 @@ import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
 import { ConversationComposer, ENDED_LINE } from './ConversationComposer.tsx';
 import type { ConversationComposerProps } from './ConversationComposer.tsx';
+import { EMPTY_DRAFT } from './draft.ts';
+import type { ComposerDraft } from './draft.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -46,6 +56,48 @@ const refusal = (message: string) =>
     commandType: 'message.dispatch',
     message,
   });
+
+/** The menu items open on the page (Radix draws a menu in a portal, outside the container). */
+const menuItems = (page: HTMLElement) => [
+  ...page.ownerDocument.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+];
+
+/** A runner whose every command waits until the test settles it. */
+function heldRunner() {
+  const settles: Array<(failure?: Error) => void> = [];
+  const runner = recordingRunner(
+    () =>
+      new Promise((resolve, reject) => {
+        settles.push((failure) =>
+          failure === undefined ? resolve({ sequence: 6 }) : reject(failure),
+        );
+      }),
+  );
+  return { ...runner, settle: (index: number, failure?: Error) => settles[index]?.(failure) };
+}
+
+/** An app that holds the draft per session and unmounts the view (a tab switch), as the desktop does. */
+function HeldDraft({
+  shown,
+  runCommand,
+  seen,
+}: {
+  readonly shown: boolean;
+  readonly runCommand: ConversationComposerProps['runCommand'];
+  readonly seen: (draft: ComposerDraft) => void;
+}) {
+  const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
+  seen(draft);
+  return shown ? (
+    <ConversationComposer
+      draft={draft}
+      onDraftChange={setDraft}
+      projection={threadWith([])}
+      runCommand={runCommand}
+      threadId={FIXTURE_THREAD}
+    />
+  ) : null;
+}
 
 const sent = (command: ComposerCommand | undefined) => {
   if (command?.type !== 'send-message') throw new Error(`Not a message: ${command?.type}`);
@@ -90,7 +142,27 @@ describe('sending a message', () => {
     await userEvent.keyboard('{Enter}');
     await frames();
     expect(runner.commands).toEqual([]);
-    expect(buttonNamed(container, 'Send')?.disabled).toBe(true);
+    // Nothing to send: the button says so, and keeps the keyboard if it has it.
+    expect(buttonNamed(container, 'Send')?.getAttribute('aria-disabled')).toBe('true');
+    expect(buttonNamed(container, 'Send')?.disabled).toBe(false);
+  });
+
+  it('refuses a message over the length limit before sending it, and says so', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run }));
+    const box = boxIn(container);
+    await userEvent.fill(box, 'x'.repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 2));
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => container.querySelector('[role="alert"]')?.textContent)
+      .toBe(
+        'This message is too long to send: it is 2 characters over the 120,000-character limit. Shorten it, or split it into several messages.',
+      );
+    expect(runner.commands).toEqual([]);
+    await userEvent.fill(box, 'x'.repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
   });
 
   it('sends nothing before the thread is loaded, or once its host refused it', async () => {
@@ -157,6 +229,21 @@ describe('while a turn runs', () => {
     expect(interrupt.input.commandId).toMatch(UUID);
   });
 
+  it('says held messages run with the next message, once a stop held the queue', async () => {
+    const runner = recordingRunner();
+    const held = threadWith([queuedMessage('queued', 2, 'Then open a pull request')], {
+      runs: [
+        runOf('interrupted'),
+        { ...runOf('queued', RunId.make('run-sprocket-2')), queueHeld: true },
+      ],
+    });
+    const { container } = await render(composer({ projection: held, runCommand: runner.run }));
+    expect(container.querySelector('[aria-label="Queued messages"]')?.textContent).toContain(
+      'Held since the turn was stopped: it runs with the next message you send',
+    );
+    expect(buttonNamed(container, 'Send')).toBeDefined();
+  });
+
   it('gives the keyboard to the message box when Stop goes away under it', async () => {
     const runner = recordingRunner();
     const { container, rerender } = await render(
@@ -208,6 +295,44 @@ describe('a command the host refuses', () => {
     expect(sent(runner.commands[2]).commandId).not.toBe(first?.commandId);
   });
 
+  it('keeps a draft the app holds across a remount mid-send, and resends it by the same ids', async () => {
+    const runner = heldRunner();
+    let draft: ComposerDraft = EMPTY_DRAFT;
+    const seen = (next: ComposerDraft) => {
+      draft = next;
+    };
+    const app = (shown: boolean) => <HeldDraft runCommand={runner.run} seen={seen} shown={shown} />;
+    const { container, rerender } = await render(app(true));
+    await userEvent.fill(boxIn(container), 'Fix the flaky search test');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
+
+    // A tab switch: the view goes while the message is on its way, and the host does not confirm.
+    await rerender(app(false));
+    expect(container.querySelector('textarea')).toBeNull();
+    runner.settle(0, new Error("Sprocket's host did not confirm the message within 60 seconds."));
+    await expect.poll(() => draft.unconfirmed?.reason).toContain('within 60 seconds');
+
+    await rerender(app(true));
+    const box = boxIn(container);
+    expect(box.value).toBe('Fix the flaky search test');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('within 60 seconds');
+    expect(buttonNamed(container, 'Send again')).toBeDefined();
+    await userEvent.click(box);
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    const [first, second] = runner.commands.map(sent);
+    expect(second?.commandId).toBe(first?.commandId);
+    expect(second?.message.messageId).toBe(first?.message.messageId);
+
+    // Away again while the resend is on its way; the host takes it, and the draft empties.
+    await rerender(app(false));
+    runner.settle(1);
+    await expect.poll(() => draft).toEqual(EMPTY_DRAFT);
+    await rerender(app(true));
+    expect(boxIn(container).value).toBe('');
+  });
+
   it('makes an edited message a new one, with new ids', async () => {
     const runner = recordingRunner(async () => {
       throw new Error("Sprocket's host did not confirm the message within 60 seconds.");
@@ -244,11 +369,11 @@ describe('what a turn waits on', () => {
     // A fieldset: a group, named by its title.
     expect(card.matches('fieldset[aria-labelledby]')).toBe(true);
     expect(card.textContent).toContain('git push origin fix/flaky-search');
+    // Approve and Decline in sight, as t3's chat draws them; the rest under More.
     expect([...card.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
-      'Cancel',
       'Decline',
-      'Always allow this session',
       'Approve',
+      'More',
     ]);
 
     await userEvent.click(buttonNamed(card, 'Approve') as HTMLButtonElement);
@@ -271,6 +396,43 @@ describe('what a turn waits on', () => {
     // The same answer again is the same command; another answer is a new one.
     expect(answers[1]?.commandId).toBe(answers[0]?.commandId);
     expect(answers[2]?.commandId).not.toBe(answers[0]?.commandId);
+
+    await userEvent.click(buttonNamed(card, 'More') as HTMLButtonElement);
+    await expect
+      .poll(() => menuItems(card).map((item) => item.textContent))
+      .toEqual(['Always allow this session', 'Decline and stop']);
+    await userEvent.click(menuItems(card)[1] as HTMLElement);
+    await expect.poll(() => runner.commands.length).toBe(4);
+    expect(runner.commands[3]).toMatchObject({
+      type: 'answer-approval',
+      input: { requestId: APPROVAL.requestId, decision: 'cancel' },
+    });
+  });
+
+  it('offers only a refusal for an approval the provider no longer waits on', async () => {
+    const runner = recordingRunner();
+    const projection = asking([
+      runtimeRequestOf(APPROVAL.requestId, 'pending', { type: 'message' }),
+    ]);
+    const { container } = await render(composer({ projection, runCommand: runner.run }));
+    const card = container.querySelector('[data-request-kind="approval"]') as HTMLElement;
+    expect(card.textContent).toContain('it can only be declined');
+    expect([...card.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+      'Decline',
+      'More',
+    ]);
+    await userEvent.click(buttonNamed(card, 'More') as HTMLButtonElement);
+    await expect
+      .poll(() => menuItems(card).map((item) => item.textContent))
+      .toEqual(['Decline and stop']);
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(buttonNamed(card, 'Decline') as HTMLButtonElement);
+    await expect
+      .poll(() => runner.commands[0])
+      .toMatchObject({
+        type: 'answer-approval',
+        input: { decision: 'decline' },
+      });
   });
 
   it("offers the provider's own answers, with their warnings", async () => {
@@ -281,6 +443,7 @@ describe('what a turn waits on', () => {
           ...APPROVAL,
           options: [
             { decision: 'decline', label: 'No' },
+            { decision: 'accept', label: 'Yes', warning: 'Pushes the branch now' },
             { decision: 'acceptAlways', label: 'Always', warning: 'Every push from now on' },
           ],
         },
@@ -288,11 +451,20 @@ describe('what a turn waits on', () => {
       { requests: [runtimeRequestOf(APPROVAL.requestId)] },
     );
     const { container } = await render(composer({ projection, runCommand: runner.run }));
-    const always = buttonNamed(container, 'Always') as HTMLButtonElement;
-    const warning = container.querySelector(`[id="${always.getAttribute('aria-describedby')}"]`);
-    expect(warning?.textContent).toBe('Every push from now on');
-    await userEvent.click(always);
-    await expect.poll(() => runner.commands[0]?.type).toBe('answer-approval');
+    const yes = buttonNamed(container, 'Yes') as HTMLButtonElement;
+    const warning = container.querySelector(`[id="${yes.getAttribute('aria-describedby')}"]`);
+    expect(warning?.textContent).toBe('Pushes the branch now');
+    await userEvent.click(buttonNamed(container, 'More') as HTMLButtonElement);
+    await expect
+      .poll(() => menuItems(container).map((item) => item.textContent))
+      .toEqual(['AlwaysEvery push from now on']);
+    await userEvent.click(menuItems(container)[0] as HTMLElement);
+    await expect
+      .poll(() => runner.commands[0])
+      .toMatchObject({
+        type: 'answer-approval',
+        input: { decision: 'acceptAlways' },
+      });
   });
 
   it("answers an agent's questions, by a choice or in the person's own words", async () => {
@@ -304,7 +476,7 @@ describe('what a turn waits on', () => {
     const form = container.querySelector('[data-request-kind="questions"]') as HTMLFormElement;
     const submit = buttonNamed(form, 'Send the answer') as HTMLButtonElement;
     expect(form.querySelector('legend')?.textContent).toBe('Scope');
-    expect(submit.disabled).toBe(true);
+    expect(submit.getAttribute('aria-disabled')).toBe('true');
 
     const radios = [...form.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
     await userEvent.click(radios[1] as HTMLInputElement);
@@ -327,6 +499,31 @@ describe('what a turn waits on', () => {
       [QUESTIONS.requestId, { scope: 'Only the search helper' }],
     ]);
     expect(answers[1]?.commandId).not.toBe(answers[0]?.commandId);
+  });
+
+  it('answers questions the provider no longer waits on in place, a recovered one included', async () => {
+    for (const projection of [
+      // Asked asynchronously: the provider takes the answer as a message (Codex's questions).
+      threadWith([{ ...QUESTIONS, responseMode: 'message' }]),
+      // Still pending when the host restarted: recovery says the answer goes as a message.
+      threadWith([QUESTIONS], {
+        requests: [runtimeRequestOf(QUESTIONS.requestId, 'pending', { type: 'message' })],
+      }),
+    ]) {
+      const runner = recordingRunner();
+      const { container } = await render(composer({ projection, runCommand: runner.run }));
+      const form = container.querySelector('[data-request-kind="questions"]') as HTMLFormElement;
+      expect(form.textContent).toContain('it goes to the agent as your next message');
+      const radios = [...form.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+      await userEvent.click(radios[0] as HTMLInputElement);
+      await userEvent.click(buttonNamed(form, 'Send the answer') as HTMLButtonElement);
+      await expect
+        .poll(() => runner.commands[0])
+        .toMatchObject({
+          type: 'answer-questions',
+          input: { requestId: QUESTIONS.requestId, answers: { scope: 'Only catalog-portal' } },
+        });
+    }
   });
 
   it('says why a request cannot be answered here, and offers nothing', async () => {

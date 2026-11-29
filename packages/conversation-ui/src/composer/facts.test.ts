@@ -70,8 +70,8 @@ describe('composerFacts', () => {
       }),
     );
     expect(facts.requests.map((request) => [request.kind, request.answerable])).toEqual([
-      ['approval', { by: 'composer' }],
-      ['questions', { by: 'composer' }],
+      ['approval', { by: 'live' }],
+      ['questions', { by: 'live' }],
     ]);
   });
 
@@ -124,5 +124,14 @@ describe('composerFacts', () => {
       composerFacts(threadWith([{ ...QUESTIONS, responseMode: 'message' }])).requests[0]
         ?.answerable,
     ).toEqual({ by: 'message' });
+    // A question still pending when the host restarted: recovery says the answer goes as a message.
+    const recovered = composerFacts(
+      threadWith([QUESTIONS], {
+        requests: [runtimeRequestOf(QUESTIONS.requestId, 'pending', { type: 'message' })],
+      }),
+    );
+    expect(recovered.requests.map((request) => [request.kind, request.answerable])).toEqual([
+      ['questions', { by: 'message' }],
+    ]);
   });
 });

@@ -43,7 +43,9 @@ import '@consola/conversation-ui/styles.css';
       phase={state.phase}               // 'ended' or 'stored': no composer, a line
       status={state.thread}
       runCommand={runCommand}           // below
-      modelSelection={picked}           // optional: the thread's model when left out
+      modelSelection={picked}           // optional: the app's model picker; else the thread's
+      draft={draftOf(sessionId)}        // optional: the app holds it per session (below)
+      onDraftChange={(update) => setDraftOf(sessionId, update)}
       autoFocus={personAskedForIt}      // default false
     />
   </div>
@@ -62,6 +64,21 @@ import type { ComposerCommandRunner } from '@consola/conversation-ui';
 const runCommand: ComposerCommandRunner = (command) =>
   runtime.runPromise(conversation.command(composerCommand(command)));
 ```
+
+The draft (`ComposerDraft`: the box's text, and the message the host has not
+confirmed, as the command that was sent) is the composer's own unless the app
+passes `draft`. An app that unmounts the view while the session runs on (the
+desktop does on every tab switch) holds it per session, so the text survives
+and a message sent again after a lost confirmation keeps its ids.
+`onDraftChange` is handed an updater (`DraftUpdate`), as React's `setState`
+is: a send that settles after its view unmounted still calls it, and the
+update applies to the draft the app holds then. Without `draft`, a remount
+starts empty.
+
+The composer takes no `imageOrigins`: a question's text is drawn with the
+image policy of the `ConversationViewContext` around it, which by default
+loads no image. An app that allows images in questions too wraps the
+composer in the same context the timeline makes.
 
 - The app follows the thread (`conversation-client`'s `followThread`, or
   `applyThreadStreamItem` over a stored record) and hands the view each state.
@@ -225,38 +242,54 @@ still waits and whose runtime request is still pending).
   message the host did not confirm (refused, or not answered within the
   client's 60 seconds) stays in the box with the reason, and sending it again
   unchanged sends the very command again, ids included, so a message the host
-  did take runs once; an edit makes it a new message. The same answer to a
-  request pressed again keeps its id; another answer gets a new one. A stop is
-  a new command each time.
+  did take runs once; an edit makes it a new message. The draft holds that
+  command (`composer/draft.ts`), so the same holds across a remount when the
+  app keeps the draft. The same answer to a request pressed again keeps its
+  id; another answer gets a new one. A stop is a new command each time.
 - **Sending.** Enter sends (the text trimmed, never empty), Shift+Enter breaks
   the line, and Enter while an input method composes is the method's, as the
   desktop's prompt composer reads keys. While a turn runs, a message queues
   (`dispatchMode: 'queue'`) and Stop interrupts the turn (`interruptThreadTurn`
-  with the projection). A stop holds the queue, as t3's does, and a session's
-  host offers no resume yet, so the queue then says it is held. A thread's
-  first message seeds its title (`titleSeed`), as t3's chat sends it. Nothing
-  is sent before the thread's first projection, or once the host refused the
-  thread. The text is a `<textarea>`'s, sent as typed and never drawn as HTML.
-- **Requests are answered in place,** above the message box: an approval with
-  the provider's own answers (each warning said beside its button) or t3's four
-  (`DEFAULT_APPROVAL_OPTIONS`); questions as a form (a radio or a checkbox per
-  option, the person's own words where the question takes them). A request the
-  provider takes only as a message, or can no longer take, says so and offers
-  nothing. Its text is the agent's: a command as text, a question as untrusted
-  Markdown.
+  with the projection). A stop holds the queue, as t3's does, and the
+  orchestrator lets the held messages go with the person's next message, which
+  runs after them, so the queue then says so. A thread's first message seeds
+  its title (`titleSeed`), as t3's chat sends it. Nothing is sent before the
+  thread's first projection, or once the host refused the thread, and a
+  message over t3's limit (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`, 120,000
+  characters) is refused before it is sent, saying it is too long (`tooLong`),
+  rather than reaching the host as a frame too large for its socket. The text
+  is a `<textarea>`'s, sent as typed and never drawn as HTML.
+- **Requests are answered in place,** above the message box. An approval
+  shows Approve and Decline as buttons and its other answers under "More", as
+  t3's chat does: the provider's own answers, each with its warning, or t3's
+  four (`DEFAULT_APPROVAL_OPTIONS`), whose `cancel` reads "Decline and stop",
+  since it also stops the turn (Claude's adapter answers it with
+  `interrupt: true`). Questions are a form (a radio or a checkbox per option,
+  the person's own words where the question takes them). A request the
+  provider no longer waits on (an asynchronous question, such as Codex's, or
+  any request still pending when the host restarted, which recovery turns into
+  one) is answered the same way, and the orchestrator sends the answer on as
+  the person's next message: a question takes any answer, an approval only a
+  refusal (`MESSAGE_APPROVAL_DECISIONS`), and the card says so. One the
+  provider can no longer take says why and offers nothing. Its text is the
+  agent's: a command as text, a question as untrusted Markdown.
 - **The keyboard.** The composer never takes it as it mounts unless the app
   says the person asked (`autoFocus`, read once). When what holds it goes away
   (Stop once the turn ends, a request once it is answered) it moves to the
   message box, from the going element's layout cleanup, before React removes
-  it. Pressing Send leaves it in the box. A button whose command is on its way
-  says so with `aria-disabled` (a press then sends nothing), never `disabled`,
-  which would drop the keyboard to the page.
+  it. Pressing Send leaves it in the box. A button whose command is on its way,
+  or that has nothing to send, says so with `aria-disabled` and looks it
+  through Radix Themes' `data-disabled` styles (`composer/unavailable.ts`; a
+  press then sends nothing), never `disabled`, which would drop the keyboard to
+  the page.
 - **Ended.** `phase` `ended` or `stored` draws no composer, only
   `ENDED_LINE`.
 - **Not offered:** attachments (the host stores none, `startThreadTurn` sends
   only attachments a host already holds, and a message's images inside the one
   socket frame would pass its 16 MiB limit, at the gateway too: they need an
-  upload path of their own), `@` mentions (a session's host serves its one
+  upload path of their own, CON-232), resuming or removing held queued
+  messages (the host offers neither `queue.resume` nor `queued-run.cancel`
+  yet, CON-231), `@` mentions (a session's host serves its one
   thread, so a thread mention names nothing it knows, and a model picker is the
   app's, which hands the model in as `modelSelection`), and steering a running
   turn.
@@ -362,7 +395,7 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
   previews), a link's host, the rows and the composer's facts (a running turn,
   the queue, requests once each, dropped once answered, and how a request the
-  provider cannot take live is answered).
+  provider cannot take live is answered, a recovered question included).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app is a placeholder; hostile HTML
@@ -386,11 +419,18 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   thread not yet loaded or refused; a message queues while a turn runs, the
   queue shows, and Stop interrupts with the projection; a refusal shows the
   host's words and an unchanged resend sends the same ids, an edit new ones;
-  approvals (t3's answers and the provider's, with warnings) and questions (a
-  choice, or the person's words) are answered in place, and a request that
+  a message over the length limit is refused before it is sent; a draft the
+  app holds survives a remount mid-send, keeps its reason, resends by the same
+  ids and empties once a send that settled while the view was gone is taken;
+  a held queue says its messages run with the next one; approvals (Approve and
+  Decline, the rest under More, t3's answers and the provider's, with
+  warnings) and questions (a choice, or the person's words) are answered in
+  place, those the provider no longer waits on too (a refusal only, for an
+  approval; an asynchronous question and a recovered one), and a request that
   cannot be answered says why; it takes the keyboard on mount only when asked,
-  and gets it back when Stop or an answered request goes; an ended or stored
-  conversation shows only the line; both appearances read.
+  keeps it on a pressed answer, and gets it back when Stop or an answered
+  request goes; an ended or stored conversation shows only the line; both
+  appearances read.
 - **The hosts.** The browser project's global setup (`testing/hostSession.ts`)
   starts two of `@consola/host`'s replay sessions (`consola-host session
   --dev`, t3's recorded Claude `simple` fixture) on a machine of their own, as
